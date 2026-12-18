@@ -23,7 +23,8 @@ public partial class MainWindow : Window
     private Selection? selection;
     private SavedAlbumState? pendingResume;
     private int step;
-    private bool finished, rulesChanged, syncingStartDate, syncingSender, syncingScans, syncingArchived;
+    private bool finished, rulesChanged, syncingStartDate, syncingSender, syncingScans, syncingArchived, syncingUnlabelled, handedOffDuringSend;
+    private Uri? activeAlbumAddress;
     private ExactCompareResult? exactCompare;
     private string? exactAdminCookie;
     private HashSet<string>? exactMatchedIds;
@@ -60,13 +61,24 @@ public partial class MainWindow : Window
     private void RefreshResumeBanner()
     {
         pendingResume = store.LoadLatestPending();
-        if (pendingResume?.Pending is { } pending)
+        if (pendingResume is { ProcessingOnAlbum: true, Delivery: { } handedOff })
         {
+            ResumeBanner.Visibility = Visibility.Visible;
+            ResumeTitle.Text = TextForPreview("Album is organizing your last import", "Альбом упорядковує останній імпорт");
+            ResumeDetail.Text = TextForPreview(
+                $"Album: {pendingResume.Address} · {handedOff.Sent.Length:N0} photos already received by the album.",
+                $"Альбом: {pendingResume.Address} · альбом уже отримав фото: {handedOff.Sent.Length:N0}.");
+            ResumeSaved.Content = TextForPreview("Check progress", "Перевірити стан");
+            DiscardSaved.Content = TextForPreview("Dismiss", "Приховати");
+        }
+        else if (pendingResume is { HasUnfinishedWork: true })
+        {
+            int count = pendingResume.Pending?.Items.Length ?? pendingResume.Delivery?.Sent.Length ?? 0;
             ResumeBanner.Visibility = Visibility.Visible;
             ResumeTitle.Text = TextForPreview("Unfinished import found", "Знайдено незавершений імпорт");
             ResumeDetail.Text = TextForPreview(
-                $"Album: {pendingResume.Address} · {pending.Items.Length:N0} photos waiting in the last batch.",
-                $"Альбом: {pendingResume.Address} · очікує фото в останній партії: {pending.Items.Length:N0}.");
+                $"Album: {pendingResume.Address} · {count:N0} photos waiting in the last batch.",
+                $"Альбом: {pendingResume.Address} · очікує фото в останній партії: {count:N0}.");
             ResumeSaved.Content = TextForPreview("Resume import", "Продовжити імпорт");
             DiscardSaved.Content = TextForPreview("Skip saved resume", "Почати інший імпорт");
         }
@@ -235,12 +247,21 @@ public partial class MainWindow : Window
                     $"Під’єднано до «{selection!.Album.Info.Album}» за адресою {selection.Album.Address}");
                 bool labeled = selection.Rules.Count > 0;
                 bool hasMembers = selection.Album.Info.Members.Length > 0;
+                bool canCreateHere = selection.Album.Info.SupportsCreateMembers && selection.Album.Address.Scheme == "https";
                 LabelSearch.Visibility = labeled ? Visibility.Visible : Visibility.Collapsed;
                 if (!hasMembers)
                 {
-                    LabelsNote.Text = Strings.T(
-                        "This album has no family members or pets yet. Add members on the album’s admin page, then reconnect to select and send photos.",
-                        "У цьому альбомі ще немає членів сім’ї чи улюбленців. Додайте їх на сторінці адміністратора альбому, а потім під’єднайтеся знову, щоб вибрати й надіслати фото.");
+                    LabelsNote.Text = canCreateHere
+                        ? Strings.T(
+                            "This album has no family members or pets yet. Add them above (or include photos without names if available) before selecting photos.",
+                            "У цьому альбомі ще немає членів сім’ї чи улюбленців. Додайте їх вище (або увімкніть фото без імен, якщо доступно), перш ніж вибирати фото.")
+                        : selection.Album.Info.UnlabelledImport
+                            ? Strings.T(
+                                "This album has no family members or pets yet. Tick “Include photos without names” above, or add members on the album’s admin page and reconnect.",
+                                "У цьому альбомі ще немає членів сім’ї чи улюбленців. Увімкніть «Додати фото без імен» вище або додайте учасників на сторінці адміністратора альбому й під’єднайтеся знову.")
+                            : Strings.T(
+                                "This album has no family members or pets yet. Add members on the album’s admin page, then reconnect to select and send photos.",
+                                "У цьому альбомі ще немає членів сім’ї чи улюбленців. Додайте їх на сторінці адміністратора альбому, а потім під’єднайтеся знову, щоб вибрати й надіслати фото.");
                 }
                 else
                 {
@@ -255,6 +276,8 @@ public partial class MainWindow : Window
                         " Missing or incorrect labels can let someone through. Add missing members in the album settings.",
                         " Відсутні або помилкові підписи можуть пропустити зайві фото. Додайте відсутніх членів сім’ї в налаштуваннях альбому.");
                 }
+                SyncUnlabelledControls();
+                SyncCreateMemberControls();
                 RenderLabels();
                 RenderMemberRules();
                 SyncPetsControl();
@@ -269,7 +292,20 @@ public partial class MainWindow : Window
                 RefreshPhotos();
                 break;
             case 4:
-                var s = selection!;
+                if (selection == null)
+                {
+                    Heading.Text = finished
+                        ? Strings.T("Import complete", "Імпорт завершено")
+                        : Strings.T("Checking import progress", "Перевіряємо стан імпорту");
+                    Hint.Text = Strings.T("Check held photos on the album’s admin page.", "Перевірте затримані фото на сторінці адміністратора альбому.");
+                    OpenAlbum.Visibility = finished && activeAlbumAddress != null ? Visibility.Visible : Visibility.Collapsed;
+                    Comparison.Visibility = Notice.Visibility = AloneBanner.Visibility = Visibility.Collapsed;
+                    if (finished) BackgroundHandoffPanel.Visibility = Visibility.Collapsed;
+                    Next.Content = Strings.T("New import", "Новий імпорт");
+                    break;
+                }
+                var s = selection;
+                activeAlbumAddress = s.Album.Address;
                 DestinationName.Text = $"{s.Album.Info.Album}  ·  {s.Album.Address}";
                 Heading.Text = finished
                     ? Strings.T("Import complete", "Імпорт завершено")
@@ -279,9 +315,15 @@ public partial class MainWindow : Window
                     : Strings.T("Check the destination before you share.", "Перевірте адресу призначення перед надсиланням.");
                 OpenAlbum.Visibility = finished ? Visibility.Visible : Visibility.Collapsed;
                 Comparison.Visibility = Notice.Visibility = finished ? Visibility.Collapsed : Visibility.Visible;
-                if (finished) AloneBanner.Visibility = Visibility.Collapsed;
+                if (finished)
+                {
+                    AloneBanner.Visibility = Visibility.Collapsed;
+                    BackgroundHandoffPanel.Visibility = Visibility.Collapsed;
+                }
                 if (!finished)
                 {
+                    BackgroundHandoffPanel.Visibility = Visibility.Collapsed;
+                    ProcessingStagesPanel.Children.Clear();
                     ShowComparison();
                     var items = s.Library.Photos.Where(p => s.Get(p) != null).ToArray();
                     string scanLine = s.Scans is { } sc
@@ -289,11 +331,21 @@ public partial class MainWindow : Window
                             ? Strings.T($"Scans of old photos · {sy} ({sc.Folder})\n", $"Скани старих фото · {sy} ({sc.Folder})\n")
                             : Strings.T($"Scans of old photos · Year unknown ({sc.Folder})\n", $"Скани старих фото · Рік невідомий ({sc.Folder})\n"))
                         : "";
+                    var breakdownLines = s.MembersByGroup
+                        .Select(m => (m.Name, count: items.Count(p => s.Get(p)!.Members.Contains(m.Id))))
+                        .Where(x => x.count > 0)
+                        .Select(x => $"{x.Name}    {x.count:N0}")
+                        .ToList();
+                    if (s.UnlabelledSelectedCount > 0)
+                    {
+                        breakdownLines.Add(Strings.T(
+                            $"Without names (Sort imports)    {s.UnlabelledSelectedCount:N0}",
+                            $"Без імен (сортування)    {s.UnlabelledSelectedCount:N0}"));
+                    }
                     Details.Text = scanLine + Strings.T(
                         $"{items.Sum(p => p.Bytes) / 1048576d:N1} MB before duplicate checks\n",
                         $"{items.Sum(p => p.Bytes) / 1048576d:N1} МБ до перевірки дублікатів\n") +
-                        string.Join("\n", s.MembersByGroup.Select(m => (m, count: items.Count(p => s.Get(p)!.Members.Contains(m.Id))))
-                            .Where(x => x.count > 0).Select(x => $"{x.m.Name}    {x.count:N0}"));
+                        string.Join("\n", breakdownLines);
                     if (s.SkippedAlone > 0)
                     {
                         var names = s.AloneOnlyMemberNames();
@@ -315,7 +367,7 @@ public partial class MainWindow : Window
                             "Надсилання перевіряє вибрані ідентифікатори й версії, а потім передає нові оригінали, вбудовані метадані, дати, координати й позначки людей. Кожна завершена партія одразу з’являється в сімейному альбомі. Зупинка не скасовує вже завершені завантаження.");
                 }
                 bool hasPending = false;
-                try { hasPending = !finished && store.Load(s.Album.Address, s.Album.Info.AlbumId, s.Album.Info.Generation)?.Pending != null; }
+                try { hasPending = !finished && store.Load(s.Album.Address, s.Album.Info.AlbumId, s.Album.Info.Generation)?.HasUnfinishedWork == true; }
                 catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException) { }
                 Next.Content = finished ? Strings.T("New import", "Новий імпорт")
                     : hasPending ? TextForPreview("Resume import", "Продовжити імпорт")
@@ -542,6 +594,8 @@ public partial class MainWindow : Window
         }
         using var operation = new CancellationTokenSource();
         active = operation;
+        handedOffDuringSend = false;
+        Stop.Content = Strings.T("Stop", "Зупинити");
         Pages.IsEnabled = false;
         Restart.IsEnabled = Back.IsEnabled = Next.IsEnabled = false;
         Stop.Visibility = Spinner.Visibility = Visibility.Visible;
@@ -570,6 +624,7 @@ public partial class MainWindow : Window
                 Feedback.Text = Strings.T("Reading album settings…", "Зчитуємо налаштування альбому…");
                 var target = await client.Connect(Address.Text, stop);
                 selection = new Selection(library!, target);
+                activeAlbumAddress = target.Address;
                 var prior = store.Load(target.Address, target.Info.AlbumId, target.Info.Generation);
                 bool hasHistory = prior != null && prior.Receipts.Count > 0;
                 if (prior != null)
@@ -597,6 +652,8 @@ public partial class MainWindow : Window
                 }
                 SyncStartDateControls();
                 SyncArchivedControls();
+                SyncUnlabelledControls();
+                SyncCreateMemberControls();
                 SyncSenderControls();
                 SyncScansControls();
                 SaveChoices();
@@ -632,7 +689,8 @@ public partial class MainWindow : Window
                 selection!.ClearComparison();
                 ShowComparison();
                 var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = Strings.TranslateProgress(text); });
-                var outcome = await client.SendWithState(selection!, ProfileKey(), store, progress, stop, preMatched, disputed);
+                var runProgress = new Progress<BackgroundRunProgress>(bg => { if (active == operation) UpdateBackgroundRunUi(bg); });
+                var outcome = await client.SendWithState(selection!, ProfileKey(), store, progress, stop, preMatched, disputed, runProgress: runProgress);
                 ClearExactSession();
                 var result = outcome.Summary;
                 finished = true;
@@ -642,14 +700,18 @@ public partial class MainWindow : Window
                 string disputedNote = disputedCount > 0
                     ? Strings.T($"\n{disputedCount:N0} need separate review on the album", $"\nПотребують окремої перевірки в альбомі: {disputedCount:N0}")
                     : "";
-                Details.Text = Strings.T(
-                    $"{result.Added:N0} added\n{result.AlreadyInAlbum:N0} already handled by this album\n{result.Waiting:N0} waiting for review\n{result.Failed:N0} failed" +
-                    (result.Failed > 0 ? "\nCheck missing dates or unreadable files before retrying." : ""),
-                    $"Додано: {result.Added:N0}\nУже є в альбомі або оброблено раніше: {result.AlreadyInAlbum:N0}\nОчікує на розгляд: {result.Waiting:N0}\nНе вдалося додати: {result.Failed:N0}" +
-                    (result.Failed > 0 ? "\nПеревірте відсутні дати або пошкоджені файли перед повторною спробою." : "")) +
-                    disputedNote +
-                    (string.IsNullOrEmpty(resumeNote) ? "" : "\n" + resumeNote) +
-                    (string.IsNullOrEmpty(skippedNote) ? "" : "\n" + skippedNote);
+                Details.Text = FormatSendDetails(result, disputedNote, resumeNote, skippedNote);
+                if (!string.IsNullOrEmpty(outcome.Warning))
+                {
+                    string translatedWarning = Strings.TranslateProblem(outcome.Warning);
+                    Warning.Text = translatedWarning;
+                    Notice.Visibility = Visibility.Visible;
+                    Feedback.Text = translatedWarning;
+                }
+                else
+                {
+                    Feedback.Text = "";
+                }
             }
         }
         catch (Exception ex)
@@ -661,6 +723,11 @@ public partial class MainWindow : Window
                     ? TextForPreview("Check stopped.", "Перевірку зупинено.")
                     : TextForPreview("Check incomplete. Retry or reconnect and review your selection.",
                         "Перевірку не завершено. Повторіть або під’єднайтеся знову й перевірте вибрані фото.");
+                return;
+            }
+            if (ex is OperationCanceledException && stop.IsCancellationRequested && handedOffDuringSend)
+            {
+                ShowHandedOffBackgroundCompletion();
                 return;
             }
             Feedback.Text = ex switch
@@ -684,29 +751,144 @@ public partial class MainWindow : Window
         finally
         {
             active = null;
+            handedOffDuringSend = false;
+            Stop.Content = Strings.T("Stop", "Зупинити");
             Pages.IsEnabled = Restart.IsEnabled = Back.IsEnabled = true;
             Next.IsEnabled = step != 1 || CanContinueFromAlbumStep();
             Stop.Visibility = Spinner.Visibility = Visibility.Collapsed;
         }
     }
 
+    private static string FormatSendDetails(Summary result, string disputedNote = "", string resumeNote = "", string skippedNote = "") =>
+        Strings.T(
+            $"{result.Added:N0} added\n{result.AlreadyInAlbum:N0} already handled by this album\n{result.Waiting:N0} waiting for review\n{result.Failed:N0} failed" +
+            (result.Failed > 0 ? "\nCheck missing dates or unreadable files before retrying." : ""),
+            $"Додано: {result.Added:N0}\nУже є в альбомі або оброблено раніше: {result.AlreadyInAlbum:N0}\nОчікує на розгляд: {result.Waiting:N0}\nНе вдалося додати: {result.Failed:N0}" +
+            (result.Failed > 0 ? "\nПеревірте відсутні дати або пошкоджені файли перед повторною спробою." : "")) +
+        disputedNote +
+        (string.IsNullOrEmpty(resumeNote) ? "" : "\n" + resumeNote) +
+        (string.IsNullOrEmpty(skippedNote) ? "" : "\n" + skippedNote);
+
+    private void ShowHandedOffBackgroundCompletion()
+    {
+        finished = true;
+        ShowStep(4);
+        Heading.Text = Strings.T("Files handed off to the album", "Файли передано в альбом");
+        Hint.Text = Strings.T(
+            "Safe to close — the album server will finish organizing in the background.",
+            "Можна закрити програму — сервер альбому завершить упорядкування у фоновому режимі.");
+        Details.Text = Strings.T(
+            "All selected files have been uploaded and queued on the album server.\nYou can close Our Days now, or reopen later to check the final counts.",
+            "Усі вибрані файли надіслано й поставлено в чергу на сервері альбому.\nМожна закрити Our Days зараз або відкрити пізніше, щоб перевірити підсумки.");
+        Feedback.Text = "";
+    }
+
+    private void UpdateBackgroundRunUi(BackgroundRunProgress bg)
+    {
+        handedOffDuringSend = bg.HandedOff;
+        if (!bg.HandedOff) return;
+
+        Stop.Content = Strings.T("Finish in background", "Завершити у фоні");
+        Comparison.Visibility = Notice.Visibility = Visibility.Collapsed;
+        BackgroundHandoffPanel.Visibility = Visibility.Visible;
+        HandoffTitle.Text = Strings.T(
+            "Upload complete. Safe to close — the album server will finish organizing in the background.",
+            "Надсилання завершено. Програму можна закрити — сервер альбому завершить упорядкування у фоновому режимі.");
+        HandoffSubtitle.Text = bg.TrackingProcessing
+            ? Strings.T("Organizing your photos on the album server:", "Упорядковуємо ваші фото на сервері альбому:")
+            : Strings.T($"Checked by the album: {bg.Checked:N0} of {bg.Total:N0}", $"Перевірено альбомом: {bg.Checked:N0} із {bg.Total:N0}");
+
+        ProcessingStagesPanel.Children.Clear();
+        foreach (var stage in bg.Stages)
+        {
+            bool stageDone = stage.Done == stage.Total && !stage.Failed;
+            string icon = stage.Failed ? "!" : stageDone ? "✓" : stage.Active ? "●" : "○";
+            var row = new DockPanel { Margin = new Thickness(0, 4, 0, 2) };
+            var countText = new TextBlock
+            {
+                Text = $"{stage.Done:N0} / {stage.Total:N0}",
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(8, 0, 0, 0)
+            };
+            DockPanel.SetDock(countText, Dock.Right);
+            row.Children.Add(countText);
+            row.Children.Add(new TextBlock
+            {
+                Text = $"{icon}  {stage.Label(IsUkrainian)}",
+                Foreground = stage.Failed ? Brushes.DarkRed : Brushes.DarkSlateGray
+            });
+            ProcessingStagesPanel.Children.Add(row);
+            ProcessingStagesPanel.Children.Add(new ProgressBar
+            {
+                Minimum = 0,
+                Maximum = Math.Max(1, stage.Total),
+                Value = Math.Min(stage.Done, stage.Total),
+                Height = 6,
+                Margin = new Thickness(0, 0, 0, 4)
+            });
+        }
+
+        if (bg.SecondsRemaining is int sec && sec > 0)
+        {
+            int mins = Math.Max(1, (int)Math.Ceiling(sec / 60d));
+            HandoffEta.Text = Strings.T(
+                $"Estimated time remaining: about {mins:N0} min",
+                $"Орієнтовний час до завершення: близько {mins:N0} хв");
+        }
+        else
+        {
+            HandoffEta.Text = "";
+        }
+    }
+
     private async void ResumeSavedClick(object sender, RoutedEventArgs args)
     {
-        if (active != null || pendingResume?.Pending is not { } pending) return;
-        var saved = pendingResume;
+        if (active != null || pendingResume is not { HasUnfinishedWork: true } saved) return;
         using var operation = new CancellationTokenSource();
         active = operation;
+        handedOffDuringSend = false;
+        Stop.Content = Strings.T("Stop", "Зупинити");
         Pages.IsEnabled = false;
         Restart.IsEnabled = Back.IsEnabled = Next.IsEnabled = false;
         Stop.Visibility = Spinner.Visibility = Visibility.Visible;
         var stop = operation.Token;
         try
         {
+            if (saved.ProcessingOnAlbum)
+            {
+                activeAlbumAddress = AlbumClient.Origin(saved.Address);
+                DestinationName.Text = activeAlbumAddress.AbsoluteUri;
+                Details.Text = "";
+                finished = false;
+                ShowStep(4);
+                var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = Strings.TranslateProgress(text); });
+                var runProgress = new Progress<BackgroundRunProgress>(bg => { if (active == operation) UpdateBackgroundRunUi(bg); });
+                var outcome = await client.FollowDelivery(activeAlbumAddress, store, progress, runProgress, stop);
+                finished = true;
+                ShowStep(4);
+                Details.Text = FormatSendDetails(outcome.Summary);
+                if (!string.IsNullOrEmpty(outcome.Warning))
+                {
+                    string translatedWarning = Strings.TranslateProblem(outcome.Warning);
+                    Warning.Text = translatedWarning;
+                    Notice.Visibility = Visibility.Visible;
+                    Feedback.Text = translatedWarning;
+                }
+                else
+                {
+                    Feedback.Text = "";
+                }
+                return;
+            }
+
+            string savedRoot = saved.Pending?.Root ?? saved.Delivery?.Root ?? saved.Root ?? "";
+            string savedSource = saved.Pending?.Source ?? saved.Delivery?.Source ?? saved.Source ?? "windows-folder";
             Feedback.Text = TextForPreview("Reading saved folder…", "Читаємо збережену папку…");
-            bool takeout = pending.Source == "google-takeout";
+            bool takeout = savedSource == "google-takeout";
             Google.IsChecked = takeout;
+            FolderRadio.IsChecked = !takeout;
             library?.ReleaseArchives();
-            library = await Task.Run(() => Library.Scan(pending.Root, takeout, stop), stop);
+            library = await Task.Run(() => Library.Scan(savedRoot, takeout, stop), stop);
             Address.Text = saved.Address;
             if (NeedsIncompleteArchiveOptIn(library))
             {
@@ -719,6 +901,7 @@ public partial class MainWindow : Window
             Feedback.Text = TextForPreview("Connecting to the album…", "Під’єднуємося до альбому…");
             var target = await client.Connect(saved.Address, stop);
             selection = new Selection(library, target);
+            activeAlbumAddress = target.Address;
             var matched = store.Load(target.Address, target.Info.AlbumId, target.Info.Generation);
             if (matched != null)
             {
@@ -731,13 +914,20 @@ public partial class MainWindow : Window
             }
             SyncStartDateControls();
             SyncArchivedControls();
+            SyncUnlabelledControls();
+            SyncCreateMemberControls();
             SyncSenderControls();
             SyncScansControls();
             BuildTags();
-            ShowStep(matched?.Pending != null ? 4 : 2);
+            ShowStep(matched?.HasUnfinishedWork == true ? 4 : 2);
         }
         catch (Exception ex)
         {
+            if (ex is OperationCanceledException && stop.IsCancellationRequested && handedOffDuringSend)
+            {
+                ShowHandedOffBackgroundCompletion();
+                return;
+            }
             Feedback.Text = ex switch
             {
                 ImportProblem problem => Strings.TranslateProblem(problem.Message),
@@ -754,6 +944,8 @@ public partial class MainWindow : Window
         finally
         {
             active = null;
+            handedOffDuringSend = false;
+            Stop.Content = Strings.T("Stop", "Зупинити");
             Pages.IsEnabled = Restart.IsEnabled = Back.IsEnabled = true;
             Next.IsEnabled = step != 1 || CanContinueFromAlbumStep();
             Stop.Visibility = Spinner.Visibility = Visibility.Collapsed;
@@ -999,18 +1191,160 @@ public partial class MainWindow : Window
         SaveChoices();
     }
 
+    private void SyncUnlabelledControls()
+    {
+        syncingUnlabelled = true;
+        try
+        {
+            if (selection == null || !selection.Album.Info.UnlabelledImport)
+            {
+                UnlabelledPanel.Visibility = Visibility.Collapsed;
+                IncludeUnlabelledCheck.IsChecked = false;
+                UnlabelledFaceWarning.Visibility = Visibility.Collapsed;
+                return;
+            }
+            UnlabelledPanel.Visibility = Visibility.Visible;
+            IncludeUnlabelledCheck.IsChecked = selection.IncludeUnlabelled;
+            UpdateUnlabelledFaceWarning();
+        }
+        finally { syncingUnlabelled = false; }
+    }
+
+    private void UpdateUnlabelledFaceWarning()
+    {
+        if (selection != null && selection.Album.Info.UnlabelledImport && selection.IncludeUnlabelled && !selection.Album.Info.FaceReader)
+        {
+            UnlabelledFaceWarning.Text = Strings.T(
+                "Automatic face checks are unavailable on this album. Photos without names will wait for review in Sort imports.",
+                "Автоматична перевірка облич у цьому альбомі недоступна. Фото без імен чекатимуть на розгляд у розділі сортування.");
+            UnlabelledFaceWarning.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            UnlabelledFaceWarning.Text = "";
+            UnlabelledFaceWarning.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void UnlabelledToggled(object sender, RoutedEventArgs e)
+    {
+        if (syncingUnlabelled || selection == null || !selection.Album.Info.UnlabelledImport) return;
+        selection.SetIncludeUnlabelled(IncludeUnlabelledCheck.IsChecked == true);
+        UpdateUnlabelledFaceWarning();
+        rulesChanged = true;
+        SaveChoices();
+    }
+
+    private void SyncCreateMemberControls()
+    {
+        CreateMemberPasswordBox.Clear();
+        if (selection == null || !selection.Album.Info.SupportsCreateMembers || selection.Album.Address.Scheme != "https")
+        {
+            CreateMemberPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+        CreateMemberPanel.Visibility = Visibility.Visible;
+        CreateMemberExpander.IsExpanded = selection.Album.Info.Members.Length == 0;
+    }
+
+    private async void CreateMemberClick(object sender, RoutedEventArgs e)
+    {
+        if (active != null || step != 2 || selection == null) return;
+        string rawName = NewMemberNameBox.Text;
+        string password = CreateMemberPasswordBox.Password;
+        if (string.IsNullOrWhiteSpace(rawName))
+        {
+            Feedback.Text = Strings.TranslateProblem("Enter at least one family member or pet to add.");
+            return;
+        }
+        if (string.IsNullOrEmpty(password))
+        {
+            Feedback.Text = Strings.T(
+                "Enter the administrator password to add a member.",
+                "Введіть пароль адміністратора, щоб додати учасника.");
+            return;
+        }
+        string group = (NewMemberGroupPicker.SelectedItem as ComboBoxItem)?.Tag as string ?? "family";
+        string kind = group == "pets" ? "pet" : "person";
+
+        using var operation = new CancellationTokenSource();
+        active = operation;
+        Pages.IsEnabled = false;
+        Restart.IsEnabled = Back.IsEnabled = Next.IsEnabled = false;
+        Stop.Visibility = Spinner.Visibility = Visibility.Visible;
+        var stop = operation.Token;
+        try
+        {
+            string libScope = selection.Library.LibraryId(ProfileKey());
+            var proposal = NewMemberProposal.Create(rawName, kind, group, libScope, rawName.Trim().ToLowerInvariant());
+            var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = Strings.TranslateProgress(text); });
+            CreateMemberPasswordBox.Clear();
+            var (refreshed, created) = await client.CreateMembersWithSignIn(
+                selection.Album, [proposal], CreateMemberAdminNameBox.Text, password, progress, stop);
+            var existingSaved = store.Load(refreshed.Address, refreshed.Info.AlbumId, refreshed.Info.Generation);
+            selection = selection.WithUpdatedAlbum(refreshed, existingSaved);
+            foreach (var added in created)
+            {
+                foreach (var rule in selection.Rules.Values)
+                {
+                    if (!rule.KeepOut && rule.Include == null && added.Matches(rule.Label))
+                    {
+                        rule.Include = added;
+                        rulesChanged = true;
+                    }
+                }
+            }
+            NewMemberNameBox.Clear();
+            SyncSenderControls();
+            SyncPetsControl();
+            BuildTags();
+            SaveChoices();
+            ShowStep(2);
+            Feedback.Text = Strings.T(
+                $"Added {created[0].Name} to {refreshed.Info.Album}.",
+                $"Додано «{created[0].Name}» до альбому «{refreshed.Info.Album}».");
+        }
+        catch (Exception ex)
+        {
+            CreateMemberPasswordBox.Clear();
+            Feedback.Text = ex switch
+            {
+                ImportProblem problem => Strings.TranslateProblem(problem.Message),
+                OperationCanceledException when stop.IsCancellationRequested => TextForPreview("Stopped.", "Зупинено."),
+                HttpRequestException or OperationCanceledException =>
+                    Strings.T(
+                        "Could not reach the album. Check its address, trusted certificate and network connection, then try again.",
+                        "Не вдалося зв’язатися з альбомом. Перевірте адресу, довірений сертифікат і з’єднання з мережею, а потім спробуйте ще раз."),
+                _ => Strings.T(
+                    "Could not add the member. Check your administrator sign-in and try again.",
+                    "Не вдалося додати учасника. Перевірте дані адміністратора й спробуйте ще раз.")
+            };
+        }
+        finally
+        {
+            active = null;
+            Pages.IsEnabled = Restart.IsEnabled = Back.IsEnabled = true;
+            Next.IsEnabled = selection?.ConflictingRuleMembers().Length == 0;
+            Stop.Visibility = Spinner.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private void Reset()
     {
         ClearExactSession();
         finished = false;
+        handedOffDuringSend = false;
+        activeAlbumAddress = null;
         selection = null;
         library?.ReleaseArchives();
         library = null;
         marked.Clear();
         dateLabels.Clear();
         visible = [];
-        foreach (Panel panel in new Panel[] { Samples, Cards, Labels, MemberRulesList, Tags, PeopleNav, PhotoNav }) panel.Children.Clear();
-        MissingPartsPanel.Visibility = MemberRulesPanel.Visibility = RuleConflictNote.Visibility = TagsAloneWarning.Visibility = AloneBanner.Visibility = ArchivedPanel.Visibility = IncludePetsCheck.Visibility = Visibility.Collapsed;
+        foreach (Panel panel in new Panel[] { Samples, Cards, Labels, MemberRulesList, Tags, PeopleNav, PhotoNav, ProcessingStagesPanel }) panel.Children.Clear();
+        MissingPartsPanel.Visibility = MemberRulesPanel.Visibility = RuleConflictNote.Visibility = TagsAloneWarning.Visibility = AloneBanner.Visibility = ArchivedPanel.Visibility = UnlabelledPanel.Visibility = CreateMemberPanel.Visibility = BackgroundHandoffPanel.Visibility = IncludePetsCheck.Visibility = Visibility.Collapsed;
+        NewMemberNameBox.Clear();
+        CreateMemberPasswordBox.Clear();
         LabelSearch.Clear();
         Search.Clear();
         syncingScans = true;
@@ -1031,7 +1365,8 @@ public partial class MainWindow : Window
 
     private void BackClick(object sender, RoutedEventArgs e)
     {
-        if (step == 2 && selection!.Count > 0 && MessageBox.Show(this,
+        if (selection == null) { Reset(); return; }
+        if (step == 2 && selection.Count > 0 && MessageBox.Show(this,
             Strings.T("Reconnecting resets this selection. Continue?", "Повторне під’єднання скине цей вибір. Продовжити?"),
             "Our Days", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         if (step == 1) Reset();
@@ -1046,7 +1381,9 @@ public partial class MainWindow : Window
     }
     private void OpenClick(object sender, RoutedEventArgs e)
     {
-        try { Process.Start(new ProcessStartInfo(selection!.Album.Address.AbsoluteUri) { UseShellExecute = true }); }
+        var target = selection?.Album.Address ?? activeAlbumAddress;
+        if (target == null) return;
+        try { Process.Start(new ProcessStartInfo(target.AbsoluteUri) { UseShellExecute = true }); }
         catch (System.ComponentModel.Win32Exception) { Feedback.Text = Strings.T("Open the address above in your browser.", "Відкрийте адресу вище у вашому браузері."); }
     }
 

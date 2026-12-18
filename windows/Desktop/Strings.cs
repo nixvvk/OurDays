@@ -95,6 +95,29 @@ internal static class Strings
                 "Не вдалося ввійти як адміністратор. Перевірте ім’я та пароль.",
             "Exact comparison by photo checksum is unavailable on this album connection. The exact number of matches before sending is unknown." =>
                 "Точне порівняння за контрольною сумою фото недоступне на цьому з’єднанні. Точне число збігів до надсилання невідоме.",
+            "Update the album server to import photos without names. No photos sent." =>
+                "Спочатку оновіть сервер альбому для імпорту без імен. Фото не надіслано.",
+            "Adding family members requires an HTTPS album connection." =>
+                "Додавання членів сім’ї потребує з’єднання HTTPS з альбомом.",
+            "This album does not support adding family members from the import app yet." =>
+                "Цей альбом ще не підтримує додавання членів сім’ї з програми імпорту.",
+            "Enter at least one family member or pet to add." =>
+                "Введіть принаймні одного члена сім’ї або улюбленця.",
+            "An album can have up to 40 members." =>
+                "В альбомі може бути щонайбільше 40 учасників.",
+            "Each new member needs a unique name of up to 40 characters without commas or < >." =>
+                "Кожен новий учасник потребує унікального імені до 40 символів без ком і < >.",
+            "Each new member in one request must be distinct." =>
+                "Усі нові учасники в одному запиті мають бути різними.",
+            "Only photos without labels can be sent without names." =>
+                "Без імен можна надсилати лише фото без підписів.",
+            "Photos were added, but some background checks need attention on the album’s admin page." =>
+                "Фото додано, але деякі фонові перевірки потребують уваги на сторінці адміністратора альбому.",
+            "The album needs attention. Check Imports in the admin activity log before sending again." =>
+                "Потрібна увага адміністратора. Перевірте імпорти в журналі дій перед повторним надсиланням.",
+            _ when message.StartsWith("The album needs attention. Check Imports in the admin activity log before sending again.", StringComparison.Ordinal) =>
+                "Потрібна увага адміністратора. Перевірте імпорти в журналі дій перед повторним надсиланням."
+                + message["The album needs attention. Check Imports in the admin activity log before sending again.".Length..],
             _ => message
         };
     }
@@ -112,6 +135,17 @@ internal static class Strings
             return "Альбом перевіряє відновлену партію · " + message["Album checking resumed batch · ".Length..].Replace(" photos", " фото");
         if (message.StartsWith("Album checking photos · ", StringComparison.Ordinal))
             return "Альбом перевіряє фото · " + message["Album checking photos · ".Length..].Replace(" of ", " із ");
+        if (message.StartsWith("Handing batch ", StringComparison.Ordinal))
+            return "Передаємо партію " + message["Handing batch ".Length..].Replace(" of ", " із ").Replace(" to the album queue…", " у чергу альбому…");
+        if (message.StartsWith("The album is processing your photos · ", StringComparison.Ordinal))
+            return "Альбом опрацьовує ваші фото · " + message["The album is processing your photos · ".Length..].Replace(" of ", " із ");
+        if (message.StartsWith("Organizing your photos", StringComparison.Ordinal))
+            return "Упорядковуємо ваші фото" + message["Organizing your photos".Length..]
+                .Replace("Documents and screenshots", "Документи й знімки екрана")
+                .Replace("Privacy", "Приватність")
+                .Replace("Face recognition", "Розпізнавання облич")
+                .Replace("Similar photos", "Схожі фото")
+                .Replace("Event covers", "Обкладинки подій");
         return message switch
         {
             "Checking the folder for changes…" => "Перевіряємо папку на зміни…",
@@ -119,6 +153,7 @@ internal static class Strings
             "Checking for earlier imports…" => "Перевіряємо попередні імпорти…",
             "Computing local photo checksums…" => "Обчислюємо локальні контрольні суми фото…",
             "Comparing checksums with the album…" => "Порівнюємо контрольні суми з альбомом…",
+            "Adding family members to the album…" => "Додаємо членів сім’ї в альбом…",
             _ => message
         };
     }
@@ -159,7 +194,17 @@ internal static class Strings
         w.SearchButton.Content = "Пошук";
         w.MissingDateLabel.Text = "Відсутня дата";
         w.ApplyCheckedButton.Content = "Застосувати до позначених";
+        w.ApplyUnlabelledButton.Content = "Надіслати позначені без імен";
         w.RemoveCheckedButton.Content = "Зняти позначені";
+        w.IncludeUnlabelledCheck.Content = "Додати фото без імен";
+        w.UnlabelledHint.Text = "Альбом перевірить ці фото приватно. Підтверджене ім’я або перевірений збіг обличчя додасть їх до альбому; решта чекатимуть у розділі сортування.";
+        w.CreateMemberExpander.Header = "Додати члена сім’ї або улюбленця в альбом";
+        w.GroupFamilyItem.Content = "Сім’я";
+        w.GroupRelativesItem.Content = "Родичі";
+        w.GroupFriendsItem.Content = "Друзі";
+        w.GroupPetsItem.Content = "Тварини";
+        w.CreateMemberButton.Content = "Додати учасника";
+        w.CreateMemberHint.Text = "Використовує одноразовий вхід адміністратора через HTTPS і виходить до надсилання фото.";
         w.TagsHelp.Text = "Позначки замінюють попередній вибір. Необов’язкова дата підставляється опівдні, лише якщо дати немає ні у файлі, ні в Takeout.";
         w.ZoneTools.Header = "Дати й часові пояси Takeout";
         w.ZoneHelp.Text = "Альбом насамперед бере дату з самого фото. Час із Takeout спершу береться в часовому поясі цього ПК. Для подорожей виберіть місце зйомки.";

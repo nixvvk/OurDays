@@ -122,6 +122,12 @@ internal static class UiSelfCheck
             {
                 ConfigurePeopleRules(window, keepOutLabel);
             }
+            if (mode == "background-unlabelled")
+            {
+                Check(window.UnlabelledPanel.Visibility == Visibility.Visible, "Expected UnlabelledPanel visible when unlabelledImport is advertised");
+                window.IncludeUnlabelledCheck.IsChecked = true;
+                steps.Add("step-2-unlabelled-enabled");
+            }
             steps.Add("step-2-rules-configured");
 
             // Step 2 -> Step 3: review photos.
@@ -139,6 +145,23 @@ internal static class UiSelfCheck
                 steps.Add("step-3-empty-members-disabled");
                 window.Close();
                 WriteResult(resultFile, new CheckResult(true, mode, [.. steps], window.Tally.Text, null));
+                return 0;
+            }
+
+            if (mode == "background-unlabelled")
+            {
+                Check(activeSelection.UnlabelledSelectedCount > 0, "Expected unlabelled photos selected on Step 3");
+                Check(window.ApplyUnlabelledButton.Visibility == Visibility.Visible, "Expected ApplyUnlabelledButton visible on Step 3");
+                Click(window.Next);
+                await WaitUntil(() => window.CurrentStep == 4 && !window.IsBusy, "Step 4 send screen visible for background-unlabelled");
+                steps.Add("step-4-visible");
+                Click(window.Next);
+                await WaitUntil(() => window.IsFinished && !window.IsBusy, "Background unlabelled import finished", TimeSpan.FromSeconds(60));
+                Check(string.IsNullOrEmpty(window.Feedback.Text), $"Unexpected feedback after background-unlabelled run: '{window.Feedback.Text}'");
+                string details = window.Details.Text;
+                steps.Add("background-unlabelled-finished");
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], details, null));
                 return 0;
             }
 
