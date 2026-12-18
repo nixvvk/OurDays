@@ -59,12 +59,20 @@ function observeImages(){
  if(!imageObserver)imageObserver=new IntersectionObserver(entries=>{for(const entry of entries){if(!entry.isIntersecting)continue;const img=entry.target;imageObserver.unobserve(img);placeCrop(img);if(img.dataset.srcset){img.srcset=img.dataset.srcset;delete img.dataset.srcset}img.onload=()=>img.classList.add('loaded');img.onerror=()=>{img.classList.add('image-error');img.alt='Could not load the photo. Please open it again.'};img.src=img.dataset.src;delete img.dataset.src;}},{rootMargin:'220px 0px',threshold:.01});
  document.querySelectorAll('img[data-src]').forEach(img=>imageObserver.observe(img));
 }
+function yearEdges(){
+ const bar=$('#year-nav');
+ bar.classList.toggle('more-left',bar.scrollLeft>1);
+ bar.classList.toggle('more-right',bar.scrollLeft+bar.clientWidth<bar.scrollWidth-1);
+}
+$('#year-nav').onscroll=yearEdges;
+window.addEventListener('resize',yearEdges);
 function renderNavigation(){
  const years=AlbumCore.navigationYears(state.years);
  $('#year').innerHTML=years.map(y=>`<option value="${esc(y.year)}">${esc(yearLabel(y.year))}</option>`).join('');
  $('#year').value=state.year;
  $('#year-nav').innerHTML=years.map(y=>{const n=state.fav&&favourites?[...favourites.values()].filter(v=>v===String(y.year)).length:AlbumCore.countYear(y,state.family,state.place,state.match,activePrefs());return `<button data-year="${esc(y.year)}" aria-current="${y.year===state.year?'date':'false'}" ${!n?'class="year-empty"':''}>${esc(yearLabel(y.year))}<small>${photoCount(n)}</small></button>`}).join('');
  const active=$('#year-nav [aria-current="date"]'),nav=$('#year-nav');if(active)nav.scrollLeft=Math.max(0,active.offsetLeft-nav.offsetLeft-(nav.clientWidth-active.offsetWidth)/2);
+ yearEdges();
  const index=state.years.findIndex(y=>y.year===state.year);$('#newer-year').disabled=index<=0;$('#older-year').disabled=index>=state.years.length-1;
  document.querySelectorAll('[data-year]').forEach(b=>b.onclick=()=>changeYear(b.dataset.year));
  const places=new Map();for(const y of state.years)for(const name of Object.keys(y.places||{}))places.set(name,(places.get(name)||0)+AlbumCore.countYear(y,state.family,name,state.match,activePrefs()));
@@ -233,11 +241,11 @@ function renderEvent(){
  const adminPage = Locale.lang === 'uk' ? '/admin-uk.html' : '/admin.html';
  reviewLink.href = adminPage + '?event=' + encodeURIComponent(state.current.id) + '&year=' + state.year;
 
- const e=state.current,pics=visible(e),allUnhidden=FamilyFilter.unhidden(e),nonPeoplePics=allUnhidden.filter(p=>(state.place==='all'||AlbumCore.photoCountry(p,e)===state.place)&&(!state.fav||!favourites||favourites.has(p.id))),p=cover(e),days=new Map();if(!pics.length){$('#lightbox').close();$('#event-content').innerHTML=nonPeoplePics.length?`<div class="empty"><h2>${esc(Locale.eventTitle(e))}</h2><p>These photos are hidden by your current people filter.</p><p><button type="button" class="primary first-photos" id="show-event-photos">Show added photos</button></p></div>`:allUnhidden.length?`<div class="empty"><h2>${esc(Locale.eventTitle(e))}</h2><p>No photos in this event match the current filters.</p></div>`:`<div class="empty"><h2>${esc(Locale.eventTitle(e))}</h2><p>No photos to display. Hidden photos can be restored by an administrator on the Hidden photos page.</p></div>`;$('#show-event-photos')?.addEventListener('click',()=>{const needed=new Set(state.family);for(const photo of nonPeoplePics){for(const id of FamilyFilter.people(photo))needed.add(id);if(photo.pet===true)for(const m of FamilyFilter.groupMembers('pets'))needed.add(m.id)}state.family=[...needed];if(state.match==='all')state.match='any';state.fromLink=true;syncURL(true);render();renderEvent()});return}
+ const e=state.current,pics=visible(e),allUnhidden=FamilyFilter.unhidden(e),nonPeoplePics=allUnhidden.filter(p=>(state.place==='all'||AlbumCore.photoCountry(p,e)===state.place)&&(!state.fav||!favourites||favourites.has(p.id))),p=cover(e),days=new Map();if(!pics.length){$('#lightbox').close();$('#event-content').innerHTML=nonPeoplePics.length?`<div class="empty"><h2 id="event-title">${esc(Locale.eventTitle(e))}</h2><p>These photos are hidden by your current people filter.</p><p><button type="button" class="primary first-photos" id="show-event-photos">Show added photos</button></p></div>`:allUnhidden.length?`<div class="empty"><h2 id="event-title">${esc(Locale.eventTitle(e))}</h2><p>No photos in this event match the current filters.</p></div>`:`<div class="empty"><h2 id="event-title">${esc(Locale.eventTitle(e))}</h2><p>No photos to display. Hidden photos can be restored by an administrator on the Hidden photos page.</p></div>`;$('#show-event-photos')?.addEventListener('click',()=>{const needed=new Set(state.family);for(const photo of nonPeoplePics){for(const id of FamilyFilter.people(photo))needed.add(id);if(photo.pet===true)for(const m of FamilyFilter.groupMembers('pets'))needed.add(m.id)}state.family=[...needed];if(state.match==='all')state.match='any';state.fromLink=true;syncURL(true);render();renderEvent()});return}
  for(const photo of pics){const day=photoDayKey(photo);if(!days.has(day))days.set(day,[]);days.get(day).push(photo)}
  const gps=pics.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon));
  const hd=heroDate(e),exactDays=[...days.keys()].filter(d=>d.length===10).length;
- $('#event-content').innerHTML=`<div class="event-hero">${imageHTML(p,Locale.eventTitle(e))}<div class="hero-shade"></div><div class="event-hero-text">${hd?`<p>${esc(hd)}</p>`:''}<h2>${esc(Locale.eventTitle(e))}</h2><p>${txt(e.place)}</p></div></div><div class="event-body"><section>${pics.length===allUnhidden.length&&state.place==='all'?'':`<p class="event-filter-note">Showing ${pics.length} of ${allUnhidden.length} event photos matching the current filters</p>`}<h3>The story</h3>${e.notes?`<p class="event-notes">${txt(e.notes)}</p>`:`<div class="notes-empty">These photos captured the moment.${canEdit?'<button id="add-notes">Add a memory</button>':''}</div>`}<div class="chronicle">${[...days].map(([day,photos])=>{const dl=fmt(day);return `<div class="day-heading">${dl?`${esc(dl)} · `:''}${photoCount(photos.length)}</div><div class="photo-grid">${AlbumCore.stackTiles(photos,e.stacks).map(tile=>eventTile(tile,e,p,day,reviewLink.href)).join('')}</div>`}).join('')}</div>${!readOnly&&e.hiddenPhotos?.length?`<a class="restore-button" href="/admin.html">Hidden photos (${e.hiddenPhotos.length}) — on the administrator page</a>`:''}</section><aside class="event-aside"><h3>Our places</h3><div class="event-map" id="event-map"></div><div class="event-facts"><p>${txt(e.place)}</p>${e.route?.length>1?`<p class="event-route">Route: ${e.route.map(txt).join(' → ')}</p>`:''}${pics.some(p=>p.locationInferred)?'<p class="location-note">Photos without GPS were grouped using nearby dates and family tags. Only original GPS coordinates are shown on the map.</p>':''}${e.locationEvidence==='dates-only'?'<p class="location-note">This event was grouped by date. The location is not yet known.</p>':''}<p>${photoCount(pics.length)}${exactDays?` · ${Locale.count(exactDays,'day')}`:''}</p><p>${gps.length?'Locations from photo GPS coordinates.':'These photos have no GPS coordinates.'}</p></div></aside></div>`;
+ $('#event-content').innerHTML=`<div class="event-hero">${imageHTML(p,Locale.eventTitle(e))}<div class="hero-shade"></div><div class="event-hero-text">${hd?`<p>${esc(hd)}</p>`:''}<h2 id="event-title">${esc(Locale.eventTitle(e))}</h2><p>${txt(e.place)}</p></div></div><div class="event-body"><section>${pics.length===allUnhidden.length&&state.place==='all'?'':`<p class="event-filter-note">Showing ${pics.length} of ${allUnhidden.length} event photos matching the current filters</p>`}<h3>The story</h3>${e.notes?`<p class="event-notes">${txt(e.notes)}</p>`:`<div class="notes-empty">These photos captured the moment.${canEdit?' <button id="add-notes">Add a memory</button>':''}</div>`}<div class="chronicle">${[...days].map(([day,photos])=>{const dl=fmt(day);return `<div class="day-heading">${dl?`${esc(dl)} · `:''}${photoCount(photos.length)}</div><div class="photo-grid">${AlbumCore.stackTiles(photos,e.stacks).map(tile=>eventTile(tile,e,p,day,reviewLink.href)).join('')}</div>`}).join('')}</div>${!readOnly&&e.hiddenPhotos?.length?`<a class="restore-button" href="/admin.html">Hidden photos (${e.hiddenPhotos.length}) — on the administrator page</a>`:''}</section><aside class="event-aside"><h3>Our places</h3><div class="event-map" id="event-map"></div><div class="event-facts"><p>${txt(e.place)}</p>${e.route?.length>1?`<p class="event-route">Route: ${e.route.map(txt).join(' → ')}</p>`:''}${pics.some(p=>p.locationInferred)?'<p class="location-note">Photos without GPS were grouped using nearby dates and family tags. Only original GPS coordinates are shown on the map.</p>':''}${e.locationEvidence==='dates-only'?'<p class="location-note">This event was grouped by date. The location is not yet known.</p>':''}<p>${photoCount(pics.length)}${exactDays?` · ${Locale.count(exactDays,'day')}`:''}</p><p>${gps.length?'Locations from photo GPS coordinates.':'These photos have no GPS coordinates.'}</p></div></aside></div>`;
  $('#add-notes')?.addEventListener('click',openEdit);
  document.querySelectorAll('[data-photo]').forEach(b=>b.onclick=()=>openLight(b.dataset.photo));
  document.querySelectorAll('#event-content [data-stack]').forEach(b=>b.onclick=()=>openStack(b.dataset.stack));
@@ -349,6 +357,16 @@ async function paintMap(el,points,clickable){
  el.innerHTML='<p class="map-loading">Loading map…</p>';
  try{if(!worldPromise)worldPromise=fetch('/world.json').then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>state.world=data).catch(err=>{worldPromise=null;throw err});await worldPromise;if(el.isConnected)drawMap(el,points,clickable)}catch(err){if(el.isConnected)el.innerHTML='<p class="map-loading">Could not load the map. Places are listed below.</p>'}
 }
+function mapLabelPosition(px,py,width,height,occupied,W,H){
+ const gap=12;
+ for(const x of [px+gap,px-gap-width,px-width/2]){
+  for(const y of [py-gap-height,py+gap]){
+   if(x<4||x+width>W-4||y<4||y+height>H-4)continue;
+   if(!occupied.some(b=>x<b.x+b.width+4&&x+width+4>b.x&&y<b.y+b.height+4&&y+height+4>b.y))return {x,y,width,height};
+  }
+ }
+ return null;
+}
 function drawMap(el,raw,clickable){
  if(!raw.length){el.innerHTML='<div class="empty muted">These events have no GPS coordinates yet.</div>';return}
  const unique=new Map();raw.forEach(p=>{const key=`${Math.round(p.lat*10)}:${Math.round(p.lon*10)}`;if(!unique.has(key))unique.set(key,p)});const points=[...unique.values()];
@@ -359,8 +377,27 @@ function drawMap(el,raw,clickable){
  const ratio=W/H/Math.cos(cy*Math.PI/180);if(dx/dy<ratio)dx=dy*ratio;else dy=dx/ratio;
  const x=v=>(v-(cx-dx/2))/dx*W,y=v=>H-(v-(cy-dy/2))/dy*H;
  let shapes='';for(const f of state.world?.features||[]){const polygons=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;for(const polygon of polygons){const outer=polygon[0];if(!outer.some(([lon,lat])=>lon>cx-dx&&lon<cx+dx&&lat>cy-dy&&lat<cy+dy))continue;const d=polygon.map(ring=>ring.map(([lon,lat],i)=>`${i?'L':'M'}${x(lon).toFixed(2)},${y(lat).toFixed(2)}`).join(' ')+'Z').join(' ');shapes+=`<path class="map-land" d="${d}"/>`}}
- const labels=new Map();for(const p of points){if(!labels.has(p.label))labels.set(p.label,p)}
- el.innerHTML=`<svg class="map-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Map of photo locations"><defs><pattern id="grid-${clickable?'all':'event'}" width="80" height="70" patternUnits="userSpaceOnUse"><path d="M80 0H0V70" class="map-grid"/></pattern></defs><rect width="800" height="420" fill="url(#grid-${clickable?'all':'event'})"/>${shapes}${points.map(p=>`<circle class="map-pin" cx="${x(p.lon)}" cy="${y(p.lat)}" r="${clickable?5:6}" ${clickable?`data-pin="${p.id}" tabindex="0" role="button" aria-label="${txt(p.label)}"`:''}><title>${txt(p.label)} · ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</title></circle>`).join('')}${[...labels.values()].slice(0,8).map(p=>`<text class="map-label" x="${Math.min(Math.max(x(p.lon)+10,10),650)}" y="${Math.min(Math.max(y(p.lat)-10,20),400)}">${txt(p.label.split(',')[0].split(' · ')[0])}</text>`).join('')}</svg><div class="map-toolbar"><button data-zoom="in" aria-label="Zoom in">+</button><button data-zoom="out" aria-label="Zoom out">−</button></div><div class="map-credit">Offline map · Natural Earth · Photo GPS</div>`;
+ const labels=new Map(),pins=[];
+ for(const point of points){
+  const px=x(point.lon),py=y(point.lat);
+  if(px<0||py<0||px>W||py>H)continue;
+  pins.push({x:px-7,y:py-7,width:14,height:14});
+  const name=point.label.split(',')[0].split(' · ')[0];
+  if(name&&!['Location not yet set','No location','Location on the map'].includes(name)&&!labels.has(name))labels.set(name,point);
+ }
+ el.innerHTML=`<svg class="map-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Map of photo locations"><defs><pattern id="grid-${clickable?'all':'event'}" width="80" height="70" patternUnits="userSpaceOnUse"><path d="M80 0H0V70" class="map-grid"/></pattern></defs><rect width="800" height="420" fill="url(#grid-${clickable?'all':'event'})"/>${shapes}${points.map(p=>`<circle class="map-pin" cx="${x(p.lon)}" cy="${y(p.lat)}" r="${clickable?5:6}" ${clickable?`data-pin="${p.id}" tabindex="0" role="button" aria-label="${txt(p.label)}"`:''}><title>${txt(p.label)} · ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</title></circle>`).join('')}${[...labels.keys()].slice(0,8).map(name=>`<text class="map-label">${txt(name)}</text>`).join('')}</svg><div class="map-toolbar"><button data-zoom="in" aria-label="Zoom in">+</button><button data-zoom="out" aria-label="Zoom out">−</button></div><div class="map-credit">Offline map · Natural Earth · Photo GPS</div>`;
+ // Measure translated labels in viewBox units. Pins keep their own titles
+ // and actions even when the map is too crowded to print every name.
+ const anchors=[...labels.values()];
+ const measured=[...el.querySelectorAll('.map-label')].map(node=>({node,box:node.getBBox()}));
+ measured.forEach(({node,box},index)=>{
+  const point=anchors[index],px=x(point.lon),py=y(point.lat);
+  const position=mapLabelPosition(px,py,box.width,box.height,pins,W,H);
+  if(!position){node.remove();return}
+  node.setAttribute('x',position.x-box.x);
+  node.setAttribute('y',position.y-box.y);
+  pins.push(position);
+ });
  el.querySelector('[data-zoom="in"]').onclick=()=>{zoom=Math.min(zoom*1.5,4);paint()};el.querySelector('[data-zoom="out"]').onclick=()=>{zoom=Math.max(zoom/1.5,.4);paint()};el.querySelectorAll('[data-pin]').forEach(pin=>{pin.onclick=()=>openEvent(pin.dataset.pin);pin.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openEvent(pin.dataset.pin)}}});
  }paint();
 }
@@ -392,7 +429,7 @@ $('#select-family').onclick=()=>{
  }
  syncURL(true);render();
 };
-for(const b of document.querySelectorAll('[data-kind]'))b.onclick=()=>{state.kind=b.dataset.kind;syncURL(true);updateKindButtons();render()};
+for(const b of document.querySelectorAll('[data-kind]'))b.onclick=()=>{state.kind=b.dataset.kind;if(state.kind==='all')state.fav=false;syncURL(true);updateKindButtons();render()};
 $('#album-tab').onclick=()=>setMode('album');$('#places-tab').onclick=()=>setMode('places');
 $('.brand').onclick=e=>{e.preventDefault();resetFilters();setMode('album');window.scrollTo({top:0,behavior:'smooth'})};
 $('#close-event').onclick=()=>closeEvent();$('#close-stack').onclick=()=>$('#stack-dialog').close();$('#event-dialog').addEventListener('cancel',()=>{history.replaceState(null,'',location.pathname+AlbumCore.searchState(state));observeImages()});
