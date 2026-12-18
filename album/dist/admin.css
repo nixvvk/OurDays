@@ -463,8 +463,32 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .admin-page .settings-actions button{width:auto;max-width:100%;white-space:normal!important;min-height:42px}
 .admin-page .settings-language,.admin-page .account-form,.admin-page .account-form label,.admin-page .account-form input,.admin-page .account-form button,.admin-page .admin-event-head button,.admin-page .held-group button{min-width:0;max-width:100%}
 .admin-page fieldset,.account-form,.held-group,#series-intro,.stack-row,.admin-page .admin-event{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;margin:14px 0}
-.home-row-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 14px}
-.homes-rules label{display:block;margin:8px 0}.homes-rules input[type="number"]{display:block;width:100%;max-width:220px;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:var(--surface);color:var(--ink)}
+#homes-form{container-type:inline-size}
+#homes-form fieldset{min-width:0;padding:12px 16px 14px;margin:12px 0}
+#homes-form legend{padding:0 6px;font-size:.9375rem;font-weight:600}
+.home-row-grid,.homes-rule-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;align-items:end}
+.home-row-grid label,.homes-rule-fields label{margin:0;min-width:0;color:var(--muted);font-size:.8125rem;line-height:1.4}
+#homes-form input:not([type=checkbox]){display:block;width:100%;min-width:0;max-width:100%;margin:4px 0 0;padding:7px 10px;min-height:40px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:.9375rem;line-height:1.4;background:var(--surface);color:var(--ink)}
+.homes-rule-fields .settings-check{margin:0;min-height:40px;font-size:.875rem;color:var(--ink);cursor:pointer}
+.homes-rule-fields input[type=checkbox]{flex:none;width:18px;height:18px;margin:0;accent-color:var(--green)}
+#homes-form small{display:block;color:var(--muted);font-size:.8125rem;line-height:1.45}
+.home-row-grid small{grid-column:span 2;align-self:center}
+.home-row-footer{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;justify-content:space-between;margin-top:10px;padding-top:6px;border-top:1px solid var(--line)}
+#homes-form [data-home-remove]{font-size:.8125rem;color:var(--danger-ink);min-height:34px}
+#home-add{padding:8px 14px;border:1px solid var(--line);border-radius:9px;background:var(--surface)}
+#homes-error{color:var(--danger-ink);font-size:.875rem}
+#homes-error:empty,#homes-preview[hidden],#homes-form button[hidden],#homes-form .settings-actions:not(:has(button:not([hidden]))){display:none}
+#homes-preview{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px;margin-top:14px;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--tint);scroll-margin-block:90px}
+#homes-preview>[role=status]{flex:1 1 24rem;min-width:0;overflow-wrap:anywhere}
+#homes-preview-detail{margin:4px 0;font-size:.9375rem;font-variant-numeric:tabular-nums}
+#homes-apply{width:auto;max-width:100%;white-space:normal}
+@container(min-width:48rem){.home-row-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container(max-width:26rem){
+ .home-row-grid,.homes-rule-fields{grid-template-columns:minmax(0,1fr)}
+ .home-row-grid small{grid-column:auto}
+ #homes-form .primary{width:100%}
+}
+@media(pointer:coarse){#homes-form input:not([type=checkbox]){font-size:1rem;min-height:44px}}
 #admin-turns [hidden]{display:none!important}
 #admin-turns .turn-check{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
 .turn-check small{display:block;color:var(--muted);margin-top:5px}

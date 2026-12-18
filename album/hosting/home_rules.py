@@ -65,7 +65,7 @@ def protected(db):
         UNION SELECT event FROM event_series_choices UNION SELECT event FROM series UNION SELECT event FROM photo_stacks""")}
 
 
-def regroup(db, uploads, group, homes):
+def regroup(db, uploads, group, homes, hidden):
     locked = protected(db)
     original, photos, owner, taken = {}, {}, {}, set()
     for key, raw in db.execute('SELECT id,payload FROM upload_events ORDER BY id'):
@@ -93,7 +93,7 @@ def regroup(db, uploads, group, homes):
             key = 'uploaded-event-'+digest(sorted(p['id'] for p in rows))[:32]
         if key in result or (key in taken and key not in original) or key in locked:
             raise FileExistsError
-        moved += sum(owner[p['id']]!=key for p in rows)
+        moved += sum(owner[p['id']]!=key and p['id'] not in hidden for p in rows)
         if same and old.get('kind')==g['kind'] and old.get('title')==g['title'] and old.get('place')==g['place']:
             result[key] = original[key]
             continue
@@ -105,8 +105,21 @@ def regroup(db, uploads, group, homes):
             cover=old['cover'] if same else rows[0]['id'], hiddenPhotos=[]))
     if sum(len(g['photoIds']) for g in groups)!=len(photos):
         raise FileExistsError
-    total = sum(not e.get('deleted') and bool(e['photos']) for e in uploads.events())
-    counts = dict(before=total,after=total-len(original)+len(result),moved=moved)
+    # Match the library's visible events. A day can become a trip without changing ID.
+    def visible(event):
+        excluded = set(event.get('hiddenPhotos', []))
+        return not event.get('deleted') and any(p['id'] not in hidden and p['id'] not in excluded
+                                                for p in event['photos'])
+
+    before = {e['id']: e.get('kind') for e in uploads.events() if visible(e)}
+    after = {key: kind for key, kind in before.items() if key not in original}
+    for key, raw in result.items():
+        event = json.loads(raw)
+        if visible(event):
+            after[key] = event.get('kind')
+    counts = dict(before=len(before), after=len(after), moved=moved,
+                  tripsBefore=sum(k == 'trip' for k in before.values()),
+                  tripsAfter=sum(k == 'trip' for k in after.values()))
     for key in list(original):
         if original[key]==result.get(key):
             del original[key],result[key]
@@ -139,7 +152,7 @@ def change(admin, db, action, body, stamp, *, retry=3):
         db.execute('DELETE FROM home_undo')
     else:
         new, clean = check(body)
-        counts, remove, write = regroup(db,uploads,new['grouping'],clean)
+        counts, remove, write = regroup(db,uploads,new['grouping'],clean,admin.hidden_ids())
         prior = db.execute("SELECT * FROM settings WHERE key LIKE 'grouping.%' ORDER BY key").fetchall()
         generation = db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()
         ticket = digest([generation,prior,new,counts,remove,write,row])

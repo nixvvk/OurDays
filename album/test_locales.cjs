@@ -746,7 +746,7 @@ for(const lang of ['en','uk']){
    if(url==='/api/admin/homes')return status404
     ?{ok:false,status:404,json:async()=>({error:'Not found'})}
     :{ok:true,status:200,json:async()=>({homes:[{id:'h1',name:'Base',place:'Harbour Town',lat:10.5,lon:20.5,from:'2023-01-01',until:null}],grouping:{awayKm:50,bridgeKm:25,weeklyHomeGroups:true},undo:undoKey})};
-   if(url==='/api/admin/homes/preview')return {ok:true,status:200,json:async()=>({before:42,after:39,moved:11,ticket:'tk-h1'})};
+   if(url==='/api/admin/homes/preview')return {ok:true,status:200,json:async()=>({before:42,after:39,tripsBefore:0,tripsAfter:2,moved:11,ticket:'tk-h1'})};
    if(url==='/api/admin/homes/apply'){
     if(conflictOnApply)return {ok:false,status:409,json:async()=>({error:'Changed'})};
     undoKey='u-h1';
@@ -761,6 +761,35 @@ for(const lang of ['en','uk']){
   assert.equal(awayInput.value,50);
   assert.equal(weeklyInput.checked,true);
   assert.equal(node('#homes-undo').hidden,true);
+  const pair={homeLat:{value:''},homeLon:{value:''}};
+  const row={dataset:{homeId:'h1'},querySelector:s=>pair[s.match(/name="([^"]+)"/)[1]]||{value:s.includes('homeName')?'Nest':''}};
+  const paste=(name,text)=>{
+   let prevented=false;
+   ctx.pasteHomeCoordinates({target:{name,closest:()=>row},clipboardData:{getData:()=>text},preventDefault(){prevented=true}});
+   return prevented;
+  };
+  homeRows=[row];
+  assert.equal(paste('homePlace','10.5, 15.4'),false);
+  assert.equal(paste('homeLat','10,125'),false);
+  assert.equal(paste('homeLat','10.6, 12.4, 8'),false);
+  for(const [name,text] of [['homeLat',' 12.3456789, -34.456789 '],['homeLon','12,3456789; −34,456789'],['homeLat','12.3456789,-34.456789'],['homeLon','12,3456789 -34,456789']]){
+   pair.homeLat.value=pair.homeLon.value='';
+   assert.equal(paste(name,text),true);
+   const home=ctx.readHomesPayload().homes[0];
+   assert.equal(home.lat,12.3456789);
+   assert.equal(home.lon,-34.456789);
+  }
+  for(const bad of ['',' ','90.01','-91','9e1','0xff','20°','1,2.3']){
+   pair.homeLat.value=bad;
+   assert.equal(await ctx.previewHomes(),false);
+  }
+  pair.homeLat.value='0';
+  pair.homeLon.value='-180,01';
+  assert.equal(await ctx.previewHomes(),false);
+  pair.homeLon.value='-179,5';
+  assert.equal(ctx.readHomesPayload().homes[0].lon,-179.5);
+  homeRows.push(makeRow({id:'h2',name:'Port',lat:10,lon:20,from:'2020-01-02'}));
+  assert.equal(await ctx.previewHomes(),false);
   homeRows=[makeRow({id:'h1',name:'Base',place:'Harbour Town',lat:10.5,lon:20.5,from:'2023-01-01',until:''})];
   // Invalid awayKm stops before /preview.
   awayInput.value='5000';
@@ -776,6 +805,15 @@ for(const lang of ['en','uk']){
   assert.equal(node('#homes-preview').hidden,false);
   assert.match(node('#homes-preview-title').textContent,/11/);
   assert.match(node('#homes-preview-detail').textContent,/42.*39/);
+  assert.match(node('#homes-preview-detail').textContent,lang==='uk'?/Поїздки 0 → 2/:/Trips 0 → 2/);
+  assert.equal(paste('homeLon','10.02, 11.03'),true);
+  assert.equal(node('#homes-preview').hidden,true);
+  assert.equal(await ctx.applyHomes(),false);
+  const stale=ctx.previewHomes();
+  ctx.clearHomesPreview();
+  assert.equal(await stale,false);
+  assert.equal(node('#homes-preview').hidden,true);
+  assert.equal(await ctx.previewHomes(),true);
   // 409 on apply clears stale preview and asks to preview again.
   conflictOnApply=true;
   assert.equal(await ctx.applyHomes(),false);
