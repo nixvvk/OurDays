@@ -22,16 +22,15 @@ def classify(scores, threshold):
 
 
 class Visible:
-    """Reuse the event snapshot across our own writes, invalidate on another writer."""
+    """Invalidate the snapshot on album changes, not unrelated index or progress writes."""
     def __init__(self, admin, db):
         self.admin, self.db = admin, db
-        self.version = None
         self.refresh()
         self.start = dict(db.execute("SELECT photo,decided_at FROM review_items WHERE kind='sensitive'"))
 
     def refresh(self):
         db = self.db
-        version = db.execute('PRAGMA data_version').fetchone()
+        version = self.admin.fingerprint(db)
         events = self.admin.store.events()
         hidden = self.admin.store.purged(db)
         self.photos, self.events = {}, {}
@@ -49,12 +48,12 @@ class Visible:
     def hold(self, photo):
         admin, db, key = self.admin, self.db, photo['id']
         # Never hold a write lock while reading the album or running inference.
-        for _ in range(5):
-            if self.version != db.execute('PRAGMA data_version').fetchone():
+        for attempt in range(5):
+            if attempt:
                 self.refresh()
             with admin.import_review_lock, db:
                 db.execute('BEGIN IMMEDIATE')
-                if self.version != db.execute('PRAGMA data_version').fetchone():
+                if self.version != admin.fingerprint(db):
                     db.rollback()
                     continue
                 current = self.photos.get(key)
@@ -72,6 +71,7 @@ class Visible:
                 db.execute("""INSERT OR REPLACE INTO review_items(kind,photo,score,source,created_at)
                               VALUES('sensitive',?,0,?,?)""",
                            (key, SOURCE, datetime.datetime.now(datetime.timezone.utc).isoformat()))
+                self.version = admin.fingerprint(db)
             for event in events:
                 event['hiddenPhotos'] = event.get('hiddenPhotos', []) + [key]
             return True

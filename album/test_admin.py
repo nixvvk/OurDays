@@ -3718,6 +3718,23 @@ class AlbumExposureTests(AdminBase):
   self.assertEqual((state['state'],state['skipped'],state['hidden']),('stopped',1,0))
   self.assertEqual(self.visible(),set())
   self.assertEqual(self.proposals(),[])
+ def test_background_index_writes_do_not_lose_holds_or_reload_the_album(self):
+  from hosting import privacy_scan
+  self.login()
+  admin=self.server.admin
+  refresh=privacy_scan.Visible.refresh
+  reads=[]
+  def concurrent(instance):
+   refresh(instance)
+   # Imitate a background writer after every snapshot read.
+   admin.log('test-write')
+   reads.append(True)
+  with patch.object(privacy_scan.Visible,'refresh',concurrent), self.reader(lambda _:self.scores(.8)):
+   self.assertEqual(self.request(self.route,self.start)[0],200)
+   state=self.wait()
+  self.assertEqual((state['checked'],state['hidden'],state['errors']),(3,3,0))
+  self.assertEqual(len(reads),1)
+  self.assertFalse(self.visible())
  def test_every_match_remains_hidden_even_in_one_event(self):
   self.login()
   with self.reader(lambda p:self.scores(.4)):
