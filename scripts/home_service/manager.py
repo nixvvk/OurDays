@@ -263,6 +263,7 @@ class Manager:
         try:
             with maintenance.local_pause(original):
                 snapshot(self.folder, scratch / "before", total, scratch / "media-cache")
+                shutil.rmtree(scratch / "media-cache", ignore_errors=True)
         except BaseException:
             recovery.say("Copy failed · Restarting previous version / Помилка копіювання · Запуск попередньої версії")
             try:

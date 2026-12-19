@@ -118,9 +118,14 @@ def inventory(service, backup):
                 require(path.name in DATA)
             items[path] = tuple(tree(path))
     require({p.name for p in items} >= DATA - {"pages-build"})
+    try:
+        family = read(folder / "family.json")
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(UNSAFE) from exc
     require(all((folder / p).is_dir() for p in ("web", "uploads")) and
             (folder / "web/index.html").is_file() and (folder / "uploads/originals").is_dir()
-            and read(folder / "family.json").get("members"))
+            and isinstance(family, dict) and isinstance(family.get("site"), dict)
+            and isinstance(family.get("members"), list))
     config = settings(folder)
     if backup is not None:
         # Never choose a second disk for the caller. Bind it to the last completed

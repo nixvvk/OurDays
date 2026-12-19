@@ -176,9 +176,14 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
 
     def test_native_specifications(self):
         command = ["/opt/a path/python", "-I", "-B", "/x/$home%/host.py"]
-        self.assertEqual(plistlib.loads(native.plist(command))["ProgramArguments"], command)
+        parsed = plistlib.loads(native.plist(command))
+        self.assertEqual(parsed["ProgramArguments"], command)
+        self.assertEqual(parsed["SoftResourceLimits"], {"NumberOfFiles": 10240})
+        self.assertNotIn("SoftResourceLimits", plistlib.loads(native.plist(command, limits=False)))
         self.assertEqual(plistlib.loads(native.plist(command, "tester"))["UserName"], "tester")
         self.assertIn('"/x/$$home%%/host.py"', native.unit(command))
+        self.assertIn("\nLimitNOFILE=10240\n", native.unit(command))
+        self.assertNotIn("LimitNOFILE", native.unit(command, limits=False))
         self.assertIn("\nIPAddressDeny=any\n", native.unit(command))
         self.assertIn("IPAddressAllow=localhost link-local 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7\n", native.unit(command))
         with self.assertRaises(ValueError):
@@ -188,6 +193,81 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
             self.assertEqual(run.call_args.kwargs["env"]["OURDAYS_BOOT"], "yes")
             self.assertIn("-RunLevel Limited", run.call_args.args[0][-1])
             self.assertNotIn("-Force", run.call_args.args[0][-1])
+
+    def test_native_remove_accepts_current_and_legacy_definitions(self):
+        command = [sys.executable, "-I", "-B", str(self.root / "host.py")]
+        fake_pwd = Mock(getpwuid=Mock(return_value=Mock(pw_name="tester")))
+        agent = self.base / "Library/LaunchAgents" / (native.LABEL + ".plist")
+        agent.parent.mkdir(parents=True)
+        with (patch.object(native.sys, "platform", "darwin"),
+              patch.dict(sys.modules, {"pwd": fake_pwd}),
+              patch.object(native.os, "getuid", return_value=501, create=True),
+              patch.object(Path, "home", return_value=self.base),
+              patch.object(native.subprocess, "check_call") as run):
+            for limits in (True, False):
+                agent.write_bytes(native.plist(command, limits=limits))
+                native.register(self.root, sys.executable, False, remove=True)
+                self.assertFalse(agent.exists())
+            agent.write_bytes(native.plist([*command, "--unexpected"]))
+            with self.assertRaisesRegex(RuntimeError, "Service definition changed"):
+                native.register(self.root, sys.executable, False, remove=True)
+            self.assertTrue(agent.exists())
+            agent.unlink()
+            self.assertEqual(run.call_count, 2)
+
+        service_file = self.base / ".config/systemd/user/ourdays.service"
+        service_file.parent.mkdir(parents=True)
+        with (patch.object(native.sys, "platform", "linux"),
+              patch.object(Path, "home", return_value=self.base),
+              patch.object(native.subprocess, "check_call") as run):
+            for limits in (True, False):
+                service_file.write_bytes(native.unit(command, limits=limits).encode("utf-8"))
+                native.register(self.root, sys.executable, False, remove=True)
+                self.assertFalse(service_file.exists())
+            service_file.write_bytes(native.unit([*command, "--unexpected"]).encode("utf-8"))
+            with self.assertRaisesRegex(RuntimeError, "Service definition changed"):
+                native.register(self.root, sys.executable, False, remove=True)
+            self.assertTrue(service_file.exists())
+            service_file.unlink()
+            self.assertEqual(run.call_count, 4)
+
+    def test_runner_caches_control_and_display_json_until_stat_changes(self):
+        import os
+        from home_service import runner
+        job_path = self.base / "job.json"
+        display_path = self.base / "display.json"
+        write(job_path, {"mode": "active", "nonce": "a" * 24, "release": "first"})
+        job_cache = runner.CachedJson(job_path)
+        display_cache = runner.CachedJson(display_path, missing_none=True)
+        with patch.object(runner, "read", wraps=runner.read) as spy:
+            for _ in range(5):
+                self.assertEqual(job_cache()["mode"], "active")
+            self.assertEqual(spy.call_count, 1)
+            prior = job_path.stat()
+            write(job_path, {"mode": "pause", "nonce": "b" * 24, "release": "first"})
+            os.utime(job_path, ns=(prior.st_atime_ns, prior.st_mtime_ns))
+            self.assertEqual(job_cache()["mode"], "pause")
+            self.assertEqual(job_cache()["nonce"], "b" * 24)
+            self.assertEqual(spy.call_count, 2)
+            for _ in range(3):
+                self.assertEqual(job_cache()["mode"], "pause")
+            self.assertEqual(spy.call_count, 2)
+
+            self.assertIsNone(display_cache())
+            self.assertIsNone(display_cache())
+            self.assertEqual(spy.call_count, 2)
+            write(display_path, {"version": "0.0.1-a", "notes": "demo"})
+            self.assertEqual(display_cache()["version"], "0.0.1-a")
+            self.assertEqual(display_cache()["version"], "0.0.1-a")
+            self.assertEqual(spy.call_count, 3)
+            prior_display = display_path.stat()
+            write(display_path, {"version": "0.0.1-b", "notes": "demo"})
+            os.utime(display_path, ns=(prior_display.st_atime_ns, prior_display.st_mtime_ns))
+            self.assertEqual(display_cache()["version"], "0.0.1-b")
+            self.assertEqual(spy.call_count, 4)
+            display_path.unlink()
+            self.assertIsNone(display_cache())
+            self.assertEqual(spy.call_count, 4)
 
     def test_refuse_existing_and_unconfirmed_stop(self):
         self.folder.mkdir()
@@ -291,6 +371,185 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
         self.assertIn("Paused", output.getvalue())
         self.assertNotIn("changed.jpg", output.getvalue())
         self.assertNotIn(str(self.folder), output.getvalue())
+
+    def test_cow_plan_requires_mutable_space_only_and_preserves_single_link(self):
+        import os
+        originals = self.folder / "uploads/originals"
+        originals.mkdir(parents=True)
+        large = originals / "large.jpg"
+        large.write_bytes(b"p" * 262144)
+        (self.folder / "album.sqlite3").write_bytes(b"d" * 4096)
+        with patch.object(manager.recovery, "can_clone", return_value=True):
+            with patch.object(shutil, "disk_usage", return_value=Mock(free=16384)):
+                total, media = manager.recovery.plan(self.folder)
+                self.assertEqual(total, 266240)
+                self.assertEqual(len(media), 1)
+            with patch.object(shutil, "disk_usage", return_value=Mock(free=2048)):
+                with self.assertRaisesRegex(RuntimeError, r"8192 bytes.*2048 bytes"):
+                    manager.recovery.plan(self.folder)
+        with patch.object(manager.recovery, "can_clone", return_value=False), patch.object(
+                shutil, "disk_usage", return_value=Mock(free=16384)):
+            with self.assertRaisesRegex(RuntimeError, r"266240 bytes.*16384 bytes"):
+                manager.recovery.plan(self.folder)
+        cloned = self.base / "cloned.jpg"
+        if manager.recovery.clone_file(large, cloned):
+            self.assertEqual(cloned.read_bytes(), b"p" * 262144)
+            self.assertFalse(os.path.samefile(large, cloned))
+            self.assertEqual(large.lstat().st_nlink, 1)
+            self.assertEqual(cloned.lstat().st_nlink, 1)
+            large.write_bytes(b"updated")
+            self.assertEqual(cloned.read_bytes(), b"p" * 262144)
+
+    def test_settled_warm_media_skips_paused_rehash_unless_changed(self):
+        import os
+        import time
+        originals = self.folder / "uploads/originals"
+        originals.mkdir(parents=True)
+        settled = originals / "settled.jpg"
+        edited = originals / "edited.jpg"
+        tampered = originals / "tampered.jpg"
+        for file in (settled, edited, tampered):
+            file.write_bytes(b"before")
+        dbfile = self.folder / "album.sqlite3"
+        with closing(sqlite3.connect(dbfile)) as db:
+            db.execute("CREATE TABLE example(title TEXT)")
+        time.sleep(2.1)
+        cache = self.base / "warm-noncow"
+        before = self.base / "copy-noncow"
+        hashed = []
+        real_digest = manager.recovery.digest
+        real_copy_and_hash = manager.recovery.copy_and_hash
+        copied_count = [0]
+
+        def copy_then_settle(src, dst):
+            result = real_copy_and_hash(src, dst)
+            copied_count[0] += 1
+            if copied_count[0] == 3:
+                # Let staged files settle before warm()'s verification pass, as in a multi-second library copy.
+                time.sleep(2.1)
+            return result
+
+        def record_digest(path):
+            hashed.append(Path(path))
+            return real_digest(path)
+
+        with patch.object(manager.recovery, "clone_file", return_value=False):
+            total, media = manager.recovery.plan(self.folder)
+            with patch.object(manager.recovery, "copy_and_hash", side_effect=copy_then_settle):
+                manager.recovery.warm(self.folder, cache, media)
+            old = edited.stat()
+            edited.write_bytes(b"latest")
+            os.utime(edited, ns=(old.st_atime_ns, old.st_mtime_ns))
+            staged_tampered = cache / "uploads/originals/tampered.jpg"
+            old_staged = staged_tampered.stat()
+            staged_tampered.write_bytes(b"corrup")
+            os.utime(staged_tampered, ns=(old_staged.st_atime_ns, old_staged.st_mtime_ns))
+            with patch.object(manager.recovery, "digest", side_effect=record_digest):
+                manager.snapshot(self.folder, before, total, cache)
+        hashed_names = {p.name for p in hashed}
+        self.assertNotIn("settled.jpg", hashed_names)
+        self.assertIn("edited.jpg", hashed_names)
+        self.assertIn("tampered.jpg", hashed_names)
+        copied = before / "uploads/originals"
+        self.assertEqual((copied / "settled.jpg").read_bytes(), b"before")
+        self.assertFalse(os.path.samefile(copied / "settled.jpg", settled))
+        self.assertEqual((copied / "settled.jpg").lstat().st_nlink, 1)
+        self.assertEqual((copied / "edited.jpg").read_bytes(), b"latest")
+        self.assertEqual((copied / "tampered.jpg").read_bytes(), b"before")
+
+    def test_corrupt_warm_or_post_warm_staged_media_is_recopied_and_verified(self):
+        import os
+        originals = self.folder / "uploads/originals"
+        originals.mkdir(parents=True)
+        bad_warm = originals / "bad-warm.jpg"
+        post_warm = originals / "post-warm.jpg"
+        for file in (bad_warm, post_warm):
+            file.write_bytes(b"before")
+        dbfile = self.folder / "album.sqlite3"
+        with closing(sqlite3.connect(dbfile)) as db:
+            db.execute("CREATE TABLE example(title TEXT)")
+        cache = self.base / "warm-corrupt"
+        before = self.base / "copy-corrupt"
+        real_copy_and_hash = manager.recovery.copy_and_hash
+
+        def flaky_warm_copy(src, dst):
+            digest_bytes = real_copy_and_hash(src, dst)
+            if Path(src).name == "bad-warm.jpg":
+                Path(dst).write_bytes(b"bad")
+            return digest_bytes
+
+        hashed = []
+        real_digest = manager.recovery.digest
+
+        def record_digest(path):
+            hashed.append(Path(path))
+            return real_digest(path)
+
+        with patch.object(manager.recovery, "clone_file", return_value=False):
+            total, media = manager.recovery.plan(self.folder)
+            with patch.object(manager.recovery, "copy_and_hash", side_effect=flaky_warm_copy):
+                manager.recovery.warm(self.folder, cache, media)
+            # warm() must reject and unlink a staged file whose read-back digest mismatched.
+            self.assertFalse((cache / "uploads/originals/bad-warm.jpg").exists())
+            staged = cache / "uploads/originals/post-warm.jpg"
+            self.assertTrue(staged.is_file())
+            # Corrupt staged bytes immediately after warm-up, preserving size and mtime.
+            prior = staged.stat()
+            staged.write_bytes(b"corrup")
+            os.utime(staged, ns=(prior.st_atime_ns, prior.st_mtime_ns))
+            with patch.object(manager.recovery, "digest", side_effect=record_digest):
+                manager.snapshot(self.folder, before, total, cache)
+        copied = before / "uploads/originals"
+        self.assertEqual((copied / "bad-warm.jpg").read_bytes(), b"before")
+        self.assertEqual((copied / "post-warm.jpg").read_bytes(), b"before")
+        self.assertIn(copied / "bad-warm.jpg", hashed)
+        self.assertIn(copied / "post-warm.jpg", hashed)
+
+    def test_coarse_clock_creation_tick_tamper_with_delayed_stop_is_recopied(self):
+        import os
+        originals = self.folder / "uploads/originals"
+        originals.mkdir(parents=True)
+        photo = originals / "photo.jpg"
+        photo.write_bytes(b"before")
+        dbfile = self.folder / "album.sqlite3"
+        with closing(sqlite3.connect(dbfile)) as db:
+            db.execute("CREATE TABLE example(title TEXT)")
+        cache = self.base / "warm-coarse"
+        before = self.base / "copy-coarse"
+        clock = [10_000_000_000]
+        real_ctime = manager.recovery.change_time_ns
+
+        def coarse_ctime(path, info):
+            if cache in Path(path).parents:
+                return (clock[0] // 1_000_000_000) * 1_000_000_000
+            return real_ctime(path, info)
+
+        hashed = []
+        real_digest = manager.recovery.digest
+
+        def record_digest(path):
+            hashed.append(Path(path))
+            return real_digest(path)
+
+        with (patch.object(manager.recovery, "clone_file", return_value=False),
+              patch.object(manager.recovery, "change_time_ns", side_effect=coarse_ctime),
+              patch.object(manager.recovery.time, "time_ns", side_effect=lambda: clock[0])):
+            total, media = manager.recovery.plan(self.folder)
+            clock[0] = 10_200_000_000
+            manager.recovery.warm(self.folder, cache, media)
+            # Corrupt staged bytes during the same coarse creation tick (10s), preserving size and mtime.
+            staged = cache / "uploads/originals/photo.jpg"
+            prior = staged.stat()
+            clock[0] = 10_800_000_000
+            staged.write_bytes(b"corrup")
+            os.utime(staged, ns=(prior.st_atime_ns, prior.st_mtime_ns))
+            # Delay stop well past _SETTLE_NS before snapshotting.
+            clock[0] = 20_000_000_000
+            with patch.object(manager.recovery, "digest", side_effect=record_digest):
+                manager.snapshot(self.folder, before, total, cache)
+        copied = before / "uploads/originals/photo.jpg"
+        self.assertEqual(copied.read_bytes(), b"before")
+        self.assertIn(copied, hashed)
 
     def test_proxy_update_responds_while_copying_then_resumes(self):
         self.config["proxy_url"] = "https://photos.example.org"
@@ -483,6 +742,50 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
         self.assertEqual(list(self.folder.iterdir()), [ca.parent])
         self.assertEqual(ca.read_bytes(), b"untouched")
         self.assertTrue((self.root / "config.json").is_file())
+
+    def test_retire_allows_empty_initial_members_before_and_after_settings_member(self):
+        empty_family = self.base / "empty-family.json"
+        write(empty_family, dict(read(FAMILY), members=[]))
+
+        def prepare_empty(root, https):
+            release = self.release("first")
+            with (release / "album/home_album.py").open("a", encoding="utf-8") as file:
+                file.write("""
+original = build
+def build(*args, **kwargs):
+    from hosting import shared_edits
+    kwargs['document_check'] = lambda p: {'suspected': False, 'reason': ''}
+    server, facts = original(*args, **kwargs)
+    if not facts['admins']:
+        stamp = shared_edits.now()
+        with server.store.connect() as con:
+            con.execute('INSERT INTO admins VALUES(?,?,?,?,?)',
+                        ('tester', 'Tester', shared_edits.hash_password('fictional-test-only'), stamp, stamp))
+        facts['admins'] = ['Tester']
+    return server, facts
+""")
+            return release
+
+        manager.install(self.root, self.config, empty_family, False, prepare_empty, self.start)
+        service = manager.Manager(self.root)
+        service.pause()
+        service.request("exit")
+        saved_family = read(self.folder / "family.json")
+        self.assertEqual(saved_family["members"], [])
+        self.assertIn(self.folder / "family.json", inventory(service, None)[0])
+        for invalid in ({"site": {}, "members": "wrong"}, {"members": []}, []):
+            write(self.folder / "family.json", invalid)
+            with self.assertRaises(RuntimeError):
+                inventory(service, None)
+        write(self.folder / "family.json", saved_family)
+        members_value = json.dumps([{"id": "ivy", "group": "family", "name": {"en": "Ivy"}, "aliases": ["Ivy"]}])
+        with closing(sqlite3.connect(self.folder / "album.sqlite3")) as db, db:
+            db.execute("INSERT OR REPLACE INTO settings(key, value, updated_at) VALUES('members', ?, '2026-05-01T00:00:00Z')",
+                       (members_value,))
+        self.assertEqual(read(self.folder / "family.json")["members"], [])
+        with patch("builtins.input", return_value="ERASE"):
+            self.assertTrue(erase(service))
+        self.assertEqual(list(self.folder.iterdir()), [])
 
     def release(self, name):
         target = self.root / "releases" / name
