@@ -542,7 +542,8 @@ def clean_homes(homes):
 # With coordinates, the place decides: farther than `away_km` from the home of that day is "away". Without
 # coordinates, the people decide: a photo belongs to a trip only when it shows somebody who travelled.
 def located(photo):
- return all(isinstance(photo.get(k),(int,float)) for k in ('lat','lon')) and not (abs(photo['lat'])<1 and abs(photo['lon'])<1)
+ return (all(type(photo.get(k)) in (int,float) and abs(photo[k])<=limit for k,limit in (('lat',90),('lon',180)))
+         and (photo['lat']!=0 or photo['lon']!=0))
 def home_on(day,homes):
  return next((h for h in homes if h['from']<=str(day)[:10]<=h['until']),None)
 def whereabouts(photo,homes,away_km):
@@ -615,7 +616,7 @@ def clean_hints(source_id=None,rev=None,taken=None,location=None):
   if location:
    lat,lon=(float(v) for v in location.split(','))
    if not (math.isfinite(lat) and math.isfinite(lon) and abs(lat)<=90 and abs(lon)<=180):raise ValueError
-   out.update(lat=lat,lon=lon)
+   if lat or lon:out.update(lat=lat,lon=lon)
  except (ValueError,TypeError,OverflowError):raise ValueError('Check the details sent with the file: its source id, edit time, capture time or location')
  if ('asset' in out)!=('rev' in out):raise ValueError('A source id and its edit time are sent together')
  return out
@@ -680,6 +681,51 @@ def point_inside(x,y,ring):
   j=i
  return result
 
+def _degrees(parts,ref,directions):
+ if isinstance(ref,bytes):ref=ref.decode('ascii')
+ ref=ref.strip().upper() if isinstance(ref,str) else ''
+ if ref not in tuple(directions) or not 1<=len(parts)<=3:raise ValueError()
+ degrees,*rest=map(float,parts)
+ if not math.isfinite(degrees) or degrees<0 or any(not 0<=value<60 for value in rest):raise ValueError()
+ return (degrees+sum(v/60**i for i,v in enumerate(rest,1)))*(-1 if ref==directions[1] else 1)
+
+def _xmp_coordinate(text,directions):
+ value=text.strip().upper()
+ if value[-1:] in tuple(directions):
+  return _degrees(value[:-1].split(','),value[-1],directions)
+ return float(value)
+
+def _embedded_location(im,exif):
+ """Use a complete coordinate pair from one source. Never combine unrelated fields."""
+ try:
+  gps=exif.get_ifd(34853)
+  pair=dict(lat=_degrees(gps[2],gps[1],'NS'),lon=_degrees(gps[4],gps[3],'EW'))
+  if located(pair):return pair
+ except (KeyError,TypeError,ValueError,ZeroDivisionError,OverflowError,OSError,IndexError):pass
+ # Read only simple EXIF GPS fields from a bounded embedded XMP packet.
+ # Avoid metadata from referenced resources or unrelated nested descriptions.
+ from xml.etree import ElementTree as ET
+ rdf='{http://www.w3.org/1999/02/22-rdf-syntax-ns#}'
+ tag='{http://ns.adobe.com/exif/1.0/}GPS'
+ for key in ('xmp','XML:com.adobe.xmp'):
+  raw=im.info.get(key)
+  if not isinstance(raw,(str,bytes)) or len(raw)>1024*1024:continue
+  try:
+   xml=raw.decode('utf-8-sig') if isinstance(raw,bytes) else raw
+   if '<!DOCTYPE' in xml or '<!ENTITY' in xml or '\x00' in xml:continue
+   root=ET.fromstring(xml)
+  except (ET.ParseError,ValueError,LookupError):continue
+  graph=root if root.tag==rdf+'RDF' else root.find(rdf+'RDF')
+  if graph is None:continue
+  for desc in graph.findall(rdf+'Description'):
+   if desc.get(rdf+'about',''):continue
+   def field(name):return desc.get(tag+name) or desc.findtext(tag+name) or ''
+   try:
+    pair=dict(lat=_xmp_coordinate(field('Latitude'),'NS'),lon=_xmp_coordinate(field('Longitude'),'EW'))
+    if located(pair):return pair
+   except (ValueError,TypeError,OverflowError):continue
+ return {}
+
 def metadata(im):
  exif=im.getexif();nested=exif.get_ifd(34665) if 34665 in exif else {}
  date=capture_date(nested.get(36867) or exif.get(36867) or nested.get(36868))
@@ -690,12 +736,7 @@ def metadata(im):
  for word in keywords:
   name=word.decode('utf-8',errors='replace') if isinstance(word,bytes) else str(word)
   if unicodedata.normalize('NFC',name).lower() in ALIASES:data['people'].append(name)
- try:
-  gps=exif.get_ifd(34853)
-  def coord(v):return float(v[0])+float(v[1])/60+float(v[2])/3600
-  lat=coord(gps[2])*(-1 if gps[1]=='S' else 1);lon=coord(gps[4])*(-1 if gps[3]=='W' else 1)
-  if math.isfinite(lat) and math.isfinite(lon) and abs(lat)<=90 and abs(lon)<=180:data.update(lat=lat,lon=lon)
- except (KeyError,TypeError,ValueError,ZeroDivisionError):pass
+ data.update(_embedded_location(im,exif))
  return data
 
 def archive_readers():
@@ -1252,7 +1293,7 @@ class UploadStore:
     # What the sender's library says about the photo fills gaps only: a time or a place inside the file wins.
     with self.connect() as con:hint=con.execute('SELECT taken,lat,lon FROM upload_hints WHERE file=?',(ident,)).fetchone()
     if hint and hint['taken'] and not data['date']:data.update(date=hint['taken'],dateFrom='sender')
-    if hint and hint['lat'] is not None and not located(data):data.update(lat=hint['lat'],lon=hint['lon'],placeFrom='sender')
+    if hint and located(dict(hint)) and not located(data):data.update(lat=hint['lat'],lon=hint['lon'],placeFrom='sender')
     fp=fingerprint(im);data.update(width=im.width,height=im.height,fingerprint=fp)
     # Keep duplicate and removal matches compatible with previous albums.
     # Only the display copies use the colour conversion.
