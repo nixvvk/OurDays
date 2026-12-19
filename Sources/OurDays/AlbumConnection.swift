@@ -84,7 +84,7 @@ struct AlbumConnection: View {
                 Label("Connected to \(album.album)", systemImage: "checkmark.circle.fill").bold()
                 if model.address.hasPrefix("http:") {
                     Label("HTTP sends files and locations unencrypted on your network.", systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(Color(red: 0.6, green: 0.23, blue: 0.08))
+                        .foregroundStyle(wizardWarning)
                 }
                 if album.recordsSenders == true {
                     Picker(previewText("Who is sending these photos?", "Хто надсилає ці фото?"), selection: Binding(
@@ -108,7 +108,7 @@ struct AlbumConnection: View {
                 if !model.policy.conflicts.isEmpty {
                     let names = model.library.people.filter { model.policy.conflicts.contains($0.id) }.map(\.name)
                     Text(previewText("In People, give all cards for this member the same rule. Choose Keep out for all to exclude them, or Include for all to share. Check these cards — ",
-                                     "У розділі «Люди» застосуйте одне правило до всіх карток цієї людини. Щоб виключити, виберіть Keep out для всіх, щоб додати — Include для всіх. Перевірте картки — ") + names.joined(separator: ", "))
+                                     "У розділі «Люди» застосуйте одне правило до всіх карток цієї людини. Щоб виключити, виберіть «Виключити» для всіх, щоб додати — «Додати» для всіх. Перевірте картки — ") + names.joined(separator: ", "))
                         .foregroundStyle(.orange)
                     Button(previewText("Fix rules in People", "Змінити правила в розділі «Люди»")) { model.stage = .people }
                 }

@@ -71,7 +71,7 @@ private final class LibraryControls: ObservableObject {
 struct LibraryChoiceView: View {
     @ObservedObject var model: Wizard
     @StateObject private var controls = LibraryControls()
-    private let green = Color(red: 0.035, green: 0.39, blue: 0.31)
+    private let green = wizardAccent
     var body: some View {
         let file = model.chosenLibrary ?? LibraryChoice.usual
         let folder = file.deletingLastPathComponent()

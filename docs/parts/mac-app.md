@@ -261,7 +261,7 @@ Exact labels are in quotes.
 | `--demo` | Command line | Starts in the demo |
 | `--verify-demo` (debug builds) | Command line | Scripted demo run that exits with a status |
 
-Some labels in the preview and result areas appear in Ukrainian when the Mac's first preferred language is Ukrainian.
+The import wizard follows the Mac’s light or dark appearance. When Ukrainian is the first preferred language, its steps, selection rules, demo controls, preview and local copy summary appear in Ukrainian. An existing library name, a path and the stored import rules keep their original values.
 
 What the result numbers mean:
 
