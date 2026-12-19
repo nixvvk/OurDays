@@ -7,6 +7,26 @@ import re
 import sqlite3
 import sys
 
+MODULES = frozenset({'documents', 'nudity', 'faces', 'series', 'covers'})
+JOB_KINDS = frozenset({'index-new', 'rescore-all', 'run'})
+PROCESSING_CODES = frozenset({
+    'timeout', 'database_locked', 'database_error', 'missing_file',
+    'permission_denied', 'storage_io', 'worker_unavailable', 'memory_limit',
+    'invalid_data', 'unexpected_error', 'input_conflict', 'worker_failed',
+    'lease_expired', 'unknown',
+})
+PROCESSING_ERROR_TYPES = frozenset({
+    'ArithmeticError', 'CalledProcessError', 'ConcurrentEdit', 'DatabaseError',
+    'EOFError', 'Exception', 'FileExistsError', 'FileNotFoundError',
+    'FloatingPointError', 'IndexError', 'IntegrityError', 'InterruptedError',
+    'IsADirectoryError', 'JSONDecodeError', 'KeyError', 'LookupError',
+    'MemoryError', 'NotADirectoryError', 'OperationalError', 'OSError',
+    'OverflowError', 'PermissionError', 'ProcessLookupError', 'ProgrammingError',
+    'RuntimeError', 'SubprocessError', 'TimeoutError', 'TimeoutExpired',
+    'TypeError', 'UnicodeDecodeError', 'UnicodeError', 'Unknown', 'ValueError',
+    'ZeroDivisionError',
+})
+
 
 def release(text):
     return text if re.fullmatch(r'[0-9]{1,4}(?:\.[0-9]{1,4}){1,3}(?:-preview\.[0-9]{1,3}(?:-dev)?)?', text) else None
@@ -60,8 +80,38 @@ def details(path):
                     code = token
                     break
             codes.append(code)
-        return dict(schema=schema, upload_rows=total, published_uploads=published, upload_errors=errors,
-                    recent_upload_error_codes=codes)
+        result = dict(schema=schema, upload_rows=total, published_uploads=published, upload_errors=errors,
+                      recent_upload_error_codes=codes)
+        tables = {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if 'processing_job' in tables:
+            failed = db.execute("SELECT count(*) FROM processing_job WHERE state='failed'").fetchone()[0]
+            if 'processing_error' in tables:
+                rows = db.execute("""
+                    SELECT CASE WHEN typeof(j.module)='text' THEN substr(j.module,1,32) END,
+                           CASE WHEN typeof(j.kind)='text' THEN substr(j.kind,1,32) END,
+                           CASE WHEN typeof(e.code)='text' THEN substr(e.code,1,64) END,
+                           CASE WHEN typeof(e.error_type)='text' THEN substr(e.error_type,1,64) END
+                    FROM processing_job j LEFT JOIN processing_error e ON e.job=j.id
+                    WHERE j.state='failed' ORDER BY j.id DESC LIMIT 5
+                """).fetchall()
+            else:
+                rows = db.execute("""
+                    SELECT CASE WHEN typeof(module)='text' THEN substr(module,1,32) END,
+                           CASE WHEN typeof(kind)='text' THEN substr(kind,1,32) END,
+                           NULL, NULL
+                    FROM processing_job WHERE state='failed' ORDER BY id DESC LIMIT 5
+                """).fetchall()
+            result['processingFailed'] = failed
+            result['processingFailures'] = [
+                {
+                    'module': module if module in MODULES else 'other',
+                    'kind': kind if kind in JOB_KINDS else 'other',
+                    'code': code if code in PROCESSING_CODES else 'unknown',
+                    'errorType': error_type if error_type in PROCESSING_ERROR_TYPES else 'Unknown',
+                }
+                for module, kind, code, error_type in rows
+            ]
+        return result
 
 
 def main(args):

@@ -457,6 +457,170 @@ class ProcessingProgressTests(unittest.TestCase):
   self.assertTrue(state()['receiving'])
   self.assertEqual(state()['state'],'processing')
 
+ def test_sanitized_processing_and_dispatch_failure_reasons_never_leak_private_details(self):
+  import sqlite3,subprocess
+  from contextlib import closing
+  from hosting import import_queue as queue,processing as q,processing_backup
+  from hosting.shared_edits import Store,SCHEMA_VERSION
+  class NeverLeakCustomError(Exception):pass
+  cases=[
+   (TimeoutError('/Users/NEVER_LEAK/photo-1.jpg'),('timeout','TimeoutError')),
+   (subprocess.TimeoutExpired(['worker','/Users/NEVER_LEAK'],9),('timeout','TimeoutExpired')),
+   (sqlite3.OperationalError('database is locked: NEVER_LEAK'),('database_locked','OperationalError')),
+   (sqlite3.OperationalError('database table is busy: NEVER_LEAK'),('database_locked','OperationalError')),
+   (sqlite3.OperationalError('no such column: NEVER_LEAK'),('database_error','OperationalError')),
+   (sqlite3.IntegrityError('UNIQUE constraint failed: NEVER_LEAK'),('database_error','IntegrityError')),
+   (FileNotFoundError('/Users/NEVER_LEAK/missing.jpg'),('missing_file','FileNotFoundError')),
+   (PermissionError('/Users/NEVER_LEAK/secret.jpg'),('permission_denied','PermissionError')),
+   (OSError(28,'No space left on /Users/NEVER_LEAK'),('storage_io','OSError')),
+   (RuntimeError('reader failed on photo NEVER_LEAK'),('worker_unavailable','RuntimeError')),
+   (subprocess.CalledProcessError(1,['worker','NEVER_LEAK']),('worker_unavailable','CalledProcessError')),
+   (MemoryError('NEVER_LEAK'),('memory_limit','MemoryError')),
+   (ValueError('bad vector for NEVER_LEAK'),('invalid_data','ValueError')),
+   (KeyError('NEVER_LEAK'),('invalid_data','KeyError')),
+   (IndexError('NEVER_LEAK'),('invalid_data','IndexError')),
+   (TypeError('NEVER_LEAK'),('invalid_data','TypeError')),
+   (ZeroDivisionError('NEVER_LEAK'),('invalid_data','ZeroDivisionError')),
+   (json.JSONDecodeError('NEVER_LEAK','NEVER_LEAK',0),('invalid_data','JSONDecodeError')),
+   (NeverLeakCustomError('NEVER_LEAK'),('unexpected_error','Exception')),
+  ]
+  for exc,expected in cases:
+   self.assertEqual(q.classify_exception(exc),expected)
+   self.assertNotIn('NEVER_LEAK',str(expected))
+  self.assertEqual(queue.classify_dispatch_exception(
+   ValueError('The list of family members has changed. Connect to the album again')),('member_changed','ValueError'))
+  self.assertEqual(queue.classify_dispatch_exception(u.TripDoubt({'NEVER_LEAK':'NEVER_LEAK'})),('trip_conflict','TripDoubt'))
+
+  with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+   root=Path(folder)
+   store=Store(root,root/'edits.sqlite3')
+   with closing(store.connect()) as db:
+    self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],SCHEMA_VERSION)
+    baseline_proof=processing_backup.proof(db)
+    # Simulate an existing Schema 17 database before processing_error existed, with a pre-upgrade failed row.
+    with db:
+     db.execute('DROP TABLE processing_error')
+     db.execute('BEGIN IMMEDIATE')
+     legacy=q.enqueue(db,'index-new','documents','legacy-fail','v1',['photo-1'])
+     db.execute("UPDATE processing_job SET state='failed',attempts=3 WHERE id=?",(legacy,))
+    pre_read=q.progress(db,{})
+    self.assertEqual(pre_read['failures'],[{
+     'module':'documents','kind':'index-new','code':'unknown','errorType':'Unknown',
+     'at':0,'cursor':0,'total':1,'attempts':3}])
+    self.assertFalse(q._has_error_table(db))
+
+    # Recording failures recreates processing_error lazily, preserves proof(), and never stores raw messages.
+    for idx,(module,exc,code,etype) in enumerate([
+     ('nudity',TimeoutError('/Users/NEVER_LEAK/nudity.jpg'),'timeout','TimeoutError'),
+     ('faces',FileNotFoundError('/Users/NEVER_LEAK/face.jpg'),'missing_file','FileNotFoundError'),
+     ('documents',sqlite3.OperationalError('database is locked NEVER_LEAK'),'database_locked','OperationalError'),
+     ('faces',ValueError('NEVER_LEAK embedding'),'invalid_data','ValueError'),
+    ]):
+     with db:
+      db.execute('BEGIN IMMEDIATE')
+      job=q.enqueue(db,'run',module,f'err-{idx}','v1',['photo-1'])
+     def broken(part,err=exc):raise err
+     self.assertFalse(q.work(db,{('run',module):broken},admission=False))
+     # Durable even on the first failed attempt while queued for retry.
+     self.assertEqual(db.execute('SELECT code,error_type FROM processing_error WHERE job=?',(job,)).fetchone(),(code,etype))
+     for _ in range(2):self.assertFalse(q.work(db,{('run',module):broken},admission=False))
+
+    # Lease expiry in take() and deadline expiry in expired() record lease_expired.
+    with db:
+     db.execute('BEGIN IMMEDIATE')
+     exp_take=q.enqueue(db,'rescore-all','documents','lease-take','v1',['photo-1'])
+     exp_dead=q.enqueue(db,'rescore-all','nudity','lease-deadline','v1',['photo-1'])
+    for step in range(3):
+     t=1000+step*500
+     self.assertIsNotNone(q.take(db,{('rescore-all','documents')},clock=t,admission=False))
+     self.assertIsNone(q.take(db,{('rescore-all','faces')},clock=t+q.LEASE+1,admission=False))
+    for step in range(3):
+     t=5000+step*1000
+     part=q.take(db,{('rescore-all','nudity')},clock=t,admission=False)
+     self.assertFalse(q.renew(db,part,clock=t+q.MAX_SECONDS+1))
+    self.assertEqual(db.execute('SELECT code,error_type FROM processing_error WHERE job=?',(exp_take,)).fetchone(),
+                     ('lease_expired','TimeoutError'))
+    self.assertEqual(db.execute('SELECT code,error_type FROM processing_error WHERE job=?',(exp_dead,)).fetchone(),
+                     ('lease_expired','TimeoutError'))
+
+    # Concurrent event edits on series/covers record input_conflict after 3 conflicts.
+    for mod in ('series','covers'):
+     with db:
+      db.execute('BEGIN IMMEDIATE')
+      cjob=q.enqueue(db,'rescore-all',mod,f'conflict-{mod}','v1',['photo-1'])
+     def conflicting(part):
+      with db:db.execute("INSERT OR REPLACE INTO event_cover_vote(event,photo,delta,actor) VALUES('ev','photo-1','{}','admin')")
+      return lambda conn:None
+     for _ in range(3):self.assertFalse(q.work(db,{('rescore-all',mod):conflicting},admission=False))
+     self.assertEqual(db.execute('SELECT code,error_type FROM processing_error WHERE job=?',(cjob,)).fetchone(),
+                      ('input_conflict','ConcurrentEdit'))
+
+    # Recovery after transient error clears processing_error.
+    with db:
+     db.execute('BEGIN IMMEDIATE')
+     transient=q.enqueue(db,'index-new','covers','transient-ok','v1',['photo-1'])
+    self.assertFalse(q.work(db,{'covers':lambda part:(_ for _ in ()).throw(RuntimeError('NEVER_LEAK'))},admission=False))
+    self.assertIsNotNone(db.execute('SELECT 1 FROM processing_error WHERE job=?',(transient,)).fetchone())
+    self.assertTrue(q.work(db,{'covers':lambda part:lambda conn:None},admission=False))
+    self.assertIsNone(db.execute('SELECT 1 FROM processing_error WHERE job=?',(transient,)).fetchone())
+
+    # Legacy failed row still reports unknown alongside classified rows, and zero NEVER_LEAK text exists anywhere.
+    summary=q.progress(db,{})
+    by_code={item['code']:item for item in summary['failures']}
+    for expected in ('unknown','timeout','missing_file','database_locked','invalid_data','lease_expired','input_conflict'):
+     self.assertIn(expected,by_code)
+    dump='\n'.join(db.iterdump())
+    self.assertNotIn('NEVER_LEAK',dump)
+    self.assertNotIn('NEVER_LEAK',json.dumps(summary))
+    self.assertNotIn('photo-1',json.dumps(summary))
+
+    # Explicit retry clears processing_error rows; proof() ignores transient processing_error rows completely.
+    with db:
+     db.execute('DELETE FROM event_cover_vote')
+     db.execute('DELETE FROM processing_error')
+     db.execute('DELETE FROM processing_job WHERE id!=?',(legacy,))
+     db.execute("UPDATE processing_job SET state='done',cursor=1,attempts=0 WHERE id=?",(legacy,))
+     db.execute('DELETE FROM processing_item WHERE job!=?',(legacy,))
+    with db:
+     db.execute('BEGIN IMMEDIATE')
+     rjob=q.enqueue(db,'index-new','nudity','retry-clean','v1',['photo-1'])
+    for _ in range(3):
+     self.assertFalse(q.work(db,{'nudity':lambda part:(_ for _ in ()).throw(PermissionError('/NEVER_LEAK'))},admission=False))
+    before_clear=processing_backup.proof(db)
+    rev=q.progress(db,{})['revision']
+    with db:self.assertEqual(q.retry(db,'admin',{'revision':rev,'retry':'r-1'}),{'ok':True,'retried':1})
+    self.assertEqual(db.execute('SELECT count(*) FROM processing_error').fetchone()[0],0)
+    with db:db.execute('DELETE FROM training_receipt');db.execute("DELETE FROM settings WHERE key='processing.retry'")
+    self.assertEqual(processing_backup.proof(db),before_clear)
+    self.assertTrue(q.work(db,{'nudity':lambda part:lambda conn:None},admission=False))
+    self.assertNotIn('failures',q.progress(db,{}))
+
+    # Bare finish(..., None) records worker_failed; invalidate() removes stale error rows and carries survivor reason.
+    with db:
+     db.execute('BEGIN IMMEDIATE')
+     bjob=q.enqueue(db,'index-new','documents','bare-fail','v1',['photo-1','photo-2'])
+    for _ in range(3):
+     self.assertFalse(q.finish(db,q.take(db,{'documents'},admission=False),None))
+    self.assertEqual(db.execute('SELECT code,error_type FROM processing_error WHERE job=?',(bjob,)).fetchone(),
+                     ('worker_failed','Exception'))
+    with db:q.invalidate(db,['photo-2'])
+    self.assertIsNone(db.execute('SELECT 1 FROM processing_error WHERE job=?',(bjob,)).fetchone())
+    survivor,=q.failures(db)
+    self.assertEqual((survivor['module'],survivor['code'],survivor['total']),('documents','worker_failed',1))
+    with db:q.invalidate(db,['photo-1'])
+    self.assertEqual(db.execute('SELECT count(*) FROM processing_error').fetchone()[0],0)
+
+    # restored() clears processing_error for working jobs reset to queued.
+    with db:
+     db.execute('BEGIN IMMEDIATE')
+     wjob=q.enqueue(db,'index-new','faces','working-restore','v1',['photo-1'])
+    self.assertFalse(q.work(db,{'faces':lambda part:(_ for _ in ()).throw(MemoryError('NEVER_LEAK'))},admission=False))
+    self.assertIsNotNone(q.take(db,{'faces'},admission=False))
+    self.assertEqual(db.execute('SELECT count(*) FROM processing_error WHERE job=?',(wjob,)).fetchone()[0],1)
+    with db:q.restored(db)
+    self.assertEqual(db.execute('SELECT count(*) FROM processing_error WHERE job=?',(wjob,)).fetchone()[0],0)
+    _ = baseline_proof
+
 
 class ImportHTTPTests(unittest.TestCase):
  """The same album behind its web service, as an import app reaches it."""
@@ -546,6 +710,90 @@ class ImportHTTPTests(unittest.TestCase):
   with self.store.connect() as db:
    self.assertEqual(db.execute('SELECT count(*) FROM import_dispatch WHERE manifest IS NULL').fetchone()[0],2)
   db.close()
+
+ def test_admin_endpoints_and_blocked_dispatch_expose_only_sanitized_failure_reasons(self):
+  from contextlib import closing
+  from unittest.mock import patch
+  from hosting import shared_edits
+  info=self.get('/api/import/info')[1]
+  member=info['members'][0]['id']
+  token='d'*32
+  b1=self.get('/api/import/batches',{'source':'apple-photos','library':'TestBox'})[1]['id']
+  b2=self.get('/api/import/batches',{'source':'apple-photos','library':'TestBox'})[1]['id']
+  b3=self.get('/api/import/batches',{'source':'apple-photos','library':'TestBox'})[1]['id']
+  self.assertEqual(self.put(b1,'one',base.photo_at(18,'2024-06-11T08:30:00'))[0],202)
+  self.assertEqual(self.put(b2,'two',base.photo_at(29,'2024-06-12T08:30:00'))[0],202)
+  self.assertEqual(self.put(b3,'three',base.photo_at(37,'2024-06-13T08:30:00'))[0],202)
+  # Queue all three batches while pausing the background loop until we step dispatch explicitly.
+  with self.store.lock:
+   self.store.available=False
+  self.assertEqual(self.get(f'/api/import/batches/{b1}/queue',{'run':token,'photos':[{'id':'one','members':[member]}]})[0],202)
+  self.assertEqual(self.get(f'/api/import/batches/{b2}/queue',{'run':token,'photos':[{'id':'two','members':[member]}]})[0],202)
+  self.assertEqual(self.get(f'/api/import/batches/{b3}/queue',{'run':token,'photos':[{'id':'three','members':[member]}]})[0],202)
+  self.assertEqual(self.get('/api/import/runs/status',{'run':token,'seal':3})[0],200)
+
+  dispatch=self.store.dispatch
+  calls={'n':0}
+  def flaky(batch,manifest,dispatched=False):
+   calls['n']+=1
+   if batch==b1 and calls['n']==1:
+    raise OSError('Temporary disk hiccup on /Users/NEVER_LEAK')
+   if batch==b1:
+    return self.store.import_finish(batch,manifest,dispatched=dispatched)
+   if batch==b3:
+    raise ValueError('The list of family members has changed. Connect to the album again (NEVER_LEAK)')
+   raise u.TripDoubt({'NEVER_LEAK_PHOTO':'NEVER_LEAK_PERSON'})
+  # First batch fails once (recording storage_io), then succeeds (clearing its import_dispatch_error row).
+  with patch.object(dispatch.time,'time',return_value=2000):self.assertTrue(dispatch.step(self.store,flaky))
+  with closing(self.store.connect()) as db:
+   self.assertEqual(tuple(db.execute('SELECT code,error_type FROM import_dispatch_error WHERE batch=?',(b1,)).fetchone()),
+                    ('storage_io','OSError'))
+  # Force the published photo's documents stage to fail with a private path before the worker finishes it.
+  self.store.processing_handlers['documents']=lambda part:(_ for _ in ()).throw(
+   FileNotFoundError('/Users/NEVER_LEAK/originals/secret-id.jpg'))
+  with patch.object(dispatch.time,'time',return_value=2010):self.assertTrue(dispatch.step(self.store,flaky))
+  with closing(self.store.connect()) as db:
+   self.assertIsNone(db.execute('SELECT 1 FROM import_dispatch_error WHERE batch=?',(b1,)).fetchone())
+  # Second and third batches fail 5 times each -> blocked with sorted sanitized failureCodes.
+  for step in range(10):
+   with patch.object(dispatch.time,'time',return_value=2100+200*step):
+    self.assertTrue(dispatch.step(self.store,flaky))
+  run_reply=self.get('/api/import/runs/status',{'run':token})[1]
+  self.assertEqual((run_reply['state'],run_reply['blocked'],run_reply['failureCodes']),
+                   ('attention',2,['member_changed','trip_conflict']))
+  self.assertNotIn('NEVER_LEAK',json.dumps(run_reply))
+
+  # Re-enable background processing worker so it marks documents failed after 3 attempts.
+  self.store.finish_in_background=None
+  self.store.available=True
+  self.store.wake.set()
+  password='test admin passphrase'
+  with closing(self.server.store.connect()) as db,db:
+   db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',
+              ('admin','Admin',shared_edits.hash_password(password,rounds=100000),'',''))
+  cookie='album_admin='+self.server.admin.login(password,'Admin')
+  admin_headers={'Cookie':cookie,'Origin':self.url}
+  for _ in range(200):
+   proc_reply=self.get('/api/admin/processing',headers=admin_headers)[1]
+   if proc_reply.get('failed'):break
+   time.sleep(.05)
+  self.assertEqual(proc_reply.get('failed'),1,proc_reply)
+  self.assertEqual(len(proc_reply['failures']),1)
+  failure=proc_reply['failures'][0]
+  self.assertEqual((failure['module'],failure['kind'],failure['code'],failure['errorType'],failure['attempts']),
+                   ('documents','index-new','missing_file','FileNotFoundError',3))
+  self.assertNotIn('NEVER_LEAK',json.dumps(proc_reply))
+
+  imports_progress=self.get('/api/admin/imports/progress',headers=admin_headers)[1]
+  self.assertEqual(imports_progress['background'][0]['failureCodes'],['member_changed','trip_conflict'])
+  self.assertEqual(imports_progress['processing']['failures'],proc_reply['failures'])
+  self.assertNotIn('NEVER_LEAK',json.dumps(imports_progress))
+  for bid in (b1,b2,b3):self.assertNotIn(bid,json.dumps(imports_progress))
+
+  # Sender-facing processing status never includes admin failure details.
+  with closing(self.server.store.connect()) as db:
+   sender_view=dispatch.processing_status(db,self.store,dispatch.key({'run':token}))
+  self.assertEqual(set(sender_view),{'state','stages','secondsRemaining'})
 
  def test_optional_pet_detection_holds_even_before_finish_and_on_retry(self):
   info=self.get('/api/import/info')[1];self.assertIs(info['petScanReview'],True)

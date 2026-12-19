@@ -7,6 +7,37 @@ import time
 import threading
 
 
+DISPATCH_EXTRA_CODES = frozenset({'member_changed', 'trip_conflict'})
+DISPATCH_EXTRA_TYPES = frozenset({'TripDoubt'})
+
+
+def _processing():
+    try:
+        from . import processing
+    except ImportError:
+        import processing
+    return processing
+
+
+def _has_dispatch_error_table(db):
+    return bool(db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='import_dispatch_error'").fetchone())
+
+
+def _ensure_dispatch_error_table(db):
+    if not _has_dispatch_error_table(db):
+        db.execute("""CREATE TABLE IF NOT EXISTS import_dispatch_error(
+            batch TEXT PRIMARY KEY, code TEXT NOT NULL, error_type TEXT NOT NULL, at INTEGER NOT NULL)""")
+
+
+def classify_dispatch_exception(exc):
+    if type(exc).__name__ == 'TripDoubt':
+        return 'trip_conflict', 'TripDoubt'
+    if isinstance(exc, ValueError) and 'family members' in str(exc).lower():
+        return 'member_changed', 'ValueError'
+    return _processing().classify_exception(exc)
+
+
 def initialize(db):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS import_runs(
@@ -16,6 +47,8 @@ def initialize(db):
           batch TEXT PRIMARY KEY, run TEXT NOT NULL, digest TEXT NOT NULL,
           amount INTEGER NOT NULL, manifest TEXT, result TEXT,
           attempts INTEGER NOT NULL DEFAULT 0, retry INTEGER NOT NULL DEFAULT 0, finished INTEGER);
+        CREATE TABLE IF NOT EXISTS import_dispatch_error(
+          batch TEXT PRIMARY KEY, code TEXT NOT NULL, error_type TEXT NOT NULL, at INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS dispatch_run ON import_dispatch(run);
         CREATE INDEX IF NOT EXISTS dispatch_pending ON import_dispatch(retry) WHERE result IS NULL;
     """)
@@ -80,15 +113,26 @@ def step(store, finish):
         # Reuse the normal document, privacy, member, duplicate and trip checks.
         result = finish(batch, json.loads(manifest), dispatched=True)
         counts = {name: result[name] for name in ('added', 'alreadyInAlbum', 'waiting', 'failed')}
-    except Exception:
+    except Exception as exc:
         # No raw errors or private handles in logs or in progress replies.
+        code, error_type = classify_dispatch_exception(exc)
+        proc = _processing()
+        safe_code = (code if (code in proc.FAILURE_CODES and code != 'unknown') or code in DISPATCH_EXTRA_CODES
+                     else 'unexpected_error')
+        safe_type = (error_type if (error_type in proc.FAILURE_ERROR_TYPES and error_type != 'Unknown')
+                     or error_type in DISPATCH_EXTRA_TYPES else 'Exception')
         with closing(store.connect()) as db, db:
+            _ensure_dispatch_error_table(db)
             db.execute('UPDATE import_dispatch SET attempts=attempts+1,retry=? WHERE batch=?',
                        (now + 5 * 2**attempts, batch))
+            db.execute('INSERT OR REPLACE INTO import_dispatch_error(batch,code,error_type,at) VALUES(?,?,?,?)',
+                       (batch, safe_code, safe_type, now))
     else:
         with closing(store.connect()) as db, db:
             db.execute('UPDATE import_dispatch SET manifest=NULL,result=?,finished=? WHERE batch=?',
                        (json.dumps(counts), int(time.time()), batch))
+            if _has_dispatch_error_table(db):
+                db.execute('DELETE FROM import_dispatch_error WHERE batch=?', (batch,))
     return True
 
 
@@ -116,8 +160,17 @@ def snapshot(db, token):
     estimate = None
     if state == 'processing' and pending and checked >= 10 and elapsed >= 10:
         estimate = max(1, round(elapsed * pending / checked))
-    return dict(state=state, total=total, checked=checked, secondsRemaining=estimate,
-                started=started, finished=finished, blocked=blocked, **totals)
+    reply = dict(state=state, total=total, checked=checked, secondsRemaining=estimate,
+                 started=started, finished=finished, blocked=blocked, **totals)
+    if blocked and _has_dispatch_error_table(db):
+        allowed = (_processing().FAILURE_CODES - {'unknown'}) | DISPATCH_EXTRA_CODES
+        codes = sorted({code for code, in db.execute("""
+            SELECT e.code FROM import_dispatch d JOIN import_dispatch_error e ON e.batch=d.batch
+            WHERE d.run=? AND d.result IS NULL AND d.attempts>=5""", (token,))
+            if code in allowed})
+        if codes:
+            reply['failureCodes'] = codes
+    return reply
 
 
 class Throughput:
@@ -151,10 +204,8 @@ class Throughput:
 
 def processing_status(db, store, run=None):
     """Use the same read snapshot as the transfer receipt. A sender sees only its own run."""
-    try:
-        from .processing import STAGES
-    except ImportError:
-        from processing import STAGES
+    proc = _processing()
+    STAGES = proc.STAGES
     if run is None:
         # Closed jobs are history, not part of today's progress. Keep raw
         # operations for the ETA: a second pass really does cost time.
@@ -190,6 +241,9 @@ def processing_status(db, store, run=None):
         result.update(received=sum(files.values()), checking=pending, placing=placing,
                       receiving=receiving, fileErrors=files.get('error', 0),
                       waitingReview=files.get('similar', 0) + files.get('document', 0))
+        failed_jobs = proc.failures(db)
+        if failed_jobs:
+            result['failures'] = failed_jobs
         busy |= bool(pending or placing or receiving)
         paused |= bool(pending or placing or receiving)
         failure |= bool(stuck)

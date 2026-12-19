@@ -17,6 +17,74 @@ MAX_SECONDS = 600
 LIMIT = 32
 REVISION_WAIT = 60
 
+FAILURE_CODES = frozenset({
+    'timeout', 'database_locked', 'database_error', 'missing_file',
+    'permission_denied', 'storage_io', 'worker_unavailable', 'memory_limit',
+    'invalid_data', 'unexpected_error', 'input_conflict', 'worker_failed',
+    'lease_expired', 'unknown',
+})
+SAFE_ERROR_TYPES = frozenset({
+    'ArithmeticError', 'CalledProcessError', 'DatabaseError', 'EOFError',
+    'FileExistsError', 'FileNotFoundError', 'FloatingPointError', 'IndexError',
+    'IntegrityError', 'InterruptedError', 'IsADirectoryError', 'JSONDecodeError',
+    'KeyError', 'LookupError', 'MemoryError', 'NotADirectoryError',
+    'OperationalError', 'OSError', 'OverflowError', 'PermissionError',
+    'ProcessLookupError', 'ProgrammingError', 'RuntimeError', 'SubprocessError',
+    'TimeoutError', 'TimeoutExpired', 'TypeError', 'UnicodeDecodeError',
+    'UnicodeError', 'ValueError', 'ZeroDivisionError',
+})
+FAILURE_ERROR_TYPES = SAFE_ERROR_TYPES | {'ConcurrentEdit', 'Exception', 'Unknown'}
+
+
+def _has_error_table(db):
+    return bool(db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='processing_error'").fetchone())
+
+
+def _ensure_error_table(db):
+    if not _has_error_table(db):
+        db.execute("""CREATE TABLE IF NOT EXISTS processing_error(
+            job INTEGER PRIMARY KEY, code TEXT NOT NULL, error_type TEXT NOT NULL, at INTEGER NOT NULL)""")
+
+
+def _record_error(db, job, code, error_type, at):
+    _ensure_error_table(db)
+    safe_code = code if code in FAILURE_CODES and code != 'unknown' else 'unexpected_error'
+    safe_type = error_type if error_type in FAILURE_ERROR_TYPES and error_type != 'Unknown' else 'Exception'
+    db.execute('INSERT OR REPLACE INTO processing_error(job,code,error_type,at) VALUES(?,?,?,?)',
+               (int(job), safe_code, safe_type, max(0, int(at))))
+
+
+def _clear_error(db, job):
+    if _has_error_table(db):
+        db.execute('DELETE FROM processing_error WHERE job=?', (int(job),))
+
+
+def classify_exception(exc):
+    """Map an exception to fixed, zero-PII (code, error_type) identifiers."""
+    name = type(exc).__name__
+    error_type = name if name in SAFE_ERROR_TYPES else 'Exception'
+    if isinstance(exc, (TimeoutError, subprocess.TimeoutExpired)):
+        return 'timeout', error_type
+    if isinstance(exc, sqlite3.OperationalError):
+        text = str(exc).lower()
+        return ('database_locked' if 'locked' in text or 'busy' in text else 'database_error'), error_type
+    if isinstance(exc, sqlite3.Error):
+        return 'database_error', error_type
+    if isinstance(exc, FileNotFoundError):
+        return 'missing_file', error_type
+    if isinstance(exc, PermissionError):
+        return 'permission_denied', error_type
+    if isinstance(exc, OSError):
+        return 'storage_io', error_type
+    if isinstance(exc, (RuntimeError, subprocess.SubprocessError)):
+        return 'worker_unavailable', error_type
+    if isinstance(exc, MemoryError):
+        return 'memory_limit', error_type
+    if isinstance(exc, (ValueError, KeyError, IndexError, TypeError, ArithmeticError)):
+        return 'invalid_data', error_type
+    return 'unexpected_error', error_type
+
 
 class FaceRevisionChanged(FileExistsError):
     """The album changed during a face read or before its generation could be installed."""
@@ -35,12 +103,17 @@ def migrate(db):
                   PRIMARY KEY(job,position)) WITHOUT ROWID""")
     db.execute("CREATE INDEX processing_photo ON processing_item(photo,job)")
     db.execute("CREATE TABLE processing_input(photo TEXT PRIMARY KEY, rev INTEGER NOT NULL)")
+    db.execute("""CREATE TABLE IF NOT EXISTS processing_error(
+        job INTEGER PRIMARY KEY, code TEXT NOT NULL, error_type TEXT NOT NULL, at INTEGER NOT NULL)""")
     observe(db)
 
 
 def observe(db):
     """Upload tables can be created either before or after the editing store."""
     tables = {t for t, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if 'processing_job' in tables and 'processing_error' not in tables:
+        db.execute("""CREATE TABLE IF NOT EXISTS processing_error(
+            job INTEGER PRIMARY KEY, code TEXT NOT NULL, error_type TEXT NOT NULL, at INTEGER NOT NULL)""")
     if 'processing_input' not in tables:
         return
     sources = {
@@ -103,6 +176,8 @@ def inputs(db, photos, module=None, scope=None):
 def restored(db):
     db.execute("UPDATE processing_epoch SET value=?", (secrets.token_hex(16),))
     db.execute("UPDATE processing_job SET resume_after=0 WHERE resume_after>0")
+    if _has_error_table(db):
+        db.execute("DELETE FROM processing_error WHERE job IN (SELECT id FROM processing_job WHERE state='working')")
     db.execute("UPDATE processing_job SET token=NULL,expiry=NULL,state='queued',attempts=0 WHERE state='working'")
 
 
@@ -175,8 +250,13 @@ def invalidate(db, photos):
           SELECT job FROM processing_item WHERE photo IN (SELECT value FROM json_each(?)))
         ORDER BY id""", (json.dumps(sorted(removed)),)).fetchall()
     replacement = {}
+    has_errors = _has_error_table(db)
     for job, kind, module, cursor, predecessor, retry, state in jobs:
+        prior_error = (db.execute('SELECT code,error_type,at FROM processing_error WHERE job=?', (job,)).fetchone()
+                       if has_errors and state == 'failed' else None)
         db.execute("UPDATE processing_job SET state='stale',token=NULL,expiry=NULL WHERE id=?", (job,))
+        if has_errors:
+            db.execute('DELETE FROM processing_error WHERE job=?', (job,))
         if kind == 'run':
             live = db.execute("SELECT 1 FROM sqlite_master WHERE name='training_run'").fetchone()
             if live and db.execute(f"""SELECT 1 FROM training_run r JOIN processing_job j
@@ -198,6 +278,10 @@ def invalidate(db, photos):
                     rid = training_journal.start(db, module, remaining)
                     if state == 'failed':
                         db.execute("UPDATE processing_job SET state='failed' WHERE retry=?", ('run:'+str(rid),))
+                        if prior_error:
+                            row = db.execute('SELECT id FROM processing_job WHERE retry=?', ('run:'+str(rid),)).fetchone()
+                            if row:
+                                _record_error(db, row[0], *prior_error)
             continue
         # Retain original receipts. Continue unfinished indexing and rescoring work,
         # in the same order, including earlier frames still needed by later stages.
@@ -215,6 +299,8 @@ def invalidate(db, photos):
         new = enqueue(db, kind, module, prefix + 'continue:' + str(job), version, ids, prior)
         db.execute("UPDATE processing_job SET cursor=?,state=? WHERE id=?",
                    (done, 'failed' if state == 'failed' else 'queued', new))
+        if state == 'failed' and prior_error:
+            _record_error(db, new, *prior_error)
         replacement[job] = new
 
 
@@ -258,9 +344,11 @@ def retry(db, actor, data):
                 AND version=(SELECT version FROM training_module WHERE module=?)""",
                 (module, ref, module, module)).rowcount:
             db.execute("UPDATE processing_job SET state='stale' WHERE id=?", (job,))
+            _clear_error(db, job)
             continue
         db.execute("""UPDATE processing_job SET state='queued',attempts=0,token=NULL,expiry=NULL
                       WHERE id=?""", (job,))
+        _clear_error(db, job)
         count += 1
     result = dict(ok=True, retried=count)
     db.execute("""INSERT OR REPLACE INTO settings VALUES('processing.retry',?,datetime('now'))""",
@@ -281,12 +369,52 @@ def rebuilders(registered):
     return json.dumps([module for kind, module in registered if kind == 'rescore-all'])
 
 
-def progress(db, handlers=None):
+def failures(db):
+    cols = {row[1] for row in db.execute('PRAGMA table_info(processing_job)')}
+    if not cols:
+        return []
+    attempts_sql = 'j.attempts' if 'attempts' in cols else '0'
+    if _has_error_table(db):
+        rows = db.execute(f"""
+            SELECT j.module, j.kind, e.code, e.error_type, e.at, j.cursor, j.total, {attempts_sql}
+            FROM processing_job j LEFT JOIN processing_error e ON e.job=j.id
+            WHERE j.state='failed' ORDER BY j.id""").fetchall()
+    else:
+        rows = db.execute(f"""
+            SELECT j.module, j.kind, NULL, NULL, NULL, j.cursor, j.total, {attempts_sql}
+            FROM processing_job j WHERE j.state='failed' ORDER BY j.id""").fetchall()
+    result = []
+    for module, kind, code, error_type, at, cursor, total, attempts in rows:
+        if module not in STAGES or kind not in ('index-new', 'rescore-all', 'run'):
+            continue
+        safe_code = code if code in FAILURE_CODES else 'unknown'
+        safe_type = error_type if error_type in FAILURE_ERROR_TYPES else 'Unknown'
+        safe_at = int(at) if isinstance(at, int) and not isinstance(at, bool) and at >= 0 else 0
+        result.append({
+            'module': module,
+            'kind': kind,
+            'code': safe_code,
+            'errorType': safe_type,
+            'at': safe_at,
+            'cursor': int(cursor or 0),
+            'total': int(total or 0),
+            'attempts': int(attempts or 0),
+        })
+    return result
+
+
+def progress(db, handlers=None, *, details=None):
     result = dict(db.execute("SELECT state,count(*) FROM processing_job GROUP BY state"))
     if result.get('failed'):
         revision = failure_revision(db)
         if revision is not None:
             result['revision'] = revision
+        # Bare progress(db) keeps the compact summary; callers with handlers
+        # (including GET /api/admin/processing) or details=True include reasons.
+        if handlers is not None if details is None else details:
+            items = failures(db)
+            if items:
+                result['failures'] = items
     if result.get('failed') or result.get('queued'):
         available = json.dumps(STAGES) if handlers is None else rebuilders(routes(handlers))
         rows = db.execute(f"""WITH RECURSIVE chain(id,module,state) AS (
@@ -350,8 +478,14 @@ def take(db, handlers, *, clock=None, limit=LIMIT, admission=True, defer_events=
             return None
         if db.execute("SELECT 1 FROM processing_job WHERE state='working' AND expiry>?", (moment,)).fetchone():
             return None
-        db.execute("""UPDATE processing_job SET state=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END,
-                      token=NULL,expiry=NULL WHERE state='working' AND expiry<=?""", (moment,))
+        expired_jobs = [job for job, in db.execute(
+            "SELECT id FROM processing_job WHERE state='working' AND expiry<=?", (moment,))]
+        if expired_jobs:
+            db.execute("""UPDATE processing_job SET state=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END,
+                          token=NULL,expiry=NULL WHERE state='working' AND expiry<=?""", (moment,))
+            at = int(moment)
+            for job in expired_jobs:
+                _record_error(db, job, 'lease_expired', 'TimeoutError', at)
         placeholders = ','.join('(?,?)' for _ in registered)
         values = tuple(value for pair in registered for value in pair)
         # All face jobs read the same album revision. During a pause another
@@ -388,13 +522,16 @@ def take(db, handlers, *, clock=None, limit=LIMIT, admission=True, defer_events=
                        inputs(db, photos, None if defer_events or cursor+len(photos)<total else module), kind, retry, cursor+len(photos) == total)
 
 
-def expired(db, part, clock):
+def expired(db, part, clock, *, reason=None):
     if (time.monotonic() if clock is None else clock) < part.deadline:
         return False
     if epoch(db) == part.epoch:
-        db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,
+        updated = db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,
                       state=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END
-                      WHERE id=? AND token=? AND state='working'""", (part.job, part.token))
+                      WHERE id=? AND token=? AND state='working'""", (part.job, part.token)).rowcount
+        if updated:
+            code, error_type = reason or ('lease_expired', 'TimeoutError')
+            _record_error(db, part.job, code, error_type, int(time.time() if clock is None else clock))
     return True
 
 
@@ -450,7 +587,7 @@ def apply_result(db, apply):
 
 
 
-def finish(db, part, apply, *, clock=None):
+def finish(db, part, apply, *, clock=None, reason=None):
     """Publish a bounded result and its checkpoint together, or neither."""
     # The caller already owns the commit lock. File checks finish before
     # taking a database writer. The callback then compares the input revision.
@@ -460,19 +597,21 @@ def finish(db, part, apply, *, clock=None):
     with db:
         db.execute('BEGIN IMMEDIATE')
         moment = time.time() if clock is None else clock
-        if epoch(db) != part.epoch or expired(db, part, clock):
+        if epoch(db) != part.epoch or expired(db, part, clock, reason=reason):
             return False
         row = db.execute("""SELECT total,attempts FROM processing_job WHERE id=? AND token=? AND state='working'
                             AND expiry>? AND cursor=? AND version=?""",
                          (part.job, part.token, moment, part.cursor, part.version)).fetchone()
         if not row:
             return False
-        def retry():
+        def retry(failure):
             state = 'failed' if row[1] >= 3 else 'queued'
             db.execute("UPDATE processing_job SET token=NULL,expiry=NULL,state=? WHERE id=?", (state, part.job))
+            code, error_type = failure
+            _record_error(db, part.job, code, error_type, int(moment))
             return False
         if apply is None:
-            return retry()
+            return retry(reason or ('worker_failed', 'Exception'))
         removed = [p for p in part.photos if db.execute(
             "SELECT 1 FROM admin_purged WHERE photo=?", (p,)).fetchone()]
         if removed:
@@ -482,7 +621,7 @@ def finish(db, part, apply, *, clock=None):
             # Never apply a stale event plan. After three conflicts at the
             # same cursor stop until explicit Retry, as for failed inference.
             if part.module in ('series', 'covers'):
-                return retry()
+                return retry(('input_conflict', 'ConcurrentEdit'))
             db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,attempts=0,state='queued'
                          WHERE id=?""", (part.job,))
             return False
@@ -500,6 +639,7 @@ def finish(db, part, apply, *, clock=None):
             apply_result(db, apply)
         db.execute("""UPDATE processing_job SET token=NULL,expiry=NULL,attempts=0,state=?,cursor=? WHERE id=?""",
                    ('done' if cursor == row[0] else 'queued', cursor, part.job))
+        _clear_error(db, part.job)
         return True
 
 
@@ -571,10 +711,11 @@ def work(db, handlers, guard=None, *, admission=True, model_slot=None, rates=Non
                               WHERE id=? AND token=? AND state='working' AND expiry>?""",
                            (now + REVISION_WAIT, part.job, part.token, now))
         return False
-    except Exception:
+    except Exception as exc:
         # Never persist paths, model output or exception details in the album.
+        reason = classify_exception(exc)
         with guard:
-            return finish(db, part, None)
+            return finish(db, part, None, reason=reason)
 
 
 def worker_command(args):
