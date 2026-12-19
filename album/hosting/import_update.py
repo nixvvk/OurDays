@@ -1,6 +1,6 @@
 """Metadata-only import checks. The request and opaque choices expire in memory."""
 from collections import defaultdict, OrderedDict
-from contextlib import closing
+from contextlib import closing, nullcontext
 import hashlib
 import json
 import re
@@ -54,8 +54,8 @@ def check_scope(db, body):
         raise FileExistsError()
 
 
-def family(admin, proposed, assigned):
-    live = admin.store.site_settings()
+def family(admin, proposed, assigned, db=None):
+    live = admin.store.site_settings(db)
     language = live['site']['sourceLanguage']
     ids = {m['id'] for m in live['members']}
     require(isinstance(proposed, list) and len(proposed) <= 40)
@@ -69,13 +69,13 @@ def family(admin, proposed, assigned):
         ident = assigned.setdefault(ref, 'person-' + secrets.token_hex(10))
         additions.append({'id':ident, 'name':{language:m['name']}, 'kind':m['kind']})
     if additions:
-        admin.validate_members(live['members'] + additions)
+        admin.validate_members(live['members'] + additions, db=db)
     return ids, live
 
 
 def candidates(admin, db, source, library):
-    events = admin.store.events()
-    admin.store.confirmed_names(events)
+    events = admin.store.events(db)
+    admin.store.confirmed_names(events, db)
     hidden = admin.store.purged(db)
     for event in events:
         hidden.update(event.get('hiddenPhotos', []))
@@ -113,10 +113,10 @@ def compare(admin, db, body, assigned):
     require(matches(body.get('library'), r'[A-Za-z0-9._:-]{1,100}'))
     rows = body.get('photos')
     require(isinstance(rows, list) and 0 < len(rows) <= LIMIT)
-    ids, live = family(admin, body.get('newMembers', []), assigned)
+    ids, live = family(admin, body.get('newMembers', []), assigned, db=db)
     aliases = {person_key(a):m['id'] for m in live['members'] for a in m['aliases']}
     visible, exact, links, rejected = candidates(admin, db, body['source'], body['library'])
-    births = admin.store.birthdays()
+    births = admin.store.birthdays(db)
     seen, results, targets = set(), [], {}
     for i, row in enumerate(rows):
         require(isinstance(row, dict) and set(row) <= {'id','rev','members','sha'})
@@ -248,10 +248,9 @@ class Checks:
             require(isinstance(refs,list) and 0 < len(refs) <= LIMIT)
             require(all(matches(r, r'[a-zA-Z0-9_-]{1,100}') for r in refs) and len(set(refs)) == len(refs))
         require(set(payload) == required)
-        with admin.people.lock, closing(store.connect()) as db:
-            with db:
-                if verb != 'history':
-                    db.execute('BEGIN IMMEDIATE')
+        upload_guard = store.uploads.lock if verb == 'apply' and getattr(store, 'uploads', None) else nullcontext()
+        with admin.people.lock, upload_guard, closing(store.connect()) as db:
+            if verb == 'history':
                 check_scope(db, payload)
                 name = admin.who(session)
                 if name is None:
@@ -261,41 +260,60 @@ class Checks:
                 if name and not account:
                     raise PermissionError()
                 actor = json.dumps([name,account])
-                if verb == 'history':
-                    entries = db.execute("""SELECT receipt,undone,actor FROM import_operations
-                        WHERE generation=? ORDER BY rowid DESC LIMIT 50""", (payload['generation'],))
-                    operations = []
-                    for raw, undone, owner in entries:
-                        receipt = json.loads(raw)
-                        if owner != actor:
-                            # Enough to locate and undo an old approval without exposing source refs.
-                            receipt = {k:receipt[k] for k in ('operation','photos','names','links')}
-                        operations.append(dict(receipt, undone=bool(undone)))
-                    return {'operations':operations}
-                key = (payload['generation'],payload['operation'])
-                saved = db.execute("""SELECT actor,digest,receipt,undone FROM import_operations
-                                      WHERE generation=? AND operation=?""",key).fetchone()
-                if verb == 'apply' and saved and saved[0] != actor:
-                    raise FileExistsError()
-                if verb == 'undo':
+                entries = db.execute("""SELECT receipt,undone,actor FROM import_operations
+                    WHERE generation=? ORDER BY rowid DESC LIMIT 50""", (payload['generation'],))
+                operations = []
+                for raw, undone, owner in entries:
+                    receipt = json.loads(raw)
+                    if owner != actor:
+                        # Enough to locate and undo an old approval without exposing source refs.
+                        receipt = {k:receipt[k] for k in ('operation','photos','names','links')}
+                    operations.append(dict(receipt, undone=bool(undone)))
+                return {'operations':operations}
+            key = (payload['generation'],payload['operation'])
+            digest = hashlib.sha256(json.dumps(payload,sort_keys=True).encode()).hexdigest()
+            if verb == 'undo':
+                with db:
+                    db.execute('BEGIN IMMEDIATE')
+                    check_scope(db, payload)
+                    name = admin.who(session)
+                    if name is None:
+                        raise PermissionError()
+                    account = db.execute('SELECT created_at FROM admins WHERE key=?',(person_key(name),)).fetchone()
+                    if name and not account:
+                        raise PermissionError()
+                    saved = db.execute("""SELECT actor,digest,receipt,undone FROM import_operations
+                                          WHERE generation=? AND operation=?""",key).fetchone()
                     if not saved:
                         raise FileExistsError()
                     db.execute("""UPDATE import_operations SET undone=1,names='[]',links='[]'
                                   WHERE generation=? AND operation=?""",key)
                     receipt = json.loads(saved[2])
                     return {'undone':True,**{k:0 if saved[3] else receipt[k] for k in ('names','links')}}
-                digest = hashlib.sha256(json.dumps(payload,sort_keys=True).encode()).hexdigest()
+            with db:
+                db.execute('BEGIN IMMEDIATE')
+                check_scope(db, payload)
+                name = admin.who(session)
+                if name is None:
+                    raise PermissionError()
+                account = db.execute('SELECT created_at FROM admins WHERE key=?',(person_key(name),)).fetchone()
+                if name and not account:
+                    raise PermissionError()
+                actor = json.dumps([name,account])
+                saved = db.execute("""SELECT actor,digest,receipt,undone FROM import_operations
+                                      WHERE generation=? AND operation=?""",key).fetchone()
                 if saved:
-                    if saved[1] != digest:
+                    if saved[0] != actor or saved[1] != digest:
                         raise FileExistsError()
                     receipt = json.loads(saved[2])
                     return dict(receipt,undone=True) if saved[3] else receipt
-                receipt, members = self.commit_page(db, session, actor, digest, payload)
+                prepared = self.prepare_page(db, session, payload)
+                receipt, members = self.commit_page(db, session, actor, digest, payload, prepared)
             if members:
                 store.uploads.set_members(*members)
             return receipt
 
-    def commit_page(self, db, session, actor, digest, payload):
+    def prepare_page(self, db, session, payload):
         with self.lock:
             page = self.pages.get(payload['token'])
         if not page or page[0] <= time.monotonic() or page[1] != hashlib.sha256(session.encode()).digest():
@@ -322,12 +340,19 @@ class Checks:
         created = [dict(m,id=assigned[m['ref']]) for m in body.get('newMembers',[]) if m['ref'] in used]
         members = None
         if created:
-            live = self.admin.store.site_settings()
+            live = self.admin.store.site_settings(db)
             language = live['site']['sourceLanguage']
             new = [{'id':m['id'],'kind':m['kind'],'name':{language:m['name']}} for m in created]
-            clean = self.admin.validate_members(live['members']+new)[-1]
-            db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,datetime('now'))",(json.dumps(clean),))
+            clean = self.admin.validate_members(live['members']+new, db=db)[-1]
             members = clean, language
+        return page, body, names, links, photos, created, members
+
+    def commit_page(self, db, session, actor, digest, payload, prepared):
+        page, body, names, links, photos, created, members = prepared
+        if revision(db) != body['catalogRevision']:
+            raise FileExistsError()
+        if members:
+            db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,datetime('now'))",(json.dumps(members[0]),))
         if self.admin.who(session) is None or page[0] <= time.monotonic():
             raise FileExistsError()
         receipt = dict(operation=payload['operation'],photos=len(photos),names=len(names),links=len(links),created=created)

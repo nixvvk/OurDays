@@ -31,12 +31,19 @@ STACK_PAGE=24    # automatic stacks sent to the admin page at a time
 HELD_PAGE=24     # held uploads of the unsure kind sent to the admin page at a time
 SERIES_PAGE=6   # series sent to the admin page at a time  # proposals of one kind sent to the admin page at a time
 def now():return datetime.datetime.now(datetime.timezone.utc).isoformat()
+def _writable_db(path):
+ s=str(path)
+ return bool(s and s!=':memory:' and 'mode=memory' not in s and 'mode=ro' not in s)
 @contextlib.contextmanager
 def opened(path,**options):
  """A database file that is committed and then closed at the end of the block. A plain `with sqlite3.connect(...)`
  commits but leaves the file open, and Windows will not move, replace or remove a file that is open."""
+ options.setdefault('timeout',15)
  con=sqlite3.connect(path,**options)
  try:
+  if _writable_db(path):
+   con.execute('PRAGMA synchronous=NORMAL')
+   con.execute(f"PRAGMA busy_timeout={max(1,int(options['timeout']*1000))}")
   with con:yield con
  finally:con.close()
 def hash_password(password,salt=None,rounds=PBKDF2_ROUNDS):
@@ -160,25 +167,48 @@ def check_compatible(path):
 
 class Store:
  apply_title=staticmethod(apply_title)
+ INDEXES=(
+  ('idx_admin_log_action_id','CREATE INDEX IF NOT EXISTS idx_admin_log_action_id ON admin_log(action, id)'),
+  ('idx_photo_stacks_event','CREATE INDEX IF NOT EXISTS idx_photo_stacks_event ON photo_stacks(event)'),
+  ('idx_photo_stacks_batch','CREATE INDEX IF NOT EXISTS idx_photo_stacks_batch ON photo_stacks(batch)'),
+  ('idx_review_items_state_kind','CREATE INDEX IF NOT EXISTS idx_review_items_state_kind ON review_items(state, kind)'),
+  ('idx_event_series_choices_event','CREATE INDEX IF NOT EXISTS idx_event_series_choices_event ON event_series_choices(event)'),
+ )
  def __init__(self,webroot,db):
   self.webroot=Path(webroot);self.db=Path(db);self.lock=threading.Lock()
   self.db.parent.mkdir(parents=True,exist_ok=True)
   self.catalog_key=None;self.ids=set();self.photo_ids={};self.redirects={};self.base_events=[]
-  with opened(self.db,timeout=10) as db:
+  with opened(self.db,timeout=15) as db:
+   if _writable_db(self.db):
+    if db.execute('PRAGMA journal_mode').fetchone()[0].lower()!='wal':db.execute('PRAGMA journal_mode=WAL')
+    db.execute('PRAGMA synchronous=NORMAL')
+    db.execute('PRAGMA busy_timeout=15000')
    self.upgrade(db)
    try:from . import people_generation
    except ImportError:import people_generation
    people_generation.observe(db)
  @classmethod
+ def ensure_indexes(cls,db):
+  have={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+  for name,sql in cls.INDEXES:
+   if name not in have:db.execute(sql)
+ @classmethod
  def upgrade(cls,db):
   # Refuse future formats before any writes. Recheck under lock after a concurrent first start.
-  if schema_number(db)==SCHEMA_VERSION:return
+  if schema_number(db)==SCHEMA_VERSION:
+   cls.ensure_indexes(db)
+   return
   db.execute('BEGIN IMMEDIATE')
   for version in range(schema_number(db)+1,SCHEMA_VERSION+1):
    getattr(cls,f'_schema_{version}')(db)
    db.execute(f'PRAGMA user_version={version}')
- def connect(self):
-  return sqlite3.connect(self.db,timeout=10)
+  cls.ensure_indexes(db)
+ def connect(self,timeout=15):
+  con=sqlite3.connect(self.db,timeout=timeout)
+  if _writable_db(self.db):
+   con.execute('PRAGMA synchronous=NORMAL')
+   con.execute(f'PRAGMA busy_timeout={max(1,int(timeout*1000))}')
+  return con
  @staticmethod
  def _schema_1(db):
   db.execute('CREATE TABLE IF NOT EXISTS edits(id TEXT PRIMARY KEY,payload TEXT NOT NULL,revision INTEGER NOT NULL,updated_at TEXT NOT NULL)')
@@ -343,21 +373,22 @@ class Store:
   cleared={i for i in photos if db.execute("""UPDATE photo_hold SET released=?
       WHERE photo=? AND released IS NULL AND (reason=? OR ? IS NULL)""",(stamp,i,reason,reason)).rowcount}
   return cleared-Store.active_holds(db) if cleared else set()
- def apply_holds(self,events):
+ def apply_holds(self,events,db=None):
   # A move, a split or a second event may have a stale copy of hiddenPhotos.
-  with opened(self.db) as db:hidden=self.active_holds(db)
+  with opened(self.db) if db is None else contextlib.nullcontext(db) as con:hidden=self.active_holds(con)
   if hidden:
    for event in events:
     extra=hidden.intersection(p['id'] for p in event['photos']).difference(event.get('hiddenPhotos',[]))
     if extra:event['hiddenPhotos']=event.get('hiddenPhotos',[])+sorted(extra)
   return events
- def birthdays(self):
-  with opened(self.db) as db:return dict(db.execute('SELECT member,born FROM person_birthday'))
- def site_settings(self):
+ def birthdays(self,db=None):
+  with opened(self.db) if db is None else contextlib.nullcontext(db) as con:return dict(con.execute('SELECT member,born FROM person_birthday'))
+ def site_settings(self,db=None):
   """What pages need to know about this album: its name, caption, decoration and family members.
   The family settings file is the base; values changed on the admin page replace its values."""
   base=family_file(self.webroot);site=dict(base['site']);members=base['members']
-  with self.connect() as db:changed={k:json.loads(v) for k,v in db.execute("SELECT key,value FROM settings WHERE key!='pet.labels'")}
+  with contextlib.closing(self.connect()) if db is None else contextlib.nullcontext(db) as con:
+   changed={k:json.loads(v) for k,v in con.execute("SELECT key,value FROM settings WHERE key!='pet.labels'")}
   site.setdefault('uploadNote',{});site.setdefault('oldPhotosTitle',{})
   apply_design(site,changed)
   for key in ('title','caption','uploadNote','oldPhotosTitle'):
@@ -380,21 +411,21 @@ class Store:
   try:from . import pet_review
   except ImportError:import pet_review
   return pet_review.labels(db)
- def confirmed_names(self,events):
+ def confirmed_names(self,events,db=None):
   # Overlay manual and system decisions at read time. Never modify import metadata.
-  with self.connect() as db:
-   rows=db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
+  with contextlib.closing(self.connect()) if db is None else contextlib.nullcontext(db) as con:
+   rows=con.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
    pets=[]
    if getattr(self,'recognition_block',None):rows=[]
    else:
-    pets=db.execute("SELECT photo,member FROM person_choice WHERE action='pet'").fetchall()
+    pets=con.execute("SELECT photo,member FROM person_choice WHERE action='pet'").fetchall()
     try:from . import face_audit
     except ImportError:import face_audit
-    rows.extend(face_audit.visible_assignments(db,events,rows))
-   approved=self.visible_approved_names(db)
-   pets.extend(self.pet_labels(db).items())
+    rows.extend(face_audit.visible_assignments(con,events,rows))
+   approved=self.visible_approved_names(con)
+   pets.extend(self.pet_labels(con).items())
   if not rows and not pets and not approved:return events
-  cfg=self.site_settings()
+  cfg=self.site_settings(db)
   source=cfg['site']['sourceLanguage']
   members={m['id']:m for m in cfg['members'] if m.get('kind')!='pet'}
   additions={}
@@ -412,9 +443,9 @@ class Store:
   return events
  def set_setting(self,key,value):
   if key not in SETTING_KEYS:raise ValueError('Unknown setting')
-  with self.lock,self.connect() as db:db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',(key,json.dumps(value,ensure_ascii=False),now()))
+  with self.lock,contextlib.closing(self.connect()) as db,db:db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',(key,json.dumps(value,ensure_ascii=False),now()))
  def clear_settings(self,keys):
-  with self.lock,self.connect() as db:db.executemany('DELETE FROM settings WHERE key=?',[(k,) for k in keys])
+  with self.lock,contextlib.closing(self.connect()) as db,db:db.executemany('DELETE FROM settings WHERE key=?',[(k,) for k in keys])
  def review_add(self,items,source):
   """Queue proposals for the administrator's review. A photo already proposed for the same kind, decided or not, is not proposed again."""
   if not isinstance(source,str) or not re.fullmatch(r'[a-z0-9][a-z0-9._-]{0,39}',source):raise ValueError('Invalid source name')
@@ -425,7 +456,7 @@ class Store:
    kind,photo,score=item.get('kind'),item.get('photo'),item.get('score')
    if kind not in REVIEW_KINDS or not isinstance(photo,str) or not PHOTO_ID.fullmatch(photo) or type(score) not in (int,float) or not 0<=score<=1:raise ValueError('Invalid review item')
    rows.append((kind,photo,float(score),source,now()))
-  with self.connect() as db:
+  with contextlib.closing(self.connect()) as db,db:
    db.execute('BEGIN IMMEDIATE')
    purged=self.purged(db)
    before=db.total_changes
@@ -434,9 +465,9 @@ class Store:
   return {'added':added,'known':len(rows)-added}
  def catalog(self):
   with self.lock:
-   with self.connect() as db:
-    key=archive_key(self.webroot,db)
-    if key!=self.catalog_key:m,events=archive_load(self.webroot,db,key)
+   with contextlib.closing(self.connect()) as con:
+    key=archive_key(self.webroot,con)
+    if key!=self.catalog_key:m,events=archive_load(self.webroot,con,key)
    if key!=self.catalog_key:
     ids={e['id'] for e in events};self.photo_ids={e['id']:{p['id'] for p in e.get('photos',[])} for e in events}
     self.ids=ids;self.redirects=m.get('eventRedirects',{});self.base_events=events;self.catalog_key=key
@@ -451,34 +482,41 @@ class Store:
    point=[row.get('x'),row.get('y')]
    if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not 0<=v<=1 for v in point):raise ValueError('Focus: x and y are numbers from 0 to 1')
    clean[photo]=point
-  with self.connect() as db:
+  with contextlib.closing(self.connect()) as db,db:
    have={r[0]:(r[1],r[2]) for r in db.execute('SELECT photo,x,y FROM photo_focus')}
    new=sum(1 for p in clean if p not in have);changed=sum(1 for p,v in clean.items() if p in have and tuple(v)!=have[p])
    if apply:
     db.executemany('INSERT OR REPLACE INTO photo_focus(photo,x,y) VALUES(?,?,?)',[(p,float(v[0]),float(v[1])) for p,v in clean.items()])
     db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),'focus-add','','',str(len(clean)),''))
   return {'rows':len(clean),'new':new,'changed':changed,'applied':bool(apply)}
- def all(self):
-  with opened(self.db,timeout=10) as db:return {i:{**public_edit(json.loads(p)),'revision':r,'updatedAt':t} for i,p,r,t in db.execute('SELECT id,payload,revision,updated_at FROM edits')}
+ def all(self,db=None):
+  with opened(self.db,timeout=15) if db is None else contextlib.nullcontext(db) as con:
+   return {i:{**public_edit(json.loads(p)),'revision':r,'updatedAt':t} for i,p,r,t in con.execute('SELECT id,payload,revision,updated_at FROM edits')}
  def purged(self,db=None):
   if db is None:
-   with self.connect() as db:return self.purged(db)
+   with contextlib.closing(self.connect()) as db:return self.purged(db)
   return {r[0] for r in db.execute('SELECT photo FROM admin_purged')}
- def events(self):
+ def events(self,db=None):
   """All events with saved hiddenPhotos/deleted applied (album and uploaded)."""
   if getattr(self,'uploads',None):
-   events=self.uploads.events()
-   with self.connect() as db:chosen=dict(db.execute('SELECT event,photo FROM automatic_cover UNION ALL SELECT event,photo FROM event_cover_vote'))
+   events=self.uploads.events(db)
+   with contextlib.closing(self.connect()) if db is None else contextlib.nullcontext(db) as con:
+    chosen=dict(con.execute('SELECT event,photo FROM automatic_cover UNION ALL SELECT event,photo FROM event_cover_vote'))
    for event in events:
     if event['id'] in chosen:event['cover']=chosen[event['id']]
    return events
-  self.catalog();events={e['id']:copy.deepcopy(e) for e in self.base_events}
-  for ident,edit in self.all().items():
+  if db is None:
+   self.catalog();base=self.base_events
+  else:
+   key=archive_key(self.webroot,db)
+   base=self.base_events if key==self.catalog_key else archive_load(self.webroot,db,key)[1]
+  events={e['id']:copy.deepcopy(e) for e in base}
+  for ident,edit in self.all(db).items():
    if ident in events:
     apply_title(events[ident],edit)
     for key in ('hiddenPhotos','deleted'):
      if key in edit:events[ident][key]=edit[key]
-  return self.apply_holds(list(events.values()))
+  return self.apply_holds(list(events.values()),db)
  def import_dates(self):
   """Count distinct visible photos. Include expandable frames. Keep capture days local."""
   events=self.events()
@@ -497,8 +535,8 @@ class Store:
     except ValueError:continue
     if day==date[:10]:newest=day
   return {'photos':len(seen),**({'newest':newest} if newest else {})}
- def row_hidden(self,event_id):
-  return self.uploads.row_hidden(event_id) if getattr(self,'uploads',None) else []
+ def row_hidden(self,event_id,db=None):
+  return self.uploads.row_hidden(event_id,db) if getattr(self,'uploads',None) else []
  def save(self,event_id,payload,admin=False):
   ids,redirects=self.catalog();event_id=redirects.get(event_id,{}).get('id',event_id)
   upload_ids={e['id'] for e in self.uploads.events()} if getattr(self,'uploads',None) else set()
@@ -526,11 +564,11 @@ class Store:
    if not isinstance(hidden,list) or len(hidden)>20000 or any(not isinstance(i,str) for i in hidden) or len(hidden)!=len(set(hidden)):raise ValueError('Invalid event photo list')
    updates['hiddenPhotos']=hidden
   if not updates:raise ValueError('No changes')
-  with self.connect() as db:
+  with contextlib.closing(self.connect()) as db,db:
    db.execute('BEGIN IMMEDIATE');row=db.execute('SELECT payload,revision FROM edits WHERE id=?',(event_id,)).fetchone();old=json.loads(row[0]) if row else {};current=row[1] if row else 0
    if revision!=current:raise FileExistsError('Someone else changed this event. Copy your text, close the editor and open it again.')
    if 'hiddenPhotos' in updates:
-    before=set(old['hiddenPhotos'] if 'hiddenPhotos' in old else self.row_hidden(event_id));purged=self.purged(db)
+    before=set(old['hiddenPhotos'] if 'hiddenPhotos' in old else self.row_hidden(event_id,db));purged=self.purged(db)
     stale=set(updates['hiddenPhotos'])-before-allowed
     # Photos deleted for good may still be listed by an open page; drop them quietly. Anything else unknown is an error.
     if stale-purged:raise ValueError('Invalid event photo list')
@@ -648,7 +686,7 @@ def archive_fold(webroot,db,apply=False,undo=False):
  computed both ways on a private copy of the database and must come out identical, and again after writing; a
  difference undoes the step. The album files and the photos stay where they are."""
  db=Path(db);store=Store(webroot,db)
- with store.connect() as con:
+ with contextlib.closing(store.connect()) as con:
   key=archive_key(webroot,con);folded=key.startswith('db:')
   match=re.search(r'data-album-url="([^"]+)"',(Path(webroot)/'index.html').read_text(encoding='utf-8'))
   try:manifest,events=archive_load(webroot,con,match[1]) if match else (None,None)
@@ -660,7 +698,7 @@ def archive_fold(webroot,db,apply=False,undo=False):
   if len({e['id'] for e in events})!=len(events) or len(set(photos))!=len(photos):raise ValueError('The album files hold the same event or photo twice')
  if undo and not folded:return {**report,'note':'The first archive is not folded into the database: nothing to undo'}
  if not undo and folded:
-  with store.connect() as con:same=events is None or archive_load(webroot,con,key)[1]==events
+  with contextlib.closing(store.connect()) as con:same=events is None or archive_load(webroot,con,key)[1]==events
   return {**report,'sameAsFiles':same,'note':'The first archive is already folded into the database'}
  if events is None:raise ValueError('The album files of the first archive are not there' if undo else 'Album manifest missing')
  def write(con):
@@ -678,8 +716,8 @@ def archive_fold(webroot,db,apply=False,undo=False):
  if not report['identical']:raise ValueError('The album would not come out the same: nothing was changed')
  if not apply:return report
  copy_to=db.with_name('edits-before-archive-fold.sqlite3')
- with opened(db) as source,opened(copy_to) as target:source.backup(target)
- with store.connect() as con:
+ with opened(db) as source,opened(copy_to) as target:source.backup(target);target.execute('PRAGMA journal_mode=DELETE')
+ with contextlib.closing(store.connect()) as con,con:
   write(con);con.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),'archive-unfold' if undo else 'archive-fold','','','',''))
  if album_snapshot(webroot,db)!=before:   # must not happen after the trial; take it back rather than leave a doubt
   with opened(copy_to) as source,opened(db) as target:
@@ -900,12 +938,20 @@ class Backup:
  Settings and the result of the last run are kept in the album database and are shown to administrators only."""
  def __init__(self,store):
   self.store=store;self.lock=threading.Lock();self.stop=threading.Event();self.progress=None;self.thread=None;self.activity=None
+  self.defer_lock=threading.Lock();self.copying_files=False;self.deferred_unlinks=set()
+ def unlink_or_defer(self,uploads,idents):
+  if not uploads or not idents or not hasattr(uploads,'unlink_deleted_files'):return
+  with self.defer_lock:
+   if self.copying_files:
+    self.deferred_unlinks.update(idents)
+    return
+   uploads.unlink_deleted_files(idents)
  # --- settings -----------------------------------------------------------------------------------------------
  def read(self,key,default=None):
-  with self.store.connect() as db:row=db.execute('SELECT value FROM settings WHERE key=?',(key,)).fetchone()
+  with contextlib.closing(self.store.connect()) as db:row=db.execute('SELECT value FROM settings WHERE key=?',(key,)).fetchone()
   return json.loads(row[0]) if row else default
  def write(self,key,value):
-  with self.store.lock,self.store.connect() as db:
+  with self.store.lock,contextlib.closing(self.store.connect()) as db,db:
    if value is None:db.execute('DELETE FROM settings WHERE key=?',(key,))
    else:db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',(key,json.dumps(value,ensure_ascii=False),now()))
  def folder(self):return self.read('backup.folder','')
@@ -963,7 +1009,7 @@ class Backup:
    return saved
   finally:self.lock.release()
  def album_id(self):
-  with self.store.lock,self.store.connect() as db:
+  with self.store.lock,contextlib.closing(self.store.connect()) as db,db:
    db.execute("INSERT OR IGNORE INTO settings VALUES('albumId',?,?)",(json.dumps(secrets.token_hex(16)),now()))
    return json.loads(db.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()[0])
  def initialize_generation(self):
@@ -1008,7 +1054,7 @@ class Backup:
    with open(mark,'x',encoding='utf-8',opener=backup_opener) as out:
     json.dump({'album':'family photo album backup','albumId':self.album_id(),'at':now(),'files':0,'bytes':0},out)
   # Keep the original database-disk guard separate from the wider warning.
-  with self.store.lock,self.store.connect() as db:
+  with self.store.lock,contextlib.closing(self.store.connect()) as db,db:
    for key,value in [('backup.folder',str(path)),('backup.home',home),('backup.shared',shared)]:
     db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',(key,json.dumps(value),now()))
   return str(path)
@@ -1108,6 +1154,7 @@ class Backup:
    with opened(self.store.db,timeout=30) as src,opened(snapshot) as dst:src.backup(dst,pages=512,progress=copied)
    required={'uploads/images':set(),'uploads/originals':set(),'site/media':set()};deleted=set();pending=0
    with opened(snapshot) as copy:
+    copy.execute('PRAGMA journal_mode=DELETE')
     owner=json.loads(copy.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()[0])
     if not owner or owner!=self.read('albumId'):raise ValueError('This backup cannot be linked to this album. Keep it and choose a new empty folder')
     # Only the copy is marked. Its first startup after recovery consumes
@@ -1161,6 +1208,7 @@ class Backup:
   previous=last.get('at') if last.get('ok') else last.get('lastSuccess')
   started=time.time();result={'at':self.activity[0],'ok':False,'files':0,'bytes':0,'copied':0,'removed':0,'heldRemovals':0,'databases':0,'error':''}
   staged=[];part=None
+  with self.defer_lock:self.copying_files=True
   try:
    root=self.connected();config=self.private_config()
    sources=self.check_sources(root)
@@ -1276,6 +1324,12 @@ class Backup:
   except OSError:result['error']='The backup folder could not be read or written. Check that the disk or the network folder is connected'
   except Exception:result['error']='Backup stopped unexpectedly. Check the album computer and try again'
   finally:
+   uploads=getattr(self.store,'uploads',None)
+   with self.defer_lock:
+    self.copying_files=False
+    deferred=list(self.deferred_unlinks);self.deferred_unlinks.clear()
+   if deferred and uploads and hasattr(uploads,'unlink_deleted_files'):
+    uploads.unlink_deleted_files(deferred)
    if part is not None:
     with contextlib.suppress(OSError):part.unlink(missing_ok=True)
    for tmp,_ in staged:
@@ -1443,25 +1497,48 @@ class PeopleReview:
   db.execute('PRAGMA foreign_keys=ON')
   db.execute('ATTACH DATABASE ? AS people',(str(self.path),))
   db.execute('PRAGMA people.secure_delete=ON')
+  if not db.in_transaction:db.execute('PRAGMA people.synchronous=FULL')
 
- def erase(self,db,photo):
+ def erase_many(self,db,photos):
+  photos=list(photos)
+  if not photos:return
   try:from . import people_live
   except ImportError:import people_live
+  if len(photos)>1:
+   kept=set(db.execute('SELECT active,previous FROM people_generation').fetchone())
+   for path,token in people_live.files(self.store.db):
+    if path!=self.path and token not in kept:
+     with contextlib.closing(sqlite3.connect(path.absolute().as_uri()+'?mode=rw',uri=True)) as old,old:
+      old.execute('PRAGMA trusted_schema=OFF');old.execute('PRAGMA foreign_keys=ON');old.execute('PRAGMA secure_delete=ON')
+      if old.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='image'").fetchone():
+       old.executemany('DELETE FROM image WHERE photo=?',[(p,) for p in photos[1:]])
   active=self.available()
   if active:self.attach(db)
-  people_live.erase(self,db,photo)
-  if active:db.execute('DELETE FROM people.image WHERE photo=?',(photo,))
+  people_live.erase(self,db,photos[0])
+  if not db.in_transaction:db.execute('BEGIN IMMEDIATE')
+  if len(photos)>1:
+   rest=[(p,) for p in photos[1:]]
+   for _,schema,_ in db.execute('PRAGMA database_list').fetchall():
+    if not schema.startswith('prior'):continue
+    for table in ('image','readings'):
+     if db.execute(f"SELECT 1 FROM {schema}.sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
+      db.executemany(f'DELETE FROM {schema}.{table} WHERE photo=?',rest)
+  rows=[(p,) for p in photos]
+  if active:db.executemany('DELETE FROM people.image WHERE photo=?',rows)
   try:from . import face_audit
   except ImportError:import face_audit
-  face_audit.purge(db,photo)
-  db.execute('DELETE FROM person_forgotten WHERE photo=?',(photo,))
-  db.execute('DELETE FROM person_other WHERE photo=?',(photo,))
-  db.execute('DELETE FROM person_face_link WHERE photo=?',(photo,))
-  db.execute('DELETE FROM person_face WHERE photo=?',(photo,))
-  db.execute('DELETE FROM person_check WHERE photo=?',(photo,))
-  db.execute('DELETE FROM person_choice WHERE photo=?',(photo,))
-  db.execute('DELETE FROM person_exclusion WHERE photo=?',(photo,))
+  for photo in photos:face_audit.purge(db,photo)
+  db.executemany('DELETE FROM person_forgotten WHERE photo=?',rows)
+  db.executemany('DELETE FROM person_other WHERE photo=?',rows)
+  db.executemany('DELETE FROM person_face_link WHERE photo=?',rows)
+  db.executemany('DELETE FROM person_face WHERE photo=?',rows)
+  db.executemany('DELETE FROM person_check WHERE photo=?',rows)
+  db.executemany('DELETE FROM person_choice WHERE photo=?',rows)
+  db.executemany('DELETE FROM person_exclusion WHERE photo=?',rows)
   self.base_key=self.queue_key=None
+
+ def erase(self,db,photo):
+  self.erase_many(db,[photo])
 
  def db_stamp(self,db):
   tables=[tuple(db.execute("SELECT member,born FROM person_birthday ORDER BY member")),
@@ -1479,7 +1556,7 @@ class PeopleReview:
   return tuple(tables)
 
  def version(self):
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db:
    revision=self.db_stamp(db)
    pending=revision[-1] if self.path!=self.original else None
   st=self.path.stat()
@@ -1665,7 +1742,7 @@ class PeopleReview:
   if self.queue_key==(base,revision):return
   # The index has no names. Re-evaluate the evidence against current labels,
   # excluding hidden, removed, rejected and superseded examples.
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db:
    self.attach(db)
    choices={i:(action,m,batch,actor,prior) for i,action,m,batch,actor,prior in db.execute(
     'SELECT face,action,member,batch,actor,prior FROM person_choice ORDER BY rowid') if i in self.frames}
@@ -1925,7 +2002,7 @@ class PeopleReview:
     rows=[row for row in self.directory if include(row)]
    elif view=='focus':
     if person not in self.members or offset:raise ValueError('Invalid request')
-    with self.store.connect() as db:
+    with contextlib.closing(self.store.connect()) as db:
      steps=db.execute('SELECT batch,round,action,target FROM person_focus_step WHERE target=? ORDER BY batch',(person,)).fetchall()
     guided,rows=self.guide(steps,self.quality,self.touched,person)
    else:
@@ -1941,11 +2018,11 @@ class PeopleReview:
    actor=getattr(self.admin.actor,'name','')
    # Undo refers to this administrator's last operation, never an older
    # batch merely because the newer one was reopened or is no longer visible.
-   with self.store.connect() as db:
+   with contextlib.closing(self.store.connect()) as db:
     last=db.execute("SELECT id,action FROM admin_log WHERE action LIKE 'person-%' AND admin=? ORDER BY id DESC LIMIT 1",(actor,)).fetchone()
    batch=last[0] if last and last[1] in ('person-confirm','person-dismiss','person-later','person-reject') and any(c[2]==last[0] for c in self.choices.values()) else 0
    if batch:
-    with self.store.connect() as db:
+    with contextlib.closing(self.store.connect()) as db:
      step=db.execute('SELECT round FROM person_round_step WHERE batch=?',(batch,)).fetchone()
      target=db.execute('SELECT round,target,action FROM person_focus_step WHERE batch=?',(batch,)).fetchone()
      mixed=db.execute('SELECT position FROM person_check WHERE batch=?',(batch,)).fetchone()
@@ -2028,7 +2105,7 @@ class PeopleReview:
    elif action!='reject':member=''
    # Stale browser tabs cannot overwrite another administrator's answers.
    expected=self.queue_key
-   with self.store.connect() as db:
+   with contextlib.closing(self.store.connect()) as db,db:
     db.execute('BEGIN IMMEDIATE')
     if expected[1]!=self.db_stamp(db):raise FileExistsError()
     if action in ('confirm','dismiss','later','reject'):
@@ -2145,12 +2222,15 @@ class Admin:
   self.wider_cache = {}
   self.held_checks={};self.held_check_lock=threading.RLock();self.recheck_key=secrets.token_bytes(32)
   self.held_cache=None;self.favourite_cache=None;self.downloads={};self.download_lock=threading.Lock()
+  try:from . import people_live
+  except ImportError:import people_live
+  people_live.reconcile_erased_faces(self.people)
  def hashes(self):
   path=self.password_file or ADMIN_PASSWORD_FILE
   try:return [l.strip() for l in path.read_text(encoding='utf-8').splitlines() if l.strip() and not l.lstrip().startswith('#')]
   except OSError:return []
  def accounts(self):
-  with self.store.connect() as db:return [dict(zip(('key','name','hash','created','updated'),r)) for r in db.execute('SELECT key,name,hash,created_at,updated_at FROM admins ORDER BY created_at,key')]
+  with contextlib.closing(self.store.connect()) as db:return [dict(zip(('key','name','hash','created','updated'),r)) for r in db.execute('SELECT key,name,hash,created_at,updated_at FROM admins ORDER BY created_at,key')]
  def configured(self):return bool(self.accounts() or self.hashes())
  def guard(self):
   with self.lock:
@@ -2187,7 +2267,7 @@ class Admin:
   name=' '.join(name.split()) if isinstance(name,str) else ''
   if not re.fullmatch(r"[^\W_][\w .'-]{0,29}",name):raise ValueError('Administrator name: up to 30 characters; letters, digits, space, full stop, hyphen')
   stored=self.new_password(password);first=not self.accounts()
-  with self.store.lock,self.store.connect() as db:
+  with self.store.lock,contextlib.closing(self.store.connect()) as db,db:
    if db.execute('SELECT 1 FROM admins WHERE key=?',(person_key(name),)).fetchone():raise ValueError('An administrator with this name already exists')
    moment=now();db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',(person_key(name),name,stored,moment,moment))
   self.log('admin-added',name)
@@ -2197,7 +2277,7 @@ class Admin:
   me=getattr(self.actor,'name','')
   if not me:raise ValueError('Create your own administrator account first')
   self.verify(me,current,'Wrong current password');stored=self.new_password(new)
-  with self.store.lock,self.store.connect() as db:db.execute('UPDATE admins SET hash=?,updated_at=? WHERE key=?',(stored,now(),person_key(me)))
+  with self.store.lock,contextlib.closing(self.store.connect()) as db,db:db.execute('UPDATE admins SET hash=?,updated_at=? WHERE key=?',(stored,now(),person_key(me)))
   # Other devices signed in as this administrator must sign in again with the new password.
   self.drop_sessions(me,keep=token);self.log('password-changed',me);return {'ok':True,**self.account_list()}
  def remove_account(self,name,current):
@@ -2205,7 +2285,7 @@ class Admin:
   account=next((a for a in accounts if isinstance(name,str) and a['key']==person_key(name)),None)
   if not account:raise LookupError('Administrator not found')
   if len(accounts)==1:raise ValueError('The only administrator cannot be removed')
-  with self.store.lock,self.store.connect() as db:db.execute('DELETE FROM admins WHERE key=?',(account['key'],))
+  with self.store.lock,contextlib.closing(self.store.connect()) as db,db:db.execute('DELETE FROM admins WHERE key=?',(account['key'],))
   self.drop_sessions(account['name']);self.log('admin-removed',account['name'])
   return {'ok':True,'signedOut':account['name']==me,**self.account_list()}
  def settings(self):
@@ -2232,7 +2312,7 @@ class Admin:
   if design!=site['design']:
    # Save the old switch in the same transaction so rollback needs no conversion.
    at=now()
-   with self.store.lock,self.store.connect() as db:
+   with self.store.lock,contextlib.closing(self.store.connect()) as db,db:
     db.executemany('INSERT OR REPLACE INTO settings VALUES(?,?,?)',[
      ('site.design',json.dumps(design),at),('site.festive',json.dumps(design=='christmas'),at)])
    changed.append('design' if 'design' in payload else 'festive')
@@ -2273,7 +2353,7 @@ class Admin:
   if not uploads:
    for key in ('waiting','originals','documents','privacy','faces'):add(key,'off')
    return {'points':rows}
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db:
    waiting=db.execute('SELECT count(*) FROM upload_files WHERE '+PENDING_UPLOADS).fetchone()[0]
    gaps=missing_originals(db)
   for key,count in (('waiting',waiting),('originals',gaps)):
@@ -2321,12 +2401,12 @@ class Admin:
  def save_members(self,wanted,revision=None):
   with self.people.lock:return self._save_members(wanted,revision)
  before_birth=staticmethod(before_birth)
- def validate_members(self,wanted):
-  live=self.store.site_settings();languages=live['site']['languages'];source=live['site']['sourceLanguage'];old={m['id']:m for m in live['members']}
+ def validate_members(self,wanted,db=None):
+  live=self.store.site_settings(db);languages=live['site']['languages'];source=live['site']['sourceLanguage'];old={m['id']:m for m in live['members']}
   if not isinstance(wanted,list) or not 1<=len(wanted)<=40:raise ValueError('At least one family member is needed')
   clean=lambda t,limit:(' '.join(t.split()) if isinstance(t,str) and len(t)<=limit and not re.search(r'[\x00-\x1f\x7f<>,]',t) else None)
   members=[];owner={}
-  prior=self.store.birthdays();birthdays={}
+  prior=self.store.birthdays(db);birthdays={}
   for m in wanted:
    if not isinstance(m,dict) or not isinstance(m.get('id'),str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,30}',m['id']):raise ValueError('Family member code: lowercase Latin letters, digits and hyphen, for example anna')
    if any(x['id']==m['id'] for x in members):raise ValueError(f'The code “{m["id"]}” is listed twice')
@@ -2360,7 +2440,7 @@ class Admin:
    for a in m['aliases']:
     n=use.get(person_key(a),0)
     if n and person_key(a) not in owner:raise ValueError(f'The name “{a}” is on {n} photos: it and this family member cannot be removed while such photos exist')
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db:
    linked={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='confirm'")}
    pets={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='pet'")}
    pets.update(self.store.pet_labels(db).values())
@@ -2387,7 +2467,7 @@ class Admin:
   # The log records member codes only, never names.
   self.log('members','; '.join(changed));return {'ok':True,'changed':changed,**self.members()}
  def log(self,action,photo='',event='',kind=''):
-  with self.store.connect() as db:db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),action,photo,event,kind,getattr(self.actor,'name','') or ''))
+  with contextlib.closing(self.store.connect()) as db,db:db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),action,photo,event,kind,getattr(self.actor,'name','') or ''))
  def login(self,password,name=None):
   if not self.configured():raise RuntimeError('Administrator sign-in is not set up yet. Ask the person who installed the album to create an administrator.')
   who=self.verify(name,password);token=secrets.token_urlsafe(32)
@@ -2485,7 +2565,7 @@ class Admin:
 
  def cover_review(self,request=None,offset=0):
   """Offer close calls, with the current cover first. Only the chosen event changes."""
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db:
    stamp=self.cover_stamp(db)
    votes=db.execute('SELECT id,event,photo,delta,actor FROM event_cover_vote ORDER BY id').fetchall()
    fav={p for p, in stamp[-1]}
@@ -2528,7 +2608,7 @@ class Admin:
   if request is None:
    return {'card':current,'answered':len(votes),'offset':off,'more':len(pending)>1,'undo':undo,'revision':revision}
   if request.get('revision')!=revision:raise FileExistsError()
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db,db:
    db.execute('BEGIN IMMEDIATE')
    if self.cover_stamp(db)!=stamp:raise FileExistsError()
    if request.get('action')=='undo':
@@ -2547,7 +2627,7 @@ class Admin:
  def public_year(self,events):
   hidden=self.hidden_ids();out=[]
   self.store.confirmed_names(events)
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db:
    stacks=self.active_stacks(db);focus=self.focus_points(db)
    turns=photo_turns.choices(db)
    selected=dict(db.execute('SELECT event,photo FROM automatic_cover UNION ALL SELECT event,photo FROM event_cover_vote'))
@@ -2592,9 +2672,9 @@ class Admin:
    ev['photos'].append({'id':photo_id,'kind':'upload' if photo_id.startswith('upload-') else 'album','date':p.get('date',''),'thumb':f'/api/admin/media/{photo_id}/thumb','preview':f'/api/admin/media/{photo_id}/preview'})
   for year in years.values():
    for ev in year.values():ev['photos'].sort(key=lambda p:p['date'])
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db:
    log=[dict(zip(('at','action','photo','event','kind','admin'),r)) for r in db.execute('SELECT at,action,photo,event,kind,admin FROM admin_log ORDER BY id DESC LIMIT 200')]
-  with self.store.connect() as db:pending=db.execute("SELECT count(*) FROM admin_purged WHERE kind='album'").fetchone()[0]
+   pending=db.execute("SELECT count(*) FROM admin_purged WHERE kind='album'").fetchone()[0]
   titles={e['id']:edits.get(e['id'],{}).get('title') or e.get('title','') for e in self.store.events()}
   for entry in log:entry['eventTitle']=titles.get(entry['event'],'')
   return {'years':[{'year':y,'photos':sum(len(e['photos']) for e in years[y].values()),'events':sorted(years[y].values(),key=lambda e:e['start'],reverse=True)} for y in sorted(years,reverse=True)],'total':sum(len(e['photos']) for y in years.values() for e in y.values()),'albumDeletionsPending':pending,'removedEvents':self.removed_events(),'log':log}
@@ -2669,37 +2749,105 @@ class Admin:
   self.unhide(photos)
   for photo in sorted(photos):self.log('restore',photo,event_id,'upload' if photo.startswith('upload-') else 'album')
   return {'ok':True,'event':event_id,'restored':len(photos)}
- def delete(self,photo,confirm):
-  e,p=self.find(photo)
-  if confirm!=photo:raise ValueError('Confirm deleting this photo')
-  kind='upload' if photo.startswith('upload-') else 'album';uploads=getattr(self.store,'uploads',None)
-  if kind=='upload' and not uploads:raise ValueError('Uploaded photos are unavailable')
-  with self.import_review_lock,self.people.lock,self.store.connect() as db:
-   self.people.erase(db,photo)
-   self.store.release(db,{photo},None)
-   try:from . import processing
-   except ImportError:import processing
-   processing.invalidate(db,{photo})
-   db.execute("UPDATE review_items SET state='gone' WHERE photo=? AND state='open'",(photo,))
-   db.execute('DELETE FROM event_cover_vote WHERE photo=?',(photo,))
-   db.execute('DELETE FROM automatic_cover WHERE photo=?',(photo,))
-   db.execute('DELETE FROM cover_tone WHERE photo=?',(photo,))
-   db.execute('DELETE FROM cover_examples WHERE EXISTS (SELECT 1 FROM json_each(choices) WHERE key=?)',(photo,))
-   db.execute('INSERT OR REPLACE INTO admin_purged VALUES(?,?,?,?)',(photo,e['id'],kind,now()));db.execute('DELETE FROM favourites WHERE photo=?',(photo,));db.execute('DELETE FROM photo_focus WHERE photo=?',(photo,))
-   db.execute('DELETE FROM settings WHERE key=?',(photo_turns.PREFIX+photo,))
-  # Uploaded photos: files and records go now. Album (archive) photos: copies inside uploaded events go now;
-  # the photo stays hidden for good in its original event. Its static files stay on the server until a
-  # server-side step for archive deletions exists (an update of the pages never touches media/ or album data).
-  if uploads:uploads.remove_photo(photo)
-  self.set_hidden(photo,{ev['id'] for ev in self.store.events() if any(q['id']==photo for q in ev['photos'])})
-  self.log('delete',photo,e['id'],kind);self.cache_key=None
+ def _delete_photos(self,requested,*,single=False):
+  uploads=getattr(self.store,'uploads',None)
+  if any(i.startswith('upload-') for i in requested) and not uploads:raise ValueError('Uploaded photos are unavailable')
+  upload_guard=uploads.lock if uploads and hasattr(uploads,'lock') else contextlib.nullcontext()
+  unlink_ids=[]
+  with self.import_review_lock,self.people.lock,upload_guard:
+   events=self.store.events();purged=self.store.purged();found={}
+   for e in sorted(events,key=lambda e:bool(e.get('deleted'))):
+    hidden=set(e.get('hiddenPhotos',[]))
+    for p in e['photos']:
+     if p['id'] in hidden and p['id'] not in purged and p['id'] not in found:found[p['id']]=(e,p)
+   chosen=[(i,found[i]) for i in requested if i in found]
+   if not chosen:
+    raise LookupError('This photo is no longer hidden, or was deleted. Refresh the page.' if single else 'These photos are no longer hidden, or were deleted. Refresh the page.')
+   ids=[i for i,_ in chosen];wanted=set(ids);hash_drops=[]
+   with contextlib.closing(self.store.connect()) as db:
+    if _writable_db(self.store.db):db.execute('PRAGMA synchronous=FULL')
+    with db:
+     self.people.erase_many(db,ids)
+     self.store.release(db,wanted,None)
+     try:from . import processing
+     except ImportError:import processing
+     processing.invalidate(db,wanted)
+     rows=[(i,) for i in ids]
+     db.executemany("UPDATE review_items SET state='gone' WHERE photo=? AND state='open'",rows)
+     db.executemany('DELETE FROM event_cover_vote WHERE photo=?',rows)
+     db.executemany('DELETE FROM automatic_cover WHERE photo=?',rows)
+     db.executemany('DELETE FROM cover_tone WHERE photo=?',rows)
+     db.executemany('DELETE FROM cover_examples WHERE EXISTS (SELECT 1 FROM json_each(choices) WHERE key=?)',rows)
+     stamp=now();actor=getattr(self.actor,'name','') or ''
+     db.executemany('INSERT OR REPLACE INTO admin_purged VALUES(?,?,?,?)',
+                    [(i,e['id'],'upload' if i.startswith('upload-') else 'album',stamp) for i,(e,_) in chosen])
+     db.executemany('DELETE FROM favourites WHERE photo=?',rows)
+     db.executemany('DELETE FROM photo_focus WHERE photo=?',rows)
+     db.executemany('DELETE FROM settings WHERE key=?',[(photo_turns.PREFIX+i,) for i in ids])
+     # Uploaded photos: records and timeline copies go in this same transaction; files unlink after commit.
+     # Album (archive) photos: copies inside uploaded events go now; the photo stays hidden in its archive event.
+     if uploads and hasattr(uploads,'remove_photos_db'):
+      _,unlink_ids,hash_drops=uploads.remove_photos_db(db,ids)
+      db.executemany('DELETE FROM import_hidden WHERE photo=?',rows)
+     elif uploads and hasattr(uploads,'remove_photo'):
+      for i in ids:uploads.remove_photo(i)
+     still_holds=self.store.active_holds(db)
+     timeline_photos={};timeline_hidden={}
+     if uploads and hasattr(uploads,'load_base'):
+      base_map={e['id']:dict(e,photos=list(e['photos']),hiddenPhotos=list(e.get('hiddenPhotos',[]))) for e in uploads.load_base(db)}
+      for tid,raw in db.execute('SELECT id,payload FROM upload_timeline'):
+       te=json.loads(raw);timeline_photos[tid]={p['id'] for p in te['photos']};timeline_hidden[tid]=list(te.get('hiddenPhotos',[]))
+       if tid in base_map:
+        base_map[tid]['photos']=base_map[tid]['photos']+te['photos']
+        base_map[tid]['hiddenPhotos']=list(dict.fromkeys(base_map[tid]['hiddenPhotos']+timeline_hidden[tid]))
+       else:base_map[tid]=te
+      try:from . import date_edits
+      except ImportError:import date_edits
+      date_edits.project(db,base_map)
+      after_photos={eid:{p['id'] for p in ev['photos']} for eid,ev in base_map.items()}
+      row_hidden_map={eid:list(ev.get('hiddenPhotos',[])) for eid,ev in base_map.items()}
+     else:
+      after_photos={ev['id']:{p['id'] for p in ev['photos']} for ev in events}
+      row_hidden_map={ev['id']:list(ev.get('hiddenPhotos',[])) for ev in self.store.base_events}
+     saved_edits={eid:(json.loads(raw),rev) for eid,raw,rev in db.execute('SELECT id,payload,revision FROM edits')}
+     for eid,rem_photos in after_photos.items():
+      edit,rev=saved_edits.get(eid,({},0))
+      still_here=rem_photos&wanted
+      base_tl=row_hidden_map.get(eid,[])
+      if 'hiddenPhotos' in edit:
+       cur_h=list(dict.fromkeys(list(edit['hiddenPhotos'])+([h for h in base_tl if h in rem_photos] if uploads else [])))
+      else:cur_h=list(base_tl)
+      extra_holds=(still_holds&rem_photos)-set(cur_h)
+      if extra_holds:cur_h=cur_h+sorted(extra_holds)
+      new_h=[h for h in cur_h if h not in (wanted-still_here)]
+      for p in sorted(still_here):
+       if p not in new_h:new_h.append(p)
+      if new_h!=cur_h:
+       edit['hiddenPhotos']=new_h
+       db.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(eid,json.dumps(edit,ensure_ascii=False),rev+1,stamp))
+     db.executemany('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
+                    [(stamp,'delete',i,e['id'],'upload' if i.startswith('upload-') else 'album',actor) for i,(e,_) in chosen])
+   if uploads and getattr(uploads,'match_hashes',None) is not None:
+    for slot,key in hash_drops:uploads.match_hashes[slot].pop(key,None)
+   self.cache_key=None
+  if unlink_ids and uploads:
+   keeper=getattr(self.store,'backup',None)
+   if keeper and hasattr(keeper,'unlink_or_defer'):keeper.unlink_or_defer(uploads,unlink_ids)
+   elif hasattr(uploads,'unlink_deleted_files'):uploads.unlink_deleted_files(unlink_ids)
   # The deletion is durable. A disposable cache must not turn it into a failed request.
   with contextlib.suppress(sqlite3.Error,OSError,ValueError,ImportError):
    if Path(str(self.store.db)+'.screening.sqlite3').exists():
     try:from . import document_scores
     except ImportError:import document_scores
-    document_scores.Cache(self.store.db).erase(photo)
-  return {'ok':True,'photo':photo,'event':e['id'],'kind':kind,'filesKept':kind=='album'}
+    cache=document_scores.Cache(self.store.db)
+    for i in ids:cache.erase(i)
+  return chosen
+ def delete(self,photo,confirm):
+  self.find(photo)
+  if confirm!=photo:raise ValueError('Confirm deleting this photo')
+  kind='upload' if photo.startswith('upload-') else 'album'
+  (i,(e,_)),=self._delete_photos([photo],single=True)
+  return {'ok':True,'photo':i,'event':e['id'],'kind':kind,'filesKept':kind=='album'}
  def pick(self,photos):
   """The listed photos that are still hidden and not deleted for good; a bad list is an error, stale ids are skipped."""
   if not isinstance(photos,list) or not photos or len(photos)>2000 or len(set(map(str,photos)))!=len(photos) or any(not isinstance(i,str) or not PHOTO_ID.fullmatch(i) for i in photos):raise ValueError('Invalid photo list')
@@ -2713,11 +2861,10 @@ class Admin:
   return {'ok':True,'restored':len(chosen),'skipped':len(photos)-len(chosen)}
  def delete_many(self,photos,confirm):
   """Delete several hidden photos for good; `confirm` must be the number of photos sent."""
-  chosen=self.pick(photos)
+  if not isinstance(photos,list) or not photos or len(photos)>2000 or len(set(map(str,photos)))!=len(photos) or any(not isinstance(i,str) or not PHOTO_ID.fullmatch(i) for i in photos):raise ValueError('Invalid photo list')
   if type(confirm) is not int or confirm!=len(photos):raise ValueError('Confirm deleting the selected photos')
-  if not chosen:raise LookupError('These photos are no longer hidden, or were deleted. Refresh the page.')
-  done=[self.delete(i,i) for i,_ in chosen]
-  return {'ok':True,'deleted':len(done),'filesKept':sum(d['filesKept'] for d in done),'skipped':len(photos)-len(chosen)}
+  done=self._delete_photos(photos,single=False)
+  return {'ok':True,'deleted':len(done),'filesKept':sum(not i.startswith('upload-') for i,_ in done),'skipped':len(photos)-len(done)}
  def hide(self,photos):
   """Hide every photo in `photos` in each event that holds it, with one save per event."""
   edits=self.store.all()
@@ -2763,7 +2910,7 @@ class Admin:
  def _review(self):
   """Open proposals, by kind, strongest first. A proposal whose photo no longer exists is closed quietly."""
   index=self.review_index();edits=self.store.all();kinds={k:{'total':0,'items':[]} for k in REVIEW_KINDS};gone=[]
-  with self.store.connect() as db:rows=db.execute("SELECT id,kind,photo,score,source FROM review_items WHERE state='open' ORDER BY (source=?) DESC,score DESC,id",(privacy_scan.SOURCE,)).fetchall()
+  with contextlib.closing(self.store.connect()) as db:rows=db.execute("SELECT id,kind,photo,score,source FROM review_items WHERE state='open' ORDER BY (source=?) DESC,score DESC,id",(privacy_scan.SOURCE,)).fetchall()
   for ident,kind,photo,score,source in rows:
    if photo not in index or kind not in kinds:gone.append((now(),ident));continue
    e,p,hidden=index[photo];kinds[kind]['total']+=1
@@ -2771,7 +2918,7 @@ class Admin:
     shown=lambda size:f'/api/admin/media/{photo}/{size}' if hidden else p.get(size) or p['src']
     kinds[kind]['items'].append({'photo':photo,'score':None if source in ('local-privacy-v1',privacy_scan.SOURCE) else round(score,3),**({'scan':ident} if source==privacy_scan.SOURCE else {}),'hidden':hidden,'date':p.get('date',''),'event':e['id'],'eventTitle':edits.get(e['id'],{}).get('title') or e.get('title',''),'thumb':shown('thumb'),'preview':shown('preview')})
   if gone:
-   with self.store.connect() as db:db.executemany("UPDATE review_items SET state='gone',decided_at=? WHERE id=?",gone)
+   with contextlib.closing(self.store.connect()) as db,db:db.executemany("UPDATE review_items SET state='gone',decided_at=? WHERE id=?",gone)
   return {'kinds':kinds,'page':REVIEW_PAGE}
  def review_decide(self,kind,photos,action,scans=None):
   with self.import_review_lock:return self._review_decide(kind,photos,action,scans)
@@ -2820,7 +2967,7 @@ class Admin:
  def favourites(self):
   """{photo id: year of its event} for the hearts on photos the album shows. A heart on a photo that was hidden or
   whose event was removed is kept but not listed, so it is back when the photo is."""
-  with self.store.connect() as db:marked=[r[0] for r in db.execute('SELECT photo FROM favourites ORDER BY at')]
+  with contextlib.closing(self.store.connect()) as db:marked=[r[0] for r in db.execute('SELECT photo FROM favourites ORDER BY at')]
   key=json.dumps([marked,self.fingerprint()])
   if not self.favourite_cache or self.favourite_cache[0]!=key:
    index=self.album_index() if marked else {}
@@ -2833,9 +2980,9 @@ class Admin:
   if on:
    found=self.album_index().get(photo)
    if not found or found[2]:raise LookupError('Photo not found')
-   with self.store.connect() as db:db.execute('INSERT OR IGNORE INTO favourites VALUES(?,?)',(photo,now()))
+   with contextlib.closing(self.store.connect()) as db,db:db.execute('INSERT OR IGNORE INTO favourites VALUES(?,?)',(photo,now()))
   else:
-   with self.store.connect() as db:db.execute('DELETE FROM favourites WHERE photo=?',(photo,))
+   with contextlib.closing(self.store.connect()) as db,db:db.execute('DELETE FROM favourites WHERE photo=?',(photo,))
   return {'photo':photo,'on':on,'photos':self.favourites()}
  # --- downloads: photos as files, for printing; only what the album shows ----------------------------------------
  @staticmethod
@@ -2890,8 +3037,8 @@ class Admin:
   return entry[2],files()
  def held_key(self):
   """Changes whenever something that the sorting of held uploads depends on changes."""
-  with self.store.uploads.connect() as con:state=[tuple(r) for r in con.execute('SELECT status,count(*) FROM upload_files GROUP BY status ORDER BY status')]
-  with self.store.connect() as db:state+=[tuple(db.execute('SELECT count(*),max(at) FROM photo_stacks').fetchone()),tuple(db.execute('SELECT count(*) FROM event_series_choices').fetchone())]
+  with contextlib.closing(self.store.uploads.connect()) as con:state=[tuple(r) for r in con.execute('SELECT status,count(*) FROM upload_files GROUP BY status ORDER BY status')]
+  with contextlib.closing(self.store.connect()) as db:state+=[tuple(db.execute('SELECT count(*),max(at) FROM photo_stacks').fetchone()),tuple(db.execute('SELECT count(*) FROM event_series_choices').fetchone())]
   return json.dumps([state,self.fingerprint()])
  def held_sorted(self,fresh=False):
   """Uploads held back at upload time, sorted into copies, frames of a moment the album shows, and unsure ones
@@ -2904,7 +3051,7 @@ class Admin:
   key=self.held_key()
   if fresh or not self.held_cache or self.held_cache[0]!=key:
    items=uploads.held(self.album_index())
-   with self.store.connect() as db:
+   with contextlib.closing(self.store.connect()) as db:
     live={i for stacks in self.active_stacks(db).values() for i in stacks}
     ended={p for i,c,a,m in db.execute('SELECT id,cover,alternate,members FROM photo_stacks').fetchall() if i not in live for p in (json.loads(m) if m else (c,a))}
    for item in items:
@@ -2935,7 +3082,7 @@ class Admin:
  def inbox(self):
   """How much waits for an administrator: open proposals of the checks, and held uploads by kind. For the strip at the
   top of the admin page and the mark on its link in the album."""
-  with self.store.connect() as db:review=db.execute("SELECT count(*) FROM review_items WHERE state='open'").fetchone()[0]
+  with contextlib.closing(self.store.connect()) as db:review=db.execute("SELECT count(*) FROM review_items WHERE state='open'").fetchone()[0]
   held={'copy':0,'frame':0,'unsure':0}
   for item in self.held_for_review() or []:held[item['group']]+=1
   result={'review':review,'held':held,'total':review+sum(held.values())}
@@ -2977,7 +3124,7 @@ class Admin:
   def bands(bits):
    for j in range(9):yield (j,(bits>>(7*j))&(255 if j==8 else 127))
   seen=set();matches={};queries={};buckets={}
-  with self.store.uploads.connect() as db:
+  with contextlib.closing(self.store.uploads.connect()) as db:
    for ident in missing:
     row=db.execute("SELECT json_extract(payload,'$.fingerprint') FROM upload_files WHERE id=? AND status='similar'",(ident,)).fetchone()
     if not row or not row[0]:continue
@@ -3171,12 +3318,12 @@ class Admin:
      d=json.loads(raw)
      # Clear only the old machine hold. This is not a training answer.
      db.execute("UPDATE upload_files SET payload=json_set(payload,'$.privacy','clear') WHERE id=?",(i,))
-     tags=d.get('members')
+     tags=d.get('members');pet=d.get('pet') is True
      if (status!='similar' or d.get('document',{}).get('suspected') is not False
          or d.get('documentReview') or d.get('petFound') or d.get('awaitPeople') or d.get('similar')
-         or not module.capture_date(d.get('date')) or not isinstance(tags,list) or not tags
+         or not module.capture_date(d.get('date')) or not isinstance(tags,list) or (not tags and not pet)
          or not all(isinstance(m,str) and m in members and m in module.MEMBERS for m in tags)):continue
-     uploads._place_held(db,current,i,tags,'',False,'')
+     uploads._place_held(db,current,i,tags,'',False,'',pet=pet)
      mark=json.dumps(dict(batch=batch,manual=True,recheck=True,**{'as':status}))
      db.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)) WHERE id=?",(mark,i))
      added+=1
@@ -3205,7 +3352,7 @@ class Admin:
   ordinary=set()
   docs=self.store.uploads.processing_handlers.get('documents')
   if docs and any(i['status']=='document' for i in waiting):
-   with self.store.connect() as db:ordinary=docs.ordinary(db)
+   with contextlib.closing(self.store.connect()) as db:ordinary=docs.ordinary(db)
   ordinary.intersection_update(i['id'] for i in waiting if kind(i)=='document')
   if ordinary:totals['ordinary']=len(ordinary)
   # Suggestions only. Use the existing colour samples and face index.
@@ -3250,7 +3397,7 @@ class Admin:
    with opened(self.store.db) as db:
     document_prints=old_prints.available(self,db,[i['id'] for i in page if kind(i)=='document'],documents=True)
   settings=self.store.site_settings();members=settings['members'];names={m['id'] for m in members}
-  with self.store.uploads.connect() as con:
+  with contextlib.closing(self.store.uploads.connect()) as con:
    labels={b:self.store.uploads.import_sender(json.loads(raw).get('import',{}),members) for b in {i['batch'] for i in page} for raw, in con.execute('SELECT payload FROM upload_batches WHERE id=?',(b,))}
    exact=con.execute("SELECT COUNT(*) FROM upload_files WHERE status='duplicate'").fetchone()[0]
    pet_labels=self.store.pet_labels(con)
@@ -3278,7 +3425,7 @@ class Admin:
    if i['twin'] in index and not index[i['twin']][2]:
     e,p,_=index[i['twin']];card['twin']={'photo':p['id'],'thumb':p.get('thumb') or p['src'],'full':p.get('preview') or p['src'],'date':p.get('date',''),'event':e['id'],'eventTitle':edits.get(e['id'],{}).get('title') or e.get('title','')}
    cards.append(card)
-  with self.store.uploads.connect() as con:
+  with contextlib.closing(self.store.uploads.connect()) as con:
    row=con.execute("SELECT json_extract(payload,'$.held.batch') AS step,count(*),sum(status='published'),max(json_extract(payload,'$.held.manual')) FROM upload_files WHERE status IN ('dismissed','removed','published') AND json_extract(payload,'$.held.batch') IS NOT NULL GROUP BY step ORDER BY step DESC LIMIT 1").fetchone()
   last=None
   if row:
@@ -3297,7 +3444,7 @@ class Admin:
   if action not in ('dismiss-copies','add-frames','dismiss','dismiss-unsure'):raise ValueError('Invalid choice')
   items=self.held_for_review(fresh=True);batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f');result={'ok':True,'batch':batch}  # to the microsecond: each step is its own
   if action=='add-frames':
-   with self.store.connect() as db:active={i for stacks in self.active_stacks(db).values() for i in stacks}
+   with contextlib.closing(self.store.connect()) as db:active={i for stacks in self.active_stacks(db).values() for i in stacks}
    result.update(uploads.held_add_behind([(i['id'],i['twin']) for i in items if i['group']=='frame'],batch,active));self.log('held-stack',str(result['added']),'','frame')
   else:
    if action=='dismiss':
@@ -3441,7 +3588,7 @@ class Admin:
    step=lambda:'held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
    if copies:n=uploads.held_dismiss(copies,step());moved+=n;done['copies']+=n
    if frames:
-    with self.store.connect() as db:active={i for stacks in self.active_stacks(db).values() for i in stacks}
+    with contextlib.closing(self.store.connect()) as db:active={i for stacks in self.active_stacks(db).values() for i in stacks}
     result=uploads.held_add_behind(frames,step(),active);moved+=result['added']+result['refused'];done['frames']+=result['added']
    self.held_cache=None
    if not moved:break
@@ -3512,10 +3659,10 @@ class Admin:
   if batch and not re.fullmatch(r'auto-[0-9]{8}T[0-9]{6}',str(batch)):raise ValueError('Invalid batch')
   try:from .uploads import group_features,several_probability
   except ImportError:from uploads import group_features,several_probability
-  with self.store.connect() as db:version=self.scene_version(db)
+  with contextlib.closing(self.store.connect()) as db:version=self.scene_version(db)
   events=self.store.events();hidden=self.hidden_ids();stamp=now();deadline=time.monotonic()+seconds;found=[];waiting=loose=0
   batch=batch or 'auto-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S')
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db:
    reviewed,keepers=self.series_history(db,True);stacks=self.active_stacks(db,reviewed);model=self.several_model(db,events)
    for (kept,) in db.execute("SELECT kept FROM series WHERE state='done' AND kept!=''"):keepers.update(json.loads(kept))
    used={p for (c,a,m) in db.execute('SELECT cover,alternate,members FROM photo_stacks') for p in (json.loads(m) if m else (c,a))}
@@ -3543,7 +3690,7 @@ class Admin:
      found.append((ident,event['id'],shown,others[0],batch,json.dumps([shown,*others]),round(chance,4),stamp,shown))
   loose=sum(1 for members in open_groups if not used.intersection(members))
   if apply:
-   with self.import_review_lock,self.store.connect() as db:
+   with self.import_review_lock,contextlib.closing(self.store.connect()) as db,db:
     db.execute('BEGIN IMMEDIATE')
     if version!=self.scene_version(db):raise FileExistsError()
     self.save_stack_status(db,model)
@@ -3590,7 +3737,7 @@ class Admin:
   try:from . import uploads as engine
   except ImportError:import uploads as engine
   self.store.uploads.load_base()
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db:
    version=self.scene_version(db,scope)
    reviewed,keepers=self.series_history(db,True)
    previous=db.execute('SELECT pending,report,choice FROM scene_review').fetchone()
@@ -3734,13 +3881,13 @@ class Admin:
   if prepare:
    commit.questions=questions
    return commit
-  with self.import_review_lock,self.store.connect() as db:
+  with self.import_review_lock,contextlib.closing(self.store.connect()) as db,db:
    db.execute('BEGIN IMMEDIATE')
    commit(db)
   return report
 
  def scene_undo(self,batch):
-  with self.import_review_lock,self.store.connect() as db:
+  with self.import_review_lock,contextlib.closing(self.store.connect()) as db,db:
    db.execute('BEGIN IMMEDIATE')
    saved=db.execute('SELECT prior,installed FROM scene_restore WHERE batch=?',(batch,)).fetchone()
    if not saved:raise FileExistsError()
@@ -3818,7 +3965,7 @@ class Admin:
  def stack_list(self, offset=0, focus=''):
   """Stacks that stand now, for a quick look: the least certain automatic choices first. Any frame can be made the shown one."""
   events={e['id']:e for e in self.store.events() if not e.get('deleted')};hidden=self.hidden_ids();edits=self.store.all()
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db:
    active=self.active_stacks(db)
    rows=db.execute('SELECT id,event,score,picked FROM photo_stacks ORDER BY score DESC,id').fetchall()
    last=db.execute("SELECT batch,max(at),count(*) FROM photo_stacks WHERE batch LIKE 'auto-%' GROUP BY batch ORDER BY max(at) DESC LIMIT 1").fetchone()
@@ -3863,7 +4010,7 @@ class Admin:
  def stack_cover(self, ident, photo):
   """Show another photo of the stack in the album. Nothing is hidden or returned."""
   if not isinstance(ident,str) or not isinstance(photo,str) or not PHOTO_ID.fullmatch(photo):raise ValueError('Invalid stack choice')
-  with self.import_review_lock,self.store.connect() as db:
+  with self.import_review_lock,contextlib.closing(self.store.connect()) as db,db:
    row,members,current,view=self.stack_update(db,ident)
    if photo not in current:raise LookupError('This stack has changed. Refresh the page.')
    if row[1]==photo:return {'ok':True}
@@ -3880,7 +4027,7 @@ class Admin:
   stays and the others are hidden (they can be returned from the hidden list). Either way the group is not stacked again, and the
   decision teaches the "keep more than one?" model."""
   if action not in ('separate','hide') or not isinstance(ident,str):raise ValueError('Invalid stack choice')
-  with self.import_review_lock,self.store.connect() as db:
+  with self.import_review_lock,contextlib.closing(self.store.connect()) as db,db:
    row,_,members,view=self.stack_update(db,ident)
    saved=db.execute('SELECT payload,revision FROM edits WHERE id=?',(row[0],)).fetchone()
    edit,revision=(json.loads(saved[0]),saved[1]) if saved else ({},0)
@@ -3906,7 +4053,7 @@ class Admin:
   shown photo and keeps the photos beside it; a shown photo left alone ends the stack. Counts only unless `apply`."""
   where={p['id']:e['id'] for e in self.store.events() if not e.get('deleted') for p in e['photos']}
   moved=trimmed=ended=0
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db,db:
    if apply:db.execute('BEGIN IMMEDIATE')
    rows=db.execute('SELECT id,event,cover,alternate,members FROM photo_stacks').fetchall()
    for ident,event,cover,alternate,members in rows:
@@ -3929,7 +4076,7 @@ class Admin:
   """Take back one automatic run: its stacks open up again and every photo shows separately, as before the run."""
   if isinstance(batch,str) and re.fullmatch('scene-[a-f0-9]{24}',batch):return self.scene_undo(batch)
   if not isinstance(batch,str) or not re.fullmatch(r'auto-[0-9]{8}T[0-9]{6}',batch):raise ValueError('Invalid batch')
-  with self.store.connect() as db:removed=db.execute('DELETE FROM photo_stacks WHERE batch=?',(batch,)).rowcount
+  with contextlib.closing(self.store.connect()) as db,db:removed=db.execute('DELETE FROM photo_stacks WHERE batch=?',(batch,)).rowcount
   self.log('stack-undo',str(removed),'','series')
   return {'ok':True,'removed':removed}
 
@@ -3945,20 +4092,25 @@ class Admin:
    ident=hashlib.sha256('|'.join(sorted((a,b))).encode()).hexdigest()[:24]
    if a==b or ident!=row.get('id') or ident in requested:raise ValueError('Invalid review list')
    requested[ident]=row
+  wanted={r['event'] for r in plan}
   added=[];known=0
-  with self.store.connect() as db:
-   db.execute('BEGIN IMMEDIATE')
+  uploads=getattr(self.store,'uploads',None)
+  upload_guard=uploads.lock if apply and uploads and hasattr(uploads,'lock') else contextlib.nullcontext()
+  with upload_guard,contextlib.closing(self.store.connect()) as db,db:
+   if apply:db.execute('BEGIN IMMEDIATE')
+   all_events=self.store.events(db)
+   hidden=set(self.store.purged(db))
+   for ev in all_events:hidden.update(ev.get('hiddenPhotos',[]))
+   events=[e for e in all_events if e['id'] in wanted and not e.get('deleted')]
+   reviewed,keepers=self.series_history(db,True)
+   grouped=[(e,self.group_event(e,hidden,reviewed,True)) for e in events]
    loaded={r[0] for r in db.execute('SELECT id FROM photo_stacks')}
    used={p for (a,b,m) in db.execute('SELECT cover,alternate,members FROM photo_stacks') for p in (json.loads(m) if m else (a,b))}
-   reviewed,keepers=self.series_history(db,True)
    for (kept,) in db.execute("SELECT kept FROM series WHERE state='done' AND kept!=''"):keepers.update(json.loads(kept))
-   wanted={r['event'] for r in plan}
-   hidden=self.hidden_ids()
-   for event in self.store.events():
-    if event['id'] not in wanted or event.get('deleted'):continue
+   for event,groups in grouped:
     visible={p['id']:p for p in event['photos'] if p['id'] not in hidden}
     effective_cover=event.get('cover') if event.get('cover') in visible else next(iter(visible),None)
-    for ident,members in self.group_event(event,hidden,reviewed,True).items():
+    for ident,members in groups.items():
      row=requested.get(ident)
      if not row or row['event']!=event['id'] or len(members)!=2:continue
      if ident in loaded:known+=1;continue
@@ -4029,7 +4181,7 @@ class Admin:
    return {'collapse':True,'available':False,'open':0,'series':[],'next':None,'undo':None}
   events = self.review_events()
   hidden = self.hidden_ids()
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db:
    reviewed, _ = self.series_history(db, True)
    stacks = self.active_stacks(db,reviewed)
    last = db.execute("""SELECT id,event,revision,action,photos FROM event_series_choices c
@@ -4042,7 +4194,7 @@ class Admin:
     if not series_choices.can_undo(db,last[1],last[4],last[0],stacks.get(last[1],{})):last=None
   if refresh:
    self.wider_cache.clear()
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db:
    queue,report=self.scene_pending(db,events,hidden,reviewed)
    if queue is None:hidden,reviewed,_=self.rendition_view(db,hidden,reviewed,stacks)
   legacy=queue is None
@@ -4066,7 +4218,7 @@ class Admin:
   return {'collapse':True,'available':True,'compact':report,'progress':self.scene_progress,'series':cards,'open':len(ids),'next':following,'undo':undo}
 
  def event_series_list(self, event_id, focus, *, wider=False):
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db:
    event, groups, keepers, stacks, _ = self.event_candidates(db, event_id, wider=wider)
    groups={i:g for i,g in groups.items() if i not in stacks or i==focus}
    last = db.execute('SELECT id,admin,revision,action,photos FROM event_series_choices WHERE event=? ORDER BY id DESC LIMIT 1', (event_id,)).fetchone()
@@ -4189,21 +4341,21 @@ class Admin:
   # Only series that still have something to compact: at least two frames in the album now.
   hidden={i for e in events if not e.get('deleted') for i in e.get('hiddenPhotos',[])};found=[s for s in found if sum(i not in hidden for i in s['photos'])>=2]
   rows=[(hashlib.sha256('|'.join(sorted(s['photos'])).encode()).hexdigest()[:24],s['event'],json.dumps(s['photos']),stamp) for s in found]
-  with self.store.connect() as db:
+  with contextlib.closing(self.store.connect()) as db,db:
    before=db.total_changes;db.executemany('INSERT OR IGNORE INTO series(id,event,photos,created_at) VALUES(?,?,?,?)',rows);added=db.total_changes-before
    waiting=db.execute("SELECT count(*) FROM series WHERE state='open'").fetchone()[0]
   self.log('series-scan',str(added),'','series')
   return {'ok':True,'found':len(found),'added':added,'open':waiting}
  def sharp(self,photo_id,p,remember=True):
   """Sharpness of one photo, measured once from its preview file and remembered (a trial run measures without remembering)."""
-  with self.store.connect() as db:row=db.execute('SELECT sharp FROM photo_quality WHERE photo=?',(photo_id,)).fetchone()
+  with contextlib.closing(self.store.connect()) as db:row=db.execute('SELECT sharp FROM photo_quality WHERE photo=?',(photo_id,)).fetchone()
   if row:return row[0]
   try:from .uploads import sharpness
   except ImportError:from uploads import sharpness
   try:value=sharpness(self.file_of(p,'preview'))
   except (OSError,LookupError,ValueError):return 0
   if not remember:return value
-  with self.store.connect() as db:db.execute('INSERT OR REPLACE INTO photo_quality VALUES(?,?)',(photo_id,value))
+  with contextlib.closing(self.store.connect()) as db,db:db.execute('INSERT OR REPLACE INTO photo_quality VALUES(?,?)',(photo_id,value))
   return value
  def series_members(self,row,index):
   """A queued series as it stands now: its frames that still exist, with the proposal of which to keep."""
@@ -4220,7 +4372,7 @@ class Admin:
  def series_list(self):
   """Series waiting for a decision, newest first, a few at a time. A series with fewer than two frames left is closed quietly."""
   index=self.review_index();edits=self.store.all();gone=[];ready=[]
-  with self.store.connect() as db:rows=db.execute("SELECT id,event,photos FROM series WHERE state='open'").fetchall()
+  with contextlib.closing(self.store.connect()) as db:rows=db.execute("SELECT id,event,photos FROM series WHERE state='open'").fetchall()
   dated=[]
   for row in rows:
    present=[index[i][1].get('date','') for i in json.loads(row[2]) if i in index]
@@ -4232,19 +4384,19 @@ class Admin:
    ready.append({'id':row[0],'event':e['id'],'eventTitle':edits.get(e['id'],{}).get('title') or e.get('title',''),'date':frames[0]['date'],
     'photos':[{'id':f['id'],'hidden':f['hidden'],'cover':f['cover'],'keep':f['keep'],'date':f['date'],'sharp':f['sharp'],'preview':shown(f,'preview'),'full':shown(f,'full')} for f in frames]})
   if gone:
-   with self.store.connect() as db:db.executemany("UPDATE series SET state='gone',decided_at=? WHERE id=?",gone)
-  with self.store.connect() as db:decided=db.execute("SELECT count(*) FROM series WHERE state IN ('done','skipped')").fetchone()[0]
+   with contextlib.closing(self.store.connect()) as db,db:db.executemany("UPDATE series SET state='gone',decided_at=? WHERE id=?",gone)
+  with contextlib.closing(self.store.connect()) as db:decided=db.execute("SELECT count(*) FROM series WHERE state IN ('done','skipped')").fetchone()[0]
   return {'open':len(dated),'decided':decided,'series':ready,'available':bool(getattr(self.store,'uploads',None))}
  def series_decide(self,ident,keep,skip=False):
   """The administrator's choice for one series: the frames to keep (possibly none) stay in (or return to) the album and the others are hidden;
   or the series is skipped untouched. Either way it is not offered again. What was proposed is stored next to what was chosen."""
   if not isinstance(ident,str) or not re.fullmatch('[a-f0-9]{24}',ident):raise LookupError('Series not found')
-  with self.store.connect() as db:row=db.execute("SELECT id,event,photos FROM series WHERE id=? AND state='open'",(ident,)).fetchone()
+  with contextlib.closing(self.store.connect()) as db:row=db.execute("SELECT id,event,photos FROM series WHERE id=? AND state='open'",(ident,)).fetchone()
   index=self.review_index();frames=self.series_members(row,index) if row else None
   if not frames:raise LookupError('This series is no longer waiting for review. Refresh the page.')
   members=[f['id'] for f in frames];proposed=[f['id'] for f in frames if f['keep']];who=getattr(self.actor,'name','') or ''
   if skip is True:
-   with self.store.connect() as db:db.execute("UPDATE series SET state='skipped',decided_at=?,admin=?,proposed=? WHERE id=?",(now(),who,json.dumps(proposed),ident))
+   with contextlib.closing(self.store.connect()) as db,db:db.execute("UPDATE series SET state='skipped',decided_at=?,admin=?,proposed=? WHERE id=?",(now(),who,json.dumps(proposed),ident))
    self.log('series-skip','',row[1],'series');return {'ok':True,'series':ident,'hidden':0,'returned':0}
   # An empty list is a valid choice: none of the frames stays.
   if not isinstance(keep,list) or len(set(map(str,keep)))!=len(keep) or any(i not in members for i in keep):raise ValueError('Invalid series choice')
@@ -4259,7 +4411,7 @@ class Admin:
   if not hide and not back:self.log('series-keep','',row[1],'series')
   return {'ok':True,'series':ident,'hidden':len(hide),'returned':len(back)}
  def album_deletions(self):
-  with self.store.connect() as db:return {'photos':[r[0] for r in db.execute("SELECT photo FROM admin_purged WHERE kind='album' ORDER BY at")]}
+  with contextlib.closing(self.store.connect()) as db:return {'photos':[r[0] for r in db.execute("SELECT photo FROM admin_purged WHERE kind='album' ORDER BY at")]}
  def media(self,photo,size):
   e,p=self.find(photo);return self.file_of(p,size)
  def file_of(self,p,size):
@@ -4720,6 +4872,7 @@ class Handler(BaseHTTPRequestHandler):
    match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/publish',path)
    if match:return self.reply(200,uploads.publish(match[1],payload,browser=True))
    return self.reply(404,{'error':'Not found'})
+  except FileExistsError as e:self.reply(409,{'error':str(e) or 'The event has just been changed. Refresh the page and try again.'})
   except LookupError as e:self.reply(404,{'error':str(e)})
   # A refusal by the trip rule names the photos, so the upload page can ask about each of them.
   except (ValueError,TypeError) as e:self.reply(400,{'error':str(e),**({'tripDoubt':e.photos} if hasattr(e,'photos') else {})})
@@ -4835,7 +4988,7 @@ if __name__=='__main__':
   if not Path(a.db).is_file() or not re.fullmatch(r'[A-Za-z0-9_-]{1,80}',a.batch):p.error('Invalid database or batch')
   store=Store(a.webroot,a.db)
   if a.withdraw:
-   with store.connect() as db:removed=db.execute('DELETE FROM photo_stacks WHERE batch=?',(a.batch,)).rowcount
+   with contextlib.closing(store.connect()) as db,db:removed=db.execute('DELETE FROM photo_stacks WHERE batch=?',(a.batch,)).rowcount
    print(json.dumps({'withdrawn':removed}));sys.exit(0)
   if not a.before_year:p.error('Choose the first year to exclude with --before-year')
   from uploads import UploadStore
@@ -4853,7 +5006,7 @@ if __name__=='__main__':
   if a.command=='list-admins':print('\n'.join(x['name'] for x in admin.accounts()) or 'No administrators: the shared set-up password applies, if one is set.');sys.exit(0)
   if not a.name:sys.exit('Give the administrator name')
   if a.command=='remove-admin':
-   with store.connect() as db:removed=db.execute('DELETE FROM admins WHERE key=?',(key,)).rowcount
+   with contextlib.closing(store.connect()) as db,db:removed=db.execute('DELETE FROM admins WHERE key=?',(key,)).rowcount
    sys.exit(0 if removed else 'Administrator not found')
   name=' '.join(a.name.split())
   if not re.fullmatch(r"[^\W_][\w .'-]{0,29}",name):sys.exit('Administrator name: up to 30 characters; letters, digits, space, full stop, hyphen')
@@ -4861,7 +5014,7 @@ if __name__=='__main__':
   except EOFError:sys.exit('No password was given. Run this in a terminal, or give the password twice on standard input, one per line')
   if first!=second or len(first)<10:sys.exit('The passwords differ or are shorter than 10 characters')
   moment=now()
-  with store.connect() as db:
+  with contextlib.closing(store.connect()) as db,db:
    if db.execute('UPDATE admins SET hash=?,updated_at=? WHERE key=?',(hash_password(first),now(),key)).rowcount==0:db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',(key,name,hash_password(first),moment,moment))
   print('Done: administrator',name);sys.exit(0)
  if sys.argv[1:2]==['homes-set']:

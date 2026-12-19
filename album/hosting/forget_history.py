@@ -116,6 +116,9 @@ def clear(people, db, schemas):
     if 'links' in schemas:
         db.execute('DELETE FROM links.ranking')
     db.execute('UPDATE people_generation SET revision=revision+1,ready=-1')
+    rev = db.execute('SELECT revision FROM people_generation').fetchone()[0]
+    db.execute("INSERT OR REPLACE INTO settings VALUES('recognition.cleared',?,?)",
+               (json.dumps(rev),utc_stamp()))
     people.base_key = people.queue_key = None
 
 
@@ -154,6 +157,7 @@ def recover(admin,data):
             known={(i,p) for i,p,box in recorded}
             prepared.append((member,recorded + [row for row in current if row[2] or row[:2] not in known]))
         schemas=forget.prepare(people,db)
+        db.execute('PRAGMA synchronous=FULL')
         with db:
             db.execute('BEGIN IMMEDIATE')
             if pending(db)!=rows or epoch!=db.execute('PRAGMA main.data_version').fetchone():
@@ -171,5 +175,8 @@ def recover(admin,data):
             db.execute("""INSERT INTO admin_log(at,action,photo,event,kind,admin)
                        VALUES(?,'person-automatic','','','recovery',?)""",(utc_stamp(),actor))
             db.execute('INSERT INTO person_request VALUES(?,?,?,?)',(actor,retry,digest,'{"ok":true}'))
+        if data['action']=='clear':
+            with db:
+                db.execute("DELETE FROM settings WHERE key='recognition.cleared'")
         admin.store.recognition_block=None
         return dict(ok=True)

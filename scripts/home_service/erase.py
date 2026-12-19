@@ -5,9 +5,11 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import stat
 import sys
+import tempfile
 
 from .host import read
 
@@ -42,16 +44,26 @@ def separate(folder, other):
 
 
 def settings(folder):
-    # The supervisor is gone. Never recover journals or create SQLite sidecars.
-    uri = (folder / "album.sqlite3").as_uri() + "?mode=ro&immutable=1"
+    # The supervisor is gone. Never modify the live folder or create SQLite sidecars in it;
+    # replay any uncheckpointed -wal or -journal on an isolated temporary copy instead.
+    db_path = folder / "album.sqlite3"
+    require(stat.S_ISREG(checked(db_path)[2]))
     try:
-        with closing(sqlite3.connect(uri, uri=True)) as db:
-            db.execute("PRAGMA trusted_schema=OFF")
-            require(db.execute("PRAGMA quick_check").fetchall() == [("ok",)])
-            db.execute("SELECT id FROM upload_files LIMIT 1")
-            require(db.execute("SELECT 1 FROM admins LIMIT 1").fetchone())
-            return {k: json.loads(v) for k, v in db.execute(
-                "SELECT key,value FROM settings WHERE key IN ('backup.folder','backup.last')")}
+        with tempfile.TemporaryDirectory(prefix="ourdays-erase-") as tmp:
+            copy_db = Path(tmp) / "album.sqlite3"
+            shutil.copyfile(db_path, copy_db)
+            for suffix in ("-wal", "-journal"):
+                sidecar = folder / ("album.sqlite3" + suffix)
+                if sidecar.exists():
+                    require(stat.S_ISREG(checked(sidecar)[2]))
+                    shutil.copyfile(sidecar, Path(tmp) / sidecar.name)
+            with closing(sqlite3.connect(copy_db)) as db:
+                db.execute("PRAGMA trusted_schema=OFF")
+                require(db.execute("PRAGMA quick_check").fetchall() == [("ok",)])
+                db.execute("SELECT id FROM upload_files LIMIT 1")
+                require(db.execute("SELECT 1 FROM admins LIMIT 1").fetchone())
+                return {k: json.loads(v) for k, v in db.execute(
+                    "SELECT key,value FROM settings WHERE key IN ('backup.folder','backup.last')")}
     except sqlite3.Error as exc:
         raise RuntimeError(UNSAFE) from exc
 
@@ -104,6 +116,8 @@ def inventory(service, backup):
                 screening_cache(path)
             elif path.name in {cache.name + ext for ext in ("-wal", "-shm", "-journal")}:
                 require(cache in items and stat.S_ISREG(checked(path)[2]))
+            elif path.name in {"album.sqlite3-wal", "album.sqlite3-shm", "album.sqlite3-journal"}:
+                require((folder / "album.sqlite3") in items and stat.S_ISREG(checked(path)[2]))
             elif sibling := re.fullmatch(
                     r"(album[.]sqlite3[.](?:readings-v2(?:[.]links)?|people-v2-[0-9a-f]{32})[.]sqlite3)"
                     r"-(?:journal|shm|wal)", path.name):
@@ -182,8 +196,8 @@ def erase(service, backup=None):
     # Recheck parent identities too, including a directory replaced with a link.
     parents = {p: info[:3] for entries in items.values() for p, info in entries if stat.S_ISDIR(info[2])}
     parents[service.folder] = checked(service.folder)[:3]
-    # No recursive deletion of new children. Keep the database until last.
-    for path in sorted(items, key=lambda p: p.name == "album.sqlite3"):
+    # No recursive deletion of new children. Keep database sidecars and the database until last.
+    for path in sorted(items, key=lambda p: (p.name == "album.sqlite3", p.name.startswith("album.sqlite3-"))):
         for child, before in items[path]:
             for parent in reversed(child.parents):
                 if parent in parents:

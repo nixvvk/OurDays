@@ -1,4 +1,5 @@
 """Build the second reader's private input without opening either face index."""
+from contextlib import closing
 from dataclasses import dataclass, field
 import hashlib
 import json
@@ -84,7 +85,7 @@ def awaiting(admin):
     if not uploads or not uploads.screening or getattr(store, 'recognition_block', None):
         return {}
     result = {}
-    with store.connect() as db:
+    with closing(store.connect()) as db:
         rows = db.execute("""SELECT f.id,json_extract(f.payload,'$.date')
                FROM upload_files f JOIN upload_batches b ON b.id=f.batch
                WHERE f.status='similar' AND b.published=1 AND json_type(b.payload,'$.import')='object'
@@ -122,7 +123,7 @@ def snapshot(admin, rule=None, *, include_pending=False):
     photos, files, calendar = {}, {}, {}
     birthdays = admin.store.birthdays()
     added = {}
-    with admin.store.connect() as db:
+    with closing(admin.store.connect()) as db:
         for photo, member in admin.store.visible_approved_names(db):
             if member in members:
                 added.setdefault(photo,set()).add(member)
@@ -149,7 +150,7 @@ def snapshot(admin, rule=None, *, include_pending=False):
         valid = names if None not in names and names.isdisjoint(blocked) else set()
         photos[key] = dict(photo=key, event=event['id'], named=bool(names), names=sorted(valid),
                            year=int(year) if year.isascii() and year.isdigit() else 0, ineligible=blocked)
-    with admin.store.connect() as db:
+    with closing(admin.store.connect()) as db:
         links = {}
         for ident, cover, other, raw in db.execute('SELECT id,cover,alternate,members FROM photo_stacks ORDER BY id'):
             for p in json.loads(raw) if raw else (cover, other):
