@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Our Days release notes — What changed, and why</title>
+  <meta name="description" content="A calm note after each Our Days release: what was added, why it matters and what is still missing.">
+  <meta name="theme-color" content="#fcfaf4">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://ourdays.dev/notes.html">
+  <meta property="og:locale" content="en_GB">
+  <meta property="og:locale:alternate" content="uk_UA">
+  <meta property="og:title" content="Our Days release notes — What changed, and why">
+  <meta property="og:description" content="A calm note after each Our Days release: what was added, why it matters and what is still missing.">
+  <meta property="og:image" content="https://ourdays.dev/trip/family.jpg">
+  <meta property="og:image:alt" content="Three people laughing on a seaside holiday">
+  <link rel="alternate" type="text/plain" title="Setup for AI assistants" href="/llms.txt">
+  <link rel="alternate" type="application/atom+xml" title="Our Days release notes" href="/feed.xml">
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="style.css?v=notes1">
+  <link rel="canonical" href="https://ourdays.dev/notes.html">
+  <link rel="alternate" hreflang="en" href="https://ourdays.dev/notes.html">
+  <link rel="alternate" hreflang="uk" href="https://ourdays.dev/notes-uk.html">
+  <link rel="alternate" hreflang="x-default" href="https://ourdays.dev/notes.html">
+  <script src="language.js?v=1"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="wrap">
+    <a class="brand" href="./"><img width="54" height="54" src="icon.png" alt="">Our Days</a>
+    <nav aria-label="Main">
+      <a class="secondary-nav" href="./#timeline">The album</a>
+      <a class="on-tv" href="./#tv">On TV</a>
+      <a href="features.html">Features</a>
+      <a href="./#downloads">Get started</a>
+      <a class="git" href="https://github.com/nixvvk/OurDays" aria-label="Our Days on GitHub">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .8a11.5 11.5 0 0 0-3.63 22.42c.58.1.79-.25.79-.55v-2.14c-3.22.7-3.9-1.36-3.9-1.36-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.79 1.2 1.79 1.2 1.03 1.76 2.71 1.25 3.37.95.1-.75.4-1.26.74-1.55-2.57-.29-5.27-1.28-5.27-5.72 0-1.26.45-2.29 1.19-3.1-.12-.29-.51-1.47.11-3.06 0 0 .97-.31 3.18 1.18a10.9 10.9 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.62 1.59.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.1 0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.06.79 2.14v3.18c0 .31.21.66.8.55A11.5 11.5 0 0 0 12 .8Z"/></svg>GitHub
+      </a>
+    </nav>
+    <div class="languages" role="group" aria-label="Language">
+      <a lang="en" hreflang="en" href="notes.html" aria-current="page" aria-label="English" title="English">EN</a>
+      <a lang="uk" hreflang="uk" href="notes-uk.html" aria-label="Українська" title="Українська">УКР</a>
+    </div>
+  </header>
+  <main id="main">
+    <section class="feature-title notes-title wrap" aria-labelledby="headline">
+      <div>
+        <p class="kicker">Release notes</p>
+        <h1 id="headline">What changed,<br> <em>and why.</em></h1>
+        <p class="lead">After each release we write a short note: what was added, why it matters and what is still missing. It is for families, for whoever runs the album at home, and for the assistants who help them.</p>
+        <div class="actions">
+          <a class="primary" href="#preview-4">Read the latest note ↓</a>
+          <a class="textlink" href="feed.xml">Follow the feed →</a>
+        </div>
+      </div>
+    </section>
+    <div class="wrap guide notes">
+      <section id="preview-4" aria-labelledby="preview-4-title">
+        <div>
+          <h2 id="preview-4-title">Preview 4</h2>
+          <p class="note-meta"><time datetime="2026-12-19">19 December 2026</time> · <code>v0.1.0-preview.4</code></p>
+          <p>This release is about two things: grouping photos the way a family actually lives, and making the first days after setup calmer.</p>
+          <p class="note-links"><a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.4">Downloads and checksums</a> · <a href="https://github.com/nixvvk/OurDays/compare/v0.1.0-preview.3.2...v0.1.0-preview.4">Every change</a></p>
+        </div>
+        <div>
+          <h3>Trips that know who went</h3>
+          <p>Families rarely travel all at once. One parent takes the children to the grandparents while the other stays home. Until now a shared date could pull everyone’s photos into the trip. Now each photo is placed by where it was taken. On the same day, the travellers’ photos go to the trip and the photos from home stay in that week at home.</p>
+          <p>When the album is unsure, it asks. A photo without a location is no longer added to a trip on a guess. It waits in <strong>Check trip photos</strong>. A trip made of a single photo shows in Trips straight away, but reaches the timeline and the TV only after you confirm it.</p>
+
+          <h3>People and pets across libraries</h3>
+          <p>Each library knows different people. Mum’s phone has Grandma tagged, and Dad’s export may not. Once one library with names has been imported, the album suggests those people on later imports that have none. Unnamed faces are now in one <strong>People</strong> list, largest groups first. If a name from a photo library was wrong, you can preview the correction and undo it.</p>
+          <p>The family dog has its own <strong>Pets</strong> page. The album suggests pets that the libraries did not mark, and you name them once for every import.</p>
+
+          <h3>A clear next step after each import</h3>
+          <p>After an import there used to be several places to check, with no clear order. Now the admin page walks you through them in turn: people, then documents and screenshots, then private photos, then the privacy check. Each step ends with what changed and what comes next.</p>
+          <p>The private-photo filter holds photos again and asks before anything appears in the album. Old paper prints, undated prints and sideways pictures each get a short review of their own. When something fails, the reason is written in plain words, without file names or paths.</p>
+
+          <h3>On the TV and in the import apps</h3>
+          <p>The remote switches the TV between English and Ukrainian, captions included, and trips open faster. The Windows app reads dates from HEIC and WebP, can set up new family members and follows the dark and high-contrast themes. Once photos are sent, the album finishes its checks on its own. The Mac app scans Google Takeout and photo folders faster, follows the dark appearance and has the import steps in Ukrainian too.</p>
+
+          <h3>Under the hood</h3>
+          <p>The album answers faster with large libraries. Updates are checked before they switch over, and the album stays available while new photos are prepared. Downloads during setup show their progress. Behind your own HTTPS proxy, the album checks that requests really come from your home network. Backups now stop rather than delete a copy they cannot account for.</p>
+
+          <h3>Still missing</h3>
+          <p>This is still a preview. There is no Docker image yet, and only one TV model has been tested. Other TVs open the same page in their browser. Our Days is not a backup: keep your libraries and a separate copy of the album. See the <a href="https://github.com/nixvvk/OurDays/blob/main/album/dist/known-limits.txt">known limits</a>.</p>
+        </div>
+      </section>
+      <section id="about-notes" aria-labelledby="about-notes-title">
+        <div><h2 id="about-notes-title">About these notes</h2></div>
+        <div>
+          <p>One note per release, in plain words. We explain why something changed, not only what. Notes never include numbers or details from anyone’s real photos. The examples on this site use a fictional family.</p>
+          <p>Assistants can read the same notes in <a href="feed.xml">the feed</a> or start from <a href="llms.txt">llms.txt</a>. Each release on <a href="https://github.com/nixvvk/OurDays/releases">GitHub</a> lists its downloads and checksums.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="./"><img width="42" height="42" src="icon.png" alt="">Our Days</a>
+    <span>Fictional family · AI-generated photos</span>
+    <a href="features.html">Features</a>
+    <a href="notes.html" aria-current="page">Release notes</a>
+    <a href="./#questions">Questions</a>
+    <a href="https://github.com/nixvvk/OurDays/blob/main/LICENSE">MIT license</a>
+    <a href="https://github.com/nixvvk/OurDays">GitHub</a>
+  </footer>
+
+</body>
+</html>

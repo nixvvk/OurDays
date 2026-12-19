@@ -616,3 +616,18 @@ footer{flex-wrap:wrap}
 }
 .assistant-jump{display:inline-block;margin-top:1.15rem;color:#355b51;font-size:.95rem}
 @media(max-width:610px){.assistant-jump{margin-top:.65rem;font-size:.9rem}}
+
+.rules{border-top:1px solid var(--rule)}
+.rule-card{list-style:none;margin:0;padding:.4rem 1.3rem;border:1px solid var(--rule);border-radius:16px;background:#fff}
+.rule-card li{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:.2rem 1rem;padding:.8rem 0;border-bottom:1px solid var(--rule)}
+.rule-card li:last-child{border-bottom:0}
+.rule-card span{color:var(--text)}
+.rule-card strong{color:var(--ink)}
+.rule-card small{grid-column:2;color:var(--text);font-size:.85rem;line-height:1.4}
+.rule-note{margin-top:1em;font-size:.92rem;color:var(--text)}
+@media (max-width:520px){.rule-card li{grid-template-columns:100%}.rule-card small{grid-column:1}}
+.note-meta{margin-top:.5em;color:var(--text);font-size:.92rem}
+.note-meta code{font-size:.85em}
+.note-links{font-size:.95rem}
+.notes section+section{border-top:1px solid var(--rule)}
+.rules h2{margin-bottom:.55em}
