@@ -52,11 +52,13 @@ function placeCrop(img){
  if(getComputedStyle(img).objectFit!=='cover')return;
  const box=img.getBoundingClientRect(),w=Number(img.getAttribute('width')),h=Number(img.getAttribute('height'));
  if(!box.width||!box.height||!w||!h)return;
- const focus=img.dataset.focus?img.dataset.focus.split(',').map(Number):null,[x,y]=AlbumCore.cropPosition(w/h,box.width/box.height,focus);
+ const cover=img.closest('.cover-wrap,.event-hero');
+ const focus=img.dataset.focus?img.dataset.focus.split(',').map(Number):cover&&!img.dataset.src?AlbumCore.coverFocus(img):null;
+ const [x,y]=AlbumCore.cropPosition(w/h,box.width/box.height,focus);
  img.style.objectPosition=`${(x*100).toFixed(1)}% ${(y*100).toFixed(1)}%`;
 }
 function observeImages(){
- if(!imageObserver)imageObserver=new IntersectionObserver(entries=>{for(const entry of entries){if(!entry.isIntersecting)continue;const img=entry.target;imageObserver.unobserve(img);placeCrop(img);if(img.dataset.srcset){img.srcset=img.dataset.srcset;delete img.dataset.srcset}img.onload=()=>img.classList.add('loaded');img.onerror=()=>{img.classList.add('image-error');img.alt='Could not load the photo. Please open it again.'};img.src=img.dataset.src;delete img.dataset.src;}},{rootMargin:'220px 0px',threshold:.01});
+ if(!imageObserver)imageObserver=new IntersectionObserver(entries=>{for(const entry of entries){if(!entry.isIntersecting)continue;const img=entry.target;imageObserver.unobserve(img);placeCrop(img);if(img.dataset.srcset){img.srcset=img.dataset.srcset;delete img.dataset.srcset}img.onload=()=>{if(!img.dataset.focus&&img.closest('.cover-wrap,.event-hero'))placeCrop(img);img.classList.add('loaded')};img.onerror=()=>{img.classList.add('image-error');img.alt='Could not load the photo. Please open it again.'};img.src=img.dataset.src;delete img.dataset.src;}},{rootMargin:'220px 0px',threshold:.01});
  document.querySelectorAll('img[data-src]').forEach(img=>imageObserver.observe(img));
 }
 function yearEdges(){

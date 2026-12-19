@@ -179,18 +179,21 @@ def review(admin, db, payload, stamp):
     config = store.site_settings()
     pets = {m['id']: m for m in config['members'] if m.get('kind') == 'pet'}
     aliases = {person_key(a): k for k, m in pets.items() for a in m['aliases']}
-    active = {k: p for k, (_, p, hidden) in admin.album_index().items() if not hidden}
+    index = admin.album_index()
+    active = {k: p for k, (_, p, hidden) in index.items() if not hidden}
+    places = {k: p.get('place') or e.get('place', '') for k, (e, p, hidden) in index.items() if not hidden}
     overlay = labels(db)
     strangers = not_ours(db)
     sources, prints, rows, unknown, learned = {}, {}, {}, set(), {}
-    found, waiting = set(), set()
+    found, waiting, held_dates = set(), set(), {}
     detected, ignored = set(), set()
     dates = {}
     if uploads:
         dates = dict(db.execute('SELECT id,created FROM upload_batches'))
-        for i, batch, state, flag, privacy, document, fp, candidate in db.execute("""
+        for i, batch, state, flag, privacy, document, fp, candidate, taken in db.execute("""
             SELECT f.id,batch,status,json_extract(payload,'$.petFound'),json_extract(payload,'$.privacy'),
-                   json_extract(payload,'$.document.suspected'),json_extract(payload,'$.fingerprint'),v.candidate
+                   json_extract(payload,'$.document.suspected'),json_extract(payload,'$.fingerprint'),v.candidate,
+                   json_extract(payload,'$.date')
               FROM upload_files f LEFT JOIN pet_visual v ON v.file=f.id WHERE status='published' OR
                 (status='similar' AND (json_extract(payload,'$.petFound')=1 OR v.candidate IN (1,-1)))
               ORDER BY f.rowid"""):
@@ -201,6 +204,8 @@ def review(admin, db, payload, stamp):
                 if privacy != 'clear' or document != 0:
                     continue
                 waiting.add(key)
+                # A photo still waiting is not in an event yet: its date comes from the upload.
+                held_dates[key] = taken or ''
             if flag:
                 found.add(key)
             elif candidate in (1,-1) and privacy=='clear' and document==0:
@@ -240,6 +245,8 @@ def review(admin, db, payload, stamp):
             learned[key] = next(iter(names))
         rows[key] = dict(thumb=thumb, full=thumb.rsplit('/',1)[0]+'/full' if key in waiting else ('/api/admin/media/'+key+'/full'),
                          waiting=key in waiting, manual=manual, names=sorted(names),
+                         date=str(p.get('date') or held_dates.get(key, '')), place=places.get(key, ''),
+                         **({'datePrecision': p['datePrecision']} if p.get('datePrecision') else {}),
                          suggested=suggested, skipped=skipped, notOurs=stranger)
     # Let an admin explicitly release labels that can no longer be edited on a tile.
     # Return counts only. The revision covers the precise set, including unavailable photos.

@@ -154,3 +154,18 @@ test('year-only and unknown dates never invent 1 January or Invalid Date',()=>{
  assert.equal(C.groupKey({start:'2026-07-18'}),6);
  assert.deepEqual(C.cardTitle('Summer box','unknown',['January']),{title:'Summer box',dated:false});
 });
+
+test('a loaded cover without face or manual focus uses a contrasting subject, or the upper third',()=>{
+ const pixels=new Uint8ClampedArray(16*16*4);
+ const img={naturalWidth:480,complete:true};
+ assert.equal(C.subjectPoint(pixels),null);
+ assert.deepEqual(C.coverFocus(img),[.5,1/3]);
+ for(let y=10;y<14;y++)for(let x=2;x<6;x++)pixels[(y*16+x)*4]=200;
+ assert.deepEqual(C.subjectPoint(pixels),[.25,.75]);
+ let samples=0;
+ const ctx={drawImage(){samples++},getImageData(){return {data:pixels}}};
+ const loaded={...img,ownerDocument:{createElement:()=>({getContext:()=>ctx})}};
+ assert.deepEqual(C.coverFocus(loaded),[.25,.75]);
+ assert.deepEqual(C.coverFocus(loaded),[.25,.75]);
+ assert.equal(samples,1);
+});
