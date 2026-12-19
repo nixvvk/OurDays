@@ -243,6 +243,8 @@ test('admin.css default Light palette meets WCAG AA (>= 4.5:1) for normal text',
     ['--green-nav-active', '--tint'],
     ['--green-done', '--surface-warm'],
     ['--ink-confirm', '--surface-warm'],
+    ['--rust', '--surface'],
+    ['--rust', '--paper'],
   ];
   for (const [fg, bg] of pairs) {
     assert.ok(vars.has(fg), `Missing token ${fg}`);
@@ -253,4 +255,13 @@ test('admin.css default Light palette meets WCAG AA (>= 4.5:1) for normal text',
       `Contrast ${fg} (${vars.get(fg)}) on ${bg} (${vars.get(bg)}) is ${ratio.toFixed(2)}:1, expected >= 4.5:1`
     );
   }
+});
+
+test('#import-progress spans full grid width across #admin-workspace', () => {
+  const adminCss = stripComments(fs.readFileSync(path.join(DIST, 'admin.css'), 'utf8'));
+  assert.match(
+    adminCss,
+    /#import-progress\s*\{[^}]*grid-column\s*:\s*1\s*\/\s*-1/,
+    '#import-progress must span grid-column: 1 / -1 inside #admin-workspace so it never displaces #care-rail and #care-content'
+  );
 });

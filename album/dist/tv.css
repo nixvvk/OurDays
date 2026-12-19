@@ -26,6 +26,9 @@
  --player-paused-text:#f3efe6;
  --player-progress-track:rgba(255,255,255,.15);
  --player-progress-bar:#f0c36a;
+ --start-fade:0px;
+ --end-fade:0px;
+ --years-mask:none;
 }
 *{box-sizing:border-box}
 html{font-size:calc(100vw/96);background:var(--bg);color:var(--text);font-family:Georgia,"Times New Roman",serif;overflow:hidden}
