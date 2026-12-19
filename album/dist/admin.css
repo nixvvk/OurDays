@@ -989,3 +989,5 @@ html:has(#photo-viewer[open]){overflow:hidden}
 img[data-full]{cursor:zoom-in}
 .documents-block{margin:18px 0 26px}
 .documents-block h3{margin:0 0 6px}
+.pet-tile{position:relative}
+.pet-zoom{position:absolute;top:6px;right:6px;min-width:32px;min-height:32px;border:0;border-radius:16px;background:rgba(0,0,0,.55);color:#fff;font-size:16px;line-height:1;cursor:zoom-in}

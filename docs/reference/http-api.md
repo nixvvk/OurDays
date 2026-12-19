@@ -690,7 +690,7 @@ Admin review for marked pet photos. Returns a revision, pet members, groups in d
 
 #### POST /api/admin/pets
 
-Send `revision`, `photos` (1 to 200 IDs) and `action`. Use `name` with either an existing pet `member` or a new `name`. Use `remove` to remove assignments made here. `skip` and `restore` dismiss or reopen a reader suggestion without changing its photo or a library tag. Refresh after a conflict. To remove all unavailable labels for one pet after confirmation, send `revision`, `action: "clearUnavailable"` and `member` without `photos`. The operation never publishes uploads.
+Send `revision`, `photos` (1 to 200 IDs) and `action`. Use `name` with either an existing pet `member` or a new `name`. Use `remove` to remove assignments made here. `skip` and `restore` dismiss or reopen a reader suggestion without changing its photo or a library tag. Refresh after a conflict. To remove all unavailable labels for one pet after confirmation, send `revision`, `action: "clearUnavailable"` and `member` without `photos`. The operation never publishes uploads. `notOurs` marks unnamed photos as animals that are not family pets: they leave the queue and the groups, and no pet label or family member is made. `ours` puts them back in the queue. Each photo row also has `full`, the full-size image address, and `notOurs`.
 
 #### GET /api/admin/pets/scan
 

@@ -4129,11 +4129,11 @@ for(const lang of ['en','uk']){
    return nodes.get(key);
   }
   let clicked=0;
-  const decision={hidden:false,disabled:false,className:'admin-restore',textContent:'Show in the album',closest:()=>null,matches:()=>false,click(){clicked++}};
+  const decision={hidden:false,disabled:false,className:'admin-restore',textContent:'Show in the album',closest:()=>null,matches:()=>false,hasAttribute:()=>false,click(){clicked++}};
   const card={querySelectorAll:sel=>sel==='small,strong'?[{textContent:'Document'},{textContent:'2019'}]:[decision]};
   const scope={querySelectorAll:()=>imgs};
   const img=(n)=>({dataset:{full:'/full/'+n},alt:'Photo '+n,hidden:false,matches:s=>s==='img[data-full]',
-   closest:s=>s==='img[data-full]'?imgs[n]:s==='#photo-viewer'||s==='[hidden]'?null:s.startsWith('article')?card:scope});
+   closest:s=>s==='img[data-full]'?imgs[n]:['#photo-viewer','[hidden]','[data-open-full]','label.pet-tile'].includes(s)?null:s.startsWith('article')?card:scope});
   const imgs=[img(0),img(1)];
   ctx.document.querySelector=sel=>node(sel);
   ctx.document.querySelectorAll=sel=>sel==='img[data-full]'?imgs:sel==='[data-tool]'?links:[];
@@ -4154,6 +4154,15 @@ for(const lang of ['en','uk']){
   assert.equal(node('#photo-viewer [data-viewer="next"]').disabled,true);
   ctx.closeViewer();
   assert.equal(node('#photo-viewer').open,false);
+  // A pet tile keeps a click on its photo for selection; its full-size button opens the viewer.
+  const petImg={dataset:{full:'/full/pet'},alt:'Pet photo',hidden:false,matches:()=>false,closest:s=>s==='label.pet-tile'?{}:s==='img[data-full]'?petImg:null};
+  const zoom={closest:s=>s==='[data-open-full]'?zoom:s==='label,article,div'?{querySelector:()=>petImg}:null};
+  for(const fn of docListeners.click)fn({target:petImg,preventDefault(){},stopPropagation(){}});
+  assert.equal(node('#photo-viewer').open,false);
+  imgs.push(petImg);
+  for(const fn of docListeners.click)fn({target:zoom,preventDefault(){},stopPropagation(){}});
+  assert.equal(node('#viewer-image').src,'/full/pet');
+  imgs.pop();ctx.closeViewer();
   // Documents: always there, with the waiting count and the hidden list in full size.
   const calls=[];
   ctx.fetch=async(url,opts={})=>{

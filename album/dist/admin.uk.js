@@ -2839,12 +2839,13 @@ function updatePetCount(){
  $('#pet-form').hidden=!count;
  $('#pet-skip').hidden=!count||![...petSelection].every(k=>petPanel?.photos[k]?.suggested);
  $('#pet-skip').disabled=petBusy||count>200;
+ $('#pet-not-ours').disabled=petBusy||!count||count>200;
 }
 function renderPetPage(){
  const {photos,groups}=petPanel;
  const tile=k=>{
   const p=photos[k];
-  return `<label class="pet-tile"><input type="checkbox" data-pet-photo="${esc(k)}" ${petSelection.has(k)?'checked':''}><img loading="lazy" src="${esc(p.thumb)}" alt="Фото тварини">${p.waiting?'<small>Чекає на перевірку</small>':''}</label>`;
+  return `<label class="pet-tile"><input type="checkbox" data-pet-photo="${esc(k)}" ${petSelection.has(k)?'checked':''}><img loading="lazy" src="${esc(p.thumb)}" data-full="${esc(p.full||p.thumb)}" alt="Фото тварини"><button type="button" class="pet-zoom" data-open-full aria-label="Відкрити в повному розмірі">⤢</button>${p.waiting?'<small>Чекає на перевірку</small>':''}</label>`;
  };
  $('#pet-queue').innerHTML=groups.slice(petOffset,petOffset+8).map((g,i)=>
   `<article><div class="pet-line"><strong>Фото у групі · ${g.ids.length}</strong>
@@ -2937,6 +2938,9 @@ async function loadPets(){
  $('#pet-skipped').innerHTML=Object.entries(panel.photos).filter(([,p])=>p.skipped).map(([k,p])=>
   `<div><img loading="lazy" src="${esc(p.thumb)}" alt="Фото тварини"><button type="button" class="text-button" data-pet-restore="${esc(k)}">Перевірити ще раз</button></div>`).join('');
  $('#pet-skipped-list').hidden=!$('#pet-skipped').childElementCount;
+ $('#pet-strangers').innerHTML=Object.entries(panel.photos).filter(([,p])=>p.notOurs).map(([k,p])=>
+  `<div><img loading="lazy" src="${esc(p.thumb)}" data-full="${esc(p.full||p.thumb)}" tabindex="0" alt="Фото тварини"><button type="button" class="text-button" data-pet-ours="${esc(k)}">Це все ж наша тварина</button></div>`).join('');
+ $('#pet-strangers-list').hidden=!$('#pet-strangers').childElementCount;
  renderPetPage();
 }
 async function savePets(removed,correction=''){
@@ -2945,7 +2949,7 @@ async function savePets(removed,correction=''){
  petBusy=true;updatePetCount();
  try{
   await api('/api/admin/pets',{...payload,revision:petPanel.revision});
-  toast(correction?'Пропозиції щодо тварин оновлено':removed?'Позначку тварини знято':'Імена тварин збережено');
+  toast(correction==='notOurs'?'Позначено як не нашу тварину':correction==='ours'?'Повернуто до списку для назви':correction?'Пропозиції щодо тварин оновлено':removed?'Позначку тварини знято':'Імена тварин збережено');
   await loadPets();
  }catch(e){toast(e.message);if(e.status===409)await loadPets()}
  finally{petBusy=false;updatePetCount()}
@@ -2970,6 +2974,8 @@ $('#admin-pets').addEventListener('click',async e=>{
  if(b.dataset.petRemove)return savePets(b.dataset.petRemove);
  if(b.dataset.petRestore)return savePets(b.dataset.petRestore,'restore');
  if(b.id==='pet-skip')return savePets(null,'skip');
+ if(b.id==='pet-not-ours')return savePets(null,'notOurs');
+ if(b.dataset.petOurs)return savePets(b.dataset.petOurs,'ours');
  if(b.hasAttribute('data-pet-group')){
   const ids=petPanel.groups[Number(b.dataset.petGroup)].ids;
   const all=ids.every(k=>petSelection.has(k));
@@ -5603,7 +5609,7 @@ function viewerShow(i){
  if(!card)return;
  const after=()=>setTimeout(()=>{if($('#photo-viewer')?.open)viewerShow(viewer.at)},0);
  for(const control of card.querySelectorAll('button,select,input[type="checkbox"]')){
-  if(control.hidden||control.closest('[hidden]'))continue;
+  if(control.hidden||control.closest('[hidden]')||control.hasAttribute('data-open-full'))continue;
   if(control.matches('input[type="checkbox"]')){
    const b=document.createElement('button');b.type='button';b.className='text-button';
    b.textContent=control.checked?'Вибрано':'Вибрати';b.setAttribute('aria-pressed',String(control.checked));b.disabled=control.disabled;
@@ -5635,8 +5641,9 @@ function viewerZoom(){
  box.classList.toggle('zoomed',on);box.querySelector('[data-viewer="zoom"]').setAttribute('aria-pressed',String(on));
 }
 document.addEventListener('click',ev=>{
- const img=ev.target?.closest?.('img[data-full]');
- if(!img||img.closest('#photo-viewer'))return;
+ const opener=ev.target?.closest?.('[data-open-full]');
+ const img=opener?opener.closest('label,article,div')?.querySelector('img[data-full]'):ev.target?.closest?.('img[data-full]');
+ if(!img||img.closest('#photo-viewer')||(!opener&&img.closest('label.pet-tile')))return;
  ev.preventDefault();ev.stopPropagation();openViewer(img);
 },true);
 document.addEventListener('keydown',ev=>{
