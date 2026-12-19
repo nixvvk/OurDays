@@ -25,33 +25,71 @@ def migrate(db):
     observe(db)
 
 
+PAYLOAD_FIELDS = {
+    'edits': (('deleted', '0'), ('hiddenPhotos', "'[]'")),
+    'upload_events': (('photos', "'[]'"), ('hiddenPhotos', "'[]'"), ('deleted', '0'),
+                      ('datePrecision', "''"), ('start', "''"), ('end', "''")),
+    'upload_folders': (('photos', "'[]'"), ('hiddenPhotos', "'[]'"), ('deleted', '0'),
+                       ('datePrecision', "''"), ('start', "''"), ('end', "''")),
+}
+
+
+def payload_changed(before, after, fields):
+    return ' OR '.join(
+        f"coalesce(json_extract({before},'$.{key}'),{default})"
+        f" IS NOT coalesce(json_extract({after},'$.{key}'),{default})"
+        for key, default in fields
+    )
+
+
 def observe(db):
     # The upload store and the album can be initialized in either order.
     tables = {t for t, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if 'people_generation' not in tables:
         return
+    existing = dict(db.execute("SELECT name,sql FROM sqlite_master WHERE type='trigger'"))
+
+    def install(name, body):
+        if existing.get(name) == f'CREATE TRIGGER {name} {body}':
+            return
+        if name in existing:
+            db.execute(f'DROP TRIGGER IF EXISTS {name}')
+        db.execute(f'CREATE TRIGGER IF NOT EXISTS {name} {body}')
+
     if 'upload_files' in tables:
         # Keep the existing revision guard around reads of pending imports.
         # Ordinary uploads do not invalidate a face pass.
         for op, aliases in [('INSERT',['NEW']), ('UPDATE',['OLD','NEW']), ('DELETE',['OLD'])]:
             changed = ' OR '.join(f"({a}.status='similar' AND json_type({a}.payload,'$.awaitPeople')='true')"
                                   for a in aliases)
-            db.execute(f"""CREATE TRIGGER IF NOT EXISTS plan_pending_{op} AFTER {op} ON upload_files
-                        WHEN {changed} BEGIN UPDATE people_generation SET revision=revision+1; END""")
+            install(f'plan_pending_{op}', f'AFTER {op} ON upload_files WHEN {changed}'
+                    ' BEGIN UPDATE people_generation SET revision=revision+1; END')
     for table in ('person_choice','person_exclusion','person_birthday','admin_purged','photo_hold',
                   'person_face','person_face_link','edits','upload_events','upload_folders',
                   'photo_dates','import_hidden','import_operations','settings','admin_log','person_rejected'):
         if table not in tables:
             continue
+        fields = PAYLOAD_FIELDS.get(table)
         for op in ('INSERT','UPDATE','DELETE'):
+            timing = 'AFTER'
             alias = 'OLD' if op == 'DELETE' else 'NEW'
             condition = ''
-            if table == 'settings':
-                condition = f"WHEN {alias}.key='members'"
-            if table == 'admin_log':
-                condition = f"WHEN {alias}.action IN ('dates-apply','dates-undo')"
-            db.execute(f"""CREATE TRIGGER IF NOT EXISTS plan_on_{table}_{op} AFTER {op} ON {table}
-                {condition} BEGIN UPDATE people_generation SET revision=revision+1; END""")
+            if fields:
+                if op == 'INSERT':
+                    # REPLACE does not fire UPDATE or DELETE triggers on the default SQLite settings.
+                    timing = 'BEFORE'
+                    prior = f"coalesce((SELECT payload FROM {table} WHERE id=NEW.id),'{{}}')"
+                    condition = f' WHEN {payload_changed(prior, "NEW.payload", fields)}'
+                elif op == 'UPDATE':
+                    condition = f" WHEN OLD.id IS NOT NEW.id OR {payload_changed('OLD.payload', 'NEW.payload', fields)}"
+                else:
+                    condition = f""" WHEN {payload_changed('OLD.payload', "'{}'", fields)}"""
+            elif table == 'settings':
+                condition = f" WHEN {alias}.key='members'"
+            elif table == 'admin_log':
+                condition = f" WHEN {alias}.action IN ('dates-apply','dates-undo')"
+            install(f'plan_on_{table}_{op}', f'{timing} {op} ON {table}{condition}'
+                    ' BEGIN UPDATE people_generation SET revision=revision+1; END')
 
 
 def revision(db):
