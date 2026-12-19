@@ -1655,6 +1655,9 @@ class PeopleReview:
   db.executemany('DELETE FROM person_check WHERE photo=?',rows)
   db.executemany('DELETE FROM person_choice WHERE photo=?',rows)
   db.executemany('DELETE FROM person_exclusion WHERE photo=?',rows)
+  try:from . import recognition_results
+  except ImportError:import recognition_results
+  recognition_results.forget_undo(db,photos=photos)
   self.base_key=self.queue_key=None
 
  def erase(self,db,photo):

@@ -99,6 +99,11 @@ def clear(people, db, schemas):
                   'person_round_step','person_focus_step','person_check_run','person_check','person_face_link',
                   'person_face','person_request','person_rejected'):
         db.execute('DELETE FROM '+table)
+    if __package__:
+        from . import recognition_results
+    else:
+        import recognition_results
+    recognition_results.forget_undo(db,everything=True)
     for schema,current in schemas.items():
         if not schema.startswith('idx'):
             continue

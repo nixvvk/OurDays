@@ -14,9 +14,25 @@ VIEWS = ('confirmed', 'found', 'waiting', 'tagged')
 LIMITS = (24, 48, 96)
 
 
+KEEP_UNDO = 30 * 86400
+
+
 def migrate(db):
     db.execute("""CREATE TABLE IF NOT EXISTS recognition_undo(batch TEXT PRIMARY KEY,member TEXT NOT NULL,
-                  before TEXT NOT NULL,after TEXT NOT NULL,at REAL NOT NULL)""")
+                  photo TEXT NOT NULL,face INTEGER NOT NULL,before TEXT NOT NULL,after TEXT NOT NULL,at REAL NOT NULL)""")
+
+
+def forget_undo(db, member=None, photos=None, everything=False):
+    """Drop undo history that would bring back a name: when a person is forgotten, photos are purged,
+    or recognition is reset or recovered. Undo then answers that the change can no longer be undone."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recognition_undo'").fetchone():
+        return
+    if everything:
+        db.execute('DELETE FROM recognition_undo')
+    if member is not None:
+        db.execute('DELETE FROM recognition_undo WHERE member=?', (member,))
+    if photos:
+        db.executemany('DELETE FROM recognition_undo WHERE photo=?', ((p,) for p in photos))
 
 
 def revision(db):
@@ -27,21 +43,58 @@ def revision(db):
     return hashlib.sha256(json.dumps(rows).encode()).hexdigest()[:32]
 
 
-def scan(admin, db):
-    """The album's own pass over all photos. "done" only for the people index that is active now."""
+def table(db, name):
+    return bool(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
+
+
+def scan(admin, db, kind='people'):
+    """The album's own pass over all photos, for this kind. "done" only when the pass really finished:
+    for people, the face jobs are idle and the people index in use is the one the last pass produced;
+    for pets, the existing-photo check is not running and no photo is left to check."""
+    if kind == 'pets':
+        try:
+            from . import pet_review
+        except ImportError:
+            import pet_review
+        if not hasattr(admin, 'pet_scan'):
+            admin.pet_scan = pet_review.Backfill(admin)
+        progress = dict(admin.pet_scan.progress)
+        left = len(admin.pet_scan.candidates(db)) if admin.pet_scan.reader() else None
+        # The existing-photo check runs only when an administrator starts it, so a stopped check is paused, not queued.
+        if progress.get('state') in ('running', 'stopping'):
+            state = 'running'
+        elif progress.get('state') in ('failed', 'updateReader'):
+            state = 'failed'
+        elif left is None:
+            state = 'paused'
+        else:
+            state = 'done' if not left else 'paused'
+        total = progress.get('total') or 0
+        done = total if state == 'done' else min(progress.get('checked') or 0, total)
+        return dict(state=state, done=done, total=total, finished=state == 'done', job=f'pets:{left}')
     people = admin.people
     raw = people.refresh_status(db)
     state = {'working': 'running', 'queued': 'queued', 'blocked': 'queued', 'failed': 'failed',
-             'retrying': 'failed', 'paused': 'paused', 'off': 'paused'}.get(raw, 'done')
-    if state == 'done' and getattr(people, 'refreshing', False):
+             'retrying': 'failed', 'paused': 'paused', 'off': 'paused', 'waiting': 'done'}.get(raw, 'queued')
+    active = db.execute('SELECT active FROM people_generation WHERE ready=revision').fetchone() \
+        if table(db, 'people_generation') else None
+    loaded = getattr(people, 'generation', None)
+    if state == 'done' and (getattr(people, 'refreshing', False) or not active or active[0] != loaded):
         state = 'running'
     job = db.execute("SELECT cursor,total FROM processing_job WHERE module='faces' ORDER BY id DESC LIMIT 1").fetchone() \
-        if db.execute("SELECT 1 FROM sqlite_master WHERE name='processing_job'").fetchone() else None
+        if table(db, 'processing_job') else None
     done, total = (min(job[0], job[1]), job[1]) if job else (0, 0)
     if state == 'done':
         done = total
-    return dict(state=state, done=done, total=total, finished=state == 'done',
-                job=str(getattr(people, 'generation', '') or ''))
+    return dict(state=state, done=done, total=total, finished=state == 'done', job=str(loaded or ''))
+
+
+def shown(admin, db):
+    """Photos Results may show: in the album, not hidden, and not waiting in the privacy check.
+    The Family page counts hidden photos too, for its removal guard. Results does not show them."""
+    private = {p for p, in db.execute("SELECT photo FROM review_items WHERE kind='sensitive' AND state='open'")} \
+        if table(db, 'review_items') else set()
+    return {k: (e, p) for k, (e, p, hidden) in admin.review_index().items() if not hidden and k not in private}
 
 
 def audits(admin):
@@ -70,8 +123,9 @@ def folds(admin, db, kind):
             from . import pet_review
         except ImportError:
             import pet_review
-        later = db.execute('SELECT count(*) FROM pet_visual WHERE candidate=-1').fetchone()[0] \
-            if db.execute("SELECT 1 FROM sqlite_master WHERE name='pet_visual'").fetchone() else 0
+        # The same list Pets shows: eligible, unnamed, visible suggestions that were set aside.
+        rows = pet_review.review(admin, db, None, '').get('photos', {})
+        later = sum(1 for p in rows.values() if p.get('skipped') and not p.get('names'))
         return dict(notOurs=dict(photos=len(pet_review.not_ours(db))), later=dict(photos=later))
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name='person_other'").fetchone():
         return dict(notFamily=dict(groups=0, faces=0), later=dict(groups=0, faces=0))
@@ -89,9 +143,10 @@ def results(admin, kind):
     photos = admin.member_photos(live)
     found = audits(admin) if kind == 'people' else {}
     with closing(admin.store.connect()) as db:
-        current = scan(admin, db)
+        current = scan(admin, db, kind)
         rev = revision(db)
         fold = folds(admin, db, kind)
+        visible = shown(admin, db)
     members = []
     for m in live['members']:
         if (m.get('kind') == 'pet') != (kind == 'pets'):
@@ -100,7 +155,7 @@ def results(admin, kind):
         audit = found.get(m['id'])
         busy = audit and audit['state'] in ('running', 'paused')
         members.append(dict(id=m['id'], name=m['name'].get(language) or next(iter(m['name'].values()), ''),
-                            group=m.get('group', ''), **{v: len(routes.get(v, ())) for v in VIEWS},
+                            group=m.get('group', ''), **{v: len(routes.get(v, set()) & visible.keys()) for v in VIEWS},
                             audit=audit, checked=current['finished'] and not busy))
     return dict(revision=rev, scan=current, members=members, folds=fold)
 
@@ -126,28 +181,34 @@ def detail(admin, member, view, offset=0, limit=48):
     if type(offset) is not int or offset < 0 or limit not in LIMITS:
         raise ValueError('Invalid page')
     chosen = admin.member_photos(live).get(member, {}).get(view, set())
-    index = admin.review_index()
+    pet = any(m['id'] == member and m.get('kind') == 'pet' for m in live['members'])
     with closing(admin.store.connect()) as db:
         rev = revision(db)
         faces = faces_for(db, member, view)
-    rows = sorted((index[p] for p in chosen if p in index), key=lambda r: (str(r[1].get('date', '')), r[1]['id']), reverse=True)
+        visible = shown(admin, db)
+    # Filter before paging, so a hidden or private photo never leaves a hole or shows through the total.
+    rows = sorted((visible[p] for p in chosen if p in visible), key=lambda r: (str(r[1].get('date', '')), r[1]['id']), reverse=True)
     out = []
-    for event, photo, hidden in rows[offset:offset+limit]:
+    for event, photo in rows[offset:offset+limit]:
         face = faces.get(photo['id'])
-        out.append(dict(photo=photo['id'], face=str(face) if face is not None else None,
+        # A name without a face (a library tag, a pet label, an approved name update) is corrected where it was made.
+        fix = None if face is not None and view != 'tagged' else 'library' if view == 'tagged' else 'pets' if pet else 'names'
+        out.append(dict(photo=photo['id'], face=str(face) if face is not None else None, canRemove=fix is None, fixIn=fix,
                         thumb=f"/api/admin/media/{photo['id']}/thumb", full=f"/api/admin/media/{photo['id']}/full",
                         crop=f'/api/admin/people/{face}/crop' if face is not None and view != 'tagged' else None,
                         date=str(photo.get('date', '')), datePrecision=photo.get('datePrecision', ''),
                         dateFrom=photo.get('dateFrom', ''), place=place_of(event, photo),
-                        event=event.get('title', ''), hidden=bool(hidden)))
+                        event=event.get('title', '')))
     return dict(revision=rev, member=member, view=view, total=len(rows), offset=offset, limit=limit, photos=out)
 
 
-def snapshot(db, member, face):
-    """Everything a "Not X" can change for this member, so undo restores it exactly or refuses."""
+def snapshot(db, member, face, controls=None):
+    """Everything a "Not X" can change for this member, so undo restores it exactly or refuses.
+    controls limits the control flags kept to the rows the correction changed."""
+    system = db.execute('SELECT face,photo,control FROM person_system WHERE member=? ORDER BY face', (member,)).fetchall()
     return dict(choice=db.execute('SELECT * FROM person_choice WHERE face=?', (face,)).fetchone(),
                 exclusion=db.execute('SELECT * FROM person_exclusion WHERE face=? AND member=?', (face, member)).fetchone(),
-                system=db.execute('SELECT face,photo,control FROM person_system WHERE member=? ORDER BY face', (member,)).fetchall(),
+                system=[r for r in system if controls is None or r[0] in controls],
                 systemRow=db.execute('SELECT * FROM person_system WHERE face=?', (face,)).fetchone(),
                 rejected=db.execute('SELECT * FROM person_rejected WHERE face=? AND member=?', (face, member)).fetchone(),
                 audit=db.execute('SELECT rule,state,enabled FROM person_audit WHERE member=? ORDER BY rule', (member,)).fetchall())
@@ -196,9 +257,15 @@ def not_this(admin, member, body, stamp):
                 raise FileExistsError
             face_audit.remove(db, member, face)
         after = snapshot(db, member, face)
+        # Keep only the control flags this correction changed, not every row of the person.
+        old, new = {r[0]: r for r in before['system']}, {r[0]: r for r in after['system']}
+        touched = {f for f in old.keys() & new.keys() if old[f] != new[f]}
+        before['system'] = [old[f] for f in sorted(touched)]
+        after['system'] = [new[f] for f in sorted(touched)]
         token = secrets.token_urlsafe(18)
-        db.execute('INSERT INTO recognition_undo VALUES(?,?,?,?,?)',
-                   (token, member, json.dumps(plain(before)), json.dumps(plain(after)), time.time()))
+        db.execute('DELETE FROM recognition_undo WHERE at<?', (time.time() - KEEP_UNDO,))
+        db.execute('INSERT INTO recognition_undo VALUES(?,?,?,?,?,?,?)',
+                   (token, member, photo, face, json.dumps(plain(before)), json.dumps(plain(after)), time.time()))
         db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
                    (stamp, 'results-not', photo, '', member, actor))
         paused = any(state == 'paused' for _, state, _ in after['audit']) and not any(state == 'paused' for _, state, _ in before['audit'])
@@ -215,13 +282,13 @@ def undo(admin, body, stamp):
     with closing(admin.store.connect()) as db, db:
         migrate(db)
         db.execute('BEGIN IMMEDIATE')
-        saved = db.execute('SELECT member,before,after FROM recognition_undo WHERE batch=?', (token,)).fetchone()
+        saved = db.execute('SELECT member,face,before,after FROM recognition_undo WHERE batch=? AND at>=?',
+                           (token, time.time() - KEEP_UNDO)).fetchone()
         if not saved:
             raise FileExistsError
-        member, before, after = saved[0], json.loads(saved[1]), json.loads(saved[2])
-        face = (before['choice'] or before['systemRow'] or [None])[0]
+        member, face, before, after = saved[0], saved[1], json.loads(saved[2]), json.loads(saved[3])
         # Refuse if anything this correction touched changed since: undo restores, it never merges.
-        if plain(snapshot(db, member, face)) != after:
+        if plain(snapshot(db, member, face, {r[0] for r in after['system']})) != after:
             raise FileExistsError
         db.execute('DELETE FROM person_choice WHERE face=?', (face,))
         if before['choice']:

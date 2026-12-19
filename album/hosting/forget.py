@@ -157,6 +157,11 @@ def erase(people, db, member, rows, schemas):
                        ((i,p,member) for i,p,_ in rows))
     for table in ('person_choice','person_check','person_system','person_sample','person_audit','person_other'):
         db.execute(f'DELETE FROM {table} WHERE member=?',(member,))
+    if __package__:
+        from . import recognition_results
+    else:
+        import recognition_results
+    recognition_results.forget_undo(db,member=member)
     for table in ('person_round_step','person_focus_step'):
         db.execute(f'DELETE FROM {table} WHERE target=?',(member,))
     db.execute('UPDATE people_generation SET revision=revision+1')
