@@ -1045,7 +1045,7 @@ public sealed class AlbumClient : IDisposable
 
     private async Task<bool> TryEnqueueBatch(
         Uri url, string batch, string runToken, IReadOnlyList<Item> items, Selection? review,
-        bool allowAlreadySealed, IProgress<string>? progress, CancellationToken stop)
+        bool allowAlreadySealed, int priorSentCount, IProgress<string>? progress, CancellationToken stop)
     {
         var photos = BuildFinishPhotos(items, review);
         QueueReceipt receipt;
@@ -1060,7 +1060,11 @@ public sealed class AlbumClient : IDisposable
             && problem.Code == HttpStatusCode.BadRequest
             && string.Equals(problem.ServerError, "Invalid request", StringComparison.OrdinalIgnoreCase))
         {
-            return false;
+            string? serverState = await ProbeServerRunState(
+                url, runToken, priorSentCount, includeProcessing: false, progress, stop).ConfigureAwait(false);
+            if (serverState != null && !string.Equals(serverState, "receiving", StringComparison.Ordinal))
+                return false;
+            throw new ImportProblem(problem.Message);
         }
         catch (StatusProblem problem)
         {
@@ -1432,19 +1436,23 @@ public sealed class AlbumClient : IDisposable
             allowedSourceIds?.Distinct(StringComparer.Ordinal).ToArray(),
             skippedIds?.Distinct(StringComparer.Ordinal).ToArray());
 
-    private static SavedDelivery AppendBatchToDelivery(SavedDelivery delivery, string batchId, IEnumerable<(string Id, string Revision)> acceptedItems)
+    private static string ChoiceSignature(IEnumerable<string> members, bool recognize, string? dateHint) =>
+        string.Join(",", members.OrderBy(m => m, StringComparer.Ordinal)) + "|" + (recognize ? "1" : "0") + "|" + (dateHint ?? "");
+
+    private static SavedDelivery AppendBatchToDelivery(
+        SavedDelivery delivery, string batchId, IEnumerable<(string Id, string Revision, string? ChoiceSignature)> acceptedItems)
     {
         var batches = delivery.Batches.Contains(batchId, StringComparer.Ordinal)
             ? delivery.Batches
             : [.. delivery.Batches, batchId];
         var sentById = delivery.Sent.ToDictionary(s => s.Id, s => s.Revision, StringComparer.Ordinal);
         var nextSent = delivery.Sent.ToList();
-        foreach (var (id, rev) in acceptedItems)
+        foreach (var (id, rev, sig) in acceptedItems)
         {
             if (!sentById.ContainsKey(id))
             {
                 sentById[id] = rev;
-                nextSent.Add(new SavedSentItem(id, rev));
+                nextSent.Add(new SavedSentItem(id, rev, sig));
             }
         }
         return delivery with { Batches = batches, Sent = [.. nextSent] };
@@ -1492,6 +1500,7 @@ public sealed class AlbumClient : IDisposable
         }
 
         string? earlierWarning = null;
+        Summary? earlierRunSummary = null;
 
         // If a previous background run was sealed (or already sealed on the server before a local crash),
         // follow it to completion, clear it, and then continue if the current selection includes new photos.
@@ -1524,15 +1533,21 @@ public sealed class AlbumClient : IDisposable
                     d => SaveCheckpoint(null, d, updateDelivery: true),
                     progress, runProgress, stop, pollInterval).ConfigureAwait(false);
 
-                var oldSentIds = sealedDelivery.Sent.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+                var oldSentById = sealedDelivery.Sent.ToDictionary(s => s.Id, StringComparer.Ordinal);
                 bool hasNewSelection = review.Count > 0 && review.Reviewed()
-                    .Select(c => Library.Digest(key + "\n" + c.Photo.Relative))
-                    .Where(id => (preMatchedIds == null || !preMatchedIds.Contains(id))
-                              && (disputedIds == null || !disputedIds.Contains(id)))
-                    .Any(id => !oldSentIds.Contains(id));
+                    .Select(c => (Choice: c, Id: Library.Digest(key + "\n" + c.Photo.Relative)))
+                    .Where(x => (preMatchedIds == null || !preMatchedIds.Contains(x.Id))
+                              && (disputedIds == null || !disputedIds.Contains(x.Id)))
+                    .Any(x => !oldSentById.TryGetValue(x.Id, out var prev)
+                           || !string.Equals(prev.Revision, x.Choice.Photo.Revision, StringComparison.Ordinal)
+                           || (prev.ChoiceSignature != null
+                               && !string.Equals(prev.ChoiceSignature,
+                                   ChoiceSignature(x.Choice.Members, x.Choice.Recognize, review.DateHint(x.Choice.Photo)),
+                                   StringComparison.Ordinal)));
                 if (!hasNewSelection)
                     return new SendOutcome(followedSummary, ResumeReport.Empty, [], followedWarning);
 
+                earlierRunSummary = followedSummary;
                 earlierWarning = followedWarning;
             }
         }
@@ -1601,7 +1616,10 @@ public sealed class AlbumClient : IDisposable
                 var ackSet = handoffPending.Acknowledged.ToHashSet(StringComparer.Ordinal);
                 var acceptedPairs = handoffPending.Items
                     .Where(i => ackSet.Contains(i.Id))
-                    .Select(i => (i.Id, i.Modified.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)));
+                    .Select(i => (
+                        i.Id,
+                        i.Modified.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", System.Globalization.CultureInfo.InvariantCulture),
+                        (string?)ChoiceSignature(i.Members, i.Recognize, i.DateHint)));
                 var recoveredDelivery = AppendBatchToDelivery(activeDelivery, handoffPending.BatchId, acceptedPairs);
                 foreach (var ackId in ackSet)
                     handledInPending.Add(ackId);
@@ -1696,23 +1714,27 @@ public sealed class AlbumClient : IDisposable
                                         readyToFinish.Select(i => i.Id), pendingAllowedIds, batchSkippedIds);
                                     SaveCheckpoint(resumedPending, activeDelivery, updateDelivery: true);
                                     if (!await TryEnqueueBatch(url, pending.BatchId, activeDelivery.Run, readyToFinish, review,
-                                        allowAlreadySealed: activeDelivery.Sent.Length > 0, progress, stop).ConfigureAwait(false))
+                                        allowAlreadySealed: activeDelivery.Sent.Length > 0, activeDelivery.Sent.Length, progress, stop).ConfigureAwait(false))
                                     {
                                         var alreadySealed = activeDelivery with { Sealed = true };
-                                        var (_, priorWarn) = await FollowDeliveryCore(
+                                        var (priorSum, priorWarn) = await FollowDeliveryCore(
                                             url, verifiedDest.Info.ProcessingProgress, alreadySealed, receipts,
                                             d => SaveCheckpoint(resumedPending, d, updateDelivery: true),
                                             progress, runProgress, stop, pollInterval).ConfigureAwait(false);
                                         earlierWarning ??= priorWarn;
+                                        total = total.Plus(priorSum);
                                         activeDelivery = new SavedDelivery(
                                             RandomNumberGenerator.GetHexString(32, lowercase: true),
                                             source, key, review.Library.Root, [], []);
                                         SaveCheckpoint(resumedPending, activeDelivery, updateDelivery: true);
                                         await TryEnqueueBatch(url, pending.BatchId, activeDelivery.Run, readyToFinish, review,
-                                            allowAlreadySealed: false, progress, stop).ConfigureAwait(false);
+                                            allowAlreadySealed: false, 0, progress, stop).ConfigureAwait(false);
                                     }
                                     activeDelivery = AppendBatchToDelivery(activeDelivery, pending.BatchId,
-                                        readyToFinish.Select(i => (i.Id, i.Choice.Photo.Revision)));
+                                        readyToFinish.Select(i => (
+                                            i.Id,
+                                            i.Choice.Photo.Revision,
+                                            (string?)ChoiceSignature(i.Choice.Members, i.Choice.Recognize, i.DateHint))));
                                     foreach (var item in readyToFinish) handledInPending.Add(item.Id);
                                 }
                                 else
@@ -1745,22 +1767,22 @@ public sealed class AlbumClient : IDisposable
             {
                 var queuedOnly = activeDelivery with
                 {
-                    EarlierAdded = total.Added,
-                    EarlierAlreadyInAlbum = total.AlreadyInAlbum,
-                    EarlierWaiting = total.Waiting,
-                    EarlierFailed = total.Failed
+                    EarlierAdded = activeDelivery.EarlierAdded + total.Added,
+                    EarlierAlreadyInAlbum = activeDelivery.EarlierAlreadyInAlbum + total.AlreadyInAlbum,
+                    EarlierWaiting = activeDelivery.EarlierWaiting + total.Waiting,
+                    EarlierFailed = activeDelivery.EarlierFailed + total.Failed
                 };
                 var (finalFromPending, warnFromPending) = await FollowDeliveryCore(
                     url, verifiedDest.Info.ProcessingProgress, queuedOnly, receipts,
                     d => SaveCheckpoint(null, d, updateDelivery: true),
                     progress, runProgress, stop, pollInterval).ConfigureAwait(false);
-                return new SendOutcome(finalFromPending, resumeReport, [.. skippedFiles], warnFromPending ?? earlierWarning);
+                return new SendOutcome(finalFromPending, resumeReport, [.. skippedFiles], warnFromPending ?? earlierWarning, earlierRunSummary);
             }
             if (hadPending)
             {
                 if (saved?.Pending != null || activeDelivery != null)
                     SaveCheckpoint(null, null, updateDelivery: true);
-                return new SendOutcome(total, resumeReport, [.. skippedFiles], earlierWarning);
+                return new SendOutcome(total, resumeReport, [.. skippedFiles], earlierWarning, earlierRunSummary);
             }
             review.Reviewed(); // preserves standard error when nothing was ever selected
         }
@@ -1801,20 +1823,20 @@ public sealed class AlbumClient : IDisposable
             {
                 var readyDelivery = activeDelivery with
                 {
-                    EarlierAdded = total.Added,
-                    EarlierAlreadyInAlbum = total.AlreadyInAlbum,
-                    EarlierWaiting = total.Waiting,
-                    EarlierFailed = total.Failed
+                    EarlierAdded = activeDelivery.EarlierAdded + total.Added,
+                    EarlierAlreadyInAlbum = activeDelivery.EarlierAlreadyInAlbum + total.AlreadyInAlbum,
+                    EarlierWaiting = activeDelivery.EarlierWaiting + total.Waiting,
+                    EarlierFailed = activeDelivery.EarlierFailed + total.Failed
                 };
                 var (followed, followedWarn) = await FollowDeliveryCore(
                     url, verifiedDest.Info.ProcessingProgress, readyDelivery, receipts,
                     d => SaveCheckpoint(null, d, updateDelivery: true),
                     progress, runProgress, stop, pollInterval).ConfigureAwait(false);
-                return new SendOutcome(followed, resumeReport, [.. skippedFiles], followedWarn ?? earlierWarning);
+                return new SendOutcome(followed, resumeReport, [.. skippedFiles], followedWarn ?? earlierWarning, earlierRunSummary);
             }
             if (saved?.Pending != null || activeDelivery != null)
                 SaveCheckpoint(null, null, updateDelivery: true);
-            return new SendOutcome(total, resumeReport, [.. skippedFiles], earlierWarning);
+            return new SendOutcome(total, resumeReport, [.. skippedFiles], earlierWarning, earlierRunSummary);
         }
 
         if (allowedIds != null && (saved?.Pending == null || !string.IsNullOrEmpty(saved.Pending.BatchId) || freshExact))
@@ -1843,20 +1865,20 @@ public sealed class AlbumClient : IDisposable
             {
                 var readyDelivery = activeDelivery with
                 {
-                    EarlierAdded = total.Added,
-                    EarlierAlreadyInAlbum = total.AlreadyInAlbum,
-                    EarlierWaiting = total.Waiting,
-                    EarlierFailed = total.Failed
+                    EarlierAdded = activeDelivery.EarlierAdded + total.Added,
+                    EarlierAlreadyInAlbum = activeDelivery.EarlierAlreadyInAlbum + total.AlreadyInAlbum,
+                    EarlierWaiting = activeDelivery.EarlierWaiting + total.Waiting,
+                    EarlierFailed = activeDelivery.EarlierFailed + total.Failed
                 };
                 var (followed, followedWarn) = await FollowDeliveryCore(
                     url, verifiedDest.Info.ProcessingProgress, readyDelivery, receipts,
                     d => SaveCheckpoint(null, d, updateDelivery: true),
                     progress, runProgress, stop, pollInterval).ConfigureAwait(false);
-                return new SendOutcome(followed, resumeReport, [.. skippedFiles], followedWarn ?? earlierWarning);
+                return new SendOutcome(followed, resumeReport, [.. skippedFiles], followedWarn ?? earlierWarning, earlierRunSummary);
             }
             if (saved?.Pending != null || activeDelivery != null)
                 SaveCheckpoint(null, null, updateDelivery: true);
-            return new SendOutcome(total, resumeReport, [.. skippedFiles], earlierWarning);
+            return new SendOutcome(total, resumeReport, [.. skippedFiles], earlierWarning, earlierRunSummary);
         }
 
         var batches = remaining.Chunk(Math.Min(100, review.Album.Limits.MaxBatch)).ToArray();
@@ -1903,23 +1925,27 @@ public sealed class AlbumClient : IDisposable
                     SaveCheckpoint(handoffBatchPending, activeDelivery, updateDelivery: true);
                     progress?.Report($"Handing batch {b + 1:N0} of {batches.Length:N0} to the album queue…");
                     if (!await TryEnqueueBatch(url, batch, activeDelivery.Run, readyToFinish, review,
-                        allowAlreadySealed: activeDelivery.Sent.Length > 0, progress, stop).ConfigureAwait(false))
+                        allowAlreadySealed: activeDelivery.Sent.Length > 0, activeDelivery.Sent.Length, progress, stop).ConfigureAwait(false))
                     {
                         var alreadySealed = activeDelivery with { Sealed = true };
-                        var (_, priorWarn) = await FollowDeliveryCore(
+                        var (priorSum, priorWarn) = await FollowDeliveryCore(
                             url, verifiedDest.Info.ProcessingProgress, alreadySealed, receipts,
                             d => SaveCheckpoint(handoffBatchPending, d, updateDelivery: true),
                             progress, runProgress, stop, pollInterval).ConfigureAwait(false);
                         earlierWarning ??= priorWarn;
+                        total = total.Plus(priorSum);
                         activeDelivery = new SavedDelivery(
                             RandomNumberGenerator.GetHexString(32, lowercase: true),
                             source, key, review.Library.Root, [], []);
                         SaveCheckpoint(handoffBatchPending, activeDelivery, updateDelivery: true);
                         await TryEnqueueBatch(url, batch, activeDelivery.Run, readyToFinish, review,
-                            allowAlreadySealed: false, progress, stop).ConfigureAwait(false);
+                            allowAlreadySealed: false, 0, progress, stop).ConfigureAwait(false);
                     }
                     activeDelivery = AppendBatchToDelivery(activeDelivery, batch,
-                        readyToFinish.Select(i => (i.Id, i.Choice.Photo.Revision)));
+                        readyToFinish.Select(i => (
+                            i.Id,
+                            i.Choice.Photo.Revision,
+                            (string?)ChoiceSignature(i.Choice.Members, i.Choice.Recognize, i.DateHint))));
                 }
                 else
                 {
@@ -1954,22 +1980,22 @@ public sealed class AlbumClient : IDisposable
         {
             var readyDelivery = activeDelivery with
             {
-                EarlierAdded = total.Added,
-                EarlierAlreadyInAlbum = total.AlreadyInAlbum,
-                EarlierWaiting = total.Waiting,
-                EarlierFailed = total.Failed
+                EarlierAdded = activeDelivery.EarlierAdded + total.Added,
+                EarlierAlreadyInAlbum = activeDelivery.EarlierAlreadyInAlbum + total.AlreadyInAlbum,
+                EarlierWaiting = activeDelivery.EarlierWaiting + total.Waiting,
+                EarlierFailed = activeDelivery.EarlierFailed + total.Failed
             };
             var (finalSummary, finalWarning) = await FollowDeliveryCore(
                 url, verifiedDest.Info.ProcessingProgress, readyDelivery, receipts,
                 d => SaveCheckpoint(null, d, updateDelivery: true),
                 progress, runProgress, stop, pollInterval).ConfigureAwait(false);
-            return new SendOutcome(finalSummary, resumeReport, [.. skippedFiles], finalWarning ?? earlierWarning);
+            return new SendOutcome(finalSummary, resumeReport, [.. skippedFiles], finalWarning ?? earlierWarning, earlierRunSummary);
         }
 
         if (activeDelivery != null)
             SaveCheckpoint(null, null, updateDelivery: true);
 
-        return new SendOutcome(total, resumeReport, [.. skippedFiles], earlierWarning);
+        return new SendOutcome(total, resumeReport, [.. skippedFiles], earlierWarning, earlierRunSummary);
     }
 
     public async Task<Summary> Send(Selection review, string localKey, IProgress<string>? progress, CancellationToken stop)

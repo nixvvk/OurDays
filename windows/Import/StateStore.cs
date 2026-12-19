@@ -28,7 +28,7 @@ public sealed record PendingBatch(
     string[]? AllowedSourceIds = null,
     string[]? SkippedIds = null);
 
-public sealed record SavedSentItem(string Id, string Revision);
+public sealed record SavedSentItem(string Id, string Revision, string? ChoiceSignature = null);
 
 public sealed record SavedDelivery(
     string Run,
@@ -156,7 +156,7 @@ public static class SkippedReport
     }
 }
 
-public sealed record SendOutcome(Summary Summary, ResumeReport Resume, SkippedFile[] Skipped, string? Warning = null);
+public sealed record SendOutcome(Summary Summary, ResumeReport Resume, SkippedFile[] Skipped, string? Warning = null, Summary? EarlierRun = null);
 
 public sealed class StateStore
 {
