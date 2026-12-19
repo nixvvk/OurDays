@@ -7872,6 +7872,112 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.request(api+'/undo',{'undo':r['undo']})[0],200)
   self.assertEqual(snapshot(),before)
 
+ def test_kept_events_follow_located_photos_and_take_doubtful_photos(self):
+  # Fictional copies of the owner's Preview 4 cases: a referenced trip with one photo without a location, a trip
+  # before any home is known, an edited trip, a lone photo next to it and a photo without a location on its dates.
+  from hosting.uploads import save_homes
+  u=self.server.uploads
+  u.processing_handlers.clear()
+  save_homes(u.db,{'homes':[]})
+  self.login()
+  api='/api/admin/homes'
+  rule={'homes':[{'id':'nest','lat':12,'lon':12,'from':'2018-01-01','until':None}],
+        'grouping':{'weeklyHomeGroups':True,'awayKm':60,'bridgeKm':300}}
+  def shot(i,date,where=None):
+   s=dict(id='upload-'+i,date=date,thumb='/t/'+i,preview='/p/'+i,src='/s/'+i,people=[])
+   if where:s.update(lat=where[0],lon=where[1])
+   return s
+  def put(key,shots,**extra):
+   e=dict(id=key,title=extra.pop('title','Auto · '+shots[0]['date'][:10]),titleSource='auto',kind=extra.pop('kind','day'),
+          place='',start=shots[0]['date'][:10],end=shots[-1]['date'][:10],photos=shots,cover=shots[0]['id'],
+          hiddenPhotos=[],notes='',**extra)
+   with opened(u.db) as db:db.execute('INSERT INTO upload_events VALUES(?,?)',(key,json.dumps(e)))
+  put('uploaded-event-stacked',[shot('a1','2018-05-02T08:00:00',(40,40)),shot('a2','2018-05-02T09:00:00',(40,40.01)),
+                                shot('a3','2018-05-02T10:00:00')])
+  put('uploaded-event-early',[shot('b1','2017-06-01T08:00:00',(40,40)),shot('b2','2017-06-01T09:00:00',(40,40))])
+  put('uploaded-event-edited',[shot('c1','2018-08-01T08:00:00',(35,35)),shot('c2','2018-08-01T09:00:00',(35,35))])
+  put('uploaded-event-lone',[shot('l','2018-08-02T08:00:00',(35,35))],kind='trip',shortTrip=True)
+  put('uploaded-event-nogps',[shot('m','2018-08-01T12:00:00')])
+  with opened(u.db) as db:
+   for n,key in enumerate(('uploaded-event-stacked','uploaded-event-early')):
+    e=json.loads(db.execute('SELECT payload FROM upload_events WHERE id=?',(key,)).fetchone()[0])
+    db.execute('INSERT INTO photo_stacks(id,event,cover,alternate,batch) VALUES(?,?,?,?,?)',
+               (str(n),key,e['photos'][0]['id'],e['photos'][1]['id'],'batch'))
+  self.server.store.save('uploaded-event-edited',dict(revision=0,title='Seaside'))
+  def snap():
+   with opened(u.db) as db:return {i:json.loads(raw) for i,raw in db.execute('SELECT id,payload FROM upload_events')}
+  start=snap()
+  code,p=self.request(api+'/preview',rule)
+  self.assertEqual(code,200,p)
+  self.assertEqual(snap(),start)
+  self.assertEqual(p['typeOnly'],2)
+  self.assertEqual([(k['id'],k['reason'],k['start']) for k in p['kept']],[('uploaded-event-early','noHome','2017-06-01')])
+  rows={r['photo']:r for r in p['pending']}
+  self.assertEqual(set(rows),{'upload-m','upload-l'})
+  for pid,reason in (('upload-m',['no_location','trip_dates']),('upload-l',['near_trip'])):
+   self.assertEqual(rows[pid]['suggested'],'kept:uploaded-event-edited')
+   self.assertEqual(rows[pid]['reason'],reason)
+   self.assertIn(dict(key='kept:uploaded-event-edited',place='',date='2018-08-01',kept=True,title='Seaside'),rows[pid]['options'])
+  self.assertEqual(rows['upload-m']['full'],'/s/m')
+  self.assertFalse(any(s['photo']=='upload-l' for s in p['short']))
+  self.assertEqual(self.request(api+'/preview',dict(rule,choices={'upload-m':'kept:uploaded-event-early'}))[0],409)
+  # A saved title shows in the offer; a removed trip is never offered.
+  self.server.store.save('uploaded-event-lone',dict(revision=0,deleted=True))
+  removed=self.request(api+'/preview',rule)[1]
+  self.assertFalse(any(r['photo']=='upload-l' for r in removed['pending']+removed['short']))
+  with opened(self.server.store.db) as db:db.execute("DELETE FROM edits WHERE id='uploaded-event-lone'")
+  self.server.store.save('uploaded-event-stacked',dict(revision=0,deleted=True))
+  self.assertFalse(any(o['key']=='kept:uploaded-event-stacked' for r in self.request(api+'/preview',rule)[1]['pending'] for o in r['options']))
+  self.server.store.save('uploaded-event-edited',dict(revision=1,title='Seaside days'))
+  self.assertEqual({r['trip'] for r in self.request(api+'/preview',rule)[1]['pending']},{'Seaside days'})
+  with opened(self.server.store.db) as db:db.execute("DELETE FROM edits WHERE id='uploaded-event-stacked'")
+  start=snap()
+  choices={pid:'kept:uploaded-event-edited' for pid in rows}
+  second=self.request(api+'/preview',dict(rule,choices=choices))[1]
+  code,r=self.request(api+'/apply',dict(rule,ticket=second['ticket'],choices=choices))
+  self.assertEqual(code,200,r)
+  after=snap()
+  edited=after['uploaded-event-edited']
+  self.assertEqual((edited['kind'],[q['id'] for q in edited['photos']],edited['end']),
+                   ('trip',['upload-c1','upload-c2','upload-m','upload-l'],'2018-08-02'))
+  self.assertEqual(after['uploaded-event-stacked']['kind'],'trip')
+  self.assertEqual(after['uploaded-event-early']['kind'],'day')
+  self.assertNotIn('uploaded-event-lone',after)
+  self.assertNotIn('uploaded-event-nogps',after)
+  with opened(self.server.store.db) as db:
+   self.assertEqual(json.loads(db.execute("SELECT payload FROM edits WHERE id='uploaded-event-edited'").fetchone()[0])['title'],'Seaside days')
+  self.assertEqual(self.request(api+'/undo',{'undo':r['undo']})[0],200)
+  self.assertEqual(snap(),start)
+  # One answer at a time, with the saved rules: no preview, its own undo, and nothing else moves.
+  code,r=self.request(api+'/apply',dict(rule,ticket=self.request(api+'/preview',rule)[1]['ticket']))
+  self.assertEqual(code,200,r)
+  settled=snap()
+  self.assertEqual(self.request(api+'/place',{'choices':{'upload-m':'later'}})[0],400)
+  # An unrelated event that a full regroup would rebuild stays byte for byte as stored.
+  with self.server.uploads.connect() as db:
+   raw=db.execute("SELECT payload FROM upload_events WHERE id='uploaded-event-lone'").fetchone()[0]
+   db.execute("UPDATE upload_events SET payload=? WHERE id='uploaded-event-lone'",(json.dumps(dict(json.loads(raw),place='Old place')),))
+   stale=db.execute("SELECT payload FROM upload_events WHERE id='uploaded-event-lone'").fetchone()[0]
+  settled=snap()
+  code,one=self.request(api+'/place',{'choices':{'upload-m':'kept:uploaded-event-edited'}})
+  self.assertEqual(code,200,one)
+  placed=snap()
+  self.assertEqual([q['id'] for q in placed['uploaded-event-edited']['photos']],['upload-c1','upload-c2','upload-m'])
+  self.assertEqual({k:v for k,v in placed.items() if k!='uploaded-event-edited'},
+                   {k:v for k,v in settled.items() if k!='uploaded-event-edited' and 'upload-m' not in [q['id'] for q in v['photos']]})
+  with self.server.uploads.connect() as db:
+   self.assertEqual(db.execute("SELECT payload FROM upload_events WHERE id='uploaded-event-lone'").fetchone()[0],stale)
+  code,again=self.request(api+'/place',{'choices':{'upload-m':'home'}})
+  self.assertEqual(code,400,again)
+  self.assertIn('no longer an open trip question',again['error'])
+  self.assertEqual(self.request(api+'/preview',rule)[1]['pending'][0]['choices'],['kept:uploaded-event-edited','own','later'])
+  code,own=self.request(api+'/place',{'choices':{'upload-l':'own'}})
+  self.assertEqual(code,200,own)
+  self.assertFalse(snap()['uploaded-event-lone'].get('shortTrip'))
+  self.assertEqual(self.request(api+'/undo',{'undo':own['undo']})[0],200)
+  self.assertEqual(snap(),placed)
+  self.assertEqual(self.request(api+'/undo',{'undo':one['undo']})[0],409)
+
  def test_homes_preview_counts_visible_trips_with_fractional_coordinates(self):
   from hosting.uploads import save_homes
   from test_uploads import photo_at
@@ -7920,7 +8026,7 @@ class HeldInboxTests(AdminBase):
   for bad in [dict(rule,grouping={'awayKm':2001}),dict(rule,homes=[{'lat':91,'lon':-60}]),dict(rule,homes=rule['homes']*2)]:
    self.assertEqual(self.request(api+'/preview',bad)[0],400)
   code,p=self.request(api+'/preview',rule);self.assertEqual(code,200,p)
-  self.assertEqual(set(p),{'before','after','moved','tripsBefore','tripsAfter','typeOnly','mixed','short','pending','ticket'})
+  self.assertEqual(set(p),{'before','after','moved','tripsBefore','tripsAfter','typeOnly','mixed','kept','short','pending','ticket'})
   self.assertEqual(p['before']-p['after'],1);self.assertEqual(p['moved'],2)
   self.assertEqual(events(),original)
   apply=lambda:self.request(api+'/apply',dict(rule,ticket=p['ticket']))

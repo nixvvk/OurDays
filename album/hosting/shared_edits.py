@@ -18,7 +18,7 @@ PHOTO_ID=re.compile(r'[A-Za-z0-9_-]{1,160}')
 # What a checker may propose for an administrator's review: photos that look like documents, and intimate photos.
 REVIEW_KINDS=('document','sensitive')
 # Largest request body the admin routes accept; routes that carry a list of photo IDs need more than the default 4 KB.
-ADMIN_REQUEST_LIMITS={'/api/admin/homes/preview':524288,'/api/admin/homes/apply':524288,'/api/admin/turns':524288,'/api/admin/import/members':32768,'/api/admin/import/update/apply':2*1024*1024,'/api/admin/import/update/preview':2*1024*1024,'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
+ADMIN_REQUEST_LIMITS={'/api/admin/homes/preview':524288,'/api/admin/homes/place':65536,'/api/admin/homes/apply':524288,'/api/admin/turns':524288,'/api/admin/import/members':32768,'/api/admin/import/update/apply':2*1024*1024,'/api/admin/import/update/preview':2*1024*1024,'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
 REVIEW_PAGE=120
 ADMIN_REQUEST_LIMITS['/api/admin/pets']=32768  # Up to 200 photo IDs in one review.
 DOWNLOAD_LIMIT=2000        # photos in one downloaded archive
@@ -5217,12 +5217,12 @@ class Handler(BaseHTTPRequestHandler):
      with opened(admin.store.db,timeout=10) as db:
       result=pet_review.review(admin,db,payload if method=='POST' else None,now())
     return self.reply(200,result,robots)
-   if (method=='GET' and path=='/api/admin/homes') or (method=='POST' and path in ('/api/admin/homes/preview','/api/admin/homes/apply','/api/admin/homes/undo')):
+   if (method=='GET' and path=='/api/admin/homes') or (method=='POST' and path in ('/api/admin/homes/preview','/api/admin/homes/apply','/api/admin/homes/undo','/api/admin/homes/place')):
     try:from . import home_rules
     except ImportError:import home_rules
     # Keep background checkpoints out of the preview-to-write validation window.
     # Do not block read-only requests, image processing or an unrelated edit.
-    guard=admin.import_review_lock if path.endswith('/apply') else contextlib.nullcontext()
+    guard=admin.import_review_lock if path.endswith(('/apply','/place')) else contextlib.nullcontext()
     with guard,opened(admin.store.db,timeout=10) as db:
      result=home_rules.change(admin,db,'get' if method=='GET' else path.rsplit('/',1)[1],payload,now())
     return self.reply(200,result,robots)

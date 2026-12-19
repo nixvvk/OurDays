@@ -747,12 +747,15 @@ async function previewHomes(choices={},page=0){
   $('#homes-preview-title').textContent=`Фото, що перейдуть до іншої події · ${result.moved}`;
   const trips=Number.isInteger(result.tripsAfter)?` · Поїздки ${result.tripsBefore} → ${result.tripsAfter}`:'';
   $('#homes-preview-detail').textContent=`Події ${result.before} → ${result.after}`+trips+
-   (result.typeOnly?` · Лише тип ${result.typeOnly}`:'')+(result.mixed?.length?` · Збережено змішаних груп ${result.mixed.length}`:'');
-  if(result.mixed?.length){
+   (result.typeOnly?` · Лише тип ${result.typeOnly}`:'')+(result.kept?.length?` · Залишено без змін ${result.kept.length}`:'');
+  if(result.kept?.length){
    const list=document.createElement('ul');
-   for(const g of result.mixed){
+   for(const g of result.kept){
     const row=document.createElement('li');
-    row.textContent=`${g.title} — Змішана подія, потрібен поділ · Вдома ${g.home} · У подорожі ${g.away} · Без даних про місце ${g.unknown}`;
+    const days=g.start===g.end?g.start:`${g.start} – ${g.end}`;
+    row.textContent=g.reason==='noHome'?`${g.title} — для дат ${days} не вказано дім. Додайте дім для цих дат і перегляньте ще раз.`:
+     g.reason==='tooFew'?`${g.title} — місце відоме лише для одного фото, тому тип не змінено.`:
+     `${g.title} — Змішана подія, потрібен поділ · Вдома ${g.home} · У подорожі ${g.away} · Без даних про місце ${g.unknown}`;
     list.append(row);
    }
    $('#homes-preview-detail').append(list);
