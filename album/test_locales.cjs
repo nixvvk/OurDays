@@ -1631,6 +1631,23 @@ for(const lang of ['en','uk']){
   ctx.renderMembers();
   for(const g of ['family','relatives','friends','pets'])
    assert.ok(listEl.innerHTML.includes(`data-group="${g}"`),`missing group section ${g}`);
+  const profiles=vm.runInContext('family.members',ctx);
+  profiles[0].aliases.push('Annie');
+  profiles[0].birthday='1990';
+  const correct=(name,to='nana')=>ctx.correctedMembers(profiles,'en','anna',to,name);
+  assert.equal(correct('Anna'),null);
+  assert.equal(correct(null,'rex'),null);
+  assert.equal(correct(null,'anna'),null);
+  assert.equal(correct('Annie').members.length,4);
+  assert.equal(correct('Annie').members[1].aliases.join(','),'Nana,Annie');
+  const combined=correct(null);
+  assert.equal(combined.members.length,3);
+  assert.equal(combined.members[0].aliases.join(','),'Nana,Anna,Annie');
+  assert.equal(combined.members[0].birthday,'1990');
+  assert.equal(combined.members[0].group,'relatives');
+  profiles[1].birthday='1980';
+  assert.equal(correct(null),null);
+  assert.equal(profiles[0].aliases.length,2);
   // Human cards have family/relatives/friends choices and move buttons, never pets.
   const humanCard=ctx.memberBlock({id:'anna',name:{en:'Anna'},aliases:['Anna'],use:{}},false);
   assert.match(humanCard,/data-member-group="family"/);

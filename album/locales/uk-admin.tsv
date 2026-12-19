@@ -78,6 +78,21 @@ Event returned to the album	Подію повернуто до альбому
 Event title	Подія
 Family	Родина
 Family changed	Склад родини змінено
+Correct a library name or combine duplicate profiles	Виправити ім’я з бібліотеки або об’єднати дублікати профілів
+Use this only when the same correction fits every photo with that library name. For individual faces, reopen the decision in Reviewed.	Ця зміна стосується всіх фото з вибраним ім’ям у бібліотеці. Щоб виправити окреме обличчя, відкрийте рішення в розділі «Переглянуті».
+Current person	Поточна людина
+Library names to move	Імена з бібліотеки для перенесення
+Keep these names with	Кому належать імена
+Choose a library name	Виберіть ім’я з бібліотеки
+All names · combine duplicate profiles	Усі імена · об’єднати дублікати профілів
+Save your other Family edits before making a correction.	Спочатку збережіть інші зміни в розділі «Родина».
+Choose a library name and another person.	Виберіть ім’я з бібліотеки й іншу людину.
+Check the two profiles and their birthdays first.	Спочатку перевірте обидва профілі та дати народження.
+The first profile will be removed. The second keeps its name, code and group.	Перший профіль буде видалено. Другий збереже своє ім’я, код і групу.
+Both profiles will stay in Family.	Обидва профілі залишаться в розділі «Родина».
+Original library tags stay on the photos. You can undo here before leaving or making another change.	Початкові позначки з бібліотеки залишаться на фото. Зміну можна скасувати тут до виходу або наступного редагування.
+Correction undone	Виправлення скасовано
+Family or photo tags changed. Reload and check again.	Склад родини або позначки на фото змінилися. Оновіть сторінку й перевірте ще раз.
 Family saved	Склад родини збережено
 Festive decoration	Святкове оформлення
 Album design	Оформлення альбому

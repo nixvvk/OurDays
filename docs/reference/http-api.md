@@ -470,10 +470,10 @@ Request: any of `title`, `caption`, `uploadNote` (each `{language: text}`) and `
 Request `{}`. Clears the settings saved on the admin page, so the family settings file applies again. Response `{"ok", ...settings}`.
 
 #### GET /api/admin/members
-Response `{"languages", "sourceLanguage", "members": [{"id", "name", "aliases", "group", "kind"?, "birthday", "use": {"<alias>": <photos>}}]}`.
+Response `{"revision", "languages", "sourceLanguage", "members": [{"id", "name", "aliases", "group", "kind"?, "birthday", "use": {"<alias>": <photos>}}]}`.
 
 #### POST /api/admin/members
-Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "group"?, "kind"?, "birthday"?}]}`, 1 to 40 members. `id` is `[a-z][a-z0-9-]{0,30}`. Omitting `group` preserves the choice when the kind is unchanged. The defaults are `family` for a person and `pets` for a pet. Groups affect display only. A name that photos carry cannot be dropped. A person with confirmed faces cannot be removed. `409` when another administrator changed birthdays meanwhile. Response `{"ok", "changed": [...], ...members}`.
+Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "group"?, "kind"?, "birthday"?}]}`, 1 to 40 members. `id` is `[a-z][a-z0-9-]{0,30}`. Omitting `group` preserves the choice when the kind is unchanged. The defaults are `family` for a person and `pets` for a pet. Groups affect display only. A name that photos carry cannot be dropped. A person with confirmed faces cannot be removed. Send the optional `revision` from GET alongside `members` to guard an edit or its undo. `409` if the reviewed family, birthdays or counts have changed. Response `{"ok", "changed": [...], ...members}`.
 
 #### POST /api/admin/people/relative
 Request `{"name", "group"?}`. The group defaults to `relatives`. Adds a person with a new id to the end of the list. Response `{"id", "name"}`.

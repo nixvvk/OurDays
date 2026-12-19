@@ -2303,8 +2303,10 @@ class Admin:
  def members(self):
   """Family members as the album uses them now, with how many photos carry each of their names."""
   live=self.store.site_settings();use=self.name_use();birthdays=self.store.birthdays()
-  return {'languages':live['site']['languages'],'sourceLanguage':live['site']['sourceLanguage'],
+  result={'languages':live['site']['languages'],'sourceLanguage':live['site']['sourceLanguage'],
    'members':[{**m,'birthday':birthdays.get(m['id'],''),'use':{a:use.get(person_key(a),0) for a in m['aliases']}} for m in live['members']]}
+  result['revision']=hashlib.sha256(json.dumps(result,sort_keys=True).encode()).hexdigest()
+  return result
  def add_relative(self,req):
   # Append to the current list on the server. Never overwrite another
   # administrator's family edit with a list taken from an older browser.
@@ -2316,8 +2318,8 @@ class Admin:
    new={'id':member,'name':{live['site']['sourceLanguage']:name},'aliases':[],'group':req.get('group','relatives')}
    self.save_members([*live['members'],new])
    return {'id':member,'name':name.strip()}
- def save_members(self,wanted):
-  with self.people.lock:return self._save_members(wanted)
+ def save_members(self,wanted,revision=None):
+  with self.people.lock:return self._save_members(wanted,revision)
  before_birth=staticmethod(before_birth)
  def validate_members(self,wanted):
   live=self.store.site_settings();languages=live['site']['languages'];source=live['site']['sourceLanguage'];old={m['id']:m for m in live['members']}
@@ -2366,8 +2368,10 @@ class Admin:
    if {m for _,m in self.store.approved_names(db)}-{m['id'] for m in members}:raise ValueError('Undo the approved name updates for this member first.')
   if linked-{m['id'] for m in members if m.get('kind')!='pet'}:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
   return live,old,prior,birthdays,members
- def _save_members(self,wanted):
+ def _save_members(self,wanted,revision=None):
   live,old,prior,birthdays,members=self.validate_members(wanted)
+  # A correction or its inverse must still describe the family and tags reviewed.
+  if revision is not None and revision!=self.members()['revision']:raise FileExistsError()
   source=live['site']['sourceLanguage']
   if members==live['members'] and prior==birthdays:return {'ok':True,'changed':[],**self.members()}
   new={m['id']:m for m in members};changed=[('added: '+i) for i in new if i not in old]+[('removed: '+i) for i in old if i not in new]+[('changed: '+i) for i in new if i in old and (new[i]!=old[i] or prior.get(i)!=birthdays.get(i))]
@@ -4565,7 +4569,7 @@ class Handler(BaseHTTPRequestHandler):
    if method=='POST' and path=='/api/admin/accounts/password':return self.reply(200,admin.change_password(payload.get('current'),payload.get('password'),token),robots)
    if method=='POST' and path=='/api/admin/accounts/remove':return self.reply(200,admin.remove_account(payload.get('name'),payload.get('current')),robots)
    if method=='GET' and path=='/api/admin/members':return self.reply(200,admin.members(),robots)
-   if method=='POST' and path=='/api/admin/members':return self.reply(200,admin.save_members(payload.get('members')),robots)
+   if method=='POST' and path=='/api/admin/members':return self.reply(200,admin.save_members(payload.get('members'),payload.get('revision')),robots)
    if method=='GET' and path=='/api/admin/hidden':return self.reply(200,admin.listing(),robots)
    if method=='GET' and path=='/api/admin/review':return self.reply(200,admin.review(),robots)
    if method=='GET' and path=='/api/admin/optional-tools':return self.reply(200,admin.optional_tools(),robots)
