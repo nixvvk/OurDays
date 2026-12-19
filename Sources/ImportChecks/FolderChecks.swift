@@ -111,5 +111,18 @@ func checkFolders(_ bytes: Data) async throws {
     policy.rules[takeout.catalog.people[0].id] = .exclude
     let result = policy.plan(takeout.catalog)
     precondition(result.ready.count == 1 && result[.blocked] == 1 && result[.hidden] == 1)
+
+    let largeRoot = base.appendingPathComponent("LargePictures")
+    try fm.createDirectory(at: largeRoot, withIntermediateDirectories: false)
+    let largeValid = syntheticNoisyJPEG(width: 960, height: 720, seed: 303, exifDate: "2025:04:19 16:40:05")
+    precondition(largeValid.count > 550_000)
+    try largeValid.write(to: largeRoot.appendingPathComponent("hill.jpg"))
+    try Data(repeating: 0x5A, count: 600_000).write(to: largeRoot.appendingPathComponent("not-an-image.jpg"))
+    let largeHistory = try HistoryFile(package: largeRoot, root: base, photoFolder: true).load()
+    let largeFolder = try TakeoutLibrary.read(.photos(largeRoot), history: largeHistory)
+    precondition(largeFolder.catalog.shots.count == 1 && largeFolder.totals.skippedFiles == 1)
+    let hillParts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second],
+                                                    from: largeFolder.catalog.shots[0].date!)
+    precondition(hillParts.year == 2025 && hillParts.month == 4 && hillParts.day == 19 && hillParts.hour == 16 && hillParts.minute == 40 && hillParts.second == 5)
     print("Local photos and unlabelled Takeout, verified source scope, held receipt, repeat and old-server refusal passed")
 }

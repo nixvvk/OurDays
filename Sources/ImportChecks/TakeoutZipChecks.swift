@@ -1,5 +1,8 @@
 import AlbumCore
+import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import zlib
 
 func sampleZip(_ path: String, _ plain: Data, deflate: Bool = false, large: Bool = false, link: Bool = false) -> Data {
@@ -152,5 +155,265 @@ func checkTakeoutZip() throws {
     precondition(mixed.catalog.shots.filter { !$0.needsReview && !$0.cards.isEmpty }.count == 1)
     try sampleZip("Unrelated/example.jpg", Data([3,5])).write(to: urls[0])
     refused([urls[0]])
+    try checkStreamingParallelZip(in: dir)
     print("Takeout split ZIP, ZIP64, CRC, day boundary, Unicode and changed-part checks passed")
+}
+
+private func rawDeflate(_ plain: Data) -> Data {
+    if plain.isEmpty { return Data([0x03, 0x00]) }
+    var stream = z_stream()
+    let initStatus = deflateInit2_(&stream, Z_BEST_SPEED, Z_DEFLATED, -MAX_WBITS, 8,
+                                   Z_DEFAULT_STRATEGY, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
+    precondition(initStatus == Z_OK)
+    defer { deflateEnd(&stream) }
+    let bound = Int(deflateBound(&stream, uLong(plain.count))) + 64
+    var out = Data(count: bound)
+    let produced = plain.withUnsafeBytes { input in
+        out.withUnsafeMutableBytes { dest in
+            stream.next_in = UnsafeMutablePointer(mutating: input.bindMemory(to: Bytef.self).baseAddress)
+            stream.avail_in = uInt(plain.count)
+            stream.next_out = dest.bindMemory(to: Bytef.self).baseAddress
+            stream.avail_out = uInt(bound)
+            let code = deflate(&stream, Z_FINISH)
+            precondition(code == Z_STREAM_END)
+            return bound - Int(stream.avail_out)
+        }
+    }
+    out.removeSubrange(produced..<out.count)
+    return out
+}
+
+private struct ZipEntrySpec {
+    let path: String
+    let plain: Data
+    let deflate: Bool
+    var corruptBodyOffset: Int? = nil
+}
+
+private func multiEntryZip(_ specs: [ZipEntrySpec]) -> Data {
+    var archive = Data()
+    func put(_ target: inout Data, _ x: Int, _ count: Int = 2) {
+        for n in 0..<count { target.append(UInt8(truncatingIfNeeded: x >> (n * 8))) }
+    }
+    var central = Data()
+    for spec in specs {
+        let crc = spec.plain.withUnsafeBytes {
+            crc32(0, $0.bindMemory(to: Bytef.self).baseAddress, uInt($0.count))
+        }
+        var body = spec.deflate ? rawDeflate(spec.plain) : spec.plain
+        if let corruptAt = spec.corruptBodyOffset {
+            body[corruptAt] ^= 0x01
+        }
+        let localOffset = archive.count
+        let nameBytes = Data(spec.path.utf8)
+        let method = spec.deflate ? 8 : 0
+
+        put(&archive, 0x04034b50, 4)
+        put(&archive, 20)
+        put(&archive, 2048)
+        put(&archive, method)
+        put(&archive, 0, 4)
+        put(&archive, Int(crc), 4)
+        put(&archive, body.count, 4)
+        put(&archive, spec.plain.count, 4)
+        put(&archive, nameBytes.count)
+        put(&archive, 0)
+        archive.append(nameBytes)
+        archive.append(body)
+
+        put(&central, 0x02014b50, 4)
+        put(&central, 45)
+        put(&central, 20)
+        put(&central, 2048)
+        put(&central, method)
+        put(&central, 0, 4)
+        put(&central, Int(crc), 4)
+        put(&central, body.count, 4)
+        put(&central, spec.plain.count, 4)
+        put(&central, nameBytes.count)
+        put(&central, 0)
+        put(&central, 0)
+        put(&central, 0)
+        put(&central, 0)
+        put(&central, 0, 4)
+        put(&central, localOffset, 4)
+        central.append(nameBytes)
+    }
+    let cdOffset = archive.count
+    archive.append(central)
+    put(&archive, 0x06054b50, 4)
+    put(&archive, 0, 4)
+    put(&archive, specs.count)
+    put(&archive, specs.count)
+    put(&archive, central.count, 4)
+    put(&archive, cdOffset, 4)
+    put(&archive, 0)
+    return archive
+}
+
+func syntheticNoisyJPEG(width: Int, height: Int, seed startSeed: UInt64, exifDate: String?) -> Data {
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
+    var state = startSeed
+    for i in 0..<pixels.count {
+        state = state &* 6364136223846793005 &+ 1442695040888963407
+        pixels[i] = UInt8(truncatingIfNeeded: state >> 56)
+    }
+    let ctx = pixels.withUnsafeMutableBytes { buf in
+        CGContext(data: buf.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                  bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    }
+    let out = NSMutableData()
+    let dst = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil)!
+    var props: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.96]
+    if let exifDate {
+        props[kCGImagePropertyExifDictionary] = [kCGImagePropertyExifDateTimeOriginal: exifDate]
+    }
+    CGImageDestinationAddImage(dst, ctx.makeImage()!, props as CFDictionary)
+    precondition(CGImageDestinationFinalize(dst))
+    return out as Data
+}
+
+private func checkStreamingParallelZip(in root: URL) throws {
+    let fm = FileManager.default
+    let dir = root.appendingPathComponent("streaming")
+    let extracted = dir.appendingPathComponent("extracted")
+    try fm.createDirectory(at: extracted, withIntermediateDirectories: true)
+    let part1 = dir.appendingPathComponent("stream-export-001.zip")
+    let part2 = dir.appendingPathComponent("stream-export-002.zip")
+
+    // >512 KB noisy JPEG whose EXIF DateTimeOriginal sits in the first 64 KB.
+    let largeHeaderPhoto = syntheticNoisyJPEG(width: 960, height: 720, seed: 17, exifDate: "2025:06:15 14:22:10")
+    precondition(largeHeaderPhoto.count > 550_000)
+
+    // >512 KB JPEG whose APP1 EXIF block is pushed past 512 KB by preceding COM markers.
+    let smallWithExif = syntheticNoisyJPEG(width: 64, height: 48, seed: 91, exifDate: "2023:08:15 10:20:30")
+    var lateExifPhoto = Data([0xFF, 0xD8])
+    let commentPayload = Data(repeating: 0x20, count: 60_000)
+    let segLen = commentPayload.count + 2
+    for _ in 0..<9 {
+        lateExifPhoto.append(contentsOf: [0xFF, 0xFE, UInt8(segLen >> 8), UInt8(segLen & 0xFF)])
+        lateExifPhoto.append(commentPayload)
+    }
+    lateExifPhoto.append(smallWithExif.dropFirst(2))
+    precondition(lateExifPhoto.count > 540_000)
+
+    // Photo without EXIF appearing in two albums with conflicting JSON timestamps.
+    let noExifConflict = syntheticNoisyJPEG(width: 48, height: 36, seed: 77, exifDate: nil)
+
+    let base = "Takeout/Google Photos/"
+    var specs1 = [ZipEntrySpec]()
+    var specs2 = [ZipEntrySpec]()
+
+    specs1.append(.init(path: base + "Photos from 2025/cliff.jpg", plain: largeHeaderPhoto, deflate: true))
+    specs1.append(.init(path: base + "Photos from 2025/cliff.jpg.json",
+                        plain: Data(#"{"people":[{"name":"Sky"}],"photoTakenTime":{"timestamp":"1700000000"}}"#.utf8),
+                        deflate: true))
+    // Duplicate copy in a second album with an additional person label.
+    specs2.append(.init(path: base + "Summer Trip/cliff.jpg", plain: largeHeaderPhoto, deflate: true))
+    specs2.append(.init(path: base + "Summer Trip/cliff.jpg.json",
+                        plain: Data(#"{"people":[{"name":"Fern"}]}"#.utf8),
+                        deflate: false))
+
+    specs1.append(.init(path: base + "Photos from 2023/harbor.jpg", plain: lateExifPhoto, deflate: true))
+    specs2.append(.init(path: base + "Photos from 2023/harbor.jpg.json",
+                        plain: Data(#"{"people":[{"name":"Cloud"}]}"#.utf8),
+                        deflate: true))
+
+    specs1.append(.init(path: base + "Photos from 2024/note.jpg", plain: noExifConflict, deflate: true))
+    specs1.append(.init(path: base + "Photos from 2024/note.jpg.json",
+                        plain: Data(#"{"people":[{"name":"Sky"}],"photoTakenTime":{"timestamp":"1710000000"}}"#.utf8),
+                        deflate: true))
+    specs2.append(.init(path: base + "Shared/note.jpg", plain: noExifConflict, deflate: true))
+    specs2.append(.init(path: base + "Shared/note.jpg.json",
+                        plain: Data(#"{"people":[{"name":"Sky"}],"photoTakenTime":{"timestamp":"1710086400"}}"#.utf8),
+                        deflate: true))
+
+    for i in 0..<20 {
+        let img = syntheticNoisyJPEG(width: 120, height: 90, seed: UInt64(200 + i),
+                                     exifDate: String(format: "2024:05:%02d 09:15:00", (i % 28) + 1))
+        let p = base + "Photos from 2024/item-\(String(format: "%02d", i)).jpg"
+        let j = Data(#"{"people":[{"name":"Sky"}]}"#.utf8)
+        if i.isMultiple(of: 2) {
+            specs1.append(.init(path: p, plain: img, deflate: true))
+            specs2.append(.init(path: p + ".json", plain: j, deflate: true))
+        } else {
+            specs2.append(.init(path: p, plain: img, deflate: i % 3 == 0))
+            specs1.append(.init(path: p + ".json", plain: j, deflate: false))
+        }
+    }
+
+    for spec in specs1 + specs2 {
+        let dst = extracted.appendingPathComponent(spec.path)
+        try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try spec.plain.write(to: dst)
+    }
+
+    try multiEntryZip(specs1).write(to: part1)
+    try multiEntryZip(specs2).write(to: part2)
+    let history = try HistoryFile(package: part1, root: dir, takeout: true).load()
+
+    final class ProgressRecorder: @unchecked Sendable {
+        let lock = NSLock()
+        var updates = [(Int, Int)]()
+        func record(_ done: Int, _ total: Int) {
+            lock.lock()
+            updates.append((done, total))
+            lock.unlock()
+        }
+    }
+    let recorder = ProgressRecorder()
+    let scanned = try TakeoutLibrary.read(.archives([part2, part1]), history: history,
+                                          zone: TimeZone(secondsFromGMT: 0)!,
+                                          progress: { done, total in recorder.record(done, total) })
+    let folderScanned = try TakeoutLibrary.read(.folder(extracted), history: history,
+                                                zone: TimeZone(secondsFromGMT: 0)!)
+    precondition(scanned.catalog.shots == folderScanned.catalog.shots)
+    precondition(scanned.catalog.people == folderScanned.catalog.people)
+    precondition(scanned.catalog.shots.count == 23)
+    precondition(scanned.copies == 2 && scanned.conflicts == 1)
+    precondition(recorder.updates.first?.0 == 0 && recorder.updates.last?.0 == 25 && recorder.updates.last?.1 == 25)
+    precondition(recorder.updates.contains { $0.0 == 10 } && recorder.updates.contains { $0.0 == 20 })
+
+    let headerShot = scanned.catalog.shots.first { $0.cards.count == 2 }!
+    let headerParts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: headerShot.date!)
+    precondition(headerParts.year == 2025 && headerParts.month == 6 && headerParts.day == 15 && headerParts.hour == 14 && headerParts.minute == 22 && headerParts.second == 10)
+    precondition(!headerShot.needsReview)
+    let loadedHeaderBytes = try scanned.image(headerShot).bytes
+    precondition(loadedHeaderBytes == largeHeaderPhoto)
+
+    let cloudID = scanned.catalog.people.first { $0.name == "Cloud" }!.id
+    let lateShot = scanned.catalog.shots.first { $0.cards == [cloudID] }!
+    let lateParts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: lateShot.date!)
+    precondition(lateParts.year == 2023 && lateParts.month == 8 && lateParts.day == 15 && lateParts.hour == 10 && lateParts.minute == 20 && lateParts.second == 30)
+    let loadedLateBytes = try scanned.image(lateShot).bytes
+    precondition(loadedLateBytes == lateExifPhoto)
+
+    let conflictShots = scanned.catalog.shots.filter(\.needsReview)
+    precondition(conflictShots.count == 1)
+    let loadedConflictBytes = try scanned.image(conflictShots[0]).bytes
+    precondition(loadedConflictBytes == noExifConflict)
+
+    // Corrupted byte past 512 KB must fail streaming CRC verification, even on a duplicate album copy.
+    let singleCorrupt = dir.appendingPathComponent("corrupt-late.zip")
+    try multiEntryZip([
+        .init(path: base + "Photos from 2025/cliff.jpg", plain: largeHeaderPhoto, deflate: false, corruptBodyOffset: 530_000),
+        .init(path: base + "Photos from 2025/cliff.jpg.json", plain: Data(#"{"people":[{"name":"Sky"}]}"#.utf8), deflate: false)
+    ]).write(to: singleCorrupt)
+    do {
+        _ = try TakeoutLibrary.read(.archives([singleCorrupt]), history: history)
+        preconditionFailure("Accepted corrupt byte after 512 KB prefix")
+    } catch TakeoutArchiveIssue.damaged {}
+
+    let dupCorrupt = dir.appendingPathComponent("corrupt-dup.zip")
+    try multiEntryZip([
+        .init(path: base + "Photos from 2025/cliff.jpg", plain: largeHeaderPhoto, deflate: false),
+        .init(path: base + "Photos from 2025/cliff.jpg.json", plain: Data(#"{"people":[{"name":"Sky"}]}"#.utf8), deflate: false),
+        .init(path: base + "Summer Trip/cliff.jpg", plain: largeHeaderPhoto, deflate: false, corruptBodyOffset: 530_000),
+        .init(path: base + "Summer Trip/cliff.jpg.json", plain: Data(#"{"people":[{"name":"Fern"}]}"#.utf8), deflate: false)
+    ]).write(to: dupCorrupt)
+    do {
+        _ = try TakeoutLibrary.read(.archives([dupCorrupt]), history: history)
+        preconditionFailure("Accepted corrupt duplicate copy after CRC hint hit")
+    } catch TakeoutArchiveIssue.damaged {}
 }

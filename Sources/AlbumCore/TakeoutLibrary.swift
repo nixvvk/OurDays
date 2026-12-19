@@ -12,24 +12,59 @@ public enum TakeoutSource: Sendable {
     }
     case archives([URL])
 
+    struct Hint: Hashable, Sendable {
+        let crc: Int
+        let size: Int
+    }
+
+    struct StreamBuffers {
+        var raw: [UInt8]
+        var out: [UInt8]
+        init(chunkSize: Int = 65_536) {
+            raw = [UInt8](repeating: 0, count: chunkSize)
+            out = [UInt8](repeating: 0, count: chunkSize)
+        }
+    }
+
+    typealias ChunkConsumer = (_ expectedSize: Int, _ chunk: UnsafeRawBufferPointer) -> Void
+
     struct Entry: Sendable {
         let path: String
         let stamp: TakeoutFolder.Stamp?
-        let load: @Sendable () throws -> Data
+        let hint: Hint?
+        let stream: @Sendable (_ buffers: inout StreamBuffers, _ checkCancel: () throws -> Void, _ consume: ChunkConsumer) throws -> Bool
 
-        init(path: String, stamp: TakeoutFolder.Stamp? = nil, load: @escaping @Sendable () throws -> Data) {
+        init(path: String, stamp: TakeoutFolder.Stamp? = nil, hint: Hint? = nil,
+             stream: @escaping @Sendable (_ buffers: inout StreamBuffers, _ checkCancel: () throws -> Void, _ consume: ChunkConsumer) throws -> Bool) {
             self.path = path
             self.stamp = stamp
-            self.load = load
+            self.hint = hint
+            self.stream = stream
+        }
+
+        func load() throws -> Data {
+            var buffers = StreamBuffers()
+            var output = Data()
+            var reserved = false
+            let ok = try stream(&buffers, { try Task.checkCancellation() }) { expectedSize, chunk in
+                if !reserved {
+                    output.reserveCapacity(expectedSize)
+                    reserved = true
+                }
+                if let base = chunk.baseAddress, chunk.count > 0 {
+                    output.append(base.assumingMemoryBound(to: UInt8.self), count: chunk.count)
+                }
+            }
+            return ok ? output : Data()
         }
     }
 
     static let formats = Set(["jpeg","jpg","heif","heic","png","webp"])
     static func limit(_ ext: String) -> Int { ext == "json" ? 2_097_152 : 128 * 1_024 * 1_024 }
 
-    func entries(skipping: inout Set<String>) throws -> [Entry] {
+    func entries(skipping: inout Set<String>, pool: ZipHandlePool? = nil) throws -> [Entry] {
         switch self {
-        case .archives(let parts): return try TakeoutZip.entries(parts)
+        case .archives(let parts): return try TakeoutZip.entries(parts, pool: pool)
         case .photos(let url):
             return try TakeoutFolder.entries(url, skipping: &skipping, plain: true)
         case .folder(let url):
@@ -69,6 +104,126 @@ public struct TakeoutLibrary: Sendable {
     }
 
     private let localZone: TimeZone
+    private static let prefixBytes = 512 * 1024
+    private static let hexDigits = Array("0123456789abcdef".utf8)
+
+    private struct MediaProbe: Sendable {
+        let valid: Bool
+        let taken: Date?
+    }
+
+    private final class MediaCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var byID = [String: MediaProbe]()
+        private var byHint = [TakeoutSource.Hint: String]()
+
+        func hasHint(_ hint: TakeoutSource.Hint) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return byHint[hint] != nil
+        }
+
+        func lookup(id: String) -> MediaProbe? {
+            lock.lock()
+            defer { lock.unlock() }
+            return byID[id]
+        }
+
+        func store(id: String, hint: TakeoutSource.Hint?, media: MediaProbe) {
+            lock.lock()
+            byID[id] = media
+            if let hint, byHint[hint] == nil {
+                byHint[hint] = id
+            }
+            lock.unlock()
+        }
+    }
+
+    private enum EntryOutcome: Sendable {
+        case skippedPhotoFolder
+        case emptyTakeout(Takeout.Metadata, Bool)
+        case photo(id: String, taken: Date?, meta: Takeout.Metadata, screenshot: Bool)
+    }
+
+    private final class ScanQueue: @unchecked Sendable {
+        private let lock = NSLock()
+        private let total: Int
+        private var nextIndex = 0
+        private var stopIndex: Int
+        private var completed = 0
+        private var cancelled = false
+        private var outcomes: [EntryOutcome?]
+        private var errors = [Int: Error]()
+
+        init(count: Int) {
+            self.total = count
+            self.stopIndex = count
+            self.outcomes = [EntryOutcome?](repeating: nil, count: count)
+        }
+
+        func checkCancel() throws {
+            if Task.isCancelled {
+                lock.lock()
+                cancelled = true
+                stopIndex = 0
+                lock.unlock()
+                throw CancellationError()
+            }
+            lock.lock()
+            let flag = cancelled
+            lock.unlock()
+            if flag { throw CancellationError() }
+        }
+
+        func next() -> Int? {
+            if Task.isCancelled {
+                lock.lock()
+                cancelled = true
+                stopIndex = 0
+                lock.unlock()
+                return nil
+            }
+            lock.lock()
+            defer { lock.unlock() }
+            guard !cancelled, nextIndex < stopIndex else { return nil }
+            let idx = nextIndex
+            nextIndex += 1
+            return idx
+        }
+
+        func recordSuccess(_ index: Int, _ outcome: EntryOutcome) -> Int? {
+            lock.lock()
+            outcomes[index] = outcome
+            completed += 1
+            let report = (!cancelled && errors.isEmpty && completed < total && completed.isMultiple(of: 10)) ? completed : nil
+            lock.unlock()
+            return report
+        }
+
+        func recordFailure(_ index: Int, _ error: Error) {
+            lock.lock()
+            if error is CancellationError {
+                cancelled = true
+                stopIndex = 0
+            } else {
+                errors[index] = error
+                if index < stopIndex { stopIndex = index }
+            }
+            lock.unlock()
+        }
+
+        func finish() throws -> [EntryOutcome] {
+            if Task.isCancelled { throw CancellationError() }
+            lock.lock()
+            let wasCancelled = cancelled
+            let firstFailure = errors.min(by: { $0.key < $1.key })?.value
+            let snapshot = outcomes
+            lock.unlock()
+            if wasCancelled { throw CancellationError() }
+            if let error = firstFailure { throw error }
+            return snapshot.map { $0! }
+        }
+    }
 
     private static func stamps(_ entries: [TakeoutSource.Entry]) throws -> [String:TakeoutFolder.Stamp] {
         var result = [String:TakeoutFolder.Stamp]()
@@ -108,30 +263,163 @@ public struct TakeoutLibrary: Sendable {
                           options: [.regularExpression, .caseInsensitive]) != nil
     }
 
+    private static func hex<D: Sequence>(_ digest: D) -> String where D.Element == UInt8 {
+        var chars = [UInt8]()
+        chars.reserveCapacity(64)
+        for byte in digest {
+            chars.append(hexDigits[Int(byte >> 4)])
+            chars.append(hexDigits[Int(byte & 0x0f)])
+        }
+        return String(decoding: chars, as: UTF8.self)
+    }
+
     private static func key(_ bytes: Data, _ secret: Data) -> String {
-        HMAC<SHA256>.authenticationCode(for: bytes, using: SymmetricKey(data: secret))
-            .map { String(format: "%02x", $0) }.joined()
+        hex(HMAC<SHA256>.authenticationCode(for: bytes, using: SymmetricKey(data: secret)))
+    }
+
+    private static func makeClock(in zone: TimeZone) -> DateFormatter {
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.calendar = Calendar(identifier: .gregorian)
+        clock.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        clock.timeZone = zone
+        return clock
+    }
+
+    private static func inspectMedia(_ bytes: Data, formatter: DateFormatter) -> MediaProbe {
+        autoreleasepool {
+            guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+                  CGImageSourceGetCount(source) > 0 else {
+                return MediaProbe(valid: false, taken: nil)
+            }
+            var taken: Date?
+            if let fields = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+               let exif = fields[kCGImagePropertyExifDictionary as String] as? [String: Any],
+               let text = exif[kCGImagePropertyExifDateTimeOriginal as String] as? String {
+                taken = formatter.date(from: text)
+            }
+            return MediaProbe(valid: true, taken: taken)
+        }
+    }
+
+    private static func inspectEntry(_ entry: TakeoutSource.Entry, isPhotoFolder: Bool, index: Takeout,
+                                     secret: Data, symmetricKey: SymmetricKey, mediaCache: MediaCache,
+                                     clock: DateFormatter, buffers: inout TakeoutSource.StreamBuffers,
+                                     checkCancel: () throws -> Void) throws -> EntryOutcome {
+        var totalBytes = 0
+        var hmac = HMAC<SHA256>(key: symmetricKey)
+        let hinted = entry.hint.map { mediaCache.hasHint($0) } ?? false
+        var collecting = !hinted
+        var prefixChecked = false
+        var prefixMedia: MediaProbe?
+        var collected = Data()
+        var reserved = false
+
+        let ok = try entry.stream(&buffers, checkCancel) { expectedSize, chunk in
+            guard chunk.count > 0, let base = chunk.baseAddress else { return }
+            totalBytes += chunk.count
+            hmac.update(data: chunk)
+            guard collecting else { return }
+            if !reserved {
+                collected.reserveCapacity(min(expectedSize, prefixBytes))
+                reserved = true
+            }
+            let ptr = base.assumingMemoryBound(to: UInt8.self)
+            if !prefixChecked && expectedSize > prefixBytes {
+                let remaining = prefixBytes - collected.count
+                if chunk.count < remaining {
+                    collected.append(ptr, count: chunk.count)
+                    return
+                }
+                if remaining > 0 {
+                    collected.append(ptr, count: remaining)
+                }
+                prefixChecked = true
+                let probe = inspectMedia(collected, formatter: clock)
+                if probe.valid && probe.taken != nil {
+                    prefixMedia = probe
+                    collecting = false
+                    collected.removeAll(keepingCapacity: false)
+                    return
+                }
+                collected.reserveCapacity(expectedSize)
+                let tail = chunk.count - remaining
+                if tail > 0 {
+                    collected.append(ptr.advanced(by: remaining), count: tail)
+                }
+            } else {
+                collected.append(ptr, count: chunk.count)
+            }
+        }
+
+        guard ok && totalBytes > 0 else {
+            if isPhotoFolder { return .skippedPhotoFolder }
+            return .emptyTakeout(index.match(entry.path), screenshot(entry.path))
+        }
+
+        let id = hex(hmac.finalize())
+        let media: MediaProbe
+        if let cached = mediaCache.lookup(id: id) {
+            media = cached
+        } else if let fast = prefixMedia {
+            media = fast
+            mediaCache.store(id: id, hint: entry.hint, media: fast)
+        } else if collected.count == totalBytes {
+            let probed = inspectMedia(collected, formatter: clock)
+            media = probed
+            mediaCache.store(id: id, hint: entry.hint, media: probed)
+        } else {
+            // Reachable only if two distinct files share an identical 32-bit CRC and exact length.
+            collected.removeAll(keepingCapacity: false)
+            let full = try entry.load()
+            guard !full.isEmpty, key(full, secret) == id else { throw ImportProblem.changed }
+            let probed = inspectMedia(full, formatter: clock)
+            media = probed
+            mediaCache.store(id: id, hint: nil, media: probed)
+        }
+        collected.removeAll(keepingCapacity: false)
+
+        if isPhotoFolder && !media.valid {
+            return .skippedPhotoFolder
+        }
+        return .photo(id: id, taken: media.taken, meta: index.match(entry.path), screenshot: screenshot(entry.path))
     }
 
     public static func read(_ source: TakeoutSource, history: History, zone: TimeZone = .current,
                             progress: @Sendable (Int, Int) -> Void = { _,_ in }) throws -> Self {
         guard let secret = history.takeoutKey, source.isPhotoFolder == history.isPhotoFolder else { throw ImportProblem.changed }
         guard !history.unfinished || history.takeoutZone == zone.identifier else { throw TakeoutIssue.zone }
+        let zipPool = ZipHandlePool()
+        defer { zipPool.endSession() }
         var entries = [TakeoutSource.Entry](), sidecars = [Takeout.Sidecar]()
         let before = try archiveStamps(source)
         var inaccessible = Set<String>()
-        let listing = try source.entries(skipping: &inaccessible)
+        let listing = try source.entries(skipping: &inaccessible, pool: zipPool)
         let snapshot = try before ?? stamps(listing)
         var used = 0, skipped = 0, invalid = 0
+        var jsonBuffers = TakeoutSource.StreamBuffers()
         for item in listing.sorted(by: { $0.path < $1.path }) {
             try Task.checkCancellation()
             if item.path.lowercased().hasSuffix(".json") {
-                let data = try item.load()
-                used += data.count
-                guard used <= 256 * 1024 * 1024 else { throw TakeoutIssue.tooLarge }
-                let sidecar = Takeout.Sidecar(path: item.path, bytes: data)
-                if sidecar.invalid { invalid += 1 }
-                sidecars.append(sidecar)
+                try autoreleasepool {
+                    var data = Data()
+                    var reserved = false
+                    let ok = try item.stream(&jsonBuffers, { try Task.checkCancellation() }) { expected, chunk in
+                        if !reserved {
+                            data.reserveCapacity(expected)
+                            reserved = true
+                        }
+                        if let base = chunk.baseAddress, chunk.count > 0 {
+                            data.append(base.assumingMemoryBound(to: UInt8.self), count: chunk.count)
+                        }
+                    }
+                    if !ok { data.removeAll(keepingCapacity: false) }
+                    used += data.count
+                    guard used <= 256 * 1024 * 1024 else { throw TakeoutIssue.tooLarge }
+                    let sidecar = Takeout.Sidecar(path: item.path, bytes: data)
+                    if sidecar.invalid { invalid += 1 }
+                    sidecars.append(sidecar)
+                }
             } else { entries.append(item) }
         }
         let index = Takeout(paths: entries.map(\.path), sidecars: sidecars)
@@ -159,50 +447,89 @@ public struct TakeoutLibrary: Sendable {
             }
             guard !entries.isEmpty else { throw TakeoutIssue.layout }
         }
-        var files = [String:TakeoutSource.Entry](), names = [String:Person]()
-        var shots = [String:Shot](), archived = Set<String>(), conflicts = Set<String>()
-        var unreliable = Set<String>(), skippedCards = Set<String>()
-        var unsafeCopy = false, skippedArchive = false
-        func cardID(_ label: String) -> String {
-            key(Data(label.precomposedStringWithCanonicalMapping.lowercased().utf8), secret)
-        }
-        let clock = DateFormatter()
-        clock.locale = Locale(identifier: "en_US_POSIX")
-        clock.calendar = Calendar(identifier: .gregorian)
-        clock.dateFormat = "yyyy:MM:dd HH:mm:ss"
+
         let localZone = TimeZone.current
-        clock.timeZone = localZone
+        let clock = makeClock(in: localZone)
         let trip = clock.copy() as! DateFormatter
         trip.timeZone = zone
         let wire = ISO8601DateFormatter()
         wire.timeZone = zone
-        for (i, entry) in entries.enumerated() {
+
+        let outcomes: [EntryOutcome]
+        if entries.isEmpty {
+            outcomes = []
+        } else {
             try Task.checkCancellation()
-            if i.isMultiple(of: 10) { progress(i,entries.count) }
-            try autoreleasepool {
-                let data = try entry.load()
-                let meta = index.match(entry.path)
-                if source.isPhotoFolder {
-                    guard !data.isEmpty, let image = CGImageSourceCreateWithData(data as CFData, nil),
-                          CGImageSourceGetCount(image) > 0 else { skipped += 1; return }
-                }
-                guard !data.isEmpty else {
-                    skipped += 1
-                    if meta.match != "matched" || meta.trashed == true || screenshot(entry.path) {
-                        unsafeCopy = true
-                    } else {
-                        for label in meta.people {
-                            let card = cardID(label)
-                            names[card] = Person(id:card, name:label)
-                            skippedCards.insert(card)
+            progress(0, entries.count)
+            let isPhotoFolder = source.isPhotoFolder
+            let mediaCache = MediaCache()
+            let queue = ScanQueue(count: entries.count)
+            let totalCount = entries.count
+            let scannedEntries = entries
+            let workerCount = min(6, max(1, ProcessInfo.processInfo.activeProcessorCount), totalCount)
+
+            @Sendable func runWorker() {
+                var buffers = TakeoutSource.StreamBuffers()
+                let workerClock = makeClock(in: localZone)
+                let symmetricKey = SymmetricKey(data: secret)
+                while let idx = queue.next() {
+                    do {
+                        let outcome = try autoreleasepool {
+                            try inspectEntry(scannedEntries[idx], isPhotoFolder: isPhotoFolder, index: index,
+                                             secret: secret, symmetricKey: symmetricKey, mediaCache: mediaCache,
+                                             clock: workerClock, buffers: &buffers, checkCancel: queue.checkCancel)
                         }
+                        if let done = queue.recordSuccess(idx, outcome) {
+                            progress(done, totalCount)
+                        }
+                    } catch {
+                        queue.recordFailure(idx, error)
                     }
-                    if meta.archived == true { skippedArchive = true }
-                    return
                 }
-                let id = key(data, secret)
+            }
+
+            if workerCount == 1 {
+                runWorker()
+            } else {
+                DispatchQueue.concurrentPerform(iterations: workerCount) { _ in
+                    runWorker()
+                }
+            }
+            outcomes = try queue.finish()
+        }
+
+        var files = [String:TakeoutSource.Entry](), names = [String:Person]()
+        var shots = [String:Shot](), archived = Set<String>(), conflicts = Set<String>()
+        var unreliable = Set<String>(), skippedCards = Set<String>()
+        var unsafeCopy = false, skippedArchive = false
+        var cardCache = [String:String]()
+        func cardID(_ label: String) -> String {
+            let normalized = label.precomposedStringWithCanonicalMapping.lowercased()
+            if let existing = cardCache[normalized] { return existing }
+            let computed = key(Data(normalized.utf8), secret)
+            cardCache[normalized] = computed
+            return computed
+        }
+
+        for (i, outcome) in outcomes.enumerated() {
+            switch outcome {
+            case .skippedPhotoFolder:
+                skipped += 1
+            case .emptyTakeout(let meta, let isScreen):
+                skipped += 1
+                if meta.match != "matched" || meta.trashed == true || isScreen {
+                    unsafeCopy = true
+                } else {
+                    for label in meta.people {
+                        let card = cardID(label)
+                        names[card] = Person(id: card, name: label)
+                        skippedCards.insert(card)
+                    }
+                }
+                if meta.archived == true { skippedArchive = true }
+            case .photo(let id, let cameraTaken, let meta, let isScreen):
                 var item = shots[id] ?? Shot(id: id, cards: [])
-                var taken = cameraTime(data, formatter: clock)
+                var taken = cameraTaken
                 var timestamp: String?
                 if taken == nil, let instant = meta.taken {
                     // Date filters use the Mac calendar. In a local clock gap
@@ -221,7 +548,7 @@ public struct TakeoutLibrary: Sendable {
                 item.revision = Date(timeIntervalSince1970: 0)
                 if !source.isPhotoFolder && meta.match != "matched" { unreliable.insert(id) }
                 item.needsReview = conflicts.contains(id) || unreliable.contains(id)
-                item.screenshot = item.screenshot || screenshot(entry.path)
+                item.screenshot = item.screenshot || isScreen
                 item.googleLabels = !source.isPhotoFolder
                 item.fileSource = true
                 item.hidden = item.hidden || meta.trashed == true
@@ -236,9 +563,10 @@ public struct TakeoutLibrary: Sendable {
                     item.cards.insert(card)
                 }
                 shots[id] = item
-                files[id] = entry
+                files[id] = entries[i]
             }
         }
+
         progress(entries.count, entries.count)
         guard try archiveStamps(source) == before else { throw ImportProblem.changed }
         guard !shots.isEmpty else {
@@ -264,15 +592,6 @@ public struct TakeoutLibrary: Sendable {
                     archived: archived, copies: entries.count - skipped - sorted.count, conflicts: conflicts.count,
                     totals: totals, files: files, secret: secret, snapshot: snapshot, skipped: inaccessible,
                     skippedCards: skippedCards, unsafeCopy: unsafeCopy, skippedArchive: skippedArchive, localZone: localZone)
-    }
-
-    private static func cameraTime(_ bytes: Data, formatter: DateFormatter) -> Date? {
-        if let source = CGImageSourceCreateWithData(bytes as CFData, nil),
-           let fields = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String:Any],
-           let exif = fields[kCGImagePropertyExifDictionary as String] as? [String:Any],
-           let text = exif[kCGImagePropertyExifDateTimeOriginal as String] as? String,
-           let date = formatter.date(from: text) { return date }
-        return nil
     }
 
     public func thumbnail(_ id: String, size: Int, includingArchived: Bool = false) throws -> CGImage? {
