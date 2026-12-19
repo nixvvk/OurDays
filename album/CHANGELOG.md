@@ -2,6 +2,34 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-19 — Prepare Preview 4.1 for the album and both import apps
+- **What:** The album, the Windows app and the Mac build now report Preview 4.1. The known limits point to Homes and trips → Photos to decide, in English and Ukrainian.
+- **Why:** A quick follow-up to Preview 4 after the maintainer's test: trips that stayed days after a regroup, a lasting list of trip photos to decide, full-size review photos, Documents in the menu again, and Pets' "Not our pet".
+- **Checked:** Version checks in the packaging script, the album tests, all interface suites and the documentation check on the merged tree. No real photos.
+- **Requested by:** maintainer. **Done by:** Astra; reviewed by Claude.
+- **Deployed:** not yet.
+
+## 2026-12-19 — Keep uncertain trip photos in a lasting list (Photos to decide)
+- **What:** Homes and trips keeps a saved list of trip photos to decide, with a count, the reasons, full-size view, a preselected suggested trip, "At home that week", "Its own event" and "Decide later". One answer, or all current suggestions at once, can be applied and then undone. Overview and the post-import guide link to the list.
+- **Why:** Undecided photos were visible only while previewing home settings, and "Keep separate" was unclear. The maintainer asked for a place to come back to.
+- **Checked:** 714 album tests, all interface suites, synthetic HTTP cases (501 suggestions with one undo, source locks, hidden photos, stale choices, renamed and removed trips), and Chrome on fictional fixtures in both languages. No real photos.
+- **Requested by:** maintainer. **Done by:** Astra; reviewed by Claude.
+- **Deployed:** not yet.
+
+## 2026-12-19 — Open review photos full size, bring Documents back, set aside pets that are not ours
+- **What:** Review photos open in a full-size viewer with previous/next, zoom and the card's decisions, in Privacy check, Sort imports, Documents, Hidden by filter, Training rounds and trip questions. "Documents" is in the menu again, with waiting documents and documents that are hidden and can be returned. Pets has a full-size button on each tile and "Not our pet" for groups of animals that are not family pets, with a way back.
+- **Why:** The maintainer needs to see details before deciding, missed the Documents page, and wants to set aside other people's animals without deleting them.
+- **Checked:** 708 album tests, all 8 interface suites, viewer and Documents tests in both languages, a service test for Not our pet, and Chrome on fictional fixtures. No real photos.
+- **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
+- **Deployed:** not yet.
+
+## 2026-12-19 — Let kept trips follow their located photos and take doubtful photos
+- **What:** An event that was changed by hand or is referenced elsewhere keeps its photos, but its kind now follows its photos that have a location, so photos without GPS no longer keep a trip as a day. The preview lists every event it leaves as it is, with the reason. Trip questions also offer kept trips on their dates, ranked by travellers and date. Answers can be placed one at a time without a full regroup, and only the events involved change. Undo covers all of it.
+- **Why:** In local checks, several family trips stayed days after a regroup because of one photo without GPS or a lock from a stack, and doubtful trip photos had no trip to join.
+- **Checked:** 708 album tests, all interface suites, fictional events covering type-only changes, missing homes, suggestions, apply and place with undo, removed and renamed trips, an untouched unrelated event, an exact GPS match and 501 picks. No real photos.
+- **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-19 — Prepare Preview 4 for the album and both import apps
 - **What:** The album, the Windows app and the Mac build now report Preview 4. The known limits explain choosing the TV language, ongoing processing after a Windows import, and how trips treat photos without GPS, in English and Ukrainian.
 - **Why:** This release gathers the night-shift work since Preview 3.2:
