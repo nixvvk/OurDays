@@ -3505,6 +3505,8 @@ async function openTrainingRound(module,createMore=false){
 async function submitTrainingAnswer(answer){
  if(trainingBusy||!trainingRound||!trainingRound.question)return;
  const mod=trainingRound.module,q=trainingRound.question;
+ const answered=(trainingRound.answered||0)+1;
+ const version=navigation;
  const isPrivate=q.private===true||mod==='documents'||mod==='nudity';
  if(isPrivate&&answer!=='unsure'&&$('#training-stage')?.querySelector('[data-training-reveal]'))return;
  trainingBusy=true;$('#training-error').textContent='';
@@ -3523,9 +3525,16 @@ async function submitTrainingAnswer(answer){
   if(!stack.length||stack[stack.length-1]!==q.id)stack.push(q.id);
   trainingLastQuestions.set(mod,stack);
   const next=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
+  if(version!==navigation)return;
   if(!next||!(next.answered>0))trainingLastQuestions.delete(mod);
-  trainingRound=next;
+  // A closed round can already have disappeared from the active-round endpoint.
+  const closed=!next?.question&&!(next?.answered>0);
+  trainingRound=closed?null:next;
   drawTrainingRound();
+  if(closed){
+   showTrainingResult(mod,'Раунд завершено'+' · '+'Збережено відповідей · '+answered);
+   if($('#training-result'))focusTrainingPanel($('#training-result'));
+  }
   await loadTraining();
  }catch(err){
   if(!isNetworkError(err))clearTrainingRetry(slot);

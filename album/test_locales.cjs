@@ -1691,6 +1691,28 @@ for(const lang of ['en','uk']){
   assert.ok(petOut.includes(expectedText),`missing pet link in ${petOut}`);
  });
 
+ test(lang+' the last saved answer remains visible when the active round is already closed',async()=>{
+  const {ctx}=adminPage(lang),nodes={},focused=[];
+  ctx.document.querySelector=s=>nodes[s]??={hidden:false,textContent:'',dataset:{},replaceChildren(){},
+   querySelector(){return null},focus(){focused.push(s)},scrollIntoView(){}};
+  const calls=[];
+  ctx.loadTraining=async()=>{};
+  ctx.api=async url=>{
+   calls.push(url);
+   if(url.endsWith('/answer'))return {ok:true,revision:8};
+   return {module:'documents',revision:8,question:null,answered:0,round:null};
+  };
+  vm.runInContext("trainingRound={module:'documents',revision:7,answered:9,question:{id:99,position:10}}",ctx);
+  await ctx.submitTrainingAnswer('ordinary');
+  assert.equal(calls.length,2);
+  assert.equal(nodes['#training-round'].hidden,true);
+  assert.equal(nodes['#training-result'].hidden,false);
+  assert.ok(nodes['#training-result'].innerHTML.includes(lang==='uk'?'Раунд завершено':'Round finished'));
+  assert.match(nodes['#training-result'].innerHTML,/10.*sort=sensitive/);
+  assert.equal(focused.at(-1),'#training-result');
+  assert.equal(vm.runInContext('trainingRound',ctx),null);
+ });
+
  test(lang+' training cards focus the requested panel and do not request two rounds at once',async()=>{
   const {ctx}=adminPage(lang),nodes={},focused=[],scrolled=[];
   ctx.document.querySelector=s=>nodes[s]??={hidden:false,textContent:'',setAttribute(){},removeAttribute(){},
