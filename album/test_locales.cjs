@@ -4244,6 +4244,25 @@ for(const lang of ['en','uk']){
 }
 
 for(const lang of ['en','uk']){
+ test(lang+' the family card counts every route to a photo and keeps people who are on photos',()=>{
+  const {ctx}=adminPage(lang);
+  vm.runInContext("family={languages:['en'],sourceLanguage:'en'}",ctx);
+  const card=(counts,use={})=>ctx.memberBlock({id:'grandma',name:{en:'Grandma'},aliases:[],use,counts},false);
+  const none=card({tagged:0,confirmed:0,found:0,waiting:0});
+  assert.match(none,/data-member-remove/);
+  const confirmed=card({tagged:0,confirmed:52,found:340,waiting:12});
+  assert.doesNotMatch(confirmed,/data-member-remove/);
+  for(const text of lang==='uk'?['Підтвердили ви · 52','Знайшов альбом · 340','Чекають перевірки точності · 12']:['Confirmed by you · 52','Found by the album · 340','Waiting for an accuracy check · 12'])assert.ok(confirmed.includes(text),text);
+  assert.doesNotMatch(confirmed,lang==='uk'?/Позначено в медіатеках/:/Tagged in photo libraries/);
+  // An older server sends only library names: they still keep the person.
+  const old=ctx.memberBlock({id:'grandma',name:{en:'Grandma'},aliases:['Nan'],use:{Nan:3}},false);
+  assert.doesNotMatch(old,/data-member-remove/);
+  assert.ok(old.includes(lang==='uk'?'Позначено в медіатеках · 3':'Tagged in photo libraries · 3'));
+  // Decisions on hidden photos or a paused check keep the person without showing what they are.
+  const kept=ctx.memberBlock({id:'grandma',name:{en:'Grandma'},aliases:[],use:{},counts:{tagged:0,confirmed:0,found:0,waiting:0},linked:true},false);
+  assert.doesNotMatch(kept,/data-member-remove/);
+  assert.ok(kept.includes(lang==='uk'?'Людину тримають попередні рішення':'Kept by earlier decisions'));
+ });
  test(lang+' photos in People and Pets show their date and place',()=>{
   const {ctx}=adminPage(lang);
   const uk=lang==='uk';

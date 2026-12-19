@@ -2506,12 +2506,58 @@ class Admin:
    for p in e.get('photos',[]):
     for key in {person_key(s) for s in p.get('people',[])+p.get('selections',[])}:use[key]=use.get(key,0)+1
   return use
+ def member_counts(self,live=None):
+  """{member id: {tagged, confirmed, found, waiting}}: distinct photos in events that were not removed, hidden photos
+  included, so a person who is on any photo is never offered for removal. tagged: names from photo libraries or uploads.
+  confirmed: confirmed by an administrator (pets: named pets). found: named by the album (accuracy check passed, or an
+  approved name update), without photos already tagged or confirmed. waiting: found by the album but not named yet,
+  because that person's accuracy check has not passed."""
+  uploads=getattr(self.store,'uploads',None)
+  if uploads:events=uploads.events()
+  else:self.store.catalog();events=self.store.base_events
+  live=live or self.store.site_settings()
+  tags={}
+  for e in events:
+   if e.get('deleted'):continue
+   for p in e.get('photos',[]):tags[p['id']]={person_key(s) for s in p.get('people',[])+p.get('selections',[])}
+  try:from . import face_audit
+  except ImportError:import face_audit
+  with contextlib.closing(self.store.connect()) as db:
+   confirm=db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
+   named=confirm+db.execute("SELECT photo,member FROM person_choice WHERE action='pet'").fetchall()+list(self.store.pet_labels(db).items())
+   found=list(face_audit.visible_assignments(db,events,confirm))+list(self.store.visible_approved_names(db))
+   waiting=db.execute("""SELECT s.photo,s.member FROM person_system s WHERE NOT EXISTS(
+    SELECT 1 FROM person_audit a WHERE a.member=s.member AND a.rule=s.rule AND a.state='passed' AND a.enabled=1)
+    AND NOT EXISTS(SELECT 1 FROM person_choice c WHERE c.face=s.face OR (c.photo=s.photo AND c.member=s.member))
+    AND NOT EXISTS(SELECT 1 FROM person_exclusion e WHERE e.photo=s.photo AND e.member=s.member)""").fetchall()
+  def by_member(rows):
+   out={}
+   for photo,member in rows:
+    if photo in tags:out.setdefault(member,set()).add(photo)
+   return out
+  named,found,waiting=by_member(named),by_member(found),by_member(waiting)
+  counts={}
+  for m in live['members']:
+   keys={person_key(a) for a in m['aliases']}
+   tagged={p for p,k in tags.items() if k&keys}
+   mine=named.get(m['id'],set())-tagged
+   seen=tagged|mine
+   more=found.get(m['id'],set())-seen
+   counts[m['id']]={'tagged':len(tagged),'confirmed':len(mine),'found':len(more),'waiting':len(waiting.get(m['id'],set())-seen-more)}
+  return counts
  def members(self):
-  """Family members as the album uses them now, with how many photos carry each of their names."""
-  live=self.store.site_settings();use=self.name_use();birthdays=self.store.birthdays()
+  """Family members as the album uses them now, with how many photos carry each of their names, and how many photos
+  each person is on by any route (see member_counts)."""
+  live=self.store.site_settings();use=self.name_use();birthdays=self.store.birthdays();counts=self.member_counts(live)
+  zero={'tagged':0,'confirmed':0,'found':0,'waiting':0}
+  with contextlib.closing(self.store.connect()) as db:linked=self.linked_members(db)
+  # `linked` says only that saved decisions keep this member, which may be on hidden photos or in a paused check.
   result={'languages':live['site']['languages'],'sourceLanguage':live['site']['sourceLanguage'],
-   'members':[{**m,'birthday':birthdays.get(m['id'],''),'use':{a:use.get(person_key(a),0) for a in m['aliases']}} for m in live['members']]}
-  result['revision']=hashlib.sha256(json.dumps(result,sort_keys=True).encode()).hexdigest()
+   'members':[{**m,'birthday':birthdays.get(m['id'],''),'use':{a:use.get(person_key(a),0) for a in m['aliases']},
+   'counts':counts.get(m['id'],zero),'linked':m['id'] in linked} for m in live['members']]}
+  # Counts change while recognition runs. Leave them out of the revision so they never make a family edit conflict.
+  stable={**result,'members':[{k:v for k,v in m.items() if k not in ('counts','linked')} for m in result['members']]}
+  result['revision']=hashlib.sha256(json.dumps(stable,sort_keys=True).encode()).hexdigest()
   return result
  def add_relative(self,req):
   # Append to the current list on the server. Never overwrite another
@@ -2566,14 +2612,39 @@ class Admin:
    for a in m['aliases']:
     n=use.get(person_key(a),0)
     if n and person_key(a) not in owner:raise ValueError(f'The name “{a}” is on {n} photos: it and this family member cannot be removed while such photos exist')
-  with contextlib.closing(self.store.connect()) as db:
-   linked={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='confirm'")}
-   pets={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='pet'")}
-   pets.update(self.store.pet_labels(db).values())
-   if pets-{m['id'] for m in members if m.get('kind')=='pet'}:raise ValueError('Reopen the confirmed pet faces first.')
-   if {m for _,m in self.store.approved_names(db)}-{m['id'] for m in members}:raise ValueError('Undo the approved name updates for this member first.')
-  if linked-{m['id'] for m in members if m.get('kind')!='pet'}:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
+  with contextlib.closing(self.store.connect()) as db:self.check_links(db,members,list(old.values()))
   return live,old,prior,birthdays,members
+ def linked_members(self,db):
+  """Members that saved decisions refer to: confirmed or named faces, pet labels, names found by the album and
+  approved name updates."""
+  found={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action IN ('confirm','pet')")}
+  found.update(self.store.pet_labels(db).values());found.update(m for _,m in self.store.approved_names(db))
+  tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+  for table in ('person_system','person_audit'):
+   if table in tables:found|={m for m, in db.execute(f'SELECT DISTINCT member FROM {table}')}
+  return found
+ def check_links(self,db,members,before):
+  """Refuse a family list that would orphan decisions: a removed member, or a person turned into a pet or back,
+  who still has confirmed faces, names found by the album (active or paused, visible or not) or approved names.
+  Only members this change removes or converts are checked: rows left behind by an earlier version for someone
+  already gone never block an unrelated edit. _save_members repeats this under its write lock, so a decision saved
+  after the page loaded still counts."""
+  kind={m['id']:m.get('kind','person') for m in members}
+  touched={m['id'] for m in before if kind.get(m['id'])!=m.get('kind','person')}
+  people={m['id'] for m in members if m.get('kind')!='pet'}|({m['id'] for m in before}-touched)
+  pets_kept={m['id'] for m in members if m.get('kind')=='pet'}|({m['id'] for m in before}-touched)
+  linked={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='confirm'")}
+  tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+  found=set()
+  for table in ('person_system','person_audit'):
+   if table in tables:found|={m for m, in db.execute(f'SELECT DISTINCT member FROM {table}')}
+  pets={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='pet'")}
+  pets.update(self.store.pet_labels(db).values())
+  linked&=touched;found&=touched;pets&=touched
+  if pets-pets_kept:raise ValueError('Reopen the confirmed pet faces first.')
+  if {m for _,m in self.store.approved_names(db)}&touched:raise ValueError('Undo the approved name updates for this member first.')
+  if linked-people:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
+  if found-people:raise ValueError('The album found this person in photos. Turn off and undo those names first.')
  def _save_members(self,wanted,revision=None):
   live,old,prior,birthdays,members=self.validate_members(wanted)
   # A correction or its inverse must still describe the family and tags reviewed.
@@ -2585,6 +2656,7 @@ class Admin:
   with self.store.lock,opened(self.store.db,timeout=10) as db:
    db.execute('BEGIN IMMEDIATE')
    if prior!=dict(db.execute('SELECT member,born FROM person_birthday')) or self.store.site_settings()['members']!=live['members']:raise FileExistsError()
+   self.check_links(db,members,live['members'])
    if members!=live['members']:
     db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",(json.dumps(members,ensure_ascii=False),now()))
    for i in prior.keys()-birthdays.keys():db.execute('DELETE FROM person_birthday WHERE member=?',(i,))

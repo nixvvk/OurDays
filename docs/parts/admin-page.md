@@ -317,7 +317,8 @@ Each card starts with Group and the move buttons. The two name fields sit side b
 | Person fields ("Person's name" per language, "Group", "Names in the photo library", "Birthday", "Person's code") | Edit one person. Group chooses Family, Relatives or Friends (defaulting new people to Relatives); pets (`kind: 'pet'`) are locked to Pets. Older `family.json` files without `group` load with defaults derived from `kind`. The code is fixed after saving. A birth year is enough to skip face suggestions on earlier photos. Birthdays are visible only here. | Edit again |
 | "Correct a library name or combine duplicate profiles" | Preview the tag counts before moving an alias or all names. The receiving person keeps their code and group. A missing birthday is filled from the duplicate. Reopen confirmed faces first. | Use "Undo this step" before leaving Family or saving another change. |
 | "Add a person" | Adds an empty person block. | Remove the block before saving |
-| "Remove from the family" | Shown only for a person with no tagged photos. Removes the block until saved. | Add the person again |
+| Photo counts | Each card shows how many photos the person is on and how: tagged in photo libraries, confirmed by you, found by the album, and waiting for an accuracy check. | None |
+| "Remove from the family" | Shown only for a person who is on no photos by any of those routes and whom no saved decision keeps. A person kept only by decisions on hidden photos or a paused check shows "Kept by earlier decisions on hidden photos or in a paused check." Removes the block until saved. | Add the person again |
 | "Save family" | Saves names, aliases, birthdays and order. Refused when a name still tags photos, or a person has confirmed faces. Takes effect on all devices without a rebuild. | Edit again |
 
 The section is also where "Match library names" leads: aliases connect the names used in the photo library to a person.

@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-19 — Count confirmed and found photos on the Family page
+- **What:** Each person's card on the Family page counts three kinds of photos: library names, faces confirmed in People, and photos where the album found the person itself. "Remove" shows only while none of these exist. The server refuses to remove a member, or turn a person into a pet or back, while confirmed faces, names the album found, pet labels or approved name updates still point to them. It checks again under the write lock. Rows left behind for someone already removed no longer block other edits.
+- **Why:** The maintainer saw "No photos with this person yet" and a Remove button for a grandmother whose faces he had confirmed in People.
+- **Checked:** 717 album tests, all interface suites, the documentation check, and tests for a person only the album found, a decision saved while the page was open, an approved name update and a person turned into a pet. No real photos.
+- **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-19 — Show each photo's date and place in People and Pets
 - **What:** Photos in People and Pets show "date · place": face groups, the group being named, the quick round, Other faces, pet tiles and the full-size viewer caption. The place is the photo's own, else its event's, else "Place unknown". A year-only photo shows its year, an undated one "Year unknown", and a pet photo still waiting in Sort imports shows the date from its upload.
 - **Why:** The maintainer asked for the date and place to tell similar photos apart.
