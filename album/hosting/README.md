@@ -18,7 +18,8 @@ For a **custom multi-directory Linux server** where an administrator manages ngi
 - code in `/opt/family-album` with its own Python environment in `/opt/family-album/venv`;
 - the built pages in `/srv/family-photos/current/`;
 - the database and uploaded photos in `/var/lib/family-album/`;
-- a dedicated account that owns only those folders, and a systemd unit that runs `shared_edits.py`.
+- a dedicated account that owns only those folders, and a systemd unit that runs `shared_edits.py`;
+- nginx or Caddy running on the **same host** and forwarding over loopback (`127.0.0.1` / `::1`) with `X-Forwarded-Proto: https` and a home-network `X-Real-IP` or `X-Forwarded-For` (forwarded headers from a non-loopback peer, such as a bridge-networked container or another LAN machine, are refused with `403`).
 
 After an update, check the service: `curl -fsS http://127.0.0.1:8767/api/health` and `curl -fsS http://127.0.0.1:8767/api/uploads/status`. Expected health flags: `photoRemoval: true`, `eventRemoval: true`, `uploads: true`. Upload status should become `enabled: true, indexReady: true`. Back up the database before replacing the code.
 
@@ -133,7 +134,7 @@ For real recovery, follow the full restore table and steps in [Backup and restor
 - **Shared setup password (older installations):** hashes, one per line, in `/etc/family-album/admin-password` (or the path in `FAMILY_ALBUM_ADMIN_PASSWORD_FILE`), made with `shared_edits.py hash-password`. It opens the page only while there are no named administrators; creating the first one on the page switches it off and signs everyone out. If every administrator is removed with `remove-admin`, it works again.
 - **Sessions** last 12 hours and end on a service restart. Changing a password signs that administrator's other devices out.
 - **Lockout is global:** five wrong passwords within 15 minutes, from any device, in the sign-in form or in a form that asks for the current password, lock sign-in for everyone until the oldest of them is 15 minutes old. Acceptable on the home network; a restart of the service also clears it.
-- **Use HTTPS for the password:** over plain HTTP the password crosses the home network unencrypted. Once the HTTPS site is set up, open the page through the HTTPS address. The cookie gets `Secure` when nginx sends `X-Forwarded-Proto: https`.
+- **Use HTTPS for the password:** over plain HTTP the password crosses the home network unencrypted. Once the HTTPS site is set up, open the page through the HTTPS address. The cookie gets `Secure` when a local loopback proxy (`127.0.0.1` / `::1`) sends `X-Forwarded-Proto: https` alongside a home-network `X-Real-IP` or `X-Forwarded-For` (proxies in a separate container network or on another LAN host cannot inject forwarded headers).
 - **Public side:** hidden photos are left out of `/api/library/year/*`, and `/api/upload-media/*` answers 404 for them. Only their IDs stay in `hiddenPhotos` so the editor can save. A public save can hide photos but not unhide them (403).
 - **Delete for good, uploaded photo:** the service removes it from its event, deletes its three JPEG files under `uploads/images/` and marks its upload record `deleted`. Not reversible; uploaded JPEGs are not in the nightly backup.
 - **"Hide for good", archive photo:** the service never writes to the static site, and an update of the pages never touches `media/` or the album data, so there is no route yet to remove archive files. The photo stays hidden in every event permanently (no restore, a public save cannot unhide it), copies inside uploaded events are removed, and its ID is listed at `/api/admin/album-deletions` for a future server-side step to be designed with the administrator. Its files stay on the server until then.

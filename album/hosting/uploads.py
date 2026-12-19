@@ -962,6 +962,12 @@ class UploadStore:
   self.processing_rates=import_queue.Throughput()
   self.finish_in_background=None
   self.webroot=Path(webroot);self.db=Path(db);self.root=self.db.parent/'uploads'
+  if self.db.is_file():
+   try:from . import shared_edits as _se
+   except ImportError:
+    try:import shared_edits as _se
+    except ImportError:_se=None
+   if _se is not None:_se.check_compatible(self.db)
   for part in ('raw','images','originals'): (self.root/part).mkdir(parents=True,exist_ok=True)
   self.lock=threading.RLock();self.wake=threading.Event();self.stop=threading.Event()
   self.match_hashes=None;self._removed_cache=None;self._events_cache=None;self._events_cache_lock=threading.RLock()
@@ -2263,6 +2269,11 @@ class UploadStore:
    restored_hashes=[]
    with closing(self.connect()) as con,con:
     con.execute('BEGIN IMMEDIATE')
+    reopened=[r[0] for r in con.execute(
+     "SELECT DISTINCT batch FROM upload_files WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=? AND coalesce(json_extract(payload,'$.held.discardedBatch'),0)=1",
+     (batch,))]
+    for b_id in reopened:
+     con.execute("UPDATE upload_batches SET payload=json_remove(payload,'$.discarded') WHERE id=?",(b_id,))
     restored_hashes.extend(con.execute("SELECT id,json_extract(payload,'$.fingerprint.hash') FROM upload_files WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).fetchall())
     back=con.execute("UPDATE upload_files SET status=json_extract(payload,'$.held.as'),payload=json_remove(payload,'$.held','$.reason') WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).rowcount
     ids={'upload-'+r[0] for r in con.execute("SELECT id FROM upload_files WHERE status='published' AND json_extract(payload,'$.held.batch')=?",(batch,))}-set(keep)

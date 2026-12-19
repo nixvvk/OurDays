@@ -103,6 +103,31 @@ def _media_rel(web, url):
     return None
 
 
+_DIR_LIST_CACHE = {}
+_DIR_LIST_LOCK = threading.Lock()
+
+
+def _exact_dir_contains(directory, name):
+    try:
+        mtime = directory.stat().st_mtime_ns
+    except OSError:
+        return False
+    key = str(directory)
+    with _DIR_LIST_LOCK:
+        cached = _DIR_LIST_CACHE.get(key)
+    if cached is not None and cached[0] == mtime and name in cached[1]:
+        return True
+    try:
+        names = frozenset(os.listdir(directory))
+    except OSError:
+        return False
+    with _DIR_LIST_LOCK:
+        if len(_DIR_LIST_CACHE) > 256:
+            _DIR_LIST_CACHE.clear()
+        _DIR_LIST_CACHE[key] = (mtime, names)
+    return name in names
+
+
 def _exact_web_target(web, raw_rel):
     """Resolve `raw_rel` inside `web` only when every path segment matches on-disk letter case."""
     if not raw_rel or '\\' in raw_rel:
@@ -115,10 +140,7 @@ def _exact_web_target(web, raw_rel):
         return None, ''
     cur = web
     for seg in parts:
-        try:
-            if seg not in os.listdir(cur):
-                return None, ''
-        except OSError:
+        if not _exact_dir_contains(cur, seg):
             return None, ''
         cur = cur / seg
     if cur.resolve() != target:

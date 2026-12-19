@@ -165,10 +165,33 @@ def schema_number(db):
   raise RuntimeError(f'Unsupported album database version {version}. This album supports up to {SCHEMA_VERSION}. Use a compatible release or restore a matching backup in a new folder.')
  return version
 
+LAN_NETWORKS=(
+ ipaddress.IPv4Network((0xc0a80000,16)),
+ *(ipaddress.ip_network(n) for n in ('127.0.0.0/8','10.0.0.0/8','172.16.0.0/12','169.254.0.0/16','::1/128','fc00::/7','fe80::/10')),
+)
+
+def lan_ip(text):
+ try:addr=ipaddress.ip_address(str(text).strip().split('%')[0])
+ except ValueError:return False
+ if addr.version==6 and addr.ipv4_mapped:addr=addr.ipv4_mapped
+ return any(addr in net for net in LAN_NETWORKS if net.version==addr.version)
+
+def _loopback_ip(text):
+ try:addr=ipaddress.ip_address(str(text).strip().split('%')[0])
+ except ValueError:return False
+ if addr.version==6 and addr.ipv4_mapped:addr=addr.ipv4_mapped
+ return addr.is_loopback
+
 def check_compatible(path):
  path=Path(path).resolve()
- if path.is_file():
-  with opened(path.as_uri()+'?mode=ro',uri=True) as db:schema_number(db)
+ if not path.is_file():return
+ with path.open('rb') as f:header=f.read(100)
+ if len(header)>=64 and header[:16]==b'SQLite format 3\x00':
+  version=int.from_bytes(header[60:64],'big',signed=True)
+  if version<0 or version>SCHEMA_VERSION:
+   raise RuntimeError(f'Unsupported album database version {version}. This album supports up to {SCHEMA_VERSION}. Use a compatible release or restore a matching backup in a new folder.')
+  return
+ with opened(path.as_uri()+'?mode=ro&immutable=1',uri=True) as db:schema_number(db)
 
 class Store:
  apply_title=staticmethod(apply_title)
@@ -181,9 +204,11 @@ class Store:
  )
  def __init__(self,webroot,db):
   self.webroot=Path(webroot);self.db=Path(db);self.lock=threading.Lock()
+  check_compatible(self.db)
   self.db.parent.mkdir(parents=True,exist_ok=True)
   self.catalog_key=None;self.ids=set();self.photo_ids={};self.redirects={};self.base_events=[];self._covers_cache=None
   with opened(self.db,timeout=15) as db:
+   schema_number(db)
    if _writable_db(self.db):
     if db.execute('PRAGMA journal_mode').fetchone()[0].lower()!='wal':db.execute('PRAGMA journal_mode=WAL')
     db.execute('PRAGMA synchronous=NORMAL')
@@ -1043,6 +1068,8 @@ class Backup:
   if not isinstance(folder,str) or not 0<len(folder)<=500 or re.search(r'[\x00-\x1f\x7f]',folder):raise ValueError('Invalid backup folder')
   if not os.path.isabs(os.path.expanduser(folder)):raise ValueError('Give the full path of the backup folder, starting from the disk or the root folder')
   path=Path(os.path.expanduser(folder))
+  if path.is_symlink() or (hasattr(path,'is_junction') and path.is_junction()):
+   raise ValueError('Use a private backup folder without symbolic links')
   if not path.is_dir():raise ValueError('This folder does not exist on the computer that runs the album. Connect the disk or the network folder first')
   path=path.resolve()
   own=[Path(self.store.db).resolve().parent,Path(self.store.webroot).resolve()]+[p.resolve() for _,p,_ in self.sources()]
@@ -1135,7 +1162,10 @@ class Backup:
   empty place a disconnected disk or network folder leaves behind."""
   folder=self.folder()
   if not folder:raise ValueError('No backup folder is set')
-  root=Path(folder)/BACKUP_FOLDER
+  base=Path(folder)
+  if base.is_symlink() or (hasattr(base,'is_junction') and base.is_junction()):
+   raise ValueError('Use a private backup folder without symbolic links')
+  root=base/BACKUP_FOLDER
   disconnected='The backup folder is not connected. Connect the disk or the network folder. To start a new backup in this folder, save the folder again on the admin page'
   if root.is_symlink() or root.is_junction():raise ValueError('Use a private backup folder without symbolic links')
   if not (root/BACKUP_MARK).is_file():raise ValueError(disconnected)
@@ -1149,7 +1179,7 @@ class Backup:
  def stalled(self):
   current=self.activity
   return bool(current and time.monotonic()-current[1]>=BACKUP_SILENCE)
- def media_digests(self,root,plan):
+ def media_digests(self,root,plan,preserved_map=None):
   # Use only the selected snapshot. New files can arrive while these are read.
   entries=[]
   for source,dest,_,_,have,_ in plan:
@@ -1165,6 +1195,12 @@ class Backup:
     if file_sha256(copy,self.advance)!=expected:
      raise ValueError('Photo files in the backup differ from the album. Check both drives and try again')
     entries.append(media_entry(prefix+'/'+f,expected))
+   for f in (preserved_map or {}).get(dest,()):
+    if self.stop.is_set():raise ValueError('The backup was stopped')
+    copy=dest/f
+    if not copy.is_file() or copy.resolve()!=copy:
+     raise ValueError('Photo files in the backup differ from the album. Check both drives and try again')
+    entries.append(media_entry(prefix+'/'+f,file_sha256(copy,self.advance)))
   return media_list(entries)
  def drill_status(self,proof):
   # Read only a small local file beside the database, never on a backup share.
@@ -1219,6 +1255,7 @@ class Backup:
     if status in (sqlite3.SQLITE_OK,sqlite3.SQLITE_DONE):self.advance()
    with opened(self.store.db,timeout=30) as src,opened(snapshot) as dst:src.backup(dst,pages=512,progress=copied)
    required={'uploads/images':set(),'uploads/originals':set(),'site/media':set()};deleted=set();pending=0
+   self._retained_tombstones={'uploads/images':set(),'uploads/originals':set()}
    with opened(snapshot) as copy:
     copy.execute('PRAGMA journal_mode=DELETE')
     owner=json.loads(copy.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()[0])
@@ -1234,9 +1271,22 @@ class Backup:
      unfinished=PENDING_UPLOADS
      copy.execute('DELETE FROM upload_hints WHERE file IN (SELECT id FROM upload_files WHERE '+unfinished+')')
      pending=copy.execute('DELETE FROM upload_files WHERE '+unfinished).rowcount
-     for ident,state,ext in copy.execute("SELECT id,status,json_extract(payload,'$.original') FROM upload_files"):
+     uploads_obj=getattr(self.store,'uploads',None)
+     img_root=(uploads_obj.root/'images') if uploads_obj else None
+     orig_root=(uploads_obj.root/'originals') if uploads_obj else None
+     for ident,state,ext,held in copy.execute("SELECT id,status,json_extract(payload,'$.original'),json_extract(payload,'$.held') FROM upload_files"):
       if state=='deleted':deleted.add(ident)
-      elif state in ('published','ready','similar','document','dismissed') or ext:
+      elif state=='removed':
+       imgs=[ident+'-'+size+'.jpg' for size in ('full','preview','thumb')]
+       has_imgs=[bool(img_root and (img_root/f).is_file()) for f in imgs]
+       has_orig=bool(ext and orig_root and (orig_root/f'{ident}.{ext}').is_file())
+       if held is not None or not uploads_obj or any(has_imgs) or has_orig:
+        if ext:required['uploads/originals'].add(ident+'.'+ext)
+        required['uploads/images'].update(imgs)
+       else:
+        if ext:self._retained_tombstones['uploads/originals'].add(ident+'.'+ext)
+        self._retained_tombstones['uploads/images'].update(imgs)
+      elif state in ('published','ready','similar','document','dismissed') or (ext and state not in ('duplicate','error')):
        if ext:required['uploads/originals'].add(ident+'.'+ext)
        required['uploads/images'].update(ident+'-'+size+'.jpg' for size in ('full','preview','thumb'))
     if copy.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:
@@ -1273,7 +1323,8 @@ class Backup:
   last=self.read('backup.last') or {}
   previous=last.get('at') if last.get('ok') else last.get('lastSuccess')
   started=time.time();result={'at':self.activity[0],'ok':False,'files':0,'bytes':0,'copied':0,'removed':0,'heldRemovals':0,'databases':0,'error':''}
-  staged=[];part=None
+  staged=[];part=None;preserved_map={}
+  self._retained_tombstones={'uploads/images':set(),'uploads/originals':set()}
   with self.defer_lock:self.copying_files=True
   try:
    root=self.connected();config=self.private_config()
@@ -1311,7 +1362,9 @@ class Backup:
       rel=url.removeprefix('/assets/')
       if rel not in have:raise ValueError(BAD_CATALOG)
       if rel in there and rel not in todo and file_sha256(catalog_file(root/'site',url))!=expected:todo.append(rel)
-    extra=[f for f in there if f not in have]
+    preserved={f:there[f] for f in getattr(self,'_retained_tombstones',{}).get(name,()) if f in there}
+    if preserved:preserved_map[root/name]=preserved
+    extra=[f for f in there if f not in have and f not in preserved]
     unexplained=[f for f in extra if not name.startswith('uploads/') or f[:32] not in deleted]
     if unexplained and not have:raise ValueError(MISSING_SOURCE)
     if unexplained and not removals:
@@ -1363,14 +1416,15 @@ class Backup:
     result['removed']+=len(extra)
    self.advance();self.progress={'step':'check','done':0,'of':0}
    for _,dest,_,_,have,_ in plan:
+    expected_dest={**have,**preserved_map.get(dest,{})}
     now_there=tree(dest,advance=self.advance)
-    missing=[f for f in have if not same_file(f,have[f],now_there.get(f))]
-    if now_there.keys()-have.keys():raise ValueError('Check pending removals before completing the backup')
+    missing=[f for f in expected_dest if not same_file(f,expected_dest[f],now_there.get(f))]
+    if now_there.keys()-expected_dest.keys():raise ValueError('Check pending removals before completing the backup')
     if missing:raise ValueError(f'After copying, {len(missing)} files in the backup differ from the album; the backup is not complete')
-    result['files']+=len(have);result['bytes']+=sum(size for size,_ in have.values())
+    result['files']+=len(expected_dest);result['bytes']+=sum(size for size,_ in expected_dest.values())
    if os.environ.get('OURDAYS_BACKUP_MEDIA_DIGESTS')=='1':
     if result['heldRemovals']:raise ValueError('Review pending removals before checking every photo')
-    recovery['mediaSHA256']=self.media_digests(root,plan)
+    recovery['mediaSHA256']=self.media_digests(root,plan,preserved_map)
    backup_write(root/'README.txt',BACKUP_README.encode('utf-8'))
    record={'album':'family photo album backup','at':result['at'],'files':result['files'],'bytes':result['bytes'],'database':target.name,'databaseSHA256':digest}
    if config is not None:
@@ -4818,7 +4872,14 @@ class Handler(BaseHTTPRequestHandler):
   self.stream_file(path,'image/jpeg',cache,use_etag=use_etag,headers=headers)
  def secure_request(self):
   # home_handler verifies the peer and forwarded client before any route can reach this.
-  return isinstance(self.connection,ssl.SSLSocket) or bool(getattr(self.server,'proxy_url',None))
+  if isinstance(self.connection,ssl.SSLSocket) or bool(getattr(self.server,'proxy_url',None)):
+   return True
+  if 'proxy_url' in getattr(self.server,'__dict__',{}):
+   return False
+  peer=self.client_address[0] if getattr(self,'client_address',None) else ''
+  if not _loopback_ip(peer) or self.headers.get_all('X-Forwarded-Proto')!=['https']:
+   return False
+  return ('X-Real-IP' in self.headers or 'X-Forwarded-For' in self.headers) and self.from_lan()
  def allowed(self):
   if len(self.headers.get_all('Host',[]))!=1 or len(self.headers.get_all('Origin',[]))>1:
    self.reply(403,{'error':'Invalid site address'});return False
@@ -4924,6 +4985,7 @@ class Handler(BaseHTTPRequestHandler):
   if not self.allowed():return
   path=urlsplit(self.path).path
   if path.startswith('/api/admin/'):return self.admin_request('POST',path)
+  if not self.from_lan():return self.reply(403,{'error':'This page is available only from the home network'})
   if path.startswith('/api/uploads/') or path.startswith('/api/import/'):
    return self.upload_request(path)
   if path not in ('/api/favourites','/api/download') and not path.startswith('/api/events/'):return self.reply(404,{'error':'Not found'})
@@ -4950,10 +5012,18 @@ class Handler(BaseHTTPRequestHandler):
   except (ValueError,TypeError) as e:self.reply(400,{'error':str(e)})
   except Exception:self.reply(500,{'error':'Could not save. Please try again later.'})
  def from_lan(self):
-  """nginx already admits only the home networks; if it forwards client addresses, check them again."""
-  values=[self.headers.get('X-Real-IP','')]+self.headers.get('X-Forwarded-For','').split(',')
-  try:return all(ipaddress.ip_address(v.strip()).is_private for v in values if v.strip())
-  except ValueError:return False
+  """nginx already admits only the home networks; verify both the peer and any local proxy client headers."""
+  peer=self.client_address[0] if getattr(self,'client_address',None) else ''
+  if peer and not lan_ip(peer):return False
+  has_fwd=any(k in self.headers for k in ('X-Real-IP','X-Forwarded-For','X-Forwarded-Proto'))
+  if has_fwd and peer and not _loopback_ip(peer):return False
+  raw=[*self.headers.get_all('X-Real-IP',[])]
+  for header in self.headers.get_all('X-Forwarded-For',[]):
+   raw.extend(header.split(','))
+  values=[v.strip() for v in raw if v.strip()]
+  if ('X-Real-IP' in self.headers or 'X-Forwarded-For' in self.headers) and not values:
+   return False
+  return all(lan_ip(v) for v in values)
  def send_upload(self,ident,size,admin=False,held=False):
   viewer=self.server.admin
   viewer.hidden_ids()
@@ -5177,6 +5247,11 @@ class Handler(BaseHTTPRequestHandler):
     return self.reply(200,admin.import_history(lim,off),robots)
    if method=='POST' and path in ('/api/admin/imports/preview','/api/admin/imports/hide','/api/admin/imports/undo'):
     return self.reply(200,admin.change_import(path.rsplit('/',1)[1],payload),robots)
+   if method=='POST' and path=='/api/admin/imports/dispatch':
+    uploads=getattr(self.server,'uploads',None)
+    if not uploads:raise ValueError('Uploaded photos are unavailable')
+    try:return self.reply(200,uploads.dispatch.resolve_blocked(admin,uploads,payload),robots)
+    except FileExistsError:return self.reply(409,{'error':'The blocked imports changed. Refresh the page and try again.'},robots)
    if method=='GET' and path=='/api/admin/held':
     offset=parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
     limit=parse_qs(urlsplit(self.path).query).get('limit',[''])[0]
@@ -5232,7 +5307,10 @@ class Handler(BaseHTTPRequestHandler):
   except FileExistsError:self.reply(409,{'error':'The event has just been changed. Refresh the page and try again.'},robots)
   except LookupError as e:self.reply(404,{'error':str(e)},robots)
   except (ValueError,TypeError) as e:self.reply(400,{'error':str(e)},robots)
-  except Exception:self.reply(500,{'error':'Could not complete the action. Please try again later.'},robots)
+  except Exception:
+   self.close_connection=True
+   if not getattr(self,'_headers_flushed',False):
+    self.reply(500,{'error':'Could not complete the action. Please try again later.'},robots)
  def upload_request(self,path):
   uploads=getattr(self.server,'uploads',None)
   if not uploads:return self.reply(404,{'error':'Uploads are not enabled yet'})
