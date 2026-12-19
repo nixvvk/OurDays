@@ -6,9 +6,14 @@ import math
 LIMIT = 2048
 MODELS = ['c15d8273adad2d0a92f014cc69ab2d6c311a06777a55545f2c4eb46f51911f0f',
           '6b7c523703ae26e39be4b03774966f8571c7f523']
-# Only a direct region detection can hold a scored upload. The model
-# supplies peak label scores, not calibrated probabilities of exposure.
-DEFAULT_EXPOSURE = .60
+# Default rule: a direct region from .25 or a private scene from .40 holds a
+# photo for review. The model supplies peak label scores, not calibrated
+# probabilities of exposure. Direct regions alone at .60 missed most private
+# photos in local checks.
+DEFAULT_EXPOSURE = .25
+DEFAULT_CONTEXT = .40
+# Learned thresholds saved under an earlier start (.60) are not reused.
+RULE_VERSION = 2
 ZONES = ('FEMALE_GENITALIA_EXPOSED', 'MALE_GENITALIA_EXPOSED', 'FEMALE_BREAST_EXPOSED')
 FIELDS = (*ZONES, 'BUTTOCKS_EXPOSED', 'ANUS_EXPOSED', 'context', 'erotic', 'paper', 'screen')
 
@@ -44,7 +49,7 @@ def decode(raw, request):
 
 
 # Retain the old hint fields for reading and round-tripping saved rules.
-# Neither intake nor rechecks use scene scores or hint offsets.
+# Hint offsets never change a hold. The scene check uses DEFAULT_CONTEXT.
 QUESTIONS = {'context': 44, 'BUTTOCKS_EXPOSED': 45, 'ANUS_EXPOSED': 30}
 
 
@@ -54,15 +59,18 @@ def questions(scores, offsets=None):
 
 
 def limits(rule):
-    """Upgrade the old starting point without undoing a learned Hide ceiling."""
-    old = rule.get('thresholds', {})
+    """Zone thresholds learned under this rule. Keep every learned Hide ceiling."""
+    old = rule.get('thresholds', {}) if rule.get('ruleVersion') == RULE_VERSION else {}
     ceilings = rule.get('ceilings', {})
     return {k: min(ceilings.get(k, .70), max(DEFAULT_EXPOSURE, old.get(k, 0))) for k in ZONES}
 
 
-def classify(scores, thresholds=None):
+def classify(scores, thresholds=None, context=DEFAULT_CONTEXT):
+    # Independent reasons to hold. Neither can cancel the other.
     levels = thresholds or {}
-    return 'hold' if any(scores[k] >= levels.get(k, DEFAULT_EXPOSURE) for k in ZONES) else 'clear'
+    if any(scores[k] >= levels.get(k, DEFAULT_EXPOSURE) for k in ZONES):
+        return 'hold'
+    return 'hold' if scores['context'] >= context else 'clear'
 
 
 class Admission(tuple):

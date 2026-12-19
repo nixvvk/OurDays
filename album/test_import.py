@@ -204,9 +204,9 @@ class ImportTests(unittest.TestCase):
    def close(self):pass
   self.store.screening=reader=Reader()
   batch=self.open()
-  for tag,n,score in [('below',11,.599),('at',33,.60)]:
+  for tag,n,score in [('below',11,.249),('at',33,.25)]:
    reader.values=dict.fromkeys(screening.FIELDS,0.)
-   reader.values.update(context=1.,erotic=1.,BUTTOCKS_EXPOSED=1.,MALE_GENITALIA_EXPOSED=score)
+   reader.values.update(context=.39,erotic=1.,BUTTOCKS_EXPOSED=1.,MALE_GENITALIA_EXPOSED=score)
    reply=self.send(batch,tag,base.photo_at(n,'2018-06-01T10:00:00',self.HOME))
    self.assertEqual(reply['status']=='ready',tag=='below')
   manifest={tag:[self.ids[1]] for tag in ('below','at')}

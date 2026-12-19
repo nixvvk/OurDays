@@ -60,7 +60,7 @@ def fit(examples, prior=None):
         elif answer == 'keep' and step >= 4:
             threshold[zone] = max(threshold[zone], step+1)
     return dict(thresholds={k: min(v, ceiling[k])/20 for k, v in threshold.items()},
-                ceilings={k: v/20 for k, v in ceiling.items()},
+                ceilings={k: v/20 for k, v in ceiling.items()}, ruleVersion=screening.RULE_VERSION,
                 misses=max(misses, prior.get('misses', 0)),
                 **review_limits(examples, prior))
 
@@ -196,7 +196,7 @@ class Privacy(document_rounds.Documents):
     def rating(self, values, rule):
         thresholds = screening.limits(rule)
         decision = screening.classify(values, thresholds)
-        distances = [values[k]-thresholds[k] for k in screening.ZONES]
+        distances = [values[k]-thresholds[k] for k in screening.ZONES] + [values['context']-screening.DEFAULT_CONTEXT]
         if -.05 <= max(distances) < .10:
             kind = 'border'
         elif decision == 'hold':

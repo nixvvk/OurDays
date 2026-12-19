@@ -56,10 +56,10 @@ class ScoreProtocolTests(unittest.TestCase):
   self.assertEqual(first['thresholds'][a],.45)
   self.assertEqual(s.classify(example(.46),first['thresholds']),'hold')
   more=r.fit([(example(.68),'keep','female'),(example(.48,.53),'keep','male')],first)
-  self.assertEqual(more['thresholds'],{a:.45,b:.60,c:.60})
+  self.assertEqual(more['thresholds'],{a:.45,b:.55,c:.25})
   self.assertEqual(r.fit([(example(.20),'hide',None)])['thresholds'][a],.20)
-  self.assertEqual(r.fit([(example(.20,.30),'hide',None)])['thresholds'][a],.60)
-  self.assertEqual(r.fit([(example(.53,.20),'keep',None)])['thresholds'][a],.60)
+  self.assertEqual(r.fit([(example(.20,.30),'hide',None)])['thresholds'][a],.25)
+  self.assertEqual(r.fit([(example(.53,.20),'keep',None)])['thresholds'][a],.25)
   for level in (.19,.71):
    bad=dict(first,model=r.Privacy.model,thresholds={a:level,b:.25,c:.25})
    self.assertIsNone(r.Privacy.read_rule(json.dumps(bad)))
@@ -73,11 +73,11 @@ class ScoreProtocolTests(unittest.TestCase):
    return scores
   a,b,c=s.ZONES
   holds=[(example(.31),'hide',None),(example(.32,.33),'keep',None),(example(.31),'unsure','female')]
-  self.assertEqual(r.fit(holds)['thresholds'],{a:.30,b:.60,c:.60})
+  self.assertEqual(r.fit(holds)['thresholds'],{a:.25,b:.25,c:.25})
   keep=[(example(.299),'keep',None)]*60
   self.assertGreater(r.fit(keep)['thresholds'][a],.299)
   result=r.fit(keep+[(example(.30),'hide','female'),(example(.01),'hide','female')])
-  self.assertEqual(result['thresholds'],{a:.30,b:.60,c:.60})
+  self.assertEqual(result['thresholds'],{a:.30,b:.25,c:.25})
   self.assertEqual(result['misses'],1)
   self.assertEqual(r.fit([(example(.89),'keep','female')])['thresholds'][a],.7)
   self.assertEqual(r.fit([(example(.21),'hide','female')])['thresholds'][a],.20)
@@ -141,34 +141,48 @@ class ScoreProtocolTests(unittest.TestCase):
   from hosting import privacy_rounds as r
   from types import SimpleNamespace
   worker=SimpleNamespace(uploads=SimpleNamespace(screening=True))
-  for key,start in [('context',.44),('BUTTOCKS_EXPOSED',.45),('ANUS_EXPOSED',.30)]:
+  # Buttocks and anus alone never hold. A private scene from .40 does.
+  for key,start in [('BUTTOCKS_EXPOSED',.45),('ANUS_EXPOSED',.30)]:
    item=dict(self.scores,**{key:start})
-   self.assertEqual(self.gate(self.response(scores=dict(self.scores,**{key:start-.001}))),('clear','clear'))
    self.assertEqual(self.gate(self.response(scores=item)),('clear','clear'))
    self.assertEqual(r.Privacy.rating(worker,item,{}),('sure-no',0))
    self.assertIsNone(r.Privacy.auto_kind(worker,item,{}))
    for zone in self.s.ZONES:
-    self.assertEqual(r.Privacy.auto_kind(worker,dict(item,**{zone:.60}),{}),'sensitive')
+    self.assertEqual(r.Privacy.auto_kind(worker,dict(item,**{zone:.25}),{}),'sensitive')
+  scene=dict(self.scores,context=.40)
+  self.assertEqual(self.gate(self.response(scores=dict(self.scores,context=.399))),('clear','clear'))
+  self.assertEqual(self.gate(self.response(scores=scene)),('hold','clear'))
+  self.assertEqual(r.Privacy.auto_kind(worker,scene,{}),'sensitive')
+  self.assertEqual(r.Privacy.rating(worker,scene,{})[1],1)
   for key in self.s.ZONES:
-   self.assertEqual(self.gate(self.response(scores=dict(self.scores,**{key:.599}))),('clear','clear'))
-   self.assertEqual(self.gate(self.response(scores=dict(self.scores,**{key:.60}))),('hold','clear'))
+   self.assertEqual(self.gate(self.response(scores=dict(self.scores,**{key:.249}))),('clear','clear'))
+   self.assertEqual(self.gate(self.response(scores=dict(self.scores,**{key:.25}))),('hold','clear'))
   values=dict(self.scores,erotic=.8,screen=.82)
   self.assertEqual(self.s.classify(values),'clear')
   self.assertEqual(self.gate(self.response(scores=values)),('clear','screenshot'))
   self.assertEqual(self.gate(self.response(scores=dict(values,erotic=.79,paper=.93))),('clear','document'))
 
- def test_only_direct_exposure_counts_and_legacy_rules_keep_confirmed_limits(self):
+ def test_zones_and_scene_hold_and_rules_from_the_old_start_are_not_reused(self):
   from hosting import privacy_rounds as r
   s=self.s
-  values=dict(self.scores,context=1.,erotic=1.,BUTTOCKS_EXPOSED=1.,ANUS_EXPOSED=1.)
-  weak=dict(values,**{s.ZONES[2]:.36})
-  old=dict(thresholds=dict.fromkeys(s.ZONES,.25),ceilings=dict.fromkeys(s.ZONES,.70))
-  self.assertEqual(s.limits(old),dict.fromkeys(s.ZONES,.60))
-  self.assertEqual(s.admission(weak,s.limits(old)),('clear','clear'))
-  self.assertEqual(r.Privacy.group(None,values,old),'')
-  self.assertEqual(r.Privacy.rating(None,values,old),('sure-no',0))
-  old['ceilings'][s.ZONES[2]]=.35
+  # Erotic, buttocks and anus scores alone never hold.
+  values=dict(self.scores,erotic=1.,BUTTOCKS_EXPOSED=1.,ANUS_EXPOSED=1.)
+  self.assertEqual(s.admission(values),('clear','clear'))
+  self.assertEqual(r.Privacy.group(None,values,{}),'')
+  self.assertEqual(r.Privacy.rating(None,values,{}),('sure-no',0))
+  self.assertEqual(s.admission(dict(values,context=.40)),('hold','clear'))
+  # Thresholds learned under the .60 start are dropped. Hide ceilings stay.
+  old=dict(thresholds=dict.fromkeys(s.ZONES,.60),ceilings=dict.fromkeys(s.ZONES,.70))
+  self.assertEqual(s.limits(old),dict.fromkeys(s.ZONES,.25))
+  old['ceilings'][s.ZONES[2]]=.20
+  self.assertEqual(s.limits(old)[s.ZONES[2]],.20)
+  weak=dict(values,**{s.ZONES[2]:.22})
   self.assertEqual(s.admission(weak,s.limits(old)),('hold','clear'))
+  current=dict(old,thresholds=dict.fromkeys(s.ZONES,.45),ruleVersion=s.RULE_VERSION)
+  self.assertEqual(s.limits(current)[s.ZONES[0]],.45)
+  self.assertEqual(r.fit([],current)['ruleVersion'],s.RULE_VERSION)
+  # A learned zone threshold never relaxes the scene check.
+  self.assertEqual(s.classify(dict(values,context=.41),s.limits(current)),'hold')
   self.assertEqual(s.admission(dict(values,paper=.90)),('clear','document'))
   self.assertEqual(s.admission(dict(values,screen=.90)),('clear','screenshot'))
   self.assertEqual(s.admission(dict(values,paper=.90,MALE_GENITALIA_EXPOSED=.6)),('hold','document'))
@@ -182,8 +196,9 @@ class ScoreProtocolTests(unittest.TestCase):
   newer=r.fit([keep]*5)
   offsets=newer['reviewOffsets']
   self.assertEqual(offsets['context'],3)
-  self.assertEqual(self.s.classify(v,self.s.limits(newer)),'clear')
-  self.assertEqual(self.s.classify(dict(v,erotic=.8),self.s.limits(newer)),'clear')
+  # Review offsets are rollback metadata. They never relax the scene check.
+  self.assertEqual(self.s.classify(v,self.s.limits(newer)),'hold')
+  self.assertEqual(self.s.classify(dict(v,context=.39,erotic=.8),self.s.limits(newer)),'clear')
   self.assertEqual(self.s.classify(dict(v,**{self.s.ZONES[0]:.60}),self.s.limits(newer)),'hold')
   veto=r.fit([keep]*6+[(v,'hide',None)],newer)
   self.assertEqual(r.fit([keep]*7,veto)['reviewOffsets']['context'],0)

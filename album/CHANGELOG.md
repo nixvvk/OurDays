@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — Hold private photos again with the zone and scene rule
+- **What:** A photo is held for review when a direct detection of exposed genitals or exposed female breasts scores 0.25 or higher, or when the private-scene score is 0.40 or higher. The whole-album check starts at 0.25 and always includes the scene check. Thresholds learned under the 0.60 start are not reused. Learned Hide limits stay.
+- **Why:** In local checks, the 17 December change to "direct detections at 0.60 only" missed most private photos. This rule finds far more, and it holds only a small share of ordinary photos. It is the maintainer's choice.
+- **Checked:** Synthetic score fixtures at each boundary, old saved rules, learned limits and the document and screenshot checks. No images were used.
+- **Requested by:** maintainer. **Done by:** Claude.
+- **Deployed:** not yet.
+
 ## 2026-12-18 — Report failed processing to operators
 - **What:** Status and the installation check warn about failed background jobs.
 - **Why:** An available album may still need attention.

@@ -19,9 +19,9 @@ The privacy check is an optional, local program that looks at each new upload be
 
 ## Check the entire album
 
-Open **Admin → Privacy check**. Set **Exposure threshold** between 0.01 and 1.00 and confirm **Check entire album**. This changes only this pass. A lower value can catch weaker signals and also hide ordinary photos. The starting value is 0.60. Scores are detector signals, not measured probabilities. No threshold catches everything. Hide a known miss immediately using the event editor.
+Open **Admin → Privacy check**. Set **Exposure threshold** between 0.01 and 1.00 and confirm **Check entire album**. This changes only this pass. A lower value can catch weaker signals and also hide ordinary photos. The starting value is 0.25. The private-scene check at 0.40 always applies, too. Scores are detector signals, not measured probabilities. No threshold catches everything. Hide a known miss immediately using the event editor.
 
-The server checks each distinct visible picture at the start, including earlier **Keep** decisions, stack frames and resumed imports. It reads the full album image afresh and also checks a saved display rotation if needed. Only direct exposure signals count. No names or scene scores are used. Previously hidden pictures stay hidden. A match is hidden immediately and listed here. Choose **Keep it hidden** or **Keep for this check**. The latter clears only the exposure hold.
+The server checks each distinct visible picture at the start, including earlier **Keep** decisions, stack frames and resumed imports. It reads the full album image afresh and also checks a saved display rotation if needed. Direct exposure signals and the private-scene score count. No names are used. Previously hidden pictures stay hidden. A match is hidden immediately and listed here. Choose **Keep it hidden** or **Keep for this check**. The latter clears only the exposure hold.
 
 You can leave the page and return. A server restart interrupts the pass and retains its holds. Start again for any remaining photos. Errors and skipped photos are counted separately and may still be visible. After five consecutive failures the pass stops. Check the local reader before retrying.
 
@@ -42,8 +42,13 @@ The current service starts a compatible worker in `--scores-v1` mode. It sends a
 
 One JSON line of at most 2,048 bytes must contain version 1, the matching request, both pinned model revisions and exactly nine finite scores from zero to one. The service rejects incomplete, late or mismatched replies. No scores go to a browser, log, album database or support report.
 
-- The default privacy hold requires a direct detection of exposed genitals or exposed female breasts with a score of **0.60 or higher**. Poses, scene scores and other region labels alone never trigger it. This score cannot establish the extent of exposure or predict accuracy. The narrower check may miss private pictures. Review before sharing.
-- The old 0.25 starting point moves to 0.60. Training can change each threshold. A lower safety limit learned from a Hide decision still applies. Automatic hiding requires verification for the current rule. Administrators can [recheck earlier imports](#recheck-earlier-imports) without changing their decisions.
+- A photo is held for review when either of these is true:
+  - a direct detection of exposed genitals or exposed female breasts scores **0.25 or higher**;
+  - the private-scene score scores **0.40 or higher**.
+
+  Buttocks, pose and erotic scores alone never hold a photo. The scores cannot establish the extent of exposure or predict accuracy. No rule catches everything. Review before sharing.
+- **Why this rule.** It is the maintainer's choice. In local checks, direct detections alone at 0.60 missed most private photos. Adding the scene check finds far more, and it holds only a small share of ordinary photos.
+- **Training.** Training changes each zone threshold. A lower safety limit learned from a Hide decision still applies. The scene check stays at 0.40. Thresholds learned under the 0.60 start are not reused. Automatic hiding requires verification for the current rule. Administrators can [recheck earlier imports](#recheck-earlier-imports) without changing their decisions.
 - Screen at 0.80 or above and at least as high as paper suggests a screenshot. Otherwise paper at 0.50 or above suggests a document. Either can coexist with a privacy hold.
 
 An older service can still use the one-word protocol with a new worker. The new service recognizes the preceding worker by its script checksum and keeps its more conservative decisions until that worker is updated. It never falls back to one-word replies after a failed score check.
