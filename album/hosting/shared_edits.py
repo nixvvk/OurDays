@@ -4658,7 +4658,14 @@ class Admin:
  def album_deletions(self):
   with contextlib.closing(self.store.connect()) as db:return {'photos':[r[0] for r in db.execute("SELECT photo FROM admin_purged WHERE kind='album' ORDER BY at")]}
  def media(self,photo,size):
-  e,p=self.find(photo);return self.file_of(p,size)
+  """An administrator's view of any photo the album still has: a hidden photo, or one in an event that is in the album.
+  Review pages open visible photos full size too (Pets, training rounds), so this is not limited to hidden photos."""
+  try:e,p=self.find(photo)
+  except LookupError:
+   item=self.review_index().get(photo) if isinstance(photo,str) and PHOTO_ID.fullmatch(photo) else None
+   if not item or item[0].get('deleted'):raise
+   p=item[1]
+  return self.file_of(p,size)
  def file_of(self,p,size):
   """The image file of a photo record in the given size (full, preview or thumb)."""
   url=p['src'] if size=='full' else p.get(size) or p['src']
