@@ -7767,6 +7767,24 @@ class HeldInboxTests(AdminBase):
   with patch('hosting.home_rules.regroup',side_effect=busy('revision.uploads')):
    code,_=self.request(api+'/apply',dict(photo=r['photo'],choice=r['suggested'],version=q['version']))
   self.assertEqual(code,409);self.assertEqual(snap(),before)
+ def test_trip_answer_refused_when_an_event_changes_just_before_the_regroup(self):
+  # An edit between the list check and the regroup's own snapshot must still refuse the answer.
+  from hosting import home_rules
+  api,snap,rule=self.trip_question_fixture(3)
+  u=self.server.uploads;original=home_rules.change
+  def edit_first(*args,**kwargs):
+   with opened(u.db) as other:
+    raw=other.execute("SELECT payload FROM upload_events WHERE id='uploaded-event-coast'").fetchone()[0]
+    other.execute("UPDATE upload_events SET payload=? WHERE id='uploaded-event-coast'",(json.dumps(dict(json.loads(raw),title='Rock pools')),))
+   return original(*args,**kwargs)
+  for body in ('one','all'):
+   with self.subTest(body=body):
+    q=self.request(api)[1];r=q['rows'][0]
+    request=dict(photo=r['photo'],choice=r['suggested'],version=q['version']) if body=='one' else dict(all=True,version=q['version'])
+    with patch('hosting.home_rules.change',side_effect=edit_first):
+     code,_=self.request(api+'/apply',request)
+    self.assertEqual(code,409)
+    self.assertTrue(all(p['id']!=r['photo'] for p in json.loads(snap()['uploaded-event-coast'])['photos']))
  def test_trip_question_all_uses_server_picks_with_no_page_or_request_body_limit(self):
   api,snap,rule=self.trip_question_fixture(501)
   start=snap()

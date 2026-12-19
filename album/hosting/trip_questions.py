@@ -130,12 +130,12 @@ def questions(admin, db, offset=0, count=False):
     return dict(rows=rows, offset=offset, limit=PAGE, total=total, suggestedCount=suggested, version=version, undo=undo)
 
 
-def regroup(admin, db, action, body, stamp):
+def regroup(admin, db, action, body, stamp, still=None):
     """Pair the queue snapshot with the existing single-slot homes undo, in the same transaction."""
     if action == 'undo':
         row = db.execute("SELECT json_extract(payload,'$.questions') FROM home_undo WHERE token=?",
                          (body.get('undo') if isinstance(body.get('undo'), str) else '',)).fetchone()
-    result = home_rules.change(admin, db, action, body, stamp, retry=0 if action == 'place' else 3)
+    result = home_rules.change(admin, db, action, body, stamp, retry=0 if action == 'place' else 3, still=still)
     if action == 'get' and result.get('undo'):
         if db.execute("SELECT 1 FROM home_undo WHERE json_extract(payload,'$.placement')=1").fetchone():
             result['undo'] = None
@@ -212,7 +212,10 @@ def decide(admin, db, action, body, stamp):
     # Unrelated background writes (recognition, pets, privacy checks) do not count as a change.
     if state[0] != source(db):
         raise FileExistsError
-    result = regroup(admin, db, 'place', {'choices': picks}, stamp)
+    def still(locked):
+        return (locked.execute('SELECT source,version FROM trip_question_state').fetchone() == (state[0], state[1])
+                and source(locked) == state[0])
+    result = regroup(admin, db, 'place', {'choices': picks}, stamp, still=still)
     return dict(changed=len(picks), undo=result['undo'])
 
 

@@ -392,7 +392,7 @@ def inputs(db):
         'revision.stacks','revision.covers') ORDER BY key""").fetchall() + db.execute('SELECT token FROM home_undo').fetchall())
 
 
-def change(admin, db, action, body, stamp, *, retry=3):
+def change(admin, db, action, body, stamp, *, retry=3, still=None):
     uploads = getattr(admin.store,'uploads',None)
     if not uploads:
         raise LookupError('Event not found')
@@ -471,7 +471,11 @@ def change(admin, db, action, body, stamp, *, retry=3):
             # Recalculate outside the transaction. Every attempt still needs the original ticket.
             db.rollback()
             if retry:
-                return change(admin, db, action, body, stamp, retry=retry-1)
+                return change(admin, db, action, body, stamp, retry=retry-1, still=still)
+            raise FileExistsError
+        # The caller's own snapshot (the trip questions list) must still hold under the lock, so nothing
+        # written between its last check and this calculation slips through.
+        if still is not None and not still(db):
             raise FileExistsError
         if action!='place' and ticket!=body.get('ticket'):
             raise FileExistsError
