@@ -5963,6 +5963,117 @@ class HeldInboxTests(AdminBase):
  def counts(self):return self.request('/api/admin/inbox')[1]['held']
  def decide(self,action,**more):
   status,r=self.request('/api/admin/held/decide',{'action':action,**more});self.assertEqual(status,200,r);return r
+ def test_pet_scan_existing_uploads_is_explicit_and_never_renames(self):
+  from hosting import screening
+  route='/api/admin/pets/scan'
+  start={'action':'start','confirmed':True}
+  self.assertEqual(self.request(route)[0],401)
+  self.assertEqual(self.request(route,start)[0],401)
+  self.login()
+  uploads=self.server.uploads
+  _,a=self.publish(held_scene(31))
+  _,b=self.publish(held_scene(34))
+  _,hidden=self.publish(held_scene(37))
+  _,paper=self.publish(held_scene(41))
+  _,held=self.publish(held_scene(43))
+  _,existing=self.publish(held_scene(48))
+  _,other=self.send(held_scene(49))
+  self.server.admin.hide({hidden})
+  def snapshot():
+   with uploads.connect() as db:return dict(db.execute('SELECT id,payload FROM upload_events'))
+  def results():
+   with uploads.connect() as db:return dict(db.execute('SELECT file,candidate FROM pet_visual'))
+  with uploads.connect() as db:
+   db.execute("UPDATE upload_files SET payload=json_set(payload,'$.privacy','clear','$.document.suspected',0)")
+   db.execute("UPDATE upload_files SET payload=json_set(payload,'$.document.suspected',1) WHERE id=?",(paper[7:],))
+   db.execute("UPDATE upload_files SET payload=json_set(payload,'$.privacy','hold') WHERE id=?",(held[7:],))
+   db.execute("INSERT INTO pet_visual VALUES(?,-1,?)",(existing[7:],bytes(512)))
+  before=snapshot()
+  self.assertEqual(self.request(route,{'action':'start'})[0],400)
+  entered,release=threading.Event(),threading.Event()
+  class Reader:
+   def check(self,path):
+    entered.set();release.wait(6)
+    result=screening.admission(dict.fromkeys(screening.FIELDS,0.))
+    result.pet=(True,bytes([255]+[128]*511))
+    return result
+   def close(self):pass
+  def finish():
+   for _ in range(200):
+    state=self.request(route)[1]
+    if state['state'] not in ('running','stopping'):return state
+    time.sleep(.02)
+   self.fail('Scan still running')
+  uploads.screening=Reader()
+  try:
+   self.assertEqual(self.request(route,start)[0],200)
+   self.assertTrue(entered.wait(5))
+   self.assertEqual(self.request(route,start)[0],409)
+   self.assertEqual(self.request(route,{'action':'stop'})[0],200)
+  finally:release.set()
+  self.assertEqual(finish()['state'],'stopped')
+  self.assertEqual(results(),{existing[7:]:-1})
+  self.assertEqual(self.request(route,start)[0],200)
+  state=finish()
+  self.assertEqual((state['state'],state['total'],state['saved'],state['errors']),('done',2,2,0))
+  self.assertEqual(state['candidates'],2)
+  self.assertEqual(results(),{a[7:]:1,b[7:]:1,existing[7:]:-1})
+  self.assertEqual(snapshot(),before)
+  info=self.request('/api/admin/pets')[1]
+  self.assertTrue(info['photos'][a]['suggested'])
+  self.assertFalse(info['photos'][a]['names'])
+  self.assertNotIn(hidden,json.dumps(info))
+  self.assertEqual(self.request(route,start)[0],200)
+  self.assertEqual(finish()['total'],0)
+  with uploads.connect() as db:db.execute('DELETE FROM pet_visual WHERE file=?',(a[7:],))
+  entered.clear();release.clear()
+  try:
+   self.assertEqual(self.request(route,start)[0],200)
+   self.assertTrue(entered.wait(5))
+   self.server.admin.hide({a})
+  finally:release.set()
+  self.assertEqual(finish()['saved'],0)
+  self.assertNotIn(a[7:],results())
+ def test_pet_scan_rechecks_admission_and_reports_reader_problems(self):
+  from hosting import screening, pet_review
+  self.login()
+  uploads=self.server.uploads
+  _,photo=self.publish(held_scene(31))
+  with uploads.connect() as db:
+   db.execute("UPDATE upload_files SET payload=json_set(payload,'$.privacy','clear','$.document.suspected',0)")
+  scan=pet_review.Backfill(self.server.admin)
+  class Reader:
+   scores={}
+   available=True
+   modern=True
+   def check(self,path):
+    if self.modern is None:return 'clear'
+    if not self.available:return 'unavailable'
+    result=screening.admission({**dict.fromkeys(screening.FIELDS,0.),**self.scores})
+    result.pet=(False,bytes([255]+[128]*511)) if self.modern else None
+    return result
+   def close(self):pass
+  uploads.screening=reader=Reader()
+  def check():
+   scan.progress.update(checked=0,errors=0,saved=0,candidates=0)
+   scan.run(reader)
+   return scan.request(None)
+  for scores in ({'screen':1.},{'paper':1.},{'context':1.}):
+   reader.scores=scores
+   self.assertEqual(check()['saved'],0)
+  reader.scores={}
+  reader.available=False
+  state=check()
+  self.assertEqual((state['errors'],state['state']),(1,'failed'))
+  reader.available=True
+  reader.modern=None
+  self.assertEqual(check()['state'],'updateReader')
+  reader.modern=False
+  self.assertEqual(check()['state'],'updateReader')
+  reader.modern=True
+  self.assertEqual(check()['saved'],1)
+  self.assertEqual(check()['total'],0)
+  self.assertNotIn(photo,self.request('/api/admin/pets')[1]['photos'])
  def test_unmarked_pet_candidates_from_local_reader(self):
   from hosting import screening
   from hosting.pet_review import group

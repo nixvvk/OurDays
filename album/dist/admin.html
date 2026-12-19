@@ -363,6 +363,16 @@
 </form></section>
 <section id="admin-pets"><h2>Pets</h2>
  <p class="muted">Choose photos from one or more groups to give them the same name. Untick any wrong photos. Similar photos are suggestions only.</p>
+ <div id="pet-scan" hidden>
+  <p class="muted">Look for pets in earlier uploads that passed the privacy and document checks. You can stop and continue later.</p>
+  <div class="pet-line">
+   <span role="status" id="pet-scan-status"></span>
+   <button type="button" class="primary" id="pet-scan-start">Check earlier photos</button>
+   <button type="button" class="text-button" id="pet-scan-stop" hidden>Stop check</button>
+   <button type="button" class="text-button" id="pet-scan-refresh" hidden>Show updated groups</button>
+  </div>
+ </div>
+ <div id="pet-results">
  <details><summary>Examples from each import</summary><ul id="pet-examples"></ul></details>
  <details id="pet-skipped-list" hidden><summary>Dismissed suggestions</summary><div id="pet-skipped" class="pet-tiles"></div></details>
  <details id="pet-edits" hidden><summary>Correct a pet label</summary><div id="pet-assigned" class="pet-tiles"></div></details>
@@ -378,6 +388,7 @@
  </form>
  <div id="pet-queue" tabindex="-1"></div>
  <div class="pet-line" id="pet-pages" hidden><button type="button" class="text-button" id="pet-prev">Previous page</button><span id="pet-range"></span><button type="button" class="text-button" id="pet-next">Next page</button></div>
+ </div>
 </section>
 <section class="admin-settings" id="admin-members"><h2>Family</h2><p class="muted">Add the people you want to find in the album. Include the names used in Apple Photos or Google Photos. People already tagged in photos cannot be removed.</p>
 <p class="birth-help">A birth year is enough to skip face suggestions on earlier photos. Add a full date for more precision. Only administrators can see birthdays.</p>

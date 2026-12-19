@@ -4993,6 +4993,12 @@ class Handler(BaseHTTPRequestHandler):
     if signed_in:admin.logout(token)
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
+   if path=='/api/admin/pets/scan' and method in ('GET','POST'):
+    try:from . import pet_review
+    except ImportError:import pet_review
+    with admin.lock:
+     if not hasattr(admin,'pet_scan'):admin.pet_scan=pet_review.Backfill(admin)
+    return self.reply(200,admin.pet_scan.request(payload if method=='POST' else None),robots)
    if path=='/api/admin/privacy-scan':
     if method=='POST':admin.privacy_scan.change(payload)
     return self.reply(200,admin.privacy_scan.state(),robots)

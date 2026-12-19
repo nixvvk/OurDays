@@ -1,5 +1,8 @@
 """Album-wide pet review. Only an administrator assigns names, never a similarity score."""
 from collections import defaultdict
+from contextlib import closing
+import sqlite3
+import threading
 import hashlib
 import json
 import secrets
@@ -8,6 +11,115 @@ try:
     from .uploads import similarity, person_key
 except ImportError:
     from uploads import similarity, person_key
+
+
+class Backfill:
+    """One explicit, resumable pass over eligible uploads. No changes to album or review decisions."""
+
+    def __init__(self, admin):
+        self.admin = admin
+        self.lock = threading.Lock()
+        self.progress = dict(state='idle', total=0, checked=0, saved=0, candidates=0, errors=0)
+
+    def reader(self):
+        reader = getattr(getattr(self.admin.store, 'uploads', None), 'screening', None)
+        return reader if callable(getattr(reader, 'check', None)) else None
+
+    def request(self, body):
+        with self.lock:
+            reader = self.reader()
+            active = self.progress['state'] in ('running', 'stopping')
+            if body == {'action':'stop'}:
+                if active:
+                    self.progress['state'] = 'stopping'
+            elif body is not None:
+                if body != {'action':'start', 'confirmed':True} or body.get('confirmed') is not True or not reader:
+                    raise ValueError('Invalid request')
+                if active:
+                    raise FileExistsError
+                self.progress = dict(state='running', total=0, checked=0, saved=0, candidates=0, errors=0)
+                threading.Thread(target=self.run, args=(reader,), daemon=True, name='pet-evidence').start()
+            return dict(self.progress, available=reader is not None)
+
+    def candidates(self, db):
+        visible = self.admin.album_index()
+        ids = db.execute("""SELECT f.id FROM upload_files f LEFT JOIN pet_visual v ON v.file=f.id
+                            WHERE v.file IS NULL AND f.status='published'
+                            AND json_extract(f.payload,'$.privacy')='clear'
+                            AND json_extract(f.payload,'$.document.suspected')=0 ORDER BY f.rowid""")
+        return {key:visible[key][1] for (i,) in ids if (key:='upload-'+i) in visible and not visible[key][2]}
+
+    def still_eligible(self, db, key):
+        # A writer may have hidden a photo or changed its admission during inference.
+        # The admin caches visibility, so unrelated jobs do not reload the whole album.
+        self.admin.hidden_ids()
+        return key in self.admin.live_photos and db.execute("""
+            SELECT 1 FROM upload_files f LEFT JOIN pet_visual v ON v.file=f.id
+            WHERE f.id=? AND v.file IS NULL AND f.status='published'
+            AND json_extract(f.payload,'$.privacy')='clear'
+            AND json_extract(f.payload,'$.document.suspected')=0""",(key[7:],)).fetchone()
+
+    def run(self, reader):
+        final = 'failed'
+        try:
+            with closing(self.admin.store.connect()) as db:
+                snapshot = db.execute('PRAGMA data_version').fetchone()
+                photos = self.candidates(db)
+                with self.lock:
+                    self.progress['total'] = len(photos)
+                failures = 0
+                for key, photo in photos.items():
+                    if self.stopping(reader):
+                        final = 'stopped'
+                        return
+                    saved = error = candidate = 0
+                    try:
+                        version = db.execute('PRAGMA data_version').fetchone()
+                        if version == snapshot or self.still_eligible(db, key):
+                            verdict = reader.check(self.admin.file_of(photo, 'full'))
+                            if verdict == ('clear','clear'):
+                                evidence = getattr(verdict, 'pet', None)
+                                if evidence is None:
+                                    final = 'updateReader'
+                                    return
+                                if self.stopping(reader):
+                                    final = 'stopped'
+                                    return
+                                # A concurrent hide or delete wins. Never replace a dismissal.
+                                current = db.execute('PRAGMA data_version').fetchone()
+                                if current == version or self.still_eligible(db, key):
+                                    with db:
+                                        db.execute('BEGIN IMMEDIATE')
+                                        if current == db.execute('PRAGMA data_version').fetchone():
+                                            saved = db.execute('INSERT OR IGNORE INTO pet_visual VALUES(?,?,?)',
+                                                               (key[7:], *evidence)).rowcount
+                                            candidate = saved and evidence[0]
+                            elif verdict in ('clear','hold','document','screenshot'):
+                                final = 'updateReader'
+                                return
+                            elif not isinstance(verdict, tuple):
+                                raise RuntimeError('No local scores')
+                        failures = 0
+                    except (OSError, ValueError, LookupError, RuntimeError, sqlite3.Error):
+                        error = 1
+                        failures += 1
+                    with self.lock:
+                        self.progress['checked'] += 1
+                        self.progress['saved'] += saved
+                        self.progress['candidates'] += candidate
+                        self.progress['errors'] += error
+                    if failures >= 5:
+                        return
+                final = 'failed' if photos and self.progress['errors'] == len(photos) else 'done'
+        except (OSError, ValueError, LookupError, RuntimeError, sqlite3.Error):
+            pass
+        finally:
+            with self.lock:
+                self.progress['state'] = final
+
+    def stopping(self, reader):
+        with self.lock:
+            return self.progress['state'] == 'stopping' or reader is not self.reader()
 
 
 def labels(db):
