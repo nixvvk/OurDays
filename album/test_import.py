@@ -242,6 +242,45 @@ class ImportTests(unittest.TestCase):
   self.assertEqual(sorted(x['private'] for x in waiting),[False,True])
   self.assertTrue(next(x for x in waiting if x['private'])['unavailable'])
   self.assertEqual(next(x for x in waiting if not x['private'])['status'],'document')
+ def test_partial_week_two_journeys_and_no_name_only_placement(self):
+  homes=u.clean_homes(self.SETTINGS['homes'])
+  rules=(homes,60,300,True)
+  photos=[]
+  def add(key,day,point):
+   p={'id':'upload-'+key,'date':f'2018-04-{day:02d}T12:15:00','people':self.names}
+   if point:p.update(lat=point[0],lon=point[1])
+   photos.append(p)
+  for day in range(2,9):
+   add('home'+str(day),day,self.HOME)
+   if 3<=day<=5:
+    add('north'+str(day),day,self.AWAY)
+    add('south'+str(day),day,(self.AWAY[0]+1,self.AWAY[1]))
+  add('unknown',4,None)
+  def result(items):
+   groups=self.store.auto_groups(items,'tag',rules=rules)
+   self.assertCountEqual([k for g in groups for k in g['photoIds']],[p['id'][7:] for p in photos])
+   return [(g['kind'],sorted(g['photoIds'])) for g in groups]
+  expected=[('day',['home'+str(d) for d in range(2,9)]),('day',['unknown'])]+[
+   ('trip',[prefix+str(d) for d in range(3,6)]) for prefix in ('north','south')]
+  self.assertCountEqual(result(photos),expected)
+  self.assertEqual(result(photos),result(photos[::-1]))
+  p=photos[1]
+  radius=u.distance(p,homes[0])
+  self.assertEqual(u.whereabouts(p,homes,radius),'home')
+  self.assertEqual(u.whereabouts(p,homes,radius-.001),'away')
+
+ def test_two_distant_stays_one_local_evening_and_doubtful_frames(self):
+  homes=u.clean_homes(self.SETTINGS['homes'])
+  def p(key,day,point):
+   return dict(id='upload-'+key,date=f'2019-03-{day:02d}T10:12:00',people=self.names,
+               **(dict(lat=point[0],lon=point[1]) if point else {}))
+  photos=[p('one',2,self.AWAY),p('two',7,self.FAR),p('family',7,self.HOME)]
+  photos.extend(p('third'+str(i),11,self.AWAY) for i in range(4))
+  photos.append(p('evening',11,None))
+  groups=self.store.auto_groups(photos,'tag',rules=(homes,60,300,True))
+  self.assertEqual(sorted(len(g['photoIds']) for g in groups if g['kind']=='trip'),[1,1,4])
+  self.assertCountEqual([g['photoIds'] for g in groups if g['kind']=='day'],[['family'],['evening']])
+
  def test_photos_taken_at_home_gather_in_the_week_of_that_home(self):
   b=self.open();me=[self.ids[1]];week='uploaded-event-week-hometown-2016-03-07'
   for n,day in enumerate(('2016-03-08','2016-03-10')):self.assertEqual(self.send(b,f'h{n}',base.photo_at(11+6*n,day+'T10:00:00',self.HOME))['status'],'ready')
@@ -257,6 +296,21 @@ class ImportTests(unittest.TestCase):
   third=self.open();self.send(third,'h4',base.photo_at(37,'2015-09-16T09:00:00',self.HOME))
   self.assertEqual(self.finish(third,{'h4':me})['events'],[{'id':'archive-week','title':'Hometown week','new':False,'photos':1}])
 
+ def test_late_away_photo_respects_a_manual_split_on_the_same_day(self):
+  first=self.open();me=[self.ids[0]]
+  for n in range(2):self.send(first,str(n),base.photo_at(11+6*n,f'2017-05-0{n+1}T12:00:00',self.AWAY))
+  self.finish(first,{'0':me,'1':me})
+  trip='uploaded-event-trip-2017-05-01-'+first[:8]
+  split='uploaded-event-week-evening'
+  self.store.move_photos(trip,split,[self.event(trip)['photos'][-1]['id']],title='Evening')
+  second=self.open()
+  self.send(second,'late',base.photo_at(39,'2017-05-02T13:00:00',self.AWAY))
+  self.send(second,'local',base.photo_at(55,'2017-05-02T14:00:00',self.HOME))
+  self.finish(second,{'late':me,'local':me})
+  self.assertEqual(len(self.event(trip)['photos']),1)
+  self.assertEqual(len(self.event(split)['photos']),2)
+  self.assertEqual({u.whereabouts(p,*self.store.trip_settings()) for p in self.event(split)['photos']},{'away'})
+
  def test_photos_taken_away_start_a_trip_and_home_photos_stay_at_home(self):
   b=self.open();traveller,stays=[self.ids[0]],[self.ids[1]];trip='uploaded-event-trip-2017-05-01-'+b[:8];week='uploaded-event-week-hometown-2017-05-01'
   for n in range(3):self.send(b,f't{n}',base.photo_at(11+6*n,f'2017-05-0{n+1}T12:00:00',self.AWAY))
@@ -264,11 +318,10 @@ class ImportTests(unittest.TestCase):
   self.send(b,'with',base.photo_at(43,'2017-05-02T20:00:00'));self.send(b,'without',base.photo_at(53,'2017-05-03T20:00:00'))   # no place in either
   answer=self.finish(b,{'t0':traveller,'t1':traveller,'t2':traveller,'home':stays,'with':traveller+[self.ids[2]],'without':stays})
   self.assertEqual(self.counts(answer),(6,0,0,0))
-  self.assertEqual(answer['events'],[{'id':trip,'title':'Far city, Farland · 1–3 May 2017','new':True,'photos':4},{'id':week,'title':'Hometown · 1–7 May 2017','new':True,'photos':2}])
+  self.assertEqual(sorted(e['photos'] for e in answer['events']),[1,1,1,3])
   self.assertEqual((self.event(trip)['kind'],self.event(week)['kind']),('trip','day'))
-  # Nobody in the trip was photographed at home, and the photo without a place that shows only someone who stayed is at home.
-  self.assertEqual({u.whereabouts(p,*self.store.trip_settings()) for p in self.event(trip)['photos']},{'away',''})
-  self.assertEqual(sorted(tuple(p['people']) for p in self.event(week)['photos']),[(self.names[1],),(self.names[1],)])
+  self.assertEqual({u.whereabouts(p,*self.store.trip_settings()) for p in self.event(trip)['photos']},{'away'})
+  self.assertEqual(len(self.event(week)['photos']),1)
 
  def test_a_trip_the_album_has_takes_the_photos_of_its_days_and_the_days_next_to_it(self):
   b=self.open();who=[self.ids[0]]
@@ -278,7 +331,7 @@ class ImportTests(unittest.TestCase):
   answer=self.finish(b,{k:who for k in ('during','dayafter','bridged','elsewhere')});events={e['id']:e for e in answer['events']}
   self.assertEqual(events.pop('archive-trip'),{'id':'archive-trip','title':'Far city','new':False,'photos':3});self.assertEqual(self.event('archive-trip')['end'],'2015-09-18')
   (ident,other),=events.items();self.assertEqual((other['title'],other['new'],other['photos']),('Farland · 20 September 2015',True,1))
-  self.assertEqual(self.event(ident)['kind'],'day')    # one photo on one day is not a trip yet
+  self.assertEqual(self.event(ident)['kind'],'trip')    # one located frame is enough
 
  def test_what_needs_a_look_waits_and_the_counts_always_add_up(self):
   b=self.open();me=[self.ids[1]];a=base.photo_at(11,'2018-06-01T10:00:00',self.HOME)

@@ -974,11 +974,11 @@ class TripRuleTests(unittest.TestCase):
   u=self.u;homes=u.clean_homes(self.SETTINGS['homes']);a,b,c=self.names
   P=lambda i,people,place=None,date='2015-09-12T10:00:00':{'id':i,'date':date,'people':people,**({'lat':place[0],'lon':place[1]} if place else {})}
   trip=[P(f't{n}',[a],self.AWAY) for n in range(5)]+[P('both',[a,b])]
-  self.assertEqual(u.travellers(trip,homes,60),({self.ids[0],self.ids[1]},5))  # b shares a photo without coordinates with a
-  self.assertEqual(u.travellers(trip+[P('h',[a,c],self.HOME)],homes,60)[0],{self.ids[0],self.ids[1]})  # a photo taken at home adds nobody
+  self.assertEqual(u.travellers(trip,homes,60),({self.ids[0]},5))  # no propagation from an unlocated photo
+  self.assertEqual(u.travellers(trip+[P('h',[a,c],self.HOME)],homes,60)[0],{self.ids[0]})  # a photo taken at home adds nobody
   incoming=[P('x',[c]),P('y',[b]),P('z',[a],self.HOME),P('w',[b],self.AWAY)]
-  self.assertEqual(u.trip_doubts(trip,incoming,homes,60),{'x':'nobody','z':'home'})
-  self.assertEqual(u.trip_doubts(trip[:4],[P('x',[c])],homes,60),{})                       # under five away photos with people: no judgement on people
+  self.assertEqual(u.trip_doubts(trip,incoming,homes,60),{'x':'nobody','y':'unknown','z':'home'})
+  self.assertEqual(u.trip_doubts(trip[:4],[P('x',[c])],homes,60),{'x':'unknown'})
   self.assertEqual(u.trip_doubts(trip[:4],[P('z',[a],self.HOME)],homes,60),{'z':'home'})   # coordinates always decide
   self.assertEqual(u.trip_doubts([P('n',[a])],[P('z',[a],self.HOME)],homes,60),{})         # a "trip" with nothing taken away is not judged
   self.assertEqual(u.trip_doubts(trip,incoming,[],60),{})                                  # no home known: the rule is off
@@ -989,7 +989,7 @@ class TripRuleTests(unittest.TestCase):
   away=[P([a],self.AWAY) for _ in range(5)];rest=[P([a,b]),P([c]),P([b,c])]
   who,_=self.u.travellers(away+rest[:2],self.u.clean_homes(self.SETTINGS['homes']),60)
   self.assertEqual(planner.travellers(away,rest[:2]),who)
-  self.assertEqual(planner.travellers(away,rest),set(self.ids))  # c joins through b
+  self.assertEqual(planner.travellers(away,rest),{self.ids[0]})
  def test_home_settings_are_checked_and_stay_out_of_public_answers(self):
   self.assertTrue(self.store.status()['tripRule']);self.assertEqual(self.store.trip_settings()[1],60)
   for bad in ({'homes':[{'lat':'x','lon':1}]},{'homes':[{'lat':1,'lon':1,'from':'yesterday'}]},{'homes':[],'grouping':{'awayKm':0}},[]):
@@ -1003,8 +1003,9 @@ class TripRuleTests(unittest.TestCase):
   payload['photos'][0]['onTrip']=True;self.store.publish(b,payload)
   added=next(p for p in self.event('archive-trip')['photos'] if p['id']=='upload-'+i)
   self.assertTrue(added['onTrip']);self.assertEqual(added['place'],'Far city, Farland')
-  b,i,payload=self.upload(32,'2015-09-12T20:00:00',[traveller]);self.store.publish(b,payload)   # shows a traveller: no question
-  self.assertNotIn('onTrip',next(p for p in self.event('archive-trip')['photos'] if p['id']=='upload-'+i))
+  b,i,payload=self.upload(32,'2015-09-12T20:00:00',[traveller])
+  with self.assertRaises(self.u.TripDoubt) as refused:self.store.publish(b,payload)
+  self.assertEqual(refused.exception.photos,{i:'unknown'})
   b,i,payload=self.upload(33,'2015-09-12T21:00:00',[traveller],self.HOME)                           # taken at home, even with a traveller in it
   with self.assertRaises(self.u.TripDoubt) as refused:self.store.publish(b,payload)
   self.assertEqual(refused.exception.photos,{i:'home'})

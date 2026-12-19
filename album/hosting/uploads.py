@@ -540,7 +540,7 @@ def clean_homes(homes):
 
 # --- The trip rule: a trip holds only photos taken on the trip; photos taken at home stay at home. -----------------
 # With coordinates, the place decides: farther than `away_km` from the home of that day is "away". Without
-# coordinates, the people decide: a photo belongs to a trip only when it shows somebody who travelled.
+# coordinates, a name alone never places the photo on a trip.
 def located(photo):
  return (all(type(photo.get(k)) in (int,float) and abs(photo[k])<=limit for k,limit in (('lat',90),('lon',180)))
          and (photo['lat']!=0 or photo['lon']!=0))
@@ -552,26 +552,20 @@ def whereabouts(photo,homes,away_km):
  if not home or not located(photo):return ''
  return 'away' if distance(photo,home)>away_km else 'home'
 def travellers(photos,homes,away_km):
- """Who was on a trip: the family members in its photos taken away from home, plus anyone who shares a photo without
- coordinates with one of them. Returns (member ids, how many away photos have people in them)."""
+ """Only located frames establish travellers. A shared tag cannot extend a journey."""
  away=[set(family(p)) for p in photos if whereabouts(p,homes,away_km)=='away']
- rest=[set(family(p)) for p in photos if not located(p)]
- who=set().union(*away)
- while True:
-  more=set().union(*[w for w in rest if w&who])-who
-  if not more:return who,sum(1 for w in away if w)
-  who|=more
+ return set().union(*away),sum(bool(w) for w in away)
+
 def trip_doubts(event_photos,incoming,homes,away_km):
- """Which of the `incoming` photos do not look like part of a trip made of `event_photos` and `incoming`:
- {photo id: 'home'} for a photo taken at home, {photo id: 'nobody'} for one without coordinates that shows
- nobody who travelled. Empty when no home is known or the trip has no photo taken away from home."""
+ """Require confirmation for home or unlocated frames in a GPS-backed trip."""
  everything=list(event_photos)+list(incoming)
  if not homes or not any(whereabouts(p,homes,away_km)=='away' for p in everything):return {}
  who,evidence=travellers(everything,homes,away_km);out={}
  for p in incoming:
   people=set(family(p))
   if whereabouts(p,homes,away_km)=='home':out[p['id']]='home'
-  elif not located(p) and evidence>=TRIP_EVIDENCE and people and not people&who:out[p['id']]='nobody'
+  elif not located(p) and not p.get('onTrip'):
+   out[p['id']]='nobody' if evidence>=TRIP_EVIDENCE and people and not people&who else 'unknown'
  return out
 def save_homes(db,settings,*,startup=False):
  """Store the homes and the trip distance of a family settings file in the service database. Returns how many homes."""
@@ -2146,17 +2140,8 @@ class UploadStore:
   return float(rows.get('grouping.bridgeKm',BRIDGE_KM)),bool(rows.get('grouping.weeklyHomeGroups',WEEKLY))
  def auto_groups(self,photos,tag,off_trip=frozenset(),*,rules=None):
   """Where new photos go when nobody is asked. `photos`: [{'id','date','people', and 'lat','lon' when known}].
-  The rules are the ones the family's regrouping follows:
-  - A photo taken at home joins an event that already holds photos of that day nearby, else the week group of that
-    home ("Porto · 7–13 July 2026"), or an event of that one day where weekly groups are off. It never joins a trip.
-  - A photo taken away from home joins the trip that covers its day, else an event with photos of that day nearby,
-    else the trip that ended the day before or starts the day after (one empty day is bridged when the places are
-    closer than the bridge distance). Otherwise it starts a new event with the other new photos of that run of days;
-    three photos or two days make it a trip.
-  - A photo without a place joins a trip of its day only when it shows somebody who travelled. Otherwise it joins
-    the only everyday event of that day, else the week group of the home of that day.
-  - Where no home is known for the day, a photo joins an event with photos of that day nearby, else a new everyday
-    event of its place.
+  Use the dated home for each located photo and separate simultaneous stops.
+  A single away photo qualifies. A date or face never assigns an unlocated photo to a trip.
   `off_trip`: photos the trip rule refused; they are placed as if no trip existed. `tag` makes the ids of new trips
   unique. Returns groups for publish()."""
   D=dt.date.fromisoformat
@@ -2164,11 +2149,12 @@ class UploadStore:
    homes,away_km=self.trip_settings();bridge_km,weekly=self.group_settings();everything=self.events()
   else:
    homes,away_km,bridge_km,weekly=rules;everything=[]
-  taken={e['id'] for e in everything};pool=[];by_id={};weeks={};cells={};who={}
+  taken={e['id'] for e in everything};pool=[];by_id={};weeks={};cells={}
   dated=self.date_events() if rules is None else set()
   for e in everything:
    if e['id'] in dated or e.get('deleted') or e.get('datePrecision') or not e['photos']:continue
    g={'target':e['id'],'place':e.get('place',''),'kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photoIds':[],'start':D(e['start']),'end':D(e['end']),'photos':list(e['photos'])}
+   g['manualGroup']=bool(e.get('manualGroup'))
    pool.append(g);by_id[e['id']]=g
    # A place name the album already uses within about 20 km names a new event better than the country does.
    if g['place'] and g['place'] not in (PLACE_UNSET,NO_LOCATION):
@@ -2212,23 +2198,48 @@ class UploadStore:
   def around(d):return [g for g in pool if g['start'] and g['start']-two<=d<=g['end']+two]
   def is_trip(g):return g['kind']=='trip' or bool(g.get('away'))
   def gap(g,d):return (g['start']-d).days if d<g['start'] else (d-g['end']).days if d>g['end'] else 0
-  def on_trip(g):
-   key=(id(g),len(g['photos']))
-   if key not in who:who[key]=travellers(g['photos'],homes,away_km)[0]
-   return who[key]
-  for p in sorted((p for p in photos if located(p)),key=lambda p:p['date']):
-   d=D(p['date'][:10]);home=home_on(p['date'],homes);where=whereabouts(p,homes,away_km);near=around(d);trips=p['id'] not in off_trip
-   same=lambda with_trips:[g for g in near if gap(g,d)==0 and (with_trips or not is_trip(g)) and within(g,p,35)]
-   if where=='home':g=closest(same(False),p) or (week(home,d) if weekly else plain(p,home['name'],home['place'],0))
-   elif where=='away' and trips:
-    g=closest([g for g in near if is_trip(g) and gap(g,d)==0],p) or closest(same(True),p) or closest([g for g in near if is_trip(g) and (gap(g,d)==1 or (gap(g,d)==2 and within(g,p,bridge_km)))],p) or fresh(away=True,place=place_of(p))
-   else:g=closest(same(trips),p) or plain(p,'',place_of(p))
+  def nearby_trip(g,p,d):
+   if not is_trip(g):return False
+   # Compare with this stop, never a distant stop from an earlier day.
+   points=[q for q in g['photos'] if located(q)]
+   if not points:return False
+   same_day=[q for q in points if q['date'][:10]==p['date'][:10]]
+   if same_day:
+    first=sorted(same_day,key=order)[:3]
+    centre=min(first,key=lambda q:sum(distance(q,r) for r in first))
+    return distance(centre,p)<=35
+   edge=min(points,key=lambda q:(abs((D(q['date'][:10])-d).days),distance(p,q),order(q)))
+   limit=bridge_km if gap(g,d)==2 else max(35,bridge_km)
+   return distance(edge,p)<=limit
+  order=lambda p:(p['date'],p['id'])
+  for p in sorted((p for p in photos if located(p)),key=order):
+   d=D(p['date'][:10]);home=home_on(p['date'],homes);where=whereabouts(p,homes,away_km);near=around(d)
+   if where=='home':
+    matches=[g for g in near if not is_trip(g) and gap(g,d)==0 and within(g,p,35)
+             and all(whereabouts(q,homes,away_km)!='away' for q in g['photos'])]
+    g=closest(matches,p) or (week(home,d) if weekly else plain(p,home['name'],home['place'],0))
+   elif where=='away' and p['id'] not in off_trip:
+    # Preserve the administrator's split on a later import. Never put an away
+    # frame in a home week or change a mixed event simply because its date fits.
+    split=[g for g in near if g.get('manualGroup') and gap(g,d)==0
+           and any(q['date'][:10]==p['date'][:10] and located(q) and distance(p,q)<35 for q in g['photos'])
+           and all(whereabouts(q,homes,away_km)=='away' for q in g['photos'])]
+    if len(split)==1:
+     put(split[0],p)
+     continue
+    choices=[g for g in near if nearby_trip(g,p,d)]
+    g=closest([g for g in choices if gap(g,d)==0],p) or closest(choices,p) or fresh(away=True,place=place_of(p))
+   else:
+    g=closest([g for g in near if (not is_trip(g) or (not home and p['id'] not in off_trip)) and gap(g,d)==0 and within(g,p,35)],p) or plain(p,'',place_of(p))
    put(g,p)
-  for p in sorted((p for p in photos if not located(p)),key=lambda p:p['date']):
-   d=D(p['date'][:10]);home=home_on(p['date'],homes);people=set(family(p));g=None
-   if homes and people and p['id'] not in off_trip:g=next((g for g in around(d) if is_trip(g) and gap(g,d)==0 and people&on_trip(g)),None)
-   if not g:
-    everyday=[g for g in around(d) if not is_trip(g) and gap(g,d)==0]
+  uncertain={}
+  for p in sorted((p for p in photos if not located(p)),key=order):
+   d=D(p['date'][:10]);home=home_on(p['date'],homes);near=around(d)
+   if home and any(is_trip(g) and gap(g,d)==0 for g in near):
+    if d not in uncertain:uncertain[d]=fresh(review=True)
+    g=uncertain[d]
+   else:
+    everyday=[g for g in near if not is_trip(g) and not g.get('review') and gap(g,d)==0]
     g=everyday[0] if len(everyday)==1 else week(home,d) if home and weekly else plain(p,home['name'],home['place'],0) if home else plain(p,'','')
    put(g,p)
   out=[];n=0
@@ -2237,7 +2248,7 @@ class UploadStore:
    if g['target']:out.append({'target':g['target'],'title':'','place':g['place'],'kind':g['kind'],'notes':'','photoIds':g['photoIds']});continue
    place=g['place'] if g['place'] not in (PLACE_UNSET,NO_LOCATION) else '';days=span(g['start'],g['end']);ident=g['id'];kind='day'
    title=g['title'] or (g['name'] or place or ('Family day' if g['start']==g['end'] else 'Family days'))+' · '+days
-   if g.get('away') and (len(g['photoIds'])>=3 or g['start']!=g['end']):
+   if g.get('away'):
     kind='trip';ident='uploaded-event-trip-%s-%s'%(g['start'].isoformat(),tag[:8])
     while ident in taken:n+=1;ident='uploaded-event-trip-%s-%s-%d'%(g['start'].isoformat(),tag[:8],n)
     taken.add(ident)

@@ -65,15 +65,43 @@ def protected(db):
         UNION SELECT event FROM event_series_choices UNION SELECT event FROM series UNION SELECT event FROM photo_stacks""")}
 
 
+def manual(db):
+    return {i for i, in db.execute("""SELECT id FROM edits UNION SELECT source FROM photo_dates
+        UNION SELECT target FROM photo_dates""")}
+
+
+def only_kind(before, after):
+    """Prove that undo cannot invalidate a referencing stack, series or cover."""
+    left, right = json.loads(before), json.loads(after)
+    return (left.pop('kind', None) in ('day', 'trip') and right.pop('kind', None) in ('day', 'trip')
+            and left == right)
+
+
 def regroup(db, uploads, group, homes, hidden):
-    locked = protected(db)
+    if __package__:
+        from .uploads import whereabouts, NO_LOCATION
+    else:
+        from uploads import whereabouts, NO_LOCATION
+    locked, fixed = protected(db), manual(db)
     original, photos, owner, taken = {}, {}, {}, set()
+    retained, conflicts = {}, []
     for key, raw in db.execute('SELECT id,payload FROM upload_events ORDER BY id'):
         taken.add(key)
         e = json.loads(raw)
-        if (key in locked or not key.startswith('uploaded-event-') or e.get('titleSource')!='auto'
-            or any(e.get(k) for k in ('notes','absorbed','manualGroup','hiddenPhotos','deleted'))
-            or any(p.get('onTrip') or not p['id'].startswith('upload-') for p in e['photos'])):
+        if (key in fixed or not key.startswith('uploaded-event-') or e.get('titleSource')!='auto'
+            or any(e.get(k) for k in ('notes','absorbed','manualGroup','hiddenPhotos','deleted','datePrecision'))
+            or any(p.get('onTrip') or p['id'] in hidden or not p['id'].startswith('upload-') for p in e['photos'])):
+            continue
+        if key in locked:
+            # Never move the frames inside a referenced event.
+            places = [whereabouts(p,homes,group['awayKm']) for p in e['photos']]
+            if len(set(places))>1:
+                conflicts.append(dict(id=key,title=e['title'],home=places.count('home'),
+                                      away=places.count('away'),unknown=places.count('')))
+            places = set(places)
+            kind = 'trip' if places=={'away'} else 'day' if places=={'home'} else None
+            if kind and e.get('kind') in ('day','trip') and e['kind']!=kind:
+                retained[key] = (raw,json.dumps(dict(e,kind=kind)))
             continue
         original[key] = raw
         for p in e['photos']:
@@ -84,7 +112,7 @@ def regroup(db, uploads, group, homes, hidden):
     result = {}
     moved = 0
     for g in groups:
-        rows = sorted([photos['upload-'+i] for i in g['photoIds']],key=lambda p:p['date'])
+        rows = sorted([photos['upload-'+i] for i in g['photoIds']],key=lambda p:(p['date'],p['id']))
         origin = owner[rows[0]['id']]
         old = json.loads(original[origin])
         same = len(rows)==len(old['photos']) and all(owner[p['id']]==origin for p in rows)
@@ -99,12 +127,14 @@ def regroup(db, uploads, group, homes, hidden):
             continue
         for p in rows:
             p['place'] = g['place']
-            p['country'] = uploads.country(p) or uploads.country_from_place(g['place']) or p.get('country','')
+            p['country'] = uploads.country(p) or uploads.country_from_place(g['place']) or NO_LOCATION
         result[key] = json.dumps(dict(id=key, title=g['title'], titleSource='auto', kind=g['kind'], place=g['place'],
             notes='', start=rows[0]['date'][:10], end=rows[-1]['date'][:10], photos=rows,
             cover=old['cover'] if same else rows[0]['id'], hiddenPhotos=[]))
-    if sum(len(g['photoIds']) for g in groups)!=len(photos):
+    if sorted('upload-'+i for g in groups for i in g['photoIds'])!=sorted(photos):
         raise FileExistsError
+    for key,(old,new) in retained.items():
+        original[key],result[key] = old,new
     # Match the library's visible events. A day can become a trip without changing ID.
     def visible(event):
         excluded = set(event.get('hiddenPhotos', []))
@@ -120,6 +150,8 @@ def regroup(db, uploads, group, homes, hidden):
     counts = dict(before=len(before), after=len(after), moved=moved,
                   tripsBefore=sum(k == 'trip' for k in before.values()),
                   tripsAfter=sum(k == 'trip' for k in after.values()))
+    counts['typeOnly'] = len(retained)
+    counts['mixed'] = conflicts
     for key in list(original):
         if original[key]==result.get(key):
             del original[key],result[key]
@@ -142,8 +174,10 @@ def change(admin, db, action, body, stamp, *, retry=3):
         snapshot = json.loads(saved[0])
         before, after = snapshot['before'], snapshot['after']
         changed = before.keys() | after.keys()
-        current = {i:digest(raw) for i,raw in db.execute('SELECT id,payload FROM upload_events') if i in changed}
-        if current!=after or changed & protected(db):
+        current = {i:raw for i,raw in db.execute('SELECT id,payload FROM upload_events') if i in changed}
+        safe = {i for i in current.keys() & before.keys() if only_kind(before[i],current[i])}
+        if ({i:digest(raw) for i,raw in current.items()}!=after or changed & manual(db)
+                or (changed & protected(db))-safe):
             raise FileExistsError
         db.execute("DELETE FROM settings WHERE key LIKE 'grouping.%'")
         db.executemany('INSERT INTO settings VALUES(?,?,?)',snapshot['settings'])

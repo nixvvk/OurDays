@@ -463,7 +463,17 @@ async function previewHomes(){
   homesPreview={...payload,ticket:result.ticket,before:result.before,after:result.after,moved:result.moved};
   $('#homes-preview-title').textContent=`Photos moving to another event · ${result.moved}`;
   const trips=Number.isInteger(result.tripsAfter)?` · Trips ${result.tripsBefore} → ${result.tripsAfter}`:'';
-  $('#homes-preview-detail').textContent=`Events ${result.before} → ${result.after}`+trips;
+  $('#homes-preview-detail').textContent=`Events ${result.before} → ${result.after}`+trips+
+   (result.typeOnly?` · Type only ${result.typeOnly}`:'')+(result.mixed?.length?` · Mixed groups kept ${result.mixed.length}`:'');
+  if(result.mixed?.length){
+   const list=document.createElement('ul');
+   for(const g of result.mixed){
+    const row=document.createElement('li');
+    row.textContent=`${g.title} — Mixed: needs split · Home ${g.home} · Away ${g.away} · No location data ${g.unknown}`;
+    list.append(row);
+   }
+   $('#homes-preview-detail').append(list);
+  }
   btn.hidden=true;
   $('#homes-preview').hidden=false;
   $('#homes-preview').focus();

@@ -277,7 +277,7 @@ Copy a latitude and longitude together from a map and paste into either coordina
 |---|---|---|
 | Home places (label, place, coordinates, optional from/until dates) | Private list of where the family lived, used to tell trips apart from everyday home days. Visible only to signed-in administrators and cleared on sign-out. | Edit again or "Undo last grouping change" |
 | "Distance that counts as away (km, 1–2000)" and "Group everyday photos near home by week" | Grouping rules applied across the album while preserving manual event titles, splits and merges. | Edit again or "Undo last grouping change" |
-| "Preview changes" → "Apply changes" | Shows visible event and trip totals before and after the change, plus the number of visible photos moving between events (`POST /api/admin/homes/preview`). An existing day can become a trip even when no photo moves. Editing any field clears the preview. Only Apply changes saves the rules and regroups photos (`POST /api/admin/homes/apply`). | "Undo last grouping change" (`POST /api/admin/homes/undo`) |
+| "Preview changes" → "Apply changes" | Shows visible event and trip totals before and after the change, plus the number of visible photos moving between events (`POST /api/admin/homes/preview`). A day with stacks, a series or a cover choice can become a trip without moving photos. The preview lists mixed groups and their counts for a manual split. Editing any field clears the preview. Only Apply changes saves the rules and regroups photos (`POST /api/admin/homes/apply`). | "Undo last grouping change" (`POST /api/admin/homes/undo`) |
 
 #### Family (`#admin-members`)
 
