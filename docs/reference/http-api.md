@@ -58,6 +58,7 @@ Every request, `GET` or `POST`, is checked first by `Handler.allowed`.
 | `POST /api/import/known` | 1,048,576 |
 | Other upload and import JSON routes | 262,144 |
 | `POST /api/uploads/batches/<batch>/files` | the file, 1 byte to 40 MB (41,943,040 bytes) |
+| `POST /api/admin/pets` | 32,768 |
 | `POST /api/admin/held/add-many` | 196,608 |
 | `POST /api/admin/restore-many`, `/delete-many`, `/review/decide` | 131,072 |
 | `POST /api/admin/members`, `/held/decide` | 32,768 |
@@ -685,11 +686,11 @@ Example request `{"undo":"saved-key"}`. Example response `{"ok":true}`. An expir
 
 #### GET /api/admin/pets
 
-Admin review for marked pet photos. Returns a revision, pet members, groups in descending photo count, thumbnail references and import summaries. Clear pet candidates waiting for import review stay unpublished. No fingerprints are returned.
+Admin review for marked pet photos. Returns a revision, pet members, groups in descending photo count, thumbnail references and import summaries. Clear pet candidates waiting for import review stay unpublished. No fingerprints or image vectors are returned. Server suggestions carry `suggested`. Dismissed candidates carry `skipped`. `unavailable` maps pet IDs to counts of unavailable manual labels.
 
 #### POST /api/admin/pets
 
-Send `revision`, `photos` (1 to 200 IDs) and `action`. Use `name` with either an existing pet `member` or a new `name`. Use `remove` to remove assignments made here. Refresh after a conflict. The operation never publishes uploads.
+Send `revision`, `photos` (1 to 200 IDs) and `action`. Use `name` with either an existing pet `member` or a new `name`. Use `remove` to remove assignments made here. `skip` and `restore` dismiss or reopen a reader suggestion without changing its photo or a library tag. Refresh after a conflict. To remove all unavailable labels for one pet after confirmation, send `revision`, `action: "clearUnavailable"` and `member` without `photos`. The operation never publishes uploads.
 
 #### GET /api/admin/homes
 Administrator only. Private home labels and coordinates never go to the album or TV. The latest administrator choice survives a restart. Example response

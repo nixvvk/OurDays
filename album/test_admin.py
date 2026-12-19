@@ -5944,6 +5944,97 @@ class HeldInboxTests(AdminBase):
  def counts(self):return self.request('/api/admin/inbox')[1]['held']
  def decide(self,action,**more):
   status,r=self.request('/api/admin/held/decide',{'action':action,**more});self.assertEqual(status,200,r);return r
+ def test_unmarked_pet_candidates_from_local_reader(self):
+  from hosting import screening
+  from hosting.pet_review import group
+  self.login()
+  api='/api/admin/pets'
+  uploads=self.server.uploads
+  class Reader:
+   scores={}
+   candidate=True
+   vector=bytes([255]+[128]*511)
+   def check(self,path):
+    admission=screening.admission({**dict.fromkeys(screening.FIELDS,0.),**self.scores})
+    admission.pet=(self.candidate,self.vector)
+    return admission
+   def close(self):pass
+  uploads.screening=reader=Reader()
+  _,a=self.publish(held_scene(31))
+  first=reader.vector
+  reader.vector=bytes([248,168]+[128]*510)
+  _,b=self.publish(held_scene(34))
+  self.assertNotEqual(first,reader.vector)
+  self.assertEqual(group(['a'],{'b':'one','c':'two'}, {},
+                         {'a':first,'b':reader.vector,'c':first})[0]['hint'],'')
+  reader.candidate=False
+  _,other=self.publish(held_scene(37))
+  reader.candidate=True
+  reader.scores=dict(paper=.94)
+  _,paper=self.send(held_scene(39))
+  reader.scores=dict(FEMALE_BREAST_EXPOSED=.90)
+  _,private=self.send(held_scene(41))
+  def state():return self.request(api)[1]
+  def decide(action,k,**kwargs):
+   status,d=self.request(api,dict(revision=state()['revision'],photos=[k],action=action,**kwargs))
+   self.assertEqual(status,200,d)
+  info=state()
+  self.assertEqual(set(info['photos']),{a,b})
+  self.assertEqual(len(info['groups']),1)
+  self.assertNotIn('vector',json.dumps(info))
+  self.assertNotIn('vector',json.dumps(self.state(a[7:])))
+  self.assertNotIn('petFound',self.state(b[7:])[1])
+  with uploads.connect() as db:
+   for file in (paper,private):
+    self.assertFalse(db.execute('SELECT 1 FROM pet_visual WHERE file=?',(file,)).fetchone())
+  decide('name',a,name='Fern')
+  pet=state()['photos'][a]['manual']
+  self.assertEqual(state()['groups'][0]['hint'],pet)
+  self.assertFalse(state()['photos'][b]['names'])
+  decide('skip',b)
+  self.assertEqual(state()['groups'],[])
+  self.assertIn(b,self.server.admin.album_index())
+  decide('restore',b)
+  self.assertEqual(state()['groups'][0]['ids'],[b])
+  self.server.admin.hide({a})
+  self.assertEqual(state()['groups'][0]['hint'],'')
+  with uploads.connect() as db:
+   db.execute("UPDATE upload_files SET status='deleted' WHERE id=?",(b[7:],))
+   self.assertFalse(db.execute('SELECT 1 FROM pet_visual WHERE file=?',(b[7:],)).fetchone())
+
+ def test_pet_bulk_labels_and_unavailable_removal(self):
+  self.login()
+  api='/api/admin/pets'
+  def state():return self.request(api)[1]
+  _,i=self.send(held_scene(81))
+  keys=[('%032x'%n) for n in range(1,201)]
+  with self.server.uploads.connect() as db:
+   db.executemany("""INSERT INTO upload_files SELECT ?,batch,?,name,sha,'similar',
+    json_set(payload,'$.petFound',1,'$.privacy','clear','$.document.suspected',0)
+    FROM upload_files WHERE id=?""",[(k,k,i) for k in keys])
+  photos=['upload-'+k for k in keys]
+  self.assertEqual(self.request(api,dict(action='name',revision=state()['revision'],photos=photos,name='Maple'))[0],200)
+  before=state()
+  member=before['photos'][photos[-1]]['manual']
+  with self.server.uploads.connect() as db:
+   db.execute("DELETE FROM upload_files WHERE id=?",(keys[0],))
+   db.execute("UPDATE upload_files SET status='dismissed' WHERE id=?",(keys[1],))
+   db.execute("UPDATE upload_files SET payload=json_set(payload,'$.privacy','hold') WHERE id=?",(keys[2],))
+  panel=state()
+  self.assertEqual(panel['unavailable'],{member:3})
+  for k in keys[:3]:self.assertNotIn(k,json.dumps(panel))
+  def clear(snapshot):
+   return self.request(api,dict(action='clearUnavailable',member=member,revision=snapshot['revision']))
+  self.assertEqual(clear(before)[0],409)
+  self.assertEqual(clear(panel),(200,dict(ok=True,changed=3)))
+  panel=state()
+  self.assertEqual(panel['unavailable'],{})
+  self.assertEqual(panel['photos'][photos[-1]]['manual'],member)
+  family=self.request('/api/admin/members')[1]['members']
+  reduced=dict(members=[m for m in family if m['id']!=member])
+  self.assertEqual(self.request('/api/admin/members',reduced)[0],400)
+  self.assertEqual(self.request(api,dict(action='remove',revision=panel['revision'],photos=photos[3:]))[0],200)
+  self.assertEqual(self.request('/api/admin/members',reduced)[0],200)
  def test_pet_groups_across_imports(self):
   api='/api/admin/pets'
   self.assertEqual(self.request(api)[0],401)

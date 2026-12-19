@@ -364,6 +364,7 @@
 <section id="admin-pets"><h2>Pets</h2>
  <p class="muted">Choose photos from one or more groups to give them the same name. Untick any wrong photos. Similar photos are suggestions only.</p>
  <details><summary>Examples from each import</summary><ul id="pet-examples"></ul></details>
+ <details id="pet-skipped-list" hidden><summary>Dismissed suggestions</summary><div id="pet-skipped" class="pet-tiles"></div></details>
  <details id="pet-edits" hidden><summary>Correct a pet label</summary><div id="pet-assigned" class="pet-tiles"></div></details>
  <p class="muted">A name does not publish a waiting photo. Check it in <a href="#admin-held">Sort imports</a>.</p>
  <form id="pet-form" hidden>
@@ -371,6 +372,7 @@
   <label>Existing pet<select id="pet-choice"></select></label>
   <label>Or name a new pet<input id="pet-new" type="text" maxlength="60"></label>
   <button class="primary" type="submit" id="pet-save" disabled>Save pet labels</button>
+  <button type="button" class="text-button" id="pet-skip" hidden>No pet in these photos</button>
   <button type="button" class="text-button" id="pet-clear">Clear selection</button>
   <small>Choose up to 200 photos at a time.</small>
  </form>

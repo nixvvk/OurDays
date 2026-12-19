@@ -771,13 +771,17 @@ class PrivacyGate:
      try:pipe.close()
      except OSError:pass
  def check(self,path):
-  values=self.exchange(path)
-  return protocol.admission(values) if isinstance(values,dict) else values
- def exchange(self,path):
-  result=self._exchange(path)
+  result=self.exchange(path,include_pet=True)
+  if not isinstance(result,tuple):return result
+  values,pet=result
+  verdict=protocol.admission(values)
+  verdict.pet=pet
+  return verdict
+ def exchange(self,path,*,include_pet=False):
+  result=self._exchange(path,include_pet=include_pet)
   self.failed=result=='unavailable'
   return result
- def _exchange(self,path):
+ def _exchange(self,path,*,include_pet=False):
   if os.environ.get('OURDAYS_PRIVACY_STATE')=='failed':return 'unavailable'
   # Called outside the SQLite write transaction. A timeout also covers a stalled pipe.
   import secrets
@@ -795,6 +799,7 @@ class PrivacyGate:
      try:from . import processing
      except ImportError:import processing
      args,options=processing.worker_command(args)
+     options['env']={**os.environ,'OURDAYS_PET_REVIEW':'1'}
      self.child=subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
        close_fds=True,**options)
     proc=self.child
@@ -811,7 +816,7 @@ class PrivacyGate:
     if expired.is_set() or proc.poll() is not None:
      self.close()
      return 'unavailable'
-    if not self.legacy:return protocol.decode(reply,request)
+    if not self.legacy:return protocol.decode(reply,request,include_pet=include_pet)
     if reply in (b'clear\n',b'hold\n',b'document\n',b'screenshot\n'):return reply.strip().decode('ascii')
    except (OSError,ValueError,RecursionError,subprocess.SubprocessError):pass
    self.close()
@@ -855,9 +860,15 @@ class UploadStore:
   self.document_failed=False;self.privacy_ok=None
   with closing(self.connect()) as con, con:
    con.executescript('''
+    CREATE TABLE IF NOT EXISTS pet_visual(file TEXT PRIMARY KEY, candidate INTEGER NOT NULL, vector BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS privacy_gate(enabled INTEGER PRIMARY KEY CHECK(enabled=1));
     CREATE TABLE IF NOT EXISTS upload_batches(id TEXT PRIMARY KEY, created TEXT NOT NULL, payload TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS upload_files(id TEXT PRIMARY KEY,batch TEXT NOT NULL,client TEXT NOT NULL,name TEXT NOT NULL,sha TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL,UNIQUE(batch,client));
+    CREATE TRIGGER IF NOT EXISTS delete_pet_visual AFTER DELETE ON upload_files
+      BEGIN DELETE FROM pet_visual WHERE file=OLD.id; END;
+    CREATE TRIGGER IF NOT EXISTS clear_pet_visual AFTER UPDATE OF status ON upload_files
+      WHEN NEW.status IN ('removed','deleted','dismissed','error','duplicate','queued')
+      BEGIN DELETE FROM pet_visual WHERE file=NEW.id; END;
     CREATE TABLE IF NOT EXISTS upload_events(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS upload_folders(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
     CREATE VIEW IF NOT EXISTS upload_timeline AS SELECT * FROM upload_events UNION ALL SELECT * FROM upload_folders;
@@ -1273,7 +1284,7 @@ class UploadStore:
   try:return self._inspect_claim(row)
   finally:self.model_slot.release()
  def _inspect_claim(self,row):
-  ident=row['id'];path=self.root/'raw'/ident;status='error';data={};kind=None;tone=None
+  ident=row['id'];path=self.root/'raw'/ident;status='error';data={};kind=None;tone=None;pet_visual=None
   try:
    with self.connect() as con:
     removed=con.execute('SELECT id FROM removed_photos WHERE sha=? LIMIT 1',(row['sha'],)).fetchone()
@@ -1347,6 +1358,7 @@ class UploadStore:
      except Exception:verdict='unavailable'
      visual='clear'
      if isinstance(verdict,protocol.Admission):
+      pet_visual=getattr(verdict,'pet',None)
       visual_scores=verdict.scores
       visual=verdict[1]
       if private:verdict=private.admit(visual_scores)
@@ -1413,6 +1425,9 @@ class UploadStore:
    prior=[]
    with self.connect() as con:
     con.execute('UPDATE upload_files SET status=?,payload=? WHERE id=?',(status,json.dumps(data),ident))
+    # Keep visual evidence out of all upload payloads. It never changes admission or tags.
+    if pet_visual and status in ('ready','similar') and data.get('privacy')=='clear' and not data.get('document',{}).get('suspected',True):
+     con.execute('INSERT OR REPLACE INTO pet_visual VALUES(?,?,?)',(ident,*pet_visual))
     if tone and status not in ('removed','duplicate','error'):
      con.execute('INSERT OR REPLACE INTO cover_tone VALUES(?,?,?)',('upload-'+ident,*tone[:2]))
      con.execute('INSERT OR REPLACE INTO photo_quality VALUES(?,?)',('upload-'+ident,tone[2]))

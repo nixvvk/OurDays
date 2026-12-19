@@ -1,4 +1,5 @@
 """Local score protocol. No paths, model text or scores in public responses."""
+import base64
 import hashlib
 import json
 import math
@@ -33,10 +34,20 @@ def unique(fields):
     return result
 
 
-def decode(raw, request):
+def decode(raw, request, *, include_pet=False):
     if len(raw) > LIMIT or not raw.endswith(b'\n'):
         raise ValueError('Invalid length')
     data = json.loads(raw.decode('ascii'), object_pairs_hook=unique)
+    pet = None
+    if isinstance(data, dict) and 'pet' in data:
+        entry = data.pop('pet')
+        if (type(entry) is not dict or set(entry) != {'candidate', 'vector'} or
+                type(entry['candidate']) is not bool or not isinstance(entry['vector'], str)):
+            raise ValueError('Invalid pet hint')
+        vector = base64.b64decode(entry['vector'], validate=True)
+        if len(vector) != 512 or not 115**2 <= sum((c - 128)**2 for c in vector) <= 139**2:
+            raise ValueError('Invalid pet vector')
+        pet = (entry['candidate'], vector)
     if (type(data) is not dict or set(data) != {'request', 'version', 'models', 'scores'}
             or type(data['version']) is not int or data['version'] != 1
             or data['request'] != request.hex() or data['models'] != MODELS):
@@ -45,7 +56,7 @@ def decode(raw, request):
     if (type(scores) is not dict or set(scores) != set(FIELDS) or
             not all(type(v) in (float, int) and 0 <= v <= 1 and math.isfinite(v) for v in scores.values())):
         raise ValueError('Invalid scores')
-    return scores
+    return (scores, pet) if include_pet else scores
 
 
 # Retain the old hint fields for reading and round-tripping saved rules.

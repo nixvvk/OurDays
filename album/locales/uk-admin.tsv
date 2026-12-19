@@ -1246,10 +1246,17 @@ Waiting for review	Чекає на перевірку
 Photos in group ·	Фото у групі ·
 Possible match ·	Можливий збіг ·
 Toggle group	Вибрати групу або зняти вибір
-No unnamed pets to review. Only photos marked as containing a pet can appear here.	Тварин без імен немає. Тут з’являються лише фото з позначкою тварини.
+No unnamed pets to review. The local reader can suggest pets on new imports.	Тварин без імен немає. Під час наступних імпортів локальний аналіз може знайти тварин.
+Dismissed suggestions	Відхилені пропозиції
+Review again	Перевірити ще раз
+No pet in these photos	На цих фото немає тварин
+Pet suggestions updated	Пропозиції щодо тварин оновлено
 Choose a pet	Оберіть тварину
 Selected photos ·	Вибрано фото ·
 No pet examples yet.	Поки що немає прикладів.
+Unavailable photos	Недоступні фото
+Remove unavailable labels	Зняти позначки з недоступних фото
+Remove this pet’s labels from all hidden, removed or set-aside photos? Restoring a photo will not restore its label.	Зняти позначки цієї тварини з усіх прихованих, видалених або відкладених фото? Після відновлення фото позначка не повернеться.
 Remove label	Зняти позначку
 Pet label removed	Позначку тварини знято
 Pet labels saved	Імена тварин збережено

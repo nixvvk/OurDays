@@ -18,7 +18,7 @@ function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('sho
 let byName=false;
 function showLogin(message=''){
  petPanel=null;petSelection.clear();$('#pet-new').value='';$('#pet-form').hidden=true;
- for(const id of ['pet-queue','pet-assigned','pet-examples','pet-choice'])$('#'+id).replaceChildren();
+ for(const id of ['pet-queue','pet-assigned','pet-skipped','pet-examples','pet-choice'])$('#'+id).replaceChildren();
  resetPhotoCounts();
  navigation++;activeTool='';familyChecked=false;clearTurns();summaryLibrary=null;summaryPrivacy=null;summaryData=null;
  heldRequest?.abort();
@@ -73,7 +73,7 @@ function askAdmin(tool,title,action,text,{danger=false,preview='',password=false
  dialog.dataset.tool=tool;
  dialog.classList.toggle('destructive',danger);
  dialog.querySelector('.care-symbol').replaceChildren(section.querySelector('svg').cloneNode(true));
- $('#confirm-section').textContent=section.querySelector('span').textContent;
+ $('#confirm-section').textContent=(section.querySelector('span')||section).textContent.trim();
  $('#confirm-title').textContent=title;
  $('#confirm-text').textContent=text;
  ok.textContent=action;
@@ -2503,6 +2503,8 @@ function updatePetCount(){
  $('#pet-count').textContent='Вибрано фото · '+count;
  $('#pet-save').disabled=petBusy||!count||count>200||!($('#pet-choice').value||$('#pet-new').value.trim());
  $('#pet-form').hidden=!count;
+ $('#pet-skip').hidden=!count||![...petSelection].every(k=>petPanel?.photos[k]?.suggested);
+ $('#pet-skip').disabled=petBusy||count>200;
 }
 function renderPetPage(){
  const {photos,groups}=petPanel;
@@ -2515,7 +2517,7 @@ function renderPetPage(){
   ${g.hint?`<span>Можливий збіг · ${esc(petName(g.hint))}</span>`:''}
   <button type="button" class="text-button" data-pet-group="${petOffset+i}">Вибрати групу або зняти вибір</button></div>
   <div class="pet-tiles">${g.ids.map(tile).join('')}</div></article>`).join('')||
-  '<p>Тварин без імен немає. Тут з’являються лише фото з позначкою тварини.</p>';
+  '<p>Тварин без імен немає. Під час наступних імпортів локальний аналіз може знайти тварин.</p>';
  $('#pet-range').textContent=groups.length?(petOffset+1)+'–'+Math.min(petOffset+8,groups.length)+' / '+groups.length:'';
  $('#pet-prev').disabled=!petOffset;
  $('#pet-next').disabled=petOffset+8>=groups.length;
@@ -2531,16 +2533,22 @@ async function loadPets(){
  $('#pet-examples').innerHTML=panel.imports.map(r=>`<li>Імпорт ${r.number} ${esc(r.date)} · Іменних прикладів ${r.learned} · Без імені ${r.unnamed} · На перевірці ${r.waiting}</li>`).join('')||'<li>Поки що немає прикладів.</li>';
  $('#pet-assigned').innerHTML=Object.entries(panel.photos).filter(([,p])=>p.manual).map(([k,p])=>
   `<div><img loading="lazy" src="${esc(p.thumb)}" alt="Фото тварини"><strong>${esc(petName(p.manual))}</strong><button type="button" class="text-button" data-pet-remove="${esc(k)}">Зняти позначку</button></div>`).join('');
+ for(const [member,count] of Object.entries(panel.unavailable||{})){
+  $('#pet-assigned').insertAdjacentHTML('beforeend',`<div><strong>${esc(petName(member))}</strong><span>Недоступні фото · ${count}</span><button type="button" class="text-button" data-pet-clear="${esc(member)}">Зняти позначки з недоступних фото</button></div>`);
+ }
  $('#pet-edits').hidden=!$('#pet-assigned').childElementCount;
+ $('#pet-skipped').innerHTML=Object.entries(panel.photos).filter(([,p])=>p.skipped).map(([k,p])=>
+  `<div><img loading="lazy" src="${esc(p.thumb)}" alt="Фото тварини"><button type="button" class="text-button" data-pet-restore="${esc(k)}">Перевірити ще раз</button></div>`).join('');
+ $('#pet-skipped-list').hidden=!$('#pet-skipped').childElementCount;
  renderPetPage();
 }
-async function savePets(removed){
+async function savePets(removed,correction=''){
  if(!petPanel||petBusy)return;
- const payload=removed?{action:'remove',photos:[removed]}:{action:'name',photos:[...petSelection],member:$('#pet-choice').value,name:$('#pet-new').value};
+ const payload=correction==='clearUnavailable'?{action:correction,member:removed}:correction?{action:correction,photos:removed?[removed]:[...petSelection]}:removed?{action:'remove',photos:[removed]}:{action:'name',photos:[...petSelection],member:$('#pet-choice').value,name:$('#pet-new').value};
  petBusy=true;updatePetCount();
  try{
   await api('/api/admin/pets',{...payload,revision:petPanel.revision});
-  toast(removed?'Позначку тварини знято':'Імена тварин збережено');
+  toast(correction?'Пропозиції щодо тварин оновлено':removed?'Позначку тварини знято':'Імена тварин збережено');
   await loadPets();
  }catch(e){toast(e.message);if(e.status===409)await loadPets()}
  finally{petBusy=false;updatePetCount()}
@@ -2553,10 +2561,18 @@ $('#admin-pets').addEventListener('change',e=>{
 });
 $('#pet-new').oninput=()=>{if($('#pet-new').value.trim())$('#pet-choice').value='';updatePetCount()};
 $('#pet-form').onsubmit=e=>{e.preventDefault();savePets()};
-$('#admin-pets').addEventListener('click',e=>{
+$('#admin-pets').addEventListener('click',async e=>{
  const b=e.target.closest('button');
  if(!b||!petPanel||petBusy)return;
+ if(b.dataset.petClear){
+  const member=b.dataset.petClear,panel=petPanel;
+  const proceed=await askAdmin('pets',petName(member)+' · '+photoWord(panel.unavailable[member]),'Зняти позначки з недоступних фото','Зняти позначки цієї тварини з усіх прихованих, видалених або відкладених фото? Після відновлення фото позначка не повернеться.',{danger:true});
+  if(proceed&&panel===petPanel)savePets(member,'clearUnavailable');
+  return;
+ }
  if(b.dataset.petRemove)return savePets(b.dataset.petRemove);
+ if(b.dataset.petRestore)return savePets(b.dataset.petRestore,'restore');
+ if(b.id==='pet-skip')return savePets(null,'skip');
  if(b.hasAttribute('data-pet-group')){
   const ids=petPanel.groups[Number(b.dataset.petGroup)].ids;
   const all=ids.every(k=>petSelection.has(k));
