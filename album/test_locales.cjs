@@ -553,7 +553,7 @@ for(const lang of ['en','uk']){
   ctx.window.AlbumSettings.members=[];
   assert.doesNotMatch(show(),/data-held-tag=|data-person=/);
  });
- test(lang+' private review loads previews on entry, keeps them closed elsewhere and preserves confirmation',async()=>{
+ test(lang+' private review shows previews directly in every tab and preserves confirmation',async()=>{
   const {ctx}=adminPage(lang),nodes=new Map();
   ctx.document.querySelector=k=>{if(!nodes.has(k))nodes.set(k,{});return nodes.get(k)};
   ctx.page={available:true,members:[],counts:{unsure:1},totals:{unmatched:0,document:0,sensitive:1},
@@ -576,7 +576,7 @@ for(const lang of ['en','uk']){
   const versions=['all','document','unmatched'];
   for(const key of versions){
    const grid=render(key);
-   assert.match(grid,/data-reveal/);assert.match(grid,/ data-src="\/thumb"/);assert.doesNotMatch(grid,/ src="\/thumb"/);
+   assert.doesNotMatch(grid,/data-reveal|data-src=/);assert.match(grid,/ src="\/thumb"/);
    assert.doesNotMatch(ctx.heldRecheckPanel(),/data-resume-cleared/);
   }
   ctx.page.resumeParts=[];
@@ -1714,7 +1714,7 @@ for(const lang of ['en','uk']){
   assert.equal(focused.length,6);
   assert.equal(nodes['#training-cards'].inert,false);
  });
- test(lang+' admin training tab keeps private images closed until Show, handles 409 conflicts, read-only rounds, back and undo',async()=>{
+ test(lang+' admin training tab shows private images directly, handles 409 conflicts, read-only rounds, back and undo',async()=>{
   const {ctx,html}=adminPage(lang);
   assert.match(html,/data-tool="training"/);
   assert.match(html,/id="training-summary"/);
@@ -1772,7 +1772,7 @@ for(const lang of ['en','uk']){
   assert.match(ctx.trainingAuditLine({state:'passed',checked:100,candidates:1000,errors:0,bound:2.8,target:3.0}),/100.*1000.*2\.8%.*3\.0%/);
   assert.match(ctx.trainingAuditLine({state:'paused',errors:1}),lang==='uk'?/Призупинено/:/Paused/);
 
-  // 3. Stub fetch for read-only GET /round, POST /more, closed private card, 409 conflict, POST /back, and runs/undo.
+  // 3. Stub fetch for read-only GET /round, POST /more, private card shown directly, 409 conflict, POST /back, and runs/undo.
   const calls=[];
   let roundStep=0;
   ctx.fetch=async(url,opts={})=>{
@@ -1828,28 +1828,12 @@ for(const lang of ['en','uk']){
   calls.length=0;
   await ctx.openTrainingRound('nudity',false);
   assert.deepEqual(calls.map(c=>`${c.method} ${c.url}`),['GET /api/admin/training/nudity/round']);
-  // Private card must use hidden + data-src with NO src attribute before Show.
-  assert.match(nodes['#training-stage'].innerHTML,/data-src="\/api\/admin\/training\/photo\/p-secret-1\/preview"/);
-  assert.doesNotMatch(nodes['#training-stage'].innerHTML,/\ssrc="/);
-  assert.match(nodes['#training-stage'].innerHTML,/data-training-reveal/);
-  assert.match(nodes['#training-choices'].innerHTML,/data-training-answer="hide"[^>]*disabled/);
-  assert.doesNotMatch(nodes['#training-choices'].innerHTML,/data-training-answer="unsure"[^>]*disabled/);
+  // The private card is shown directly: img src, no data-src, no Show button, answers enabled at once.
+  assert.match(nodes['#training-stage'].innerHTML,/ src="\/api\/admin\/training\/photo\/p-secret-1\/preview"/);
+  assert.doesNotMatch(nodes['#training-stage'].innerHTML,/data-src=|data-training-reveal|private-reveal|is-closed/);
+  assert.doesNotMatch(nodes['#training-choices'].innerHTML,/disabled/);
 
-  // Attempting to answer 'hide' while still covered sends zero requests.
-  nodes['#training-stage'].querySelector=sel=>sel==='[data-training-reveal]'?{}:null;
-  calls.length=0;
-  await ctx.submitTrainingAnswer('hide');
-  assert.equal(calls.length,0);
-
-  // Simulate reveal, then submit -> receives 409 {answeredBy:'Alex', answer:'hide'}, displays note, advances to q2 still closed!
-  const fakeImg={dataset:{src:'/api/admin/training/photo/p-secret-1/preview'},src:'',hidden:true,removeAttribute(a){if(a==='data-src')delete this.dataset.src}};
-  let removedReveal=false;
-  nodes['#training-stage'].querySelectorAll=sel=>sel==='img[data-src]'?[fakeImg]:sel==='[data-training-reveal]'?[{remove(){removedReveal=true}}]:[];
-  ctx.revealTrainingPhotos();
-  assert.equal(fakeImg.src,'/api/admin/training/photo/p-secret-1/preview');
-  assert.equal(fakeImg.hidden,false);
-  assert.equal(removedReveal,true);
-
+  // Submit -> receives 409 {answeredBy:'Alex', answer:'hide'}, displays note, advances to q2 shown directly.
   nodes['#training-stage'].querySelector=()=>null;
   calls.length=0;
   await ctx.submitTrainingAnswer('hide');
@@ -1857,11 +1841,11 @@ for(const lang of ['en','uk']){
   assert.equal(calls[0].url,'/api/admin/training/nudity/answer');
   assert.equal(calls[0].body.question,'q1');
   assert.ok(typeof calls[0].body.retry==='string'&&calls[0].body.retry.length>0);
-  // Two-admin conflict message shown, and next card q2 resets to closed (data-src only, no src).
+  // Two-admin conflict message shown, and next card q2 is shown directly too.
   assert.equal(nodes['#training-conflict'].hidden,false);
   assert.match(nodes['#training-conflict'].textContent,/Alex/);
-  assert.match(nodes['#training-stage'].innerHTML,/data-src="\/api\/admin\/training\/photo\/p-secret-2\/preview"/);
-  assert.doesNotMatch(nodes['#training-stage'].innerHTML,/\ssrc="/);
+  assert.match(nodes['#training-stage'].innerHTML,/ src="\/api\/admin\/training\/photo\/p-secret-2\/preview"/);
+  assert.doesNotMatch(nodes['#training-stage'].innerHTML,/data-src=|data-training-reveal/);
 
   // Explicit POST /more opens a new round; POST /back undoes the last answer.
   calls.length=0;
@@ -1977,11 +1961,11 @@ for(const lang of ['en','uk']){
   assert.equal(seenBackKeys[0],seenBackKeys[1],'network retry must reuse same retry key');
   assert.notEqual(seenBackKeys[1],seenBackKeys[2],'new Back action must mint a fresh retry key');
 
-  // 6. Re-opening the Training tab (fromOpenTool=true) redraws any open private card closed (data-src only, no src).
-  nodes['#training-stage'].innerHTML='<img src="/api/admin/training/photo/p3/preview">';
+  // 6. Re-opening the Training tab (fromOpenTool=true) redraws any open private card, shown directly (src, no data-src, no Show button).
+  nodes['#training-stage'].innerHTML='<p>stale</p>';
   await ctx.loadTraining(true);
-  assert.match(nodes['#training-stage'].innerHTML,/data-src=/);
-  assert.doesNotMatch(nodes['#training-stage'].innerHTML,/\ssrc="/);
+  assert.match(nodes['#training-stage'].innerHTML,/<img class="training-photo" src="\/api\/admin\/training\/photo\/p3\/preview"/);
+  assert.doesNotMatch(nodes['#training-stage'].innerHTML,/stale|data-src=|data-training-reveal|is-closed/);
 
   // 7. Hotkeys 1-4: live keydown dispatch ignores ctrlKey/metaKey/altKey/repeat/open dialog/contentEditable, triggers on plain '1'.
   vm.runInContext(`activeTool='training'`,ctx);
@@ -2123,7 +2107,7 @@ for(const lang of ['en','uk']){
   assert.ok(!toastEl.textContent.includes(lang==='uk'?'Приховані фото':'Hidden photos'),toastEl.textContent);
  });
 
- test(lang+' admin Hidden by filter closes on logout, needs Show before returning private content, asks once for a mixed selection and pages',async()=>{
+ test(lang+' admin Hidden by filter closes on logout, shows private content directly with Return enabled, asks once for a mixed selection and pages',async()=>{
   const {ctx}=adminPage(lang);
   const el=()=>({
    hidden:true,innerHTML:'',textContent:'',value:'',disabled:false,classList:{add(){},remove(){}},
@@ -2158,10 +2142,10 @@ for(const lang of ['en','uk']){
   };
   await ctx.loadTrainingHidden('all');
   let list=nodes['#training-hidden-list'].innerHTML;
-  assert.doesNotMatch(list,/\ssrc="/);
-  // Private content: Return stays disabled until Show; documents can be returned unseen.
-  assert.match(list,/data-hidden-module="nudity"[\s\S]*data-hidden-return disabled/);
-  assert.doesNotMatch(list,/data-hidden-module="documents"[\s\S]*?data-hidden-return disabled[\s\S]*data-hidden-module="nudity"/);
+  // Every photo is shown directly: src set, no Show button, no blur, checkbox and Return enabled.
+  assert.match(list,/ src="\/api\/admin\/training\/photo\/p-doc-1\/preview"/);
+  assert.match(list,/ src="\/api\/admin\/training\/photo\/p-nud-1\/preview"/);
+  assert.doesNotMatch(list,/data-src=|data-hidden-reveal|private-reveal|is-blurred|disabled/);
   // Paging: 2 of 3 shown, so Show more appears and appends the next page.
   assert.equal(nodes['#training-hidden-more'].hidden,false);
   await ctx.loadTrainingHidden('all',2);
@@ -2233,7 +2217,7 @@ for(const lang of ['en','uk']){
   assert.equal(vm.runInContext('trainingHidden',ctx),null);
  });
 
- test(lang+' admin training N5 shows OCR notice, keeps document/nudity rounds and Hidden by filter closed, and returns with stillHidden',async()=>{
+ test(lang+' admin training N5 shows OCR notice, shows document/nudity rounds and Hidden by filter directly, and returns with stillHidden',async()=>{
   const {ctx,html}=adminPage(lang);
   assert.match(html,/id="training-hidden"/);
   assert.match(html,/id="training-hidden-list"/);
@@ -2270,7 +2254,7 @@ for(const lang of ['en','uk']){
     });
    }
    if(url==='/api/admin/training/documents/round'){
-    // Even if private is omitted by a stub, documents rounds stay closed by default!
+    // The private flag is omitted here: the round is shown directly either way.
     return res(200,{module:'documents',revision:3,round:'r1',total:10,answered:0,
      question:{id:'qd1',position:1,kind:'documents',photos:['p-doc-1'],choices:['document','screenshot','ordinary','unsure']}});
    }
@@ -2292,19 +2276,20 @@ for(const lang of ['en','uk']){
   assert.ok(nodes['#training-cards'].innerHTML.includes(lang==='uk'?'Автоприховування активне':'Auto-hide active'));
   assert.ok(nodes['#training-cards'].innerHTML.includes(lang==='uk'?'Лише підказки':'Suggestions only'));
 
-  // Documents round stays closed before Show photo even when private flag is omitted.
+  // Documents round shows the photo directly, with answers enabled at once.
   await ctx.openTrainingRound('documents',false);
-  assert.match(nodes['#training-stage'].innerHTML,/data-src="\/api\/admin\/training\/photo\/p-doc-1\/preview"/);
-  assert.doesNotMatch(nodes['#training-stage'].innerHTML,/\ssrc="/);
+  assert.match(nodes['#training-stage'].innerHTML,/ src="\/api\/admin\/training\/photo\/p-doc-1\/preview"/);
+  assert.doesNotMatch(nodes['#training-stage'].innerHTML,/data-src=|data-training-reveal|private-reveal|is-closed/);
+  assert.doesNotMatch(nodes['#training-choices'].innerHTML,/disabled/);
 
-  // Hidden by filter list keeps images closed (data-src only) and uses Design 4.10 button labels.
+  // Hidden by filter list shows images directly (src, no Show button, no blur) and uses Design 4.10 button labels.
   await ctx.loadTrainingHidden('all');
   assert.equal(nodes['#training-hidden'].hidden,false);
   assert.ok(nodes['#training-hidden-status'].textContent.includes(lang==='uk'?'призупиняє автоприховування':'pauses auto-hide'));
   const listHtml=nodes['#training-hidden-list'].innerHTML;
-  assert.match(listHtml,/data-src="\/api\/admin\/training\/photo\/p-doc-9\/preview"/);
-  assert.match(listHtml,/data-src="\/api\/admin\/training\/photo\/p-nud-9\/preview"/);
-  assert.doesNotMatch(listHtml,/\ssrc="/);
+  assert.match(listHtml,/ src="\/api\/admin\/training\/photo\/p-doc-9\/preview"/);
+  assert.match(listHtml,/ src="\/api\/admin\/training\/photo\/p-nud-9\/preview"/);
+  assert.doesNotMatch(listHtml,/data-src=|data-hidden-reveal|private-reveal|is-blurred|disabled/);
   assert.ok(listHtml.includes(lang==='uk'?'Це звичайне фото':'This is an ordinary photo'));
   assert.ok(listHtml.includes(lang==='uk'?'Повернути до сімейного альбому':'Return to the family album'));
 
@@ -3205,7 +3190,7 @@ for(const lang of ['en','uk']){
   assert.deepEqual(stage,L.map((l,i)=>`${i+1} ${l}`));
  });
 
- test(lang+' admin event covers keep private photos closed, pause honestly and forget everything at logout',async()=>{
+ test(lang+' admin event covers show private photos directly, pause honestly and forget everything at logout',async()=>{
   const {ctx,nodes,legacyLead}=coversPage(lang);
   const calls=[];let round=coverRound(coverQuestion(51,1,{private:true})),hold=null;
   ctx.fetch=async(url,opts={})=>{
@@ -3218,15 +3203,17 @@ for(const lang of ['en','uk']){
    return res(404,{error:'Not found'});
   };
   await ctx.loadCovers();
-  // A private question: no photo address is fetched before Show, and only Not sure can be sent.
+  // A private question is shown directly: img src, no Show button, and every answer can be sent at once.
   const box=nodes['#cover-candidates'].innerHTML;
-  assert.match(box,/data-cover-reveal/);
-  assert.match(box,/<img class="training-photo" hidden data-src="\/api\/admin\/training\/photo\/ph-lake\/preview"/);
-  assert.doesNotMatch(box,/ src="/);
-  assert.match(box,/data-cover-answer="first" data-hotkey="1" disabled/);
+  assert.match(box,/<img class="training-photo" src="\/api\/admin\/training\/photo\/ph-lake\/preview"/);
+  assert.doesNotMatch(box,/data-cover-reveal|data-src=|private-reveal|is-closed/);
+  assert.match(box,/data-cover-answer="first" data-hotkey="1">/);
+  assert.doesNotMatch(box,/data-cover-answer="[^"]*"[^>]*disabled/);
   calls.length=0;
   await ctx.answerCoversTraining('first');
-  assert.equal(calls.length,0);
+  assert.equal(calls[0].url,'/api/admin/training/covers/answer');
+  assert.equal(calls[0].body.answer,'first');
+  calls.length=0;
   await ctx.answerCoversTraining('unsure');
   assert.equal(calls[0].body.answer,'unsure');
   // Later and Finish for today pause the round without claiming it is empty.
