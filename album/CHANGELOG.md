@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-19 — Show each photo's date and place in People and Pets
+- **What:** Photos in People and Pets show "date · place": face groups, the group being named, the quick round, Other faces, pet tiles and the full-size viewer caption. The place is the photo's own, else its event's, else "Place unknown". A year-only photo shows its year, an undated one "Year unknown", and a pet photo still waiting in Sort imports shows the date from its upload.
+- **Why:** The maintainer asked for the date and place to tell similar photos apart.
+- **Checked:** 714 album tests, all interface suites in English and Ukrainian, server tests of the values, and the documentation check. No real photos.
+- **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-19 — Open visible photos full size in Pets and training rounds
 - **What:** "Open full size" in Pets and in training rounds shows the photo again. The admin media route now also serves photos in events that are in the album, to administrators only. Photos deleted for good are still refused.
 - **Why:** The maintainer found a broken image in the Pets viewer in Preview 4.1. The route served hidden photos only, and the earlier test checked only the address.
