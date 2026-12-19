@@ -3021,6 +3021,39 @@ class PeopleReviewTests(AdminBase):
   self.assertEqual(self.request(self.route+'?view=checks')[0],409)
   self.assertEqual(self.request(self.route+'?view=start')[1]['view'],'guided')
 
+ def test_one_directory_browses_named_unnamed_and_postponed_groups(self):
+  self.round_gallery()
+  with opened(self.people.path) as db:
+   db.execute('DELETE FROM hint WHERE query BETWEEN 106 AND 131')
+   db.execute('UPDATE face SET cluster=910 WHERE id BETWEEN 106 AND 119')
+  self.login()
+  route=self.route+'?view=people'
+  all_rows=self.request(route)[1]
+  counts=all_rows['directory']
+  self.assertEqual(all_rows['total'],counts['@named']+counts['@unknown'])
+  self.assertGreater(counts['@named'],0)
+  first=all_rows['groups'][0]
+  self.assertEqual((first['count'],first['events']),(14,14))
+  self.assertEqual(len(all_rows['card']['faces']),12)
+  last=self.request(route+'&offset=12')[1]
+  self.assertEqual(last['groups'][0]['offset'],12)
+  self.assertEqual(last['groups'][-1]['count'],1)
+  named=self.request(route+'&person=@named')[1]
+  self.assertTrue(all(g['member'] for g in named['groups']))
+  name=named['card']['member']
+  individual=self.request(route+'&person='+name)[1]
+  self.assertEqual(individual['total'],named['byMember'][name])
+  self.assertEqual(individual['card']['member'],name)
+  empty=self.request(route+'&person=@unknown')[1]
+  self.assertTrue(all(not g['member'] for g in empty['groups']))
+  self.step(empty,'later',[empty['card']['faces'][0]['id']])
+  later=self.request(route+'&person=@later')[1]
+  self.assertEqual(later['directory']['@later'],1)
+  self.assertEqual(later['total'],1)
+  result=self.step(later,'reopen',[later['card']['faces'][0]['id']])
+  self.assertEqual(result['total'],0)
+  self.assertEqual(self.request(route+'&person=@invalid')[0],400)
+
  def test_discover_counts_whole_groups_and_pages_single_photos_last(self):
   self.round_gallery()
   with opened(self.people.path) as db:

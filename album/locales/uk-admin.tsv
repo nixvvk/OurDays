@@ -628,7 +628,6 @@ Album tools	Інструменти альбому
 Organize	Упорядкування
 Privacy check	Перевірка приватності
 Similar photos	Схожі фото
-Confirm people	Підтвердити людей
 Restore	Відновлення
 Hidden photos	Приховані фото
 Manage	Керування
@@ -708,14 +707,11 @@ Stacks are unavailable.	Серії недоступні.
 Opening…	Відкриваємо…
 Could not confirm sign-out. Reconnect and try signing out again.	Не вдалося підтвердити вихід. Перевірте з’єднання й повторіть спробу.
 No groups waiting	Немає груп для перевірки
-Rules out this name for the whole group. You can identify these faces in Later.	Відхиляє це ім’я для всієї групи. Ви зможете вказати, хто це, у розділі «На потім».
 Select all faces	Вибрати всі обличчя
 Ruled out a suggested name	Відхилено запропоноване ім’я
 None of these are	Ні, це не
 This isn’t	Це не
-Name ruled out. Find these faces in Later under All suggestions.	Ім’я відхилено. Ці обличчя можна знайти в розділі «На потім» серед усіх пропозицій.
 Quick setup	Швидке налаштування
-All groups	Усі групи
 Groups answered	Перевірено груп
 Started the next round of face review	Розпочато наступний раунд перевірки облич
 Optional round	Додатковий раунд
@@ -727,7 +723,6 @@ This fills a gap in the family’s timeline. Check how this person looked at ano
 These photos may be missing a name. Check the faces before adding it.	На цих фото може бракувати імені. Перевірте обличчя, перш ніж додати його.
 These faces look alike. Choose a name only if you recognize them.	Ці обличчя схожі. Виберіть ім’я, лише якщо впізнаєте людину.
 You can stop here. A short extra round is available if you want to improve suggestions.	Можна зупинитися. Щоб покращити підказки, за бажанням пройдіть ще один короткий раунд.
-Your answers are saved. You can always review more faces in All groups.	Ваші відповіді збережено. Ви завжди можете переглянути більше облич у розділі «Усі групи».
 Your answers have updated the suggestions. Start the next round when you’re ready.	Альбом оновив підказки за вашими відповідями. Почніть наступний раунд, коли будете готові.
 Names added this round ·	Імен за раунд ·
 Examples from new events ·	Приклади з нових подій ·
@@ -735,7 +730,6 @@ Try optional round	Додатковий раунд
 Start round	Почати раунд
 Setup complete	Налаштування завершено
 Sort imports	Розібрати імпорт
-Find a relative	Знайти родича
 Follow up on one person	Уточнити збіги для однієї людини
 Review matches	Перевірити збіги
 New relative’s name	Ім’я нового родича
@@ -766,7 +760,6 @@ Start next round	Почати наступний раунд
 Choose event covers	Вибрати обкладинки подій
 Compare a few possible covers per event. Your picks improve the next suggestions.	Порівняйте кілька варіантів для кожної події. Ваш вибір допоможе уточнити наступні пропозиції.
 5 at a time	По 5 за раз
-Name an unfamiliar group and check more photos of that person.	Назвіть людину в групі без імені й перевірте інші її фото.
 Check uncertain groups in three short rounds. Your choices guide the next pass.	Перевірте сумнівні групи за три короткі раунди. Альбом врахує ваш вибір під час наступної перевірки.
 No more close calls. Your event covers are ready.	Більше немає спірних випадків. Обкладинки подій готові.
 You’re all set. Keep the remaining covers as they are or compare more.	Усе готово. Залиште решту обкладинок як є або порівняйте ще кілька.
@@ -1216,6 +1209,18 @@ Checking photo counts…	Підраховуємо фото…
 Some published uploads have no event. Check the album before making changes.	Деякі опубліковані фото не мають події. Перевірте альбом, перш ніж вносити зміни.
 Could not check the counts. Close and reopen to retry.	Не вдалося підрахувати фото. Закрийте й відкрийте знову.
 Each visible picture in a stack counts. Published uploads can include hidden photos and photos in removed events.	Кожен видимий знімок у серії враховано. Серед опублікованих завантажень можуть бути приховані фото та фото з видалених подій.
+Enter a name for the new person.	Введіть ім’я нової людини.
+Rules out this name for the faces shown. Find them in People under Later.	Відхиляє це ім’я для показаних облич. Ви знайдете їх у розділі «Люди» з фільтром «На потім».
+No name yet	Без імені
+Suggested name	Є пропозиція
+All pending	Усі на розгляді
+Check suggestions before turning on automatic naming.	Перевірте пропозиції перед увімкненням автоматичного додавання імен.
+Review a past decision or return selected faces for another look.	Перегляньте попереднє рішення або поверніть вибрані обличчя на повторну перевірку.
+These groups are undecided. Name them now or return them for review.	Ці групи відкладено. Дайте їм ім’я зараз або поверніть на розгляд.
+Start here to teach the album names in short rounds. You can stop after any round.	Почніть із коротких раундів, щоб навчити альбом розпізнавати людей. Ви можете зупинитися після будь-якого раунду.
+Browse suggestions, unnamed faces and groups saved for later.	Переглядайте пропозиції, обличчя без імен та відкладені групи.
+Your answers are saved. You can always review more faces in People.	Відповіді збережено. У розділі «Люди» ви завжди можете переглянути інші обличчя.
+Name ruled out. Find these faces in People under Later.	Ім’я відхилено. Ці обличчя є в розділі «Люди» з фільтром «На потім».
 Choose photos from one or more groups to give them the same name. Untick any wrong photos. Similar photos are suggestions only.	Виберіть фото з однієї чи кількох груп, щоб дати їм одне ім’я. Зніміть позначки з зайвих фото. Схожість лише допомагає з вибором.
 Examples from each import	Приклади з кожного імпорту
 Correct a pet label	Виправити ім’я тварини

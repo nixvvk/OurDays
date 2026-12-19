@@ -283,6 +283,9 @@ for(const lang of ['en','uk']){
   ctx.loadPeople=(...args)=>requests.push(args);
   for(const n of [0,2.1,3,4])ctx.browseRelatives(n);
   assert.deepEqual(requests,[['discover','',24,'',0,true]]);
+  Object.assign(state,{view:'people',person:'@later'});
+  ctx.browseRelatives(1);
+  assert.deepEqual(requests[1],['people','@later',0,'',0,true]);
   const fields=new Map(),buttons=[];
   ctx.document.querySelector=s=>{
    if(!fields.has(s))fields.set(s,{replaceChildren(){buttons.length=0},append(b){buttons.push(b)},querySelector:()=>({})});
@@ -363,7 +366,8 @@ for(const lang of ['en','uk']){
   ctx.document.querySelector=field;
   ctx.document.createElement=()=>({});
   assert.match(html,/data-queue="guided"/);
-  assert.match(html,/data-queue="next"/);
+  assert.match(html,/data-queue="people"/);
+  assert.doesNotMatch(html,/data-queue="(?:discover|next|later)"/);
   const guided={number:1,normal:3,size:10,used:1,newNames:1,events:1,ready:false,more:false,why:'seed'};
   const state={view:'guided',guided,card:{},examples:{anna:48,ben:1}};
   ctx.drawRound(state);
@@ -2676,8 +2680,8 @@ for(const lang of ['en','uk']){
   assert.equal(calls[0].url,'/api/admin/people/auto-name/audit');
   assert.equal(calls[0].body.member,'anna');
   assert.equal(nodes['#autoname-check'].hidden,false);
-  assert.match(nodes['#autoname-check'].innerHTML,/data-src="\/api\/admin\/people\/501\/crop"/);
-  assert.doesNotMatch(nodes['#autoname-check'].innerHTML,/\ssrc="\/api\/admin\/people\/501\/crop"/);
+  assert.doesNotMatch(nodes['#autoname-check'].innerHTML,/data-check-reveal|data-src=/);
+  assert.match(nodes['#autoname-check'].innerHTML,/\ssrc="\/api\/admin\/people\/501\/crop"/);
 
   vm.runInContext(`autoNameCheckAnswers.set('501','yes');autoNameCheckAnswers.set('502','unsure');`,ctx);
   calls.length=0;
@@ -2854,11 +2858,11 @@ for(const lang of ['en','uk']){
   assert.ok(agreement.includes(uk?'Анна':'Anna'),agreement);
   assert.doesNotMatch(agreement,/object Object/);
 
-  // 2. No face starts ticked, and a private face cannot be ticked before Show photo.
+  // 2. All admin previews open directly, and none is selected by default.
   assert.doesNotMatch(list,/\schecked/);
-  assert.match(list,/data-other-face="702" disabled/);
+  assert.doesNotMatch(list,/data-other-face="702" disabled|data-face-reveal/);
   assert.doesNotMatch(list,/data-other-face="701" disabled/);
-  assert.doesNotMatch(list,/\ssrc="[^"]*702/);
+  assert.match(list,/\ssrc="[^"]*702/);
   const card=(member,boxes)=>({dataset:{otherGroup:'g1',otherPhotos:'1'},
    querySelectorAll:()=>boxes.map(([face,disabled])=>({dataset:{otherFace:face},disabled})),
    querySelector:sel=>sel==='[data-other-member]'?{value:member}:sel==='[data-other-new-name]'?{value:'Dana'}:sel==='[data-other-new-group]'?{value:'relatives'}:null});
@@ -2874,6 +2878,13 @@ for(const lang of ['en','uk']){
 
   // After New person the family list is read again, so the new person can be chosen at once.
   calls.length=0;
+  const local={hidden:true,focus(){this.focused=true}};
+  const draft=card('',[]);
+  const lookup=draft.querySelector;
+  draft.querySelector=sel=>sel==='[data-other-error]'?local:lookup(sel);
+  await ctx.decideOtherFace(draft,'new');
+  assert.equal(calls.length,0);
+  assert.ok(local.textContent&&local.focused&&!local.hidden);
   await ctx.decideOtherFace(card('',[['701',false]]),'new');
   assert.equal(calls[0].url,'/api/admin/people/other-faces/decide');
   assert.ok(calls.some(c=>c.url==='/api/admin/members'),'members are reloaded');
@@ -2908,7 +2919,7 @@ for(const lang of ['en','uk']){
   // 6. The check batch uses the admin crop route for the face, and says plainly what Not sure does.
   await ctx.loadAutoNameCheck('anna');
   const batch=nodes['#autoname-check'].innerHTML;
-  assert.doesNotMatch(batch,/elsewhere/);
+  assert.doesNotMatch(batch,/elsewhere|data-check-reveal|data-src=/);
   assert.match(batch,/src="\/api\/admin\/people\/801\/crop"/);
   const notSure=uk?'Не знаю':'Not sure';
   assert.ok(batch.includes(`data-check-ans="unsure">${notSure}<`));

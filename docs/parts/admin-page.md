@@ -22,7 +22,7 @@ Leave this tab open for a completion message. Where browser notifications are av
 - Shows how much waits for the administrator, a nine-point readiness checklist ("Is everything ready?"), and a suggested next step ("Overview").
 - Sorts uploads that were held back at import, including unfinished browser uploads and recorded senders ("Sort imports").
 - Decides on photos the privacy checks flagged ("Privacy check").
-- Confirms who is in a face ("Confirm people", "Find a relative"), when the optional face index exists.
+- Confirms who is in a face ("Quick setup", "People"), when the optional face index exists.
 - Reviews and arranges series of near-identical photos ("Similar photos").
 - Chooses event covers ("Event covers").
 - Sets exact, year-only, or unknown dates for photos or entire events with preview and Undo ("Fix dates").
@@ -109,7 +109,7 @@ Short rounds of up to 10 questions across five modules (Documents and screenshot
 | "Later" / "Finish for today" | Closes the active round view without discarding saved answers. | n/a |
 | "Run history" → "Undo this run" / "Restore previous rule" | Lists automatic runs (`GET /runs`), reverses a run per group (`POST /runs/<id>/undo`, reporting restored counts and skipped reasons `laterEdit`, `laterUndo`, `changed`), or restores an earlier rule version (`POST /restore`). | n/a |
 | "Hidden by filter" (`#training-hidden`) | Lists photos auto-hidden by Documents or Private content (`GET /api/admin/training/hidden`), each photo shown directly (the list is emptied on logout). "This is an ordinary photo" / "Return to the family album" (`POST /api/admin/training/hidden/return`) removes only that filter's hold, teaches the filter not to hide it again, pauses auto-hide for that filter until verified again (without stopping a check already running), and reports any photos still hidden for another reason. | Hide again on the album or Privacy check |
-| "Other faces" (`#training-other-faces`) | Browse 24 groups per page with "Previous page" and "Next page". Lists unnamed face groups sorted by photo count (`GET /api/admin/people/other-faces`) showing up to 6 faces, photo and event counts, years, and frequent companions. No face starts ticked: the administrator ticks the faces they looked at, and a private face can be ticked only after "Show photo". "This is…" starts at a blank "Choose a person" and its Confirm stays disabled until a person is chosen; the family list is read when Other faces opens. Confirming "This is…" or "New person" (defaults to Relatives) confirms only ticked faces on the card and sends remaining faces to short rounds; non-naming actions (`later`, `not_relative`, `return`) omit `faces` and act on the whole group. On the Faces card, when `readerConfigured === false`, the page shows "No face reader set up." | "Not a relative" / face checks |
+| "Other faces" (`#training-other-faces`) | Browse 24 groups per page with "Previous page" and "Next page". Lists unnamed face groups sorted by photo count (`GET /api/admin/people/other-faces`) showing up to 6 faces, photo and event counts, years, and frequent companions. All admin crops are visible. Tick the faces you have checked. If the selection or a new name is missing, a message appears on the card. "This is…" starts at a blank "Choose a person" and its Confirm stays disabled until a person is chosen; the family list is read when Other faces opens. Confirming "This is…" or "New person" (defaults to Relatives) confirms only ticked faces on the card and sends remaining faces to short rounds; non-naming actions (`later`, `not_relative`, `return`) omit `faces` and act on the whole group. On the Faces card, when `readerConfigured === false`, the page shows "No face reader set up." | "Not a relative" / face checks |
 | "Automatic naming" (`#training-autoname`) | Shows per-person honest audit bounds (`checked N of M, no errors, upper bound X%`) from `GET /api/admin/people/auto-name`. The upper bound is shown only once a check has finished; before that only the progress (`checked N of M needed`). A "Not sure" answer in a running check means that check cannot pass, and a new check is needed later. Before starting, optionally select "Apply this name automatically if the check passes". You can cancel this choice during verification. Otherwise turn it on yourself after the check passes. One confirmed error pauses automatic naming. The page marks system-assigned faces "Set by the system" with one-click "Remove name" (`POST /api/admin/people/auto-name/remove`). Each card says how many names the system set and how many faces no check has used yet (`audit.remaining`). "Show more system names" asks for the next page with `?member=…&offset=…` until `nextOffset` is null; after a removal the list starts again from the first page. After a failed or inconclusive check, "Start a new check" requires at least 100 fresh candidates. | "Turn off automatic naming" / "Remove name" |
 
 #### Sort imports (`#admin-held`)
@@ -159,28 +159,28 @@ Proposals made by the checks that run on the home server: "Possible documents" a
 | "Keep selected" / "Keep for this check" | Clears only this check's hold. If a photo is still hidden for another reason (or manually), it stays hidden and the notice reports how many remain hidden; use "Hidden photos" for a global restore. Closes the proposal for good. | Hide it again in the event editor. A fresh check can flag it again. |
 | "Open larger" | Opens the larger picture in a new tab. | n/a |
 
-#### Confirm people (`?people=1`) and Find a relative (`?people=discover`)
+#### Quick setup (`?people=1`) and People (`?people=discover`)
 
 These tools appear only when the optional private face index is installed. Without it the page shows "Off" or "No faces indexed" under "Experimental tools" in the settings and hides both entries. A name is never given automatically: only an administrator confirms it. Details of the index are in [Recognition](recognition.md).
 
 | Control | What it does | Undo |
 |---|---|---|
-| Tabs "Face checks", "Quick setup", "Find a relative", "All groups", "Later", "Reviewed" | Choose the queue. "Face checks" shows only when a check run exists. | n/a |
+| Tabs "Face checks", "Quick setup", "People", "Reviewed" | Choose the queue. "Face checks" shows only when a check run exists. | n/a |
 | "Short rounds for" | Focus on one person. Use "Check accuracy and automatic naming" to check that person without leaving the review. | n/a |
-| "Find a relative" | Page through unnamed groups by photo count. Check how many different photos and events each group covers. Open one to review the examples. | n/a |
+| "People" | Page through suggested and unnamed groups by photo count. Check how many different photos and events each group covers. Open one to review the examples. | n/a |
 | "Pets · confirmed examples" | Select a pet to see pending suggestions. If there are none, use "Browse unnamed groups" and choose the pet below the examples. Imported photo tags alone do not teach pet recognition. | n/a |
-| "All suggestions" | The list includes unnamed groups. The number beside each name counts questions proposing that name. A selected name filters both the questions and the confirmation count. During an update the page keeps the filter. You can still review follow-ups from Other faces. When no card is open the page checks again automatically. If a job failed, open Training to check it. | n/a |
+| "All pending", "Suggested name", "No name yet", "Later" | The list shows pending groups by default. Choose a filter or a specific name. Later holds undecided groups until you name or reopen them. A completed setup does not require clearing the list. | n/a |
 | "Yes, confirm", "No", "Not sure", "Choose a different person" with "Save correct name" | Answer one face check. | "Undo last decision" |
 | "Confirm selected" with a pet under "Pets" | Adds the pet to the selected photos. Only confirmed pet examples inform pet suggestions, which always need a human decision. This uses boxes already found by the face reader and can miss animals. Pet examples do not train human recognition or count toward automatic naming. | "Undo last decision" or reopen under "Reviewed" |
 | "Confirm selected" with a name | Confirms the ticked faces as that person. Adds the name to those photos' people and teaches later suggestions. | "Undo last decision" |
-| "This isn't X" / "None of these are X" | Rules out that name for the whole group. The faces go to "Later". | "Undo last decision" |
+| "This isn't X" / "None of these are X" | Rules out that name for all examples shown. The faces go to "Later". | "Undo last decision" |
 | "Review later" | Puts ticked faces in "Later". | "Undo last decision" |
 | "Not a family member" | Sets ticked faces aside as not family. Their photos are not hidden. | "Return to review" or "Undo last decision" |
 | "Return to review" | Reopens faces from "Later" or "Reviewed". | "Undo last decision" |
 | "Select all faces", "Refresh groups", "Previous group", "Next group", "View full photo", "Close picture" | Navigate and inspect. | n/a |
 | "Start round N", "Try optional round N" | Start the next short round (up to ten groups). | n/a |
 | "Review matches" | Follows one person across more groups. | n/a |
-| "Add to family" (under "Find a relative") | Adds a new person to the family list. Asks first. The name appears on all devices; no photo is tagged until you confirm faces. | Edit the Family list (a person with no photos can be removed) |
+| "Add to family" (under "People") | Adds a new person to the family list. Asks first. The name appears on all devices; no photo is tagged until you confirm faces. | Edit the Family list (a person with no photos can be removed) |
 | "Undo last decision" | Takes back your last decision. | None |
 
 Library tags stay in place; setting faces aside never hides their photos.
@@ -354,7 +354,7 @@ Below that sits a table of the last 200 recorded actions: time, administrator, w
 | Count waiting items | Overview | Yes | n/a |
 | Sort held uploads | Sort imports | Yes | Yes, the last step |
 | Decide on flagged photos | Privacy check | Yes | Yes, by hiding or returning |
-| Confirm faces | Confirm people, Find a relative | Yes | Last decision |
+| Confirm faces | Quick setup, People | Yes | Last decision |
 | Review and build series | Similar photos | Yes | Mostly, see the table |
 | Choose covers | Event covers | Yes | Last choice |
 | Fix photo dates | Fix dates | Yes | Last change (Undo) |
