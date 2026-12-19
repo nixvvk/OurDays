@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace OurDays.Import;
 
 public sealed record SavedRule(string Label, string? MemberId, bool KeepOut, bool WithOthers = false);
-public sealed record SavedChoice(string Relative, string[] Members, string? FallbackDate);
+public sealed record SavedChoice(string Relative, string[] Members, string? FallbackDate, bool Recognize = false);
 public sealed record SavedZone(string Relative, string ZoneId);
 
 public sealed record PendingItem(
@@ -15,7 +15,8 @@ public sealed record PendingItem(
     string[] Members,
     string? DateHint,
     string? Location,
-    string[] People);
+    string[] People,
+    bool Recognize = false);
 
 public sealed record PendingBatch(
     string BatchId,
@@ -24,7 +25,23 @@ public sealed record PendingBatch(
     string Root,
     PendingItem[] Items,
     string[] Acknowledged,
-    string[]? AllowedSourceIds = null);
+    string[]? AllowedSourceIds = null,
+    string[]? SkippedIds = null);
+
+public sealed record SavedSentItem(string Id, string Revision);
+
+public sealed record SavedDelivery(
+    string Run,
+    string Source,
+    string LibraryId,
+    string Root,
+    string[] Batches,
+    SavedSentItem[] Sent,
+    bool Sealed = false,
+    int EarlierAdded = 0,
+    int EarlierAlreadyInAlbum = 0,
+    int EarlierWaiting = 0,
+    int EarlierFailed = 0);
 
 public sealed record SavedReceipt(string Revision, string Outcome);
 
@@ -48,9 +65,13 @@ public sealed record SavedAlbumState(
     string[]? WithOthersMembers = null,
     SavedChoice[]? AloneChoices = null,
     bool IncludeArchived = false,
-    bool IncludePets = true)
+    bool IncludePets = true,
+    bool IncludeUnlabelled = false,
+    SavedDelivery? Delivery = null)
 {
     public const int CurrentVersion = 2;
+    public bool HasUnfinishedWork => Pending != null || Delivery != null;
+    public bool ProcessingOnAlbum => Pending == null && Delivery is { Sealed: true, Sent.Length: > 0 };
 }
 
 public sealed record ResumeReport(
@@ -135,7 +156,7 @@ public static class SkippedReport
     }
 }
 
-public sealed record SendOutcome(Summary Summary, ResumeReport Resume, SkippedFile[] Skipped);
+public sealed record SendOutcome(Summary Summary, ResumeReport Resume, SkippedFile[] Skipped, string? Warning = null);
 
 public sealed class StateStore
 {
@@ -183,6 +204,7 @@ public sealed class StateStore
                         Address = normalized,
                         Generation = generation,
                         Pending = null,
+                        Delivery = null,
                         Receipts = new Dictionary<string, SavedReceipt>(StringComparer.Ordinal)
                     }
                     : parsed with { Address = normalized };
@@ -201,6 +223,7 @@ public sealed class StateStore
                         AlbumId = albumId,
                         Generation = generation,
                         Pending = null,
+                        Delivery = null,
                         Receipts = new Dictionary<string, SavedReceipt>(StringComparer.Ordinal)
                     };
                 }
@@ -224,7 +247,7 @@ public sealed class StateStore
             try
             {
                 var state = ReadFile(file, expectedAddress: null, expectedAlbumId: null);
-                if (state.Pending == null) continue;
+                if (!state.HasUnfinishedWork) continue;
                 var stamp = File.GetLastWriteTimeUtc(file);
                 if (stamp >= bestTime) { best = state; bestTime = stamp; }
             }
@@ -276,8 +299,8 @@ public sealed class StateStore
         string path = PathFor(address, albumId);
         if (!File.Exists(path)) return;
         var existing = ReadFile(path, expectedAddress: null, expectedAlbumId: albumId);
-        if (existing.Pending == null) return;
-        Save(existing with { Pending = null });
+        if (existing.Pending == null && existing.Delivery == null) return;
+        Save(existing with { Pending = null, Delivery = null });
     }
 
     private static SavedAlbumState ReadFile(string path, string? expectedAddress, string? expectedAlbumId)

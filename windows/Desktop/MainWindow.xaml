@@ -122,6 +122,34 @@
                                 <TextBlock x:Name="TrashedHint" FontSize="13" Margin="0,4,0,0" Foreground="{StaticResource Muted}" Visibility="Collapsed"/>
                             </StackPanel>
                         </Border>
+                        <Border x:Name="UnlabelledPanel" Background="#EAF2ED" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">
+                            <StackPanel>
+                                <CheckBox x:Name="IncludeUnlabelledCheck" Content="Include photos without names" FontWeight="SemiBold" Checked="UnlabelledToggled" Unchecked="UnlabelledToggled"/>
+                                <TextBlock x:Name="UnlabelledHint" FontSize="13" Margin="0,4,0,0" Foreground="{StaticResource Muted}" Text="The album checks these photos privately. Confirmed names or verified face matches can join the album; the rest wait in Sort imports."/>
+                                <TextBlock x:Name="UnlabelledFaceWarning" FontSize="13" Margin="0,4,0,0" Foreground="#883913" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="CreateMemberPanel" Background="#EAF2ED" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">
+                            <Expander x:Name="CreateMemberExpander" Header="Add a family member or pet to this album" FontWeight="SemiBold">
+                                <StackPanel Margin="0,8,0,0" TextElement.FontWeight="Normal">
+                                    <WrapPanel VerticalAlignment="Center" Margin="0,0,0,6">
+                                        <TextBox x:Name="NewMemberNameBox" Width="185" MaxLength="40" Margin="0,0,8,4" AutomationProperties.Name="New member name" ToolTip="Member or pet name (up to 40 characters)"/>
+                                        <ComboBox x:Name="NewMemberGroupPicker" Width="150" Padding="6" Margin="0,0,8,4" SelectedIndex="0" AutomationProperties.Name="New member group">
+                                            <ComboBoxItem x:Name="GroupFamilyItem" Tag="family">Family</ComboBoxItem>
+                                            <ComboBoxItem x:Name="GroupRelativesItem" Tag="relatives">Relatives</ComboBoxItem>
+                                            <ComboBoxItem x:Name="GroupFriendsItem" Tag="friends">Friends</ComboBoxItem>
+                                            <ComboBoxItem x:Name="GroupPetsItem" Tag="pets">Pets</ComboBoxItem>
+                                        </ComboBox>
+                                    </WrapPanel>
+                                    <WrapPanel VerticalAlignment="Center">
+                                        <TextBox x:Name="CreateMemberAdminNameBox" Width="155" Margin="0,0,8,4" AutomationProperties.Name="Administrator name (optional)" ToolTip="Administrator name (leave blank for shared password)"/>
+                                        <PasswordBox x:Name="CreateMemberPasswordBox" Width="165" Padding="8,6" Margin="0,0,8,4" AutomationProperties.Name="Administrator password" ToolTip="Administrator password"/>
+                                        <Button x:Name="CreateMemberButton" Style="{StaticResource Primary}" Content="Add member" Click="CreateMemberClick" Margin="0,0,0,4"/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="CreateMemberHint" FontSize="13" Margin="0,4,0,0" Foreground="{StaticResource Muted}" Text="Uses a one-time administrator sign-in over HTTPS and signs out before any photos are sent."/>
+                                </StackPanel>
+                            </Expander>
+                        </Border>
                         <TextBlock Name="LabelsNote"/>
                         <CheckBox x:Name="IncludePetsCheck" IsChecked="True" Margin="0,6,0,4" Visibility="Collapsed" Checked="PetsToggled" Unchecked="PetsToggled"/>
                         <TextBlock x:Name="RuleConflictNote" Foreground="#883913" FontSize="13" Margin="0,4,0,6" Visibility="Collapsed"/>
@@ -155,6 +183,7 @@
                                     <TextBlock x:Name="MissingDateLabel" Text="Missing date" VerticalAlignment="Center"/>
                                     <DatePicker x:Name="Date" Width="150" Margin="8,3,12,3" VerticalAlignment="Center" AutomationProperties.Name="Optional fallback date"/>
                                     <Button x:Name="ApplyCheckedButton" Style="{StaticResource Primary}" Content="Apply to checked" Click="TagClick"/>
+                                    <Button x:Name="ApplyUnlabelledButton" Content="Send checked without names" Click="TagUnlabelledClick" Visibility="Collapsed"/>
                                     <Button x:Name="RemoveCheckedButton" Content="Remove checked" Click="RemoveClick"/>
                                 </WrapPanel>
                                 <TextBlock x:Name="TagsHelp" FontSize="13">Tags replace earlier choices. The optional date fills in at noon only if the file and Takeout both lack a date.</TextBlock>
@@ -178,6 +207,14 @@
                     <StackPanel Name="SendPage" Visibility="Collapsed">
                         <TextBlock x:Name="DestinationName" Style="{StaticResource Section}"/>
                         <TextBlock x:Name="Details" FontSize="17" LineHeight="29" Margin="0,8,0,18"/>
+                        <Border x:Name="BackgroundHandoffPanel" Background="#E4F2EE" Padding="16" CornerRadius="10" Margin="0,0,0,14" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="HandoffTitle" FontWeight="SemiBold" Foreground="#1F564B" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="HandoffSubtitle" Margin="0,4,0,8" FontSize="14" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                                <StackPanel x:Name="ProcessingStagesPanel" Margin="0,2,0,4"/>
+                                <TextBlock x:Name="HandoffEta" FontSize="13" Margin="0,4,0,0" Foreground="{StaticResource Muted}"/>
+                            </StackPanel>
+                        </Border>
                         <Border x:Name="AloneBanner" Background="#FFF1DF" Padding="14" CornerRadius="10" Margin="0,0,0,14" Visibility="Collapsed">
                             <StackPanel>
                                 <TextBlock x:Name="AloneStatus" FontWeight="SemiBold" Foreground="#793C1B"/>

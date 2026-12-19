@@ -303,6 +303,14 @@ try
     await CheckEmptyMemberConnectAndDeletedStatus(root.FullName);
     Console.WriteLine("Windows empty-member album connection and deleted batch status handling passed.");
 
+    // W8: Background import queue (/queue + /runs/status), 5-stage processing progress, recoverHandoff, early close, and blocked/fallback handling.
+    await CheckBackgroundQueueAndRecovery(root.FullName);
+    Console.WriteLine("Windows background import queue, 5-stage processing progress, durable handoff recovery and blocked/fallback handling passed.");
+
+    // W9: Unlabelled folder & Takeout import (recognize: true) and in-app member creation (POST /api/admin/import/members).
+    await CheckUnlabelledImportAndCreateMembers(root.FullName);
+    Console.WriteLine("Windows unlabelled folder/Takeout import (recognize: true) and in-app member creation passed.");
+
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())
     {
@@ -3384,6 +3392,1140 @@ static async Task CheckEmptyMemberConnectAndDeletedStatus(string parentRoot)
         var unknownSel = new Selection(lib, unknownDest);
         unknownSel.Assign(lib.Photos.Single(p => p.Relative == "p1.jpg"), [unknownDest.Info.Members[0]]);
         await Refused(() => unknownClient.Send(unknownSel, "w7-key", null, default), "PollBatch must reject unknown file status");
+    }
+}
+
+static async Task CheckBackgroundQueueAndRecovery(string parentRoot)
+{
+    var pollFast = TimeSpan.FromMilliseconds(5);
+
+    // 1. Multi-batch background queue (5 photos across 3 batches, MaxBatch=2) with 5-stage processingProgress & diverse receipts.
+    {
+        var folder = Path.Combine(parentRoot, "w8-bg-multi");
+        var sdir = Path.Combine(parentRoot, "w8-bg-multi-state");
+        Directory.CreateDirectory(folder);
+        for (int i = 1; i <= 5; i++)
+            File.WriteAllText(Path.Combine(folder, $"p{i}.jpg"), $"bg-multi-{i}");
+
+        var server = new BackgroundQueueSimulated
+        {
+            BackgroundImport = true,
+            ProcessingProgress = true,
+            MaxBatch = 2
+        };
+        var store = new StateStore(sdir);
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5));
+        var dest = await client.Connect("https://bg-multi.home.test/");
+        Check(dest.Info.BackgroundImport && dest.Info.ProcessingProgress, "Connect parses backgroundImport and processingProgress");
+
+        var lib = Library.Scan(folder, takeout: false);
+        var sel = new Selection(lib, dest);
+        var ivy = dest.Info.Members[0];
+        foreach (var p in lib.Photos) sel.Assign(p, [ivy]);
+
+        string key = lib.LibraryId("w8-key");
+        string id1 = Library.Digest(key + "\np1.jpg");
+        string id2 = Library.Digest(key + "\np2.jpg");
+        string id3 = Library.Digest(key + "\np3.jpg");
+        string id4 = Library.Digest(key + "\np4.jpg");
+        string id5 = Library.Digest(key + "\np5.jpg");
+        server.SettledFileStatuses[id1] = "published";
+        server.SettledFileStatuses[id2] = "published";
+        server.SettledFileStatuses[id3] = "deleted";
+        server.SettledFileStatuses[id4] = "document";
+        server.SettledFileStatuses[id5] = "error";
+
+        var snapshots = new List<BackgroundRunProgress>();
+        var outcome = await client.SendWithState(sel, "w8-key", store, null, default,
+            runProgress: new SynchronousProgress<BackgroundRunProgress>(snapshots.Add),
+            pollInterval: pollFast);
+
+        Check(server.FinishCalls == 0 && server.QueueCalls == 3 && server.BatchesCreated == 3,
+            $"expected 3 /queue calls and 0 /finish calls, got queue={server.QueueCalls}, finish={server.FinishCalls}");
+        Check(server.RunTokensSeen.Count == 1 && System.Text.RegularExpressions.Regex.IsMatch(server.RunTokensSeen.Single(), @"\A[a-f0-9]{32}\z"),
+            "single 32-lowercase-hex run token shared across all 3 batches");
+        Check(server.SealCountsSeen.SequenceEqual([5]), $"expected seal=5 sent once, got [{string.Join(",", server.SealCountsSeen)}]");
+        Check(outcome.Summary == new Summary(2, 1, 1, 1), $"expected Summary(2,1,1,1), got {outcome.Summary}");
+        Check(snapshots.Any(s => s.HandedOff && !s.TrackingProcessing && s.Checked < s.Total), "observed intake check progress snapshot");
+        Check(snapshots.Any(s => s.HandedOff && s.TrackingProcessing && s.Stages.Count == 5 && s.SecondsRemaining == 42),
+            "observed 5-stage processing progress snapshot with ETA");
+        var lastSnap = snapshots.Last();
+        Check(lastSnap.TrackingProcessing && lastSnap.Stages.All(s => s.Done == s.Total && !s.Active && !s.Failed),
+            "all 5 stages completed on final snapshot");
+        Check(lastSnap.Stages.Select(s => s.Label(false)).SequenceEqual(
+            ["Documents and screenshots", "Privacy", "Face recognition", "Similar photos", "Event covers"]),
+            "English 5-stage labels");
+        Check(lastSnap.Stages.Select(s => s.Label(true)).SequenceEqual(
+            ["Документи й знімки екрана", "Приватність", "Розпізнавання облич", "Схожі фото", "Обкладинки подій"]),
+            "Ukrainian 5-stage labels");
+
+        var saved = store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!;
+        Check(saved.Pending == null && saved.Delivery == null && !saved.HasUnfinishedWork, "Delivery and Pending cleared after completion");
+        Check(saved.Receipts[id1].Outcome == "confirmed"
+            && saved.Receipts[id2].Outcome == "confirmed"
+            && saved.Receipts[id3].Outcome == "confirmed"
+            && saved.Receipts[id4].Outcome == "waiting"
+            && saved.Receipts[id5].Outcome == "failed",
+            "per-photo receipts collected accurately after background completion");
+    }
+
+    // 2. Crash / lost reply right after server accepted POST /queue (recoverHandoff via {"run", "batch"}).
+    {
+        var folder = Path.Combine(parentRoot, "w8-lost-handoff");
+        var sdir = Path.Combine(parentRoot, "w8-lost-handoff-state");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "a.jpg"), "handoff-a");
+        File.WriteAllText(Path.Combine(folder, "b.jpg"), "handoff-b");
+
+        var server = new BackgroundQueueSimulated
+        {
+            BackgroundImport = true,
+            ProcessingProgress = true,
+            DropFirstQueueReplyAfterAccept = true
+        };
+        var store = new StateStore(sdir);
+        using (var c1 = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5)))
+        {
+            var d1 = await c1.Connect("https://lost-handoff.home.test/");
+            var l1 = Library.Scan(folder, takeout: false);
+            var s1 = new Selection(l1, d1);
+            foreach (var p in l1.Photos) s1.Assign(p, [d1.Info.Members[0]]);
+            try
+            {
+                await c1.SendWithState(s1, "w8-lh-key", store, null, default, pollInterval: pollFast);
+                throw new Exception("expected simulated lost /queue reply cancellation");
+            }
+            catch (OperationCanceledException) { }
+        }
+
+        var crashedState = store.Load(new Uri("https://lost-handoff.home.test/"), server.AlbumId, server.Generation)!;
+        Check(crashedState.Pending != null && crashedState.Delivery is { Sealed: false, Sent.Length: 0 },
+            "crashed checkpoint retains unsealed Delivery + Pending with acknowledged IDs");
+        Check(server.TotalUploads == 2 && server.QueueCalls == 1 && server.BatchesCreated == 1,
+            "first run uploaded 2 files and server accepted 1 queue call before lost reply");
+
+        // Reopen and resume: recoverHandoff queries {"run", "batch"}, sees accepted=2, never re-uploads or re-queues!
+        using (var c2 = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5)))
+        {
+            var d2 = await c2.Connect("https://lost-handoff.home.test/");
+            var l2 = Library.Scan(folder, takeout: false);
+            var s2 = new Selection(l2, d2);
+            s2.RestoreFrom(store.Load(d2.Address, d2.Info.AlbumId, d2.Info.Generation)!);
+            var resumed = await c2.SendWithState(s2, "w8-lh-key", store, null, default, pollInterval: pollFast);
+            Check(resumed.Summary == new Summary(2, 0, 0, 0), $"expected Summary(2,0,0,0), got {resumed.Summary}");
+            Check(server.BatchLookupCalls == 1 && server.TotalUploads == 2 && server.QueueCalls == 1 && server.BatchesCreated == 1,
+                $"recoverHandoff must not re-upload or create/queue another batch (lookups={server.BatchLookupCalls}, uploads={server.TotalUploads}, queue={server.QueueCalls}, batches={server.BatchesCreated})");
+        }
+        var finalState = store.Load(new Uri("https://lost-handoff.home.test/"), server.AlbumId, server.Generation)!;
+        Check(!finalState.HasUnfinishedWork && finalState.Receipts.Count == 2, "lost handoff recovered and completed cleanly");
+    }
+
+    // 3. Crash between Batch 1 and Batch 2 + early close after seal followed via FollowDelivery without rescanning folder.
+    {
+        var folder = Path.Combine(parentRoot, "w8-two-batch-resume");
+        var sdir = Path.Combine(parentRoot, "w8-two-batch-state");
+        Directory.CreateDirectory(folder);
+        for (int i = 1; i <= 4; i++)
+            File.WriteAllText(Path.Combine(folder, $"m{i}.jpg"), $"two-batch-{i}");
+
+        var server = new BackgroundQueueSimulated
+        {
+            BackgroundImport = true,
+            ProcessingProgress = true,
+            MaxBatch = 2
+        };
+        var store = new StateStore(sdir);
+
+        // Interrupt right after Batch 1 is queued (before Batch 2 is created).
+        using (var c1 = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5)))
+        {
+            using var cts1 = new CancellationTokenSource();
+            server.OnAfterQueue = () => { if (server.QueueCalls == 1) cts1.Cancel(); };
+            var d1 = await c1.Connect("https://two-batch.home.test/");
+            var l1 = Library.Scan(folder, takeout: false);
+            var s1 = new Selection(l1, d1);
+            foreach (var p in l1.Photos) s1.Assign(p, [d1.Info.Members[0]]);
+            try { await c1.SendWithState(s1, "w8-2b-key", store, null, cts1.Token, pollInterval: pollFast); throw new Exception("missed batch-1 stop"); }
+            catch (OperationCanceledException) { }
+            server.OnAfterQueue = null;
+        }
+        var midState = store.Load(new Uri("https://two-batch.home.test/"), server.AlbumId, server.Generation)!;
+        Check(midState.Delivery is { Sealed: false, Sent.Length: 2, Batches.Length: 1 } && !midState.ProcessingOnAlbum,
+            "mid-run state holds 1 queued batch in unsealed Delivery");
+
+        // Resume, let Batch 2 upload & seal, then simulate user clicking "Finish in background" (early close after seal!).
+        using (var c2 = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5)))
+        {
+            using var cts2 = new CancellationTokenSource();
+            var d2 = await c2.Connect("https://two-batch.home.test/");
+            var l2 = Library.Scan(folder, takeout: false);
+            var s2 = new Selection(l2, d2);
+            s2.RestoreFrom(store.Load(d2.Address, d2.Info.AlbumId, d2.Info.Generation)!);
+            var stopAfterHandoff = new SynchronousProgress<BackgroundRunProgress>(bg =>
+            {
+                if (bg.HandedOff) cts2.Cancel();
+            });
+            try { await c2.SendWithState(s2, "w8-2b-key", store, null, cts2.Token, runProgress: stopAfterHandoff, pollInterval: pollFast); throw new Exception("missed early-close stop"); }
+            catch (OperationCanceledException) { }
+        }
+        var sealedState = store.Load(new Uri("https://two-batch.home.test/"), server.AlbumId, server.Generation)!;
+        Check(sealedState.ProcessingOnAlbum && sealedState.Delivery is { Sealed: true, Sent.Length: 4, Batches.Length: 2 },
+            "early close after seal leaves ProcessingOnAlbum=true with 4 sealed items");
+        Check(server.TotalUploads == 4 && server.QueueCalls == 2 && server.RunTokensSeen.Count == 1,
+            "Batch 1 was not re-uploaded and Batch 2 shared the same run token");
+
+        // FollowDelivery completes tracking and receipt collection WITHOUT opening or scanning the photo folder!
+        Directory.Delete(folder, recursive: true);
+        using (var c3 = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5)))
+        {
+            var followed = await c3.FollowDelivery(new Uri("https://two-batch.home.test/"), store, pollInterval: pollFast);
+            Check(followed.Summary == new Summary(4, 0, 0, 0), $"FollowDelivery expected Summary(4,0,0,0), got {followed.Summary}");
+        }
+        var doneState = store.Load(new Uri("https://two-batch.home.test/"), server.AlbumId, server.Generation)!;
+        Check(!doneState.HasUnfinishedWork && doneState.Receipts.Count == 4, "FollowDelivery cleared Delivery and saved all 4 receipts");
+    }
+
+    // 4. Blocked batch / attention status reports actionable message (including failureCodes when provided).
+    {
+        var folder = Path.Combine(parentRoot, "w8-blocked");
+        var sdir = Path.Combine(parentRoot, "w8-blocked-state");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "x.jpg"), "blocked-x");
+
+        var server = new BackgroundQueueSimulated
+        {
+            BackgroundImport = true,
+            ProcessingProgress = false,
+            SimulateAttentionBlocked = true,
+            AttentionFailureCodes = ["storage_read_only"]
+        };
+        var store = new StateStore(sdir);
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5));
+        var dest = await client.Connect("https://blocked.home.test/");
+        var lib = Library.Scan(folder, takeout: false);
+        var sel = new Selection(lib, dest);
+        sel.Assign(lib.Photos[0], [dest.Info.Members[0]]);
+
+        try
+        {
+            await client.SendWithState(sel, "w8-blk-key", store, null, default, pollInterval: pollFast);
+            throw new Exception("expected attention error on blocked batch");
+        }
+        catch (ImportProblem problem)
+        {
+            Check(problem.Message.Contains("needs attention", StringComparison.Ordinal)
+                && problem.Message.Contains("storage_read_only", StringComparison.Ordinal),
+                $"unexpected blocked message: {problem.Message}");
+        }
+        Check(store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)?.ProcessingOnAlbum == true,
+            "sealed Delivery preserved on attention so photos are not blindly re-uploaded");
+    }
+
+    // 5. Fallback to synchronous /finish when backgroundImport is false.
+    {
+        var folder = Path.Combine(parentRoot, "w8-fallback");
+        var sdir = Path.Combine(parentRoot, "w8-fallback-state");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "f1.jpg"), "fallback-1");
+        File.WriteAllText(Path.Combine(folder, "f2.jpg"), "fallback-2");
+
+        var server = new BackgroundQueueSimulated { BackgroundImport = false, ProcessingProgress = false };
+        var store = new StateStore(sdir);
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5));
+        var dest = await client.Connect("https://fallback.home.test/");
+        Check(!dest.Info.BackgroundImport, "backgroundImport false");
+        var lib = Library.Scan(folder, takeout: false);
+        var sel = new Selection(lib, dest);
+        foreach (var p in lib.Photos) sel.Assign(p, [dest.Info.Members[0]]);
+
+        var outcome = await client.SendWithState(sel, "w8-fb-key", store, null, default, pollInterval: pollFast);
+        Check(outcome.Summary == new Summary(2, 0, 0, 0) && server.FinishCalls == 1 && server.QueueCalls == 0,
+            $"expected synchronous /finish fallback (finish={server.FinishCalls}, queue={server.QueueCalls})");
+    }
+
+    // 6. Blocker 1: a sealed earlier background run ("Finish in background") is followed and cleared, then the new selection is sent!
+    {
+        var folder = Path.Combine(parentRoot, "w8-sealed-then-new");
+        var sdir = Path.Combine(parentRoot, "w8-sealed-then-new-state");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "old1.jpg"), "old-1");
+        File.WriteAllText(Path.Combine(folder, "old2.jpg"), "old-2");
+
+        var server = new BackgroundQueueSimulated { BackgroundImport = true, ProcessingProgress = true };
+        var store = new StateStore(sdir);
+
+        // Run 1: upload and seal old1 + old2, then click "Finish in background" (cancel after handoff).
+        using (var c1 = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5)))
+        {
+            var d1 = await c1.Connect("https://sealed-next.home.test/");
+            var l1 = Library.Scan(folder, takeout: false);
+            var s1 = new Selection(l1, d1);
+            foreach (var p in l1.Photos) s1.Assign(p, [d1.Info.Members[0]]);
+            using var cts1 = new CancellationTokenSource();
+            var stopAfterSeal = new SynchronousProgress<BackgroundRunProgress>(bg => { if (bg.HandedOff) cts1.Cancel(); });
+            try { await c1.SendWithState(s1, "w8-sn-key", store, null, cts1.Token, runProgress: stopAfterSeal, pollInterval: pollFast); throw new Exception("missed handoff stop"); }
+            catch (OperationCanceledException) { }
+        }
+        Check(store.Load(new Uri("https://sealed-next.home.test/"), server.AlbumId, server.Generation)?.ProcessingOnAlbum == true,
+            "Run 1 left a sealed Delivery on disk");
+
+        // Run 2: user reopens later, adds new1.jpg + new2.jpg (andnew2 disappears during upload -> Skipped!), selects ONLY the new photos, and sends!
+        File.WriteAllText(Path.Combine(folder, "new1.jpg"), "new-1");
+        File.WriteAllText(Path.Combine(folder, "new2.jpg"), "new-2");
+        using (var c2 = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5)))
+        {
+            var d2 = await c2.Connect("https://sealed-next.home.test/");
+            var l2 = Library.Scan(folder, takeout: false);
+            var s2 = new Selection(l2, d2);
+            s2.Assign(l2.Photos.Single(p => p.Relative == "new1.jpg"), [d2.Info.Members[0]]);
+            s2.Assign(l2.Photos.Single(p => p.Relative == "new2.jpg"), [d2.Info.Members[0]]);
+            File.Delete(Path.Combine(folder, "new2.jpg")); // simulate missing file in new selection so Skipped list is verified too
+
+            var outcome2 = await c2.SendWithState(s2, "w8-sn-key", store, null, default, pollInterval: pollFast);
+            Check(outcome2.Summary == new Summary(1, 0, 0, 0),
+                $"new selection after sealed delivery must send new1.jpg and report Summary(1,0,0,0), got {outcome2.Summary}");
+            Check(outcome2.Skipped is [{ Relative: "new2.jpg", Reason: SkipReason.Missing }],
+                $"expected new2.jpg in Skipped list, got {outcome2.Skipped.Length}");
+        }
+        var finalSaved = store.Load(new Uri("https://sealed-next.home.test/"), server.AlbumId, server.Generation)!;
+        Check(!finalSaved.HasUnfinishedWork && finalSaved.Receipts.Count == 3 && server.TotalUploads == 3 && server.RunTokensSeen.Count == 2,
+            $"expected both runs settled with 3 receipts and 2 run tokens (receipts={finalSaved.Receipts.Count}, uploads={server.TotalUploads}, runs={server.RunTokensSeen.Count})");
+    }
+
+    // 7. Item 3: processing failure after all photos are placed records receipts, clears Delivery, returns Warning, and never locks future sends.
+    {
+        var folder = Path.Combine(parentRoot, "w8-proc-warn");
+        var sdir = Path.Combine(parentRoot, "w8-proc-warn-state");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "p1.jpg"), "proc-1");
+
+        var server = new BackgroundQueueSimulated
+        {
+            BackgroundImport = true,
+            ProcessingProgress = true,
+            SimulateProcessingAttention = true
+        };
+        var store = new StateStore(sdir);
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5));
+        var dest = await client.Connect("https://proc-warn.home.test/");
+        var lib1 = Library.Scan(folder, takeout: false);
+        var sel1 = new Selection(lib1, dest);
+        sel1.Assign(lib1.Photos[0], [dest.Info.Members[0]]);
+
+        var outcome1 = await client.SendWithState(sel1, "w8-pw-key", store, null, default, pollInterval: pollFast);
+        Check(outcome1.Summary == new Summary(1, 0, 0, 0) && !string.IsNullOrEmpty(outcome1.Warning),
+            $"expected placed photo Summary(1,0,0,0) with processing warning, got summary={outcome1.Summary}, warning='{outcome1.Warning}'");
+        var after1 = store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!;
+        Check(!after1.HasUnfinishedWork && after1.Receipts.Count == 1,
+            "processing failure after placement must clear Delivery and record receipts");
+
+        // Subsequent send of a new photo succeeds cleanly without repeating old error.
+        server.SimulateProcessingAttention = false;
+        File.WriteAllText(Path.Combine(folder, "p2.jpg"), "proc-2");
+        var lib2 = Library.Scan(folder, takeout: false);
+        var sel2 = new Selection(lib2, dest);
+        sel2.Assign(lib2.Photos.Single(p => p.Relative == "p2.jpg"), [dest.Info.Members[0]]);
+        var outcome2 = await client.SendWithState(sel2, "w8-pw-key", store, null, default, pollInterval: pollFast);
+        Check(outcome2.Summary == new Summary(1, 0, 0, 0) && outcome2.Warning == null,
+            $"second send after processing warning must succeed cleanly, got {outcome2.Summary}, warning='{outcome2.Warning}'");
+    }
+
+    // 8. Item 6: crash between server seal and local Sealed=true treats "already sealed" as sealed on next send + new photo.
+    {
+        var folder = Path.Combine(parentRoot, "w8-crash-seal");
+        var sdir = Path.Combine(parentRoot, "w8-crash-seal-state");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "s1.jpg"), "seal-1");
+
+        var server = new BackgroundQueueSimulated
+        {
+            BackgroundImport = true,
+            ProcessingProgress = true,
+            DropFirstSealReplyAfterServerSeal = true
+        };
+        var store = new StateStore(sdir);
+        using (var c1 = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5), maxRetries: 0))
+        {
+            var d1 = await c1.Connect("https://crash-seal.home.test/");
+            var l1 = Library.Scan(folder, takeout: false);
+            var s1 = new Selection(l1, d1);
+            s1.Assign(l1.Photos[0], [d1.Info.Members[0]]);
+            try { await c1.SendWithState(s1, "w8-cs-key", store, null, default, pollInterval: pollFast); throw new Exception("missed simulated seal crash"); }
+            catch (ImportProblem) { }
+        }
+        var midState = store.Load(new Uri("https://crash-seal.home.test/"), server.AlbumId, server.Generation)!;
+        Check(midState.Delivery is { Sealed: false, Sent.Length: 1 } && midState.Pending == null,
+            "local state has unsealed Delivery after crash between server seal and local Sealed=true");
+
+        // User adds s2.jpg and sends again: Run 1 is recognized as already sealed on server, finished, and s2.jpg is sent in Run 2!
+        File.WriteAllText(Path.Combine(folder, "s2.jpg"), "seal-2");
+        using (var c2 = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5)))
+        {
+            var d2 = await c2.Connect("https://crash-seal.home.test/");
+            var l2 = Library.Scan(folder, takeout: false);
+            var s2 = new Selection(l2, d2);
+            foreach (var p in l2.Photos) s2.Assign(p, [d2.Info.Members[0]]);
+            var outcome2 = await c2.SendWithState(s2, "w8-cs-key", store, null, default, pollInterval: pollFast);
+            Check(outcome2.Summary == new Summary(1, 1, 0, 0) && server.RunTokensSeen.Count == 2,
+                $"expected 1 added (s2) + 1 already handled (s1) across 2 runs without Invalid request, got {outcome2.Summary}, runs={server.RunTokensSeen.Count}");
+        }
+    }
+
+    // 9. Item 4: handoff crash recovery preserves files skipped before the crash instead of marking them handled.
+    {
+        var folder = Path.Combine(parentRoot, "w8-handoff-skipped");
+        var sdir = Path.Combine(parentRoot, "w8-handoff-skipped-state");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "good.jpg"), "good-bytes");
+        File.WriteAllText(Path.Combine(folder, "vanished.jpg"), "vanished-bytes");
+
+        var server = new BackgroundQueueSimulated
+        {
+            BackgroundImport = true,
+            ProcessingProgress = false,
+            DropFirstQueueReplyAfterAccept = true
+        };
+        var store = new StateStore(sdir);
+        using (var c1 = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5), maxRetries: 0))
+        {
+            var d1 = await c1.Connect("https://handoff-skip.home.test/");
+            var l1 = Library.Scan(folder, takeout: false);
+            var s1 = new Selection(l1, d1);
+            foreach (var p in l1.Photos) s1.Assign(p, [d1.Info.Members[0]]);
+            // Delete vanished.jpg right after scan so it is skipped BEFORE /queue crashes!
+            File.Delete(Path.Combine(folder, "vanished.jpg"));
+            using var cts1 = new CancellationTokenSource();
+            server.OnAfterQueue = () => cts1.Cancel();
+            try { await c1.SendWithState(s1, "w8-hs-key", store, null, default, pollInterval: pollFast); throw new Exception("missed dropped /queue"); }
+            catch (OperationCanceledException) { }
+        }
+        server.OnAfterQueue = null;
+
+        // Resume while vanished.jpg is still missing (or check that a restored file is uploaded / missing file is still reported in Skipped).
+        // Keep vanished.jpg present during scan and delete again before upload so Skipped list reports it on resume!
+        File.WriteAllText(Path.Combine(folder, "vanished.jpg"), "vanished-bytes");
+        using (var c2 = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5)))
+        {
+            var d2 = await c2.Connect("https://handoff-skip.home.test/");
+            var l2 = Library.Scan(folder, takeout: false);
+            var s2 = new Selection(l2, d2);
+            foreach (var p in l2.Photos) s2.Assign(p, [d2.Info.Members[0]]);
+            File.Delete(Path.Combine(folder, "vanished.jpg"));
+            var outcome2 = await c2.SendWithState(s2, "w8-hs-key", store, null, default, pollInterval: pollFast);
+            Check(outcome2.Summary == new Summary(1, 0, 0, 0) && server.TotalUploads == 1,
+                $"expected good.jpg added once without re-upload, got {outcome2.Summary}, uploads={server.TotalUploads}");
+            Check(outcome2.Skipped is [{ Relative: "vanished.jpg", Reason: SkipReason.Missing }],
+                $"skipped file before crash must not be marked handled and must appear in Skipped, got {outcome2.Skipped.Length}");
+        }
+    }
+}
+
+static async Task CheckUnlabelledImportAndCreateMembers(string parentRoot)
+{
+    var pollFast = TimeSpan.FromMilliseconds(5);
+
+    // 1. Plain folder unlabelled import (recognize: true) on an empty-member album + old-server refusal.
+    {
+        var folder = Path.Combine(parentRoot, "w9-plain-unlabelled");
+        var sdir = Path.Combine(parentRoot, "w9-plain-unlabelled-state");
+        Directory.CreateDirectory(Path.Combine(folder, "TripSubfolder"));
+        File.WriteAllText(Path.Combine(folder, "u1.jpg"), "unlabelled-1");
+        File.WriteAllText(Path.Combine(folder, "TripSubfolder", "u2.jpg"), "unlabelled-2");
+
+        // Server without unlabelledImport refuses SetIncludeUnlabelled and AssignUnlabelled.
+        var oldServer = new BackgroundQueueSimulated { Members = [], UnlabelledImport = false };
+        using (var oldClient = new AlbumClient(oldServer))
+        {
+            var oldDest = await oldClient.Connect("https://old-unlabelled.home.test/");
+            var oldLib = Library.Scan(folder, takeout: false);
+            var oldSel = new Selection(oldLib, oldDest);
+            await Refused(() => { oldSel.SetIncludeUnlabelled(true); return Task.CompletedTask; }, "old server refuses SetIncludeUnlabelled");
+            await Refused(() => { oldSel.AssignUnlabelled(oldLib.Photos[0]); return Task.CompletedTask; }, "old server refuses AssignUnlabelled");
+        }
+
+        // Modern server with members: [], unlabelledImport: true, backgroundImport: true.
+        var server = new BackgroundQueueSimulated
+        {
+            Members = [],
+            UnlabelledImport = true,
+            BackgroundImport = true,
+            ProcessingProgress = true
+        };
+        var store = new StateStore(sdir);
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5));
+        var dest = await client.Connect("https://unlabelled.home.test/");
+        Check(dest.Info.Members.Length == 0 && dest.Info.UnlabelledImport, "empty-member album advertises unlabelledImport");
+
+        var lib = Library.Scan(folder, takeout: false);
+        var sel = new Selection(lib, dest);
+        sel.SetIncludeUnlabelled(true);
+        sel.ReapplyWithOthersToChoices();
+        Check(sel.Count == 2 && sel.UnlabelledSelectedCount == 2, $"expected 2 unlabelled folder photos selected, got {sel.Count}");
+
+        // StateStore round-trip preserves IncludeUnlabelled and Recognize choices.
+        sel.AssignUnlabelled(lib.Photos[0], new DateOnly(2026, 7, 10));
+        store.Save(sel.ExportState());
+        var restored = new Selection(lib, dest);
+        restored.RestoreFrom(store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!);
+        Check(restored.IncludeUnlabelled && restored.Count == 2 && restored.UnlabelledSelectedCount == 2
+            && restored.DateHint(lib.Photos[0]) == "2026-07-10T12:00:00",
+            "RestoreFrom preserves IncludeUnlabelled, Recognize choices, and fallback date");
+
+        // Downgrading server before Send refuses before transferring any bytes.
+        server.UnlabelledImport = false;
+        await Refused(() => client.SendWithState(restored, "w9-u-key", store, null, default, pollInterval: pollFast),
+            "downgraded server without unlabelledImport must refuse before upload");
+        Check(server.TotalUploads == 0, "zero bytes sent when unlabelledImport unavailable");
+
+        server.UnlabelledImport = true;
+        var outcome = await client.SendWithState(restored, "w9-u-key", store, null, default, pollInterval: pollFast);
+        Check(outcome.Summary == new Summary(0, 0, 2, 0) && server.RecognizePhotosSeen == 2,
+            $"expected 2 waiting recognize:true photos, got summary={outcome.Summary}, recognize={server.RecognizePhotosSeen}");
+        var afterSend = store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!;
+        Check(afterSend.Receipts.Count == 2 && afterSend.Receipts.Values.All(r => r.Outcome == "waiting"),
+            "held unlabelled photos recorded with waiting receipt");
+    }
+
+    // 2. Takeout export with IncludeUnlabelled=true: unlabelled included, named mapped normally, Keep out/trashed/archived/damaged/unruled-person excluded!
+    {
+        var takeoutDir = Path.Combine(parentRoot, "w9-takeout-unlabelled");
+        var sdir = Path.Combine(parentRoot, "w9-takeout-unlabelled-state");
+        Directory.CreateDirectory(takeoutDir);
+        File.WriteAllText(Path.Combine(takeoutDir, "unlabelled.jpg"), "tk-unlabelled");
+        File.WriteAllText(Path.Combine(takeoutDir, "unlabelled.jpg.json"), """{"title":"unlabelled.jpg"}""");
+        File.WriteAllText(Path.Combine(takeoutDir, "named.jpg"), "tk-named");
+        File.WriteAllText(Path.Combine(takeoutDir, "named.jpg.json"), """{"people":[{"name":"Ivy"}]}""");
+        File.WriteAllText(Path.Combine(takeoutDir, "vetoed.jpg"), "tk-vetoed");
+        File.WriteAllText(Path.Combine(takeoutDir, "vetoed.jpg.json"), """{"people":[{"name":"Oak"}]}""");
+        File.WriteAllText(Path.Combine(takeoutDir, "stranger.jpg"), "tk-stranger");
+        File.WriteAllText(Path.Combine(takeoutDir, "stranger.jpg.json"), """{"people":[{"name":"Stranger"}]}""");
+        File.WriteAllText(Path.Combine(takeoutDir, "trashed.jpg"), "tk-trashed");
+        File.WriteAllText(Path.Combine(takeoutDir, "trashed.jpg.json"), """{"trashed":true}""");
+        File.WriteAllText(Path.Combine(takeoutDir, "archived.jpg"), "tk-archived");
+        File.WriteAllText(Path.Combine(takeoutDir, "archived.jpg.json"), """{"archived":true}""");
+        File.WriteAllText(Path.Combine(takeoutDir, "damaged.jpg"), "tk-damaged");
+        File.WriteAllText(Path.Combine(takeoutDir, "damaged.jpg.json"), "{bad json");
+
+        var server = new BackgroundQueueSimulated { UnlabelledImport = true, BackgroundImport = false };
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5));
+        var dest = await client.Connect("https://tk-unlabelled.home.test/");
+        var lib = Library.Scan(takeoutDir, takeout: true);
+        var sel = new Selection(lib, dest);
+        sel.SetIncludeUnlabelled(true);
+        sel.Rules["Ivy"].Include = dest.Info.Members.Single(m => m.Id == "ivy");
+        sel.Rules["Oak"].KeepOut = true;
+        sel.ApplyRules();
+
+        Check(sel.Count == 2 && sel.UnlabelledSelectedCount == 1 && sel.Blocked == 2,
+            $"expected 2 selected (1 named + 1 unlabelled) and 2 blocked (Oak + trashed), got Count={sel.Count}, Unlabelled={sel.UnlabelledSelectedCount}, Blocked={sel.Blocked}");
+        var namedChoice = sel.Get(lib.Photos.Single(p => p.Relative == "named.jpg"))!;
+        var unlabelledChoice = sel.Get(lib.Photos.Single(p => p.Relative == "unlabelled.jpg"))!;
+        Check(!namedChoice.Recognize && namedChoice.Members.SequenceEqual(["ivy"]), "named Takeout photo uses member ID without recognize:true");
+        Check(unlabelledChoice.Recognize && unlabelledChoice.Members.Length == 0, "unlabelled Takeout photo uses recognize:true with empty members");
+        Check(sel.Get(lib.Photos.Single(p => p.Relative == "stranger.jpg")) == null, "unruled person photo is not treated as unlabelled");
+        Check(sel.Get(lib.Photos.Single(p => p.Relative == "damaged.jpg")) == null, "damaged-sidecar photo is not selected automatically");
+
+        var outcome = await client.SendWithState(sel, "w9-tk-key", new StateStore(sdir), null, default);
+        Check(outcome.Summary == new Summary(1, 0, 1, 0) && server.RecognizePhotosSeen == 1 && server.NamedPhotosSeen == 1,
+            $"expected 1 added + 1 waiting on mixed named/unlabelled finish, got {outcome.Summary}");
+    }
+
+    // 3. In-app family member creation (createMembers / POST /api/admin/import/members) from an empty-member album -> import!
+    {
+        var folder = Path.Combine(parentRoot, "w9-create-members");
+        var sdir = Path.Combine(parentRoot, "w9-create-members-state");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "sky.jpg"), "photo-sky");
+        File.WriteAllText(Path.Combine(folder, "sky.jpg.json"), """{"people":[{"name":"Sky"}]}""");
+        File.WriteAllText(Path.Combine(folder, "pebble.jpg"), "photo-pebble");
+        File.WriteAllText(Path.Combine(folder, "pebble.jpg.json"), """{"people":[{"name":"Pebble"}]}""");
+
+        var server = new BackgroundQueueSimulated
+        {
+            Members = [],
+            CreateMembers = true,
+            BackgroundImport = true,
+            ProcessingProgress = true
+        };
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5));
+
+        // Plain HTTP refuses member creation before ever attempting login.
+        var httpDest = await client.Connect("http://127.0.0.1:8080/");
+        var validProp = NewMemberProposal.Create("Sky", "person", "friends", "private-lib-scope", "private-card-sky");
+        await Refused(() => client.CreateMembersWithSignIn(httpDest, [validProp], "admin", "fixture-pass"),
+            "CreateMembers must require HTTPS");
+        Check(server.AdminActions.Count == 0, "HTTP rejection must not contact /api/admin/login");
+
+        var httpsDest = await client.Connect("https://fresh-family.home.test/");
+        Check(httpsDest.Info.Members.Length == 0 && httpsDest.Info.SupportsCreateMembers, "empty HTTPS album supports createMembers");
+
+        // Invalid names / groups / duplicate proposals are rejected locally before /api/admin/login.
+        foreach (Action badProposal in new Action[]
+        {
+            () => NewMemberProposal.Create("   ", "person", "family", "lib", "k1"),
+            () => NewMemberProposal.Create(new string('a', 41), "person", "family", "lib", "k2"),
+            () => NewMemberProposal.Create("Sky, Kit", "person", "family", "lib", "k3"),
+            () => NewMemberProposal.Create("<Sky>", "person", "family", "lib", "k4"),
+            () => NewMemberProposal.Create("Sky\nKit", "person", "family", "lib", "k5"),
+            () => NewMemberProposal.Create("Sky", "person", "pets", "lib", "k6"),
+            () => NewMemberProposal.Create("Pebble", "pet", "family", "lib", "k7")
+        })
+        {
+            await Refused(() => { badProposal(); return Task.CompletedTask; }, "invalid NewMemberProposal must be rejected");
+        }
+        await Refused(() => client.CreateMembersWithSignIn(httpsDest, [validProp, validProp], "admin", "fixture-pass"),
+            "duplicate sourceKey in one request refused before login");
+        Check(server.AdminActions.Count == 0, "invalid proposals never touch /api/admin/login");
+
+        var lib = Library.Scan(folder, takeout: true);
+        var sel = new Selection(lib, httpsDest);
+        sel.SetStartDate(new DateOnly(2020, 1, 1));
+
+        var skyProposal = NewMemberProposal.Create("  Sky  ", "person", "friends", "private-lib-scope", "private-card-sky");
+        var petProposal = NewMemberProposal.Create("Pebble", "pet", null, "private-lib-scope", "private-card-pebble");
+        Check(skyProposal.Name == "Sky" && skyProposal.Group == "friends" && petProposal.Group == "pets",
+            "whitespace normalization and default pet group");
+
+        var (refreshedDest, createdMembers) = await client.CreateMembersWithSignIn(
+            httpsDest, [skyProposal, petProposal], "admin", "fixture-only-pass");
+        Check(createdMembers.Length == 2 && refreshedDest.Info.Members.Length == 2,
+            "2 members created and returned in refreshed Destination");
+        Check(server.AdminActions.SequenceEqual(["/api/admin/login", "/api/admin/import/members", "/api/admin/logout"]),
+            $"expected login -> import/members -> logout sequence, got [{string.Join(", ", server.AdminActions)}]");
+
+        // Refresh active Selection in-app without rescanning or reconnecting manually, map rules, and import!
+        sel = sel.WithUpdatedAlbum(refreshedDest);
+        Check(sel.StartDate == new DateOnly(2020, 1, 1) && sel.MembersByGroup.Length == 2,
+            "WithUpdatedAlbum preserves settings and exposes newly created members");
+        foreach (var m in createdMembers)
+            sel.Rules[m.Name].Include = m;
+        sel.SetStartDate(null);
+        sel.ApplyRules();
+        Check(sel.Count == 2, $"expected both photos matched to newly created members, got {sel.Count}");
+
+        var sendOutcome = await client.SendWithState(sel, "w9-cm-key", new StateStore(sdir), null, default, pollInterval: pollFast);
+        Check(sendOutcome.Summary == new Summary(2, 0, 0, 0),
+            $"import immediately after in-app member creation expected Summary(2,0,0,0), got {sendOutcome.Summary}");
+    }
+
+    // 4. Items 2 & 5: removed unlabelled photos stay removed across toggles/restore, and AssignUnlabelled rejects labelled photos!
+    {
+        var folder = Path.Combine(parentRoot, "w9-removal-and-labels");
+        var sdir = Path.Combine(parentRoot, "w9-removal-and-labels-state");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "keep.jpg"), "keep-u");
+        File.WriteAllText(Path.Combine(folder, "drop.jpg"), "drop-u");
+
+        var server = new BackgroundQueueSimulated { UnlabelledImport = true, BackgroundImport = true };
+        var store = new StateStore(sdir);
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5));
+        var dest = await client.Connect("https://removal.home.test/");
+        var lib = Library.Scan(folder, takeout: false);
+        var sel = new Selection(lib, dest);
+        sel.SetIncludeUnlabelled(true);
+        sel.ReapplyWithOthersToChoices();
+        Check(sel.Count == 2, "both unlabelled photos initially selected");
+
+        var dropPhoto = lib.Photos.Single(p => p.Relative == "drop.jpg");
+        sel.Remove(dropPhoto);
+        Check(sel.Count == 1, "drop.jpg removed on review");
+
+        // Toggling pets or member Only-with-others rules and calling ReapplyWithOthersToChoices must NOT re-add drop.jpg!
+        sel.SetIncludePets(false);
+        sel.ReapplyWithOthersToChoices();
+        sel.SetMemberWithOthers("ivy", true);
+        sel.ReapplyWithOthersToChoices();
+        Check(sel.Count == 1 && sel.Get(dropPhoto) == null, "removed unlabelled photo must not come back after toggles");
+
+        // Persisting and restoring state preserves the removal, while a newly discovered undecided file IS added!
+        store.Save(sel.ExportState());
+        File.WriteAllText(Path.Combine(folder, "fresh.jpg"), "fresh-u");
+        var libWithFresh = Library.Scan(folder, takeout: false);
+        var restored = new Selection(libWithFresh, dest);
+        restored.RestoreFrom(store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!);
+        restored.ReapplyWithOthersToChoices();
+        Check(restored.Count == 2
+            && restored.Get(libWithFresh.Photos.Single(p => p.Relative == "drop.jpg")) == null
+            && restored.Get(libWithFresh.Photos.Single(p => p.Relative == "fresh.jpg")) is { Recognize: true },
+            $"expected keep.jpg + fresh.jpg selected and drop.jpg still removed after restore, got Count={restored.Count}");
+
+        // Item 5: AssignUnlabelled rejects photos that carry labels (cannot bypass Only-with-others!).
+        var tkDir = Path.Combine(parentRoot, "w9-labelled-reject");
+        Directory.CreateDirectory(tkDir);
+        File.WriteAllText(Path.Combine(tkDir, "solo.jpg"), "solo-ivy");
+        File.WriteAllText(Path.Combine(tkDir, "solo.jpg.json"), """{"people":[{"name":"Ivy"}]}""");
+        var tkLib = Library.Scan(tkDir, takeout: true);
+        var tkSel = new Selection(tkLib, dest);
+        tkSel.Rules["Ivy"].Include = dest.Info.Members.Single(m => m.Id == "ivy");
+        tkSel.Rules["Ivy"].WithOthers = true;
+        tkSel.ApplyRules();
+        Check(tkSel.Count == 0 && tkSel.SkippedAlone == 1, "Only-with-others solo photo skipped");
+        await Refused(() => { tkSel.AssignUnlabelled(tkLib.Photos[0]); return Task.CompletedTask; },
+            "AssignUnlabelled must reject photos that have labels");
+        Check(tkSel.Count == 0, "rejected AssignUnlabelled left photo unselected");
+    }
+}
+
+sealed class SynchronousProgress<T>(Action<T> handler) : IProgress<T>
+{
+    public void Report(T value) => handler(value);
+}
+
+sealed class BackgroundQueueSimulated : HttpMessageHandler
+{
+    private sealed class BatchRecord
+    {
+        public readonly Dictionary<string, string> Files = new(StringComparer.Ordinal);
+        public bool Published;
+    }
+
+    private sealed class RunRecord
+    {
+        public readonly List<(string BatchId, List<(string Id, bool Recognize)> Items)> Queued = [];
+        public bool Sealed;
+        public int StatusPolls;
+    }
+
+    private readonly Dictionary<string, BatchRecord> batches = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RunRecord> runs = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> known = new(StringComparer.Ordinal);
+
+    public string AlbumId { get; set; } = "alb-wave2";
+    public long Generation { get; set; } = 3L;
+    public int MaxBatch { get; set; } = 100;
+    public bool BackgroundImport { get; set; }
+    public bool ProcessingProgress { get; set; }
+    public bool UnlabelledImport { get; set; }
+    public bool FaceReader { get; set; }
+    public bool CreateMembers { get; set; }
+    public bool DropFirstQueueReplyAfterAccept { get; set; }
+    public bool DropFirstSealReplyAfterServerSeal { get; set; }
+    public bool SimulateAttentionBlocked { get; set; }
+    public bool SimulateProcessingAttention { get; set; }
+    public string[]? AttentionFailureCodes { get; set; }
+    public Action? OnAfterQueue { get; set; }
+
+    public List<Member> Members { get; set; } =
+    [
+        new Member("ivy", "Ivy", ["Ivy"], "person", "family"),
+        new Member("kit", "Kit", ["Kit"], "person", "family"),
+        new Member("pip", "Pip", ["Pip"], "pet", "pets")
+    ];
+
+    public readonly Dictionary<string, string> SettledFileStatuses = new(StringComparer.Ordinal);
+    public readonly HashSet<string> RunTokensSeen = new(StringComparer.Ordinal);
+    public readonly List<int> SealCountsSeen = [];
+    public readonly List<string> AdminActions = [];
+    public int BatchesCreated, TotalUploads, FinishCalls, QueueCalls, BatchLookupCalls, RecognizePhotosSeen, NamedPhotosSeen;
+    private bool adminSignedIn;
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        static HttpResponseMessage Reply(object obj, HttpStatusCode code = HttpStatusCode.OK) =>
+            new(code) { Content = new StringContent(JsonSerializer.Serialize(obj), Encoding.UTF8, "application/json") };
+
+        string path = req.RequestUri!.AbsolutePath;
+        string body = req.Content == null ? "" : await req.Content.ReadAsStringAsync(stop);
+        bool isHttps = req.RequestUri.Scheme == "https";
+
+        if (path == "/api/import/info")
+        {
+            return Reply(new AlbumInfo(
+                2,
+                "Paper Coast",
+                [.. Members],
+                RecordsSenders: true,
+                AlbumId: AlbumId,
+                Generation: Generation,
+                Scans: true,
+                Update: isHttps ? 1 : null,
+                UpdateModes: isHttps ? ["names", "exact"] : null,
+                CatalogRevision: isHttps ? 12L : null,
+                PageSize: isHttps ? 2000 : null,
+                BackgroundImport: BackgroundImport,
+                ProcessingProgress: ProcessingProgress,
+                UnlabelledImport: UnlabelledImport,
+                FaceReader: FaceReader,
+                CreateMembers: isHttps && CreateMembers));
+        }
+
+        if (path == "/api/uploads/status")
+            return Reply(new Limits(true, true, true, 5_000_000, MaxBatch, ["JPEG", "PNG", "HEIC", "HEIF", "WebP"]));
+
+        if (path == "/api/admin/login")
+        {
+            AdminActions.Add(path);
+            using var doc = JsonDocument.Parse(body);
+            string pw = doc.RootElement.GetProperty("password").GetString() ?? "";
+            if (pw != "fixture-only-pass")
+                return Reply(new { error = "Sign-in failed" }, HttpStatusCode.Unauthorized);
+            adminSignedIn = true;
+            var resp = Reply(new { ok = true });
+            resp.Headers.Add("Set-Cookie", "album_admin=wave2-session-token; Path=/api/admin/; HttpOnly; SameSite=Strict");
+            return resp;
+        }
+
+        if (path == "/api/admin/logout")
+        {
+            AdminActions.Add(path);
+            adminSignedIn = false;
+            return Reply(new { ok = true });
+        }
+
+        if (path == "/api/admin/import/members")
+        {
+            AdminActions.Add(path);
+            if (!isHttps || !req.Headers.TryGetValues("Origin", out var origins)
+                || origins.SingleOrDefault() != req.RequestUri.GetLeftPart(UriPartial.Authority))
+                return Reply(new { error = "Invalid request origin" }, HttpStatusCode.Forbidden);
+            if (!adminSignedIn || !req.Headers.TryGetValues("Cookie", out var cookies)
+                || !cookies.Any(c => c.Contains("album_admin=wave2-session-token", StringComparison.Ordinal)))
+                return Reply(new { error = "Sign-in needed" }, HttpStatusCode.Unauthorized);
+
+            // Reject any raw private identifiers or passwords leaking in the body.
+            foreach (string forbidden in new[] { "private-lib-scope", "private-card", "fixture-only-pass" })
+            {
+                if (body.Contains(forbidden, StringComparison.Ordinal))
+                    throw new Exception($"Private value '{forbidden}' leaked into /api/admin/import/members");
+            }
+
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            var topKeys = root.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+            if (!topKeys.SetEquals(["albumId", "generation", "members"]))
+                return Reply(new { error = "Invalid request" }, HttpStatusCode.BadRequest);
+            if (root.GetProperty("albumId").GetString() != AlbumId || root.GetProperty("generation").GetInt64() != Generation)
+                return Reply(new { refresh = true }, HttpStatusCode.Conflict);
+
+            var returned = new List<Member>();
+            foreach (var item in root.GetProperty("members").EnumerateArray())
+            {
+                var itemKeys = item.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+                if (!itemKeys.SetEquals(["sourceKey", "name", "kind", "group"]))
+                    return Reply(new { error = "Invalid member item keys" }, HttpStatusCode.BadRequest);
+                string sourceKey = item.GetProperty("sourceKey").GetString()!;
+                if (!System.Text.RegularExpressions.Regex.IsMatch(sourceKey, @"\A[a-f0-9]{64}\z"))
+                    return Reply(new { error = "Invalid sourceKey" }, HttpStatusCode.BadRequest);
+                string name = item.GetProperty("name").GetString()!;
+                string kind = item.GetProperty("kind").GetString()!;
+                string group = item.GetProperty("group").GetString()!;
+                string id = "member-" + Library.Digest(AlbumId + ":" + sourceKey)[..24].ToLowerInvariant();
+                var existing = Members.FirstOrDefault(m => m.Id == id);
+                if (existing == null)
+                {
+                    existing = new Member(id, name, [name], kind, group);
+                    Members.Add(existing);
+                }
+                returned.Add(existing);
+            }
+            return Reply(new { members = returned });
+        }
+
+        if (path == "/api/import/known")
+        {
+            using var doc = JsonDocument.Parse(body);
+            var matched = new List<string>();
+            foreach (var p in doc.RootElement.GetProperty("photos").EnumerateArray())
+            {
+                string id = p.GetProperty("id").GetString()!;
+                string rev = p.GetProperty("rev").GetString()!;
+                if (known.TryGetValue(id, out var seenRev) && seenRev == rev)
+                    matched.Add(id);
+            }
+            return Reply(new { known = matched });
+        }
+
+        if (path == "/api/import/batches")
+        {
+            string bid = (++BatchesCreated).ToString("x32");
+            batches[bid] = new BatchRecord();
+            return Reply(new { id = bid }, HttpStatusCode.Created);
+        }
+
+        if (path == "/api/import/runs/status")
+        {
+            if (!BackgroundImport) return Reply(new { error = "Not found" }, HttpStatusCode.NotFound);
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            var keys = root.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+            string run = root.GetProperty("run").GetString()!;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(run, @"\A[a-f0-9]{32}\z"))
+                return Reply(new { error = "Invalid run token" }, HttpStatusCode.BadRequest);
+
+            if (keys.Contains("batch"))
+            {
+                if (!keys.SetEquals(["run", "batch"]))
+                    return Reply(new { error = "Invalid lookup keys" }, HttpStatusCode.BadRequest);
+                BatchLookupCalls++;
+                string bid = root.GetProperty("batch").GetString()!;
+                int accepted = runs.TryGetValue(run, out var rr)
+                    ? rr.Queued.FirstOrDefault(q => q.BatchId == bid).Items?.Count ?? 0
+                    : 0;
+                return Reply(new { accepted });
+            }
+
+            if (keys.Except(["run", "seal", "includeProcessing"]).Any())
+                return Reply(new { error = "Unexpected status keys" }, HttpStatusCode.BadRequest);
+            if (!runs.TryGetValue(run, out var record))
+                return Reply(new { error = "Batch not found" }, HttpStatusCode.NotFound);
+
+            int total = record.Queued.Sum(q => q.Items.Count);
+            if (root.TryGetProperty("seal", out var sealEl))
+            {
+                if (sealEl.ValueKind != JsonValueKind.Number || !sealEl.TryGetInt32(out int sealCount) || sealCount != total)
+                    return Reply(new { error = "Invalid photo list" }, HttpStatusCode.BadRequest);
+                record.Sealed = true;
+                SealCountsSeen.Add(sealCount);
+                if (DropFirstSealReplyAfterServerSeal)
+                {
+                    DropFirstSealReplyAfterServerSeal = false;
+                    throw new HttpRequestException("Simulated crash after server sealed run before local Sealed=true save");
+                }
+            }
+            bool includeProc = root.TryGetProperty("includeProcessing", out var ipEl) && ipEl.ValueKind == JsonValueKind.True;
+            record.StatusPolls++;
+
+            if (SimulateAttentionBlocked)
+            {
+                return Reply(new
+                {
+                    state = "attention",
+                    total,
+                    @checked = total,
+                    added = 0,
+                    alreadyInAlbum = 0,
+                    waiting = 0,
+                    failed = 0,
+                    blocked = total,
+                    failureCodes = AttentionFailureCodes
+                });
+            }
+
+            if (!record.Sealed)
+            {
+                return Reply(new
+                {
+                    state = "receiving",
+                    total,
+                    @checked = 0,
+                    added = 0,
+                    alreadyInAlbum = 0,
+                    waiting = 0,
+                    failed = 0,
+                    blocked = 0
+                });
+            }
+
+            if (record.StatusPolls == 1)
+            {
+                int partialChecked = Math.Max(0, total - 1);
+                return Reply(new
+                {
+                    state = "processing",
+                    total,
+                    @checked = partialChecked,
+                    added = 0,
+                    alreadyInAlbum = 0,
+                    waiting = 0,
+                    failed = 0,
+                    blocked = 0,
+                    secondsRemaining = 60
+                });
+            }
+
+            var (added, already, waiting, failed) = TallyRun(record);
+            FinalizeRunKnown(record);
+            if (!includeProc)
+            {
+                return Reply(new
+                {
+                    state = "complete",
+                    total,
+                    @checked = total,
+                    added,
+                    alreadyInAlbum = already,
+                    waiting,
+                    failed,
+                    blocked = 0
+                });
+            }
+
+            bool procAttention = SimulateProcessingAttention;
+            bool procDone = !procAttention && record.StatusPolls >= 3;
+            var stages = new object[]
+            {
+                new { module = "documents", done = total, total, active = false, failed = false },
+                new { module = "nudity", done = total, total, active = false, failed = false },
+                new { module = "faces", done = procDone ? total : 0, total, active = !procDone && !procAttention, failed = procAttention },
+                new { module = "series", done = procDone ? total : 0, total, active = false, failed = false },
+                new { module = "covers", done = procDone ? total : 0, total, active = false, failed = false }
+            };
+            return Reply(new
+            {
+                state = "complete",
+                total,
+                @checked = total,
+                added,
+                alreadyInAlbum = already,
+                waiting,
+                failed,
+                blocked = 0,
+                processing = new
+                {
+                    state = procAttention ? "attention" : procDone ? "complete" : "processing",
+                    stages,
+                    secondsRemaining = (procDone || procAttention) ? (int?)null : 42
+                }
+            });
+        }
+
+        string[] segs = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        string batchKey = segs[3];
+        if (!batches.TryGetValue(batchKey, out var batchRec))
+            return Reply(new { error = "Batch not found" }, HttpStatusCode.NotFound);
+
+        if (path.EndsWith("/files", StringComparison.Ordinal))
+        {
+            string uid = req.Content!.Headers.GetValues("X-Upload-Id").Single();
+            string rev = req.Content.Headers.GetValues("X-Source-Rev").Single();
+            batchRec.Files[uid] = rev;
+            TotalUploads++;
+            return Reply(new { id = uid }, HttpStatusCode.Accepted);
+        }
+
+        if (path.EndsWith("/queue", StringComparison.Ordinal))
+        {
+            if (!BackgroundImport) return Reply(new { error = "Not found" }, HttpStatusCode.NotFound);
+            using var doc = JsonDocument.Parse(body);
+            var root = doc.RootElement;
+            if (!root.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal).SetEquals(["run", "photos"]))
+                return Reply(new { error = "Invalid photo list" }, HttpStatusCode.BadRequest);
+            string run = root.GetProperty("run").GetString()!;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(run, @"\A[a-f0-9]{32}\z"))
+                return Reply(new { error = "Invalid request" }, HttpStatusCode.BadRequest);
+
+            var items = ParseAndValidateChoices(root.GetProperty("photos"), batchRec);
+            if (runs.TryGetValue(run, out var existingRun))
+            {
+                if (existingRun.Queued.Any(q => q.BatchId == batchKey))
+                    return Reply(new { accepted = items.Count }, HttpStatusCode.Accepted);
+                if (existingRun.Sealed)
+                    return Reply(new { error = "Invalid request" }, HttpStatusCode.BadRequest);
+            }
+            QueueCalls++;
+            RunTokensSeen.Add(run);
+            if (!runs.TryGetValue(run, out var rr))
+                runs[run] = rr = new RunRecord();
+            rr.Queued.Add((batchKey, items));
+
+            if (DropFirstQueueReplyAfterAccept)
+            {
+                DropFirstQueueReplyAfterAccept = false;
+                throw new OperationCanceledException("Simulated lost /queue response after server accepted handoff");
+            }
+            OnAfterQueue?.Invoke();
+            return Reply(new { accepted = items.Count }, HttpStatusCode.Accepted);
+        }
+
+        if (path.EndsWith("/finish", StringComparison.Ordinal))
+        {
+            FinishCalls++;
+            using var doc = JsonDocument.Parse(body);
+            var items = ParseAndValidateChoices(doc.RootElement.GetProperty("photos"), batchRec);
+            batchRec.Published = true;
+            foreach (var (fid, frev) in batchRec.Files)
+            {
+                if (SettledFileStatuses.GetValueOrDefault(fid, "published") != "error")
+                    known[fid] = frev;
+            }
+            int added = 0, already = 0, waiting = 0, failed = 0;
+            foreach (var (fid, recognize) in items)
+            {
+                string st = SettledFileStatuses.GetValueOrDefault(fid, recognize ? "ready" : "published");
+                if (st == "error") failed++;
+                else if (st is "deleted" or "removed" or "duplicate" or "dismissed") already++;
+                else if (recognize || st is "similar" or "document") waiting++;
+                else added++;
+            }
+            return Reply(new Summary(added, already, waiting, failed));
+        }
+
+        return Reply(new
+        {
+            published = batchRec.Published,
+            files = batchRec.Files.Keys.Select(fid => new
+            {
+                id = fid,
+                status = SettledFileStatuses.GetValueOrDefault(fid, RecognizeIds.Contains(fid) ? "ready" : "published")
+            }).ToArray()
+        });
+    }
+
+    private readonly HashSet<string> RecognizeIds = new(StringComparer.Ordinal);
+
+    private List<(string Id, bool Recognize)> ParseAndValidateChoices(JsonElement photosEl, BatchRecord batchRec)
+    {
+        var list = new List<(string Id, bool Recognize)>();
+        var validMemberIds = Members.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var item in photosEl.EnumerateArray())
+        {
+            var allowedKeys = item.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+            if (allowedKeys.Except(["id", "members", "pet", "petFound", "scans", "recognize"]).Any())
+                throw new Exception("Unexpected key in finish/queue photo item");
+            string id = item.GetProperty("id").GetString()!;
+            var members = item.GetProperty("members").EnumerateArray().Select(m => m.GetString()!).ToArray();
+            bool pet = item.GetProperty("pet").GetBoolean();
+            bool recognize = item.TryGetProperty("recognize", out var rEl) && rEl.GetBoolean();
+            if (recognize)
+            {
+                if (!UnlabelledImport || members.Length != 0 || pet)
+                    throw new Exception("Invalid recognize:true item");
+                RecognizePhotosSeen++;
+                RecognizeIds.Add(id);
+            }
+            else
+            {
+                if (members.Length == 0 || members.Any(m => !validMemberIds.Contains(m)))
+                    throw new Exception("Invalid member assignment in finish/queue photo item");
+                NamedPhotosSeen++;
+            }
+            if (!batchRec.Files.ContainsKey(id))
+                throw new Exception("Photo ID was not uploaded to this batch");
+            list.Add((id, recognize));
+        }
+        return list;
+    }
+
+    private (int Added, int Already, int Waiting, int Failed) TallyRun(RunRecord record)
+    {
+        int added = 0, already = 0, waiting = 0, failed = 0;
+        foreach (var (_, items) in record.Queued)
+        {
+            foreach (var (fid, recognize) in items)
+            {
+                string st = SettledFileStatuses.GetValueOrDefault(fid, recognize ? "ready" : "published");
+                if (st == "error") failed++;
+                else if (st is "deleted" or "removed" or "duplicate" or "dismissed") already++;
+                else if (recognize || st is "similar" or "document") waiting++;
+                else added++;
+            }
+        }
+        return (added, already, waiting, failed);
+    }
+
+    private void FinalizeRunKnown(RunRecord record)
+    {
+        foreach (var (bid, _) in record.Queued)
+        {
+            var b = batches[bid];
+            b.Published = true;
+            foreach (var (fid, frev) in b.Files)
+            {
+                if (SettledFileStatuses.GetValueOrDefault(fid, "published") != "error")
+                    known[fid] = frev;
+            }
+        }
     }
 }
 

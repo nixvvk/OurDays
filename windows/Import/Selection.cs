@@ -36,7 +36,12 @@ public sealed record AlbumInfo(
     int? Update = null,
     string[]? UpdateModes = null,
     long? CatalogRevision = null,
-    int? PageSize = null)
+    int? PageSize = null,
+    bool BackgroundImport = false,
+    bool ProcessingProgress = false,
+    bool UnlabelledImport = false,
+    bool FaceReader = false,
+    bool CreateMembers = false)
 {
     public bool SupportsExactComparison =>
         Update == 1
@@ -45,6 +50,19 @@ public sealed record AlbumInfo(
         && CatalogRevision != null
         && (PageSize ?? 0) > 0
         && UpdateModes?.Contains("exact", StringComparer.Ordinal) == true;
+
+    public bool CanCheckNames =>
+        Update == 1
+        && !string.IsNullOrWhiteSpace(AlbumId)
+        && Generation != null
+        && CatalogRevision != null
+        && (PageSize ?? 0) > 0
+        && UpdateModes?.Contains("names", StringComparer.Ordinal) == true;
+
+    public bool SupportsCreateMembers =>
+        CreateMembers
+        && !string.IsNullOrWhiteSpace(AlbumId)
+        && Generation != null;
 
     public DateOnly? SuggestedStartDate(bool hasHistory)
     {
@@ -66,7 +84,7 @@ public sealed record LabelRule(string Label, int Count)
 }
 
 public sealed record ScanSettings(int? Year, string Folder);
-public sealed record Choice(Photo Photo, string[] Members, string? FallbackDate);
+public sealed record Choice(Photo Photo, string[] Members, string? FallbackDate, bool Recognize = false);
 public sealed class Selection
 {
     public Library Library { get; }
@@ -75,6 +93,7 @@ public sealed class Selection
     private readonly Dictionary<Photo, Choice> chosen = [];
     private readonly HashSet<Photo> excluded = [];
     private readonly Dictionary<Photo, Choice?> aloneOnly = [];
+    private readonly HashSet<Photo> removedByUser = [];
     private readonly HashSet<Photo> available;
     private readonly Dictionary<string, bool> memberWithOthers = new(StringComparer.Ordinal);
     private TimeZoneInfo defaultZone = TimeZoneInfo.Local;
@@ -84,6 +103,7 @@ public sealed class Selection
     public bool SenderChosen { get; private set; }
     public bool IncludePets { get; set; } = true;
     public bool IncludeArchived { get; private set; } = false;
+    public bool IncludeUnlabelled { get; private set; } = false;
     public ScanSettings? Scans { get; private set; }
     public Member[] MembersByGroup => Album.Info.Members
         .Select((m, index) => (m, index, rank: Array.IndexOf(Member.GroupOrder, m.EffectiveGroup)))
@@ -95,6 +115,7 @@ public sealed class Selection
         .Where(m => !m.IsPet)
         .ToArray();
     public int Count => chosen.Count;
+    public int UnlabelledSelectedCount => chosen.Values.Count(c => c.Recognize);
     // This selection belongs to one connected album. No answer is different from zero matches.
     public int? Known { get; internal set; }
     public ExactMatchSummary? ExactMatch { get; internal set; }
@@ -137,6 +158,20 @@ public sealed class Selection
         if (IncludePets == include) return;
         ClearComparison();
         IncludePets = include;
+    }
+
+    public void SetIncludeUnlabelled(bool include)
+    {
+        if (include && !Album.Info.UnlabelledImport)
+            throw new ImportProblem("Update the album server to import photos without names. No photos sent.");
+        if (IncludeUnlabelled == include) return;
+        ClearComparison();
+        IncludeUnlabelled = include;
+        if (!include)
+        {
+            foreach (var photo in chosen.Where(kv => kv.Value.Recognize).Select(kv => kv.Key).ToArray())
+                chosen.Remove(photo);
+        }
     }
 
     public bool IsMemberWithOthers(string memberId) => memberWithOthers.GetValueOrDefault(memberId);
@@ -407,6 +442,10 @@ public sealed class Selection
                 var ids = matched.Select(m => m.Id).Distinct(StringComparer.Ordinal).Order().ToArray();
                 chosen[photo] = new Choice(photo, ids, null);
             }
+            else if (IncludeUnlabelled && Album.Info.UnlabelledImport && photo.Data.People.Length == 0 && !removedByUser.Contains(photo))
+            {
+                chosen[photo] = new Choice(photo, [], null, Recognize: true);
+            }
         }
     }
 
@@ -433,6 +472,7 @@ public sealed class Selection
         var outcome = EvaluateManualMembers(list);
         if (outcome == SelectionOutcome.OnlyAlone)
         {
+            removedByUser.Remove(photo);
             chosen.Remove(photo);
             aloneOnly[photo] = new Choice(photo, ids, fallback);
             return SelectionOutcome.OnlyAlone;
@@ -443,6 +483,7 @@ public sealed class Selection
             aloneOnly.Remove(photo);
             return outcome;
         }
+        removedByUser.Remove(photo);
         aloneOnly.Remove(photo);
         chosen[photo] = new Choice(photo, ids, fallback);
         return SelectionOutcome.Ready;
@@ -451,11 +492,29 @@ public sealed class Selection
     public void Assign(Photo photo, IEnumerable<Member> members, DateOnly? date = null) =>
         AssignChecked(photo, members, date);
 
+    public void AssignUnlabelled(Photo photo, DateOnly? date = null)
+    {
+        if (!Album.Info.UnlabelledImport)
+            throw new ImportProblem("Update the album server to import photos without names. No photos sent.");
+        if (!CanChoose(photo) || Veto(photo))
+            throw new ImportProblem("This photo is excluded.");
+        if (Library.IncompleteTakeout)
+            throw new ImportProblem("Part of this Google Takeout export could not be read. Restore it and scan again before choosing photos.");
+        if (photo.Data.People.Length != 0 || (Library.IsTakeout && photo.Data.Status is Match.Ambiguous or Match.Invalid))
+            throw new ImportProblem("Only photos without labels can be sent without names.");
+        ClearComparison();
+        var fallback = date?.ToString("yyyy-MM-dd'T12:00:00'", System.Globalization.CultureInfo.InvariantCulture);
+        removedByUser.Remove(photo);
+        aloneOnly.Remove(photo);
+        chosen[photo] = new Choice(photo, [], fallback, Recognize: true);
+    }
+
     public void Remove(Photo photo)
     {
         ClearComparison();
         chosen.Remove(photo);
         aloneOnly.Remove(photo);
+        removedByUser.Add(photo);
     }
 
     // A Unix timestamp gives the instant but not the time zone where the photo was taken.
@@ -496,7 +555,7 @@ public sealed class Selection
         var choices = Library.Photos
             .Where(chosen.ContainsKey)
             .Select(p => chosen[p])
-            .Select(c => new SavedChoice(c.Photo.Relative, [.. c.Members], c.FallbackDate))
+            .Select(c => new SavedChoice(c.Photo.Relative, [.. c.Members], c.FallbackDate, c.Recognize))
             .ToArray();
         var aloneChoices = Library.Photos
             .Where(p => aloneOnly.TryGetValue(p, out var c) && c != null)
@@ -531,14 +590,18 @@ public sealed class Selection
             withOthersMembers is { Length: > 0 } ? withOthersMembers : null,
             aloneChoices.Length > 0 ? aloneChoices : null,
             IncludeArchived,
-            IncludePets);
+            IncludePets,
+            IncludeUnlabelled,
+            existing?.Delivery);
     }
 
     public void RestoreFrom(SavedAlbumState saved)
     {
         ClearComparison();
+        removedByUser.Clear();
         IncludeArchived = saved.IncludeArchived;
         IncludePets = saved.IncludePets;
+        IncludeUnlabelled = saved.IncludeUnlabelled && Album.Info.UnlabelledImport;
         StartDate = saved.StartDate != null && DateOnly.TryParseExact(saved.StartDate, "yyyy-MM-dd",
             System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var savedStart)
             ? savedStart : null;
@@ -594,17 +657,42 @@ public sealed class Selection
         {
             if (!photosByRelative.TryGetValue(savedChoice.Relative, out var photo)) continue;
             if (!CanChoose(photo) || Veto(photo)) continue;
-            var validMembers = savedChoice.Members
-                .Where(membersById.ContainsKey)
-                .Select(id => membersById[id])
-                .ToArray();
-            if (validMembers.Length == 0 || validMembers.Length != savedChoice.Members.Length) continue;
             DateOnly? fallback = savedChoice.FallbackDate != null && savedChoice.FallbackDate.Length >= 10
                 && DateOnly.TryParseExact(savedChoice.FallbackDate[..10], "yyyy-MM-dd",
                     System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.None, out var parsedDate)
                 ? parsedDate : null;
+            if (savedChoice.Recognize)
+            {
+                if (Album.Info.UnlabelledImport
+                    && savedChoice.Members.Length == 0
+                    && photo.Data.People.Length == 0
+                    && !(Library.IsTakeout && photo.Data.Status is Match.Ambiguous or Match.Invalid))
+                    AssignUnlabelled(photo, fallback);
+                continue;
+            }
+            var validMembers = savedChoice.Members
+                .Where(membersById.ContainsKey)
+                .Select(id => membersById[id])
+                .ToArray();
+            if (validMembers.Length == 0 || validMembers.Length != savedChoice.Members.Length) continue;
             Assign(photo, validMembers, fallback);
+        }
+        if (saved.IncludeUnlabelled && saved.KnownFiles != null)
+        {
+            foreach (var rel in saved.KnownFiles)
+            {
+                if (photosByRelative.TryGetValue(rel, out var knownPhoto)
+                    && knownPhoto.Data.People.Length == 0
+                    && CanChoose(knownPhoto)
+                    && !Veto(knownPhoto)
+                    && !(Library.IsTakeout && knownPhoto.Data.Status is Match.Ambiguous or Match.Invalid)
+                    && !chosen.ContainsKey(knownPhoto)
+                    && !aloneOnly.ContainsKey(knownPhoto))
+                {
+                    removedByUser.Add(knownPhoto);
+                }
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(saved.DefaultZoneId))
@@ -628,6 +716,20 @@ public sealed class Selection
         var membersById = Album.Info.Members.ToDictionary(m => m.Id, StringComparer.Ordinal);
         foreach (var (photo, choice) in chosen.ToArray())
         {
+            if (!CanChoose(photo) || Veto(photo))
+            {
+                chosen.Remove(photo);
+                continue;
+            }
+            if (choice.Recognize)
+            {
+                if (!Album.Info.UnlabelledImport
+                    || choice.Members.Length != 0
+                    || photo.Data.People.Length != 0
+                    || (Library.IsTakeout && photo.Data.Status is Match.Ambiguous or Match.Invalid))
+                    chosen.Remove(photo);
+                continue;
+            }
             var members = choice.Members.Where(membersById.ContainsKey).Select(id => membersById[id]).ToArray();
             var outcome = EvaluateManualMembers(members);
             if (outcome == SelectionOutcome.OnlyAlone)
@@ -660,6 +762,27 @@ public sealed class Selection
                 aloneOnly.Remove(photo);
             }
         }
+        if (IncludeUnlabelled && Album.Info.UnlabelledImport && !Library.IncompleteTakeout)
+        {
+            foreach (var photo in available)
+            {
+                if (!CanChoose(photo) || Veto(photo) || photo.Data.People.Length != 0) continue;
+                if (Library.IsTakeout && photo.Data.Status is Match.Ambiguous or Match.Invalid) continue;
+                if (!chosen.ContainsKey(photo) && !aloneOnly.ContainsKey(photo) && !removedByUser.Contains(photo))
+                    chosen[photo] = new Choice(photo, [], null, Recognize: true);
+            }
+        }
+    }
+
+    public Selection WithUpdatedAlbum(Destination updatedAlbum, SavedAlbumState? existingSaved = null)
+    {
+        var snapshot = ExportState(existingSaved);
+        var activeScans = Scans;
+        var next = new Selection(Library, updatedAlbum);
+        next.RestoreFrom(snapshot);
+        if (activeScans != null && updatedAlbum.Info.Scans)
+            next.SetScans(true, activeScans.Year, activeScans.Folder);
+        return next;
     }
 
     internal Choice[] Reviewed()
@@ -668,8 +791,14 @@ public sealed class Selection
             throw new ImportProblem("Give every label for the same person the same rule before sending.");
         var membersById = Album.Info.Members.ToDictionary(m => m.Id, StringComparer.Ordinal);
         var items = Library.Photos.Where(chosen.ContainsKey).Select(p => chosen[p]).ToArray();
+        if (items.Any(c => c.Recognize) && !Album.Info.UnlabelledImport)
+            throw new ImportProblem("Update the album server to import photos without names. No photos sent.");
         if (items.Length == 0 || items.Any(c => !CanChoose(c.Photo) || Veto(c.Photo)
-            || EvaluateManualMembers(c.Members.Where(membersById.ContainsKey).Select(id => membersById[id])) != SelectionOutcome.Ready))
+            || (c.Recognize
+                ? (c.Members.Length != 0 || c.Photo.Data.People.Length != 0
+                    || (Library.IsTakeout && c.Photo.Data.Status is Match.Ambiguous or Match.Invalid))
+                : (c.Members.Length == 0 || c.Members.Any(id => !membersById.ContainsKey(id))
+                    || EvaluateManualMembers(c.Members.Select(id => membersById[id])) != SelectionOutcome.Ready))))
             throw new ImportProblem("Check the selected photos and exclusions again.");
         return items;
     }

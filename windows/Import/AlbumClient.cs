@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -10,6 +11,56 @@ public record Summary(int Added, int AlreadyInAlbum, int Waiting, int Failed)
 {
     internal Summary Plus(Summary next) => new(Added + next.Added, AlreadyInAlbum + next.AlreadyInAlbum,
         Waiting + next.Waiting, Failed + next.Failed);
+}
+
+public sealed record ProcessingStage(string Module, int Done, int Total, bool Active, bool Failed)
+{
+    public string Label(bool ukrainian = false) => Module switch
+    {
+        "documents" => ukrainian ? "Документи й знімки екрана" : "Documents and screenshots",
+        "nudity" or "privacy" => ukrainian ? "Приватність" : "Privacy",
+        "faces" => ukrainian ? "Розпізнавання облич" : "Face recognition",
+        "series" => ukrainian ? "Схожі фото" : "Similar photos",
+        "covers" => ukrainian ? "Обкладинки подій" : "Event covers",
+        _ => Module
+    };
+}
+
+public sealed record BackgroundRunProgress(
+    string State,
+    bool HandedOff,
+    bool TrackingProcessing,
+    int Total,
+    int Checked,
+    int Added,
+    int AlreadyInAlbum,
+    int Waiting,
+    int Failed,
+    int Blocked,
+    int? SecondsRemaining,
+    IReadOnlyList<ProcessingStage> Stages);
+
+public sealed record NewMemberProposal(string Name, string Kind, string Group, string SourceKey)
+{
+    public static NewMemberProposal Create(string rawName, string kind, string? group, string libraryScope, string cardKey)
+    {
+        if (rawName == null || rawName.Any(c => char.IsControl(c) || c is '<' or '>' or ','))
+            throw new ImportProblem("Each new member needs a unique name of up to 40 characters without commas or < >.");
+        string cleanName = string.Join(' ', rawName.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (cleanName.Length == 0 || cleanName.EnumerateRunes().Count() > 40)
+            throw new ImportProblem("Each new member needs a unique name of up to 40 characters without commas or < >.");
+        if (kind is not ("person" or "pet"))
+            throw new ImportProblem("Choose person or pet for each new member.");
+        string normalizedGroup = kind == "pet"
+            ? (string.IsNullOrWhiteSpace(group) ? "pets" : group.Trim().ToLowerInvariant())
+            : (string.IsNullOrWhiteSpace(group) ? "family" : group.Trim().ToLowerInvariant());
+        if (kind == "pet" ? normalizedGroup != "pets" : normalizedGroup is not ("family" or "relatives" or "friends"))
+            throw new ImportProblem("Choose a valid group for each new member.");
+        if (string.IsNullOrWhiteSpace(libraryScope) || string.IsNullOrWhiteSpace(cardKey))
+            throw new ImportProblem("Each new member needs a valid source key.");
+        string sourceKey = Library.Digest(libraryScope + "\0" + cardKey).ToLowerInvariant();
+        return new NewMemberProposal(cleanName, kind, normalizedGroup, sourceKey);
+    }
 }
 
 public sealed record ExactHashedItem(Choice Choice, string Id, string Sha);
@@ -46,6 +97,21 @@ public sealed class AlbumClient : IDisposable
     private sealed record UpdatePreviewRow(int Index, string Status, string[]? Members = null, bool Link = false, string? Ref = null);
     private sealed record UpdatePreviewResponse(string Token, int Lifetime, UpdatePreviewRow[] Results);
     private sealed record UpdateApplyResponse(int Photos = 0, int Names = 0, int Links = 0);
+    private sealed record CreateMembersResponse(Member[] Members);
+    private sealed record QueueReceipt(int Accepted);
+    private sealed record RunProcessingReport(string State, ProcessingStage[] Stages, int? SecondsRemaining = null);
+    private sealed record RunStatusReport(
+        string State,
+        int Total,
+        int Checked,
+        int Added,
+        int AlreadyInAlbum,
+        int Waiting,
+        int Failed,
+        int Blocked = 0,
+        int? SecondsRemaining = null,
+        RunProcessingReport? Processing = null,
+        string[]? FailureCodes = null);
     private sealed class StatusProblem(HttpStatusCode code, string message, string? serverError = null) : Exception(message)
     {
         public HttpStatusCode Code { get; } = code;
@@ -386,6 +452,129 @@ public sealed class AlbumClient : IDisposable
             using var _ = await http.SendAsync(request, deadline.Token).ConfigureAwait(false);
         }
         catch (Exception) { }
+    }
+
+    private static void ValidateMemberProposals(Destination album, IReadOnlyList<NewMemberProposal> proposals)
+    {
+        if (album.Address.Scheme != "https")
+            throw new ImportProblem("Adding family members requires an HTTPS album connection.");
+        if (!album.Info.SupportsCreateMembers)
+            throw new ImportProblem("This album does not support adding family members from the import app yet.");
+        if (proposals == null || proposals.Count == 0)
+            throw new ImportProblem("Enter at least one family member or pet to add.");
+        if (album.Info.Members.Length + proposals.Count > 40)
+            throw new ImportProblem("An album can have up to 40 members.");
+
+        var sourceKeys = new HashSet<string>(StringComparer.Ordinal);
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var existing in album.Info.Members)
+        {
+            usedNames.Add(existing.Name.Trim());
+            foreach (var alias in existing.Aliases)
+            {
+                if (!string.IsNullOrWhiteSpace(alias))
+                    usedNames.Add(alias.Trim());
+            }
+        }
+
+        foreach (var p in proposals)
+        {
+            if (p == null || string.IsNullOrWhiteSpace(p.Name) || p.Name.EnumerateRunes().Count() > 40
+                || p.Name.Any(c => char.IsControl(c) || c is '<' or '>' or ',')
+                || string.IsNullOrEmpty(p.SourceKey) || !Regex.IsMatch(p.SourceKey, @"\A[a-f0-9]{64}\z")
+                || p.Kind is not ("person" or "pet")
+                || (p.Kind == "pet" ? p.Group != "pets" : p.Group is not ("family" or "relatives" or "friends")))
+                throw new ImportProblem("Each new member needs a unique name of up to 40 characters without commas or < >.");
+            if (!sourceKeys.Add(p.SourceKey))
+                throw new ImportProblem("Each new member in one request must be distinct.");
+            if (!usedNames.Add(p.Name.Trim()))
+                throw new ImportProblem("Each new member needs a unique name of up to 40 characters without commas or < >.");
+        }
+    }
+
+    public async Task<(Destination RefreshedAlbum, Member[] Created)> CreateMembers(
+        Destination album, IReadOnlyList<NewMemberProposal> proposals, string adminCookie,
+        IProgress<string>? progress = null, CancellationToken stop = default)
+    {
+        if (string.IsNullOrWhiteSpace(adminCookie))
+            throw new ImportProblem("Administrator sign-in failed. Check your name and password.");
+        ValidateMemberProposals(album, proposals);
+        var url = Origin(album.Address.AbsoluteUri);
+        var freshBefore = await Connect(url.AbsoluteUri, stop).ConfigureAwait(false);
+        if (!freshBefore.Info.SupportsCreateMembers || !SameAlbumDestination(freshBefore, album))
+            throw new ImportProblem("The album or its members changed. Reconnect and review your choices.");
+
+        progress?.Report("Adding family members to the album…");
+        var payload = new
+        {
+            albumId = freshBefore.Info.AlbumId!,
+            generation = freshBefore.Info.Generation!.Value,
+            members = proposals.Select(p => new
+            {
+                sourceKey = p.SourceKey,
+                name = p.Name,
+                kind = p.Kind,
+                group = p.Group
+            }).ToArray()
+        };
+
+        CreateMembersResponse reply;
+        try
+        {
+            reply = await AdminRequest<CreateMembersResponse>(
+                new(url, "api/admin/import/members"), Body(payload), adminCookie, HttpStatusCode.OK, stop).ConfigureAwait(false);
+        }
+        catch (StatusProblem problem) when (problem.Code == HttpStatusCode.Conflict)
+        {
+            throw new ImportProblem("The album or its members changed. Reconnect and review your choices.");
+        }
+        catch (StatusProblem problem)
+        {
+            throw new ImportProblem(problem.Message);
+        }
+
+        if (reply.Members == null || reply.Members.Length != proposals.Count
+            || reply.Members.Select(m => m.Id).Distinct(StringComparer.Ordinal).Count() != proposals.Count)
+            throw Unexpected();
+
+        var refreshed = await Connect(url.AbsoluteUri, stop).ConfigureAwait(false);
+        if (refreshed.Info.AlbumId != freshBefore.Info.AlbumId
+            || refreshed.Info.Generation != freshBefore.Info.Generation
+            || refreshed.Info.Album != freshBefore.Info.Album
+            || refreshed.Info.Contract != freshBefore.Info.Contract
+            || !refreshed.Info.SupportsCreateMembers)
+            throw new ImportProblem("The album or its members changed. Reconnect and review your choices.");
+
+        var refreshedById = refreshed.Info.Members.ToDictionary(m => m.Id, StringComparer.Ordinal);
+        var priorIds = freshBefore.Info.Members.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        for (int i = 0; i < proposals.Count; i++)
+        {
+            var created = reply.Members[i];
+            var proposed = proposals[i];
+            if (string.IsNullOrWhiteSpace(created.Id) || string.IsNullOrWhiteSpace(created.Name)
+                || created.Kind != proposed.Kind
+                || (!priorIds.Contains(created.Id) && (created.Name != proposed.Name || created.EffectiveGroup != proposed.Group))
+                || !refreshedById.ContainsKey(created.Id))
+                throw Unexpected();
+        }
+
+        return (refreshed, reply.Members);
+    }
+
+    public async Task<(Destination RefreshedAlbum, Member[] Created)> CreateMembersWithSignIn(
+        Destination album, IReadOnlyList<NewMemberProposal> proposals, string? adminName, string adminPassword,
+        IProgress<string>? progress = null, CancellationToken stop = default)
+    {
+        ValidateMemberProposals(album, proposals);
+        string cookie = await SignInAdmin(album.Address, adminName, adminPassword, stop).ConfigureAwait(false);
+        try
+        {
+            return await CreateMembers(album, proposals, cookie, progress, stop).ConfigureAwait(false);
+        }
+        finally
+        {
+            await SignOutAdmin(album.Address, cookie, CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     private (string? Sha, SkipReason? Skip) ComputeShaResilient(Photo photo, string libraryRoot, CancellationToken stop)
@@ -752,11 +941,14 @@ public sealed class AlbumClient : IDisposable
 
     public Task VerifyDestination(Selection review, CancellationToken stop = default) => VerifyAlbum(review, stop);
 
-    private async Task VerifyAlbum(Selection review, CancellationToken stop)
+    private async Task<Destination> VerifyAlbum(Selection review, CancellationToken stop)
     {
         var current = await Connect(review.Album.Address.AbsoluteUri, stop);
         if (!SameAlbumDestination(current, review.Album))
             throw new ImportProblem("The album or its members changed. Reconnect and review your choices.");
+        if (review.UnlabelledSelectedCount > 0 && (!review.Album.Info.UnlabelledImport || !current.Info.UnlabelledImport))
+            throw new ImportProblem("Update the album server to import photos without names. No photos sent.");
+        return current;
     }
 
     private async Task<(int Total, string Key, List<Item> Pending)> Preflight(
@@ -814,19 +1006,32 @@ public sealed class AlbumClient : IDisposable
         }
     }
 
+    private static Dictionary<string, object?>[] BuildFinishPhotos(IReadOnlyList<Item> items, Selection? review)
+    {
+        var result = new Dictionary<string, object?>[items.Count];
+        for (int idx = 0; idx < items.Count; idx++)
+        {
+            var i = items[idx];
+            var entry = new Dictionary<string, object?>
+            {
+                ["id"] = i.Id,
+                ["members"] = i.Choice.Recognize ? Array.Empty<string>() : i.Choice.Members,
+                ["pet"] = false
+            };
+            if (i.Choice.Recognize)
+                entry["recognize"] = true;
+            if (review is { Scans: { } scanSettings })
+                entry["scans"] = new { year = scanSettings.Year, folder = review.ScanFolderFor(i.Choice.Photo) };
+            result[idx] = entry;
+        }
+        return result;
+    }
+
     private async Task<Summary> FinishBatch(
         Uri url, string batch, IReadOnlyList<Item> items, CancellationToken stop,
         IProgress<string>? progress = null, bool retry = false, Selection? review = null)
     {
-        object photos = review is { Scans: { } scanSettings }
-            ? items.Select(i => new
-            {
-                id = i.Id,
-                members = i.Choice.Members,
-                pet = false,
-                scans = new { year = scanSettings.Year, folder = review.ScanFolderFor(i.Choice.Photo) }
-            }).ToArray()
-            : items.Select(i => new { id = i.Id, members = i.Choice.Members, pet = false }).ToArray();
+        var photos = BuildFinishPhotos(items, review);
         var result = retry
             ? await WithRetry(() => Request<Summary>(new(url, $"api/import/batches/{batch}/finish"),
                 Body(new { photos }), HttpStatusCode.OK, stop), progress, stop).ConfigureAwait(false)
@@ -836,6 +1041,302 @@ public sealed class AlbumClient : IDisposable
             (long)result.Added + result.AlreadyInAlbum + result.Waiting + result.Failed != items.Count)
             throw Unexpected();
         return result;
+    }
+
+    private async Task<bool> TryEnqueueBatch(
+        Uri url, string batch, string runToken, IReadOnlyList<Item> items, Selection? review,
+        bool allowAlreadySealed, IProgress<string>? progress, CancellationToken stop)
+    {
+        var photos = BuildFinishPhotos(items, review);
+        QueueReceipt receipt;
+        try
+        {
+            receipt = await WithRetry(
+                () => Request<QueueReceipt>(new(url, $"api/import/batches/{batch}/queue"),
+                    Body(new { run = runToken, photos }), HttpStatusCode.Accepted, stop),
+                progress, stop).ConfigureAwait(false);
+        }
+        catch (StatusProblem problem) when (allowAlreadySealed
+            && problem.Code == HttpStatusCode.BadRequest
+            && string.Equals(problem.ServerError, "Invalid request", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        catch (StatusProblem problem)
+        {
+            throw new ImportProblem(problem.Message);
+        }
+        if (receipt.Accepted != items.Count)
+            throw Unexpected();
+        return true;
+    }
+
+    private async Task<string?> ProbeServerRunState(
+        Uri url, string runToken, int expectedTotal, bool includeProcessing,
+        IProgress<string>? progress, CancellationToken stop)
+    {
+        try
+        {
+            var query = new Dictionary<string, object> { ["run"] = runToken };
+            if (includeProcessing) query["includeProcessing"] = true;
+            var report = await WithRetry(
+                () => Request<RunStatusReport>(new(url, "api/import/runs/status"), Body(query), HttpStatusCode.OK, stop),
+                progress, stop).ConfigureAwait(false);
+            ValidateRunReport(report, expectedTotal, includeProcessing);
+            return report.State;
+        }
+        catch (StatusProblem problem) when (problem.Code == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+        catch (StatusProblem problem)
+        {
+            throw new ImportProblem(problem.Message);
+        }
+    }
+
+    private async Task<int> LookupQueuedBatchAccepted(
+        Uri url, string runToken, string batch, IProgress<string>? progress, CancellationToken stop)
+    {
+        try
+        {
+            var reply = await WithRetry(
+                () => Request<QueueReceipt>(new(url, "api/import/runs/status"),
+                    Body(new { run = runToken, batch }), HttpStatusCode.OK, stop),
+                progress, stop).ConfigureAwait(false);
+            if (reply.Accepted < 0) throw Unexpected();
+            return reply.Accepted;
+        }
+        catch (StatusProblem problem)
+        {
+            throw new ImportProblem(problem.Message);
+        }
+    }
+
+    private static void ValidateRunReport(RunStatusReport report, int expectedTotal, bool includeProcessing)
+    {
+        if (report.Total != expectedTotal
+            || report.Checked < 0 || report.Checked > expectedTotal
+            || report.Blocked < 0 || report.Blocked > expectedTotal
+            || report.Added < 0 || report.AlreadyInAlbum < 0 || report.Waiting < 0 || report.Failed < 0)
+            throw Unexpected();
+
+        long resolved = (long)report.Added + report.AlreadyInAlbum + report.Waiting + report.Failed;
+        if (resolved > report.Checked || resolved > expectedTotal)
+            throw Unexpected();
+        if (report.State is not ("receiving" or "processing" or "complete" or "attention"))
+            throw Unexpected();
+        if ((report.State == "attention") != (report.Blocked > 0))
+            throw Unexpected();
+        if (report.State == "complete" && resolved != expectedTotal)
+            throw Unexpected();
+        if (report.SecondsRemaining is int eta && (eta <= 0 || eta >= 1_000_000_000))
+            throw Unexpected();
+
+        if (report.Processing is { } proc)
+        {
+            if (proc.State is not ("processing" or "complete" or "attention") || proc.Stages == null)
+                throw Unexpected();
+            if (proc.Stages.Select(s => s.Module).Distinct(StringComparer.Ordinal).Count() != proc.Stages.Length)
+                throw Unexpected();
+            foreach (var stage in proc.Stages)
+            {
+                if (stage == null
+                    || stage.Module is not ("documents" or "nudity" or "privacy" or "faces" or "series" or "covers")
+                    || stage.Total <= 0 || stage.Done < 0 || stage.Done > stage.Total)
+                    throw Unexpected();
+            }
+            if (proc.State == "complete" && proc.Stages.Any(s => s.Active || s.Failed || s.Done != s.Total))
+                throw Unexpected();
+            if (proc.SecondsRemaining is int peta && (peta <= 0 || peta >= 1_000_000_000))
+                throw Unexpected();
+        }
+        else if (includeProcessing && report.State == "complete")
+        {
+            throw Unexpected();
+        }
+    }
+
+    private async Task CollectDeliveryReceipts(
+        Uri url, SavedDelivery delivery, int waitingTotal, Dictionary<string, SavedReceipt> receipts,
+        IProgress<string>? progress, CancellationToken stop)
+    {
+        var sentById = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var s in delivery.Sent)
+        {
+            if (!sentById.TryAdd(s.Id, s.Revision))
+                throw Unexpected();
+        }
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var batch in delivery.Batches)
+        {
+            State settled;
+            try
+            {
+                settled = await WithRetry(
+                    () => Request<State>(new(url, $"api/uploads/batches/{batch}"), null, HttpStatusCode.OK, stop),
+                    progress, stop).ConfigureAwait(false);
+            }
+            catch (StatusProblem problem)
+            {
+                throw new ImportProblem(problem.Message);
+            }
+            foreach (var file in settled.Files)
+            {
+                if (file.Status is not ("ready" or "duplicate" or "similar" or "document" or "removed"
+                    or "error" or "published" or "dismissed" or "deleted"))
+                    throw Unexpected();
+                if (!sentById.TryGetValue(file.Id, out var rev) || !seen.Add(file.Id))
+                    throw Unexpected();
+                string outcome = file.Status switch
+                {
+                    "error" => "failed",
+                    "published" or "duplicate" or "dismissed" or "deleted" or "removed" => "confirmed",
+                    "ready" when waitingTotal == 0 => "confirmed",
+                    _ => "waiting"
+                };
+                receipts[file.Id] = new SavedReceipt(rev, outcome);
+            }
+        }
+        if (seen.Count != sentById.Count)
+            throw Unexpected();
+    }
+
+    private async Task<(Summary Summary, string? Warning)> FollowDeliveryCore(
+        Uri url, bool includeProcessing, SavedDelivery delivery, Dictionary<string, SavedReceipt> receipts,
+        Action<SavedDelivery?> saveDelivery, IProgress<string>? progress, IProgress<BackgroundRunProgress>? runProgress,
+        CancellationToken stop, TimeSpan? pollInterval)
+    {
+        if (string.IsNullOrEmpty(delivery.Run) || !Regex.IsMatch(delivery.Run, @"\A[a-f0-9]{32}\z") || delivery.Sent.Length == 0 || delivery.Batches.Length == 0)
+            throw Unexpected();
+
+        string runToken = delivery.Run;
+        int count = delivery.Sent.Length;
+        bool needSeal = !delivery.Sealed;
+        var current = delivery;
+        var delay = pollInterval ?? TimeSpan.FromSeconds(2);
+        RunStatusReport latestReport;
+        string? processingWarning = null;
+
+        while (true)
+        {
+            stop.ThrowIfCancellationRequested();
+            var query = new Dictionary<string, object> { ["run"] = runToken };
+            if (needSeal) query["seal"] = count;
+            if (includeProcessing) query["includeProcessing"] = true;
+
+            try
+            {
+                latestReport = await WithRetry(
+                    () => Request<RunStatusReport>(new(url, "api/import/runs/status"), Body(query), HttpStatusCode.OK, stop),
+                    progress, stop).ConfigureAwait(false);
+            }
+            catch (StatusProblem problem)
+            {
+                throw new ImportProblem(problem.Message);
+            }
+
+            ValidateRunReport(latestReport, count, includeProcessing);
+            if (needSeal)
+            {
+                current = current with { Sealed = true };
+                saveDelivery(current);
+                needSeal = false;
+            }
+
+            bool trackingProc = latestReport.Processing != null;
+            var stages = latestReport.Processing?.Stages ?? [];
+            int? eta = latestReport.Processing?.SecondsRemaining ?? latestReport.SecondsRemaining;
+            var snapshot = new BackgroundRunProgress(
+                trackingProc ? latestReport.Processing!.State : latestReport.State,
+                HandedOff: true,
+                TrackingProcessing: trackingProc,
+                Total: count,
+                Checked: latestReport.Checked,
+                Added: current.EarlierAdded + latestReport.Added,
+                AlreadyInAlbum: current.EarlierAlreadyInAlbum + latestReport.AlreadyInAlbum,
+                Waiting: current.EarlierWaiting + latestReport.Waiting,
+                Failed: current.EarlierFailed + latestReport.Failed,
+                Blocked: latestReport.Blocked,
+                SecondsRemaining: eta,
+                Stages: stages);
+            runProgress?.Report(snapshot);
+
+            if (trackingProc)
+            {
+                var activeStage = stages.FirstOrDefault(s => s.Active) ?? stages.FirstOrDefault(s => s.Done < s.Total);
+                string stageSuffix = activeStage != null
+                    ? $" · {activeStage.Label(false)} {activeStage.Done:N0}/{activeStage.Total:N0}"
+                    : "";
+                progress?.Report($"Organizing your photos{stageSuffix}");
+            }
+            else
+            {
+                progress?.Report($"The album is processing your photos · {latestReport.Checked:N0} of {count:N0}");
+            }
+
+            if (latestReport.State == "attention")
+            {
+                string codeSuffix = latestReport.FailureCodes is { Length: > 0 } codes
+                    ? $" ({string.Join(", ", codes.Where(c => !string.IsNullOrWhiteSpace(c)))})"
+                    : "";
+                throw new ImportProblem(
+                    "The album needs attention. Check Imports in the admin activity log before sending again." + codeSuffix);
+            }
+
+            if (latestReport.State == "complete")
+            {
+                if (!includeProcessing || latestReport.Processing == null || latestReport.Processing.State == "complete")
+                    break;
+                if (latestReport.Processing.State == "attention")
+                {
+                    processingWarning = "Photos were added, but some background checks need attention on the album’s admin page.";
+                    break;
+                }
+            }
+
+            if (delay > TimeSpan.Zero)
+                await Task.Delay(delay, stop).ConfigureAwait(false);
+        }
+
+        await CollectDeliveryReceipts(url, current, latestReport.Waiting, receipts, progress, stop).ConfigureAwait(false);
+        saveDelivery(null);
+        return (
+            new Summary(
+                current.EarlierAdded + latestReport.Added,
+                current.EarlierAlreadyInAlbum + latestReport.AlreadyInAlbum,
+                current.EarlierWaiting + latestReport.Waiting,
+                current.EarlierFailed + latestReport.Failed),
+            processingWarning);
+    }
+
+    public async Task<SendOutcome> FollowDelivery(
+        Uri address, StateStore store, IProgress<string>? progress = null,
+        IProgress<BackgroundRunProgress>? runProgress = null, CancellationToken stop = default,
+        TimeSpan? pollInterval = null)
+    {
+        var dest = await Connect(address.AbsoluteUri, stop).ConfigureAwait(false);
+        if (!dest.Info.BackgroundImport)
+            throw new ImportProblem("The album or its members changed. Reconnect and review your choices.");
+        var saved = store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation);
+        if (saved?.Delivery is not { Sealed: true, Sent.Length: > 0 } delivery || saved.Pending != null)
+            throw new ImportProblem("Saved import state could not be read. Review your choices again.");
+        var receipts = new Dictionary<string, SavedReceipt>(saved.Receipts, StringComparer.Ordinal);
+        void SaveDeliveryOnly(SavedDelivery? nextDelivery)
+        {
+            var updated = saved with
+            {
+                Delivery = nextDelivery,
+                Pending = null,
+                Receipts = new Dictionary<string, SavedReceipt>(receipts, StringComparer.Ordinal)
+            };
+            store.Save(updated);
+            saved = updated;
+        }
+        var (summary, warning) = await FollowDeliveryCore(
+            dest.Address, dest.Info.ProcessingProgress, delivery, receipts, SaveDeliveryOnly,
+            progress, runProgress, stop, pollInterval).ConfigureAwait(false);
+        return new SendOutcome(summary, ResumeReport.Empty, [], warning);
     }
 
     private static HttpContent BatchCreateBody(string src, string libKey, Selection sel)
@@ -883,8 +1384,10 @@ public sealed class AlbumClient : IDisposable
             }
             var currentChoice = review.Get(fresh);
             if (currentChoice == null
+                || currentChoice.Recognize != item.Recognize
                 || !currentChoice.Members.SequenceEqual(item.Members)
                 || item.Members.Any(id => !validMembers.Contains(id))
+                || (item.Recognize && (item.Members.Length != 0 || fresh.Data.People.Length != 0 || !review.Album.Info.UnlabelledImport))
                 || review.DateHint(fresh) != item.DateHint)
             {
                 changed++;
@@ -896,7 +1399,7 @@ public sealed class AlbumClient : IDisposable
         return (keep, new ResumeReport(keep.Count, edited, deleted, changed, blocked, blockedReceived));
     }
 
-    private static void RecordReceipts(Dictionary<string, SavedReceipt> receipts, IReadOnlyList<Item> items, State settled)
+    private static void RecordReceipts(Dictionary<string, SavedReceipt> receipts, IReadOnlyList<Item> items, State settled, int waitingCount = 0)
     {
         var statuses = settled.Files.ToDictionary(f => f.Id, f => f.Status, StringComparer.Ordinal);
         foreach (var item in items)
@@ -906,6 +1409,7 @@ public sealed class AlbumClient : IDisposable
             {
                 "similar" or "document" => "waiting",
                 "error" => "failed",
+                "ready" when item.Choice.Recognize && waitingCount > 0 => "waiting",
                 "ready" or "published" or "duplicate" or "dismissed" or "deleted" or "removed" => "confirmed",
                 _ => "confirmed"
             };
@@ -915,7 +1419,7 @@ public sealed class AlbumClient : IDisposable
 
     private static PendingBatch BuildPending(
         string batchId, string source, string libraryId, string root, IReadOnlyList<Item> items,
-        IEnumerable<string> acknowledged, IEnumerable<string>? allowedSourceIds = null) =>
+        IEnumerable<string> acknowledged, IEnumerable<string>? allowedSourceIds = null, IEnumerable<string>? skippedIds = null) =>
         new(
             batchId,
             source,
@@ -923,18 +1427,39 @@ public sealed class AlbumClient : IDisposable
             root,
             items.Select(i => new PendingItem(
                 i.Id, i.Choice.Photo.Relative, i.Choice.Photo.Bytes, i.Choice.Photo.Modified,
-                [.. i.Choice.Members], i.DateHint, i.Choice.Photo.Data.Location, [.. i.Choice.Photo.Data.People])).ToArray(),
+                [.. i.Choice.Members], i.DateHint, i.Choice.Photo.Data.Location, [.. i.Choice.Photo.Data.People], i.Choice.Recognize)).ToArray(),
             acknowledged.Distinct(StringComparer.Ordinal).ToArray(),
-            allowedSourceIds?.Distinct(StringComparer.Ordinal).ToArray());
+            allowedSourceIds?.Distinct(StringComparer.Ordinal).ToArray(),
+            skippedIds?.Distinct(StringComparer.Ordinal).ToArray());
+
+    private static SavedDelivery AppendBatchToDelivery(SavedDelivery delivery, string batchId, IEnumerable<(string Id, string Revision)> acceptedItems)
+    {
+        var batches = delivery.Batches.Contains(batchId, StringComparer.Ordinal)
+            ? delivery.Batches
+            : [.. delivery.Batches, batchId];
+        var sentById = delivery.Sent.ToDictionary(s => s.Id, s => s.Revision, StringComparer.Ordinal);
+        var nextSent = delivery.Sent.ToList();
+        foreach (var (id, rev) in acceptedItems)
+        {
+            if (!sentById.ContainsKey(id))
+            {
+                sentById[id] = rev;
+                nextSent.Add(new SavedSentItem(id, rev));
+            }
+        }
+        return delivery with { Batches = batches, Sent = [.. nextSent] };
+    }
 
     public Task<SendOutcome> SendWithState(
         Selection review, string localKey, StateStore store, IProgress<string>? progress, CancellationToken stop,
-        IReadOnlySet<string>? preMatchedIds = null, IReadOnlySet<string>? disputedIds = null, Action<long>? onBytesUploaded = null) =>
-        SendWithStateInternal(review, localKey, store, progress, stop, preMatchedIds, disputedIds, onBytesUploaded);
+        IReadOnlySet<string>? preMatchedIds = null, IReadOnlySet<string>? disputedIds = null, Action<long>? onBytesUploaded = null,
+        IProgress<BackgroundRunProgress>? runProgress = null, TimeSpan? pollInterval = null) =>
+        SendWithStateInternal(review, localKey, store, progress, stop, preMatchedIds, disputedIds, onBytesUploaded, runProgress, pollInterval);
 
     private async Task<SendOutcome> SendWithStateInternal(
         Selection review, string localKey, StateStore store, IProgress<string>? progress, CancellationToken stop,
-        IReadOnlySet<string>? preMatchedIds, IReadOnlySet<string>? disputedIds, Action<long>? onBytesUploaded)
+        IReadOnlySet<string>? preMatchedIds, IReadOnlySet<string>? disputedIds, Action<long>? onBytesUploaded,
+        IProgress<BackgroundRunProgress>? runProgress = null, TimeSpan? pollInterval = null)
     {
         review.ClearComparison();
         var url = review.Album.Address;
@@ -945,11 +1470,71 @@ public sealed class AlbumClient : IDisposable
             ? new Dictionary<string, SavedReceipt>(saved.Receipts, StringComparer.Ordinal)
             : new Dictionary<string, SavedReceipt>(StringComparer.Ordinal);
 
-        void SaveCheckpoint(PendingBatch? currentPending)
+        SavedDelivery? activeDelivery = saved?.Delivery is { } savedDel
+            && string.Equals(savedDel.Source, source, StringComparison.Ordinal)
+            && string.Equals(savedDel.LibraryId, key, StringComparison.Ordinal)
+            && string.Equals(savedDel.Root, review.Library.Root, StringComparison.OrdinalIgnoreCase)
+            ? savedDel
+            : null;
+
+        void SaveCheckpoint(PendingBatch? currentPending, SavedDelivery? currentDelivery = null, bool updateDelivery = false)
         {
-            var exported = review.ExportState(saved) with { Pending = currentPending, Receipts = new Dictionary<string, SavedReceipt>(receipts, StringComparer.Ordinal) };
+            var nextDelivery = updateDelivery ? currentDelivery : activeDelivery;
+            activeDelivery = nextDelivery;
+            var exported = review.ExportState(saved) with
+            {
+                Pending = currentPending,
+                Delivery = nextDelivery,
+                Receipts = new Dictionary<string, SavedReceipt>(receipts, StringComparer.Ordinal)
+            };
             store.Save(exported);
             saved = exported;
+        }
+
+        string? earlierWarning = null;
+
+        // If a previous background run was sealed (or already sealed on the server before a local crash),
+        // follow it to completion, clear it, and then continue if the current selection includes new photos.
+        if (activeDelivery is { Sent.Length: > 0 } && saved?.Pending == null)
+        {
+            var destForFollow = await WithRetry(() => VerifyAlbum(review, stop), progress, stop).ConfigureAwait(false);
+            if (!destForFollow.Info.BackgroundImport)
+                throw new ImportProblem("The album or its members changed. Reconnect and review your choices.");
+
+            if (!activeDelivery.Sealed)
+            {
+                string? remoteState = await ProbeServerRunState(
+                    url, activeDelivery.Run, activeDelivery.Sent.Length, destForFollow.Info.ProcessingProgress,
+                    progress, stop).ConfigureAwait(false);
+                if (remoteState == null)
+                {
+                    SaveCheckpoint(null, null, updateDelivery: true);
+                }
+                else if (remoteState != "receiving")
+                {
+                    activeDelivery = activeDelivery with { Sealed = true };
+                    SaveCheckpoint(null, activeDelivery, updateDelivery: true);
+                }
+            }
+
+            if (activeDelivery is { Sealed: true, Sent.Length: > 0 } sealedDelivery)
+            {
+                var (followedSummary, followedWarning) = await FollowDeliveryCore(
+                    url, destForFollow.Info.ProcessingProgress, sealedDelivery, receipts,
+                    d => SaveCheckpoint(null, d, updateDelivery: true),
+                    progress, runProgress, stop, pollInterval).ConfigureAwait(false);
+
+                var oldSentIds = sealedDelivery.Sent.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+                bool hasNewSelection = review.Count > 0 && review.Reviewed()
+                    .Select(c => Library.Digest(key + "\n" + c.Photo.Relative))
+                    .Where(id => (preMatchedIds == null || !preMatchedIds.Contains(id))
+                              && (disputedIds == null || !disputedIds.Contains(id)))
+                    .Any(id => !oldSentIds.Contains(id));
+                if (!hasNewSelection)
+                    return new SendOutcome(followedSummary, ResumeReport.Empty, [], followedWarning);
+
+                earlierWarning = followedWarning;
+            }
         }
 
         if (!Directory.Exists(review.Library.Root))
@@ -959,7 +1544,10 @@ public sealed class AlbumClient : IDisposable
         progress?.Report("Checking the export for missing parts…");
         await Task.Run(() => review.Library.CheckNothingLost(stop), stop);
 
-        await WithRetry(async () => { await VerifyAlbum(review, stop).ConfigureAwait(false); return true; }, progress, stop);
+        var verifiedDest = await WithRetry(() => VerifyAlbum(review, stop), progress, stop).ConfigureAwait(false);
+        bool useBackgroundQueue = verifiedDest.Info.BackgroundImport;
+        if (activeDelivery != null && !useBackgroundQueue)
+            throw new ImportProblem("The album or its members changed. Reconnect and review your choices.");
 
         var total = new Summary(0, 0, 0, 0);
         var resumeReport = ResumeReport.Empty;
@@ -989,6 +1577,37 @@ public sealed class AlbumClient : IDisposable
                 SaveCheckpoint(null);
             else
                 SaveCheckpoint(BuildPending("", source, key, review.Library.Root, nextItems, [], remainingScope));
+        }
+
+        // Durable handoff recovery (recoverHandoff): if a crash or disconnect happened right after POST /queue
+        // succeeded on the server before the local checkpoint cleared Pending, reconcile via /api/import/runs/status.
+        if (activeDelivery != null && !activeDelivery.Sealed
+            && saved?.Pending is { } handoffPending
+            && string.Equals(handoffPending.Source, source, StringComparison.Ordinal)
+            && string.Equals(handoffPending.LibraryId, key, StringComparison.Ordinal)
+            && string.Equals(handoffPending.Root, review.Library.Root, StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrEmpty(handoffPending.BatchId)
+            && handoffPending.Acknowledged.Length > 0
+            && handoffPending.Acknowledged.Length + (handoffPending.SkippedIds?.Length ?? 0) == handoffPending.Items.Length)
+        {
+            int accepted = await LookupQueuedBatchAccepted(url, activeDelivery.Run, handoffPending.BatchId, progress, stop).ConfigureAwait(false);
+            if (accepted > 0)
+            {
+                if (accepted != handoffPending.Acknowledged.Length)
+                    throw Unexpected();
+                hadPending = true;
+                if (handoffPending.AllowedSourceIds != null)
+                    pendingAllowedIds = handoffPending.AllowedSourceIds.ToHashSet(StringComparer.Ordinal);
+                var ackSet = handoffPending.Acknowledged.ToHashSet(StringComparer.Ordinal);
+                var acceptedPairs = handoffPending.Items
+                    .Where(i => ackSet.Contains(i.Id))
+                    .Select(i => (i.Id, i.Modified.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", System.Globalization.CultureInfo.InvariantCulture)));
+                var recoveredDelivery = AppendBatchToDelivery(activeDelivery, handoffPending.BatchId, acceptedPairs);
+                foreach (var ackId in ackSet)
+                    handledInPending.Add(ackId);
+                activeDelivery = recoveredDelivery;
+                SaveRemainingScope(pendingAllowedIds);
+            }
         }
 
         if (saved?.Pending is { } pending
@@ -1038,7 +1657,12 @@ public sealed class AlbumClient : IDisposable
                         }
                         else
                         {
+                            // If a legacy pre-upgrade batch already had all its files uploaded before backgroundImport
+                            // was enabled (activeDelivery == null), finish it via /finish before switching to /queue.
+                            bool queueThisResumedBatch = useBackgroundQueue
+                                && (activeDelivery != null || received.Count < keepItems.Count);
                             var readyToFinish = new List<Item>();
+                            var batchSkippedIds = new List<string>();
                             int sent = 0;
                             foreach (var item in keepItems)
                             {
@@ -1053,6 +1677,7 @@ public sealed class AlbumClient : IDisposable
                                 if (skip is { } reason)
                                 {
                                     skippedFiles.Add(new SkippedFile(item.Choice.Photo.Relative, reason));
+                                    batchSkippedIds.Add(item.Id);
                                     handledInPending.Add(item.Id);
                                     continue;
                                 }
@@ -1062,13 +1687,44 @@ public sealed class AlbumClient : IDisposable
 
                             if (readyToFinish.Count > 0)
                             {
-                                progress?.Report($"Album checking resumed batch · {readyToFinish.Count:N0} photos");
-                                var settled = await PollBatch(endpoint, readyToFinish.Select(i => i.Id).ToArray(),
-                                    allowExtraFiles: false, stop, progress, retry: true);
-                                var result = await FinishBatch(url, pending.BatchId, readyToFinish, stop, progress, retry: true, review: review);
-                                total = total.Plus(result);
-                                RecordReceipts(receipts, readyToFinish, settled);
-                                foreach (var item in readyToFinish) handledInPending.Add(item.Id);
+                                if (queueThisResumedBatch)
+                                {
+                                    activeDelivery ??= new SavedDelivery(
+                                        RandomNumberGenerator.GetHexString(32, lowercase: true),
+                                        source, key, review.Library.Root, [], []);
+                                    var resumedPending = BuildPending(pending.BatchId, source, key, review.Library.Root, keepItems,
+                                        readyToFinish.Select(i => i.Id), pendingAllowedIds, batchSkippedIds);
+                                    SaveCheckpoint(resumedPending, activeDelivery, updateDelivery: true);
+                                    if (!await TryEnqueueBatch(url, pending.BatchId, activeDelivery.Run, readyToFinish, review,
+                                        allowAlreadySealed: activeDelivery.Sent.Length > 0, progress, stop).ConfigureAwait(false))
+                                    {
+                                        var alreadySealed = activeDelivery with { Sealed = true };
+                                        var (_, priorWarn) = await FollowDeliveryCore(
+                                            url, verifiedDest.Info.ProcessingProgress, alreadySealed, receipts,
+                                            d => SaveCheckpoint(resumedPending, d, updateDelivery: true),
+                                            progress, runProgress, stop, pollInterval).ConfigureAwait(false);
+                                        earlierWarning ??= priorWarn;
+                                        activeDelivery = new SavedDelivery(
+                                            RandomNumberGenerator.GetHexString(32, lowercase: true),
+                                            source, key, review.Library.Root, [], []);
+                                        SaveCheckpoint(resumedPending, activeDelivery, updateDelivery: true);
+                                        await TryEnqueueBatch(url, pending.BatchId, activeDelivery.Run, readyToFinish, review,
+                                            allowAlreadySealed: false, progress, stop).ConfigureAwait(false);
+                                    }
+                                    activeDelivery = AppendBatchToDelivery(activeDelivery, pending.BatchId,
+                                        readyToFinish.Select(i => (i.Id, i.Choice.Photo.Revision)));
+                                    foreach (var item in readyToFinish) handledInPending.Add(item.Id);
+                                }
+                                else
+                                {
+                                    progress?.Report($"Album checking resumed batch · {readyToFinish.Count:N0} photos");
+                                    var settled = await PollBatch(endpoint, readyToFinish.Select(i => i.Id).ToArray(),
+                                        allowExtraFiles: false, stop, progress, retry: true);
+                                    var result = await FinishBatch(url, pending.BatchId, readyToFinish, stop, progress, retry: true, review: review);
+                                    total = total.Plus(result);
+                                    RecordReceipts(receipts, readyToFinish, settled, result.Waiting);
+                                    foreach (var item in readyToFinish) handledInPending.Add(item.Id);
+                                }
                             }
                             SaveRemainingScope(pendingAllowedIds);
                         }
@@ -1077,12 +1733,34 @@ public sealed class AlbumClient : IDisposable
             }
         }
 
+        if (activeDelivery != null)
+        {
+            foreach (var s in activeDelivery.Sent)
+                handledInPending.Add(s.Id);
+        }
+
         if (review.Count == 0)
         {
+            if (activeDelivery is { Sent.Length: > 0 })
+            {
+                var queuedOnly = activeDelivery with
+                {
+                    EarlierAdded = total.Added,
+                    EarlierAlreadyInAlbum = total.AlreadyInAlbum,
+                    EarlierWaiting = total.Waiting,
+                    EarlierFailed = total.Failed
+                };
+                var (finalFromPending, warnFromPending) = await FollowDeliveryCore(
+                    url, verifiedDest.Info.ProcessingProgress, queuedOnly, receipts,
+                    d => SaveCheckpoint(null, d, updateDelivery: true),
+                    progress, runProgress, stop, pollInterval).ConfigureAwait(false);
+                return new SendOutcome(finalFromPending, resumeReport, [.. skippedFiles], warnFromPending ?? earlierWarning);
+            }
             if (hadPending)
             {
-                if (saved?.Pending != null) SaveCheckpoint(null);
-                return new SendOutcome(total, resumeReport, [.. skippedFiles]);
+                if (saved?.Pending != null || activeDelivery != null)
+                    SaveCheckpoint(null, null, updateDelivery: true);
+                return new SendOutcome(total, resumeReport, [.. skippedFiles], earlierWarning);
             }
             review.Reviewed(); // preserves standard error when nothing was ever selected
         }
@@ -1118,9 +1796,25 @@ public sealed class AlbumClient : IDisposable
 
         if (toAsk.Length == 0)
         {
-            if (saved?.Pending != null) SaveCheckpoint(null);
             total = total.Plus(new Summary(0, preMatchedCount, 0, 0));
-            return new SendOutcome(total, resumeReport, [.. skippedFiles]);
+            if (activeDelivery is { Sent.Length: > 0 })
+            {
+                var readyDelivery = activeDelivery with
+                {
+                    EarlierAdded = total.Added,
+                    EarlierAlreadyInAlbum = total.AlreadyInAlbum,
+                    EarlierWaiting = total.Waiting,
+                    EarlierFailed = total.Failed
+                };
+                var (followed, followedWarn) = await FollowDeliveryCore(
+                    url, verifiedDest.Info.ProcessingProgress, readyDelivery, receipts,
+                    d => SaveCheckpoint(null, d, updateDelivery: true),
+                    progress, runProgress, stop, pollInterval).ConfigureAwait(false);
+                return new SendOutcome(followed, resumeReport, [.. skippedFiles], followedWarn ?? earlierWarning);
+            }
+            if (saved?.Pending != null || activeDelivery != null)
+                SaveCheckpoint(null, null, updateDelivery: true);
+            return new SendOutcome(total, resumeReport, [.. skippedFiles], earlierWarning);
         }
 
         if (allowedIds != null && (saved?.Pending == null || !string.IsNullOrEmpty(saved.Pending.BatchId) || freshExact))
@@ -1138,14 +1832,31 @@ public sealed class AlbumClient : IDisposable
             remaining.AddRange(files.Where(f => !known.Contains(f.Id)));
         }
 
-        int count = allowedIds != null && !freshExact ? toAsk.Length : allSelectedItems.Length;
-        int done = preMatchedCount + (toAsk.Length - remaining.Count);
-        total = total.Plus(new Summary(0, done, 0, 0));
+        int alreadyQueuedCount = activeDelivery?.Sent.Length ?? 0;
+        int count = (allowedIds != null && !freshExact ? toAsk.Length : allSelectedItems.Length) + alreadyQueuedCount;
+        int done = alreadyQueuedCount + preMatchedCount + (toAsk.Length - remaining.Count);
+        total = total.Plus(new Summary(0, preMatchedCount + (toAsk.Length - remaining.Count), 0, 0));
 
         if (remaining.Count == 0)
         {
-            if (saved?.Pending != null) SaveCheckpoint(null);
-            return new SendOutcome(total, resumeReport, [.. skippedFiles]);
+            if (activeDelivery is { Sent.Length: > 0 })
+            {
+                var readyDelivery = activeDelivery with
+                {
+                    EarlierAdded = total.Added,
+                    EarlierAlreadyInAlbum = total.AlreadyInAlbum,
+                    EarlierWaiting = total.Waiting,
+                    EarlierFailed = total.Failed
+                };
+                var (followed, followedWarn) = await FollowDeliveryCore(
+                    url, verifiedDest.Info.ProcessingProgress, readyDelivery, receipts,
+                    d => SaveCheckpoint(null, d, updateDelivery: true),
+                    progress, runProgress, stop, pollInterval).ConfigureAwait(false);
+                return new SendOutcome(followed, resumeReport, [.. skippedFiles], followedWarn ?? earlierWarning);
+            }
+            if (saved?.Pending != null || activeDelivery != null)
+                SaveCheckpoint(null, null, updateDelivery: true);
+            return new SendOutcome(total, resumeReport, [.. skippedFiles], earlierWarning);
         }
 
         var batches = remaining.Chunk(Math.Min(100, review.Album.Limits.MaxBatch)).ToArray();
@@ -1164,6 +1875,7 @@ public sealed class AlbumClient : IDisposable
 
             var endpoint = new Uri(url, $"api/uploads/batches/{batch}");
             var readyToFinish = new List<Item>();
+            var batchSkippedIds = new List<string>();
             foreach (var item in items)
             {
                 stop.ThrowIfCancellationRequested();
@@ -1172,6 +1884,7 @@ public sealed class AlbumClient : IDisposable
                 if (skip is { } reason)
                 {
                     skippedFiles.Add(new SkippedFile(item.Choice.Photo.Relative, reason));
+                    batchSkippedIds.Add(item.Id);
                     continue;
                 }
                 onBytesUploaded?.Invoke(item.Choice.Photo.Bytes);
@@ -1180,12 +1893,43 @@ public sealed class AlbumClient : IDisposable
 
             if (readyToFinish.Count > 0)
             {
-                progress?.Report($"Album checking photos · {done:N0} of {count:N0}");
-                var settled = await PollBatch(endpoint, readyToFinish.Select(i => i.Id).ToArray(),
-                    allowExtraFiles: false, stop, progress, retry: true);
-                var result = await FinishBatch(url, batch, readyToFinish, stop, progress, retry: true, review: review);
-                total = total.Plus(result);
-                RecordReceipts(receipts, readyToFinish, settled);
+                if (useBackgroundQueue)
+                {
+                    activeDelivery ??= new SavedDelivery(
+                        RandomNumberGenerator.GetHexString(32, lowercase: true),
+                        source, key, review.Library.Root, [], []);
+                    var handoffBatchPending = BuildPending(batch, source, key, review.Library.Root, items,
+                        readyToFinish.Select(i => i.Id), remainingAllowed, batchSkippedIds);
+                    SaveCheckpoint(handoffBatchPending, activeDelivery, updateDelivery: true);
+                    progress?.Report($"Handing batch {b + 1:N0} of {batches.Length:N0} to the album queue…");
+                    if (!await TryEnqueueBatch(url, batch, activeDelivery.Run, readyToFinish, review,
+                        allowAlreadySealed: activeDelivery.Sent.Length > 0, progress, stop).ConfigureAwait(false))
+                    {
+                        var alreadySealed = activeDelivery with { Sealed = true };
+                        var (_, priorWarn) = await FollowDeliveryCore(
+                            url, verifiedDest.Info.ProcessingProgress, alreadySealed, receipts,
+                            d => SaveCheckpoint(handoffBatchPending, d, updateDelivery: true),
+                            progress, runProgress, stop, pollInterval).ConfigureAwait(false);
+                        earlierWarning ??= priorWarn;
+                        activeDelivery = new SavedDelivery(
+                            RandomNumberGenerator.GetHexString(32, lowercase: true),
+                            source, key, review.Library.Root, [], []);
+                        SaveCheckpoint(handoffBatchPending, activeDelivery, updateDelivery: true);
+                        await TryEnqueueBatch(url, batch, activeDelivery.Run, readyToFinish, review,
+                            allowAlreadySealed: false, progress, stop).ConfigureAwait(false);
+                    }
+                    activeDelivery = AppendBatchToDelivery(activeDelivery, batch,
+                        readyToFinish.Select(i => (i.Id, i.Choice.Photo.Revision)));
+                }
+                else
+                {
+                    progress?.Report($"Album checking photos · {done:N0} of {count:N0}");
+                    var settled = await PollBatch(endpoint, readyToFinish.Select(i => i.Id).ToArray(),
+                        allowExtraFiles: false, stop, progress, retry: true);
+                    var result = await FinishBatch(url, batch, readyToFinish, stop, progress, retry: true, review: review);
+                    total = total.Plus(result);
+                    RecordReceipts(receipts, readyToFinish, settled, result.Waiting);
+                }
             }
             if (remainingAllowed != null)
             {
@@ -1206,7 +1950,26 @@ public sealed class AlbumClient : IDisposable
             }
         }
 
-        return new SendOutcome(total, resumeReport, [.. skippedFiles]);
+        if (activeDelivery is { Sent.Length: > 0 })
+        {
+            var readyDelivery = activeDelivery with
+            {
+                EarlierAdded = total.Added,
+                EarlierAlreadyInAlbum = total.AlreadyInAlbum,
+                EarlierWaiting = total.Waiting,
+                EarlierFailed = total.Failed
+            };
+            var (finalSummary, finalWarning) = await FollowDeliveryCore(
+                url, verifiedDest.Info.ProcessingProgress, readyDelivery, receipts,
+                d => SaveCheckpoint(null, d, updateDelivery: true),
+                progress, runProgress, stop, pollInterval).ConfigureAwait(false);
+            return new SendOutcome(finalSummary, resumeReport, [.. skippedFiles], finalWarning ?? earlierWarning);
+        }
+
+        if (activeDelivery != null)
+            SaveCheckpoint(null, null, updateDelivery: true);
+
+        return new SendOutcome(total, resumeReport, [.. skippedFiles], earlierWarning);
     }
 
     public async Task<Summary> Send(Selection review, string localKey, IProgress<string>? progress, CancellationToken stop)

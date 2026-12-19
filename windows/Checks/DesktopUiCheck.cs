@@ -132,6 +132,26 @@ internal static class DesktopUiCheck
             Assert(r5.Steps.Contains("step-3-empty-members-disabled"), "Expected Step 3 disabled tagging/Send check for empty-member album");
             Assert(emptyServer.BatchesCreated == 0, $"Expected 0 batches for empty-member album, got {emptyServer.BatchesCreated}");
         }
+
+        // 6. Plain folder import without names (unlabelledImport + backgroundImport + processingProgress) on an empty-member album.
+        string bgStateDir = Path.Combine(parentRoot, "p4-state-bg-unlabelled");
+        await using (var bgServer = new LoopbackAlbumServer
+        {
+            EmptyMembers = true,
+            BackgroundImport = true,
+            ProcessingProgress = true,
+            UnlabelledImport = true
+        })
+        {
+            var r6 = RunDesktop(exePath,
+                ["--verify-ui", "--url", bgServer.Url, "--folder", photoFolder, "--state-dir", bgStateDir, "--mode", "background-unlabelled", "--takeout", "false"],
+                Path.Combine(parentRoot, "p4-result-6.json"));
+            Assert(r6.Ok, $"P4 run 6 (background-unlabelled) failed: {r6.Error}");
+            Assert(r6.Steps.Contains("step-2-unlabelled-enabled") && r6.Steps.Contains("background-unlabelled-finished"),
+                "Expected background unlabelled steps in P4 run 6");
+            Assert(bgServer.QueuedBatches == 1 && bgServer.QueuedRecognizeCount == 3,
+                $"Expected 1 queued batch with 3 recognize:true photos, got batches={bgServer.QueuedBatches}, recognize={bgServer.QueuedRecognizeCount}");
+        }
     }
 
     private static string FindDesktopProject()
@@ -232,6 +252,13 @@ internal static class DesktopUiCheck
         public bool HoldSecondUpload { get; set; }
         public bool SupportsScans { get; set; }
         public bool EmptyMembers { get; set; }
+        public bool BackgroundImport { get; set; }
+        public bool ProcessingProgress { get; set; }
+        public bool UnlabelledImport { get; set; }
+        public int QueuedBatches { get; private set; }
+        public int QueuedRecognizeCount { get; private set; }
+        private readonly Dictionary<string, (int Total, bool Sealed, int Polls)> runs = new(StringComparer.Ordinal);
+        private readonly Dictionary<(string Run, string Batch), int> queuedByBatch = [];
         public string AlbumId { get; } = "paper-coast-ui";
         public long Generation { get; } = 1765770000123456L;
         public int BatchesCreated { get { lock (gate) return batches.Count; } }
@@ -299,9 +326,18 @@ internal static class DesktopUiCheck
                         new { id = "kit", name = "Kit", aliases = new[] { "Kit" }, kind = "person" },
                         new { id = "pip", name = "Pip", aliases = Array.Empty<string>(), kind = "pet" }
                     };
-                object info = SupportsScans
-                    ? (object)new { contract = 2, album = "Paper Coast", albumId = AlbumId, generation = Generation, members, scans = true }
-                    : new { contract = 2, album = "Paper Coast", albumId = AlbumId, generation = Generation, members };
+                var info = new Dictionary<string, object?>
+                {
+                    ["contract"] = 2,
+                    ["album"] = "Paper Coast",
+                    ["albumId"] = AlbumId,
+                    ["generation"] = Generation,
+                    ["members"] = members
+                };
+                if (SupportsScans) info["scans"] = true;
+                if (BackgroundImport) info["backgroundImport"] = true;
+                if (ProcessingProgress) info["processingProgress"] = true;
+                if (UnlabelledImport) info["unlabelledImport"] = true;
                 return (200, "OK", info);
             }
             if (method == "GET" && path == "/api/uploads/status")
@@ -412,6 +448,95 @@ internal static class DesktopUiCheck
                     }
                 }
                 return (200, "OK", new { added, alreadyInAlbum = already, waiting = 0, failed = 0 });
+            }
+            if (method == "POST" && path.StartsWith("/api/import/batches/", StringComparison.Ordinal)
+                && path.EndsWith("/queue", StringComparison.Ordinal))
+            {
+                string batchId = path.Split('/')[4];
+                using var doc = JsonDocument.Parse(body);
+                string run = doc.RootElement.GetProperty("run").GetString() ?? "";
+                var photos = doc.RootElement.GetProperty("photos").EnumerateArray().ToArray();
+                lock (gate)
+                {
+                    if (!batches.TryGetValue(batchId, out var batch))
+                        return (404, "Not Found", new { error = "batch not found" });
+                    QueuedBatches++;
+                    foreach (var p in photos)
+                    {
+                        if (p.TryGetProperty("recognize", out var rec) && rec.ValueKind == JsonValueKind.True)
+                            QueuedRecognizeCount++;
+                    }
+                    foreach (string id in batch.Files)
+                    {
+                        if (latestRevs.TryGetValue(id, out var rev))
+                            known[id] = rev;
+                    }
+                    queuedByBatch[(run, batchId)] = photos.Length;
+                    var cur = runs.GetValueOrDefault(run, (Total: 0, Sealed: false, Polls: 0));
+                    runs[run] = (cur.Total + photos.Length, cur.Sealed, cur.Polls);
+                }
+                return (202, "Accepted", new { accepted = photos.Length });
+            }
+            if (method == "POST" && path == "/api/import/runs/status")
+            {
+                using var doc = JsonDocument.Parse(body);
+                string run = doc.RootElement.GetProperty("run").GetString() ?? "";
+                if (doc.RootElement.TryGetProperty("batch", out var bEl))
+                {
+                    string bid = bEl.GetString() ?? "";
+                    lock (gate)
+                    {
+                        return (200, "OK", new { accepted = queuedByBatch.GetValueOrDefault((run, bid), 0) });
+                    }
+                }
+                lock (gate)
+                {
+                    if (!runs.TryGetValue(run, out var r))
+                        return (404, "Not Found", new { error = "Batch not found" });
+                    bool sealedNow = r.Sealed || doc.RootElement.TryGetProperty("seal", out _);
+                    int polls = r.Polls + 1;
+                    runs[run] = (r.Total, sealedNow, polls);
+                    bool includeProc = doc.RootElement.TryGetProperty("includeProcessing", out var ip) && ip.ValueKind == JsonValueKind.True;
+                    var stages = new object[]
+                    {
+                        new { module = "documents", done = r.Total, total = r.Total, active = false, failed = false },
+                        new { module = "nudity", done = r.Total, total = r.Total, active = false, failed = false },
+                        new { module = "faces", done = polls >= 2 ? r.Total : 0, total = r.Total, active = polls < 2, failed = false },
+                        new { module = "series", done = polls >= 2 ? r.Total : 0, total = r.Total, active = false, failed = false },
+                        new { module = "covers", done = polls >= 2 ? r.Total : 0, total = r.Total, active = false, failed = false }
+                    };
+                    if (!includeProc)
+                    {
+                        return (200, "OK", new
+                        {
+                            state = "complete",
+                            total = r.Total,
+                            @checked = r.Total,
+                            added = 0,
+                            alreadyInAlbum = 0,
+                            waiting = r.Total,
+                            failed = 0,
+                            blocked = 0
+                        });
+                    }
+                    return (200, "OK", new
+                    {
+                        state = "complete",
+                        total = r.Total,
+                        @checked = r.Total,
+                        added = 0,
+                        alreadyInAlbum = 0,
+                        waiting = r.Total,
+                        failed = 0,
+                        blocked = 0,
+                        processing = new
+                        {
+                            state = polls >= 2 ? "complete" : "processing",
+                            stages,
+                            secondsRemaining = polls >= 2 ? (int?)null : 30
+                        }
+                    });
+                }
             }
             return (404, "Not Found", new { error = "not found" });
         }

@@ -202,14 +202,20 @@ public partial class MainWindow
     {
         Tags.Children.Clear();
         var members = selection!.MembersByGroup;
+        bool supportsUnlabelled = selection.Album.Info.UnlabelledImport;
         ApplyCheckedButton.IsEnabled = members.Length > 0;
+        ApplyUnlabelledButton.Visibility = supportsUnlabelled ? Visibility.Visible : Visibility.Collapsed;
         if (members.Length == 0)
         {
             Tags.Children.Add(new TextBlock
             {
-                Text = Strings.T(
-                    "No family members or pets in this album yet. Add them in the album settings and reconnect before tagging photos.",
-                    "У цьому альбомі ще немає членів сім’ї чи улюбленців. Додайте їх у налаштуваннях альбому й під’єднайтеся знову, перш ніж позначати фото."),
+                Text = supportsUnlabelled
+                    ? Strings.T(
+                        "No family members or pets in this album yet. You can send photos without names for private review, or add members in the album settings first.",
+                        "У цьому альбомі ще немає членів сім’ї чи улюбленців. Можна надіслати фото без імен на приватний розгляд або спочатку додати учасників у налаштуваннях альбому.")
+                    : Strings.T(
+                        "No family members or pets in this album yet. Add them in the album settings and reconnect before tagging photos.",
+                        "У цьому альбомі ще немає членів сім’ї чи улюбленців. Додайте їх у налаштуваннях альбому й під’єднайтеся знову, перш ніж позначати фото."),
                 Foreground = Brushes.DarkSlateGray,
                 Margin = new Thickness(0, 4, 0, 6),
                 TextWrapping = TextWrapping.Wrap
@@ -293,8 +299,11 @@ public partial class MainWindow
             };
             marked.Add(p, box);
             card.Children.Add(box);
-            var names = choice == null ? Strings.T("Not selected", "Не вибрано") : "✓ " + string.Join(", ",
-                s.Album.Info.Members.Where(m => choice.Members.Contains(m.Id)).Select(m => m.Name));
+            var names = choice == null
+                ? Strings.T("Not selected", "Не вибрано")
+                : choice.Recognize
+                    ? Strings.T("✓ Without names", "✓ Без імен")
+                    : "✓ " + string.Join(", ", s.Album.Info.Members.Where(m => choice.Members.Contains(m.Id)).Select(m => m.Name));
             card.Children.Add(new TextBlock { Text = names, FontSize = 14, Margin = new Thickness(4, 1, 4, 3) });
             if (s.DateHint(p) is { } stamp)
             {
@@ -393,6 +402,28 @@ public partial class MainWindow
             Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
         };
         view.ShowDialog();
+    }
+
+    private void TagUnlabelledClick(object sender, RoutedEventArgs e)
+    {
+        if (selection == null || !selection.Album.Info.UnlabelledImport) return;
+        DateOnly? date = Date.SelectedDate is DateTime value ? DateOnly.FromDateTime(value) : null;
+        int skippedLabelled = 0;
+        ApplyMarked(p =>
+        {
+            if (p.Data.People.Length != 0 || (selection.Library.IsTakeout && p.Data.Status is Match.Ambiguous or Match.Invalid))
+            {
+                skippedLabelled++;
+                return;
+            }
+            selection.AssignUnlabelled(p, date);
+        });
+        if (skippedLabelled > 0)
+        {
+            Feedback.Text = Strings.T(
+                $"Skipped {skippedLabelled:N0}: photos that already have labels cannot be sent without names.",
+                $"Пропущено {skippedLabelled:N0}: фото, які вже мають підписи, не можна надіслати без імен.");
+        }
     }
 
     private void RemoveClick(object sender, RoutedEventArgs e) => ApplyMarked(p => selection!.Remove(p));
