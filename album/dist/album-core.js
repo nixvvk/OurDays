@@ -159,6 +159,38 @@
   if(shape>frame)return [focus?hold(focus[0],frame/shape):.5,.5];
   return [.5,focus?hold(focus[1],shape/frame):.35];
  }
- const api={UNKNOWN_YEAR,oldPhotosTitle,yearLabel,navigationYears,sortYears,datePrecision,formatDate,formatRange,groupKey,photoPlace,photoCountry,visible,urlState,searchState,countYear,cardTitle,stackTiles,tucked,cropPosition};
+ // A compact colour contrast peak approximates the subject when the
+ // album has no focus. Flat backgrounds and broad gradients give no vote.
+ function subjectPoint(rgba){
+  const side=16,mean=[0,0,0];
+  for(let i=0;i<rgba.length;i+=4)for(let k=0;k<3;k++)mean[k]+=rgba[i+k]/(side*side);
+  let total=0,x=0,y=0;
+  for(let i=0;i<rgba.length;i+=4){
+   let distance=0;
+   for(let k=0;k<3;k++)distance+=(rgba[i+k]-mean[k])**2;
+   if(distance<3*24*24)continue;
+   const weight=distance*distance;
+   total+=weight;x+=weight*(i/4%side+.5);y+=weight*(Math.floor(i/4/side)+.5);
+  }
+  return total?[x/(total*side),y/(total*side)]:null;
+ }
+ const subjectCache=new WeakMap();
+ function coverFocus(img){
+  const fallback=[.5,1/3];
+  if(!img.naturalWidth||!img.complete)return fallback;
+  if(subjectCache.has(img))return subjectCache.get(img);
+  let focus;
+  try{
+   // Only the already displayed, local rendition. No additional requests.
+   const canvas=img.ownerDocument.createElement('canvas');
+   canvas.width=canvas.height=16;
+   const ctx=canvas.getContext('2d');
+   ctx.drawImage(img,0,0,16,16);
+   focus=subjectPoint(ctx.getImageData(0,0,16,16).data);
+  }catch{ /* Canvas can be unavailable on older TVs. */ }
+  subjectCache.set(img,focus||fallback);
+  return focus||fallback;
+ }
+ const api={subjectPoint,coverFocus,UNKNOWN_YEAR,oldPhotosTitle,yearLabel,navigationYears,sortYears,datePrecision,formatDate,formatRange,groupKey,photoPlace,photoCountry,visible,urlState,searchState,countYear,cardTitle,stackTiles,tucked,cropPosition};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.AlbumCore=api;
 })(typeof window==='undefined'?this:window);
