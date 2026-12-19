@@ -296,6 +296,21 @@ class ImportTests(unittest.TestCase):
   third=self.open();self.send(third,'h4',base.photo_at(37,'2015-09-16T09:00:00',self.HOME))
   self.assertEqual(self.finish(third,{'h4':me})['events'],[{'id':'archive-week','title':'Hometown week','new':False,'photos':1}])
 
+ def test_late_away_photo_respects_a_manual_split_on_the_same_day(self):
+  first=self.open();me=[self.ids[0]]
+  for n in range(2):self.send(first,str(n),base.photo_at(11+6*n,f'2017-05-0{n+1}T12:00:00',self.AWAY))
+  self.finish(first,{'0':me,'1':me})
+  trip='uploaded-event-trip-2017-05-01-'+first[:8]
+  split='uploaded-event-week-evening'
+  self.store.move_photos(trip,split,[self.event(trip)['photos'][-1]['id']],title='Evening')
+  second=self.open()
+  self.send(second,'late',base.photo_at(39,'2017-05-02T13:00:00',self.AWAY))
+  self.send(second,'local',base.photo_at(55,'2017-05-02T14:00:00',self.HOME))
+  self.finish(second,{'late':me,'local':me})
+  self.assertEqual(len(self.event(trip)['photos']),1)
+  self.assertEqual(len(self.event(split)['photos']),2)
+  self.assertEqual({u.whereabouts(p,*self.store.trip_settings()) for p in self.event(split)['photos']},{'away'})
+
  def test_photos_taken_away_start_a_trip_and_home_photos_stay_at_home(self):
   b=self.open();traveller,stays=[self.ids[0]],[self.ids[1]];trip='uploaded-event-trip-2017-05-01-'+b[:8];week='uploaded-event-week-hometown-2017-05-01'
   for n in range(3):self.send(b,f't{n}',base.photo_at(11+6*n,f'2017-05-0{n+1}T12:00:00',self.AWAY))
