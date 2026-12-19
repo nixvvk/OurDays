@@ -930,8 +930,12 @@ With `view=people`, each eligible group appears once per proposed name and decis
 
 Query `view` (`next`, `later`, `done`, `discover`, `people`, `guided`, `checks`, `focus`, `start`), `person`, `offset`. Response: the review state: `{"available", "revision", "view", "person", "offset", "total", "counts", "checks", "waitingIndex", "examples", "undo", "card", "guided"}`. `card.faces` lists `{"id", "date", "event", "assigned"}`.
 
+When a review card contains several faces from one photo, each additional face has a `samePhotoAs` field. It gives the first face's position on that card, starting at 1. Confirm a name for at most one face per photo.
+
 #### POST /api/admin/people/decide
 Request `{"view", "person", "offset", "revision", "action", "member"?, "faces": [<face ids as text>], "batch"?}`. `action` is `confirm`, `dismiss`, `later`, `reject`, `reopen`, `advance` or `undo`, as each view allows. At most 12 faces. `409` for a stale `revision`. Response: the new state.
+
+A 409 response with `unavailableFace` identifies a selected face whose position or source could no longer be verified. The whole batch rolls back. The administrator can deselect it and submit again. For the same indexed face and photo, `later` and `dismiss` can set it aside without a position. Confirming or ruling out a name still requires a verified position. Other conflicts require reloading the review.
 
 #### GET /api/admin/people/<face id>/crop
 #### GET /api/admin/people/<face id>/picture

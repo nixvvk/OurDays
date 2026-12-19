@@ -2048,6 +2048,7 @@ function resetPeople(){
  relativeNames.clear();
  $('#people-index').textContent='';$('#people-index').hidden=true;
  $('#people-update').hidden=true;$('#people-update span').textContent='';
+ $('#people-retry').textContent=$('#people-saved').textContent=$('#people-position').textContent=$('#people-conflict').textContent='';
  $('#people-progress').textContent='';$('#relative-page').value='';$('#relative-page-count').textContent='';
  $('#check-name').replaceChildren();
  $('#check-report').replaceChildren();
@@ -2189,6 +2190,18 @@ function personOptions(keys,empty,pets={},groups){
  return '<option value="">'+esc(empty)+'</option>'+options(keys)+
   (ids.length?'<optgroup label="'+esc('Тварини')+'">'+options(ids)+'</optgroup>':'');
 }
+function peoplePosition(state){
+ if(!state.card||['guided','focus','checks'].includes(state.view))return '';
+ const group=state.groups?.find(g=>g.offset===state.offset);
+ const position='Група '+(state.offset+1)+' з '+state.total;
+ return group?position+'   ·   '+'Показано фото · '+state.card.faces.length+' з '+group.count:position;
+}
+function peopleReceipt(action,selected,shown){
+ if(!['confirm','dismiss','later','reject','reopen'].includes(action))return '';
+ const saved=action==='confirm'?'Підтверджено облич · ':action==='dismiss'?'Відкладено як сторонні · ':
+  action==='reopen'?'Повернуто на перевірку облич · ':action==='reject'?'Відхилено ім’я для облич · ':'Перенесено до «Пізніше» облич · ';
+ return saved+selected+(shown>selected?'   ·   '+'Без змін · '+(shown-selected):'');
+}
 function updatePeopleSelection(){
  if(!peopleState?.card)return;
  const chosen=[...document.querySelectorAll('#people-grid input:checked')];
@@ -2200,12 +2213,23 @@ function updatePeopleSelection(){
  const help=$('#people-pet-help');
  help.hidden=!pet||peopleState.view==='done'||!chosen.length;
  help.textContent=pet?'Для підказок про тварин використовуються лише підтверджені фото тварин. Кожну кличку вибираєте ви. Прикладів · '+pet.examples:'';
- const ready=input=>input.closest('article').querySelector('img').dataset.ready==='yes';
+ const status=input=>input.closest('article').querySelector('img').dataset.ready;
+ const ready=input=>status(input)==='yes';
  const loaded=chosen.every(ready);
+ const pending=chosen.some(input=>!status(input));
  const {card,view}=peopleState;
  const all=chosen.length===card.faces.length;
  const none=chosen.length===0;
- $('#people-picked').textContent='Вибрано облич · '+chosen.length;
+ const selected=new Set(chosen.map(box=>box.value));
+ const first=new Map(),conflicts=new Set();
+ if(view!=='done')card.faces.forEach((f,i)=>{
+  if(!selected.has(f.id))return;
+  const photo=f.samePhotoAs||i+1;
+  if(first.has(photo))conflicts.add(first.get(photo)).add(i+1);
+  else first.set(photo,i+1);
+ });
+ $('#people-conflict').textContent=conflicts.size?'Щоб підтвердити ім’я, виберіть по одному обличчю на фото. Перевірте обличчя № '+[...conflicts].join(', '):'';
+ $('#people-picked').textContent='Вибрано облич · '+chosen.length+' з '+card.faces.length;
  $('#people-all').hidden=all;
  $('.people-confirm').hidden=view==='done'||none;
  // This action refers to the question, never to the dropdown or to a subset.
@@ -2213,9 +2237,10 @@ function updatePeopleSelection(){
  $('#people-ruleout').hidden=!canReject;
  $('[data-people-action="reject"]').disabled=!canReject||![...document.querySelectorAll('#people-grid input')].every(ready);
  for(const btn of peopleWork.querySelectorAll('.people-secondary [data-people-action]')){
-  btn.disabled=none||!loaded;
+  // Setting faces aside or returning them to review assigns no name.
+  btn.disabled=none||pending;
  }
- $('[data-people-action="confirm"]').disabled=none||!loaded||!name.value;
+ $('[data-people-action="confirm"]').disabled=none||!loaded||!name.value||conflicts.size>0;
 }
 function drawChecks(state){
  const g=state.checks,active=!!state.card;
@@ -2270,12 +2295,15 @@ function drawCheckCard(state){
  full.onclick=show;
  const buttons=choices.querySelectorAll('button');
  const ready=()=>{
-  for(const btn of buttons)btn.disabled=!img.dataset.ready||(btn.dataset.check==='correct'&&!pick.value);
+  for(const btn of buttons){
+   const action=btn.dataset.check;
+   btn.disabled=action==='unsure'?!img.dataset.ready:img.dataset.ready!=='yes'||(action==='correct'&&!pick.value);
+  }
  };
  pick.onchange=ready;
  ready();
  img.onload=()=>{if(peopleState===state){img.dataset.ready='yes';ready()}};
- img.onerror=()=>{if(peopleState===state)$('#people-note').textContent='Обличчя недоступне. Оновіть групи й повторіть спробу.'};
+ img.onerror=()=>{if(peopleState===state){img.dataset.ready='no';ready();$('#people-note').textContent='Це обличчя недоступне. Виберіть «Не знаю» або оновіть групи.'}};
  box.append(img,label,full);grid.append(box);
  img.src=path+'/crop';
 }
@@ -2396,10 +2424,10 @@ function drawPeople(state){
   const confirmed=state.person&&!state.person.startsWith('@')?examples[state.person]||0:Object.values(examples).reduce((a,b)=>a+b,0);
   progress.push('Підтверджено облич · '+confirmed);
  }
- if(card)progress.push('Група '+(offset+1)+' / '+total);
+ $('#people-position').textContent=peoplePosition(state);
  if(state.directory)progress.push('Усі на розгляді'+' · '+(state.directory['@named']+state.directory['@unknown']),'На потім'+' · '+state.directory['@later'],'Перевірено'+' · '+counts.done);
  else if(!state.person&&state.byMember)progress.push('Групи без підказки імені · '+(state.byMember['']||0));
- $('#people-progress').textContent=progress.join('   /   ');
+ $('#people-progress').textContent=progress.join('   ·   ');
  $('#people-prev').disabled=!offset;
  $('#people-next').disabled=offset+1>=total;
  $('[data-people-action="undo"]').hidden=!state.undo;
@@ -2429,8 +2457,8 @@ function drawPeople(state){
   input.value=f.id;
   tile.querySelector('span').textContent=label;
   input.onchange=updatePeopleSelection;
-  img.onload=()=>{img.dataset.ready='yes';updatePeopleSelection()};
-  img.onerror=()=>{$('#people-note').textContent='Фото недоступне. Оновіть групи або зніміть позначку.';updatePeopleSelection()};
+  img.onload=()=>{if(peopleState===state){img.dataset.ready='yes';updatePeopleSelection()}};
+  img.onerror=()=>{if(peopleState===state){img.dataset.ready='no';$('#people-note').textContent='Фото недоступне. Зніміть позначку з нього або відкладіть його.';updatePeopleSelection()}};
   const path=peoplePath+'/'+f.id;
   img.src=path+'/crop';
   tile.querySelector('button').onclick=()=>{
@@ -2465,11 +2493,44 @@ function waitForPeople(state,attempt){
   loadPeople(state.view,state.person,state.offset,'',attempt+1);
  },attempt>=30?30000:Math.min(8000,2000+attempt*500));
 }
+async function refreshAfterConflict(before,session,version){
+ // The index may have changed between viewing and saving. Only retry the read.
+ const {view,person,offset}=before;
+ const chosen=new Set([...document.querySelectorAll('#people-grid input:checked')].map(box=>box.value));
+ const name=$('#people-name').value;
+ const retry=$('#people-retry');
+ let current;
+ try{
+  current=await api(peoplePath+'?'+new URLSearchParams({view,person,offset}),undefined,tabSignal());
+ }catch(err){
+  if(isAbortError(err))return;
+ }
+ if(session!==peopleSession||version!==navigation)return;
+ if(!current?.available){
+  retry.textContent='Нічого не збережено. Оновіть групи й повторіть спробу.';
+  $('#people-actions').hidden=$('#check-choices').hidden=$('#round-advance').hidden=true;
+ }else{
+  drawPeople(current);
+  const same=current.card&&current.view===view&&current.person===person&&JSON.stringify(current.card)===JSON.stringify(before.card);
+  if(current.card&&view!=='checks'){
+   for(const box of document.querySelectorAll('#people-grid input'))box.checked=!!same&&chosen.has(box.value);
+   if(same)$('#people-name').value=name;
+   updatePeopleSelection();
+  }
+  retry.textContent=same?'Нічого не збережено. Перевірте вибрані обличчя та підтвердьте ще раз.':
+   'Нічого не збережено. Список змінився. Перегляньте оновлені підказки перед відповіддю.';
+  waitForPeople(current,0);
+ }
+ retry.scrollIntoView({block:'nearest'});
+}
 async function loadPeople(view='guided',person='',offset=0,action='',attempt=0,pageChange=false){
  if(peopleBusy)return;
  stopPeopleTimer();
  const session=peopleSession,version=navigation;
- const note=$('#people-note');
+ const note=$('#people-note'),saved=$('#people-saved');
+ // Keep the receipt across read-only polling, never across a new action or navigation.
+ if(!attempt)saved.textContent=$('#people-retry').textContent='';
+ let receipt='';
  peopleBusy=true;
  peopleWork.inert=true;
  peopleWork.setAttribute('aria-busy','true');
@@ -2485,6 +2546,7 @@ async function loadPeople(view='guided',person='',offset=0,action='',attempt=0,p
    const member=check?(action==='correct'?$('#check-name').value:card?.member||''):action==='reject'?card.member:$('#people-name').value;
    if(action==='correct')action='confirm';
    next=await api(peoplePath+'/decide',{action,faces,member,revision,view,person,offset,batch:undo});
+   if(!check)receipt=peopleReceipt(action,faces.length,card?.faces.length||0);
    if(view==='discover'&&action==='confirm'&&!peopleState.pets?.[member]&&session===peopleSession&&version===navigation){
     // The decision already succeeded. A failed follow-up cannot undo it.
     try{next=await api(peoplePath+'?'+new URLSearchParams({view:'focus',person:member}),undefined,tabSignal())}
@@ -2494,6 +2556,7 @@ async function loadPeople(view='guided',person='',offset=0,action='',attempt=0,p
   if(session!==peopleSession||version!==navigation)return;
   if(!next.available){resetPeople();$('#admin-status').textContent='На цьому сервері перевірку облич не ввімкнено.';return}
   peopleWork.hidden=false;
+  if(receipt)saved.textContent=receipt;
   drawPeople(next);
   peopleWork.inert=false;
   waitForPeople(next,attempt);
@@ -2512,13 +2575,32 @@ async function loadPeople(view='guided',person='',offset=0,action='',attempt=0,p
   else if(action==='reject')toast('Ім’я відхилено. Ці обличчя є в розділі «Люди» з фільтром «На потім».');
   else if(action)toast(action==='undo'?'Рішення скасовано':action==='confirm'?(next.refreshing?'Відповідь збережено.':'Підтверджено. Пропозиції оновлено.'):'Список оновлено');
   const heading=['guided','focus','checks'].includes(next.view)?$('#round-title'):$('#people-question');
-  if(!attempt&&heading.getBoundingClientRect().top<0)peopleWork.scrollIntoView({block:'start'});
+  if(receipt&&next.view==='people')saved.scrollIntoView({block:'nearest'});
+  else if(!attempt&&heading.getBoundingClientRect().top<0)peopleWork.scrollIntoView({block:'start'});
  }catch(err){
   if(isAbortError(err)||session!==peopleSession||version!==navigation)return;
   if(attempt&&peopleState?.refreshing&&(!err.status||err.status>=500)){
    waitForPeople(peopleState,attempt+1);
   }
-  if(err.status===409){
+  const failed=peopleState?.card?.faces.findIndex(f=>f.id===err.body?.unavailableFace)??-1;
+  if(err.status===409&&failed>=0){
+   const input=document.querySelectorAll('#people-grid input')[failed];
+   note.textContent=input?'Нічого не збережено. Зніміть позначку з цього обличчя або відкладіть його. Обличчя № '+(failed+1):
+    'Нічого не збережено. Виберіть «Не знаю» або оновіть групи.';
+   if(input){
+    const tile=input.closest('article');
+    tile.querySelector('img').dataset.ready='no';
+    input.setAttribute('aria-invalid','true');
+    input.setAttribute('aria-describedby','people-note');
+    updatePeopleSelection();
+   }else if(peopleState.view==='checks'){
+    $('#people-grid img').dataset.ready='no';
+    $('#check-name').onchange();
+   }
+   note.scrollIntoView({block:'nearest'});
+  }else if(err.status===409&&action&&peopleState){
+   return await refreshAfterConflict(peopleState,session,version);
+  }else if(err.status===409){
    note.textContent='Група змінилася. Оновіть групи перед підтвердженням.';
    $('#people-actions').hidden=$('#check-choices').hidden=true;$('#round-advance').hidden=true;
   }else note.textContent=err.message;
@@ -4498,6 +4580,7 @@ async function loadOtherFaces(stateOrOffset=0,offsetArg=0){
    return loadOtherFaces(tab,Math.max(0,Math.floor((page.total-1)/24)*24));
   otherFacesTab=tab;otherFacesState=page;
   drawOtherFaces();
+  return page;
  }catch(err){
   if(isAbortError(err)||stale())return;
   if(err.status===404){otherFacesState=null;$('#training-other-faces').hidden=true;return}
@@ -4552,8 +4635,14 @@ async function decideOtherFace(card,action){
   if(!isNetworkError(err))clearTrainingRetry(slot);
   if(stale())return;
   if(err.status===409){
-   await loadOtherFaces(otherFacesTab,otherFacesState?.offset||0);
-   if(version===navigation)toast(err.message||'Альбом змінився. Показано актуальний список.');
+   const page=await loadOtherFaces(otherFacesTab,otherFacesState?.offset||0);
+   if(version!==navigation)return;
+   if(page&&page===otherFacesState){
+    const status=$('#other-faces-status');
+    status.textContent='Нічого не збережено. Список змінився. Перегляньте оновлені підказки перед відповіддю.'+' '+status.textContent;
+    status.scrollIntoView?.({block:'nearest'});
+   }
+   toast(err.message||'Альбом змінився. Показано актуальний список.');
   }else{card.inert=false;warn(err.message)}
  }finally{card.inert=false}
 }

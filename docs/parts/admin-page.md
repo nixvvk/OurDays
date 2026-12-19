@@ -181,9 +181,9 @@ These tools appear only when the optional private face index is installed. Witho
 | "All pending", "Suggested name", "No name yet", "Later" | The list shows pending groups by default. Choose a filter or a specific name. Later holds undecided groups until you name or reopen them. A completed setup does not require clearing the list. | n/a |
 | "Yes, confirm", "No", "Not sure", "Choose a different person" with "Save correct name" | Answer one face check. | "Undo last decision" |
 | "Confirm selected" with a pet under "Pets" | Adds the pet to the selected photos. Only confirmed pet examples inform pet suggestions, which always need a human decision. This uses boxes already found by the face reader and can miss animals. Pet examples do not train human recognition or count toward automatic naming. | "Undo last decision" or reopen under "Reviewed" |
-| "Confirm selected" with a name | Confirms the ticked faces as that person. Adds the name to those photos' people and teaches later suggestions. | "Undo last decision" |
+| "Confirm selected" with a name | Confirms the ticked faces as that person. A large group can stay on the list while you review it in batches. The saved count covers only the selected faces. If the list changes during a save, check the refreshed selection and submit again. The page never resends your answer on its own. | "Undo last decision" |
 | "This isn't X" / "None of these are X" | Rules out that name for all examples shown. The faces go to "Later". | "Undo last decision" |
-| "Review later" | Puts ticked faces in "Later". | "Undo last decision" |
+| "Review later" | Puts ticked faces in "Later". If the album cannot verify a face, you can still set it aside. To name the others, uncheck that face and confirm again. | "Undo last decision" |
 | "Not a family member" | Sets ticked faces aside as not family. Their photos are not hidden. | "Return to review" or "Undo last decision" |
 | "Return to review" | Reopens faces from "Later" or "Reviewed". | "Undo last decision" |
 | "Select all faces", "Refresh groups", "Previous group", "Next group", "View full photo", "Close picture" | Navigate and inspect. | n/a |

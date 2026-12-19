@@ -53,7 +53,10 @@
   <div id="check-report" hidden></div>
   <div class="round-links"><button type="button" class="primary" id="round-verify" hidden>Check accuracy and automatic naming</button><button type="button" class="text-button" id="round-find" hidden>Find another relative</button><a class="text-button" id="round-documents" href="?sort=document#admin-held" hidden>Next · Check documents</a><a id="round-open" href="/" hidden>Open album</a><button type="button" class="primary" data-people-action="advance" id="round-advance" hidden></button></div>
  </section>
+ <p id="people-saved" role="status"></p>
+ <p id="people-retry" role="alert"></p>
  <div class="people-panel">
+  <p class="muted" id="people-position"></p>
   <p id="people-source" class="eyebrow"></p>
   <h2 id="people-question" tabindex="-1"></h2>
   <p class="muted" id="people-help">Uncheck anyone who doesn’t belong. Open the full photo to check the highlighted face.</p>
@@ -71,6 +74,7 @@
    <small>Choose No to rule out the proposed name. Choose Not sure to come back later.</small>
   </div>
   <div id="people-actions">
+   <p id="people-conflict" role="alert"></p>
    <form id="relative-add" hidden>
     <label>New relative’s name <input type="text" name="relative" maxlength="40" required autocomplete="off"></label>
     <label>Group <select name="group"><option value="relatives" selected>Relatives</option><option value="family">Family</option><option value="friends">Friends</option></select></label>
