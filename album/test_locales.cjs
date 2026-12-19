@@ -4033,5 +4033,84 @@ for(const lang of ['en','uk']){
   resolveStaleDates({ok:true,status:200,json:async()=>({undo:'u1'})});
   await staleDatesPromise;
   assert.equal(vm.runInContext('datesState',ctx),null,'Late stale loadDates response must not mutate datesState');
+
+  // 4. Blocked background import dispatch renders reason + Retry/Dismiss actions in EN & UK,
+  //    requires confirmation showing affected count & consequence, and rejects stale blocked sets (409).
+  for(const link of links)link.querySelector=selector=>({textContent:link.dataset.tool,cloneNode(){return selector}});
+  node('.care-symbol').replaceChildren=()=>{};
+  const form=node('form'),dialog=node('#admin-confirm'),ok=node('#confirm-ok'),cancel=node('#confirm-cancel');
+  dialog.querySelector=node;
+  form.elements={current:node('input')};
+  dialog.showModal=()=>{dialog.open=true};
+  dialog.close=()=>{dialog.open=false;dialog.onclose()};
+
+  const dId='a'.repeat(24),t1='b'.repeat(24),t2='c'.repeat(24);
+  ctx.renderRunProgress([{
+   state:'attention',started:1760000000,finished:0,total:2,checked:2,
+   added:0,alreadyInAlbum:0,waiting:0,failed:0,blocked:2,
+   failureCodes:['member_changed'],dispatchId:dId,dispatchTicket:t1
+  }]);
+  const bannerHtml=node('#import-progress').innerHTML;
+  assert.ok(bannerHtml.includes(uk?'Склад родини змінився перед розміщенням':'Family member changed before placement'),bannerHtml);
+  assert.ok(bannerHtml.includes(uk?'Повторити розміщення':'Retry placement'),bannerHtml);
+  assert.ok(bannerHtml.includes(uk?'Відхилити заблокований імпорт':'Dismiss blocked import'),bannerHtml);
+  assert.ok(bannerHtml.includes(`data-dispatch-ticket="${t1}"`),bannerHtml);
+  assert.ok(bannerHtml.includes('data-dispatch-count="2"'),bannerHtml);
+
+  const posted=[];
+  let staleConflict=false;
+  ctx.fetch=async(url,opts={})=>{
+   if(opts.method==='POST'){
+    const body=JSON.parse(opts.body);
+    posted.push([url,body]);
+    if(staleConflict&&body.action==='dismiss'){
+     return {ok:false,status:409,json:async()=>({error:uk?'Заблоковані імпорти змінилися. Оновіть сторінку та спробуйте ще раз.':'The blocked imports changed. Refresh the page and try again.'})};
+    }
+    return {ok:true,status:200,json:async()=>({ok:true,batches:1,files:body.ticket===t2?5:2})};
+   }
+   if(url==='/api/admin/imports/progress'){
+    return {ok:true,status:200,json:async()=>({background:staleConflict?[{
+     state:'attention',started:1760000000,finished:0,total:5,checked:5,
+     added:0,alreadyInAlbum:0,waiting:0,failed:0,blocked:5,
+     failureCodes:['member_changed'],dispatchId:dId,dispatchTicket:t2
+    }]:[]})};
+   }
+   return {ok:true,status:200,json:async()=>({ok:true,imports:[],years:[],log:[]})};
+  };
+
+  // 4a. Cancel confirmation -> sends zero POST requests.
+  const cancelled=ctx.resolveBlockedDispatch('dismiss',dId,null,t1,2);
+  assert.equal(dialog.open,true);
+  assert.equal(node('#confirm-title').textContent,uk?'Відхилити заблокований імпорт (2)?':'Dismiss blocked import (2)?');
+  assert.ok(node('#confirm-text').textContent.includes(uk?'дублікатом':'duplicate'),node('#confirm-text').textContent);
+  assert.ok(node('#confirm-text').textContent.includes(uk?'Розібрати імпорт':'Sort imports'),node('#confirm-text').textContent);
+  cancel.onclick();
+  assert.equal(await cancelled,false);
+  assert.equal(posted.length,0);
+
+  // 4b. One more batch blocks before confirmation -> 409 conflict shown in dialog, progress banner updates to count 5 & t2.
+  staleConflict=true;
+  const staleAttempt=ctx.resolveBlockedDispatch('dismiss',dId,null,t1,2);
+  await form.onsubmit({preventDefault(){},submitter:ok});
+  assert.equal(dialog.open,true);
+  assert.match(node('#confirm-error').textContent,uk?/Заблоковані імпорти змінилися/:/blocked imports changed/);
+  await new Promise(r=>setImmediate(r));
+  assert.ok(node('#import-progress').innerHTML.includes(`data-dispatch-ticket="${t2}"`));
+  assert.ok(node('#import-progress').innerHTML.includes('data-dispatch-count="5"'));
+  cancel.onclick();
+  assert.equal(await staleAttempt,false);
+
+  // 4c. Confirm with updated ticket t2 and count 5 -> succeeds and closes dialog.
+  staleConflict=false;
+  posted.length=0;
+  const confirmed=ctx.resolveBlockedDispatch('dismiss',dId,null,t2,5);
+  assert.equal(node('#confirm-title').textContent,uk?'Відхилити заблокований імпорт (5)?':'Dismiss blocked import (5)?');
+  await form.onsubmit({preventDefault(){},submitter:ok});
+  assert.equal(await confirmed,true);
+  assert.equal( await ctx.resolveBlockedDispatch('retry',dId,null), true );
+  assert.deepEqual(posted,[
+   ['/api/admin/imports/dispatch',{action:'dismiss',dispatchId:dId,ticket:t2,confirmed:true}],
+   ['/api/admin/imports/dispatch',{action:'retry',dispatchId:dId}]
+  ]);
  });
 }

@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'hide-import':'Приховано фото з імпорту','undo-import':'Повернуто фото з прихованого імпорту','homes-apply':'Оновлено доми та правила групування','homes-undo':'Скасовано зміну групування','dates-apply':'Змінено дати фото','dates-undo':'Скасовано зміну дат фото','event-cover':'Вибрано обкладинку події','event-cover-undo':'Скасовано вибір обкладинки події','scene-auto':'Автоматичне групування сцен','scene-undo':'Групування сцен скасовано','held-many':'Притримані фото додано до альбому','person-advance':'Розпочато наступний раунд перевірки облич','person-reject':'Відхилено запропоноване ім’я','person-confirm':'Підтверджено вибрані обличчя','person-dismiss':'Вибрані обличчя позначено як сторонні','person-later':'Перевірку облич відкладено','person-reopen':'Вибрані обличчя повернуто на перевірку','person-undo':'Скасовано рішення щодо облич','stack-auto':'Схожі фото складено автоматично','stack-relink':'Стоси повернуто до переміщених фото','backup-folder':'Змінено теку резервної копії','backup-run':'Резервне копіювання запущено вручну','held-dismiss':'Притримані фото відкладено','held-stack':'Притримані кадри додано за їхніми фото','held-add':'Притримане фото додано до альбому','held-undo':'Скасовано крок щодо притриманих фото','stack-cover':'Вибрано фото, яке показує стос','stack-undo':'Скасовано автоматичне складання','series-undo':'Скасовано рішення щодо серії','series-different':'Різні миті',login:'Вхід',logout:'Вихід','login-failed':'Неправильний пароль',restore:'Повернуто до альбому',delete:'Видалено назавжди','restore-removed-event':'Подію повернуто',settings:'Налаштування змінено',members:'Склад родини змінено','admin-added':'Адміністратора додано','admin-removed':'Адміністратора прибрано','password-changed':'Пароль змінено','settings-reset':'Налаштування повернуто до початкових','review-hide':'Переглянуто: приховано','review-keep':'Переглянуто: залишено в альбомі','series-scan':'Пошук серій, знайдено нових','series-hide':'Серія: кадр приховано','series-return':'Серія: кадр повернено','series-keep':'Серія: усі кадри залишено','series-skip':'Серію пропущено'};
+const actions={'hide-import':'Приховано фото з імпорту','undo-import':'Повернуто фото з прихованого імпорту','import-retry':'Повторено розміщення заблокованого імпорту','import-dismiss':'Відхилено заблокований імпорт','homes-apply':'Оновлено доми та правила групування','homes-undo':'Скасовано зміну групування','dates-apply':'Змінено дати фото','dates-undo':'Скасовано зміну дат фото','event-cover':'Вибрано обкладинку події','event-cover-undo':'Скасовано вибір обкладинки події','scene-auto':'Автоматичне групування сцен','scene-undo':'Групування сцен скасовано','held-many':'Притримані фото додано до альбому','person-advance':'Розпочато наступний раунд перевірки облич','person-reject':'Відхилено запропоноване ім’я','person-confirm':'Підтверджено вибрані обличчя','person-dismiss':'Вибрані обличчя позначено як сторонні','person-later':'Перевірку облич відкладено','person-reopen':'Вибрані обличчя повернуто на перевірку','person-undo':'Скасовано рішення щодо облич','stack-auto':'Схожі фото складено автоматично','stack-relink':'Стоси повернуто до переміщених фото','backup-folder':'Змінено теку резервної копії','backup-run':'Резервне копіювання запущено вручну','held-dismiss':'Притримані фото відкладено','held-stack':'Притримані кадри додано за їхніми фото','held-add':'Притримане фото додано до альбому','held-undo':'Скасовано крок щодо притриманих фото','stack-cover':'Вибрано фото, яке показує стос','stack-undo':'Скасовано автоматичне складання','series-undo':'Скасовано рішення щодо серії','series-different':'Різні миті',login:'Вхід',logout:'Вихід','login-failed':'Неправильний пароль',restore:'Повернуто до альбому',delete:'Видалено назавжди','restore-removed-event':'Подію повернуто',settings:'Налаштування змінено',members:'Склад родини змінено','admin-added':'Адміністратора додано','admin-removed':'Адміністратора прибрано','password-changed':'Пароль змінено','settings-reset':'Налаштування повернуто до початкових','review-hide':'Переглянуто: приховано','review-keep':'Переглянуто: залишено в альбомі','series-scan':'Пошук серій, знайдено нових','series-hide':'Серія: кадр приховано','series-return':'Серія: кадр повернено','series-keep':'Серія: усі кадри залишено','series-skip':'Серію пропущено'};
 const settingNames={title:'Назва альбому',caption:'Підпис під назвою',uploadNote:'Пояснення до завантаження',festive:'Святкове оформлення',design:'Оформлення альбому'},languageNames={ru:'Російська',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Приховано назавжди (архів)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -245,8 +245,17 @@ function importStatus(run){
  const eta=run.state==='processing'&&Number(run.secondsRemaining)>0?
   ` · Орієнтовно залишилося хвилин ${Math.max(1,Math.ceil(run.secondsRemaining/60))}`:'';
  const warning=run.state==='attention'?` · Незавершено ${Number(run.blocked)}`:'';
+ const reasons=run.state==='attention'&&Array.isArray(run.failureCodes)&&run.failureCodes.length?
+  ' · '+run.failureCodes.map(c=>FAILURE_REASONS[c]||FAILURE_REASONS.unknown).join(', '):'';
+ const dispatchId=run.state==='attention'&&typeof run.dispatchId==='string'&&/^[a-f0-9]{24}$/.test(run.dispatchId)?run.dispatchId:'';
+ const dispatchTicket=dispatchId&&typeof run.dispatchTicket==='string'&&/^[a-f0-9]{24}$/.test(run.dispatchTicket)?run.dispatchTicket:'';
+ const blockedCount=Math.max(0,Number(run.blocked)||0);
+ const dismissHtml=dispatchTicket&&blockedCount?
+  `<button type="button" class="admin-delete" data-dispatch-dismiss="${esc(dispatchId)}" data-dispatch-ticket="${esc(dispatchTicket)}" data-dispatch-count="${blockedCount}">Відхилити заблокований імпорт</button>`:'';
+ const actionsHtml=dispatchId?
+  `<div class="import-actions"><button type="button" class="text-button" data-dispatch-retry="${esc(dispatchId)}">Повторити розміщення</button>${dismissHtml}</div>`:'';
  const when=new Date(Number(run.started)*1000).toLocaleString(Locale.locale);
- return `<div class="held-group"><p><strong>${esc(heading)}</strong><small>${esc(when)} · ${esc(detail+eta+warning)}</small></p></div>`;
+ return `<div class="held-group"><p><strong>${esc(heading)}</strong><small>${esc(when)} · ${esc(detail+eta+warning+reasons)}</small></p>${actionsHtml}</div>`;
 }
 function renderRunProgress(runs){
  const live=$('#import-progress');
@@ -495,7 +504,64 @@ async function undoImport(batch,undo,button){
  }catch(err){toast(err.message);return false}
  finally{if(button&&button.isConnected)button.disabled=false}
 }
+async function resolveBlockedDispatch(action,rawDispatchId,button,rawTicket='',rawCount=0){
+ const dispatchId=String(rawDispatchId||'').trim();
+ if(!/^[a-f0-9]{24}$/.test(dispatchId))return false;
+ if(action==='dismiss'){
+  const ticket=String(rawTicket||'').trim(),count=Math.max(0,Number(rawCount)||0);
+  if(!/^[a-f0-9]{24}$/.test(ticket)||!count)return false;
+  if(button)button.disabled=true;
+  try{
+   const details=photoWord(count)+' · '+'Нерозміщені фото в цьому заблокованому імпорті буде відкладено без публікації. Наступні імпорти з тієї самої медіатеки пропустять їх, а повторне завантаження того самого файлу вважатиметься дублікатом, доки ви не скасуєте цей крок у розділі «Розібрати імпорт».';
+   const result=await askAdmin('history','Відхилити заблокований імпорт ('+count+')?','Відхилити заблокований імпорт',details,{
+    danger:true,
+    submit:async()=>{
+     try{return await api('/api/admin/imports/dispatch',{action:'dismiss',dispatchId,ticket,confirmed:true})}
+     catch(err){
+      if(err.status===409||err.status===404){
+       watchImports(importSession);
+       if(activeTool==='history')loadImports(true);
+      }
+      throw err;
+     }
+    }
+   });
+   if(!result)return false;
+   toast('Заблокований імпорт відхилено.');
+   data=null;
+   await Promise.all([
+    watchImports(importSession),
+    activeTool==='history'?loadImports(true):Promise.resolve(),
+    activeTool==='history'?loadActivityLog():Promise.resolve()
+   ]);
+   return true;
+  }catch(err){toast(err.message);return false}
+  finally{if(button&&button.isConnected)button.disabled=false}
+ }
+ if(button)button.disabled=true;
+ try{
+  await api('/api/admin/imports/dispatch',{action,dispatchId});
+  toast('Розміщення імпорту знову поставлено в чергу.');
+  data=null;
+  await Promise.all([
+   watchImports(importSession),
+   activeTool==='history'?loadImports(true):Promise.resolve(),
+   activeTool==='history'?loadActivityLog():Promise.resolve()
+  ]);
+  return true;
+ }catch(err){toast(err.message);return false}
+ finally{if(button&&button.isConnected)button.disabled=false}
+}
+function handleDispatchActionClick(ev){
+ const retryBtn=ev.target.closest('[data-dispatch-retry]');
+ if(retryBtn)return resolveBlockedDispatch('retry',retryBtn.dataset.dispatchRetry,retryBtn);
+ const dismissBtn=ev.target.closest('[data-dispatch-dismiss]');
+ if(dismissBtn)return resolveBlockedDispatch('dismiss',dismissBtn.dataset.dispatchDismiss,dismissBtn,dismissBtn.dataset.dispatchTicket,dismissBtn.dataset.dispatchCount);
+ return undefined;
+}
+$('#import-progress')?.addEventListener('click',handleDispatchActionClick);
 $('#admin-imports-list').addEventListener('click',ev=>{
+ if(handleDispatchActionClick(ev)!==undefined)return;
  if(ev.target.closest('[data-imports-more]'))return loadMoreImports();
  const hideBtn=ev.target.closest('[data-import-hide]');
  if(hideBtn)return hideImport(hideBtn.dataset.importHide,hideBtn);

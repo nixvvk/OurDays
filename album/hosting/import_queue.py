@@ -1,5 +1,7 @@
 """Durable app handoff. No new path for publishing or reading an image."""
 from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
 import hashlib
 import json
 import re
@@ -136,14 +138,25 @@ def step(store, finish):
     return True
 
 
-def snapshot(db, token):
+def _admin_dispatch_id(db_token):
+    return hashlib.sha256(('admin-dispatch:' + db_token).encode()).hexdigest()[:24]
+
+
+def _admin_dispatch_ticket(db_token, blocked_rows):
+    payload = json.dumps(['admin-dispatch-ticket', db_token, blocked_rows], separators=(',', ':'))
+    return hashlib.sha256(payload.encode('utf-8')).hexdigest()[:24]
+
+
+def snapshot(db, token, *, admin_view=False):
     run = db.execute('SELECT started,sealed FROM import_runs WHERE token=?', (token,)).fetchone()
     if not run:
         raise LookupError('Batch not found')
     started, sealed = run
     totals = dict(added=0, alreadyInAlbum=0, waiting=0, failed=0)
     total = blocked = finished = 0
-    for amount, result, attempts, at in db.execute('SELECT amount,result,attempts,finished FROM import_dispatch WHERE run=?', (token,)):
+    blocked_rows = []
+    for batch, amount, result, attempts, at in db.execute(
+            'SELECT batch,amount,result,attempts,finished FROM import_dispatch WHERE run=? ORDER BY rowid', (token,)):
         total += amount
         if result:
             finished = max(finished, at)
@@ -151,6 +164,7 @@ def snapshot(db, token):
                 totals[name] += count
         elif attempts >= 5:
             blocked += amount
+            blocked_rows.append([batch, amount])
     pending = db.execute("""SELECT count(*) FROM import_dispatch d JOIN upload_files f ON f.batch=d.batch
         WHERE run=? AND result IS NULL AND status IN ('queued','processing')""", (token,)).fetchone()[0]
     checked = total - pending
@@ -162,14 +176,19 @@ def snapshot(db, token):
         estimate = max(1, round(elapsed * pending / checked))
     reply = dict(state=state, total=total, checked=checked, secondsRemaining=estimate,
                  started=started, finished=finished, blocked=blocked, **totals)
-    if blocked and _has_dispatch_error_table(db):
-        allowed = (_processing().FAILURE_CODES - {'unknown'}) | DISPATCH_EXTRA_CODES
-        codes = sorted({code for code, in db.execute("""
-            SELECT e.code FROM import_dispatch d JOIN import_dispatch_error e ON e.batch=d.batch
-            WHERE d.run=? AND d.result IS NULL AND d.attempts>=5""", (token,))
-            if code in allowed})
-        if codes:
-            reply['failureCodes'] = codes
+    if blocked:
+        if _has_dispatch_error_table(db):
+            allowed = (_processing().FAILURE_CODES - {'unknown'}) | DISPATCH_EXTRA_CODES
+            codes = sorted({code for code, in db.execute("""
+                SELECT e.code FROM import_dispatch d JOIN import_dispatch_error e ON e.batch=d.batch
+                WHERE d.run=? AND d.result IS NULL AND d.attempts>=5""", (token,))
+                if code in allowed})
+            if codes:
+                reply['failureCodes'] = codes
+        if admin_view:
+            # Domain-separated handles: never expose continuation keys or raw batch IDs.
+            reply['dispatchId'] = _admin_dispatch_id(token)
+            reply['dispatchTicket'] = _admin_dispatch_ticket(token, blocked_rows)
     return reply
 
 
@@ -296,5 +315,103 @@ def recent(db):
     # The administrator sees progress, never a continuation key.
     if not db.in_transaction:
         db.execute('BEGIN')
-    return [snapshot(db, row[0]) for row in db.execute(
+    return [snapshot(db, row[0], admin_view=True) for row in db.execute(
         'SELECT token FROM import_runs ORDER BY started DESC,rowid DESC LIMIT 10')]
+
+
+def resolve_blocked(admin, store, body):
+    """Allow an administrator to retry or dismiss blocked import_dispatch batches (attempts >= 5)."""
+    if not isinstance(body, dict) or set(body) - {'action', 'dispatchId', 'batch', 'batches', 'ticket', 'confirmed'}:
+        raise ValueError('Invalid request')
+    action = body.get('action')
+    if action not in ('retry', 'dismiss'):
+        raise ValueError('Invalid request')
+    dispatch_id = body.get('dispatchId')
+    raw_batches = body.get('batches')
+    if raw_batches is None and 'batch' in body:
+        raw_batches = [body['batch']]
+    if (dispatch_id is not None) == (raw_batches is not None):
+        raise ValueError('Invalid request')
+    if dispatch_id is not None and (not isinstance(dispatch_id, str) or not re.fullmatch('[a-f0-9]{24}', dispatch_id)):
+        raise ValueError('Invalid request')
+    if raw_batches is not None and (not isinstance(raw_batches, list) or not 1 <= len(raw_batches) <= 64
+            or any(not isinstance(b, str) or not re.fullmatch('[a-f0-9]{32}', b) for b in raw_batches)):
+        raise ValueError('Invalid request')
+    ticket = body.get('ticket')
+    if ticket is not None and (not isinstance(ticket, str) or not re.fullmatch('[a-f0-9]{24}', ticket)):
+        raise ValueError('Invalid request')
+    if action == 'dismiss':
+        if body.get('confirmed') is not True or dispatch_id is None or raw_batches is not None or ticket is None:
+            raise ValueError('Invalid request')
+    now_dt = datetime.now(timezone.utc)
+    stamp = int(now_dt.timestamp())
+    held_step = 'held-' + now_dt.strftime('%Y%m%dT%H%M%S%f')
+    at_iso = now_dt.isoformat(timespec='seconds')
+    log_action = 'import-retry' if action == 'retry' else 'import-dismiss'
+    actor = getattr(getattr(admin, 'actor', None), 'name', '') or ''
+    with admin.import_review_lock, store.lock:
+        logged_in_tx = False
+        with closing(store.connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            if dispatch_id is not None:
+                matched_run = next(
+                    (tok for tok, in db.execute('SELECT token FROM import_runs') if _admin_dispatch_id(tok) == dispatch_id),
+                    None)
+                if not matched_run:
+                    raise LookupError('This import batch is no longer blocked. Refresh the page.')
+                blocked_rows = [[b, amt] for b, amt in db.execute(
+                    'SELECT batch,amount FROM import_dispatch WHERE run=? AND result IS NULL AND attempts>=5 ORDER BY rowid',
+                    (matched_run,))]
+                if not blocked_rows:
+                    raise LookupError('This import batch is no longer blocked. Refresh the page.')
+                if ticket is not None and _admin_dispatch_ticket(matched_run, blocked_rows) != ticket:
+                    raise FileExistsError
+                batches = [b for b, _ in blocked_rows]
+            else:
+                batches = list(dict.fromkeys(raw_batches))
+            rows = {}
+            for b in batches:
+                row = db.execute(
+                    'SELECT amount,attempts,result FROM import_dispatch WHERE batch=?', (b,)).fetchone()
+                if not row or row[2] is not None or row[1] < 5:
+                    raise LookupError('This import batch is no longer blocked. Refresh the page.')
+                if db.execute("SELECT 1 FROM upload_files WHERE batch=? AND status IN ('queued','processing')",
+                              (b,)).fetchone():
+                    raise ValueError('Wait until all files have been checked')
+                rows[b] = row[0]
+            has_err = _has_dispatch_error_table(db)
+            if action == 'retry':
+                for b in batches:
+                    db.execute('UPDATE import_dispatch SET attempts=0,retry=0 WHERE batch=? AND result IS NULL', (b,))
+                    if has_err:
+                        db.execute('DELETE FROM import_dispatch_error WHERE batch=?', (b,))
+            else:
+                for b, amount in rows.items():
+                    counts = json.dumps({'added': 0, 'alreadyInAlbum': 0, 'waiting': 0, 'failed': amount})
+                    db.execute('UPDATE import_dispatch SET manifest=NULL,result=?,finished=? WHERE batch=?',
+                               (counts, stamp, b))
+                    if has_err:
+                        db.execute('DELETE FROM import_dispatch_error WHERE batch=?', (b,))
+                    db.execute("""UPDATE upload_files
+                        SET payload=json_set(payload,'$.held',json_object(
+                            'batch',?,'as',CASE WHEN status='ready' THEN 'similar' ELSE status END,'discardedBatch',1)),
+                            status='dismissed'
+                        WHERE batch=? AND status IN ('document','similar','ready')""",
+                               (held_step, b))
+                    db.execute("UPDATE upload_batches SET published=1,payload=json_set(payload,'$.discarded',1) WHERE id=? AND published=0",
+                               (b,))
+            if (Path(admin.store.db).resolve() == Path(store.db).resolve()
+                    and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='admin_log'").fetchone()):
+                for b in batches:
+                    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
+                               (at_iso, log_action, '', b, 'import', actor))
+                logged_in_tx = True
+        if not logged_in_tx:
+            for b in batches:
+                admin.log(log_action, '', b, 'import')
+        if action == 'dismiss':
+            admin.held_cache = None
+    if action == 'retry':
+        store.wake.set()
+        return {'ok': True, 'action': action, 'batches': len(batches), 'files': sum(rows.values())}
+    return {'ok': True, 'action': action, 'batches': len(batches), 'files': sum(rows.values()), 'heldBatch': held_step}

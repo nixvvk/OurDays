@@ -1326,3 +1326,11 @@ Trip or event changed before placement	Поїздка або подія змін
 Unexpected background check error	Неочікувана помилка фонової перевірки
 Background check failed for an unknown reason	Фонова перевірка зупинилася з невідомої причини
 Attempts: 	Спроб: 
+Retried blocked import placement	Повторено розміщення заблокованого імпорту
+Dismissed blocked import	Відхилено заблокований імпорт
+Retry placement	Повторити розміщення
+Dismiss blocked import	Відхилити заблокований імпорт
+Import placement queued again.	Розміщення імпорту знову поставлено в чергу.
+Blocked import dismissed.	Заблокований імпорт відхилено.
+Dismiss blocked import (	Відхилити заблокований імпорт (
+Unplaced photos in this blocked transfer will be set aside without publishing. Future imports from the same library will skip them, and re-uploading the exact file will count as a duplicate until you undo this step in Sort imports.	Нерозміщені фото в цьому заблокованому імпорті буде відкладено без публікації. Наступні імпорти з тієї самої медіатеки пропустять їх, а повторне завантаження того самого файлу вважатиметься дублікатом, доки ви не скасуєте цей крок у розділі «Розібрати імпорт».

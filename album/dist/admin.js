@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'hide-import':'Hid photos from an import','undo-import':'Returned photos from a hidden import','homes-apply':'Updated homes and grouping rules','homes-undo':'Undid grouping change','dates-apply':'Changed photo dates','dates-undo':'Undid photo date change','event-cover':'Chose an event cover','event-cover-undo':'Undid an event cover choice','scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-advance':'Started the next round of face review','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
+const actions={'hide-import':'Hid photos from an import','undo-import':'Returned photos from a hidden import','import-retry':'Retried blocked import placement','import-dismiss':'Dismissed blocked import','homes-apply':'Updated homes and grouping rules','homes-undo':'Undid grouping change','dates-apply':'Changed photo dates','dates-undo':'Undid photo date change','event-cover':'Chose an event cover','event-cover-undo':'Undid an event cover choice','scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-advance':'Started the next round of face review','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
 const settingNames={title:'Album name',caption:'Caption under the name',uploadNote:'Upload page note',festive:'Festive decoration',design:'Album design'},languageNames={ru:'Russian',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Hidden for good (archive)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -245,8 +245,17 @@ function importStatus(run){
  const eta=run.state==='processing'&&Number(run.secondsRemaining)>0?
   ` · Estimated checks remaining (min) ${Math.max(1,Math.ceil(run.secondsRemaining/60))}`:'';
  const warning=run.state==='attention'?` · Unfinished ${Number(run.blocked)}`:'';
+ const reasons=run.state==='attention'&&Array.isArray(run.failureCodes)&&run.failureCodes.length?
+  ' · '+run.failureCodes.map(c=>FAILURE_REASONS[c]||FAILURE_REASONS.unknown).join(', '):'';
+ const dispatchId=run.state==='attention'&&typeof run.dispatchId==='string'&&/^[a-f0-9]{24}$/.test(run.dispatchId)?run.dispatchId:'';
+ const dispatchTicket=dispatchId&&typeof run.dispatchTicket==='string'&&/^[a-f0-9]{24}$/.test(run.dispatchTicket)?run.dispatchTicket:'';
+ const blockedCount=Math.max(0,Number(run.blocked)||0);
+ const dismissHtml=dispatchTicket&&blockedCount?
+  `<button type="button" class="admin-delete" data-dispatch-dismiss="${esc(dispatchId)}" data-dispatch-ticket="${esc(dispatchTicket)}" data-dispatch-count="${blockedCount}">Dismiss blocked import</button>`:'';
+ const actionsHtml=dispatchId?
+  `<div class="import-actions"><button type="button" class="text-button" data-dispatch-retry="${esc(dispatchId)}">Retry placement</button>${dismissHtml}</div>`:'';
  const when=new Date(Number(run.started)*1000).toLocaleString(Locale.locale);
- return `<div class="held-group"><p><strong>${esc(heading)}</strong><small>${esc(when)} · ${esc(detail+eta+warning)}</small></p></div>`;
+ return `<div class="held-group"><p><strong>${esc(heading)}</strong><small>${esc(when)} · ${esc(detail+eta+warning+reasons)}</small></p>${actionsHtml}</div>`;
 }
 function renderRunProgress(runs){
  const live=$('#import-progress');
@@ -495,7 +504,64 @@ async function undoImport(batch,undo,button){
  }catch(err){toast(err.message);return false}
  finally{if(button&&button.isConnected)button.disabled=false}
 }
+async function resolveBlockedDispatch(action,rawDispatchId,button,rawTicket='',rawCount=0){
+ const dispatchId=String(rawDispatchId||'').trim();
+ if(!/^[a-f0-9]{24}$/.test(dispatchId))return false;
+ if(action==='dismiss'){
+  const ticket=String(rawTicket||'').trim(),count=Math.max(0,Number(rawCount)||0);
+  if(!/^[a-f0-9]{24}$/.test(ticket)||!count)return false;
+  if(button)button.disabled=true;
+  try{
+   const details=photoWord(count)+' · '+'Unplaced photos in this blocked transfer will be set aside without publishing. Future imports from the same library will skip them, and re-uploading the exact file will count as a duplicate until you undo this step in Sort imports.';
+   const result=await askAdmin('history','Dismiss blocked import ('+count+')?','Dismiss blocked import',details,{
+    danger:true,
+    submit:async()=>{
+     try{return await api('/api/admin/imports/dispatch',{action:'dismiss',dispatchId,ticket,confirmed:true})}
+     catch(err){
+      if(err.status===409||err.status===404){
+       watchImports(importSession);
+       if(activeTool==='history')loadImports(true);
+      }
+      throw err;
+     }
+    }
+   });
+   if(!result)return false;
+   toast('Blocked import dismissed.');
+   data=null;
+   await Promise.all([
+    watchImports(importSession),
+    activeTool==='history'?loadImports(true):Promise.resolve(),
+    activeTool==='history'?loadActivityLog():Promise.resolve()
+   ]);
+   return true;
+  }catch(err){toast(err.message);return false}
+  finally{if(button&&button.isConnected)button.disabled=false}
+ }
+ if(button)button.disabled=true;
+ try{
+  await api('/api/admin/imports/dispatch',{action,dispatchId});
+  toast('Import placement queued again.');
+  data=null;
+  await Promise.all([
+   watchImports(importSession),
+   activeTool==='history'?loadImports(true):Promise.resolve(),
+   activeTool==='history'?loadActivityLog():Promise.resolve()
+  ]);
+  return true;
+ }catch(err){toast(err.message);return false}
+ finally{if(button&&button.isConnected)button.disabled=false}
+}
+function handleDispatchActionClick(ev){
+ const retryBtn=ev.target.closest('[data-dispatch-retry]');
+ if(retryBtn)return resolveBlockedDispatch('retry',retryBtn.dataset.dispatchRetry,retryBtn);
+ const dismissBtn=ev.target.closest('[data-dispatch-dismiss]');
+ if(dismissBtn)return resolveBlockedDispatch('dismiss',dismissBtn.dataset.dispatchDismiss,dismissBtn,dismissBtn.dataset.dispatchTicket,dismissBtn.dataset.dispatchCount);
+ return undefined;
+}
+$('#import-progress')?.addEventListener('click',handleDispatchActionClick);
 $('#admin-imports-list').addEventListener('click',ev=>{
+ if(handleDispatchActionClick(ev)!==undefined)return;
  if(ev.target.closest('[data-imports-more]'))return loadMoreImports();
  const hideBtn=ev.target.closest('[data-import-hide]');
  if(hideBtn)return hideImport(hideBtn.dataset.importHide,hideBtn);

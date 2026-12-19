@@ -757,4 +757,432 @@ class FaceGenerationTriggerTests(unittest.TestCase):
     db.execute("INSERT OR REPLACE INTO edits VALUES('legacy','{\"deleted\":true}',3,'now')")
    self.assertEqual(self.gen.revision(db),upgraded_rev+1)
 
+class N6ProxyBackupAndDispatchRecoveryTests(unittest.TestCase):
+ def setUp(self):
+  import shutil
+  self.shutil=shutil
+  self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+  self.root=Path(self.tmp.name)
+  self.web=self.root/'web'
+  (self.web/'assets').mkdir(parents=True)
+  (self.web/'media').mkdir()
+  import local_album
+  (self.web/'media/a.jpg').write_bytes(local_album.picture(5,'2025-07-10T10:00:00'))
+  ev={'id':'ev-1','title':'Harbour Walk','place':'Acorn Quay','kind':'day','start':'2025-07-10','end':'2025-07-10','cover':'p-1',
+      'photos':[{'id':'p-1','src':'/media/a.jpg','preview':'/media/a.jpg','thumb':'/media/a.jpg','date':'2025-07-10T10:00:00','country':'Farland','people':['Anna']}]}
+  (self.web/'index.html').write_text('<html data-album-url="/assets/manifest.json">',encoding='utf-8')
+  (self.web/'assets/manifest.json').write_text(json.dumps({'schema':2,'years':[{'year':'2025','url':'/assets/year-2025.json'}]}),encoding='utf-8')
+  (self.web/'assets/year-2025.json').write_text(json.dumps({'events':[ev]}),encoding='utf-8')
+  shutil.copy2(Path(__file__).resolve().parent/'config/family.example.json',self.web/'family.json')
+ def tearDown(self):
+  self.tmp.cleanup()
+
+ def test_future_db_rejected_without_flipping_journal_header_bytes(self):
+  import sqlite3
+  from hosting import shared_edits,uploads
+  for mode,expected_hdr in (('DELETE',b'\x01\x01'),('WAL',b'\x02\x02')):
+   future_db=self.root/f'future-{mode.lower()}.sqlite3'
+   con=sqlite3.connect(future_db)
+   try:
+    con.execute(f'PRAGMA journal_mode={mode}')
+    con.execute('CREATE TABLE sample(x INTEGER)')
+    con.execute(f'PRAGMA user_version={shared_edits.SCHEMA_VERSION+20}')
+    con.commit()
+   finally:
+    con.close()
+   before=future_db.read_bytes()
+   self.assertEqual(before[18:20],expected_hdr)
+   with self.assertRaisesRegex(RuntimeError,'Unsupported album database version'):
+    shared_edits.Store(self.web,future_db)
+   self.assertEqual(future_db.read_bytes(),before)
+   self.assertFalse(Path(str(future_db)+'-wal').exists())
+   self.assertFalse(Path(str(future_db)+'-shm').exists())
+   with self.assertRaisesRegex(RuntimeError,'Unsupported album database version'):
+    uploads.UploadStore(self.web,future_db,lambda p:{'suspected':False,'reason':''},False)
+   self.assertEqual(future_db.read_bytes(),before)
+   self.assertFalse(Path(str(future_db)+'-wal').exists())
+   self.assertFalse(Path(str(future_db)+'-shm').exists())
+
+ def test_backup_rejects_symlink_target_and_tolerates_legacy_removed_upload_missing_files(self):
+  import io,local_album
+  from contextlib import closing
+  from hosting import shared_edits,uploads as umod
+  members,aliases=umod.MEMBERS,umod.ALIASES
+  self.addCleanup(lambda:(setattr(umod,'MEMBERS',members),setattr(umod,'ALIASES',aliases)))
+  album_dir=self.root/'album-data';album_dir.mkdir()
+  db_path=album_dir/'backup.sqlite3'
+  server=shared_edits.serve(self.web,db_path,0,hosts={'127.0.0.1','localhost'},uploads=True,rehearsal=True)
+  self.addCleanup(lambda:(server.server_close(),server.uploads.close()))
+  server.uploads.ocr_function=lambda p:{'suspected':False,'reason':''};server.uploads.available=True
+  server.uploads.rebuild_index()
+  family_src=self.root/'private-family.json'
+  self.shutil.copy2(Path(__file__).resolve().parent/'config/family.example.json',family_src)
+  server.backup.family_path=family_src
+
+  real_dest=self.root/'real-backup';real_dest.mkdir()
+  link_dest=self.root/'link-backup'
+  try:link_dest.symlink_to(real_dest,target_is_directory=True)
+  except OSError:link_dest=None
+  if link_dest is not None:
+   with self.assertRaisesRegex(ValueError,'symbolic links'):
+    server.backup.check(str(link_dest))
+
+  # Add one live published upload, one undoable removed held upload ($.held.as='similar'),
+  # and one fully absent legacy status='removed' tombstone whose files were intentionally unlinked.
+  batch=server.uploads.create_import({'source':'test','library':'lib1'})['id']
+  pic=local_album.picture(31,'2025-07-12T10:00:00')
+  ans=server.uploads.receive(batch,'c1','c1.jpg',io.BytesIO(pic),len(pic),umod.clean_hints('c1','2025-07-12T10:00:00Z'))
+  server.uploads.process_one()
+  server.admin.import_finish(batch,{'photos':[{'id':'c1','members':['anna'],'pet':False}]})
+
+  held_batch=server.uploads.create_import({'source':'test','library':'lib1'})['id']
+  pic_held=local_album.picture(35,'2025-07-13T10:00:00')
+  held_ans=server.uploads.receive(held_batch,'h1','h1.jpg',io.BytesIO(pic_held),len(pic_held),umod.clean_hints('h1','2025-07-13T10:00:00Z'))
+  server.uploads.process_one()
+  held_id=held_ans['id']
+  with closing(server.uploads.connect()) as con,con:
+   cur_payload=json.loads(con.execute('SELECT payload FROM upload_files WHERE id=?',(held_id,)).fetchone()[0])
+   cur_payload['held']={'batch':'held-step-1','as':'similar'}
+   cur_payload['reason']=umod.REMOVED_REASON
+   con.execute("UPDATE upload_files SET status='removed',payload=? WHERE id=?",(json.dumps(cur_payload),held_id))
+
+  legacy_id='f'*32
+  with closing(server.uploads.connect()) as con,con:
+   con.execute("INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)",
+               (legacy_id,batch,'legacy-client','old.jpg','sha-legacy','removed',
+                json.dumps({'original':'jpg','reason':'Removed earlier'})))
+
+  server.backup.set_folder(str(real_dest))
+  done=server.backup.run()
+  self.assertTrue(done['ok'],done)
+  backup_root=real_dest/shared_edits.BACKUP_FOLDER
+  held_backed_orig=backup_root/'uploads/originals'/f'{held_id}.jpg'
+  held_backed_imgs=[backup_root/'uploads/images'/f'{held_id}-{sz}.jpg' for sz in ('full','preview','thumb')]
+  self.assertTrue(held_backed_orig.is_file())
+  for p in held_backed_imgs:self.assertTrue(p.is_file(),p)
+
+  # Partial loss on an undoable held removed upload (e.g. only thumb missing) MUST fail and keep all 4 backed-up files.
+  src_thumb=server.uploads.root/'images'/f'{held_id}-thumb.jpg'
+  aside_thumb=self.root/'aside-thumb.jpg'
+  src_thumb.rename(aside_thumb)
+  partial_held=server.backup.run()
+  self.assertFalse(partial_held['ok'],partial_held)
+  self.assertIn('Missing source files',partial_held['error'])
+  self.assertTrue(held_backed_orig.is_file(),'Original in previous backup must be preserved on partial loss')
+  for p in held_backed_imgs:self.assertTrue(p.is_file(),p)
+
+  # Missing the entire recoverable held set ($.held.as='similar') also fails and preserves the previous backup.
+  aside_rest=[]
+  for p in [server.uploads.root/'originals'/f'{held_id}.jpg',
+            server.uploads.root/'images'/f'{held_id}-full.jpg',
+            server.uploads.root/'images'/f'{held_id}-preview.jpg']:
+   dst=self.root/('aside-'+p.name)
+   p.rename(dst)
+   aside_rest.append((dst,p))
+  missing_held_set=server.backup.run()
+  self.assertFalse(missing_held_set['ok'],missing_held_set)
+  self.assertIn('Missing source files',missing_held_set['error'])
+  self.assertTrue(held_backed_orig.is_file())
+  for p in held_backed_imgs:self.assertTrue(p.is_file(),p)
+  aside_thumb.rename(src_thumb)
+  for dst,p in aside_rest:dst.rename(p)
+  self.assertTrue(server.backup.run()['ok'])
+
+  # Partial loss on a non-held legacy status='removed' row (only original present, renders missing) also fails.
+  partial_legacy='e'*32
+  partial_orig=server.uploads.root/'originals'/f'{partial_legacy}.jpg'
+  partial_orig.write_bytes(pic_held)
+  with closing(server.uploads.connect()) as con,con:
+   con.execute("INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)",
+               (partial_legacy,batch,'partial-legacy','old2.jpg','sha-legacy-2','removed',
+                json.dumps({'original':'jpg','reason':'Removed earlier'})))
+  partial_tombstone=server.backup.run()
+  self.assertFalse(partial_tombstone['ok'],partial_tombstone)
+  self.assertIn('Missing source files',partial_tombstone['error'])
+  partial_orig.unlink()
+  self.assertTrue(server.backup.run()['ok'])
+
+  # Already-backed-up legacy non-held tombstone whose 4 local files are later lost MUST keep its existing backup copies
+  # (never flagged as unexplained extras, and never pruned even when run(removals=True) or OURDAYS_BACKUP_MEDIA_DIGESTS=1 runs).
+  backed_legacy='d'*32
+  src_legacy_files=[
+   server.uploads.root/'originals'/f'{backed_legacy}.jpg',
+   *(server.uploads.root/'images'/f'{backed_legacy}-{sz}.jpg' for sz in ('full','preview','thumb'))
+  ]
+  for p in src_legacy_files:p.write_bytes(pic_held)
+  with closing(server.uploads.connect()) as con,con:
+   con.execute("INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)",
+               (backed_legacy,batch,'backed-legacy','old3.jpg','sha-legacy-3','removed',
+                json.dumps({'original':'jpg','reason':'Removed earlier'})))
+  first_tomb=server.backup.run()
+  self.assertTrue(first_tomb['ok'],first_tomb)
+  dst_legacy_files=[
+   backup_root/'uploads/originals'/f'{backed_legacy}.jpg',
+   *(backup_root/'uploads/images'/f'{backed_legacy}-{sz}.jpg' for sz in ('full','preview','thumb'))
+  ]
+  for p in dst_legacy_files:self.assertTrue(p.is_file(),p)
+
+  for p in src_legacy_files:p.unlink()
+  after_local_loss=server.backup.run()
+  self.assertTrue(after_local_loss['ok'],after_local_loss)
+  self.assertEqual((after_local_loss['heldRemovals'],after_local_loss['removed']),(0,0))
+  for p in dst_legacy_files:self.assertTrue(p.is_file(),p)
+
+  import os
+  with patch.dict(os.environ,{'OURDAYS_BACKUP_MEDIA_DIGESTS':'1'}):
+   after_prune_run=server.backup.run(removals=True)
+  self.assertTrue(after_prune_run['ok'],after_prune_run)
+  self.assertEqual(after_prune_run['removed'],0)
+  for p in dst_legacy_files:self.assertTrue(p.is_file(),'Existing backup copy of legacy tombstone must never be pruned')
+
+  # Replacing the configured backup folder with a symlink before the next run is also refused.
+  if link_dest is not None:
+   moved=self.root/'moved-backup'
+   real_dest.rename(moved)
+   real_dest.symlink_to(moved,target_is_directory=True)
+   failed=server.backup.run()
+   self.assertFalse(failed['ok'])
+   self.assertIn('symbolic links',failed['error'])
+   real_dest.unlink()
+   moved.rename(real_dest)
+
+  # Missing a live published photo file on disk still blocks backup as expected.
+  (server.uploads.root/'images'/f"{ans['id']}-full.jpg").unlink()
+  missing_live=server.backup.run()
+  self.assertFalse(missing_live['ok'])
+  self.assertIn('Missing source files',missing_live['error'])
+
+ def test_standalone_loopback_https_proxy_and_strict_lan_write_guards(self):
+  import http.client
+  from hosting import shared_edits,uploads as umod
+  members,aliases=umod.MEMBERS,umod.ALIASES
+  self.addCleanup(lambda:(setattr(umod,'MEMBERS',members),setattr(umod,'ALIASES',aliases)))
+  self.assertTrue(shared_edits.lan_ip('10.20.30.40'))
+  self.assertTrue(shared_edits.lan_ip('172.20.1.5'))
+  self.assertTrue(shared_edits.lan_ip('fd12:3456::1'))
+  self.assertFalse(shared_edits.lan_ip('8.8.8.8'))
+  self.assertFalse(shared_edits.lan_ip('203.0.113.9'))
+
+  db_path=self.root/'proxy.sqlite3'
+  server=shared_edits.serve(self.web,db_path,0,hosts={'127.0.0.1','localhost','photos.local'},uploads=True,rehearsal=True)
+  server.backup.initialize_generation()
+  server.uploads.ocr_function=lambda p:{'suspected':False,'reason':''};server.uploads.available=True
+  server.uploads.rebuild_index()
+  with server.store.connect() as db:
+   db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',('anna','Anna',shared_edits.hash_password('made-up pass 42',rounds=100000),shared_edits.now(),shared_edits.now()))
+  thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+  self.addCleanup(lambda:(server.shutdown(),server.server_close(),server.uploads.close(),thread.join()))
+  port=server.server_address[1]
+
+  def req(method,path,payload=None,headers=None):
+   con=http.client.HTTPConnection('127.0.0.1',port,timeout=10)
+   try:
+    hdrs=dict(headers or {})
+    body=None
+    if payload is not None:
+     body=json.dumps(payload).encode('utf-8')
+     hdrs.setdefault('Content-Type','application/json')
+    con.request(method,path,body=body,headers=hdrs)
+    r=con.getresponse()
+    return r.status,dict(r.getheaders()),json.loads(r.read())
+   finally:con.close()
+
+  proxy_lan={'Host':'photos.local','X-Forwarded-Proto':'https','X-Real-IP':'10.20.30.40'}
+  st,hdrs,_=req('POST','/api/admin/login',{'name':'Anna','password':'made-up pass 42'},proxy_lan)
+  self.assertEqual(st,200)
+  self.assertIn('; Secure',hdrs.get('Set-Cookie',''))
+  cookie=hdrs['Set-Cookie'].split(';',1)[0]
+
+  st,_,ready=req('GET','/api/admin/ready',headers={**proxy_lan,'Cookie':cookie})
+  self.assertEqual(st,200)
+  https_item=next(item for item in ready['points'] if item['id']=='secure')
+  self.assertEqual(https_item['state'],'done')
+
+  st,_,info=req('GET','/api/import/info',headers=proxy_lan)
+  self.assertEqual((st,info.get('createMembers')),(200,True))
+
+  member_payload={
+   'albumId':info['albumId'],
+   'generation':info['generation'],
+   'members':[{'sourceKey':'a'*64,'name':'Milo','kind':'person','group':'family'}]
+  }
+  st,_,added=req('POST','/api/admin/import/members',member_payload,
+                 headers={**proxy_lan,'Cookie':cookie,'Origin':'https://photos.local'})
+  self.assertEqual((st,added['members'][0]['name']),(200,'Milo'))
+
+  # X-Forwarded-Proto alone without a forwarded LAN client header is not trusted on standalone HTTP.
+  st,_,_=req('POST','/api/admin/import/members',
+             {**member_payload,'members':[{'sourceKey':'b'*64,'name':'Nora','kind':'person','group':'family'}]},
+             headers={'Host':'photos.local','X-Forwarded-Proto':'https','Cookie':cookie,'Origin':'https://photos.local'})
+  self.assertEqual(st,403)
+
+  # TEST-NET-3 (203.0.113.9) and public IPs (8.8.8.8) are blocked on Admin AND on event/import/favourite write routes.
+  for ext_ip in ('203.0.113.9','8.8.8.8'):
+   ext={'Host':'photos.local','X-Forwarded-Proto':'https','X-Real-IP':ext_ip}
+   self.assertEqual(req('GET','/api/admin/session',headers=ext)[0],403,ext_ip)
+   self.assertEqual(req('POST','/api/events/ev-1',{'revision':0,'title':'Blocked'},headers=ext)[0],403,ext_ip)
+   self.assertEqual(req('POST','/api/import/batches',{'source':'app','library':'l1'},headers=ext)[0],403,ext_ip)
+   self.assertEqual(req('POST','/api/favourites',{'photo':'p-1','favourite':True},headers=ext)[0],403,ext_ip)
+
+ def test_blocked_import_dispatch_retry_after_member_restore_and_dismiss(self):
+  import http.client,io,local_album,time
+  from contextlib import closing
+  from hosting import shared_edits,uploads as umod
+  members,aliases=umod.MEMBERS,umod.ALIASES
+  self.addCleanup(lambda:(setattr(umod,'MEMBERS',members),setattr(umod,'ALIASES',aliases)))
+
+  db_path=self.root/'dispatch.sqlite3'
+  server=shared_edits.serve(self.web,db_path,0,hosts={'127.0.0.1','localhost'},uploads=True,rehearsal=True)
+  server.uploads.ocr_function=lambda p:{'suspected':False,'reason':''};server.uploads.available=True
+  server.uploads.rebuild_index()
+  server.uploads.finish_in_background=server.admin.import_finish
+  with server.store.connect() as db:
+   db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',('anna','Anna',shared_edits.hash_password('made-up pass 42',rounds=100000),shared_edits.now(),shared_edits.now()))
+  thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+  self.addCleanup(lambda:(server.shutdown(),server.server_close(),server.uploads.close(),thread.join()))
+  port=server.server_address[1]
+
+  def req(method,path,payload=None,cookie=''):
+   con=http.client.HTTPConnection('127.0.0.1',port,timeout=10)
+   try:
+    hdrs={'Cookie':cookie} if cookie else {}
+    body=None
+    if payload is not None:
+     body=json.dumps(payload).encode('utf-8')
+     hdrs['Content-Type']='application/json'
+    con.request(method,path,body=body,headers=hdrs)
+    r=con.getresponse()
+    return r.status,dict(r.getheaders()),json.loads(r.read())
+   finally:con.close()
+
+  _,hdrs,_=req('POST','/api/admin/login',{'name':'Anna','password':'made-up pass 42'})
+  cookie=hdrs['Set-Cookie'].split(';',1)[0]
+
+  run_tok='1'*32
+  lib_id='c'*64
+  cur_init=req('GET','/api/admin/members',cookie=cookie)[2]
+  milo={'id':'milo','name':{'en':'Milo','uk':'Міло'},'group':'family','aliases':[]}
+  self.assertEqual(req('POST','/api/admin/members',{'members':[*cur_init['members'],milo],'revision':cur_init['revision']},cookie=cookie)[0],200)
+
+  b_retry=server.uploads.create_import({'source':'windows-folder','library':lib_id})['id']
+  b_dismiss=server.uploads.create_import({'source':'windows-folder','library':lib_id})['id']
+  b_late=server.uploads.create_import({'source':'windows-folder','library':lib_id})['id']
+  p1=local_album.picture(41,'2025-08-01T10:00:00')
+  p2=local_album.picture(42,'2025-08-02T10:00:00')
+  p3=local_album.picture(43,'2025-08-03T10:00:00')
+  server.uploads.receive(b_retry,'u1','u1.jpg',io.BytesIO(p1),len(p1),umod.clean_hints('u1','2025-08-01T10:00:00Z'))
+  server.uploads.receive(b_dismiss,'u2','u2.jpg',io.BytesIO(p2),len(p2),umod.clean_hints('u2','2025-08-02T10:00:00Z'))
+  server.uploads.receive(b_late,'u3','u3.jpg',io.BytesIO(p3),len(p3),umod.clean_hints('u3','2025-08-03T10:00:00Z'))
+  while server.uploads.process_one():pass
+
+  self.assertEqual(req('POST',f'/api/import/batches/{b_retry}/queue',{'run':run_tok,'photos':[{'id':'u1','members':['zoe'],'pet':False}]})[0],202)
+  self.assertEqual(req('POST',f'/api/import/batches/{b_dismiss}/queue',{'run':run_tok,'photos':[{'id':'u2','members':['milo'],'pet':False}]})[0],202)
+  self.assertEqual(req('POST',f'/api/import/batches/{b_late}/queue',{'run':run_tok,'photos':[{'id':'u3','members':['milo'],'pet':False}]})[0],202)
+  self.assertEqual(req('POST','/api/import/runs/status',{'run':run_tok,'seal':3})[0],200)
+
+  # Remove 'zoe' and 'milo' before placement; exhaust 5 attempts on b_retry and b_dismiss while b_late is still retrying.
+  cur_members=req('GET','/api/admin/members',cookie=cookie)[2]
+  without_both=[m for m in cur_members['members'] if m['id'] not in ('zoe','milo')]
+  self.assertEqual(req('POST','/api/admin/members',{'members':without_both,'revision':cur_members['revision']},cookie=cookie)[0],200)
+  for _ in range(5):
+   with closing(server.uploads.connect()) as con,con:
+    con.execute('UPDATE import_dispatch SET retry=0 WHERE batch IN (?,?) AND result IS NULL',(b_retry,b_dismiss))
+    con.execute('UPDATE import_dispatch SET retry=? WHERE batch=? AND result IS NULL',(int(time.time())+3600,b_late))
+   while server.uploads.dispatch.step(server.uploads,server.admin.import_finish):pass
+
+  # Sender status omits admin handles; Admin progress exposes failureCodes + opaque 24-hex dispatchId without leaking batch IDs.
+  _,_hdrs,sender_snap=req('POST','/api/import/runs/status',{'run':run_tok})
+  self.assertEqual((sender_snap['state'],sender_snap['blocked'],sender_snap.get('failureCodes')),('attention',2,['member_changed']))
+  self.assertNotIn('dispatchId',sender_snap)
+
+  st,_,prog=req('GET','/api/admin/imports/progress',cookie=cookie)
+  self.assertEqual(st,200)
+  bg=prog['background'][0]
+  self.assertEqual((bg['state'],bg['blocked'],bg['failureCodes']),('attention',2,['member_changed']))
+  self.assertRegex(bg.get('dispatchId',''),r'^[a-f0-9]{24}$')
+  self.assertRegex(bg.get('dispatchTicket',''),r'^[a-f0-9]{24}$')
+  for bid in (b_retry,b_dismiss,b_late,run_tok):
+   self.assertNotIn(bid,json.dumps(prog))
+
+  # Dismiss without explicit confirmation, without ticket, or via raw batch/batches is rejected (400).
+  self.assertEqual(req('POST','/api/admin/imports/dispatch',{'action':'dismiss','dispatchId':bg['dispatchId']},cookie=cookie)[0],400)
+  self.assertEqual(req('POST','/api/admin/imports/dispatch',{'action':'dismiss','dispatchId':bg['dispatchId'],'confirmed':True},cookie=cookie)[0],400)
+  self.assertEqual(req('POST','/api/admin/imports/dispatch',{'action':'dismiss','batches':[b_dismiss],'confirmed':True},cookie=cookie)[0],400)
+  self.assertEqual(req('POST','/api/admin/imports/dispatch',{'action':'dismiss','batch':b_dismiss,'ticket':bg['dispatchTicket'],'confirmed':True},cookie=cookie)[0],400)
+
+  # Restore 'zoe' (leaving 'milo' removed) and retry b_retry so b_retry places cleanly while b_dismiss remains blocked.
+  cur2=req('GET','/api/admin/members',cookie=cookie)[2]
+  self.assertEqual(req('POST','/api/admin/members',{'members':cur_init['members'],'revision':cur2['revision']},cookie=cookie)[0],200)
+  st,_,retried=req('POST','/api/admin/imports/dispatch',{'action':'retry','batches':[b_retry]},cookie=cookie)
+  self.assertEqual((st,retried['batches']),(200,1))
+  self.assertTrue(server.uploads.dispatch.step(server.uploads,server.admin.import_finish))
+
+  # Stale ticket from before b_retry resolved is rejected with 409 and leaves b_dismiss untouched.
+  st_stale,_,err_stale=req('POST','/api/admin/imports/dispatch',
+                           {'action':'dismiss','dispatchId':bg['dispatchId'],'ticket':bg['dispatchTicket'],'confirmed':True},
+                           cookie=cookie)
+  self.assertEqual(st_stale,409,err_stale)
+
+  # Read fresh ticket for b_dismiss (blocked == 1), then let b_late ALSO exhaust 5 attempts before confirmation -> 409!
+  _,_hdrs,prog_one=req('GET','/api/admin/imports/progress',cookie=cookie)
+  bg_one=prog_one['background'][0]
+  self.assertEqual(bg_one['blocked'],1)
+
+  for _ in range(5):
+   with closing(server.uploads.connect()) as con,con:
+    con.execute('UPDATE import_dispatch SET retry=0 WHERE batch=? AND result IS NULL',(b_late,))
+   while server.uploads.dispatch.step(server.uploads,server.admin.import_finish):pass
+
+  st_grown,_,_=req('POST','/api/admin/imports/dispatch',
+                   {'action':'dismiss','dispatchId':bg_one['dispatchId'],'ticket':bg_one['dispatchTicket'],'confirmed':True},
+                   cookie=cookie)
+  self.assertEqual(st_grown,409)
+  with closing(server.uploads.connect()) as con:
+   still_open=[r[0] for r in con.execute('SELECT batch FROM import_dispatch WHERE batch IN (?,?,?) AND result IS NULL ORDER BY rowid',(b_retry,b_dismiss,b_late))]
+  self.assertEqual(still_open,[b_dismiss,b_late])
+
+  # Refresh progress -> sees blocked == 2 and fresh ticket; confirming with fresh ticket dismisses both cleanly.
+  _,_hdrs,prog_two=req('GET','/api/admin/imports/progress',cookie=cookie)
+  bg_two=prog_two['background'][0]
+  self.assertEqual(bg_two['blocked'],2)
+  for bid in (b_retry,b_dismiss,b_late,run_tok):
+   self.assertNotIn(bid,json.dumps(prog_two))
+  st,_,dismissed=req('POST','/api/admin/imports/dispatch',
+                     {'action':'dismiss','dispatchId':bg_two['dispatchId'],'ticket':bg_two['dispatchTicket'],'confirmed':True},
+                     cookie=cookie)
+  self.assertEqual((st,dismissed['batches'],dismissed['files']),(200,2,2))
+  self.assertRegex(dismissed.get('heldBatch',''),r'^held-[0-9]{8}T[0-9]{12}$')
+  self.assertEqual(req('POST','/api/admin/imports/dispatch',
+                       {'action':'dismiss','dispatchId':bg_two['dispatchId'],'ticket':bg_two['dispatchTicket'],'confirmed':True},
+                       cookie=cookie)[0],404)
+
+  # Import preflight now treats the dismissed files as already known until undone in Sort imports.
+  known_ids=server.uploads.known({
+   'source':'windows-folder','library':lib_id,
+   'photos':[{'id':'u2','rev':'2025-08-02T10:00:00Z'},{'id':'u3','rev':'2025-08-03T10:00:00Z'}]
+  })['known']
+  self.assertEqual(len(known_ids),2)
+
+  _,_hdrs,final_prog=req('GET','/api/admin/imports/progress',cookie=cookie)
+  final_bg=final_prog['background'][0]
+  self.assertEqual((final_bg['state'],final_bg['added'],final_bg['failed'],final_bg['blocked']),('complete',1,2,0))
+  hist=req('GET','/api/admin/imports',cookie=cookie)[2]['imports']
+  self.assertEqual([h['batch'] for h in hist],[b_retry])
+  with server.store.connect() as db:
+   logged=[r[0] for r in db.execute("SELECT action FROM admin_log WHERE action IN ('import-retry','import-dismiss') ORDER BY id")]
+  self.assertEqual(logged,['import-retry','import-dismiss','import-dismiss'])
+
+  # Sort imports exposes the heldBatch as the latest undoable step, and Undo reopens both dismissed files for placement!
+  held_before=req('GET','/api/admin/held',cookie=cookie)[2]
+  self.assertEqual(held_before['last']['batch'],dismissed['heldBatch'])
+  st_undo,_,undone=req('POST','/api/admin/held/undo',{'batch':dismissed['heldBatch']},cookie=cookie)
+  self.assertEqual((st_undo,undone['returned']),(200,2))
+  held_after=req('GET','/api/admin/held',cookie=cookie)[2]
+  self.assertEqual(len(held_after['unsure']),2)
+  first_unsure=held_after['unsure'][0]['id']
+  st_add,_,added_held=req('POST','/api/admin/held/add-many',
+                          {'photos':[{'photo':first_unsure,'members':['anna'],'differentPhoto':True,'notDocument':True}]},
+                          cookie=cookie)
+  self.assertEqual((st_add,added_held['added']),(200,1))
+
 if __name__=='__main__':unittest.main()
