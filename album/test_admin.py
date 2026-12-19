@@ -2094,6 +2094,11 @@ class RecurringFacesTests(AdminBase):
   self.assertTrue(item['faces'][1]['uncertain'])
   # Each face carries its photo's date and place, so similar photos can be told apart.
   self.assertTrue(all({'date','place'}<=set(f) and isinstance(f['place'],str) for f in item['faces']))
+  # The photo's own place wins over its event's, and a year-only date says so.
+  event,photo=self.people.visible[item['faces'][0]['photo']]
+  with patch.dict(photo,place='Hillview',datePrecision='year'),patch.dict(event,place='Seaside'):
+   shown=next(f for f in self.request(route)[1]['items'][0]['faces'] if f['face']==item['faces'][0]['face'])
+  self.assertEqual((shown['place'],shown['datePrecision']),('Hillview','year'))
   data=dict(action='new',id=item['id'],revision=panel['revision'],retry='fictional-attempt',name='Robin',
             faces=[item['faces'][0]['face']])
   bad=dict(data,faces=['12345'])
@@ -6176,12 +6181,13 @@ class HeldInboxTests(AdminBase):
   keys=[('%032x'%n) for n in range(301,305)]
   with self.server.uploads.connect() as db:
    db.executemany("""INSERT INTO upload_files SELECT ?,batch,?,name,sha,'similar',
-    json_set(payload,'$.petFound',1,'$.privacy','clear','$.document.suspected',0)
+    json_set(payload,'$.petFound',1,'$.privacy','clear','$.document.suspected',0,'$.date','2016-05-04T09:00:00')
     FROM upload_files WHERE id=?""",[(k,k,i) for k in keys])
   photos=['upload-'+k for k in keys]
   panel=state()
   self.assertTrue(all(panel['photos'][k]['full']=='/api/admin/held-media/'+k[7:]+'/full' for k in photos))
-  self.assertTrue(all({'date','place'}<=set(panel['photos'][k]) for k in photos))
+  # A photo still waiting has no event yet: its date comes from the upload, and its place is unknown.
+  self.assertTrue(all((panel['photos'][k]['date'],panel['photos'][k]['place'])==('2016-05-04T09:00:00','') for k in photos))
   self.assertEqual(self.request(api,dict(action='notOurs',revision=panel['revision'],photos=photos[:2]))[0],200)
   self.assertEqual(self.request(api,dict(action='notOurs',revision=panel['revision'],photos=photos[2:]))[0],409)
   panel=state()

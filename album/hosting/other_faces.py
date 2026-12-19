@@ -61,7 +61,9 @@ def group_rows(people, db):
             if not pos or i in decided:
                 continue
             p = people.frames[i][0]
-            shown.append(dict(face=str(i),photo=p,date=people.visible[p][1].get('date',''),place=people.visible[p][0].get('place',''),
+            shown.append(dict(face=str(i),photo=p,date=people.visible[p][1].get('date',''),
+                              place=people.visible[p][1].get('place') or people.visible[p][0].get('place',''),
+                              **({'datePrecision':people.visible[p][1]['datePrecision']} if people.visible[p][1].get('datePrecision') else {}),
                               crop=f'/api/admin/people/{i}/crop',uncertain=weak,private=p in private))
         if not shown or len(events)<2 and state=='open':
             continue

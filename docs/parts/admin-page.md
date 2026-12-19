@@ -300,7 +300,7 @@ Choose **Pets** to review tagged photos and local reader suggestions across impo
 
 **Not our pet** takes the selected photos, for example a whole group of a neighbour's dog, out of the list to name. Nothing is deleted and no pet is added to the family. They are listed under **Not our pets**, where **Our pet after all** puts a photo back. Each tile has a full-size button (⤢) that opens the photo in the viewer. Clicking the photo itself still selects it.
 
-Every photo in People and Pets (face groups, the group being named, Other faces and pet tiles, and the full-size viewer caption) shows its date and place: the event's place, or "Place unknown". A photo with only a year shows the year, and an undated one "Year unknown". This helps tell similar photos apart.
+Every photo in People and Pets (face groups, the group being named, the quick round, Other faces and pet tiles, and the full-size viewer caption) shows its date and place: the photo's own place, else its event's place, else "Place unknown". A pet photo still waiting in Sort imports shows the date from its upload. A photo with only a year shows the year, and an undated one "Year unknown". This helps tell similar photos apart.
 
 **Examples from each import** counts visible single-pet examples, unnamed photos and waiting uploads by batch. Waiting photos still need a separate decision in **Sort imports**. A hint compares similar frames and, where available, local CLIP image vectors with named pet examples across imports. Different views may have no match. The background can influence a suggestion. Check every picture before naming it. Select **No pet in these photos** to dismiss incorrect reader suggestions and **Dismissed suggestions → Review again** to bring them back.
 

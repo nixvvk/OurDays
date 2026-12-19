@@ -4247,12 +4247,19 @@ for(const lang of ['en','uk']){
  test(lang+' photos in People and Pets show their date and place',()=>{
   const {ctx}=adminPage(lang);
   const uk=lang==='uk';
-  ctx.photoMeta=(d,p)=>vm.runInContext('photoMeta('+JSON.stringify(d)+','+JSON.stringify(p)+')',ctx);
+  ctx.photoMeta=(d,p,precision)=>vm.runInContext('photoMeta('+JSON.stringify(d)+','+JSON.stringify(p)+','+JSON.stringify(precision)+')',ctx);
   assert.equal(ctx.photoMeta('',''),uk?'Рік невідомий · Місце невідоме':'Year unknown · Place unknown');
   assert.equal(ctx.photoMeta('1998',''),uk?'1998 · Місце невідоме':'1998 · Place unknown');
   assert.match(ctx.photoMeta('2019-07-12T10:00:00','Seaside'),/2019( р\.)? · Seaside$/);
   const admin=fs.readFileSync(uk?'dist/admin.uk.js':'dist/admin.js','utf8');
   assert.match(admin,/<small class="pet-meta">/);
-  assert.match(admin,/photoMeta\(f\.date,f\.place\)\)\}\$\{f\.uncertain/);
+  // A photo known only by its year never shows 1 January: as stored and as the album shows it.
+  assert.equal(ctx.photoMeta('1998-01-01','Seaside','year'),uk?'1998 · Seaside':'1998 · Seaside');
+  assert.match(admin,/photoMeta\(f\.date,f\.place,f\.datePrecision\)\)\}\$\{f\.uncertain/);
+  // The quick round and its full-size view use the same caption, and keep the private import warning.
+  const card=admin.slice(admin.indexOf('function drawCheckCard'),admin.indexOf('function drawCheckCard')+900);
+  assert.match(card,/photoMeta\(f\.date,f\.place,f\.datePrecision\)/);
+  assert.doesNotMatch(card,/fmt\(f\.date\)/);
+  assert.ok(card.includes(uk?'Приватний імпорт':'Private import'));
  });
 }

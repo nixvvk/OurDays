@@ -80,7 +80,7 @@ function showLogin(message=''){
 }
 const photoWord=n=>Locale.count(n,'photo'),eventWord=n=>Locale.count(n,'event');
 // Date and place under a photo in People and Pets, so an admin can tell similar photos apart.
-const photoMeta=(date,place)=>fmtPhotoDate({date})+' · '+(place?Locale.content(place):'Місце невідоме');
+const photoMeta=(date,place,datePrecision)=>fmtPhotoDate({date,datePrecision})+' · '+(place?Locale.content(place):'Місце невідоме');
 // A close, a navigation or an expired session always cancels the question.
 // Only an explicit submit can run an action. Keep sensitive errors in the dialog.
 function askAdmin(tool,title,action,text,{danger=false,preview='',password=false,submit}={}){
@@ -2256,7 +2256,7 @@ function drawCheckCard(state){
  pick.innerHTML=personOptions(Object.keys(state.examples).filter(m=>m!==state.card.member&&!f.assigned.includes(m)),'Виберіть людину');
  pick.value='';
  const grid=$('#people-grid'),box=document.createElement('article');
- const date=fmt(f.date)+' · '+Locale.content(f.event||'Без назви');
+ const date=f.awaitPeople&&!f.date?'Імпорт без дати · підтвердьте публікацію в розділі «Розібрати імпорт»':f.awaitPeople?'Приватний імпорт · підтвердження імені додасть фото до альбому':photoMeta(f.date,f.place,f.datePrecision)+(f.event&&f.event!==f.place?' · '+Locale.content(f.event):'');
  const path=peoplePath+'/'+f.id;
  const full=document.createElement('button');
  full.type='button';full.className='text-button';full.textContent='Відкрити ціле фото';
@@ -2423,7 +2423,7 @@ function drawPeople(state){
  title.textContent=done?(name||'Не з родини'):name?'Це '+name+'?':'Хто це?';
  for(const f of card.faces){
   const tile=document.createElement('article');
-  const label=f.awaitPeople&&!f.date?'Імпорт без дати · підтвердьте публікацію в розділі «Розібрати імпорт»':f.awaitPeople?'Приватний імпорт · підтвердження імені додасть фото до альбому':photoMeta(f.date,f.place)+(f.event&&f.event!==f.place?' · '+Locale.content(f.event):'');
+  const label=f.awaitPeople&&!f.date?'Імпорт без дати · підтвердьте публікацію в розділі «Розібрати імпорт»':f.awaitPeople?'Приватний імпорт · підтвердження імені додасть фото до альбому':photoMeta(f.date,f.place,f.datePrecision)+(f.event&&f.event!==f.place?' · '+Locale.content(f.event):'');
   tile.innerHTML='<label><img alt=""><input type="checkbox" checked><span></span></label><button type="button" class="text-button">Відкрити ціле фото</button>';
   const input=tile.querySelector('input'),img=tile.querySelector('img');
   input.value=f.id;
@@ -2982,7 +2982,7 @@ function renderPetPage(){
  const {photos,groups}=petPanel;
  const tile=k=>{
   const p=photos[k];
-  return `<label class="pet-tile"><input type="checkbox" data-pet-photo="${esc(k)}" ${petSelection.has(k)?'checked':''}><img loading="lazy" src="${esc(p.thumb)}" data-full="${esc(p.full||p.thumb)}" alt="Фото тварини"><button type="button" class="pet-zoom" data-open-full aria-label="Відкрити в повному розмірі">⤢</button><small class="pet-meta">${esc(p.waiting&&!p.date?'Чекає на перевірку':photoMeta(p.date,p.place))}</small></label>`;
+  return `<label class="pet-tile"><input type="checkbox" data-pet-photo="${esc(k)}" ${petSelection.has(k)?'checked':''}><img loading="lazy" src="${esc(p.thumb)}" data-full="${esc(p.full||p.thumb)}" alt="Фото тварини"><button type="button" class="pet-zoom" data-open-full aria-label="Відкрити в повному розмірі">⤢</button><small class="pet-meta">${esc(p.waiting&&!p.date?'Чекає на перевірку':photoMeta(p.date,p.place,p.datePrecision))}</small></label>`;
  };
  $('#pet-queue').innerHTML=groups.slice(petOffset,petOffset+8).map((g,i)=>
   `<article><div class="pet-line"><strong>Фото у групі · ${g.ids.length}</strong>
@@ -4466,7 +4466,7 @@ function drawOtherFaces(){
    <div class="training-card-head"><strong>${esc(photoWord(count))} · ${esc(eventWord(g.events||0))}</strong><span class="muted">${esc(years)}</span></div>
    ${withNames?`<p class="muted">Часто разом із: ${esc(withNames)}</p>`:''}
    ${maybe}
-   <div class="other-face-grid">${faces.map(f=>{const cropUrl=`/api/admin/people/${encodeURIComponent(f.face)}/crop`;return `<label class="other-face-tile">${isSetAside?'':`<input type="checkbox" data-other-face="${esc(f.face)}">`}<img src="${esc(cropUrl)}" alt="Обличчя для перевірки"><small>${esc(photoMeta(f.date,f.place))}${f.uncertain?' · Сумнівний приклад':''}</small></label>`}).join('')}</div>
+   <div class="other-face-grid">${faces.map(f=>{const cropUrl=`/api/admin/people/${encodeURIComponent(f.face)}/crop`;return `<label class="other-face-tile">${isSetAside?'':`<input type="checkbox" data-other-face="${esc(f.face)}">`}<img src="${esc(cropUrl)}" alt="Обличчя для перевірки"><small>${esc(photoMeta(f.date,f.place,f.datePrecision))}${f.uncertain?' · Сумнівний приклад':''}</small></label>`}).join('')}</div>
    ${isSetAside?'':'<strong data-other-picked>Вибрано облич · 0</strong>'}
    <div class="other-face-actions">${actions}</div>
    <p role="alert" data-other-error tabindex="-1" hidden></p>
