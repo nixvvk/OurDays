@@ -382,6 +382,49 @@ class ImportTests(unittest.TestCase):
   (ident,other),=events.items();self.assertEqual((other['title'],other['new'],other['photos']),('Farland · 20 September 2015',True,1))
   self.assertEqual(self.event(ident)['kind'],'trip')    # one located frame is enough
 
+ def test_late_photo_joins_the_original_trip_after_a_manual_split(self):
+  from unittest.mock import patch
+  first=u.dt.datetime(2021,12,5,12,tzinfo=u.dt.timezone.utc)
+  delivery=u.dt.datetime(2022,4,5,12,tzinfo=u.dt.timezone.utc)
+  traveller=[self.ids[0]]
+  with patch.object(u.dt,'datetime',wraps=u.dt.datetime) as clock:
+   clock.now.return_value=first
+   batch=self.open()
+   photos={}
+   for day,seed in enumerate((11,17,23),1):
+    shot=self.send(batch,f'day{day}',base.photo_at(seed,f'2021-12-0{day}T18:00:00',self.AWAY),rev=first.isoformat())
+    photos[shot['id']]='upload-'+shot['file']
+   created,=self.finish(batch,{key:traveller for key in photos})['events']
+   trip=created['id']
+   self.assertEqual((self.event(trip)['kind'],created['photos']),('trip',3))
+
+   # The family gives the evening of day two its own card.
+   split='uploaded-event-lantern-walk'
+   moved=self.store.move_photos(trip,split,[photos['day2']],title='Lantern walk')
+   self.assertEqual((moved['moved'],moved['sourceLeft']),(1,2))
+   before={e['id'] for e in self.store.events()}
+
+   # Another library delivers a morning shot from the same day four months later.
+   clock.now.return_value=delivery
+   later=self.open('LIB-2')
+   taken='2021-12-02T09:00:00'
+   late=self.send(later,'morning',base.photo_at(31,taken,self.AWAY),rev=delivery.isoformat())
+   late_id='upload-'+late['file']
+   answer=self.finish(later,{'morning':traveller})
+
+  self.assertEqual(self.store.batch(later)['created'],delivery.isoformat())
+  self.assertEqual(answer['events'],[{'id':trip,'title':created['title'],'new':False,'photos':1}])
+  self.assertEqual({e['id'] for e in self.store.events()},before)
+  event=self.event(trip)
+  self.assertEqual((event['kind'],event['start'],event['end']),('trip','2021-12-01','2021-12-03'))
+  self.assertCountEqual([p['id'] for p in event['photos']],[photos['day1'],late_id,photos['day3']])
+  self.assertEqual(next(p['date'] for p in event['photos'] if p['id']==late_id),taken)
+  walk=self.event(split)
+  self.assertEqual((walk['title'],[p['id'] for p in walk['photos']]),('Lantern walk',[photos['day2']]))
+  years={y['year']:y for y in self.store.catalog()['years']}
+  self.assertNotIn('2022',years)
+  self.assertEqual((years['2021']['events'],years['2021']['photos']),(2,4))
+
  def test_what_needs_a_look_waits_and_the_counts_always_add_up(self):
   b=self.open();me=[self.ids[1]];a=base.photo_at(11,'2018-06-01T10:00:00',self.HOME)
   self.send(b,'good',a);self.send(b,'twice',a);self.send(b,'alike',frame(a))

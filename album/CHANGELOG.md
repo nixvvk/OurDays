@@ -1249,6 +1249,15 @@ Requested by the maintainer to reduce waiting for hosted Macs. Prepared by the c
 - **Why** — A network drive can stop responding during a normal copy. Checking the drive from the status page can block that page too.
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Simulated blocked storage, resume, single inbox count and duplicate-run prevention, plus dashboard tests in both languages. No live drive or service used.
+
+## 2026-12-14 — Check a late photo after the family splits a trip
+
+- **What changed** — A fictional import test in `test_import.py` moves one evening out of a December trip. Four months later another library delivers a photo taken that morning.
+- **Why** — The morning photo belongs with the trip. The evening should keep its own card, and April should gain no photos or events.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — The test passes with the current service. The trip keeps its dates and gains the photo with its original capture time. The separate evening keeps its title and photo. The catalog shows no delivery year. No real library or device was used.
+- **Deployed** — Not applicable. Test only.
+
 ## 2026-12-14 — Explain device trust and annual certificate renewal
 
 - **What changed** — Correct the built-in signing key lifecycle, link to the public certificate over HTTPS only and explain Windows, Android and TV setup. Record the tested TV result and annual setup in both preview languages.
