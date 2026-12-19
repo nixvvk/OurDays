@@ -51,6 +51,31 @@ class SetupTests(unittest.TestCase):
                     self.assertEqual(buf.getvalue().decode(encoding).strip(), expected)
                     self.assertEqual(stream.errors, "strict")
 
+    def test_large_asset_reports_milestone_progress_on_utf8_and_cp1252(self):
+        data = b"m" * (4 * 1024 * 1024)
+        digest = hashlib.sha256(data).hexdigest()
+        url = "https://example.invalid/large.onnx"
+        for encoding, token in (("cp1252", "Downloaded large.onnx: 100% (4/4 MB)"),
+                                ("utf-8", "Downloaded / Завантажено large.onnx: 100% (4/4 MB)")):
+            with self.subTest(encoding=encoding):
+                buf = io.BytesIO()
+                cache = self.root / f"large-{encoding}"
+                cache.mkdir()
+                response = io.BytesIO(data)
+                response.geturl = lambda: url
+                response.headers = {"Content-Length": str(len(data))}
+                with io.TextIOWrapper(buf, encoding=encoding, errors="strict") as stream, \
+                     patch.object(setup.sys, "stdout", stream), \
+                     patch.object(setup.urllib.request, "build_opener") as build:
+                    build.return_value.open.return_value = response
+                    path = setup.asset(cache, "large.onnx", len(data), digest, url)
+                    self.assertEqual(path.stat().st_size, len(data))
+                    text = buf.getvalue().decode(encoding)
+                    self.assertIn("25%", text)
+                    self.assertIn("50%", text)
+                    self.assertIn("75%", text)
+                    self.assertIn(token, text)
+
     def test_bad_download_never_activated_retry_reuses_verified_asset(self):
         data = b"fixture 1"
         digest = hashlib.sha256(data).hexdigest()
