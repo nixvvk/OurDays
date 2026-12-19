@@ -3702,6 +3702,102 @@ class AdminAlbumTests(AdminBase):
    self.assertEqual(status,400,r);self.assertIn('approved name',r['error'])
    status,r=self.request('/api/admin/members',{'members':[*[dict(m,aliases=m['aliases'][:1]) if i==0 else m for i,m in enumerate(edited)],{'id':'nora','name':{source:'Grandma'},'aliases':[]}],'revision':snap['revision']})
    self.assertEqual(status,200,r)
+ def test_recognition_results_list_people_and_undo_a_not_this_person(self):
+  import contextlib
+  self.login();d=self.request('/api/admin/members')[1];source=d['sourceLanguage']
+  members=[{k:m[k] for k in ('id','name','aliases')} for m in d['members']]
+  status,r=self.request('/api/admin/members',{'members':[*members,{'id':'nora','name':{source:'Grandma'},'aliases':[]}]});self.assertEqual(status,200,r)
+  admin=self.server.admin;uploads=getattr(admin.store,'uploads',None)
+  if uploads:events=uploads.events()
+  else:admin.store.catalog();events=admin.store.base_events
+  photos=[p['id'] for e in events if not e.get('deleted') for p in e['photos']]
+  with contextlib.closing(admin.store.connect()) as db,db:
+   db.execute("INSERT INTO person_choice VALUES(91,?,'confirm','nora',1,'user','time','')",(photos[0],))
+   db.execute("INSERT INTO person_system VALUES(93,?,'nora','test',1,0)",(photos[1],))
+   db.execute("INSERT INTO person_audit VALUES('nora','test',0,120,100,'passed',1)")
+  api='/api/admin/recognition/results'
+  self.assertEqual(self.request(api+'?kind=cats')[0],400)
+  code,res=self.request(api+'?kind=people');self.assertEqual(code,200,res)
+  self.assertEqual(set(res),{'revision','scan','members','folds'})
+  self.assertEqual(set(res['scan']),{'state','done','total','finished','job'})
+  self.assertEqual(set(res['folds']),{'notFamily','later'})
+  nora=next(m for m in res['members'] if m['id']=='nora')
+  self.assertEqual((nora['name'],nora['confirmed'],nora['found'],nora['waiting']),('Grandma',1,1,0))
+  self.assertEqual(self.request(api+'?kind=pets')[1]['folds'].keys(),{'notOurs','later'})
+  # Without a finished face pass for the index in use, nothing claims "all photos checked".
+  self.assertFalse(res['scan']['finished'] and res['scan']['job']=='')
+  # The photo list: newest first, each with its face, date and place, and full-size links for administrators.
+  code,page=self.request(api+'/nora?view=confirmed');self.assertEqual(code,200,page)
+  self.assertEqual((page['total'],page['photos'][0]['photo'],page['photos'][0]['face']),(1,photos[0],'91'))
+  self.assertTrue({'date','place','event','full','crop','datePrecision'}<=set(page['photos'][0]))
+  self.assertEqual((page['photos'][0]['canRemove'],page['photos'][0]['fixIn']),(True,None))
+  # A hidden photo stays out of Results, before paging, while Family still counts it for its removal guard.
+  with patch.object(type(admin),'review_index',lambda self,_o=type(admin).review_index:{k:(e,p,True if k==photos[0] else h) for k,(e,p,h) in _o(self).items()}):
+   self.assertEqual(self.request(api+'/nora?view=confirmed')[1]['total'],0)
+   self.assertEqual(next(m for m in self.request(api)[1]['members'] if m['id']=='nora')['confirmed'],0)
+   self.assertEqual(next(m for m in self.request('/api/admin/members')[1]['members'] if m['id']=='nora')['counts']['confirmed'],1)
+  pets=self.request(api+'?kind=pets')[1]
+  self.assertEqual(set(pets['scan']),{'state','done','total','finished','job'})
+  self.assertEqual(pets['folds']['later'],{'photos':0})
+  from hosting import pet_review
+  admin.pet_scan=pet_review.Backfill(admin)
+  with patch.object(pet_review.Backfill,'reader',lambda self:object()),patch.object(pet_review.Backfill,'candidates',lambda self,db:{'a':1,'b':2}):
+   for progress,want in (('idle','paused'),('stopped','paused'),('failed','failed'),('updateReader','failed'),('running','running')):
+    admin.pet_scan.progress=dict(admin.pet_scan.progress,state=progress)
+    self.assertEqual(self.request(api+'?kind=pets')[1]['scan']['state'],want,progress)
+  with patch.object(pet_review.Backfill,'reader',lambda self:object()),patch.object(pet_review.Backfill,'candidates',lambda self,db:{}):
+   admin.pet_scan.progress=dict(admin.pet_scan.progress,state='done')
+   self.assertTrue(self.request(api+'?kind=pets')[1]['scan']['finished'])
+  self.assertEqual(self.request(api+'/nora?view=everything')[0],400)
+  self.assertEqual(self.request(api+'/nora?view=found&limit=7')[0],400)
+  self.assertEqual(self.request(api+'/nobody')[0],404)
+  # A library name is fixed in the library, not here.
+  self.assertEqual(self.request(api+'/nora/not',dict(view='tagged',photo=photos[0],face='91',revision=res['revision']))[0],400)
+  # "Not Grandma" on a confirmed face: stale revision refused, then removed, learned and exactly undone.
+  with contextlib.closing(admin.store.connect()) as db:before=db.execute('SELECT * FROM person_choice WHERE face=91').fetchall()
+  self.assertEqual(self.request(api+'/nora/not',dict(view='confirmed',photo=photos[0],face='91',revision='old'))[0],409)
+  code,done=self.request(api+'/nora/not',dict(view='confirmed',photo=photos[0],face='91',revision=res['revision']));self.assertEqual(code,200,done)
+  self.assertEqual(done['removed'],1)
+  with contextlib.closing(admin.store.connect()) as db:
+   self.assertEqual(db.execute('SELECT action,prior FROM person_choice WHERE face=91').fetchone(),('later','confirm'))
+   self.assertTrue(db.execute("SELECT 1 FROM person_exclusion WHERE face=91 AND member='nora'").fetchone())
+  self.assertEqual(next(m for m in self.request(api)[1]['members'] if m['id']=='nora')['confirmed'],0)
+  self.assertEqual(self.request(api+'/undo',dict(batch=done['batch']))[0],200)
+  self.assertEqual(self.request(api+'/undo',dict(batch=done['batch']))[0],409)
+  with contextlib.closing(admin.store.connect()) as db:
+   self.assertEqual(db.execute('SELECT * FROM person_choice WHERE face=91').fetchall(),before)
+   self.assertFalse(db.execute("SELECT 1 FROM person_exclusion WHERE face=91").fetchone())
+  # "Not Grandma" on a name the album found pauses her automatic names; undo restores the check as it was.
+  res=self.request(api)[1]
+  code,done=self.request(api+'/nora/not',dict(view='found',photo=photos[1],face='93',revision=res['revision']));self.assertEqual(code,200,done)
+  self.assertTrue(done['paused'])
+  with contextlib.closing(admin.store.connect()) as db:
+   self.assertFalse(db.execute('SELECT 1 FROM person_system WHERE face=93').fetchone())
+   self.assertEqual(db.execute("SELECT state,enabled FROM person_audit WHERE member='nora'").fetchone(),('paused',0))
+  # Undo restores, it never merges: a later change to the same decisions refuses it.
+  with contextlib.closing(admin.store.connect()) as db,db:db.execute("UPDATE person_audit SET state='running' WHERE member='nora'")
+  self.assertEqual(self.request(api+'/undo',dict(batch=done['batch']))[0],409)
+  with contextlib.closing(admin.store.connect()) as db,db:db.execute("UPDATE person_audit SET state='paused' WHERE member='nora'")
+  self.assertEqual(self.request(api+'/undo',dict(batch=done['batch']))[0],200)
+  with contextlib.closing(admin.store.connect()) as db:
+   self.assertEqual(db.execute('SELECT face,photo,member,rule,control FROM person_system WHERE face=93').fetchone(),(93,photos[1],'nora','test',0))
+   self.assertEqual(db.execute("SELECT state,enabled FROM person_audit WHERE member='nora'").fetchone(),('passed',1))
+   self.assertFalse(db.execute('SELECT 1 FROM person_rejected WHERE face=93').fetchone())
+  # Undo keeps only what the correction changed, and is dropped when the name could come back another way.
+  from hosting import forget,recognition_results as rr
+  res=self.request(api)[1]
+  code,done=self.request(api+'/nora/not',dict(view='found',photo=photos[1],face='93',revision=res['revision']));self.assertEqual(code,200,done)
+  with contextlib.closing(admin.store.connect()) as db:
+   saved=json.loads(db.execute('SELECT after FROM recognition_undo WHERE batch=?',(done['batch'],)).fetchone()[0])
+   self.assertEqual(saved['system'],[]);self.assertIsNone(saved['systemRow'])
+  with contextlib.closing(admin.store.connect()) as db,db:admin.people.erase_many(db,[photos[1]])
+  self.assertEqual(self.request(api+'/undo',dict(batch=done['batch']))[0],409)
+  res=self.request(api)[1]
+  code,done=self.request(api+'/nora/not',dict(view='confirmed',photo=photos[0],face='91',revision=res['revision']));self.assertEqual(code,200,done)
+  with contextlib.closing(admin.store.connect()) as db,db:rr.forget_undo(db,member='nora')
+  with contextlib.closing(admin.store.connect()) as db:self.assertFalse(db.execute('SELECT 1 FROM recognition_undo').fetchone())
+  self.assertEqual(self.request(api+'/undo',dict(batch=done['batch']))[0],409)
+  self.assertIn('recognition_results.forget_undo(db,member=member)',Path(forget.__file__).read_text(encoding='utf-8'))
  def test_family_correction_keeps_tags_and_can_be_reversed_only_at_reviewed_revision(self):
   self.login()
   route='/api/admin/members'

@@ -476,6 +476,22 @@ Response `{"revision", "languages", "sourceLanguage", "members": [{"id", "name",
 #### POST /api/admin/members
 Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "group"?, "kind"?, "birthday"?}]}`, 1 to 40 members. `id` is `[a-z][a-z0-9-]{0,30}`. Omitting `group` preserves the choice when the kind is unchanged. The defaults are `family` for a person and `pets` for a pet. Groups affect display only. A name that photos carry cannot be dropped. A member that saved decisions refer to cannot be removed or switched between person and pet: confirmed or named faces, names found by the album (active, paused or not yet checked) and approved name updates. The server checks this again under its write lock. Send the optional `revision` from GET alongside `members` to guard an edit or its undo. `409` if the reviewed family, birthdays or counts have changed. Response `{"ok", "changed": [...], ...members}`.
 
+#### GET /api/admin/recognition/results
+Query `kind` (`people` or `pets`, default `people`). Response `{"revision", "scan", "members", "folds"}`.
+- `scan` is `{"state", "done", "total", "finished", "job"}`. `state` is `queued`, `running`, `paused`, `failed` or `done`. For people, `finished` is true only when face work is idle and the people index in use (`job`) is the one the last pass produced. For pets, it is true when the check of existing photos is not running and no photo is left to check. That check starts only by hand, so photos left after it stopped show `paused`; a failed check, or one waiting for a reader update, shows `failed`.
+- `members` lists people or pets in family order: `{"id", "name", "group", "confirmed", "found", "waiting", "tagged", "audit", "checked"}`. The counts are distinct visible photos: hidden photos and photos waiting in the privacy check are left out here, while the Family page still counts them for its removal rule. For people, `audit` is `{"state", "required", "checked", "planned", "remaining", "paused", "enabled"}`, or null while no index is ready. `paused` is `"correction"` after a "Not X". `checked` is true when the scan is finished and the person's accuracy check is neither running nor paused.
+- `folds`: for people `{"notFamily", "later"}`, each `{"groups", "faces"}`; for pets `{"notOurs", "later"}`, each `{"photos"}`. Pet `later` counts the unnamed suggestions Pets shows as set aside.
+- `revision` changes with any decision, the family list or the photos, never with recognition progress alone.
+
+#### GET /api/admin/recognition/results/{member}
+Query `view` (`confirmed`, `found`, `waiting` or `tagged`), `offset`, `limit` (24, 48 or 96). Response `{"revision", "member", "view", "total", "offset", "limit", "photos"}`, newest first. Hidden and privacy-held photos are filtered out before paging. Each photo is `{"photo", "face", "canRemove", "fixIn", "thumb", "full", "crop", "date", "datePrecision", "dateFrom", "place", "event"}`. A name without a face has `canRemove: false` and `fixIn` naming where to change it: `library` (a photo-library tag), `pets` (a pet label) or `names` (an approved name update). `404` for an unknown member.
+
+#### POST /api/admin/recognition/results/{member}/not
+Request `{"view", "photo", "face", "revision"}` with `view` `confirmed`, `found` or `waiting`. Removes this member's name from one photo. A confirmed face goes back to "Later" and the album keeps the refusal. A name the album found is removed and that person's automatic names pause until a new accuracy check. `tagged` returns `400`: change a library name in the library. A different `revision` returns `409`. Response `{"removed": 1, "batch", "paused", "audit"}`.
+
+#### POST /api/admin/recognition/results/undo
+Request `{"batch"}`. Restores exactly what that "Not X" changed. Returns `409` if any of those decisions changed since, or if the batch was already undone. Response `{"ok": true}`.
+
 #### POST /api/admin/people/relative
 Request `{"name", "group"?}`. The group defaults to `relatives`. Adds a person with a new id to the end of the list. Response `{"id", "name"}`.
 
