@@ -7893,6 +7893,10 @@ class HeldInboxTests(AdminBase):
   self.assertFalse(any(s['photo']=='upload-l' for s in p['short']))
   self.assertEqual(self.request(api+'/preview',dict(rule,choices={'upload-m':'kept:uploaded-event-early'}))[0],409)
   # A saved title shows in the offer; a removed trip is never offered.
+  self.server.store.save('uploaded-event-lone',dict(revision=0,deleted=True))
+  removed=self.request(api+'/preview',rule)[1]
+  self.assertFalse(any(r['photo']=='upload-l' for r in removed['pending']+removed['short']))
+  with opened(self.server.store.db) as db:db.execute("DELETE FROM edits WHERE id='uploaded-event-lone'")
   self.server.store.save('uploaded-event-stacked',dict(revision=0,deleted=True))
   self.assertFalse(any(o['key']=='kept:uploaded-event-stacked' for r in self.request(api+'/preview',rule)[1]['pending'] for o in r['options']))
   self.server.store.save('uploaded-event-edited',dict(revision=1,title='Seaside days'))

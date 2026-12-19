@@ -263,7 +263,7 @@ def regroup(db, uploads, group, homes, hidden, choices=None):
                              home=places.count('home'),away=places.count('away'),unknown=places.count('')))
 
     def reserve(e, key, raw):
-        if e.get('deleted') or e.get('kind')!='trip':
+        if e.get('deleted') or overlay.get(key,{}).get('deleted') or e.get('kind')!='trip':
             return
         visible = [p for p in e['photos'] if p['id'] not in hidden and p['id'] not in e.get('hiddenPhotos',())]
         reserved.update(p['date'][:10] for p in visible if p.get('date'))
