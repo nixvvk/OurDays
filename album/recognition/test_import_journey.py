@@ -35,6 +35,8 @@ class ImportJourneyTests(test_admin.AdminBase):
             def close(self):
                 pass
 
+        # The document cases come from the synthetic score table, independent of host OCR.
+        store.ocr_function = lambda path: {"suspected": False, "reason": ""}
         store.screening = screen = Screen()
         drawings = {}
         vectors = np.eye(128, dtype=np.float32)
