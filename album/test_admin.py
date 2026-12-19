@@ -3745,7 +3745,9 @@ class AdminAlbumTests(AdminBase):
   self.assertEqual(d['years'][0]['year'],'2020');ev=d['years'][0]['events'][0];self.assertEqual((ev['id'],ev['title']),('event','Summer'))
   self.assertEqual([p['id'] for p in ev['photos']],['photo-a','photo-c']);self.assertEqual(ev['photos'][0]['kind'],'album')
   status,body=self.request('/api/admin/media/photo-a/thumb',raw=True);self.assertEqual((status,body),(200,(self.root/'media/a.jpg').read_bytes()))
-  self.assertEqual(self.request('/api/admin/media/photo-b/thumb')[0],404)
+  # Review pages (Pets, training rounds) open visible photos full size too, so the admin route serves them as well.
+  status,body=self.request('/api/admin/media/photo-b/full',raw=True);self.assertEqual(status,200);self.assertEqual(body,(self.root/'media/b.jpg').read_bytes())
+  self.assertEqual(self.request('/api/admin/media/photo-x/full')[0],404)
   self.assertEqual(self.request('/api/admin/media/..%2Fedits/thumb')[0],404)
   self.assertEqual([e['action'] for e in d['log']],['login'])
   self.request('/api/admin/logout',{});self.assertEqual(self.request('/api/admin/hidden')[0],401)
