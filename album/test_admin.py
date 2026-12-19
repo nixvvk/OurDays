@@ -7341,6 +7341,52 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(code,200,receipt)
   self.assertEqual(attempts,[False])
 
+ def test_referenced_auto_events_keep_members_and_undo_type_only(self):
+  from hosting.uploads import save_homes
+  from test_uploads import photo_at
+  u=self.server.uploads
+  u.processing_handlers.clear()
+  save_homes(u.db,{'homes':[]})
+  self.login()
+  api='/api/admin/homes'
+  rule={'homes':[{'id':'nest','lat':12,'lon':12}],
+        'grouping':{'weeklyHomeGroups':True,'awayKm':60,'bridgeKm':300}}
+  for month in range(1,6):
+   self.finished_import([photo_at(3+month*15+j*6,f'2018-{month:02d}-03T08:0{j}:00',(40,40)) for j in range(2)])
+  def snapshot():
+   with opened(u.db) as db:
+    return {i:json.loads(raw) for i,raw in db.execute('SELECT id,payload FROM upload_events')}
+  groups=sorted(snapshot().values(),key=lambda e:e['start'])
+  self.assertEqual(len(groups),5)
+  with opened(u.db) as db:
+   for n,e in enumerate(groups):
+    key=e['id'];a,b=[p['id'] for p in e['photos']]
+    if n==0:
+     db.execute("INSERT INTO event_cover_vote(event,photo,delta,actor) VALUES(?,?,?,?)",(key,a,'{}','demo'))
+    elif n==1:
+     db.execute("INSERT INTO series(id,event,photos,created_at) VALUES(?,?,?,?)",('series',key,json.dumps([a,b]),'now'))
+    elif n==2:
+     db.execute("INSERT INTO event_series_choices(event,photos,kept,action,admin,revision,at) VALUES(?,?,?,?,?,?,?)",
+                (key,json.dumps([a,b]),'[]','keep','demo',1,'now'))
+    else:
+     db.execute('INSERT INTO photo_stacks(id,event,cover,alternate,batch) VALUES(?,?,?,?,?)',(str(n),key,a,b,'batch'))
+     if n==4:
+      e['photos'][0].update(lat=12,lon=12)
+      db.execute('UPDATE upload_events SET payload=? WHERE id=?',(json.dumps(e),key))
+  before=snapshot()
+  code,plan=self.request(api+'/preview',rule)
+  self.assertEqual(code,200,plan)
+  self.assertEqual(snapshot(),before)
+  self.assertEqual((plan['typeOnly'],plan['moved'],plan['tripsAfter']-plan['tripsBefore']),(4,0,4))
+  self.assertEqual(plan['mixed'],[dict(id=key,title=e['title'],home=1,away=1,unknown=0)])
+  code,r=self.request(api+'/apply',dict(rule,ticket=plan['ticket']))
+  self.assertEqual(code,200,r)
+  self.assertEqual(snapshot(),{i:(e if i==key else dict(e,kind='trip')) for i,e in before.items()})
+  again=self.request(api+'/preview',rule)[1]
+  self.assertEqual((again['typeOnly'],again['moved']),(0,0))
+  self.assertEqual(self.request(api+'/undo',{'undo':r['undo']})[0],200)
+  self.assertEqual(snapshot(),before)
+
  def test_homes_preview_counts_visible_trips_with_fractional_coordinates(self):
   from hosting.uploads import save_homes
   from test_uploads import photo_at
@@ -7389,7 +7435,7 @@ class HeldInboxTests(AdminBase):
   for bad in [dict(rule,grouping={'awayKm':2001}),dict(rule,homes=[{'lat':91,'lon':-60}]),dict(rule,homes=rule['homes']*2)]:
    self.assertEqual(self.request(api+'/preview',bad)[0],400)
   code,p=self.request(api+'/preview',rule);self.assertEqual(code,200,p)
-  self.assertEqual(set(p),{'before','after','moved','tripsBefore','tripsAfter','ticket'})
+  self.assertEqual(set(p),{'before','after','moved','tripsBefore','tripsAfter','typeOnly','mixed','ticket'})
   self.assertEqual(p['before']-p['after'],1);self.assertEqual(p['moved'],2)
   self.assertEqual(events(),original)
   apply=lambda:self.request(api+'/apply',dict(rule,ticket=p['ticket']))

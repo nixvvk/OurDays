@@ -167,10 +167,10 @@ The server continues across restarts without a connected sender. It checks every
 
 **Places every `ready` photo into an event** (`UploadStore.auto_groups`), by the rules the family's regrouping follows:
 
-- A photo taken at home (closer than `grouping.awayKm`) joins an event that already holds photos of that day nearby, else the week group of that home, such as "Porto · 6–12 July 2026" (an event of that one day when `grouping.weeklyHomeGroups` is off). It never joins a trip.
-- A photo taken away from home joins the trip covering its day, else an event with photos of that day nearby, else the trip that ended the day before or starts the day after (one empty day is bridged when the places are closer than `grouping.bridgeKm`). Otherwise the new away photos of a run of days start an event; three photos or two days make it a trip. It is named after a place the album already uses within about 20 km, else after the country.
-- A photo without a place joins a trip of its day only when it shows somebody who travelled. Otherwise it joins the only everyday event of that day, else the home's week group.
-- Where no home is known for the day, a photo joins an event with photos of that day nearby, else a new everyday event of its place and day.
+- Classify each located photo using the home for its capture date. At or inside the configured radius, it belongs with nearby everyday photos or in the home week (day if weekly grouping is off).
+- A single photo beyond the radius starts a trip. Separate same-day stops more than 35 km apart. Use the existing bridge distance across one empty day.
+- A face or a matching date never puts a photo without coordinates into a trip. Keep uncertain frames separate on travel dates. Manual additions to a GPS-backed trip need confirmation when there is no location.
+- Without a dated home, use an existing nearby event or start an ordinary event.
 
 Homes and distances come from the family settings, stored in the service with `shared_edits.py homes-set` (see `hosting/README.md`). Parents can rename, move and merge afterwards as with any event.
 
@@ -199,7 +199,7 @@ Before offering or sending photos, import apps skip hidden items by default:
 ## Known limits
 
 - A new trip is named at country level unless the album already knows a place nearby.
-- People travelling to different places on the same days end up in one trip.
+- Nearby destinations can still require a manual split.
 - An edited photo arrives as a second picture; the earlier one stays until a parent removes it.
 - A member's `kind` (`person` or `pet`) can be set in the family settings file or when adding a pet on the admin page (`POST /api/admin/members` with `kind: "pet"`, `group: "pets"`); existing members keep their `kind`.
 

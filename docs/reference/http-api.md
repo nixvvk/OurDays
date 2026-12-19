@@ -304,7 +304,7 @@ Places the reviewed files of a batch into events.
   - Each photo must belong to exactly one group.
 - Response: `{"ok": true, "eventId", "year", "events": [{"id", "year", "photos"}], "photos": <count>}`. A second publish of a published batch with no open files answers `{"ok": true, "alreadyPublished": true, ...}`.
 - Codes: `200`; `400` a rule above, "Wait until all files have been checked", "The original event has changed. Refresh the plan.", "The existing album index is still being prepared", a file deleted for good, or a file that needs a private review by an administrator; `404` unknown batch.
-- Trip rule: when a photo does not look taken on the trip (taken at home, or with no coordinates and nobody who travelled), the answer is `400` with `"tripDoubt": {"<file id>": "home" | "nobody"}`. Send the same request with `onTrip: true` on those photos to confirm.
+- Trip rule: when a photo does not look taken on the trip (taken at home or missing coordinates in a GPS-backed trip), the answer is `400` with `"tripDoubt": {"<file id>": "home" | "nobody" | "unknown"}`. Send the same request with `onTrip: true` on those photos to confirm.
 
 ### GET /api/uploads/trips/review
 
@@ -690,7 +690,7 @@ Administrator only. Private home labels and coordinates never go to the album or
 ```
 
 #### POST /api/admin/homes/preview
-Send the previous example without `undo`. Use numeric decimal degrees for latitude and longitude, a unique short ID for each home, non-overlapping inclusive YYYY-MM-DD ranges or null for open ends, 1–2000 km away and 0–20000 km bridge. Empty homes turn off the trip rule. Example response `{"before":18,"after":16,"tripsBefore":1,"tripsAfter":2,"moved":12,"ticket":"opaque"}`. Counts cover visible events, their trip subset and visible photos changing event IDs. Only untouched automatic uploads with known days are regrouped. Archive events, manual names, moves, splits, merges, edits, stacks and cover choices stay in place.
+Send the previous example without `undo`. Use numeric decimal degrees for latitude and longitude, a unique short ID for each home, non-overlapping inclusive YYYY-MM-DD ranges or null for open ends, 1–2000 km away and 0–20000 km bridge. Empty homes turn off the trip rule. Example response `{"before":18,"after":16,"tripsBefore":1,"tripsAfter":2,"moved":12,"ticket":"opaque"}`. Counts cover visible events, their trip subset and visible photos changing event IDs. Only untouched automatic uploads with known days are regrouped. Archive events, manual names, moves, splits, merges and edits stay in place. The response includes `typeOnly` for intact events with stacks, series or cover choices and `mixed` listing conflicting groups with id, title and home, away and unknown counts. The latter retain their membership.
 
 #### POST /api/admin/homes/apply
 Repeat the preview body with its `ticket`. Example response `{"before":18,"after":16,"tripsBefore":1,"tripsAfter":2,"moved":12,"undo":"saved-key"}`. The current grouping changes together with the rules for future imports. A stale plan returns 409. Preview again.

@@ -1,9 +1,6 @@
 """Read-only regrouping plan for trips. Changes nothing: reads the live album and writes a plan (Markdown + JSON).
 
-A trip is a run of days with photos taken more than AWAY_KM from home (see HOMES). The plan joins the pieces of each
-trip into one event, adds photos without a place that show somebody who travelled, and proposes a title in the
-album's source pattern. Photos without a place that show nobody who travelled stay where they are: the dates alone
-do not prove a photo was taken on the trip, because part of the family may have stayed at home.
+Plan only located away frames. A shared date or person never includes a frame without coordinates.
 
 usage: python3 plan_regroup.py [--base http://album.local] [--out data/regroup-plan-YYYY-MM-DD]
 """
@@ -30,19 +27,12 @@ def span(x,y):
     if x.year!=y.year:return f'{x.day} {M[x.month-1]} {x.year} — {y.day} {M[y.month-1]} {y.year}'
     if x.month==y.month:return f'{x.day}–{y.day} {M[x.month-1]} {x.year}'
     return f'{x.day} {M[x.month-1]} — {y.day} {M[y.month-1]} {y.year}'
-def centroid(ps):return sum(p['lat'] for p in ps)/len(ps),sum(p['lon'] for p in ps)/len(ps)
 def who(p):
     """The family members in a photo, as the album's family filter counts them."""
     return {CFG.member_of(x) for x in (p.get('people') or [])+(p.get('selections') or [])}-{None}
 def travellers(away,rest):
-    """Who was on a trip: the family members in its photos taken away from home (`away`), plus anyone who shares a
-    photo without a place (`rest`) with one of them. The same rule as travellers() in hosting/uploads.py, which the
-    album service applies to uploads and moves; test_uploads.py keeps the two equal."""
-    seen=set().union(*[who(p) for p in away])
-    while True:
-        more=set().union(*[who(p) for p in rest if who(p)&seen])-seen
-        if not more:return seen
-        seen|=more
+    """Only direct location evidence establishes travellers."""
+    return set().union(*(who(p) for p in away))
 
 def plan_year(year,edits):
     events=[e for e in get('/api/library/year/'+year)['events'] if not e.get('deleted') and e['photos']]
@@ -52,41 +42,20 @@ def plan_year(year,edits):
         for p in e['photos']:
             if p['id'] in owner:continue
             owner[p['id']]=e;p['_d']=D(p['date'][:10]);photos.append(p)
-    away=[]
-    for p in photos:
-        h=home(p['_d'])
-        if h and located(p) and km(p['lat'],p['lon'],h[2],h[3])>AWAY_KM:away.append(p)
-    byday=collections.defaultdict(list)
-    for p in away:byday[p['_d']].append(p)
-    journeys=[];cur=[]
-    for d in sorted(byday):
-        if cur:
-            gap=(d-cur[-1]).days;a=centroid(byday[cur[-1]]);b=centroid(byday[d])
-            if gap==1 or (gap==2 and km(*a,*b)<BRIDGE_KM):cur.append(d)
-            else:journeys.append(cur);cur=[d]
-        else:cur=[d]
-    if cur:journeys.append(cur)
-    out=[];stats=collections.Counter();raw=[]
-    for days in journeys:
-        start,end=days[0],days[-1];mine=[p for d in days for p in byday[d]]
-        if len(mine)<3 and not any(owner[p['id']].get('kind')=='trip' for p in mine):continue
-        # A photo without a place joins the trip only when it shows somebody who travelled.
-        unplaced=[p for p in photos if start<=p['_d']<=end and not located(p)];on_trip=travellers(mine,unplaced)
-        added=[p for p in unplaced if who(p)&on_trip];ambiguous=len(unplaced)-len(added)
-        members=mine+added;ids={p['id'] for p in members}
-        # An existing trip event that mostly belongs to this trip joins it whole, so no trip event is split.
-        for e in events:
-            if e.get('kind')=='trip' and sum(p['id'] in ids for p in e['photos'])*2>=len(e['photos']):
-                extra=[p for p in e['photos'] if p['id'] not in ids and owner[p['id']] is e];members+=extra;ids|={p['id'] for p in extra}
-        start=min([start]+[p['_d'] for p in members]);end=max([end]+[p['_d'] for p in members])
-        raw.append([start,end,members,len(added),ambiguous])
-    raw.sort(key=lambda r:r[0]);merged=[]
-    for r in raw:
-        if merged and r[0]<=merged[-1][1]:
-            m=merged[-1];have={p['id'] for p in m[2]};m[2]+=[p for p in r[2] if p['id'] not in have];m[1]=max(m[1],r[1]);m[3]+=r[3];m[4]+=r[4]
-        else:merged.append(r)
-    for start,end,members,n_added,ambiguous in merged:
-        mine=[p for p in members if located(p)]
+    # Reuse the service's rules with a fresh pool. No call to a running upload store.
+    from hosting.uploads import UploadStore
+    class Planner:
+        country = staticmethod(lambda p:p.get('country',''))
+    homes=[dict(h,**{k:h[k].isoformat() for k in ('from','until')}) for h in CFG.homes]
+    by_id={str(i):p for i,p in enumerate(photos) if located(p)}
+    inputs=[dict(p,id='upload-'+key) for key,p in by_id.items()]
+    out=[];stats=collections.Counter()
+    for group in UploadStore.auto_groups(Planner(),inputs,'plan',rules=(homes,AWAY_KM,BRIDGE_KM,True)):
+        if group['kind']!='trip':continue
+        members=mine=[by_id[i] for i in group['photoIds']]
+        start=min(p['_d'] for p in members);end=max(p['_d'] for p in members)
+        ambiguous=sum(start<=p['_d']<=end and not located(p) for p in photos)
+        n_added=0
         places=collections.Counter(p['place'] for p in mine if p.get('place') not in UNSET)
         countries=collections.Counter(p['country'] for p in mine if p.get('country') not in UNSET)
         if places and places.most_common(1)[0][1]>=.6*sum(places.values()):name=places.most_common(1)[0][0].split(',')[0];place=places.most_common(1)[0][0]
@@ -104,7 +73,7 @@ def plan_year(year,edits):
               'curated':not eid.startswith('uploaded-event-') and '·' not in e['title']})
         if len(parts)==1 and parts[0]['whole'] and (parts[0]['edited'] or parts[0]['curated'] or not parts[0]['id'].startswith(('uploaded-event-trip-','uploaded-event-week-'))):stats['unchanged']+=1;continue
         cands=[x for x in parts if x['whole'] and x['id'].startswith('uploaded-event-trip-') and not x['edited']]
-        target=max(cands,key=lambda x:x['photos'])['id'] if cands else 'uploaded-event-trip-%s-%s'%(start.isoformat(),hashlib.sha1(name.encode()).hexdigest()[:8])
+        target=max(cands,key=lambda x:x['photos'])['id'] if cands else 'uploaded-event-trip-%s-%s'%(start.isoformat(),hashlib.sha1(json.dumps(sorted(p['id'] for p in members)).encode()).hexdigest()[:8])
         ops=[]
         for x in sorted(parts,key=lambda x:-x['photos']):
             if x['id']==target:x['op']='target'

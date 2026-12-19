@@ -886,6 +886,11 @@ The start date must be on or before the end date.	Дата початку не �
 Enter a distance between 1 and 2000 km.	Введіть відстань від 1 до 2000 км.
 Preview: 	Попередній перегляд: 
 Calculating changes…	Обчислюємо зміни…
+Type only	Лише тип
+Mixed: needs split · Home	Змішана подія, потрібен поділ · Вдома
+ · Away	 · У подорожі
+ · No location data	 · Без даних про місце
+Mixed groups kept	Збережено змішаних груп
 Photos moving to another event ·	Фото, що перейдуть до іншої події ·
 Events	Події
 Trips	Поїздки

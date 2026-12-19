@@ -463,7 +463,17 @@ async function previewHomes(){
   homesPreview={...payload,ticket:result.ticket,before:result.before,after:result.after,moved:result.moved};
   $('#homes-preview-title').textContent=`Фото, що перейдуть до іншої події · ${result.moved}`;
   const trips=Number.isInteger(result.tripsAfter)?` · Поїздки ${result.tripsBefore} → ${result.tripsAfter}`:'';
-  $('#homes-preview-detail').textContent=`Події ${result.before} → ${result.after}`+trips;
+  $('#homes-preview-detail').textContent=`Події ${result.before} → ${result.after}`+trips+
+   (result.typeOnly?` · Лише тип ${result.typeOnly}`:'')+(result.mixed?.length?` · Збережено змішаних груп ${result.mixed.length}`:'');
+  if(result.mixed?.length){
+   const list=document.createElement('ul');
+   for(const g of result.mixed){
+    const row=document.createElement('li');
+    row.textContent=`${g.title} — Змішана подія, потрібен поділ · Вдома ${g.home} · У подорожі ${g.away} · Без даних про місце ${g.unknown}`;
+    list.append(row);
+   }
+   $('#homes-preview-detail').append(list);
+  }
   btn.hidden=true;
   $('#homes-preview').hidden=false;
   $('#homes-preview').focus();
