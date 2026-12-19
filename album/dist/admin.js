@@ -17,6 +17,8 @@ async function api(path,body,signal){
 function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3500)}
 let byName=false;
 function showLogin(message=''){
+ petPanel=null;petSelection.clear();$('#pet-new').value='';$('#pet-form').hidden=true;
+ for(const id of ['pet-queue','pet-assigned','pet-examples','pet-choice'])$('#'+id).replaceChildren();
  resetPhotoCounts();
  navigation++;activeTool='';familyChecked=false;clearTurns();summaryLibrary=null;summaryPrivacy=null;summaryData=null;
  heldRequest?.abort();
@@ -1241,6 +1243,7 @@ function renderHeld(){
    <div class="admin-photo-body"><small>Private upload · ${esc(fmt(p.date))||'No capture date'}</small>
    ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
    ${p.printKind?`<strong>${p.printKind==='mono'?'Possible old print · face and black-and-white tones':p.printKind==='sepia'?'Possible old print · face and sepia tones':'Undated photo'}</strong>${p.printProof?'':'<small>Old photos can be shared without a date or names.</small>'}`:p.awaitPeople&&!p.private&&!p.document?'<strong>Imported without names</strong><small>Choose who is here or check suggestions in Confirm people. Until a name is confirmed or verified, this photo stays private.</small>':''}
+   ${p.petLabel?`<small>Pet label · ${esc(labels.get(p.petLabel)||'')}</small>`:''}
    ${p.petFound?'<strong class="paper-alert">Pet found by the app</strong>':''}
    ${p.screenshot?'<strong class="paper-alert">Looks like a screenshot</strong>':p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'No exposure flagged':held.recheck&&heldKind==='unverified'?'Needs a manual check':p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small data-private-note>${heldKind==='recheck'?'Review here or resume cleared imports above.':'Review individually before sharing.'}</small><button type="button" class="held-confirm" data-held-confirm hidden>Safe to share · select</button>`:''}
    ${archiveChoice(p)?'<button type="button" class="admin-restore" data-print-document disabled>Add to Old photos</button><small>Rephotographed print? You can leave the year and names unknown.</small>':''}
@@ -2400,6 +2403,84 @@ function renderMembers(){
  syncMemberGroups();
  $('#members-error').textContent='';
 }
+let petPanel=null,petOffset=0,petBusy=false;
+const petSelection=new Set();
+function petName(k){
+ const n=petPanel.pets.find(m=>m.id===k)?.name;
+ return n?.[Locale.lang]||n?.en||n?.uk||Object.values(n||{})[0]||'';
+}
+function updatePetCount(){
+ const count=petSelection.size;
+ $('#pet-count').textContent='Selected photos · '+count;
+ $('#pet-save').disabled=petBusy||!count||count>200||!($('#pet-choice').value||$('#pet-new').value.trim());
+ $('#pet-form').hidden=!count;
+}
+function renderPetPage(){
+ const {photos,groups}=petPanel;
+ const tile=k=>{
+  const p=photos[k];
+  return `<label class="pet-tile"><input type="checkbox" data-pet-photo="${esc(k)}" ${petSelection.has(k)?'checked':''}><img loading="lazy" src="${esc(p.thumb)}" alt="Pet photo">${p.waiting?'<small>Waiting for review</small>':''}</label>`;
+ };
+ $('#pet-queue').innerHTML=groups.slice(petOffset,petOffset+8).map((g,i)=>
+  `<article><div class="pet-line"><strong>Photos in group · ${g.ids.length}</strong>
+  ${g.hint?`<span>Possible match · ${esc(petName(g.hint))}</span>`:''}
+  <button type="button" class="text-button" data-pet-group="${petOffset+i}">Toggle group</button></div>
+  <div class="pet-tiles">${g.ids.map(tile).join('')}</div></article>`).join('')||
+  '<p>No unnamed pets to review. Only photos marked as containing a pet can appear here.</p>';
+ $('#pet-range').textContent=groups.length?(petOffset+1)+'–'+Math.min(petOffset+8,groups.length)+' / '+groups.length:'';
+ $('#pet-prev').disabled=!petOffset;
+ $('#pet-next').disabled=petOffset+8>=groups.length;
+ $('#pet-pages').hidden=groups.length<=8;
+ updatePetCount();
+}
+async function loadPets(){
+ const panel=await api('/api/admin/pets');
+ if(activeTool!=='pets')return;
+ petPanel=panel;petSelection.clear();petOffset=0;
+ $('#pet-choice').innerHTML='<option value="">Choose a pet</option>'+panel.pets.map(m=>`<option value="${esc(m.id)}">${esc(petName(m.id))}</option>`).join('');
+ $('#pet-new').value='';
+ $('#pet-examples').innerHTML=panel.imports.map(r=>`<li>Import ${r.number} ${esc(r.date)} · Named examples ${r.learned} · Unnamed ${r.unnamed} · Pending ${r.waiting}</li>`).join('')||'<li>No pet examples yet.</li>';
+ $('#pet-assigned').innerHTML=Object.entries(panel.photos).filter(([,p])=>p.manual).map(([k,p])=>
+  `<div><img loading="lazy" src="${esc(p.thumb)}" alt="Pet photo"><strong>${esc(petName(p.manual))}</strong><button type="button" class="text-button" data-pet-remove="${esc(k)}">Remove label</button></div>`).join('');
+ $('#pet-edits').hidden=!$('#pet-assigned').childElementCount;
+ renderPetPage();
+}
+async function savePets(removed){
+ if(!petPanel||petBusy)return;
+ const payload=removed?{action:'remove',photos:[removed]}:{action:'name',photos:[...petSelection],member:$('#pet-choice').value,name:$('#pet-new').value};
+ petBusy=true;updatePetCount();
+ try{
+  await api('/api/admin/pets',{...payload,revision:petPanel.revision});
+  toast(removed?'Pet label removed':'Pet labels saved');
+  await loadPets();
+ }catch(e){toast(e.message);if(e.status===409)await loadPets()}
+ finally{petBusy=false;updatePetCount()}
+}
+$('#admin-pets').addEventListener('change',e=>{
+ const k=e.target.dataset.petPhoto;
+ if(k){if(e.target.checked)petSelection.add(k);else petSelection.delete(k)}
+ if(e.target.id==='pet-choice'&&e.target.value)$('#pet-new').value='';
+ updatePetCount();
+});
+$('#pet-new').oninput=()=>{if($('#pet-new').value.trim())$('#pet-choice').value='';updatePetCount()};
+$('#pet-form').onsubmit=e=>{e.preventDefault();savePets()};
+$('#admin-pets').addEventListener('click',e=>{
+ const b=e.target.closest('button');
+ if(!b||!petPanel||petBusy)return;
+ if(b.dataset.petRemove)return savePets(b.dataset.petRemove);
+ if(b.hasAttribute('data-pet-group')){
+  const ids=petPanel.groups[Number(b.dataset.petGroup)].ids;
+  const all=ids.every(k=>petSelection.has(k));
+  for(const k of ids)if(all)petSelection.delete(k);else petSelection.add(k);
+  return renderPetPage();
+ }
+ if(b.id==='pet-clear'){petSelection.clear();return renderPetPage()}
+ if(b.id==='pet-prev'||b.id==='pet-next'){
+  petOffset+=b.id==='pet-next'?8:-8;renderPetPage();
+  $('#pet-queue').focus();
+ }
+});
+
 async function loadMembers(){family=await api('/api/admin/members');renderMembers()}
 function addMemberRow(kind){
  const isPet=kind==='pet';
@@ -4657,6 +4738,7 @@ async function openTool(move=false){
    case 'stacks':await loadStacks();break;
    case 'settings':await loadSettings();break;
    case 'homes':await loadHomes();break;
+   case 'pets':await loadPets();break;
    case 'members':await loadMembers();break;
    case 'backup':await loadBackup();break;
    case 'accounts':await loadAccounts();break;

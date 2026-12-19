@@ -108,6 +108,7 @@
 <a href="#admin-held" data-tool="held"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3z M3 13h5l1 3h6l1-3h5 M12 6v5m-2-2 2 2 2-2"/></svg><span>Sort imports</span></a>
 <a href="#admin-review" data-tool="review"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M8.7 11.6l2.2 2.2 4.7-5"/></svg><span>Privacy check</span></a>
 <a href="?people=1" data-tool="people" hidden><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>Confirm people</span></a>
+<a href="#admin-pets" data-tool="pets"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><circle cx="4" cy="10" r="2"/><circle cx="9" cy="5" r="2"/><circle cx="15" cy="5" r="2"/><circle cx="20" cy="10" r="2"/><path d="M5 18c0-3 4-8 7-8s7 5 7 8c0 5-5 2-7 2s-7 3-7-2Z"/></svg>Pets</a>
 <a href="#admin-series" data-tool="series"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6 2h13q2 0 2 2v13M2 17l5-5 5 5 2-2 3 3 M12 10h.2"/></svg><span>Similar photos</span></a>
 <a href="#admin-covers" data-tool="covers"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 16l5-5 5 5 3-3 5 5 M15 8h1"/></svg><span>Event covers</span></a>
 <a href="#admin-turns" data-tool="turns"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M9 10h7v7H9z"/></svg><span>Rotate photos</span></a>
@@ -352,6 +353,22 @@
   <button type="button" id="homes-apply" class="primary">Apply changes</button>
  </div>
 </form></section>
+<section id="admin-pets"><h2>Pets</h2>
+ <p class="muted">Choose photos from one or more groups to give them the same name. Untick any wrong photos. Similar photos are suggestions only.</p>
+ <details><summary>Examples from each import</summary><ul id="pet-examples"></ul></details>
+ <details id="pet-edits" hidden><summary>Correct a pet label</summary><div id="pet-assigned" class="pet-tiles"></div></details>
+ <p class="muted">A name does not publish a waiting photo. Check it in <a href="#admin-held">Sort imports</a>.</p>
+ <form id="pet-form" hidden>
+  <strong id="pet-count" aria-live="polite"></strong>
+  <label>Existing pet<select id="pet-choice"></select></label>
+  <label>Or name a new pet<input id="pet-new" type="text" maxlength="60"></label>
+  <button class="primary" type="submit" id="pet-save" disabled>Save pet labels</button>
+  <button type="button" class="text-button" id="pet-clear">Clear selection</button>
+  <small>Choose up to 200 photos at a time.</small>
+ </form>
+ <div id="pet-queue" tabindex="-1"></div>
+ <div class="pet-line" id="pet-pages" hidden><button type="button" class="text-button" id="pet-prev">Previous page</button><span id="pet-range"></span><button type="button" class="text-button" id="pet-next">Next page</button></div>
+</section>
 <section class="admin-settings" id="admin-members"><h2>Family</h2><p class="muted">Add the people you want to find in the album. Include the names used in Apple Photos or Google Photos. People already tagged in photos cannot be removed.</p>
 <p class="birth-help">A birth year is enough to skip face suggestions on earlier photos. Add a full date for more precision. Only administrators can see birthdays.</p>
 <form id="members-form"><div id="members-list"></div><div class="settings-actions"><p id="members-error" role="alert"></p><button class="primary" type="submit">Save family</button><button type="button" id="member-add" class="text-button">Add a person</button><button type="button" id="pet-add" class="text-button">Add a pet</button></div><div id="care-saved" hidden>Family list saved.<a href="/upload.html">Add photos</a><a href="#admin-overview">Back to overview</a></div></form></section>

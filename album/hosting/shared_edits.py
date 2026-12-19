@@ -356,7 +356,7 @@ class Store:
   """What pages need to know about this album: its name, caption, decoration and family members.
   The family settings file is the base; values changed on the admin page replace its values."""
   base=family_file(self.webroot);site=dict(base['site']);members=base['members']
-  with self.connect() as db:changed={k:json.loads(v) for k,v in db.execute('SELECT key,value FROM settings')}
+  with self.connect() as db:changed={k:json.loads(v) for k,v in db.execute("SELECT key,value FROM settings WHERE key!='pet.labels'")}
   site.setdefault('uploadNote',{});site.setdefault('oldPhotosTitle',{})
   apply_design(site,changed)
   for key in ('title','caption','uploadNote','oldPhotosTitle'):
@@ -374,6 +374,11 @@ class Store:
    approved.difference_update(db.execute("SELECT photo,member FROM person_exclusion"))
    approved.difference_update(db.execute("SELECT photo,member FROM person_choice WHERE action NOT IN ('confirm','pet')"))
   return approved
+ @staticmethod
+ def pet_labels(db):
+  try:from . import pet_review
+  except ImportError:import pet_review
+  return pet_review.labels(db)
  def confirmed_names(self,events):
   # Overlay manual and system decisions at read time. Never modify import metadata.
   with self.connect() as db:
@@ -386,6 +391,7 @@ class Store:
     except ImportError:import face_audit
     rows.extend(face_audit.visible_assignments(db,events,rows))
    approved=self.visible_approved_names(db)
+   pets.extend(self.pet_labels(db).items())
   if not rows and not pets and not approved:return events
   cfg=self.site_settings()
   source=cfg['site']['sourceLanguage']
@@ -2322,6 +2328,7 @@ class Admin:
   with self.store.connect() as db:
    linked={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='confirm'")}
    pets={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='pet'")}
+   pets.update(self.store.pet_labels(db).values())
    if pets-{m['id'] for m in members if m.get('kind')=='pet'}:raise ValueError('Reopen the confirmed pet faces first.')
    if {m for _,m in self.store.approved_names(db)}-{m['id'] for m in members}:raise ValueError('Undo the approved name updates for this member first.')
   if linked-{m['id'] for m in members if m.get('kind')!='pet'}:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
@@ -3209,6 +3216,7 @@ class Admin:
   with self.store.uploads.connect() as con:
    labels={b:self.store.uploads.import_sender(json.loads(raw).get('import',{}),members) for b in {i['batch'] for i in page} for raw, in con.execute('SELECT payload FROM upload_batches WHERE id=?',(b,))}
    exact=con.execute("SELECT COUNT(*) FROM upload_files WHERE status='duplicate'").fetchone()[0]
+   pet_labels=self.store.pet_labels(con)
    source={i['id']:con.execute("SELECT json_extract(payload,'$.members'),json_extract(payload,'$.document.screenshot'),json_extract(payload,'$.awaitPeople') FROM upload_files WHERE id=?",(i['id'],)).fetchone() for i in page}
   for i in page:
    card={'id':i['id'],'batch':i['batch'],'sender':labels.get(i['batch']),'date':i['date'],'document':i['status']=='document'}
@@ -3228,6 +3236,7 @@ class Admin:
    if raw and raw[1] and not card.get('private'):card['screenshot']=True
    imported=json.loads(raw[0]) if raw and raw[0] else []
    card['suggested']=[m for m in imported if m in names]
+   if i.get('petFound') and pet_labels.get('upload-'+i['id']) in names:card['petLabel']=pet_labels['upload-'+i['id']]
    card['unmapped']=len(imported)-len(card['suggested'])
    if i['twin'] in index and not index[i['twin']][2]:
     e,p,_=index[i['twin']];card['twin']={'photo':p['id'],'thumb':p.get('thumb') or p['src'],'full':p.get('preview') or p['src'],'date':p.get('date',''),'event':e['id'],'eventTitle':edits.get(e['id'],{}).get('title') or e.get('title','')}
@@ -4549,6 +4558,15 @@ class Handler(BaseHTTPRequestHandler):
     except ImportError:import date_edits
     with opened(admin.store.db,timeout=10) as db:
      result=date_edits.change(admin,db,'get' if method=='GET' else path.rsplit('/',1)[1],payload,now())
+    return self.reply(200,result,robots)
+   if path=='/api/admin/pets' and method in ('GET','POST'):
+    try:from . import pet_review
+    except ImportError:import pet_review
+    with contextlib.ExitStack() as stack:
+     if method=='POST':
+      for guard in (admin.import_review_lock,admin.people.lock):stack.enter_context(guard)
+     with opened(admin.store.db,timeout=10) as db:
+      result=pet_review.review(admin,db,payload if method=='POST' else None,now())
     return self.reply(200,result,robots)
    if (method=='GET' and path=='/api/admin/homes') or (method=='POST' and path in ('/api/admin/homes/preview','/api/admin/homes/apply','/api/admin/homes/undo')):
     try:from . import home_rules

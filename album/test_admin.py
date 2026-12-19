@@ -5911,6 +5911,60 @@ class HeldInboxTests(AdminBase):
  def counts(self):return self.request('/api/admin/inbox')[1]['held']
  def decide(self,action,**more):
   status,r=self.request('/api/admin/held/decide',{'action':action,**more});self.assertEqual(status,200,r);return r
+ def test_pet_groups_across_imports(self):
+  api='/api/admin/pets'
+  self.assertEqual(self.request(api)[0],401)
+  self.login()
+  uploads=self.server.uploads
+  _,a=self.publish(held_scene(31))
+  _,b=self.publish(held_scene(32))
+  _,c=self.publish(held_scene(33))
+  _,d=self.send(held_scene(34))
+  _,private=self.send(held_scene(35))
+  def state():return self.request(api)[1]
+  with uploads.connect() as db:
+   for key in (a,b,c):
+    db.execute("UPDATE upload_files SET payload=json_set(payload,'$.petFound',1) WHERE id=?",(key[7:],))
+   for key,privacy in [(d,'clear'),(private,'hold')]:
+    db.execute("UPDATE upload_files SET status='similar',payload=json_set(payload,'$.petFound',1,'$.privacy',?,'$.document.suspected',0) WHERE id=?",(privacy,key))
+   db.execute("""UPDATE upload_files SET payload=json_set(payload,'$.fingerprint',
+    json((SELECT json_extract(payload,'$.fingerprint') FROM upload_files WHERE id=?))) WHERE id IN (?,?)""",(a[7:],b[7:],d))
+  panel=state()
+  self.assertNotIn(private,json.dumps(panel))
+  self.assertEqual(len(panel['groups'][0]['ids']),3)
+  self.assertEqual(panel['groups'][0]['hint'],'')
+  def update(panel,ids,**kw):
+   return self.request(api,dict(revision=panel['revision'],photos=ids,action=kw.pop('action','name'),**kw))
+  self.assertEqual(update(panel,[a],member='ben')[0],400)
+  status,result=update(panel,[a],name='Pepper')
+  self.assertEqual(status,200,result)
+  self.assertEqual(update(panel,[b],name='Stale')[0],409)
+  panel=state()
+  pet=next(m['id'] for m in panel['pets'] if 'Pepper' in m['aliases'])
+  self.assertEqual(panel['groups'][0]['hint'],pet)
+  self.assertEqual(sum(r['learned'] for r in panel['imports']),1)
+  self.assertEqual(update(panel,[b,c,'upload-'+d],member=pet)[0],200)
+  self.assertEqual(self.state(d)[0],'similar')
+  panel=state()
+  self.assertEqual(panel['groups'],[])
+  self.assertEqual(sum(r['learned'] for r in panel['imports']),3)
+  self.assertEqual(update(panel,[c],action='remove')[0],200)
+  self.assertEqual(state()['groups'][0]['ids'],[c])
+  photos={p['id']:p for e in self.request('/api/library/year/2020')[1]['events'] for p in e['photos']}
+  for key in (a,b):self.assertIn('Pepper',photos[key]['people'])
+  self.assertNotIn('Pepper',photos[c]['people'])
+  self.assertNotIn('upload-'+d,photos)
+  self.assertEqual(update(state(),['upload-'+private],member=pet)[0],400)
+  panel=state()
+  with uploads.connect() as db:
+   db.execute("UPDATE upload_files SET payload=json_set(payload,'$.privacy','hold') WHERE id=?",(d,))
+  self.assertNotIn('upload-'+d,state()['photos'])
+  self.assertEqual(update(panel,['upload-'+d],action='remove')[0],409)
+ def test_ambiguous_pet_examples_do_not_suggest_a_name(self):
+  from hosting.pet_review import group
+  fp={'ratio':1,'hash':'ff00','rgb':[64]*768}
+  self.assertEqual(group({'candidate'}, {'first':'p1','second':'p2'},dict.fromkeys(['first','second','candidate'],fp)),
+                   [dict(hint='',ids=['candidate'])])
  def test_explain_photo_counts_includes_only_aggregate_admin_data(self):
   from test_uploads import photo
   path='/api/admin/photo-counts'
