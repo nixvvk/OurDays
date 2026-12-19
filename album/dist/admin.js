@@ -2821,7 +2821,11 @@ function suggestedCode(name, taken){
 function memberBlock(m,isNew){
  const isPet=m.kind==='pet';
  const group=resolveMemberGroup(m);
- const used=Object.values(m.use||{}).reduce((a,b)=>a+b,0);
+ const used=Object.values(m.use||{}).reduce((a,b)=>a+b,0),c=m.counts||{tagged:used};
+ // Every route that puts this person on a photo counts: library names, confirmed faces and names found by the album.
+ const counts=[c.tagged&&'Tagged in photo libraries · '+c.tagged,c.confirmed&&(isPet?'Named by you · ':'Confirmed by you · ')+c.confirmed,
+  c.found&&'Found by the album · '+c.found,c.waiting&&'Waiting for an accuracy check · '+c.waiting].filter(Boolean);
+ const onPhotos=counts.length>0;
  const names=family.languages.map(l=>`<label>Person’s name · ${esc(languageNames[l]||l)}${l===family.sourceLanguage?' (main language)':''}<input name="name.${esc(l)}" maxlength="40" ${l===family.sourceLanguage?'required data-main-name':''} value="${esc(m.name[l]||'')}"></label>`).join('');
  const groupField=isPet
   ?`<label class="member-group-field">Group<select name="group" disabled><option value="pets" selected>Pets</option></select></label>`
@@ -2835,7 +2839,7 @@ function memberBlock(m,isNew){
  <details><summary>Advanced options</summary>
  <label>Person’s code<input name="id" maxlength="31" value="${esc(m.id)}" ${isNew?'':'readonly'}></label>
  <p>This code links imports to the right person. It stays the same after saving.</p></details>
- <p class="muted member-use">${isNew?'No photos yet.':used?'Tagged on: '+photoWord(used)+'.':'No photos with this person yet.'} ${used?'':'<button type="button" class="text-button" data-member-remove>Remove from the family</button>'}</p></fieldset>`;
+ <p class="muted member-use">${isNew?'No photos yet.':onPhotos?counts.join(' · '):'No photos with this person yet.'} ${onPhotos?'':'<button type="button" class="text-button" data-member-remove>Remove from the family</button>'}</p></fieldset>`;
 }
 function syncMemberGroups(){
  for(const section of document.querySelectorAll('#members-list .member-group')){

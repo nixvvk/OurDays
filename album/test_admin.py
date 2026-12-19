@@ -3606,6 +3606,30 @@ class AdminAlbumTests(AdminBase):
   log=self.request('/api/admin/hidden')[1]['log'][0];self.assertEqual((log['action'],log['photo']),('members','added: nora; changed: '+first['id']));self.assertNotIn('Нора',json.dumps(log,ensure_ascii=False))
   # a member nobody is tagged as can be removed again
   status,r=self.request('/api/admin/members',{'members':[renamed,*members[1:]]});self.assertEqual(status,200,r);self.assertEqual(r['changed'],['removed: nora'])
+ def test_family_counts_confirmed_faces_and_found_photos_not_only_library_names(self):
+  self.login();d=self.request('/api/admin/members')[1];source=d['sourceLanguage']
+  members=[{k:m[k] for k in ('id','name','aliases')} for m in d['members']]
+  status,r=self.request('/api/admin/members',{'members':[*members,{'id':'nora','name':{source:'Grandma'},'aliases':[]}]});self.assertEqual(status,200,r)
+  d=self.request('/api/admin/members')[1];counts={m['id']:m['counts'] for m in d['members']}
+  self.assertEqual(counts['nora'],{'tagged':0,'confirmed':0,'found':0,'waiting':0})
+  import contextlib;admin=self.server.admin;uploads=getattr(admin.store,'uploads',None)
+  if uploads:events=uploads.events()
+  else:admin.store.catalog();events=admin.store.base_events
+  photos=[p['id'] for e in events if not e.get('deleted') for p in e['photos']]
+  with contextlib.closing(admin.store.connect()) as db,db:
+   db.execute("INSERT INTO person_choice VALUES(91,?,'confirm','nora',1,'user','time','')",(photos[0],))
+   db.execute("INSERT INTO person_system VALUES(93,?,'nora','test',1,0)",(photos[1],))
+  again=self.request('/api/admin/members')[1];nora=next(m for m in again['members'] if m['id']=='nora')
+  # A photo the album found waits for the accuracy check before it is named, and Grandma has no library names at all.
+  self.assertEqual(nora['counts'],{'tagged':0,'confirmed':1,'found':0,'waiting':1})
+  self.assertEqual(again['revision'],d['revision'])
+  # Once her accuracy check passes, the album names that photo: it moves from waiting to found.
+  with contextlib.closing(admin.store.connect()) as db,db:db.execute("INSERT INTO person_audit VALUES('nora','test',0,20,20,'passed',1)")
+  nora=next(m for m in self.request('/api/admin/members')[1]['members'] if m['id']=='nora')
+  self.assertEqual(nora['counts'],{'tagged':0,'confirmed':1,'found':1,'waiting':0})
+  # Grandma is on photos now, so the family page keeps her: the server refuses to drop her.
+  status,r=self.request('/api/admin/members',{'members':members,'revision':again['revision']})
+  self.assertEqual(status,400,r);self.assertIn('confirmed faces',r['error'])
  def test_family_correction_keeps_tags_and_can_be_reversed_only_at_reviewed_revision(self):
   self.login()
   route='/api/admin/members'

@@ -228,7 +228,6 @@ Signed in as	Ви увійшли як
 Signed in as an administrator.	Ви увійшли як адміністратор.
 Signed out	Вихід
 Shown in stack	Показано в стосі
-Tagged on:	Позначено на:
 The photo file will be deleted from the home server. This cannot be undone. The original stays only in the photo library of the person who uploaded it. This photo cannot be uploaded to the album again.	Файл фото буде видалено з домашнього сервера. Скасувати це не можна. Оригінал залишається лише у фототеці того, хто його завантажив. Завантажити це фото до альбому знову не вдасться.
 The photo will appear again in the event	Фото знову з’явиться в події
 The picture shows the first of the selected photos.	На зображенні перше з вибраних.
@@ -1393,3 +1392,8 @@ Not our pet	Не наша тварина
 Our pet after all	Це все ж наша тварина
 Marked as not our pet	Позначено як не нашу тварину
 Back in the list to name	Повернуто до списку для назви
+Tagged in photo libraries ·	Позначено в медіатеках ·
+Named by you ·	Назвали ви ·
+Confirmed by you ·	Підтвердили ви ·
+Found by the album ·	Знайшов альбом ·
+Waiting for an accuracy check ·	Чекають перевірки точності ·

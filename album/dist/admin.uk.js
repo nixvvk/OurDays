@@ -2821,7 +2821,11 @@ function suggestedCode(name, taken){
 function memberBlock(m,isNew){
  const isPet=m.kind==='pet';
  const group=resolveMemberGroup(m);
- const used=Object.values(m.use||{}).reduce((a,b)=>a+b,0);
+ const used=Object.values(m.use||{}).reduce((a,b)=>a+b,0),c=m.counts||{tagged:used};
+ // Every route that puts this person on a photo counts: library names, confirmed faces and names found by the album.
+ const counts=[c.tagged&&'Позначено в медіатеках · '+c.tagged,c.confirmed&&(isPet?'Назвали ви · ':'Підтвердили ви · ')+c.confirmed,
+  c.found&&'Знайшов альбом · '+c.found,c.waiting&&'Чекають перевірки точності · '+c.waiting].filter(Boolean);
+ const onPhotos=counts.length>0;
  const names=family.languages.map(l=>`<label>Ім’я · ${esc(languageNames[l]||l)}${l===family.sourceLanguage?' (основна мова)':''}<input name="name.${esc(l)}" maxlength="40" ${l===family.sourceLanguage?'required data-main-name':''} value="${esc(m.name[l]||'')}"></label>`).join('');
  const groupField=isPet
   ?`<label class="member-group-field">Група<select name="group" disabled><option value="pets" selected>Тварини</option></select></label>`
@@ -2835,7 +2839,7 @@ function memberBlock(m,isNew){
  <details><summary>Додаткові параметри</summary>
  <label>Код<input name="id" maxlength="31" value="${esc(m.id)}" ${isNew?'':'readonly'}></label>
  <p>За цим кодом альбом визначає людину під час імпорту. Після збереження код не змінюється.</p></details>
- <p class="muted member-use">${isNew?'Поки без фото.':used?'Позначено на: '+photoWord(used)+'.':'Фото з цією людиною поки немає.'} ${used?'':'<button type="button" class="text-button" data-member-remove>Прибрати з родини</button>'}</p></fieldset>`;
+ <p class="muted member-use">${isNew?'Поки без фото.':onPhotos?counts.join(' · '):'Фото з цією людиною поки немає.'} ${onPhotos?'':'<button type="button" class="text-button" data-member-remove>Прибрати з родини</button>'}</p></fieldset>`;
 }
 function syncMemberGroups(){
  for(const section of document.querySelectorAll('#members-list .member-group')){

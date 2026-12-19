@@ -471,7 +471,7 @@ Request: any of `title`, `caption`, `uploadNote`, `oldPhotosTitle` (each `{langu
 Request `{}`. Clears the settings saved on the admin page, so the family settings file applies again. Response `{"ok", ...settings}`.
 
 #### GET /api/admin/members
-Response `{"revision", "languages", "sourceLanguage", "members": [{"id", "name", "aliases", "group", "kind"?, "birthday", "use": {"<alias>": <photos>}}]}`.
+Response `{"revision", "languages", "sourceLanguage", "members": [{"id", "name", "aliases", "group", "kind"?, "birthday", "use": {"<alias>": <photos>}, "counts": {"tagged", "confirmed", "found", "waiting"}}]}`. `counts` are distinct photos in events that were not removed, hidden photos included: `tagged` from photo-library or upload names, `confirmed` by an administrator (for pets, named by an administrator), `found` named by the album (accuracy check passed or an approved name update) and not already tagged or confirmed, `waiting` found by the album but not named until that person's accuracy check passes. `revision` leaves `counts` out, so recognition running in the background never makes a family edit conflict.
 
 #### POST /api/admin/members
 Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "group"?, "kind"?, "birthday"?}]}`, 1 to 40 members. `id` is `[a-z][a-z0-9-]{0,30}`. Omitting `group` preserves the choice when the kind is unchanged. The defaults are `family` for a person and `pets` for a pet. Groups affect display only. A name that photos carry cannot be dropped. A person with confirmed faces cannot be removed. Send the optional `revision` from GET alongside `members` to guard an edit or its undo. `409` if the reviewed family, birthdays or counts have changed. Response `{"ok", "changed": [...], ...members}`.

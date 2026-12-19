@@ -2505,12 +2505,56 @@ class Admin:
    for p in e.get('photos',[]):
     for key in {person_key(s) for s in p.get('people',[])+p.get('selections',[])}:use[key]=use.get(key,0)+1
   return use
+ def member_counts(self,live=None):
+  """{member id: {tagged, confirmed, found, waiting}}: distinct photos in events that were not removed, hidden photos
+  included, so a person who is on any photo is never offered for removal. tagged: names from photo libraries or uploads.
+  confirmed: confirmed by an administrator (pets: named pets). found: named by the album (accuracy check passed, or an
+  approved name update), without photos already tagged or confirmed. waiting: found by the album but not named yet,
+  because that person's accuracy check has not passed."""
+  uploads=getattr(self.store,'uploads',None)
+  if uploads:events=uploads.events()
+  else:self.store.catalog();events=self.store.base_events
+  live=live or self.store.site_settings()
+  tags={}
+  for e in events:
+   if e.get('deleted'):continue
+   for p in e.get('photos',[]):tags[p['id']]={person_key(s) for s in p.get('people',[])+p.get('selections',[])}
+  try:from . import face_audit
+  except ImportError:import face_audit
+  with contextlib.closing(self.store.connect()) as db:
+   confirm=db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
+   named=confirm+db.execute("SELECT photo,member FROM person_choice WHERE action='pet'").fetchall()+list(self.store.pet_labels(db).items())
+   found=list(face_audit.visible_assignments(db,events,confirm))+list(self.store.visible_approved_names(db))
+   waiting=db.execute("""SELECT s.photo,s.member FROM person_system s WHERE NOT EXISTS(
+    SELECT 1 FROM person_audit a WHERE a.member=s.member AND a.rule=s.rule AND a.state='passed' AND a.enabled=1)
+    AND NOT EXISTS(SELECT 1 FROM person_choice c WHERE c.face=s.face OR (c.photo=s.photo AND c.member=s.member))
+    AND NOT EXISTS(SELECT 1 FROM person_exclusion e WHERE e.photo=s.photo AND e.member=s.member)""").fetchall()
+  def by_member(rows):
+   out={}
+   for photo,member in rows:
+    if photo in tags:out.setdefault(member,set()).add(photo)
+   return out
+  named,found,waiting=by_member(named),by_member(found),by_member(waiting)
+  counts={}
+  for m in live['members']:
+   keys={person_key(a) for a in m['aliases']}
+   tagged={p for p,k in tags.items() if k&keys}
+   mine=named.get(m['id'],set())-tagged
+   seen=tagged|mine
+   more=found.get(m['id'],set())-seen
+   counts[m['id']]={'tagged':len(tagged),'confirmed':len(mine),'found':len(more),'waiting':len(waiting.get(m['id'],set())-seen-more)}
+  return counts
  def members(self):
-  """Family members as the album uses them now, with how many photos carry each of their names."""
-  live=self.store.site_settings();use=self.name_use();birthdays=self.store.birthdays()
+  """Family members as the album uses them now, with how many photos carry each of their names, and how many photos
+  each person is on by any route (see member_counts)."""
+  live=self.store.site_settings();use=self.name_use();birthdays=self.store.birthdays();counts=self.member_counts(live)
+  zero={'tagged':0,'confirmed':0,'found':0,'waiting':0}
   result={'languages':live['site']['languages'],'sourceLanguage':live['site']['sourceLanguage'],
-   'members':[{**m,'birthday':birthdays.get(m['id'],''),'use':{a:use.get(person_key(a),0) for a in m['aliases']}} for m in live['members']]}
-  result['revision']=hashlib.sha256(json.dumps(result,sort_keys=True).encode()).hexdigest()
+   'members':[{**m,'birthday':birthdays.get(m['id'],''),'use':{a:use.get(person_key(a),0) for a in m['aliases']},
+   'counts':counts.get(m['id'],zero)} for m in live['members']]}
+  # Counts change while recognition runs. Leave them out of the revision so they never make a family edit conflict.
+  stable={**result,'members':[{k:v for k,v in m.items() if k!='counts'} for m in result['members']]}
+  result['revision']=hashlib.sha256(json.dumps(stable,sort_keys=True).encode()).hexdigest()
   return result
  def add_relative(self,req):
   # Append to the current list on the server. Never overwrite another
