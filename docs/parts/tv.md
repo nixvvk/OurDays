@@ -17,6 +17,7 @@ The TV page (`/tv.html` on the home album) is a read-only view made for a remote
 - Filters to trips only, and by people groups (Family, Relatives, Friends, Pets) as the album does: Friends start off, photos without people stay in, and Down on a group opens its people for the remote. A mode button switches between "By groups", "Only selected" and "Only together". The choice is saved on that TV and shared with the album page opened in a browser on the same TV.
 - Plays a slideshow of an event and the events after it, with a title card at the start of each event.
 - Offers "Surprise me", which picks an event and plays it.
+- The last button in the filter row switches between English and Ukrainian on this TV. It remembers the choice locally. A link ending in `/tv.html?lang=uk` or `?lang=en` overrides that choice for this visit. With no preference the album source language is used.
 - Reloads the album when the person presses "Refresh" or when the TV wakes, applying the family's chosen design template (`Light` calm light menus, `Dark` dark menus, or `Christmas` dark menus with gold accents, a fir branch and a still row of warm lights; slideshows always stay black with no decoration and zero running animations).
 - Keeps the screen awake during a slideshow on a Samsung TV (it asks the TV to turn the screen saver off, and on again at the end).
 
@@ -24,7 +25,7 @@ The TV page (`/tv.html` on the home album) is a read-only view made for a remote
 
 - It has no sign-in, no editing, no favourites, no downloads and no search.
 - It never shows a hidden photo, a photo deleted for good, or a removed event. See "What never appears".
-- It is not translated. Titles and places are shown as stored (English) and the interface is English. It shows no Ukrainian.
+- User-written event titles stay as entered. Automatically generated titles use the Ukrainian version when supplied.
 - It does not show the other photos of a series (see below).
 - It does not cache photos on the TV. Each view reads the home server.
 - It does not work away from home. The launcher shows a message and offers a retry.
@@ -65,7 +66,7 @@ Photos behind a series' shown photo are not played. The slideshow shows one phot
 
 The page has two screens. The browse screen has three zones, from top to bottom: the filter row, the year row, and the event grid. The slideshow screen covers everything.
 
-- Filter row: "↻ Refresh", "All events", "Trips", "Everyone", one button per non-empty people group, and the mode button. Down on a group shows a row with its people; Up or Back returns to the groups, and Down goes on to the years.
+- Filter row: "↻ Refresh", "All events", "Trips", "Everyone", one button per non-empty people group, the mode button and the language button. Down on a group shows a row with its people; Up or Back returns to the groups, and Down goes on to the years.
 - Year row: "★ Surprise me", "All years", then one button per year, with the unknown-year section (`unknown`, labelled from `site.oldPhotosTitle` or "Old photos") always last. Events with only a year show the year alone without a day, and events with no date omit the date from cards, captions and title cards.
 - A status line says what is shown, for example the period, the number of events and photos, and the people selected. An empty result says "No matching events. Try another year or choose Everyone."
 - A hint bar shows the keys that work in the current zone.

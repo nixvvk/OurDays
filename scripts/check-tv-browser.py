@@ -47,8 +47,12 @@ function waitFor(test) {
 async function check() {
   const count = () => document.querySelectorAll('.event').length;
   const titles = () => [...document.querySelectorAll('.event h2')].map(e=>e.textContent).join(',');
-  await waitFor(() => document.querySelector('.year.focus') && count() === 2);
-  key('ArrowDown');
+  await waitFor(() => document.querySelector('.event.focus') && count() === 2);
+  document.querySelector('.language').click();
+  if (document.documentElement.lang !== 'uk' || !document.querySelector('#status').textContent.includes('події')) return;
+  key('Enter');
+  if (document.documentElement.lang !== 'en') return;
+  key('ArrowDown'); key('ArrowDown');
   if (!document.querySelector('.event.focus')) return;
   key('Enter');
   if (document.querySelector('#player').hidden) return;
@@ -58,10 +62,13 @@ async function check() {
   key('XF86Back');
   if (!document.querySelector('#player').hidden || !document.querySelector('.year.focus')) return;
   key('ArrowUp');
+  for (let step = 0; step < 4; step++) key('ArrowLeft');
   if (!document.querySelector('.filter.focus')?.textContent.includes('Trips')) return;
   key('Enter');
   await waitFor(() => titles() === 'Paper Coast,Old Bay');
-  key('ArrowRight'); key('ArrowRight'); key('Enter'); // first person
+  document.querySelector('.mode').click(); // any selected
+  key('ArrowLeft'); key('Enter'); // clear the family group
+  key('ArrowDown'); key('Enter'); // select first person
   await waitFor(() => titles() === 'Paper Coast');
   key('ArrowRight'); key('Enter'); // either person
   await waitFor(() => count() === 2);
@@ -83,11 +90,15 @@ async function check() {
   document.querySelector('.view').click();
   await waitFor(() => titles() === 'At home,Paper Coast');
   key('ArrowLeft'); key('Enter'); // first tool is Refresh
-  await waitFor(() => titles() === 'New day,Paper Coast' && document.querySelectorAll('.person').length === 7);
+  await waitFor(() => titles() === 'New day,Paper Coast');
+  document.querySelector('.group').click();
+  key('ArrowDown');
+  if (document.querySelectorAll('.person').length !== 7) return;
   document.querySelectorAll('.person')[6].click();
   await waitFor(() => titles() === 'New day');
   document.dispatchEvent(new Event('visibilitychange'));
   await waitFor(() => titles() === 'Updated day');
+  key('XF86Back'); key('ArrowUp'); key('ArrowDown');
   if (document.querySelectorAll('.person[aria-pressed=true]').length !== 1) return;
   document.body.dataset.test = 'tv-pass';
 }

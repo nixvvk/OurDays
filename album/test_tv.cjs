@@ -214,3 +214,19 @@ test('TV selection summary keeps short names and counts long selections in eithe
  assert.equal(selectedLabel(many,'any'),'Any selected (20)');
  assert.equal(selectedLabel(many,'all'),'Together only (20)');
 });
+
+test('TV language follows a supported override, local preference or album language',()=>{
+ const {tvLanguage,eventName}=require('./dist/tv.js');
+ assert.equal(tvLanguage('uk','en','en'),'uk');
+ assert.equal(tvLanguage('x','uk','en'),'uk');
+ assert.equal(tvLanguage('','','uk'),'uk');
+ assert.equal(tvLanguage(null,null,null),'en');
+ const e={title:'Family day',titleUk:'Родинний день',titleSource:'auto'};
+ assert.equal(eventName(e,true),e.titleUk);
+ assert.equal(eventName({...e,titleSource:'person'},true),e.title);
+ const rows=Array.from({length:5},()=>({photos:[{}]}));
+ assert.equal(statusCounts(rows,'trip',true),'5 поїздок · 5 фото');
+ assert.equal(statusCounts(rows.slice(1),'event',true),'4 події · 4 фото');
+ assert.match(statusCounts([],'trip',true),/Поїздок немає/);
+ assert.equal(require('./dist/tv.js').selectedLabel(['A','B'],'any',true),'A або B');
+});
