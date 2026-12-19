@@ -8,22 +8,25 @@ import sys
 LABEL = "dev.ourdays.album"
 
 
-def plist(command, user=None):
+def plist(command, user=None, *, limits=True):
     spec = dict(Label=LABEL, ProgramArguments=command, RunAtLoad=True,
                 KeepAlive={"SuccessfulExit": False}, ThrottleInterval=10)
+    if limits:
+        spec["SoftResourceLimits"] = {"NumberOfFiles": 10240}
     if user:
         spec["UserName"] = user
     return plistlib.dumps(spec)
 
 
-def unit(command):
+def unit(command, *, limits=True):
     def quoted(s):
         if any(ord(c) < 32 for c in s):
             raise ValueError("Invalid service path")
         return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
+    limit = "LimitNOFILE=10240\n" if limits else ""
     return ("[Unit]\nDescription=Our Days home album\n[Service]\nExecStart=" +
             " ".join(map(quoted, command)) +
-            "\nRestart=on-failure\nRestartSec=10\nUMask=0077\nNoNewPrivileges=yes\n"
+            "\nRestart=on-failure\nRestartSec=10\nUMask=0077\n" + limit + "NoNewPrivileges=yes\n"
             "IPAddressDeny=any\nIPAddressAllow=localhost link-local 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 fc00::/7\n"
             "StandardOutput=null\nStandardError=null\n[Install]\nWantedBy=default.target\n")
 
@@ -70,11 +73,13 @@ def register(root, python, boot, remove=False):
         user = pwd.getpwuid(os.getuid()).pw_name
         parent = Path("/Library/LaunchDaemons") if boot else Path.home() / "Library/LaunchAgents"
         path = parent / (LABEL + ".plist")
-        data = plist(command, user if boot else None)
+        owner = user if boot else None
+        data = plist(command, owner)
+        allowed = {data, plist(command, owner, limits=False)}
         domain = "system" if boot else f"gui/{os.getuid()}"
         ctl = (["/usr/bin/sudo"] if boot else []) + ["/bin/launchctl"]
         if remove:
-            if path.is_symlink() or path.read_bytes() != data:
+            if path.is_symlink() or path.read_bytes() not in allowed:
                 raise RuntimeError("Service definition changed")
             run(ctl + ["bootout", domain, str(path)])
             if boot:
@@ -105,7 +110,8 @@ def register(root, python, boot, remove=False):
     ctl = ["systemctl", "--user"]
     path = Path.home() / ".config/systemd/user/ourdays.service"
     if remove:
-        if path.is_symlink() or path.read_bytes() != unit(command).encode():
+        allowed = {unit(command).encode("utf-8"), unit(command, limits=False).encode("utf-8")}
+        if path.is_symlink() or path.read_bytes() not in allowed:
             raise RuntimeError("Service definition changed")
         run(ctl + ["disable", "--now", path.name])
         path.unlink()

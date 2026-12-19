@@ -1,6 +1,8 @@
 """Run a staged build with the same home-network and TLS rules as home_album."""
+import os
 from pathlib import Path
 import sys
+import threading
 import time
 from urllib.parse import urlsplit
 
@@ -15,6 +17,57 @@ import readers
 
 def load(name):
     return read(ROOT / name)
+
+
+def _stat_key(path):
+    for attempt in range(25):
+        try:
+            info = path.stat()
+            return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+        except PermissionError:
+            if os.name != "nt" or attempt == 24:
+                raise
+            time.sleep(.04)
+
+
+class CachedJson:
+    """Stat-keyed JSON cache so HTTP requests only re-parse control files when changed."""
+    def __init__(self, path, *, missing_none=False):
+        self.path = path
+        self.missing_none = missing_none
+        self.lock = threading.Lock()
+        self.loaded = False
+        self.key = None
+        self.value = None
+
+    def __call__(self):
+        with self.lock:
+            try:
+                before = _stat_key(self.path)
+            except FileNotFoundError:
+                if not self.missing_none:
+                    raise
+                self.key = None
+                self.value = None
+                self.loaded = True
+                return None
+            if self.loaded and before == self.key:
+                return self.value
+            try:
+                value = read(self.path)
+                after = _stat_key(self.path)
+            except FileNotFoundError:
+                if not self.missing_none:
+                    raise
+                self.key = None
+                self.value = None
+                self.loaded = True
+                return None
+            if before == after:
+                self.key = before
+                self.value = value
+                self.loaded = True
+            return value
 
 
 def discard_small_post(handler):
@@ -68,16 +121,14 @@ def run():
             return
         if not facts["admins"] or (not config["this_computer_only"] and not facts["homeNetwork"]):
             raise SystemExit("Administrator or home network unavailable")
-        current = lambda: load("job.json")
+        current = CachedJson(ROOT / "job.json")
+        shown = CachedJson(RELEASE / "display.json", missing_none=True)
         base = server.RequestHandlerClass
         paths = {"/", "/api/health", "/api/admin/session", "/api/library", "/tv.html"}
 
         class Checked(base):
             def display(self):
-                try:
-                    return read(RELEASE / "display.json")
-                except FileNotFoundError:
-                    return None
+                return shown()
 
             def reply(self, status, data, headers=()):
                 if status == 200 and urlsplit(self.path).path == "/api/health":
