@@ -28,6 +28,9 @@ ROOT = Path(__file__).resolve().parent.parent
 HOME = ("index.html", "uk.html")
 FEATURES = ("features.html", "features-uk.html")
 PAGES = HOME + FEATURES
+# Release notes: same structure, accessibility and EN/UK checks, but they name
+# past and upcoming versions, so the guide-text and version checks skip them.
+NOTES = ("notes.html", "notes-uk.html")
 ALLOWED_HOSTS = {"github.com", "raw.githubusercontent.com", "ourdays.dev"}
 MAX_IMAGE_BYTES = 200 * 1024
 VOID_TAGS = {
@@ -213,7 +216,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
     release = "v0.1.0-preview.3.2"
     label = "Preview " + release.split("-preview.")[-1]
 
-    for page_name in PAGES:
+    for page_name in PAGES + NOTES:
         page_path = ROOT / page_name
         if not page_path.is_file():
             errors.append(f"Missing page: {page_name}")
@@ -231,7 +234,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
 
         # Check landmarks, h1, skip link, buttons, sections, links, images, video
         html_elems = [e for e in p.elements if e["tag"] == "html"]
-        expected_lang = "en" if page_name in (HOME[0], FEATURES[0]) else "uk"
+        expected_lang = "en" if page_name in (HOME[0], FEATURES[0], NOTES[0]) else "uk"
         if not html_elems or html_elems[0]["attrs"].get("lang") != expected_lang:
             errors.append(f"{page_name}: <html lang> must be {expected_lang!r}")
 
@@ -337,6 +340,10 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
         uk = expected_lang == "uk"
         if uk and re.search(r"попередн[^ ]* версі", low):
             errors.append(f"{page_name}: use тестова версія for the current preview")
+        if page_name in NOTES:
+            if not any(e["tag"] == "time" and e["attrs"].get("datetime") for e in p.elements):
+                errors.append(f"{page_name}: each release note needs a <time datetime>")
+            continue
         if page_name in HOME:
             setup = raw_html.partition('id="import-apps"')[2].partition('class="downloads"')[0]
             if not all(word in setup for word in ("Git", "Python 3.12+", label)):
@@ -438,7 +445,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
                 errors.append(f"style.css: contrast {label} ({fg} on {bg}) is {r:.2f}:1 (< 4.5:1)")
 
     # EN / UK parity checks
-    for english, ukrainian in (HOME, FEATURES):
+    for english, ukrainian in (HOME, FEATURES, NOTES):
         if english not in parsed or ukrainian not in parsed:
             continue
         en, uk = parsed[english], parsed[ukrainian]
@@ -556,7 +563,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
 
     # Verify every local page and referenced file answers HTTP 200 over loopback
     local_paths = {
-        "", *PAGES, "llms.txt", "style.css",
+        "", *PAGES, *NOTES, "llms.txt", "feed.xml", "style.css",
         "trip.js", "tv-demo.js", "story.js", "assistant.js", "language.js",
         "cascais.vtt", "cascais.uk.vtt", "icon.png", "cascais.mp4",
     }

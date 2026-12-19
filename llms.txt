@@ -32,3 +32,7 @@ For a real installation follow album/SETUP.md at the selected version. Standard 
 Basic HTTP is unencrypted. Choose built-in HTTPS with --https, supply the owner's certificate and key as documented, or use --proxy-url for an existing reverse proxy on the same computer. Verify the family address from a second device without bypassing certificate errors. Have the owner sign in using loopback on the album computer or a trusted HTTPS address. Confirm a restorable copy on a separate private disk. Importers are optional. Ask before sending any batch. Start the TV in its browser at the household origin plus /tv.html.
 
 - [Tested platforms and preview limits](https://github.com/nixvvk/OurDays/blob/main/album/dist/known-limits.txt)
+
+## What changed in each release
+
+- [Release notes](https://ourdays.dev/notes.html): one plain note per release with what changed, why, and what is still missing ([Ukrainian](https://ourdays.dev/notes-uk.html), [Atom feed](https://ourdays.dev/feed.xml))
