@@ -127,6 +127,12 @@ def labels(db):
     return json.loads(row[0]) if row else {}
 
 
+def not_ours(db):
+    """Photos of animals the family said are not their pets. Kept apart from pet.labels, which only names family pets."""
+    row = db.execute("SELECT value FROM settings WHERE key='pet.notOurs'").fetchone()
+    return set(json.loads(row[0])) if row else set()
+
+
 def group(unknown, learned, prints, visual=None):
     """Compare to a representative only. Never assign a pet by similarity."""
     vectors = {}
@@ -175,6 +181,7 @@ def review(admin, db, payload, stamp):
     aliases = {person_key(a): k for k, m in pets.items() for a in m['aliases']}
     active = {k: p for k, (_, p, hidden) in admin.album_index().items() if not hidden}
     overlay = labels(db)
+    strangers = not_ours(db)
     sources, prints, rows, unknown, learned = {}, {}, {}, set(), {}
     found, waiting = set(), set()
     detected, ignored = set(), set()
@@ -215,7 +222,7 @@ def review(admin, db, payload, stamp):
         names = {aliases.get(person_key(a)) for a in p.get('people', []) + p.get('selections', [])}
         names.discard(None)
         names.update(confirmed[key])
-        if key not in found and key not in detected and not p.get('pet') and not names and key not in overlay:
+        if key not in found and key not in detected and not p.get('pet') and not names and key not in overlay and key not in strangers:
             continue
         if key in waiting:
             thumb = '/api/admin/held-media/' + key[7:] + '/thumb'
@@ -226,18 +233,20 @@ def review(admin, db, payload, stamp):
             names.add(manual)
         suggested = key in detected and not names and not p.get('pet')
         skipped = suggested and key in ignored
-        if not names and not skipped:
+        stranger = key in strangers and not names
+        if not names and not skipped and not stranger:
             unknown.add(key)
         elif len(names) == 1 and key not in waiting:
             learned[key] = next(iter(names))
-        rows[key] = dict(thumb=thumb, waiting=key in waiting, manual=manual, names=sorted(names),
-                         suggested=suggested, skipped=skipped)
+        rows[key] = dict(thumb=thumb, full=thumb.rsplit('/',1)[0]+'/full' if key in waiting else ('/api/admin/media/'+key+'/full'),
+                         waiting=key in waiting, manual=manual, names=sorted(names),
+                         suggested=suggested, skipped=skipped, notOurs=stranger)
     # Let an admin explicitly release labels that can no longer be edited on a tile.
     # Return counts only. The revision covers the precise set, including unavailable photos.
     unavailable = defaultdict(list)
     for key in overlay.keys() - rows.keys():
         unavailable[overlay[key]].append(key)
-    revision = hashlib.sha256(json.dumps([rows, pets, overlay], sort_keys=True).encode()).hexdigest()
+    revision = hashlib.sha256(json.dumps([rows, pets, overlay, sorted(strangers)], sort_keys=True).encode()).hexdigest()
     if payload is None:
         batches = defaultdict(lambda: dict(learned=0, waiting=0, unnamed=0))
         for key in rows:
@@ -270,12 +279,20 @@ def review(admin, db, payload, stamp):
         if not isinstance(member,str) or picked is not None or not unavailable.get(member):
             raise ValueError('Invalid pet')
         picked = unavailable[member]
-    elif (action not in ('name','remove','skip','restore') or not isinstance(picked, list) or not 1 <= len(picked) <= 200
+    elif (action not in ('name','remove','skip','restore','notOurs','ours') or not isinstance(picked, list) or not 1 <= len(picked) <= 200
             or any(not isinstance(k, str) or k not in rows for k in picked) or len(set(picked)) != len(picked)):
         raise ValueError('Invalid photo list')
     if action in ('skip','restore'):
         if any(not rows[k]['suggested'] or rows[k]['skipped']!=(action=='restore') for k in picked):
             raise FileExistsError
+    elif action == 'notOurs':
+        if not unknown.issuperset(picked):
+            raise FileExistsError
+        strangers.update(picked)
+    elif action == 'ours':
+        if any(not rows[k]['notOurs'] for k in picked):
+            raise FileExistsError
+        strangers.difference_update(picked)
     elif action in ('remove','clearUnavailable'):
         if any(k not in overlay for k in picked):
             raise FileExistsError
@@ -305,7 +322,10 @@ def review(admin, db, payload, stamp):
     if members is not None:
         db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",
                    (json.dumps(members, ensure_ascii=False), stamp))
-    db.execute("INSERT OR REPLACE INTO settings VALUES('pet.labels',?,?)", (json.dumps(overlay), stamp))
+    if action in ('notOurs','ours'):
+        db.execute("INSERT OR REPLACE INTO settings VALUES('pet.notOurs',?,?)", (json.dumps(sorted(strangers)), stamp))
+    else:
+        db.execute("INSERT OR REPLACE INTO settings VALUES('pet.labels',?,?)", (json.dumps(overlay), stamp))
     db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
                (stamp, 'pet-'+action, '', '', str(len(picked)), getattr(admin.actor,'name','')))
     db.commit()

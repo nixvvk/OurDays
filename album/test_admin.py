@@ -6165,6 +6165,35 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.request('/api/admin/members',reduced)[0],400)
   self.assertEqual(self.request(api,dict(action='remove',revision=panel['revision'],photos=photos[3:]))[0],200)
   self.assertEqual(self.request('/api/admin/members',reduced)[0],200)
+ def test_not_our_pet_leaves_the_queue_and_can_come_back(self):
+  self.login()
+  api='/api/admin/pets'
+  def state():return self.request(api)[1]
+  _,i=self.send(held_scene(82))
+  keys=[('%032x'%n) for n in range(301,305)]
+  with self.server.uploads.connect() as db:
+   db.executemany("""INSERT INTO upload_files SELECT ?,batch,?,name,sha,'similar',
+    json_set(payload,'$.petFound',1,'$.privacy','clear','$.document.suspected',0)
+    FROM upload_files WHERE id=?""",[(k,k,i) for k in keys])
+  photos=['upload-'+k for k in keys]
+  panel=state()
+  self.assertTrue(all(panel['photos'][k]['full']=='/api/admin/held-media/'+k[7:]+'/full' for k in photos))
+  self.assertEqual(self.request(api,dict(action='notOurs',revision=panel['revision'],photos=photos[:2]))[0],200)
+  self.assertEqual(self.request(api,dict(action='notOurs',revision=panel['revision'],photos=photos[2:]))[0],409)
+  panel=state()
+  self.assertEqual([k for k in photos if panel['photos'][k]['notOurs']],photos[:2])
+  queued={k for g in panel['groups'] for k in g['ids']}
+  self.assertFalse(queued&set(photos[:2]))
+  self.assertTrue(set(photos[2:])<=queued)
+  # Not our pet is no pet label: the family list and labels stay as they were.
+  with self.server.store.connect() as db:
+   self.assertIsNone(db.execute("SELECT value FROM settings WHERE key='pet.labels'").fetchone())
+  self.assertEqual(self.request(api,dict(action='name',revision=panel['revision'],photos=photos[:1],name='Maple'))[0],409)
+  self.assertEqual(self.request(api,dict(action='ours',revision=panel['revision'],photos=photos[2:3]))[0],409)
+  self.assertEqual(self.request(api,dict(action='ours',revision=panel['revision'],photos=photos[:1]))[0],200)
+  panel=state()
+  self.assertFalse(panel['photos'][photos[0]]['notOurs'])
+  self.assertIn(photos[0],{k for g in panel['groups'] for k in g['ids']})
  def test_pet_groups_across_imports(self):
   api='/api/admin/pets'
   self.assertEqual(self.request(api)[0],401)

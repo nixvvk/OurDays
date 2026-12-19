@@ -22,6 +22,7 @@ Leave this tab open for a completion message. Where browser notifications are av
 - Shows how much waits for the administrator, a nine-point readiness checklist ("Is everything ready?"), and a suggested next step ("Overview").
 - Sorts uploads that were held back at import, including unfinished browser uploads and recorded senders ("Sort imports").
 - Decides on photos the privacy checks flagged ("Privacy check").
+- Shows documents and screenshots that wait for a decision or are hidden as documents, and returns them to the album ("Documents").
 - Confirms who is in a face ("Quick setup", "People"), when the optional face index exists.
 - Reviews and arranges series of near-identical photos ("Similar photos").
 - Chooses event covers ("Event covers").
@@ -70,6 +71,8 @@ Other ways in: `?people=1`, `?people=discover` and `?people=checks` open the peo
 In each table "Undo" says how the change is taken back. "None" means the page has no way to do it.
 
 The admin page shows every photo directly, private and document photos included, because only an administrator can open it. There is no "Show photo" step in Training rounds, Event covers, Sort imports, Privacy check or Hidden by filter.
+
+Click a review photo, or focus it and press Enter, to open it full size. This works in Privacy check, Sort imports, Documents, Hidden by filter, Training rounds and Check trip photos. The viewer has previous/next (arrow keys), Zoom (Z, or click the photo) and Close (Escape). Below the photo it repeats the decision buttons of that photo's card, so you can decide while looking at it.
 
 #### Overview (`#admin-overview`)
 
@@ -145,6 +148,14 @@ Uploads held back when they were checked and not yet decided. Photos here are pr
 | Links "Match library names", "Check privacy in the album", "Fix missing dates" | Go to Family, Privacy check and the upload page. | n/a |
 
 Set aside never erases a photo. It stays on the server. A photo that looks like a document or a screenshot is never part of the two group buttons; it waits for a decision one by one or in a selection.
+
+#### Documents (`#admin-documents`)
+
+Always in the menu, even when nothing waits. "Waiting for a decision" counts documents and screenshots held at import (`GET /api/admin/held?category=document`). "Review waiting documents" opens them in Sort imports. "Hidden as documents" lists photos the document check hid (`GET /api/admin/training/hidden?module=documents`).
+
+| Control | What happens | Undo |
+|---|---|---|
+| "Show in the album" / "Show selected in the album" | Removes the document hold (`POST /api/admin/training/hidden/return` with `module: "documents"`). The photo goes back to its event, and the check learns that it is an ordinary photo. Asks first when several are selected. A photo hidden for another reason stays hidden. | Hide it again on Privacy check or in its event. |
 
 #### Privacy check (`#admin-review`)
 
@@ -285,6 +296,8 @@ Copy a latitude and longitude together from a map and paste into either coordina
 #### Pets (`#admin-pets`)
 
 Choose **Pets** to review tagged photos and local reader suggestions across imports. Tick matching pictures in one or several groups, leave mistakes unticked and select a pet or enter a new name. Save to give the selected photos one name. **Correct a pet label** removes a label assigned here. If hidden or removed photos prevent removing a pet from Family, check the count and confirm **Remove unavailable labels** for that pet. Restoring those photos later will not restore these labels. Original library tags are preserved.
+
+**Not our pet** takes the selected photos, for example a whole group of a neighbour's dog, out of the list to name. Nothing is deleted and no pet is added to the family. They are listed under **Not our pets**, where **Our pet after all** puts a photo back. Each tile has a full-size button (⤢) that opens the photo in the viewer. Clicking the photo itself still selects it.
 
 **Examples from each import** counts visible single-pet examples, unnamed photos and waiting uploads by batch. Waiting photos still need a separate decision in **Sort imports**. A hint compares similar frames and, where available, local CLIP image vectors with named pet examples across imports. Different views may have no match. The background can influence a suggestion. Check every picture before naming it. Select **No pet in these photos** to dismiss incorrect reader suggestions and **Dismissed suggestions → Review again** to bring them back.
 

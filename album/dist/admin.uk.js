@@ -24,7 +24,8 @@ let byName=false;
 function showLogin(message=''){
  resetPetScan();
  petPanel=null;petSelection.clear();$('#pet-new').value='';$('#pet-form').hidden=true;
- for(const id of ['pet-queue','pet-assigned','pet-skipped','pet-examples','pet-choice'])$('#'+id).replaceChildren();
+ for(const id of ['pet-queue','pet-assigned','pet-skipped','pet-strangers','pet-examples','pet-choice'])$('#'+id).replaceChildren();
+ closeViewer();documentsHidden=null;documentsPicked.clear();$('#documents-hidden-list')?.replaceChildren();
  resetPhotoCounts();
  navigation++;activeTool='';familyChecked=false;clearTurns();summaryLibrary=null;summaryPrivacy=null;summaryData=null;
  tabRequest?.abort();tabRequest=null;
@@ -695,7 +696,7 @@ function showTripPage(){
    option('','Вирішити пізніше')+item.options.map((t,i)=>option(t.key,`Можлива подорож ${i+1} · ${t.place||t.date}`)).join('')+
    option('home','Домашній тиждень')+option('separate','Залишити окремо'):
    option('','Лише в «Подорожах»')+option('confirm','Підтвердити коротку подорож');
-  return `<label class="trip-question"><img loading="lazy" alt="" src="${esc(item.thumb)}">
+  return `<label class="trip-question"><img loading="lazy" alt="" src="${esc(item.thumb)}" data-full="${esc(item.full||`/api/admin/media/${encodeURIComponent(item.photo)}/full`)}" tabindex="0">
    <strong>${item.options?'Куди додати це фото?':'Коротка подорож'}</strong>
    <span>${esc(item.date.replace('T',' '))}</span><select data-trip-choice="${esc(item.photo)}">${options}</select></label>`;
  }).join('');
@@ -1403,7 +1404,7 @@ function renderReview(){
  const kinds=Object.keys(reviewKinds).filter(k=>review.kinds[k]&&review.kinds[k].total);$('#admin-review').hidden=false;$('#review-empty').hidden=!!kinds.length;
  const shown=new Set(kinds.flatMap(k=>review.kinds[k].items.map(p=>k+' '+p.photo)));for(const key of [...reviewPicked])if(!shown.has(key))reviewPicked.delete(key);
  const open=new Set([...document.querySelectorAll('.admin-review-kind[open]')].map(d=>d.dataset.kind)),seen=$('#admin-review-list').children.length>0;
- $('#admin-review-list').innerHTML=kinds.map((k,i)=>{const r=review.kinds[k];return `<details class="admin-year admin-review-kind" data-kind="${k}" ${(seen?open.has(k):i===0)?'open':''}><summary>${reviewKinds[k][0]}<small>${photoWord(r.total)}</small></summary><div class="admin-event-head"><button type="button" class="text-button" data-review-all>Вибрати всі показані</button><button type="button" class="admin-delete" data-review-many="hide">Приховати вибрані</button><button type="button" class="admin-restore" data-review-many="keep">Залишити вибрані</button></div>${r.total>r.items.length?`<p class="muted">Показано: ${r.items.length}. Після перевірки з’являться інші.</p>`:''}<div class="admin-grid">${r.items.map(p=>{const key=k+' '+p.photo,on=reviewPicked.has(key);return `<article class="admin-photo${on?' picked':''}" data-review="${esc(p.photo)}"><label class="admin-pick"><input type="checkbox" data-pick ${on?'checked':''} aria-label="Вибрати фото, ${esc(fmt(p.date))}"></label><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Фото на перегляд, ${esc(fmt(p.date))}"><div class="admin-photo-body"><small>${reviewKinds[k][1]}${p.score==null?'':`: ${Math.round(p.score*100)}%`}</small><small>${esc(fmt(p.date))} · ${esc(Locale.content(p.eventTitle)||'Без назви')}</small><small>${p.hidden?'Зараз приховано':'Зараз в альбомі'} · <a href="${esc(p.preview)}" target="_blank" rel="noopener">Відкрити більшим</a></small><button type="button" class="admin-delete" data-review-act="hide">${p.hidden?'Залишити прихованим':'Приховати з альбому'}</button><button type="button" class="admin-restore" data-review-act="keep">Залишити за цією перевіркою</button></div></article>`}).join('')}</div></details>`}).join('');
+ $('#admin-review-list').innerHTML=kinds.map((k,i)=>{const r=review.kinds[k];return `<details class="admin-year admin-review-kind" data-kind="${k}" ${(seen?open.has(k):i===0)?'open':''}><summary>${reviewKinds[k][0]}<small>${photoWord(r.total)}</small></summary><div class="admin-event-head"><button type="button" class="text-button" data-review-all>Вибрати всі показані</button><button type="button" class="admin-delete" data-review-many="hide">Приховати вибрані</button><button type="button" class="admin-restore" data-review-many="keep">Залишити вибрані</button></div>${r.total>r.items.length?`<p class="muted">Показано: ${r.items.length}. Після перевірки з’являться інші.</p>`:''}<div class="admin-grid">${r.items.map(p=>{const key=k+' '+p.photo,on=reviewPicked.has(key);return `<article class="admin-photo${on?' picked':''}" data-review="${esc(p.photo)}"><label class="admin-pick"><input type="checkbox" data-pick ${on?'checked':''} aria-label="Вибрати фото, ${esc(fmt(p.date))}"></label><img loading="lazy" decoding="async" src="${esc(p.thumb)}" data-full="${esc(`/api/admin/media/${encodeURIComponent(p.photo)}/full`)}" tabindex="0" alt="Фото на перегляд, ${esc(fmt(p.date))}"><div class="admin-photo-body"><small>${reviewKinds[k][1]}${p.score==null?'':`: ${Math.round(p.score*100)}%`}</small><small>${esc(fmt(p.date))} · ${esc(Locale.content(p.eventTitle)||'Без назви')}</small><small>${p.hidden?'Зараз приховано':'Зараз в альбомі'} · <a href="${esc(p.preview)}" target="_blank" rel="noopener">Відкрити більшим</a></small><button type="button" class="admin-delete" data-review-act="hide">${p.hidden?'Залишити прихованим':'Приховати з альбому'}</button><button type="button" class="admin-restore" data-review-act="keep">Залишити за цією перевіркою</button></div></article>`}).join('')}</div></details>`}).join('');
 }
 const scanApi='/api/admin/privacy-scan';
 let scanTimer,scanQuery=0;
@@ -1530,7 +1531,7 @@ function renderHeld(){
   return `<article class="admin-photo held-card" data-held="${esc(p.id)}">
    <label class="admin-pick" ${p.private?'hidden':''}><input type="checkbox" data-held-pick ${p.private?'disabled':''} aria-label="Вибрати фото на перевірці"></label>
    ${covered?'<button type="button" class="private-reveal" data-reveal>Показати приватне фото</button>':''}
-   <a href="${esc(p.full)}" target="_blank" rel="noopener" ${covered?'hidden':''}><img loading="${p.printProof?'eager':'lazy'}" decoding="async" ${covered?'data-src':'src'}="${esc(p.thumb)}" alt="Приватне фото"></a>
+   <a href="${esc(p.full)}" target="_blank" rel="noopener" ${covered?'hidden':''}><img loading="${p.printProof?'eager':'lazy'}" decoding="async" ${covered?'data-src':'src'}="${esc(p.thumb)}" data-full="${esc(p.full)}" tabindex="0" alt="Приватне фото"></a>
    <div class="admin-photo-body"><small>Приватне фото · ${esc(fmt(p.date))||'Без дати зйомки'}</small>
    ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
    ${p.printKind?`<strong>${p.printKind==='mono'?'Можливо, старе фото · обличчя на чорно-білому знімку':p.printKind==='sepia'?'Можливо, старе фото · обличчя на знімку в тонах сепії':'Фото без дати'}</strong>${p.printProof?'':'<small>Старі фото можна додати без дати та імен.</small>'}`:p.awaitPeople&&!p.private&&!p.document?'<strong>Імпортовано без імен</strong><small>Виберіть, хто тут є, або перегляньте пропозиції в розділі підтвердження людей. До підтвердження або перевірки імені фото залишиться приватним.</small>':''}
@@ -2839,12 +2840,13 @@ function updatePetCount(){
  $('#pet-form').hidden=!count;
  $('#pet-skip').hidden=!count||![...petSelection].every(k=>petPanel?.photos[k]?.suggested);
  $('#pet-skip').disabled=petBusy||count>200;
+ $('#pet-not-ours').disabled=petBusy||!count||count>200;
 }
 function renderPetPage(){
  const {photos,groups}=petPanel;
  const tile=k=>{
   const p=photos[k];
-  return `<label class="pet-tile"><input type="checkbox" data-pet-photo="${esc(k)}" ${petSelection.has(k)?'checked':''}><img loading="lazy" src="${esc(p.thumb)}" alt="Фото тварини">${p.waiting?'<small>Чекає на перевірку</small>':''}</label>`;
+  return `<label class="pet-tile"><input type="checkbox" data-pet-photo="${esc(k)}" ${petSelection.has(k)?'checked':''}><img loading="lazy" src="${esc(p.thumb)}" data-full="${esc(p.full||p.thumb)}" alt="Фото тварини"><button type="button" class="pet-zoom" data-open-full aria-label="Відкрити в повному розмірі">⤢</button>${p.waiting?'<small>Чекає на перевірку</small>':''}</label>`;
  };
  $('#pet-queue').innerHTML=groups.slice(petOffset,petOffset+8).map((g,i)=>
   `<article><div class="pet-line"><strong>Фото у групі · ${g.ids.length}</strong>
@@ -2937,6 +2939,9 @@ async function loadPets(){
  $('#pet-skipped').innerHTML=Object.entries(panel.photos).filter(([,p])=>p.skipped).map(([k,p])=>
   `<div><img loading="lazy" src="${esc(p.thumb)}" alt="Фото тварини"><button type="button" class="text-button" data-pet-restore="${esc(k)}">Перевірити ще раз</button></div>`).join('');
  $('#pet-skipped-list').hidden=!$('#pet-skipped').childElementCount;
+ $('#pet-strangers').innerHTML=Object.entries(panel.photos).filter(([,p])=>p.notOurs).map(([k,p])=>
+  `<div><img loading="lazy" src="${esc(p.thumb)}" data-full="${esc(p.full||p.thumb)}" tabindex="0" alt="Фото тварини"><button type="button" class="text-button" data-pet-ours="${esc(k)}">Це все ж наша тварина</button></div>`).join('');
+ $('#pet-strangers-list').hidden=!$('#pet-strangers').childElementCount;
  renderPetPage();
 }
 async function savePets(removed,correction=''){
@@ -2945,7 +2950,7 @@ async function savePets(removed,correction=''){
  petBusy=true;updatePetCount();
  try{
   await api('/api/admin/pets',{...payload,revision:petPanel.revision});
-  toast(correction?'Пропозиції щодо тварин оновлено':removed?'Позначку тварини знято':'Імена тварин збережено');
+  toast(correction==='notOurs'?'Позначено як не нашу тварину':correction==='ours'?'Повернуто до списку для назви':correction?'Пропозиції щодо тварин оновлено':removed?'Позначку тварини знято':'Імена тварин збережено');
   await loadPets();
  }catch(e){toast(e.message);if(e.status===409)await loadPets()}
  finally{petBusy=false;updatePetCount()}
@@ -2970,6 +2975,8 @@ $('#admin-pets').addEventListener('click',async e=>{
  if(b.dataset.petRemove)return savePets(b.dataset.petRemove);
  if(b.dataset.petRestore)return savePets(b.dataset.petRestore,'restore');
  if(b.id==='pet-skip')return savePets(null,'skip');
+ if(b.id==='pet-not-ours')return savePets(null,'notOurs');
+ if(b.dataset.petOurs)return savePets(b.dataset.petOurs,'ours');
  if(b.hasAttribute('data-pet-group')){
   const ids=petPanel.groups[Number(b.dataset.petGroup)].ids;
   const all=ids.every(k=>petSelection.has(k));
@@ -3906,9 +3913,9 @@ function drawTrainingRound(conflictNote=''){
    }
    if(r.module==='series'&&photos.length>1){
     const picked=trainingSeriesCover===id;
-    return `<div class="training-media-item${picked?' is-cover':''}"><img class="training-photo" src="${esc(url)}" alt="Фото для перевірки"><button type="button" class="text-button training-cover-pick" data-series-cover="${esc(id)}">${picked?'Обрано обкладинкою':'Зробити обкладинкою'}</button></div>`;
+    return `<div class="training-media-item${picked?' is-cover':''}"><img class="training-photo" src="${esc(url)}" data-full="${esc(`/api/admin/media/${encodeURIComponent(id)}/full`)}" tabindex="0" alt="Фото для перевірки"><button type="button" class="text-button training-cover-pick" data-series-cover="${esc(id)}">${picked?'Обрано обкладинкою':'Зробити обкладинкою'}</button></div>`;
    }
-   return `<div class="training-media-item"><img class="training-photo" src="${esc(url)}" alt="Фото для перевірки"></div>`;
+   return `<div class="training-media-item"><img class="training-photo" src="${esc(url)}" data-full="${esc(`/api/admin/media/${encodeURIComponent(id)}/full`)}" tabindex="0" alt="Фото для перевірки"></div>`;
   }).join('');
  }
  const choices=r.module==='covers'?coverChoiceOrder(q):Array.isArray(q.choices)?q.choices:[];
@@ -4146,7 +4153,7 @@ function drawTrainingHidden(){
   const blurred='';
   return `<article class="admin-photo training-hidden-card${picked?' picked':''}${blurred}" data-hidden-photo="${esc(it.photo)}" data-hidden-module="${esc(it.module)}">
    <label class="admin-pick"><input type="checkbox" data-hidden-pick ${picked?'checked':''} aria-label="Вибрати це фото"></label>
-   <img class="training-hidden-img" src="${esc(url)}" alt="Фото для перевірки">
+   <img class="training-hidden-img" src="${esc(url)}" data-full="${esc(`/api/admin/media/${encodeURIComponent(it.photo)}/full`)}" tabindex="0" alt="Фото для перевірки">
    <div class="admin-photo-body">
     <small>${esc(hiddenFilterKindLabel(it))}</small>
     <small>${esc(typeof it.date==='string'?fmt(it.date):'')}${it.eventTitle?` · ${esc(Locale.content(it.eventTitle))}`:''}</small>
@@ -5281,6 +5288,7 @@ const emptyMessages={
  training:'Навчання недоступне в цій версії сервісу.'
 };
 async function openTool(move=false){
+ closeViewer();
  if(activeTool==='turns'&&hasTurnDrafts()){
   if(!await discardTurns()){
    if(activeTool==='turns')history.replaceState(null,'','#admin-turns');
@@ -5323,6 +5331,7 @@ async function openTool(move=false){
    case 'overview':await overview(version);break;
    case 'training':await loadTraining(true);break;
    case 'review':await loadReview();break;
+   case 'documents':await loadDocuments(version);break;
    case 'held':await loadHeld();break;
    case 'covers':await loadCovers();break;
    case 'turns':await loadTurns();break;
@@ -5576,3 +5585,157 @@ $('#admin-removed-list').addEventListener('click',async ev=>{
  if(!await askAdmin('removed',`Повернути «${s.querySelector('h3').textContent}»?`,'Повернути подію',
   'Усі знову побачать цю подію. Приховані фото в ній залишаться прихованими.'))return;
  b.disabled=true;try{await api('/api/admin/restore-removed-event',{event:id,confirm:id});toast('Подію повернуто до альбому');await load()}catch(err){toast(err.message);b.disabled=false}});
+
+// Full-size view: any admin image with data-full opens here, with the decisions of its card.
+// Lists redraw after a decision, so the viewer follows photos by their full-size address, not by element.
+const viewer={urls:[],at:0};
+function viewerCard(img){return img.closest('article,.trip-question,.training-media-item,.pet-tile')}
+function viewerImages(){
+ const found=new Map();
+ for(const n of document.querySelectorAll('img[data-full]'))if(!n.hidden&&!n.closest('[hidden]')&&!n.closest('#photo-viewer')&&!found.has(n.dataset.full))found.set(n.dataset.full,n);
+ return found;
+}
+function viewerShow(i){
+ const box=$('#photo-viewer');if(!box)return;
+ const shown=viewerImages();
+ viewer.urls=viewer.urls.filter(u=>shown.has(u));
+ if(!viewer.urls.length){closeViewer();return}
+ viewer.at=Math.max(0,Math.min(i,viewer.urls.length-1));
+ const img=shown.get(viewer.urls[viewer.at]),card=viewerCard(img);
+ const big=$('#viewer-image');big.src=img.dataset.full;big.alt=img.alt||'';
+ $('#viewer-caption').textContent=card?[...card.querySelectorAll('small,strong')].map(n=>n.textContent.trim()).filter(Boolean).join(' · '):'';
+ $('#viewer-count').textContent=`${viewer.at+1} / ${viewer.urls.length}`;
+ box.querySelector('[data-viewer="prev"]').disabled=viewer.at===0;
+ box.querySelector('[data-viewer="next"]').disabled=viewer.at>=viewer.urls.length-1;
+ const actions=$('#viewer-actions');actions.replaceChildren();
+ if(!card)return;
+ const after=()=>setTimeout(()=>{if($('#photo-viewer')?.open)viewerShow(viewer.at)},0);
+ for(const control of card.querySelectorAll('button,select,input[type="checkbox"]')){
+  if(control.hidden||control.closest('[hidden]')||control.hasAttribute('data-open-full'))continue;
+  if(control.matches('input[type="checkbox"]')){
+   const b=document.createElement('button');b.type='button';b.className='text-button';
+   b.textContent=control.checked?'Вибрано':'Вибрати';b.setAttribute('aria-pressed',String(control.checked));b.disabled=control.disabled;
+   b.addEventListener('click',()=>{control.click();after()});
+   actions.append(b);
+  }else if(control.matches('select')){
+   const copy=control.cloneNode(true);copy.value=control.value;copy.removeAttribute('id');
+   copy.addEventListener('change',()=>{control.value=copy.value;control.dispatchEvent(new Event('change',{bubbles:true}));control.dispatchEvent(new Event('input',{bubbles:true}));after()});
+   actions.append(copy);
+  }else{
+   const b=document.createElement('button');b.type='button';b.className=control.className;b.textContent=control.textContent;b.disabled=control.disabled;
+   b.addEventListener('click',()=>{closeViewer();control.click()});
+   actions.append(b);
+  }
+ }
+}
+function openViewer(img){
+ const box=$('#photo-viewer');if(!box)return;
+ const scope=img.closest('.admin-grid,.trip-questions,.training-media,#held-groups,#held-unsure,section')||document;
+ viewer.urls=[...new Set([...scope.querySelectorAll('img[data-full]')].filter(n=>!n.hidden&&!n.closest('[hidden]')).map(n=>n.dataset.full))];
+ if(!viewer.urls.includes(img.dataset.full))viewer.urls=[img.dataset.full];
+ box.classList.remove('zoomed');box.querySelector('[data-viewer="zoom"]').setAttribute('aria-pressed','false');
+ if(!box.open){if(box.showModal)box.showModal();else box.setAttribute('open','')}
+ viewerShow(viewer.urls.indexOf(img.dataset.full));
+}
+function closeViewer(){
+ const box=$('#photo-viewer');if(!box)return;
+ if(box.open){if(box.close)box.close();else box.removeAttribute('open')}
+ const big=$('#viewer-image');if(big){big.removeAttribute?.('src');big.src='';big.alt=''}
+ $('#viewer-actions')?.replaceChildren();viewer.urls=[];viewer.at=0;
+}
+function viewerZoom(){
+ const box=$('#photo-viewer'),on=!box.classList.contains('zoomed');
+ box.classList.toggle('zoomed',on);box.querySelector('[data-viewer="zoom"]').setAttribute('aria-pressed',String(on));
+}
+document.addEventListener('click',ev=>{
+ const opener=ev.target?.closest?.('[data-open-full]');
+ const img=opener?opener.closest('label,article,div')?.querySelector('img[data-full]'):ev.target?.closest?.('img[data-full]');
+ if(!img||img.closest('#photo-viewer')||(!opener&&img.closest('label.pet-tile')))return;
+ ev.preventDefault();ev.stopPropagation();openViewer(img);
+},true);
+document.addEventListener('keydown',ev=>{
+ const img=ev.target?.matches?.('img[data-full]')?ev.target:null;
+ if(img&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();openViewer(img);return}
+ if(!$('#photo-viewer')?.open||ev.target?.matches?.('select,input,textarea'))return;
+ if(ev.key==='ArrowLeft'){ev.preventDefault();viewerShow(viewer.at-1)}
+ else if(ev.key==='ArrowRight'){ev.preventDefault();viewerShow(viewer.at+1)}
+ else if(ev.key==='z'||ev.key==='+'){ev.preventDefault();viewerZoom()}
+});
+$('#photo-viewer')?.addEventListener('click',ev=>{
+ if(ev.target.id==='viewer-image'){viewerZoom();return}
+ const btn=ev.target.closest('[data-viewer]');
+ if(!btn)return;
+ const a=btn.dataset.viewer;
+ if(a==='close')closeViewer();else if(a==='zoom')viewerZoom();else viewerShow(viewer.at+(a==='next'?1:-1));
+});
+
+// Documents: what waits for a decision and what is hidden as a document, in one place that is always there.
+let documentsHidden=null;const documentsPicked=new Set();
+async function loadDocuments(version=navigation,offset=0){
+ $('#documents-error').textContent='';
+ const quiet=e=>e.status===404?null:Promise.reject(e);
+ const [waiting,page]=await Promise.all([
+  offset?Promise.resolve(undefined):api('/api/admin/held?category=document&limit=24',undefined,tabSignal()).catch(quiet),
+  api(`/api/admin/training/hidden?module=documents&offset=${offset}&limit=48`,undefined,tabSignal()).catch(quiet)]);
+ if(version!==navigation)return;
+ if(waiting!==undefined){
+  const n=waiting?.totals?.document||0;
+  $('#documents-waiting-text').textContent=n?`Чекають на рішення (${n}). Вони не потрапляють до альбому, доки ви не вирішите.`:
+   'Нічого не чекає. Нові фото, схожі на документи чи знімки екрана, чекатимуть тут на ваше рішення.';
+  $('#documents-waiting-open').hidden=!n;
+ }
+ if(offset&&documentsHidden&&page)documentsHidden={...page,items:documentsHidden.items.concat(page.items||[])};
+ else documentsHidden=page;
+ drawDocuments();
+}
+function drawDocuments(){
+ const list=$('#documents-hidden-list'),items=documentsHidden?.items||[];
+ const keys=new Set(items.map(it=>it.photo));
+ for(const k of [...documentsPicked])if(!keys.has(k))documentsPicked.delete(k);
+ $('#documents-hidden-status').textContent=!documentsHidden?'Перевірка документів недоступна в цій версії сервера.':
+  items.length?`Приховано як документи (${documentsHidden.total||items.length}). Коли ви показуєте фото в альбомі, перевірка теж навчається.`:
+  'Немає фото, прихованих як документи.';
+ $('#documents-return-many').hidden=!documentsPicked.size;
+ list.innerHTML=items.map(it=>{
+  const on=documentsPicked.has(it.photo);
+  return `<article class="admin-photo${on?' picked':''}" data-document-photo="${esc(it.photo)}">
+   <label class="admin-pick"><input type="checkbox" data-document-pick ${on?'checked':''} aria-label="Вибрати це фото"></label>
+   <img loading="lazy" decoding="async" src="${esc(`/api/admin/training/photo/${encodeURIComponent(it.photo)}/preview`)}" data-full="${esc(`/api/admin/media/${encodeURIComponent(it.photo)}/full`)}" tabindex="0" alt="Прихований документ">
+   <div class="admin-photo-body"><small>${esc(hiddenFilterKindLabel(it))}</small>
+    <small>${esc(typeof it.date==='string'?fmt(it.date):'')}${it.eventTitle?` · ${esc(Locale.content(it.eventTitle))}`:''}</small>
+    <button type="button" class="admin-restore" data-document-return>Показати в альбомі</button></div>
+  </article>`;
+ }).join('');
+ $('#documents-hidden-more').hidden=!(items.length<(documentsHidden?.total||0));
+}
+async function returnDocuments(photos){
+ const version=navigation;
+ if(!photos.length)return;
+ if(photos.length>1&&!await askAdmin('hidden',`Показати вибрані фото в альбомі (${photos.length})?`,'Показати в альбомі',
+  'Вони повернуться до своїх подій, а перевірка документів запам’ятає, що це звичайні фото. Фото, приховані з іншої причини, залишаться прихованими.'))return;
+ try{
+  const r=await api('/api/admin/training/hidden/return',{module:'documents',photos,revision:documentsHidden?.revision??0});
+  if(version!==navigation)return;
+  for(const id of photos)documentsPicked.delete(id);
+  toast(hiddenReturnToast(r.returned??photos.length,r.stillHidden||0));
+ }catch(err){
+  if(version!==navigation)return;
+  if(err.status!==409){$('#documents-error').textContent=err.message;return}
+  toast(err.message||'Альбом змінився. Показано актуальний список.');
+ }
+ await loadDocuments(version);
+}
+$('#admin-documents')?.addEventListener('click',ev=>{
+ const card=ev.target.closest('[data-document-photo]');
+ if(ev.target.closest('[data-document-return]'))return returnDocuments([card.dataset.documentPhoto]);
+ if(ev.target.closest('#documents-return-many'))return returnDocuments([...documentsPicked]);
+ if(ev.target.closest('#documents-hidden-more'))return loadDocuments(navigation,documentsHidden?.items?.length||0);
+ if(ev.target.closest('#documents-waiting-open')){heldKind='document';heldOffset=0;heldSelected.clear();location.hash='#admin-held';return}
+});
+$('#admin-documents')?.addEventListener('change',ev=>{
+ const box=ev.target.closest('[data-document-pick]');if(!box)return;
+ const id=box.closest('[data-document-photo]').dataset.documentPhoto;
+ if(box.checked)documentsPicked.add(id);else documentsPicked.delete(id);
+ box.closest('article').classList.toggle('picked',box.checked);
+ $('#documents-return-many').hidden=!documentsPicked.size;
+});

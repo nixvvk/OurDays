@@ -4114,3 +4114,73 @@ for(const lang of ['en','uk']){
   ]);
  });
 }
+for(const lang of ['en','uk']){
+ test(lang+' review photos open full size with their own decisions, and Documents lists waiting and hidden documents',async()=>{
+  const {ctx,html,links,docListeners}=adminPage(lang);
+  assert.ok(links.some(l=>l.dataset.tool==='documents'));
+  assert.match(html,/<dialog id="photo-viewer"/);
+  assert.match(html,/id="admin-documents"/);
+  const nodes=new Map();
+  function node(key){
+   if(!nodes.has(key))nodes.set(key,{key,dataset:{},hidden:false,disabled:false,textContent:'',innerHTML:'',src:'',alt:'',open:false,items:[],
+    classList:{remove(){},toggle(){},contains(){return false}},setAttribute(k,v){this[k]=v},
+    replaceChildren(){this.items=[]},append(...c){this.items.push(...c)},addEventListener(){},
+    querySelector:sel=>node(key+' '+sel),showModal(){this.open=true},close(){this.open=false}});
+   return nodes.get(key);
+  }
+  let clicked=0;
+  const decision={hidden:false,disabled:false,className:'admin-restore',textContent:'Show in the album',closest:()=>null,matches:()=>false,hasAttribute:()=>false,click(){clicked++}};
+  const card={querySelectorAll:sel=>sel==='small,strong'?[{textContent:'Document'},{textContent:'2019'}]:[decision]};
+  const scope={querySelectorAll:()=>imgs};
+  const img=(n)=>({dataset:{full:'/full/'+n},alt:'Photo '+n,hidden:false,matches:s=>s==='img[data-full]',
+   closest:s=>s==='img[data-full]'?imgs[n]:['#photo-viewer','[hidden]','[data-open-full]','label.pet-tile'].includes(s)?null:s.startsWith('article')?card:scope});
+  const imgs=[img(0),img(1)];
+  ctx.document.querySelector=sel=>node(sel);
+  ctx.document.querySelectorAll=sel=>sel==='img[data-full]'?imgs:sel==='[data-tool]'?links:[];
+  ctx.document.createElement=()=>({className:'',textContent:'',setAttribute(){},addEventListener(t,fn){this.onclick=fn}});
+  ctx.setTimeout=fn=>fn();
+  let stopped=false;
+  for(const fn of docListeners.click)fn({target:imgs[0],preventDefault(){},stopPropagation(){stopped=true}});
+  assert.ok(stopped);
+  assert.equal(node('#photo-viewer').open,true);
+  assert.equal(node('#viewer-image').src,'/full/0');
+  assert.equal(node('#viewer-count').textContent,'1 / 2');
+  assert.equal(node('#viewer-caption').textContent,'Document · 2019');
+  assert.equal(node('#viewer-actions').items.length,1);
+  node('#viewer-actions').items[0].onclick();
+  assert.equal(clicked,1);
+  assert.equal(node('#photo-viewer').open,false);
+  for(const fn of docListeners.click)fn({target:imgs[0],preventDefault(){},stopPropagation(){}});
+  for(const fn of docListeners.keydown)fn({key:'ArrowRight',target:{},preventDefault(){}});
+  assert.equal(node('#viewer-image').src,'/full/1');
+  assert.equal(node('#photo-viewer [data-viewer="next"]').disabled,true);
+  ctx.closeViewer();
+  assert.equal(node('#photo-viewer').open,false);
+  // A pet tile keeps a click on its photo for selection; its full-size button opens the viewer.
+  const petImg={dataset:{full:'/full/pet'},alt:'Pet photo',hidden:false,matches:()=>false,closest:s=>s==='label.pet-tile'?{}:s==='img[data-full]'?petImg:null};
+  const zoom={closest:s=>s==='[data-open-full]'?zoom:s==='label,article,div'?{querySelector:()=>petImg}:null};
+  for(const fn of docListeners.click)fn({target:petImg,preventDefault(){},stopPropagation(){}});
+  assert.equal(node('#photo-viewer').open,false);
+  imgs.push(petImg);
+  for(const fn of docListeners.click)fn({target:zoom,preventDefault(){},stopPropagation(){}});
+  assert.equal(node('#viewer-image').src,'/full/pet');
+  imgs.pop();ctx.closeViewer();
+  // Documents: always there, with the waiting count and the hidden list in full size.
+  const calls=[];
+  ctx.fetch=async(url,opts={})=>{
+   calls.push({url,body:opts.body?JSON.parse(opts.body):null});
+   if(url.startsWith('/api/admin/held'))return {ok:true,status:200,json:async()=>({totals:{document:3}})};
+   if(url.startsWith('/api/admin/training/hidden?'))return {ok:true,status:200,json:async()=>({items:[{module:'documents',photo:'upload-d1',kind:'document',date:'2019-05-01'}],total:1,revision:4})};
+   if(url==='/api/admin/training/hidden/return')return {ok:true,status:200,json:async()=>({returned:1,stillHidden:0})};
+   return {ok:true,status:200,json:async()=>({})};
+  };
+  ctx.toast=()=>{};
+  await ctx.loadDocuments();
+  assert.match(node('#documents-waiting-text').textContent,lang==='uk'?/Чекають на рішення \(3\)/:/Waiting for a decision \(3\)/);
+  assert.equal(node('#documents-waiting-open').hidden,false);
+  assert.match(node('#documents-hidden-list').innerHTML,/data-full="\/api\/admin\/media\/upload-d1\/full"/);
+  assert.match(node('#documents-hidden-list').innerHTML,lang==='uk'?/Показати в альбомі/:/Show in the album/);
+  await ctx.returnDocuments(['upload-d1']);
+  assert.deepEqual(calls.find(c=>c.url==='/api/admin/training/hidden/return').body,{module:'documents',photos:['upload-d1'],revision:4});
+ });
+}
