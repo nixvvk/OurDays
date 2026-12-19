@@ -142,6 +142,7 @@ public partial class MainWindow : Window
             "Для перевірки надсилаються лише тип джерела, ідентифікатори медіатеки й фото та час змін. Зображення залишаються на ПК. " +
             "Враховуються й фото на розгляді. На новому ПК або після переміщення папки збігів може не бути, навіть якщо фото вже в альбомі.") + exactNotice;
         CheckAlbum.Content = TextForPreview("Check this album", "Перевірити альбом");
+        CheckAlbum.IsEnabled = review.Count > 0;
         CheckAlbum.Visibility = review.Known.HasValue ? Visibility.Collapsed : Visibility.Visible;
         if (review.Album.Info.SupportsExactComparison)
         {
@@ -150,6 +151,7 @@ public partial class MainWindow : Window
                 "Already imported on another computer? Compare exact file checksums (administrator sign-in):",
                 "Уже імпортували на іншому комп’ютері? Порівняйте контрольні суми файлів (вхід адміністратора):");
             CheckExactButton.Content = TextForPreview("Compare by checksum", "Порівняти за контрольною сумою");
+            CheckExactButton.IsEnabled = review.Count > 0;
             bool canApply = exactCompare is { Pages.Count: > 0 } && !exactApplied
                 && (exactCompare.Summary.LinksOnly > 0 || exactCompare.Summary.NamesToAdd > 0);
             ApplyExactButton.Visibility = canApply ? Visibility.Visible : Visibility.Collapsed;
@@ -232,17 +234,27 @@ public partial class MainWindow : Window
                 Hint.Text = Strings.T($"Connected to {selection!.Album.Info.Album} at {selection.Album.Address}",
                     $"Під’єднано до «{selection!.Album.Info.Album}» за адресою {selection.Album.Address}");
                 bool labeled = selection.Rules.Count > 0;
+                bool hasMembers = selection.Album.Info.Members.Length > 0;
                 LabelSearch.Visibility = labeled ? Visibility.Visible : Visibility.Collapsed;
-                LabelsNote.Text = labeled
-                    ? Strings.T(
-                        "Search Google labels below. Choose an album member to select matching photos. Keep out blocks the entire picture. Changing rules resets manual edits.",
-                        "Шукайте підписи Google нижче. Виберіть члена сім’ї, щоб додати відповідні фото. «Не додавати» блокує весь знімок. Зміна правил скидає ручні правки.")
-                    : Strings.T(
-                        "No usable people labels here. Check the photos yourself and tag the people or pets shown on the next screen.",
-                        "Тут немає придатних підписів людей. Перегляньте фото й позначте людей або улюбленців на наступному кроці.");
-                LabelsNote.Text += Strings.T(
-                    " Missing or incorrect labels can let someone through. Add missing members in the album settings.",
-                    " Відсутні або помилкові підписи можуть пропустити зайві фото. Додайте відсутніх членів сім’ї в налаштуваннях альбому.");
+                if (!hasMembers)
+                {
+                    LabelsNote.Text = Strings.T(
+                        "This album has no family members or pets yet. Add members on the album’s admin page, then reconnect to select and send photos.",
+                        "У цьому альбомі ще немає членів сім’ї чи улюбленців. Додайте їх на сторінці адміністратора альбому, а потім під’єднайтеся знову, щоб вибрати й надіслати фото.");
+                }
+                else
+                {
+                    LabelsNote.Text = labeled
+                        ? Strings.T(
+                            "Search Google labels below. Choose an album member to select matching photos. Keep out blocks the entire picture. Changing rules resets manual edits.",
+                            "Шукайте підписи Google нижче. Виберіть члена сім’ї, щоб додати відповідні фото. «Не додавати» блокує весь знімок. Зміна правил скидає ручні правки.")
+                        : Strings.T(
+                            "No usable people labels here. Check the photos yourself and tag the people or pets shown on the next screen.",
+                            "Тут немає придатних підписів людей. Перегляньте фото й позначте людей або улюбленців на наступному кроці.");
+                    LabelsNote.Text += Strings.T(
+                        " Missing or incorrect labels can let someone through. Add missing members in the album settings.",
+                        " Відсутні або помилкові підписи можуть пропустити зайві фото. Додайте відсутніх членів сім’ї в налаштуваннях альбому.");
+                }
                 RenderLabels();
                 RenderMemberRules();
                 SyncPetsControl();

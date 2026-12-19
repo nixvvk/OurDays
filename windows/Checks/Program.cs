@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
@@ -293,6 +294,14 @@ try
     // M1b-W: hidden, archived, and trashed items are skipped by default and never offered or sent.
     await CheckHiddenItemsSkipped(root.FullName);
     Console.WriteLine("Windows hidden-item protection (Takeout trash/archived skipped by default, OS/ZIP hidden flags respected) passed.");
+
+    // W6: HEIC/HEIF (ISO-BMFF), WebP (RIFF), and oversized-APPn JPEG EXIF capture dates + StartDate folder/ZIP filtering.
+    CheckHeicWebpAndLargeJpegExif(root.FullName);
+    Console.WriteLine("Windows HEIC/HEIF, WebP, and large-APPn JPEG EXIF dates (folder and Takeout ZIP StartDate) passed.");
+
+    // W7: Empty-member album connection (members: []) and "deleted" batch file status in PollBatch/resume.
+    await CheckEmptyMemberConnectAndDeletedStatus(root.FullName);
+    Console.WriteLine("Windows empty-member album connection and deleted batch status handling passed.");
 
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())
@@ -2732,6 +2741,689 @@ static async Task CheckHiddenItemsSkipped(string parentRoot)
     }
 }
 
+static void CheckHeicWebpAndLargeJpegExif(string parentRoot)
+{
+    static byte[] MakeExifTiff(string exifDate, bool bigEndian, ushort dateTag = 0x9003)
+    {
+        byte[] tiff = new byte[64];
+        tiff[0] = (byte)(bigEndian ? 'M' : 'I');
+        tiff[1] = (byte)(bigEndian ? 'M' : 'I');
+        void W16(int off, ushort v)
+        {
+            if (bigEndian) BinaryPrimitives.WriteUInt16BigEndian(tiff.AsSpan(off, 2), v);
+            else BinaryPrimitives.WriteUInt16LittleEndian(tiff.AsSpan(off, 2), v);
+        }
+        void W32(int off, uint v)
+        {
+            if (bigEndian) BinaryPrimitives.WriteUInt32BigEndian(tiff.AsSpan(off, 4), v);
+            else BinaryPrimitives.WriteUInt32LittleEndian(tiff.AsSpan(off, 4), v);
+        }
+        W16(2, 42);
+        W32(4, 8);
+        W16(8, 1);
+        W16(10, 0x8769);
+        W16(12, 4);
+        W32(14, 1);
+        W32(18, 26);
+        W32(22, 0);
+        W16(26, 1);
+        W16(28, dateTag);
+        W16(30, 2);
+        W32(32, 20);
+        W32(36, 44);
+        W32(40, 0);
+        Encoding.ASCII.GetBytes(exifDate + "\0", tiff.AsSpan(44, 20));
+        return tiff;
+    }
+
+    static byte[] Box(string fourCc, ReadOnlySpan<byte> payload, bool size64 = false, bool sizeToEof = false)
+    {
+        if (sizeToEof)
+        {
+            byte[] eofBox = new byte[8 + payload.Length];
+            BinaryPrimitives.WriteUInt32BigEndian(eofBox.AsSpan(0, 4), 0);
+            Encoding.ASCII.GetBytes(fourCc, eofBox.AsSpan(4, 4));
+            payload.CopyTo(eofBox.AsSpan(8));
+            return eofBox;
+        }
+        if (size64)
+        {
+            byte[] bigBox = new byte[16 + payload.Length];
+            BinaryPrimitives.WriteUInt32BigEndian(bigBox.AsSpan(0, 4), 1);
+            Encoding.ASCII.GetBytes(fourCc, bigBox.AsSpan(4, 4));
+            BinaryPrimitives.WriteUInt64BigEndian(bigBox.AsSpan(8, 8), (ulong)bigBox.Length);
+            payload.CopyTo(bigBox.AsSpan(16));
+            return bigBox;
+        }
+        byte[] box = new byte[8 + payload.Length];
+        BinaryPrimitives.WriteUInt32BigEndian(box.AsSpan(0, 4), (uint)box.Length);
+        Encoding.ASCII.GetBytes(fourCc, box.AsSpan(4, 4));
+        payload.CopyTo(box.AsSpan(8));
+        return box;
+    }
+
+    static byte[] FullBox(string fourCc, byte version, uint flags24, ReadOnlySpan<byte> body, bool sizeToEof = false)
+    {
+        byte[] payload = new byte[4 + body.Length];
+        payload[0] = version;
+        payload[1] = (byte)((flags24 >> 16) & 0xFF);
+        payload[2] = (byte)((flags24 >> 8) & 0xFF);
+        payload[3] = (byte)(flags24 & 0xFF);
+        body.CopyTo(payload.AsSpan(4));
+        return Box(fourCc, payload, sizeToEof: sizeToEof);
+    }
+
+    static byte[] MakeFtyp(string major = "heic", params string[] compat)
+    {
+        string[] brands = compat.Length > 0 ? compat : ["mif1", "heic"];
+        byte[] body = new byte[8 + brands.Length * 4];
+        Encoding.ASCII.GetBytes(major, body.AsSpan(0, 4));
+        for (int i = 0; i < brands.Length; i++)
+            Encoding.ASCII.GetBytes(brands[i], body.AsSpan(8 + i * 4, 4));
+        return Box("ftyp", body);
+    }
+
+    static byte[] MakeHeifExifItemPayload(byte[] tiff, bool includeExifPrefix)
+    {
+        if (includeExifPrefix)
+        {
+            byte[] payload = new byte[4 + 6 + tiff.Length];
+            BinaryPrimitives.WriteUInt32BigEndian(payload.AsSpan(0, 4), 6);
+            Encoding.ASCII.GetBytes("Exif\0\0", payload.AsSpan(4, 6));
+            tiff.CopyTo(payload.AsSpan(10));
+            return payload;
+        }
+        else
+        {
+            byte[] payload = new byte[4 + tiff.Length];
+            BinaryPrimitives.WriteUInt32BigEndian(payload.AsSpan(0, 4), 0);
+            tiff.CopyTo(payload.AsSpan(4));
+            return payload;
+        }
+    }
+
+    static byte[] MakeInfe(byte version, uint itemId, string itemType, uint flags = 1)
+    {
+        if (version == 2)
+        {
+            byte[] body = new byte[2 + 2 + 4 + 1];
+            BinaryPrimitives.WriteUInt16BigEndian(body.AsSpan(0, 2), (ushort)itemId);
+            BinaryPrimitives.WriteUInt16BigEndian(body.AsSpan(2, 2), 0);
+            Encoding.ASCII.GetBytes(itemType, body.AsSpan(4, 4));
+            body[8] = 0;
+            return FullBox("infe", 2, flags, body);
+        }
+        else
+        {
+            byte[] body = new byte[4 + 2 + 4 + 1];
+            BinaryPrimitives.WriteUInt32BigEndian(body.AsSpan(0, 4), itemId);
+            BinaryPrimitives.WriteUInt16BigEndian(body.AsSpan(4, 2), 0);
+            Encoding.ASCII.GetBytes(itemType, body.AsSpan(6, 4));
+            body[10] = 0;
+            return FullBox("infe", 3, flags, body);
+        }
+    }
+
+    static byte[] MakeIinf(byte iinfVersion, params byte[][] infes)
+    {
+        int countLen = iinfVersion == 0 ? 2 : 4;
+        int totalLen = countLen + infes.Sum(b => b.Length);
+        byte[] body = new byte[totalLen];
+        if (iinfVersion == 0)
+            BinaryPrimitives.WriteUInt16BigEndian(body.AsSpan(0, 2), (ushort)infes.Length);
+        else
+            BinaryPrimitives.WriteUInt32BigEndian(body.AsSpan(0, 4), (uint)infes.Length);
+        int pos = countLen;
+        foreach (var infe in infes)
+        {
+            infe.CopyTo(body.AsSpan(pos));
+            pos += infe.Length;
+        }
+        return FullBox("iinf", iinfVersion, 0, body);
+    }
+
+    static byte[] MakeIlocSingle(byte version, uint itemId, byte constructionMethod, uint baseOffset, params (uint Offset, uint Length)[] extents)
+    {
+        using var ms = new MemoryStream();
+        // offset_size=4, length_size=4, base_offset_size=4, index_size=(v1/v2 ? 4 : 0)
+        ms.WriteByte(0x44);
+        ms.WriteByte((byte)(version is 1 or 2 ? 0x44 : 0x40));
+        Span<byte> tmp = stackalloc byte[4];
+        if (version < 2)
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(tmp[..2], 1);
+            ms.Write(tmp[..2]);
+            BinaryPrimitives.WriteUInt16BigEndian(tmp[..2], (ushort)itemId);
+            ms.Write(tmp[..2]);
+        }
+        else
+        {
+            BinaryPrimitives.WriteUInt32BigEndian(tmp, 1);
+            ms.Write(tmp);
+            BinaryPrimitives.WriteUInt32BigEndian(tmp, itemId);
+            ms.Write(tmp);
+        }
+        if (version is 1 or 2)
+        {
+            BinaryPrimitives.WriteUInt16BigEndian(tmp[..2], constructionMethod);
+            ms.Write(tmp[..2]);
+        }
+        BinaryPrimitives.WriteUInt16BigEndian(tmp[..2], 0); // data_reference_index = 0
+        ms.Write(tmp[..2]);
+        BinaryPrimitives.WriteUInt32BigEndian(tmp, baseOffset);
+        ms.Write(tmp);
+        BinaryPrimitives.WriteUInt16BigEndian(tmp[..2], (ushort)extents.Length);
+        ms.Write(tmp[..2]);
+        foreach (var (off, len) in extents)
+        {
+            if (version is 1 or 2)
+            {
+                BinaryPrimitives.WriteUInt32BigEndian(tmp, 0); // extent_index
+                ms.Write(tmp);
+            }
+            BinaryPrimitives.WriteUInt32BigEndian(tmp, off);
+            ms.Write(tmp);
+            BinaryPrimitives.WriteUInt32BigEndian(tmp, len);
+            ms.Write(tmp);
+        }
+        return FullBox("iloc", version, 0, ms.ToArray());
+    }
+
+    static byte[] MakeHeicCm0(string exifDate, bool bigEndian, bool includeExifPrefix, int leadingMdatPadding = 128, string brand = "heic")
+    {
+        byte[] ftyp = MakeFtyp(brand, "mif1", brand);
+        byte[] hdlr = FullBox("hdlr", 0, 0, Encoding.ASCII.GetBytes("\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0"));
+        byte[] iinf = MakeIinf(0, MakeInfe(2, 1, "hvc1", 0), MakeInfe(2, 2, "Exif", 1));
+        byte[] exifPayload = MakeHeifExifItemPayload(MakeExifTiff(exifDate, bigEndian), includeExifPrefix);
+
+        // Compute exact file offset where Exif starts inside mdat after ftyp + meta + mdat-header + leadingMdatPadding.
+        byte[] dummyIloc = MakeIlocSingle(0, 2, 0, 0, (0, (uint)exifPayload.Length));
+        byte[] dummyMeta = FullBox("meta", 0, 0, [.. hdlr, .. iinf, .. dummyIloc]);
+        uint exifFileOffset = (uint)(ftyp.Length + dummyMeta.Length + 8 + leadingMdatPadding);
+
+        byte[] realIloc = MakeIlocSingle(0, 2, 0, 0, (exifFileOffset, (uint)exifPayload.Length));
+        byte[] realMeta = FullBox("meta", 0, 0, [.. hdlr, .. iinf, .. realIloc]);
+        byte[] mdatBody = new byte[leadingMdatPadding + exifPayload.Length + 32];
+        exifPayload.CopyTo(mdatBody.AsSpan(leadingMdatPadding));
+        byte[] mdat = Box("mdat", mdatBody);
+        return [.. ftyp, .. realMeta, .. mdat];
+    }
+
+    static byte[] MakeHeicCm1Idat(string exifDate, bool bigEndian, bool includeExifPrefix, bool unversionedMeta = false, ushort dateTag = 0x9003, string brand = "mif1")
+    {
+        byte[] ftyp = MakeFtyp(brand, "mif1", "heic", "heix", "msf1", "avif");
+        byte[] exifPayload = MakeHeifExifItemPayload(MakeExifTiff(exifDate, bigEndian, dateTag), includeExifPrefix);
+        const int idatPrefix = 19;
+        byte[] idatBody = new byte[idatPrefix + exifPayload.Length + 8];
+        exifPayload.CopyTo(idatBody.AsSpan(idatPrefix));
+        byte[] idat = Box("idat", idatBody);
+        byte[] iinf = MakeIinf(0, MakeInfe(2, 10, "Exif", 1));
+        // Put iloc BEFORE iinf and use base_offset=10 + extent_offset=9 = 19 inside idat.
+        byte[] iloc = MakeIlocSingle(1, 10, 1, 10, (9, (uint)exifPayload.Length));
+        byte[] children = [.. iloc, .. iinf, .. idat];
+        byte[] meta = unversionedMeta ? Box("meta", children) : FullBox("meta", 0, 0, children);
+        byte[] mdat = Box("mdat", new byte[64]);
+        return [.. ftyp, .. meta, .. mdat];
+    }
+
+    static byte[] MakeWebp(string exifDate, bool bigEndian, bool includeExifPrefix, int oddVp8Size)
+    {
+        byte[] tiff = MakeExifTiff(exifDate, bigEndian);
+        byte[] exifPayload = includeExifPrefix ? [.. Encoding.ASCII.GetBytes("Exif\0\0"), .. tiff] : tiff;
+        using var ms = new MemoryStream();
+        Span<byte> u32 = stackalloc byte[4];
+        ms.Write("WEBP"u8);
+
+        // Preceding VP8L chunk with odd byte count -> must be followed by 1 even-padding byte in RIFF.
+        ms.Write("VP8L"u8);
+        BinaryPrimitives.WriteUInt32LittleEndian(u32, (uint)oddVp8Size);
+        ms.Write(u32);
+        ms.Write(new byte[oddVp8Size]);
+        if ((oddVp8Size & 1) == 1) ms.WriteByte(0);
+
+        // EXIF chunk.
+        ms.Write("EXIF"u8);
+        BinaryPrimitives.WriteUInt32LittleEndian(u32, (uint)exifPayload.Length);
+        ms.Write(u32);
+        ms.Write(exifPayload);
+        if ((exifPayload.Length & 1) == 1) ms.WriteByte(0);
+
+        byte[] riffBody = ms.ToArray();
+        byte[] webp = new byte[8 + riffBody.Length];
+        Encoding.ASCII.GetBytes("RIFF", webp.AsSpan(0, 4));
+        BinaryPrimitives.WriteUInt32LittleEndian(webp.AsSpan(4, 4), (uint)riffBody.Length);
+        riffBody.CopyTo(webp.AsSpan(8));
+        return webp;
+    }
+
+    static byte[] MakeJpegWithLargeLeadingSegments(string exifDate, bool bigEndian, byte leadingMarker, ReadOnlySpan<byte> segmentHeader, int totalLeadingBytes)
+    {
+        using var ms = new MemoryStream();
+        ms.Write([0xFF, 0xD8]);
+        int remaining = totalLeadingBytes;
+        int chunkSeq = 0;
+        while (remaining > 0)
+        {
+            int bodyBytes = Math.Min(remaining, 41_000);
+            remaining -= bodyBytes;
+            chunkSeq++;
+            int segLen = 2 + segmentHeader.Length + bodyBytes;
+            ms.Write([0xFF, leadingMarker, (byte)(segLen >> 8), (byte)segLen]);
+            ms.Write(segmentHeader);
+            byte[] filler = new byte[bodyBytes];
+            filler[0] = (byte)chunkSeq;
+            ms.Write(filler);
+        }
+        byte[] tiff = MakeExifTiff(exifDate, bigEndian);
+        int exifSegLen = 2 + 6 + tiff.Length;
+        ms.Write([0xFF, 0xE1, (byte)(exifSegLen >> 8), (byte)exifSegLen]);
+        ms.Write("Exif\0\0"u8);
+        ms.Write(tiff);
+        ms.Write([0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, 0x00, 0xFF, 0xD9]);
+        return ms.ToArray();
+    }
+
+    void VerifyAllReaders(string name, byte[] bytes, DateOnly? expected)
+    {
+        Check(ExifDate.ReadBytes(bytes) == expected, $"{name}: ReadBytes expected {expected}, got {ExifDate.ReadBytes(bytes)}");
+        using (var mem = new MemoryStream(bytes, writable: false))
+            Check(ExifDate.Read(mem) == expected, $"{name}: Read(MemoryStream) expected {expected}");
+        using (var nonSeek = new NonSeekableReadStream(bytes, maxChunk: 97))
+            Check(ExifDate.Read(nonSeek) == expected, $"{name}: Read(non-seekable Stream) expected {expected}");
+        string filePath = Path.Combine(parentRoot, "w6-" + name.Replace(' ', '-') + ".bin");
+        File.WriteAllBytes(filePath, bytes);
+        Check(ExifDate.Read(filePath) == expected, $"{name}: Read(path) expected {expected}");
+    }
+
+    // 1. Valid ISO-BMFF (.heic/.heif/.avif): construction_method 0 & 1, BE & LE, with & without "Exif\0\0", >64 KB mdat offset, mdat-before-meta, multi-extent.
+    VerifyAllReaders("heic-cm0-be-prefix", MakeHeicCm0("2026:07:18 14:22:09", bigEndian: true, includeExifPrefix: true, leadingMdatPadding: 256), new DateOnly(2026, 7, 18));
+    VerifyAllReaders("heic-cm0-le-noprefix-75kb", MakeHeicCm0("2026:07:19 08:15:00", bigEndian: false, includeExifPrefix: false, leadingMdatPadding: 76_800), new DateOnly(2026, 7, 19));
+    VerifyAllReaders("heic-cm1-idat-be-prefix", MakeHeicCm1Idat("2026:07:20 19:30:00", bigEndian: true, includeExifPrefix: true), new DateOnly(2026, 7, 20));
+    VerifyAllReaders("heic-cm1-idat-le-noprefix", MakeHeicCm1Idat("2026:07:21 07:05:00", bigEndian: false, includeExifPrefix: false), new DateOnly(2026, 7, 21));
+    VerifyAllReaders("heic-cm1-digitized-unversioned-meta", MakeHeicCm1Idat("2026:07:22 11:11:11", bigEndian: true, includeExifPrefix: true, unversionedMeta: true, dateTag: 0x9004, brand: "avif"), new DateOnly(2026, 7, 22));
+
+    // ISO-BMFF with 64-bit size==1 mdat BEFORE size==0 EOF meta, iinf v1 + infe v3 + iloc v2 (32-bit item_ID) + 2 non-contiguous extents!
+    {
+        byte[] ftyp = MakeFtyp("heic", "mif1", "heic");
+        byte[] fullExif = MakeHeifExifItemPayload(MakeExifTiff("2026:07:26 16:40:00", bigEndian: false), includeExifPrefix: true);
+        int split = 18;
+        byte[] partA = fullExif[..split];
+        byte[] partB = fullExif[split..];
+        byte[] mdatBody = new byte[40 + partA.Length + 25 + partB.Length + 16];
+        partA.CopyTo(mdatBody.AsSpan(40));
+        int partBInMdat = 40 + partA.Length + 25;
+        partB.CopyTo(mdatBody.AsSpan(partBInMdat));
+        byte[] mdat64 = Box("mdat", mdatBody, size64: true); // 16-byte box header
+        uint baseOff = (uint)(ftyp.Length + 16);
+        byte[] iinf = MakeIinf(1, MakeInfe(3, 0x0001_0005u, "Exif", flags: 1));
+        byte[] iloc = MakeIlocSingle(2, 0x0001_0005u, 0, baseOff, (40u, (uint)partA.Length), ((uint)partBInMdat, (uint)partB.Length));
+        byte[] metaEof = FullBox("meta", 0, 0, [.. iinf, .. iloc], sizeToEof: true);
+        byte[] mdatFirstHeic = [.. ftyp, .. mdat64, .. metaEof];
+
+        Check(ExifDate.ReadBytes(mdatFirstHeic) == new DateOnly(2026, 7, 26), "heic mdat-before-meta 64-bit box + multi-extent ReadBytes");
+        string mdatFirstPath = Path.Combine(parentRoot, "w6-mdat-first.heic");
+        File.WriteAllBytes(mdatFirstPath, mdatFirstHeic);
+        Check(ExifDate.Read(mdatFirstPath) == new DateOnly(2026, 7, 26), "heic mdat-before-meta 64-bit box + multi-extent Read(path)");
+    }
+
+    // 2. Malformed / truncated / overflow ISO-BMFF buffers never throw and return null.
+    byte[][] malformedHeics =
+    [
+        Encoding.ASCII.GetBytes("short"),
+        [0, 0, 0, 12, (byte)'f', (byte)'t', (byte)'y', (byte)'p', (byte)'h', (byte)'e', (byte)'i', (byte)'c'], // ftyp size32 < 16
+        [0, 0, 0, 1, (byte)'f', (byte)'t', (byte)'y', (byte)'p', 0, 0, 0, 0, 0, 0, 0, 12, 0, 0, 0, 0], // size==1 with size64 < 24
+        [0, 0, 0, 1, (byte)'f', (byte)'t', (byte)'y', (byte)'p', 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF], // size64 overflow
+        // Valid ftyp + meta whose iloc points past EOF:
+        [.. MakeFtyp(), .. FullBox("meta", 0, 0, [.. MakeIinf(0, MakeInfe(2, 1, "Exif")), .. MakeIlocSingle(0, 1, 0, 0x7FFF_0000u, (0x7FFF_0000u, 64))])],
+        // Valid ftyp + meta whose iloc uses construction_method=1 without an idat box:
+        [.. MakeFtyp(), .. FullBox("meta", 0, 0, [.. MakeIinf(0, MakeInfe(2, 1, "Exif")), .. MakeIlocSingle(1, 1, 1, 0, (0, 64))])],
+        // Valid ftyp + meta whose iloc has 64-bit base_offset + extent_offset ulong overflow:
+        MakeOverflow64IlocHeic(MakeFtyp(), MakeIinf(0, MakeInfe(2, 1, "Exif"))),
+        // Valid ftyp + meta whose Exif payload has out-of-bounds exif_tiff_header_offset:
+        MakeBadTiffOffsetHeic(MakeFtyp())
+    ];
+    for (int i = 0; i < malformedHeics.Length; i++)
+        VerifyAllReaders($"malformed-heic-{i}", malformedHeics[i], null);
+
+    static byte[] MakeOverflow64IlocHeic(byte[] ftyp, byte[] iinf)
+    {
+        byte[] ilocBody = new byte[2 + 2 + 2 + 2 + 2 + 8 + 2 + 8 + 4];
+        ilocBody[0] = 0x84; // offset_size=8, length_size=4
+        ilocBody[1] = 0x80; // base_offset_size=8, index_size=0
+        BinaryPrimitives.WriteUInt16BigEndian(ilocBody.AsSpan(2, 2), 1); // item_count = 1
+        BinaryPrimitives.WriteUInt16BigEndian(ilocBody.AsSpan(4, 2), 1); // item_ID = 1
+        BinaryPrimitives.WriteUInt16BigEndian(ilocBody.AsSpan(6, 2), 0); // construction_method = 0
+        BinaryPrimitives.WriteUInt16BigEndian(ilocBody.AsSpan(8, 2), 0); // data_ref = 0
+        BinaryPrimitives.WriteUInt64BigEndian(ilocBody.AsSpan(10, 8), ulong.MaxValue - 5); // base_offset
+        BinaryPrimitives.WriteUInt16BigEndian(ilocBody.AsSpan(18, 2), 1); // extent_count = 1
+        BinaryPrimitives.WriteUInt64BigEndian(ilocBody.AsSpan(20, 8), 32); // extent_offset -> overflows ulong!
+        BinaryPrimitives.WriteUInt32BigEndian(ilocBody.AsSpan(28, 4), 64); // extent_length
+        return [.. ftyp, .. FullBox("meta", 1, 0, [.. iinf, .. FullBox("iloc", 1, 0, ilocBody)])];
+    }
+
+    static byte[] MakeBadTiffOffsetHeic(byte[] ftyp)
+    {
+        byte[] badPayload = new byte[32];
+        BinaryPrimitives.WriteUInt32BigEndian(badPayload.AsSpan(0, 4), 0x7FFF_FFF0u);
+        byte[] idat = Box("idat", badPayload);
+        byte[] iinf = MakeIinf(0, MakeInfe(2, 1, "Exif"));
+        byte[] iloc = MakeIlocSingle(1, 1, 1, 0, (0, (uint)badPayload.Length));
+        return [.. ftyp, .. FullBox("meta", 0, 0, [.. iinf, .. iloc, .. idat])];
+    }
+
+    // 3. Valid & malformed WebP (RIFF....WEBP with odd-sized preceding chunk padding, >64 KB preceding chunk, with & without "Exif\0\0").
+    VerifyAllReaders("webp-le-noprefix-odd-pad", MakeWebp("2026:07:23 09:45:00", bigEndian: false, includeExifPrefix: false, oddVp8Size: 13), new DateOnly(2026, 7, 23));
+    VerifyAllReaders("webp-be-prefix-75kb-odd", MakeWebp("2026:07:24 21:10:00", bigEndian: true, includeExifPrefix: true, oddVp8Size: 76_801), new DateOnly(2026, 7, 24));
+    VerifyAllReaders("webp-malformed-riff-size", [.. "RIFF"u8, 2, 0, 0, 0, .. "WEBPEXIF"u8], null);
+    VerifyAllReaders("webp-truncated-exif-chunk", [.. "RIFF"u8, 40, 0, 0, 0, .. "WEBPEXIF"u8, 200, 0, 0, 0, 1, 2, 3, 4], null);
+    VerifyAllReaders("riff-wave-not-webp", [.. "RIFF"u8, 16, 0, 0, 0, .. "WAVEfmt "u8, 4, 0, 0, 0, 0, 0, 0, 0], null);
+
+    // 4. JPEG with 80+ KB APP2 ICC profile (and 72 KB XMP APP1) before APP1 EXIF.
+    byte[] jpeg82kIcc = MakeJpegWithLargeLeadingSegments("2026:07:25 12:34:56", bigEndian: true, 0xE2, "ICC_PROFILE\0\x01\x02"u8, 82_000);
+    byte[] jpeg72kXmp = MakeJpegWithLargeLeadingSegments("2026:07:27 17:00:00", bigEndian: false, 0xE1, "http://ns.adobe.com/xap/1.0/\0"u8, 72_000);
+    VerifyAllReaders("jpeg-82kb-app2-icc", jpeg82kIcc, new DateOnly(2026, 7, 25));
+    VerifyAllReaders("jpeg-72kb-app1-xmp", jpeg72kXmp, new DateOnly(2026, 7, 27));
+
+    // 5. Windows folder scan with auto StartDate active: .heic/.heif/.webp/large-ICC .jpg on/after StartDate MUST be included!
+    var member = new Member("ivy", "Ivy", ["Ivy"], "person");
+    var albumInfo = new AlbumInfo(2, "Paper Coast", [member], Photos: 42, Newest: "2026-07-31");
+    var limits = new Limits(true, true, true, 10_000_000, 50, ["JPEG", "PNG", "HEIC", "HEIF", "WebP"]);
+    var dest = new Destination(new Uri("https://heic-dates.home.test/"), albumInfo, limits);
+    var startDay = albumInfo.SuggestedStartDate(hasHistory: false);
+    Check(startDay == new DateOnly(2026, 7, 1), "expected 2026-07-01 suggested start date");
+
+    var folderDir = Path.Combine(parentRoot, "w6-iphone-folder");
+    Directory.CreateDirectory(folderDir);
+    File.WriteAllBytes(Path.Combine(folderDir, "IMG_0001.HEIC"), MakeHeicCm0("2026:07:18 14:22:09", bigEndian: true, includeExifPrefix: true, leadingMdatPadding: 75_000));
+    File.WriteAllBytes(Path.Combine(folderDir, "IMG_0002.heif"), MakeHeicCm1Idat("2026:07:20 19:30:00", bigEndian: false, includeExifPrefix: false));
+    File.WriteAllBytes(Path.Combine(folderDir, "IMG_0003.webp"), MakeWebp("2026:07:23 09:45:00", bigEndian: true, includeExifPrefix: true, oddVp8Size: 70_001));
+    File.WriteAllBytes(Path.Combine(folderDir, "IMG_0004.jpg"), jpeg82kIcc);
+    File.WriteAllBytes(Path.Combine(folderDir, "IMG_OLD.HEIC"), MakeHeicCm0("2026:05:10 10:00:00", bigEndian: true, includeExifPrefix: true));
+    File.WriteAllBytes(Path.Combine(folderDir, "IMG_NODATE.HEIC"), [.. MakeFtyp(), .. Box("mdat", new byte[32])]);
+
+    var folderLib = Library.Scan(folderDir, takeout: false);
+    Check(folderLib.Photos.Count == 6, $"expected 6 folder photos, got {folderLib.Photos.Count}");
+    var folderSel = new Selection(folderLib, dest);
+    folderSel.SetStartDate(startDay);
+    Check(folderSel.BeforeStartDate == 2, $"expected 2 photos (old + undated) skipped by StartDate, got {folderSel.BeforeStartDate}");
+    foreach (string included in new[] { "IMG_0001.HEIC", "IMG_0002.heif", "IMG_0003.webp", "IMG_0004.jpg" })
+    {
+        var p = folderLib.Photos.Single(x => x.Relative == included);
+        Check(folderSel.CanChoose(p), $"folder StartDate must INCLUDE {included} (ExifDay={p.ExifDay})");
+        folderSel.Assign(p, [member]);
+    }
+    Check(folderSel.Count == 4, $"expected all 4 on/after-StartDate photos selected, got {folderSel.Count}");
+    Check(!folderSel.CanChoose(folderLib.Photos.Single(x => x.Relative == "IMG_OLD.HEIC")), "old .HEIC before StartDate skipped");
+    Check(!folderSel.CanChoose(folderLib.Photos.Single(x => x.Relative == "IMG_NODATE.HEIC")), "undated .HEIC skipped when StartDate active");
+
+    // 6. Takeout ZIP scan with StartDate active (JSON sidecars have people labels only, no photoTakenTime -> relies on embedded EXIF!).
+    var zipDir = Path.Combine(parentRoot, "w6-takeout-heic-zip");
+    Directory.CreateDirectory(zipDir);
+    var zipStamp = new DateTimeOffset(2026, 8, 1, 12, 0, 0, TimeSpan.Zero);
+    static void AddZipBytes(ZipArchive z, string entryPath, byte[] bytes, DateTimeOffset when)
+    {
+        var e = z.CreateEntry(entryPath, CompressionLevel.Fastest);
+        e.LastWriteTime = when;
+        using var s = e.Open();
+        s.Write(bytes, 0, bytes.Length);
+    }
+    const string PeopleOnlyJson = """{"people":[{"name":"Ivy"}]}""";
+    byte[] peopleJsonBytes = Encoding.UTF8.GetBytes(PeopleOnlyJson);
+    using (var z = ZipFile.Open(Path.Combine(zipDir, "takeout-20260801T000000Z-001.zip"), ZipArchiveMode.Create))
+    {
+        AddZipBytes(z, "Takeout/Google Photos/Photos from 2026/shot1.heic",
+            MakeHeicCm0("2026:07:19 08:15:00", bigEndian: false, includeExifPrefix: false, leadingMdatPadding: 76_800), zipStamp);
+        AddZipBytes(z, "Takeout/Google Photos/Photos from 2026/shot1.heic.json", peopleJsonBytes, zipStamp);
+
+        AddZipBytes(z, "Takeout/Google Photos/Photos from 2026/shot2.heic",
+            MakeHeicCm1Idat("2026:07:20 19:30:00", bigEndian: true, includeExifPrefix: true), zipStamp);
+        AddZipBytes(z, "Takeout/Google Photos/Photos from 2026/shot2.heic.json", peopleJsonBytes, zipStamp);
+
+        AddZipBytes(z, "Takeout/Google Photos/Photos from 2026/shot3.webp",
+            MakeWebp("2026:07:24 21:10:00", bigEndian: true, includeExifPrefix: true, oddVp8Size: 76_801), zipStamp);
+        AddZipBytes(z, "Takeout/Google Photos/Photos from 2026/shot3.webp.json", peopleJsonBytes, zipStamp);
+
+        AddZipBytes(z, "Takeout/Google Photos/Photos from 2026/shot4.jpg", jpeg82kIcc, zipStamp);
+        AddZipBytes(z, "Takeout/Google Photos/Photos from 2026/shot4.jpg.json", peopleJsonBytes, zipStamp);
+
+        AddZipBytes(z, "Takeout/Google Photos/Photos from 2025/old.heic",
+            MakeHeicCm0("2025:04:12 10:00:00", bigEndian: true, includeExifPrefix: true), zipStamp);
+        AddZipBytes(z, "Takeout/Google Photos/Photos from 2025/old.heic.json", peopleJsonBytes, zipStamp);
+    }
+
+    var zipLib = Library.Scan(zipDir, takeout: true);
+    try
+    {
+        Check(zipLib.Photos.Count == 5, $"expected 5 Takeout ZIP photos, got {zipLib.Photos.Count}");
+        var zipSel = new Selection(zipLib, dest);
+        zipSel.SetStartDate(startDay);
+        zipSel.Rules["Ivy"].Include = member;
+        zipSel.ApplyRules();
+        Check(zipSel.Count == 4 && zipSel.BeforeStartDate == 1,
+            $"Takeout ZIP StartDate must include all 4 July .heic/.webp/large-.jpg photos (got Count={zipSel.Count}, BeforeStartDate={zipSel.BeforeStartDate})");
+    }
+    finally
+    {
+        zipLib.ReleaseArchives();
+    }
+}
+
+static async Task CheckEmptyMemberConnectAndDeletedStatus(string parentRoot)
+{
+    // 1. AlbumClient.Connect succeeds when members is empty ([]), while still validating contract, album name, and any present members.
+    {
+        var server = new ResumeSimulated
+        {
+            OverrideMembers = [],
+            AlbumId = "alb-empty-fresh",
+            Generation = 1L,
+            RecordsSenders = true,
+            SupportsScans = true
+        };
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5));
+        var dest = await client.Connect("https://fresh.home.test/");
+        Check(dest.Info.Members.Length == 0 && dest.Info.Album == "Resume Demo", "Connect succeeds when members: []");
+
+        // Present members with bad fields or duplicate IDs are still rejected.
+        foreach (var badInfo in new[]
+        {
+            new AlbumInfo(1, "Wrong Contract", []),
+            new AlbumInfo(2, "   ", []),
+            new AlbumInfo(2, "Blank Member Id", [new Member("", "Ivy", [], "person")]),
+            new AlbumInfo(2, "Blank Member Name", [new Member("ivy", " ", [], "person")]),
+            new AlbumInfo(2, "Bad Member Kind", [new Member("ivy", "Ivy", [], "robot")]),
+            new AlbumInfo(2, "Duplicate Member Ids", [new Member("ivy", "Ivy", [], "person"), new Member("ivy", "Ivy 2", [], "pet")])
+        })
+        {
+            var badServer = new CustomInfoSimulated(badInfo);
+            using var badClient = new AlbumClient(badServer);
+            await Refused(() => badClient.Connect("https://bad.home.test/"), $"Connect must reject invalid info ({badInfo.Album})");
+        }
+
+        // Selection handles Members.Length == 0 cleanly without crashing.
+        var folder = Path.Combine(parentRoot, "w7-empty-members");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "a.jpg"), "photo-a");
+        File.WriteAllText(Path.Combine(folder, "a.jpg.json"), """{"people":[{"name":"Ivy"}]}""");
+        File.WriteAllText(Path.Combine(folder, "b.jpg"), "photo-b");
+        File.WriteAllText(Path.Combine(folder, "b.jpg.json"), """{"people":[{"name":"Oak"}]}""");
+        File.WriteAllText(Path.Combine(folder, "c.jpg"), "photo-c");
+
+        var lib = Library.Scan(folder, takeout: true);
+        var sel = new Selection(lib, dest);
+        Check(sel.MembersByGroup.Length == 0 && sel.PersonSenders.Length == 0, "empty MembersByGroup and PersonSenders");
+        Check(sel.ConflictingRuleMembers().Length == 0 && sel.AloneOnlyMemberNames().Length == 0, "empty conflict/alone helpers");
+        sel.SetSender("ivy");
+        Check(sel.SenderId == null && !sel.SenderChosen, "unknown sender ignored on empty-member album");
+        sel.SetSender(null);
+        Check(sel.SenderId == null && sel.SenderChosen, "Rather not say works on empty-member album");
+        sel.SetMemberWithOthers("ivy", true);
+        Check(!sel.IsMemberWithOthers("ivy"), "SetMemberWithOthers is safe no-op on empty-member album");
+
+        sel.Rules["Oak"].KeepOut = true;
+        sel.ApplyRules();
+        Check(sel.Count == 0 && sel.Blocked == 1, "Keep out still blocks on empty-member album while Count stays 0");
+
+        var photoC = lib.Photos.Single(p => p.Relative == "c.jpg");
+        await Refused(() => { sel.Assign(photoC, []); return Task.CompletedTask; }, "Assign([]) refused");
+        await Refused(() => { sel.Assign(photoC, [new Member("ivy", "Ivy", [], "person")]); return Task.CompletedTask; },
+            "Assign with non-album member refused");
+
+        // StateStore ExportState / RestoreFrom (even from a prior state that had member references) restores cleanly.
+        var sdir = Path.Combine(parentRoot, "w7-empty-state");
+        var store = new StateStore(sdir);
+        var priorWithStaleMember = sel.ExportState() with
+        {
+            Rules = [new SavedRule("Ivy", "ivy", false), new SavedRule("Oak", null, true)],
+            Choices = [new SavedChoice("c.jpg", ["ivy"], "2026-07-10T12:00:00")],
+            SenderId = "ivy",
+            SenderChosen = true,
+            WithOthersMembers = ["ivy"]
+        };
+        store.Save(priorWithStaleMember);
+        var restored = new Selection(lib, dest);
+        restored.RestoreFrom(store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!);
+        Check(restored.Count == 0 && restored.Blocked == 1 && restored.SenderId == null && !restored.SenderChosen,
+            "RestoreFrom drops stale member choices/rules cleanly when album has 0 members");
+
+        await Refused(() => client.Compare(restored, "w7-key"), "Compare with 0 selected photos refused cleanly");
+        await Refused(() => client.SendWithState(restored, "w7-key", store, null, default), "SendWithState with 0 selected photos refused cleanly");
+    }
+
+    // 2. PollBatch, Send, SendWithState, and interrupted-batch resume accept "deleted" file status cleanly.
+    {
+        var folder = Path.Combine(parentRoot, "w7-deleted-status");
+        var sdir = Path.Combine(parentRoot, "w7-deleted-state");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "p1.jpg"), "deleted-1");
+        File.WriteAllText(Path.Combine(folder, "p2.jpg"), "deleted-2");
+        File.WriteAllText(Path.Combine(folder, "p3.jpg"), "deleted-3");
+
+        var server = new ResumeSimulated { AlbumId = "alb-del", Generation = 1L, TallyStatusesOnFinish = true };
+        var store = new StateStore(sdir);
+        using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5));
+        var dest = await client.Connect("https://deleted.home.test/");
+        var lib = Library.Scan(folder, takeout: false);
+        var sel = new Selection(lib, dest);
+        var ivy = dest.Info.Members[0];
+        foreach (var p in lib.Photos) sel.Assign(p, [ivy]);
+
+        string key = lib.LibraryId("w7-key");
+        string p1Id = Library.Digest(key + "\np1.jpg");
+        string p2Id = Library.Digest(key + "\np2.jpg");
+        string p3Id = Library.Digest(key + "\np3.jpg");
+        server.FileStatusOverrides[p2Id] = "deleted";
+        server.FileStatusOverrides[p3Id] = "removed";
+
+        // Fresh SendWithState with "ready" + "deleted" + "removed".
+        var outcome = await client.SendWithState(sel, "w7-key", store, null, default);
+        Check(outcome.Summary == new Summary(1, 2, 0, 0),
+            $"expected 1 added and 2 alreadyInAlbum (deleted + removed), got {outcome.Summary}");
+        var saved = store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!;
+        Check(saved.Receipts[p1Id].Outcome == "confirmed"
+            && saved.Receipts[p2Id].Outcome == "confirmed"
+            && saved.Receipts[p3Id].Outcome == "confirmed",
+            "deleted status recorded as confirmed receipt matching removed/duplicate");
+
+        // Direct Send() also accepts "deleted" in PollBatch.
+        var directServer = new ResumeSimulated { TallyStatusesOnFinish = true };
+        directServer.FileStatusOverrides[p2Id] = "deleted";
+        using var directClient = new AlbumClient(directServer, retryDelay: TimeSpan.FromMilliseconds(5));
+        var directDest = await directClient.Connect("https://deleted-direct.home.test/");
+        var directSel = new Selection(lib, directDest);
+        foreach (var p in lib.Photos) directSel.Assign(p, [directDest.Info.Members[0]]);
+        var directSummary = await directClient.Send(directSel, "w7-key", null, default);
+        Check(directSummary == new Summary(2, 1, 0, 0), $"direct Send with deleted file expected Summary(2,1,0,0), got {directSummary}");
+
+        // Interrupted batch resume where photo 1 settled to "deleted" before reopen.
+        var resumeFolder = Path.Combine(parentRoot, "w7-deleted-resume");
+        var resumeSdir = Path.Combine(parentRoot, "w7-deleted-resume-state");
+        Directory.CreateDirectory(resumeFolder);
+        File.WriteAllText(Path.Combine(resumeFolder, "r1.jpg"), "res-1");
+        File.WriteAllText(Path.Combine(resumeFolder, "r2.jpg"), "res-2");
+        var resumeServer = new ResumeSimulated { AlbumId = "alb-del-res", Generation = 2L, TallyStatusesOnFinish = true };
+        var resumeStore = new StateStore(resumeSdir);
+        var resumeLib = Library.Scan(resumeFolder, takeout: false);
+        string rKey = resumeLib.LibraryId("w7-res-key");
+        string r1Id = Library.Digest(rKey + "\nr1.jpg");
+        string r2Id = Library.Digest(rKey + "\nr2.jpg");
+        resumeServer.FileStatusOverrides[r1Id] = "deleted";
+
+        using (var c1 = new AlbumClient(resumeServer, retryDelay: TimeSpan.FromMilliseconds(5)))
+        {
+            var d1 = await c1.Connect("https://deleted-resume.home.test/");
+            var s1 = new Selection(resumeLib, d1);
+            foreach (var p in resumeLib.Photos) s1.Assign(p, [d1.Info.Members[0]]);
+            using var cts = new CancellationTokenSource();
+            resumeServer.AfterUploads = 1;
+            resumeServer.OnHitUpload = cts.Cancel;
+            try { await c1.SendWithState(s1, "w7-res-key", resumeStore, null, cts.Token); throw new Exception("interrupt missed"); }
+            catch (OperationCanceledException) { }
+            resumeServer.OnHitUpload = null;
+            resumeServer.AfterUploads = 0;
+        }
+
+        using (var c2 = new AlbumClient(resumeServer, retryDelay: TimeSpan.FromMilliseconds(5)))
+        {
+            var d2 = await c2.Connect("https://deleted-resume.home.test/");
+            var s2 = new Selection(Library.Scan(resumeFolder, takeout: false), d2);
+            s2.RestoreFrom(resumeStore.Load(d2.Address, d2.Info.AlbumId, d2.Info.Generation)!);
+            var resumedOutcome = await c2.SendWithState(s2, "w7-res-key", resumeStore, null, default);
+            Check(resumedOutcome.Summary == new Summary(1, 1, 0, 0) && resumeServer.BatchesCreated == 1 && resumeServer.TotalUploads == 2,
+                $"resume with already-received deleted file failed: summary={resumedOutcome.Summary}, batches={resumeServer.BatchesCreated}, uploads={resumeServer.TotalUploads}");
+            var afterResume = resumeStore.Load(d2.Address, d2.Info.AlbumId, d2.Info.Generation)!;
+            Check(afterResume.Pending == null && afterResume.Receipts[r1Id].Outcome == "confirmed" && afterResume.Receipts[r2Id].Outcome == "confirmed",
+                "resumed batch with deleted file cleared pending and confirmed receipts");
+        }
+
+        // Unknown file status is still rejected by PollBatch.
+        var unknownServer = new ResumeSimulated();
+        unknownServer.FileStatusOverrides[p1Id] = "bogus-status";
+        using var unknownClient = new AlbumClient(unknownServer, retryDelay: TimeSpan.FromMilliseconds(5));
+        var unknownDest = await unknownClient.Connect("https://unknown-status.home.test/");
+        var unknownSel = new Selection(lib, unknownDest);
+        unknownSel.Assign(lib.Photos.Single(p => p.Relative == "p1.jpg"), [unknownDest.Info.Members[0]]);
+        await Refused(() => unknownClient.Send(unknownSel, "w7-key", null, default), "PollBatch must reject unknown file status");
+    }
+}
+
+sealed class NonSeekableReadStream(byte[] data, int maxChunk = 97) : Stream
+{
+    private int pos;
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override void Flush() { }
+    public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+    public override int Read(Span<byte> buffer)
+    {
+        if (pos >= data.Length || buffer.Length == 0) return 0;
+        int n = Math.Min(Math.Min(buffer.Length, maxChunk), data.Length - pos);
+        data.AsSpan(pos, n).CopyTo(buffer);
+        pos += n;
+        return n;
+    }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+}
+
+sealed class CustomInfoSimulated(AlbumInfo info) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        object payload = request.RequestUri!.AbsolutePath == "/api/import/info"
+            ? info
+            : new Limits(true, true, true, 5000, 10, ["JPEG"]);
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+        });
+    }
+}
+
 sealed class ExactUpdateSimulated : HttpMessageHandler
 {
     private sealed record StoredPhoto(string Target, string Sha, HashSet<string> Members);
@@ -3003,6 +3695,8 @@ sealed class ResumeSimulated : HttpMessageHandler
     public int AfterUploads;
     public bool RecordsSenders;
     public bool SupportsScans;
+    public Member[]? OverrideMembers;
+    public bool TallyStatusesOnFinish;
     public string? AlbumId;
     public long? Generation;
     public string? RejectBody;
@@ -3036,7 +3730,7 @@ sealed class ResumeSimulated : HttpMessageHandler
         switch (path)
         {
             case "/api/import/info":
-                return Reply(new AlbumInfo(2, "Resume Demo", [
+                return Reply(new AlbumInfo(2, "Resume Demo", OverrideMembers ?? [
                     new Member("ivy", "Ivy", [], "person"),
                     new Member("kit", "Kit", [], "person"),
                     new Member("pip", "Pip", [], "pet")
@@ -3117,6 +3811,22 @@ sealed class ResumeSimulated : HttpMessageHandler
                     FinishScans[id] = (yr, pScans.GetProperty("folder").GetString()!);
                 }
                 if (FinishCalls == 1) FirstBatchFinishedIds.Add(id);
+            }
+            if (TallyStatusesOnFinish)
+            {
+                int added = 0, already = 0, waiting = 0, failed = 0;
+                foreach (var photoItem in photoItems)
+                {
+                    string id = photoItem.GetProperty("id").GetString()!;
+                    switch (FileStatusOverrides.GetValueOrDefault(id, "ready"))
+                    {
+                        case "deleted" or "removed" or "duplicate" or "dismissed": already++; break;
+                        case "similar" or "document": waiting++; break;
+                        case "error": failed++; break;
+                        default: added++; break;
+                    }
+                }
+                return Reply(new Summary(added, already, waiting, failed));
             }
             return Reply(new Summary(photoItems.Length, 0, 0, 0));
         }

@@ -202,6 +202,21 @@ public partial class MainWindow
     {
         Tags.Children.Clear();
         var members = selection!.MembersByGroup;
+        ApplyCheckedButton.IsEnabled = members.Length > 0;
+        if (members.Length == 0)
+        {
+            Tags.Children.Add(new TextBlock
+            {
+                Text = Strings.T(
+                    "No family members or pets in this album yet. Add them in the album settings and reconnect before tagging photos.",
+                    "У цьому альбомі ще немає членів сім’ї чи улюбленців. Додайте їх у налаштуваннях альбому й під’єднайтеся знову, перш ніж позначати фото."),
+                Foreground = Brushes.DarkSlateGray,
+                Margin = new Thickness(0, 4, 0, 6),
+                TextWrapping = TextWrapping.Wrap
+            });
+            UpdateTagsAloneWarning();
+            return;
+        }
         bool multiGroup = members.Select(m => m.EffectiveGroup).Distinct().Count() > 1;
         string? lastGroup = null;
         foreach (var member in members)

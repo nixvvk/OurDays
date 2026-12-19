@@ -287,10 +287,12 @@ public sealed class AlbumClient : IDisposable
     {
         var url = Origin(address);
         var info = await CheckedRequest<AlbumInfo>(new(url, "api/import/info"), null, HttpStatusCode.OK, stop);
-        if (info.Contract != 2 || string.IsNullOrWhiteSpace(info.Album) || info.Members.Length == 0 ||
+        if (info.Contract != 2 || string.IsNullOrWhiteSpace(info.Album) || info.Members == null ||
+            (info.AlbumId != null && string.IsNullOrWhiteSpace(info.AlbumId)) ||
+            (info.Generation != null && (string.IsNullOrWhiteSpace(info.AlbumId) || info.Generation < 0)) ||
             info.Members.Any(m => m == null || string.IsNullOrWhiteSpace(m.Id) || string.IsNullOrWhiteSpace(m.Name) ||
-                m.Kind is not ("pet" or "person")) || info.Members.DistinctBy(m => m.Id).Count() != info.Members.Length)
-            throw new ImportProblem("Connect to an Our Days v2 album with at least one family member.");
+                m.Kind is not ("pet" or "person")) || info.Members.DistinctBy(m => m.Id, StringComparer.Ordinal).Count() != info.Members.Length)
+            throw new ImportProblem("Connect to an Our Days v2 album.");
         var limits = await CheckedRequest<Limits>(new(url, "api/uploads/status"), null, HttpStatusCode.OK, stop);
         if (!limits.Enabled || !limits.IndexReady || !limits.KeepsOriginals || limits.MaxFileBytes <= 0 ||
             limits.MaxBatch <= 0 || limits.Formats.Length == 0)
@@ -805,7 +807,7 @@ public sealed class AlbumClient : IDisposable
             bool idsOk = allowExtraFiles ? requiredIds.All(ids.Contains) : ids.SetEquals(requiredIds);
             if (!idsOk) throw Unexpected();
             if (state.Files.Any(f => f.Status is not ("queued" or "processing" or "ready" or "duplicate"
-                or "similar" or "document" or "removed" or "error" or "published" or "dismissed"))) throw Unexpected();
+                or "similar" or "document" or "removed" or "error" or "published" or "dismissed" or "deleted"))) throw Unexpected();
             if (state.Files.All(f => f.Status is not ("queued" or "processing"))) return state;
             if (DateTime.UtcNow > deadline) throw new ImportProblem("Checks are taking longer than expected. Retry later.");
             await Task.Delay(750, stop);
@@ -904,6 +906,7 @@ public sealed class AlbumClient : IDisposable
             {
                 "similar" or "document" => "waiting",
                 "error" => "failed",
+                "ready" or "published" or "duplicate" or "dismissed" or "deleted" or "removed" => "confirmed",
                 _ => "confirmed"
             };
             receipts[item.Id] = new SavedReceipt(item.Choice.Photo.Revision, outcome);
