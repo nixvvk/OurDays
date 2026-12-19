@@ -735,6 +735,11 @@ def metadata(im):
  data.update(_embedded_location(im,exif))
  return data
 
+def edited_event(event):
+ """A trip that gains another photo or changes to a day is no longer a short trip."""
+ if event.get('kind')!='trip' or len(event['photos'])!=1:event.pop('shortTrip',None)
+ return json.dumps(event)
+
 def archive_readers():
  """The two functions of the album service that say where the first archive is read from (its files, or the database
  once it was folded in), so that this module and the service always read the same one."""
@@ -1619,7 +1624,7 @@ class UploadStore:
     else:p.pop('onTrip',None)
    dst['photos']+=src['photos'];dst['photos'].sort(key=lambda p:p['date']);dst['start']=dst['photos'][0]['date'][:10];dst['end']=dst['photos'][-1]['date'][:10];dst.setdefault('cover',dst['photos'][0]['id'])
    dst['hiddenPhotos']=list(dict.fromkeys(dst.get('hiddenPhotos',[])+sorted(hidden)))
-   con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,json.dumps(dst)));con.execute('DELETE FROM upload_events WHERE id=?',(source,))
+   con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,edited_event(dst)));con.execute('DELETE FROM upload_events WHERE id=?',(source,))
    stacks_follow(con,source,into,[p['id'] for p in src['photos']])
   return {'ok':True,'id':into,'moved':len(src['photos'])}
  def move_photos(self,source,into,ids,title='',place='',kind='day',on_trip=False):
@@ -1667,7 +1672,7 @@ class UploadStore:
    dst['photos']+=moving;dst['photos'].sort(key=lambda p:p['date']);dst['hiddenPhotos']=list(dict.fromkeys(dst.get('hiddenPhotos',[])+sorted(hidden)))
    dst['start']=dst['photos'][0]['date'][:10];dst['end']=dst['photos'][-1]['date'][:10]
    if dst.get('cover') not in {p['id'] for p in dst['photos']}:dst['cover']=dst['photos'][0]['id']
-   con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,json.dumps(dst)))
+   con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,edited_event(dst)))
    if src['photos']:
     src['start']=src['photos'][0]['date'][:10];src['end']=src['photos'][-1]['date'][:10]
     if src.get('cover') not in {p['id'] for p in src['photos']}:src['cover']=src['photos'][0]['id']
@@ -1684,7 +1689,7 @@ class UploadStore:
     con.execute('BEGIN IMMEDIATE');row=con.execute('SELECT payload FROM upload_events WHERE id=?',(into,)).fetchone()
     if not row:raise LookupError('Event not found')
     dst=json.loads(row[0]);changed=regroup_fields(dst,title,place,kind)
-    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,json.dumps(dst)))
+    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,edited_event(dst)))
    return {'ok':True,'id':into,'moved':0,'retitled':changed}
   store=getattr(self,'edits_store',None)
   existing={e['id']:e for e in self.events()}
@@ -1713,7 +1718,7 @@ class UploadStore:
     dst['start']=dst['photos'][0]['date'][:10];dst['end']=dst['photos'][-1]['date'][:10]
     if dst.get('cover') not in {p['id'] for p in dst['photos']}:dst['cover']=src.get('cover') if src.get('cover') in {p['id'] for p in moving} else dst['photos'][0]['id']
     dst.setdefault('absorbed',[]).append({'id':source,'title':src['title'],'base':is_base,'photos':[p['id'] for p in moving]})
-    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,json.dumps(dst)))
+    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,edited_event(dst)))
     con.execute('DELETE FROM upload_events WHERE id=?',(source,))
     stacks_follow(con,source,into,[p['id'] for p in src['photos']])
   if is_base:
@@ -1947,7 +1952,7 @@ class UploadStore:
     con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)),status='published' WHERE id=?",(json.dumps({'as':r['status'],'batch':batch,'behind':twin}),ident))
    for ident,e in rows.items():
     e['photos'].sort(key=lambda p:p['date']);e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10];e.setdefault('cover',e['photos'][0]['id'])
-    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(ident,json.dumps(e)))
+    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(ident,edited_event(e)))
    if published_ids:
     try:from . import processing
     except ImportError:import processing
@@ -2146,7 +2151,7 @@ class UploadStore:
    with self.connect() as con:rows={r[0]:json.loads(r[1]) for r in con.execute("SELECT key,value FROM settings WHERE key IN ('grouping.bridgeKm','grouping.weeklyHomeGroups')")}
   except sqlite3.OperationalError:rows={}
   return float(rows.get('grouping.bridgeKm',BRIDGE_KM)),bool(rows.get('grouping.weeklyHomeGroups',WEEKLY))
- def auto_groups(self,photos,tag,off_trip=frozenset(),*,rules=None,data=None,review=None,choices=None,inferred=None):
+ def auto_groups(self,photos,tag,off_trip=frozenset(),*,rules=None,data=None,review=None,choices=None,inferred=None,reserved=()):
   """Where new photos go when nobody is asked. `photos`: [{'id','date','people', and 'lat','lon' when known}].
   Use the dated home for each located photo and separate simultaneous stops.
   A single away photo qualifies. A date or face never assigns an unlocated photo to a trip.
@@ -2203,7 +2208,7 @@ class UploadStore:
    they were taken close by."""
    d=D(p['date'][:10])
    for g in reversed(pool):
-    if g['target'] or g['id'] or g['title'] or g.get('away') or g['name']!=name or g['place']!=place or not g['start']:continue
+    if g.get('review') or g.get('separate') or g['target'] or g['id'] or g['title'] or g.get('away') or g['name']!=name or g['place']!=place or not g['start']:continue
     step=distance(p,g['photos'][-1])
     if g['start']<=d<=g['end'] or (0<(d-g['end']).days<=run and (d-g['start']).days<=14 and step is not None and step<120):return g
    return fresh(name=name,place=place)
@@ -2218,9 +2223,6 @@ class UploadStore:
    if not points:return False
    same_day=[q for q in points if q['date'][:10]==p['date'][:10]]
    if same_day:
-    camera=data.get(p['id'],(None,None))[0]
-    cameras={data[q['id']][0] for q in same_day if q['id'] in data and data[q['id']][0]}
-    if camera and cameras and camera not in cameras:return False
     first=sorted(same_day,key=order)[:3]
     centre=min(first,key=lambda q:sum(distance(q,r) for r in first))
     return distance(centre,p)<=35
@@ -2248,27 +2250,39 @@ class UploadStore:
    else:
     g=closest([g for g in near if (not is_trip(g) or (not home and p['id'] not in off_trip)) and gap(g,d)==0 and within(g,p,35)],p) or plain(p,'',place_of(p))
    put(g,p)
+  # A single inaccurate fix cannot recruit a second photo to promote itself.
+  for g in pool:
+   if g.get('away') and len(g['photos'])==1:
+    error=data.get(g['photos'][0]['id'],(None,None))[1]
+    if error and error>1000:g['away']=False
   evidence=trip_evidence.Evidence(pool,data,lambda p:whereabouts(p,homes,away_km))
   uncertain={}
   for p in sorted((p for p in photos if not located(p)),key=order):
    d=D(p['date'][:10]);home=home_on(p['date'],homes);near=around(d)
-   target=evidence.target(p,distance) if home and p['id'] not in off_trip else None
+   previous=p.get('groupChoice')
+   if previous=='separate' or (previous=='home' and not home):
+    put(fresh(separate=True),p)
+    continue
+   if previous=='home':
+    put(week(home,d) if weekly else plain(p,home['name'],home['place'],0),p)
+    continue
+   target=evidence.target(p,distance) if home and p['id'] not in off_trip and p['date'][:10] not in reserved else None
    if target is not None:
     inferred.add(p['id'])
     put(target,p)
     continue
-   if home and any(is_trip(g) and gap(g,d)==0 for g in near):
+   if home and (p['date'][:10] in reserved or any(is_trip(g) and gap(g,d)==0 for g in near)):
     if d not in uncertain:uncertain[d]=fresh(review=True)
     g=uncertain[d]
    else:
-    everyday=[g for g in near if not is_trip(g) and not g.get('review') and gap(g,d)==0]
+    everyday=[g for g in near if not is_trip(g) and not g.get('review') and not g.get('separate') and gap(g,d)==0]
     g=everyday[0] if len(everyday)==1 else week(home,d) if home and weekly else plain(p,home['name'],home['place'],0) if home else plain(p,'','')
    put(g,p)
   if review is not None:
    def at_home(p):
     home=home_on(p['date'],homes)
     return week(home,D(p['date'][:10])) if weekly else plain(p,home['name'],home['place'],0)
-   pending,used=trip_evidence.choose(pool,choices or {},at_home,put)
+   pending,used=trip_evidence.choose(pool,choices or {},at_home,put,lambda:fresh(separate=True))
    review.update(pending=pending,used=used,short=[])
   out=[];n=0
   for g in pool:
@@ -2276,16 +2290,12 @@ class UploadStore:
    if g['target']:out.append({'target':g['target'],'title':'','place':g['place'],'kind':g['kind'],'notes':'','photoIds':g['photoIds']});continue
    place=g['place'] if g['place'] not in (PLACE_UNSET,NO_LOCATION) else '';days=span(g['start'],g['end']);ident=g['id'];kind='day'
    title=g['title'] or (g['name'] or place or ('Family day' if g['start']==g['end'] else 'Family days'))+' · '+days
-   if g.get('away') and len(g['photos'])==1:
+   if g.get('away') and len(g['photos'])==1 and review is not None:
     p=g['photos'][0]
-    error=data.get(p['id'],(None,None))[1]
-    if error and error>1000:
-     g['away']=False
-    elif review is not None:
-     review['short'].append(dict(photo=p['id'],date=p['date'],place=place))
-     if (choices or {}).get(p['id'])=='confirm':
-      p['onTrip']=True
-      review['used'].add(p['id'])
+    review['short'].append(dict(photo=p['id'],date=p['date'],place=place))
+    if (choices or {}).get(p['id'])=='confirm':
+     p['onTrip']=True
+     review['used'].add(p['id'])
    if g.get('away'):
     kind='trip';ident='uploaded-event-trip-%s-%s'%(g['start'].isoformat(),tag[:8])
     while ident in taken:n+=1;ident='uploaded-event-trip-%s-%s-%d'%(g['start'].isoformat(),tag[:8],n)

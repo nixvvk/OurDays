@@ -280,7 +280,16 @@ class ImportTests(unittest.TestCase):
   self.assertEqual(classify(route[:1])[0]['before'],'day')
   data['upload-before']=('a',1000)
   self.assertEqual(len(classify(route[:1])[2]['short']),1)
-  self.assertEqual(len(classify(route[:1]+[shot('parallel','13:05',self.AWAY,'b')])[2]['short']),2)
+  together=route[:1]+[shot('parallel','13:05',self.AWAY,'b')]
+  for order in (together,together[::-1]):
+   groups=self.store.auto_groups(order,'tag',rules=rules,data=data,review={})
+   self.assertEqual([(g['kind'],g['photoIds']) for g in groups],[('trip',['before','parallel'])])
+  self.assertEqual(len(classify(route[:1]+[shot('distant','13:05',self.FAR,'b')])[2]['short']),2)
+  data['upload-before']=('a',1001)
+  kinds,inferred,review=classify(route[:2]+[shot('home','12:00',self.HOME,'b')])
+  self.assertNotIn('trip',kinds.values())
+  self.assertFalse(inferred)
+  self.assertFalse(review['pending']+review['short'])
 
  def test_partial_week_two_journeys_and_no_name_only_placement(self):
   homes=u.clean_homes(self.SETTINGS['homes'])

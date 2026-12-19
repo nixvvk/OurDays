@@ -73,6 +73,8 @@ def manual(db):
 def only_kind(before, after):
     """Prove that undo cannot invalidate a referencing stack, series or cover."""
     left, right = json.loads(before), json.loads(after)
+    left.pop('shortTrip', None)
+    right.pop('shortTrip', None)
     return (left.pop('kind', None) in ('day', 'trip') and right.pop('kind', None) in ('day', 'trip')
             and left == right)
 
@@ -85,12 +87,29 @@ def regroup(db, uploads, group, homes, hidden, choices=None):
     locked, fixed = protected(db), manual(db)
     original, photos, owner, taken = {}, {}, {}, set()
     retained, conflicts = {}, []
+    reserved, fixed_short, confirmed = set(), [], set()
+    observations = trip_evidence.metadata(db)
+
+    def reserve(e, key, raw):
+        if e.get('deleted') or e.get('kind')!='trip':
+            return
+        visible = [p for p in e['photos'] if p['id'] not in hidden and p['id'] not in e.get('hiddenPhotos',())]
+        reserved.update(p['date'][:10] for p in visible if p.get('date'))
+        # A manual title or cover must not strand the sole photo outside the feed.
+        if len(e['photos'])==1 and visible and e.get('shortTrip'):
+            p = visible[0]
+            fixed_short.append(dict(photo=p['id'],date=p['date'],place=e.get('place',''),thumb=p['thumb']))
+            if (choices or {}).get(p['id'])=='confirm':
+                confirmed.add(p['id'])
+                e.pop('shortTrip')
+                retained[key] = (raw,json.dumps(e))
     for key, raw in db.execute('SELECT id,payload FROM upload_events ORDER BY id'):
         taken.add(key)
         e = json.loads(raw)
         if (key in fixed or not key.startswith('uploaded-event-') or e.get('titleSource')!='auto'
             or any(e.get(k) for k in ('notes','absorbed','manualGroup','hiddenPhotos','deleted','datePrecision'))
-            or any(p.get('onTrip') or p.get('groupChoice') or p['id'] in hidden or not p['id'].startswith('upload-') for p in e['photos'])):
+            or any(p.get('onTrip') or p.get('groupChoice') is True or p['id'] in hidden or not p['id'].startswith('upload-') for p in e['photos'])):
+            reserve(e,key,raw)
             continue
         if key in locked:
             # Never move the frames inside a referenced event.
@@ -101,7 +120,15 @@ def regroup(db, uploads, group, homes, hidden, choices=None):
             places = set(places)
             kind = 'trip' if places=={'away'} else 'day' if places=={'home'} else None
             if kind and e.get('kind') in ('day','trip') and e['kind']!=kind:
-                retained[key] = (raw,json.dumps(dict(e,kind=kind)))
+                e['kind'] = kind
+                if kind=='day':
+                    e.pop('shortTrip',None)
+                elif len(e['photos'])==1:
+                    if (observations.get(e['photos'][0]['id'],(None,None))[1] or 0)>1000:
+                        continue
+                    e['shortTrip']=True
+                retained[key] = (raw,json.dumps(e))
+            reserve(e,key,raw)
             continue
         original[key] = raw
         for p in e['photos']:
@@ -110,8 +137,8 @@ def regroup(db, uploads, group, homes, hidden, choices=None):
     rules = (homes,group['awayKm'],group['bridgeKm'],group['weeklyHomeGroups'])
     review,inferred = {},set()
     groups = uploads.auto_groups(list(photos.values()),digest(sorted(photos)),rules=rules,
-        data=trip_evidence.metadata(db),review=review,choices=choices,inferred=inferred)
-    if set(choices or {})!=review.pop('used'):
+        data=observations,review=review,choices=choices,inferred=inferred,reserved=reserved)
+    if set(choices or {})!=review.pop('used') | confirmed:
         raise FileExistsError
     for p in photos.values():
         p.pop('locationInferred',None)
@@ -119,6 +146,7 @@ def regroup(db, uploads, group, homes, hidden, choices=None):
             p['locationInferred']=True
     for row in review['pending']+review['short']:
         row['thumb']=photos[row['photo']]['thumb']
+    review['short'].extend(fixed_short)
     result = {}
     moved = 0
     for g in groups:
@@ -189,7 +217,10 @@ def change(admin, db, action, body, stamp, *, retry=3):
         changed = before.keys() | after.keys()
         current = {i:raw for i,raw in db.execute('SELECT id,payload FROM upload_events') if i in changed}
         safe = {i for i in current.keys() & before.keys() if only_kind(before[i],current[i])}
-        if ({i:digest(raw) for i,raw in current.items()}!=after or changed & manual(db)
+        # A short-trip confirmation leaves all manual edits and references untouched.
+        markers = {i for i in safe if json.loads(before[i]).get('shortTrip') and
+                   dict(json.loads(current[i]),shortTrip=True)==json.loads(before[i])}
+        if ({i:digest(raw) for i,raw in current.items()}!=after or (changed & manual(db))-markers
                 or (changed & protected(db))-safe):
             raise FileExistsError
         db.execute("DELETE FROM settings WHERE key LIKE 'grouping.%'")

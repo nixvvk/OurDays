@@ -88,7 +88,7 @@ class Evidence:
         return left if left is right and distance(a,b)<=1 else None
 
 
-def choose(groups, choices, home, put):
+def choose(groups, choices, home, put, separate):
     """Offer server-derived destinations. Never accept a raw target from a client."""
     pending = []
     used = set()
@@ -105,17 +105,15 @@ def choose(groups, choices, home, put):
             if not pick:
                 continue
             used.add(p['id'])
-            if pick=='separate':
-                p['groupChoice']=True
-                continue
-            selected = home(p) if pick=='home' else targets.get(pick)
+            selected = separate() if pick=='separate' else home(p) if pick=='home' else targets.get(pick)
             if not selected:
                 raise FileExistsError
             g['photos'].remove(p)
             short = p['id'].removeprefix('upload-')
             g['photoIds'].remove(short)
-            p['groupChoice']=True
-            if pick!='home':
+            if pick in ('home','separate'):
+                p['groupChoice']=pick
+            else:
                 p['onTrip']=True
             put(selected,p)
     return pending,used
