@@ -31,6 +31,12 @@ Leave this tab open for a completion message. Where browser notifications are av
 - Edits private home places and trip grouping rules with preview and Undo ("Homes and trips"), the family list ("Family"), the album name, caption and design template (Light, Dark, Christmas) ("Album settings"), the backup folder ("Backup"), and the administrators ("Administrators").
 - Lists recorded imports with senders and reversible hide/undo controls, plus the last 200 actions ("Activity log").
 
+## Pets
+
+Choose **Pets** to review marked animal photos across imports. Tick matching pictures in one or several groups, leave mistakes unticked and select a pet or enter a new name. Save to give the selected photos one name. **Correct a pet label** removes a label assigned here. Original library tags are preserved.
+
+**Examples from each import** counts visible single-pet examples, unnamed photos and waiting uploads by batch. Waiting photos still need a separate decision in **Sort imports**. A hint compares similar frames against named pet photos from any import. Different views may have no match. The separate face review uses its own confirmed boxes.
+
 ## What it does not do
 
 - It cannot delete a removed event for good. "Removed events" offers only "Restore event".
@@ -278,6 +284,12 @@ Copy a latitude and longitude together from a map and paste into either coordina
 | Home places (label, place, coordinates, optional from/until dates) | Private list of where the family lived, used to tell trips apart from everyday home days. Visible only to signed-in administrators and cleared on sign-out. | Edit again or "Undo last grouping change" |
 | "Distance that counts as away (km, 1–2000)" and "Group everyday photos near home by week" | Grouping rules applied across the album while preserving manual event titles, splits and merges. | Edit again or "Undo last grouping change" |
 | "Preview changes" → "Apply changes" | Shows visible event and trip totals before and after the change, plus the number of visible photos moving between events (`POST /api/admin/homes/preview`). An existing day can become a trip even when no photo moves. Editing any field clears the preview. Only Apply changes saves the rules and regroups photos (`POST /api/admin/homes/apply`). | "Undo last grouping change" (`POST /api/admin/homes/undo`) |
+
+#### Pets (`#admin-pets`)
+
+Choose **Pets** to review marked animal photos across imports. Tick matching pictures in one or several groups, leave mistakes unticked and select a pet or enter a new name. Save to give the selected photos one name. **Correct a pet label** removes a label assigned here. Original library tags are preserved.
+
+**Examples from each import** counts visible single-pet examples, unnamed photos and waiting uploads by batch. Waiting photos still need a separate decision in **Sort imports**. A hint compares similar frames against named pet photos from any import. Different views may have no match. The separate face review uses its own confirmed boxes.
 
 #### Family (`#admin-members`)
 

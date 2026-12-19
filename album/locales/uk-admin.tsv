@@ -1212,3 +1212,28 @@ Checking photo counts…	Підраховуємо фото…
 Some published uploads have no event. Check the album before making changes.	Деякі опубліковані фото не мають події. Перевірте альбом, перш ніж вносити зміни.
 Could not check the counts. Close and reopen to retry.	Не вдалося підрахувати фото. Закрийте й відкрийте знову.
 Each visible picture in a stack counts. Published uploads can include hidden photos and photos in removed events.	Кожен видимий знімок у серії враховано. Серед опублікованих завантажень можуть бути приховані фото та фото з видалених подій.
+Choose photos from one or more groups to give them the same name. Untick any wrong photos. Similar photos are suggestions only.	Виберіть фото з однієї чи кількох груп, щоб дати їм одне ім’я. Зніміть позначки з зайвих фото. Схожість лише допомагає з вибором.
+Examples from each import	Приклади з кожного імпорту
+Correct a pet label	Виправити ім’я тварини
+A name does not publish a waiting photo. Check it in	Фото з черги залишиться неопублікованим. Перевірте його в розділі
+Existing pet	Знайома тварина
+Or name a new pet	Або ім’я нової тварини
+Save pet labels	Зберегти імена тварин
+Choose up to 200 photos at a time.	Можна вибрати до 200 фото за раз.
+Pet photo	Фото тварини
+Waiting for review	Чекає на перевірку
+Photos in group ·	Фото у групі ·
+Possible match ·	Можливий збіг ·
+Toggle group	Вибрати групу або зняти вибір
+No unnamed pets to review. Only photos marked as containing a pet can appear here.	Тварин без імен немає. Тут з’являються лише фото з позначкою тварини.
+Choose a pet	Оберіть тварину
+Selected photos ·	Вибрано фото ·
+No pet examples yet.	Поки що немає прикладів.
+Remove label	Зняти позначку
+Pet label removed	Позначку тварини знято
+Pet labels saved	Імена тварин збережено
+Pet label ·	Тварина ·
+Named examples	Іменних прикладів
+Unnamed	Без імені
+Pending	На перевірці
+Import	Імпорт

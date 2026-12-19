@@ -682,6 +682,14 @@ Repeat the preview body with its ticket after confirmation. Example response `{"
 #### POST /api/admin/dates/undo
 Example request `{"undo":"saved-key"}`. Example response `{"ok":true}`. An expired key or intervening changes to affected events return 409. Refresh before deciding again.
 
+#### GET /api/admin/pets
+
+Admin review for marked pet photos. Returns a revision, pet members, groups in descending photo count, thumbnail references and import summaries. Clear pet candidates waiting for import review stay unpublished. No fingerprints are returned.
+
+#### POST /api/admin/pets
+
+Send `revision`, `photos` (1 to 200 IDs) and `action`. Use `name` with either an existing pet `member` or a new `name`. Use `remove` to remove assignments made here. Refresh after a conflict. The operation never publishes uploads.
+
 #### GET /api/admin/homes
 Administrator only. Private home labels and coordinates never go to the album or TV. The latest administrator choice survives a restart. Example response
 
