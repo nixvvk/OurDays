@@ -31,11 +31,45 @@ struct OurDaysApp: App {
     }
 }
 
-private let ink = Color(red: 0.09, green: 0.23, blue: 0.21)
-private let pine = Color(red: 0.035, green: 0.39, blue: 0.31)
-private let muted = Color(red: 0.28, green: 0.37, blue: 0.35)
-private let rust = Color(red: 0.68, green: 0.25, blue: 0.11)
-private let paper = Color(red: 0.995, green: 0.99, blue: 0.965)
+private func adaptive(_ light: (CGFloat, CGFloat, CGFloat), _ dark: (CGFloat, CGFloat, CGFloat)) -> Color {
+    Color(nsColor: NSColor(name: nil) { appearance in
+        let rgb = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        return NSColor(srgbRed: rgb.0, green: rgb.1, blue: rgb.2, alpha: 1)
+    })
+}
+
+private let sidebarFill = Color(red: 0.09, green: 0.23, blue: 0.21)
+private let ink = adaptive((0.09, 0.23, 0.21), (0.90, 0.95, 0.92))
+let wizardAccent = adaptive((0.035, 0.39, 0.31), (0.51, 0.85, 0.73))
+private let pine = wizardAccent
+private let muted = adaptive((0.28, 0.37, 0.35), (0.72, 0.80, 0.77))
+let wizardWarning = adaptive((0.65, 0.24, 0.1), (1.0, 0.66, 0.48))
+private let rust = wizardWarning
+private let paper = adaptive((0.995, 0.99, 0.965), (0.09, 0.12, 0.12))
+
+extension Stage {
+    var label: String {
+        switch self {
+        case .start: previewText(rawValue, "Медіатека")
+        case .people: previewText(rawValue, "Люди")
+        case .privacy: previewText(rawValue, "Приватність")
+        case .rules: previewText(rawValue, "Правила")
+        case .preview: previewText(rawValue, "Перегляд")
+        case .result: previewText(rawValue, "Локальні копії")
+        }
+    }
+}
+
+extension Rule {
+    var label: String {
+        switch self {
+        case .include: previewText(rawValue, "Додати")
+        case .withOthers: previewText(rawValue, "Лише разом")
+        case .neutral: previewText(rawValue, "Без правил")
+        case .exclude: previewText(rawValue, "Виключити")
+        }
+    }
+}
 
 struct WizardView: View {
     @ObservedObject var model: Wizard
@@ -45,11 +79,11 @@ struct WizardView: View {
             sidebar
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    Text(model.stage == .result ? (model.sending == nil ? "LOCAL PREPARATION" : "ALBUM IMPORT") : "STEP \(model.stage.number) OF 5")
+                    Text(model.stage == .result ? (model.sending == nil ? previewText("LOCAL PREPARATION", "ЛОКАЛЬНА ПІДГОТОВКА") : previewText("ALBUM IMPORT", "ІМПОРТ ДО АЛЬБОМУ")) : previewText("STEP \(model.stage.number) OF 5", "КРОК \(model.stage.number) ІЗ 5"))
                         .tracking(1.7).font(.caption.bold()).foregroundStyle(rust)
                     Spacer()
                     if model.stage != .start {
-                        Label(model.demo ? "Demo · fictional library" : model.source?.takeout == nil ? "Apple Photos · this Mac" : model.plainFolder ? previewText("Local folder", "Локальна папка") : "Google Photos Takeout",
+                        Label(model.demo ? previewText("Demo · fictional library", "Демо · вигадана медіатека") : model.source?.takeout == nil ? previewText("Apple Photos · this Mac", "Фото Apple · цей Mac") : model.plainFolder ? previewText("Local folder", "Локальна папка") : "Google Photos Takeout",
                               systemImage: model.demo ? "sparkles" : "photo.on.rectangle")
                             .foregroundStyle(muted)
                     }
@@ -71,7 +105,7 @@ struct WizardView: View {
                     if !model.readingExport.isEmpty {
                         ProgressView(model.readingExport)
                         Button(previewText("Stop", "Зупинити")) { model.exportTask?.cancel() }
-                    } else { ProgressView("Reading the local People index…").frame(maxWidth: .infinity) }
+                    } else { ProgressView(previewText("Reading the local People index…", "Читання локального індексу людей…")).frame(maxWidth: .infinity) }
                     Spacer()
                 } else {
                     if (model.stage == .people || model.stage == .preview), model.library.pendingIndexCount > 0 {
@@ -106,13 +140,13 @@ struct WizardView: View {
         }
         .font(.system(size: 14))
         .frame(minWidth: 928, minHeight: 678)
-        .background(paper).tint(pine).environment(\.colorScheme, .light).preferredColorScheme(.light)
+        .background(paper).tint(pine)
         .sheet(isPresented: Binding(get: { model.check != nil }, set: { if !$0 { model.check = nil } })) {
             if let report = model.check {
                 VStack(alignment: .leading, spacing: 15) {
-                    Text("Library check").font(.title2.bold())
-                    Text(report.failedCheck == 0 ? "Counts only. A value of −1 means unavailable." :
-                         "Check failed at " + ["", "read-only open", "face keys", "assets", "cards", "groups", "Photos access", "local availability"][report.failedCheck])
+                    Text(previewText("Library check", "Перевірка медіатеки")).font(.title2.bold())
+                    Text(report.failedCheck == 0 ? previewText("Counts only. A value of −1 means unavailable.", "Лише кількість. Значення −1 означає, що даних немає.") :
+                         previewText("Check failed at ", "Помилка під час перевірки етапу ") + String(report.failedCheck) + " · " + previewText(["", "read-only open", "face keys", "assets", "cards", "groups", "Photos access", "local availability"][report.failedCheck], ["", "відкриття лише для читання", "ідентифікатори облич", "файли", "картки", "групи", "доступ до фото", "локальна доступність"][report.failedCheck]))
                     ScrollView {
                         Text(String(decoding: report.json, as: UTF8.self))
                             .font(.system(.body, design: .monospaced)).textSelection(.enabled)
@@ -122,23 +156,23 @@ struct WizardView: View {
                         HStack {
                             ProgressView().controlSize(.small)
                             Text(progress)
-                            Button("Stop") { model.probe?.cancel() }
+                            Button(previewText("Stop", "Зупинити")) { model.probe?.cancel() }
                         }
                     } else if report.failedCheck == 0 && report.checkedStills < 0 {
-                        Text("Optional check reads each visible still locally. It may take a long time. No downloads or exports.").font(.callout)
-                        Button("Check which photos need iCloud") {
+                        Text(previewText("Optional check reads each visible still locally. It may take a long time. No downloads or exports.", "Додаткова перевірка читає всі видимі фото на цьому Mac. Це може тривати довго. Без завантаження й експорту.")).font(.callout)
+                        Button(previewText("Check which photos need iCloud", "Які фото потрібно завантажити з iCloud")) {
                             Task { await model.measureAvailability() }
                         }
                     }
                     HStack {
-                        Button("Close") { model.check = nil }
+                        Button(previewText("Close", "Закрити")) { model.check = nil }
                         Spacer()
-                        Button("Save numbers…") {
+                        Button(previewText("Save numbers…", "Зберегти показники…")) {
                             let panel = NSSavePanel()
                             panel.nameFieldStringValue = "OurDays-Check.json"
                             if panel.runModal() == .OK, let url = panel.url {
                                 do { try report.json.write(to: url, options: .atomic) }
-                                catch { model.check = nil; model.message = "Could not save the report." }
+                                catch { model.check = nil; model.message = previewText("Could not save the report.", "Не вдалося зберегти звіт.") }
                             }
                         }
                     }
@@ -164,7 +198,7 @@ struct WizardView: View {
                 HStack(spacing: 12) {
                     Image(systemName: complete ? "checkmark.circle.fill" : "\(item.number).circle")
                         .font(.title2)
-                    Text(item.rawValue).fontWeight(current ? .semibold : .regular)
+                    Text(item.label).fontWeight(current ? .semibold : .regular)
                 }
                 .foregroundStyle(.white.opacity(current ? 1 : 0.76))
                 .padding(11).frame(maxWidth: .infinity, alignment: .leading)
@@ -172,12 +206,12 @@ struct WizardView: View {
             }
             Spacer()
             Image(systemName: "lock.shield").font(.title2)
-            Text("Local by design").fontWeight(.semibold)
-            Text("Rules and import history stay on this Mac. Preview saves your choices.")
+            Text(previewText("Local by design", "Усе на цьому Mac")).fontWeight(.semibold)
+            Text(previewText("Rules and import history stay on this Mac. Preview saves your choices.", "Правила й історія імпорту зберігаються на цьому Mac. Перегляд зберігає ваш вибір."))
                 .font(.callout).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
         }
         .padding(24).frame(width: 222).frame(maxHeight: .infinity)
-        .foregroundStyle(.white).background(ink)
+        .foregroundStyle(.white).background(sidebarFill)
     }
 
     private func title(_ text: String, _ detail: String) -> some View {
@@ -199,7 +233,7 @@ struct WizardView: View {
 
     private var start: some View {
         Group {
-            title("Choose which photos to share.",
+            title(previewText("Choose which photos to share.", "Якими фото поділитися?"),
                   previewText("Start with a folder, Apple Photos or Google Takeout. Preview before sending.",
                               "Виберіть папку, Фото Apple або Google Takeout. Перегляньте фото перед надсиланням."))
             if let recent = HistoryFile.recent() {
@@ -233,10 +267,10 @@ struct WizardView: View {
                     }
                 }
             }
-            Label("Try the demo to practice without library access.", systemImage: "sparkles")
-            Label("For a first import, choose a short date range in Rules.", systemImage: "calendar")
-            Label("Connect your home album in Rules, or save private copies on this Mac.", systemImage: "folder")
-            note("The Apple Photos reader is experimental. Library check tests whether your People cards can be read on this Mac.")
+            Label(previewText("Try the demo to practice without library access.", "Спробуйте демоверсію без доступу до медіатеки."), systemImage: "sparkles")
+            Label(previewText("For a first import, choose a short date range in Rules.", "Для першого імпорту виберіть короткий період у розділі «Правила»."), systemImage: "calendar")
+            Label(previewText("Connect your home album in Rules, or save private copies on this Mac.", "Під’єднайте домашній альбом у розділі «Правила» або збережіть копії на цьому Mac."), systemImage: "folder")
+            note(previewText("The Apple Photos reader is experimental. Library check tests whether your People cards can be read on this Mac.", "Зчитування з Фото Apple є експериментальним. Перевірте, чи доступні на цьому Mac картки людей."))
         }
     }
 
@@ -322,9 +356,9 @@ struct WizardView: View {
 
     private var people: some View {
         Group {
-            title("Who should be in the album?",
+            title(previewText("Who should be in the album?", "Кого додати до альбому?"),
                   previewText("Only together requires another selected person or an allowed pet. Keep out always skips the whole photo.",
-                              "«Лише разом» потребує ще однієї вибраної людини або дозволеної тварини. Keep out завжди виключає весь знімок."))
+                              "«Лише разом» потребує ще однієї вибраної людини або дозволеної тварини. «Виключити» завжди виключає весь знімок."))
             if let export = model.source?.takeout {
                 if let issue = export.transferIssue(for: model.policy) {
                     note(issue.localizedDescription, warning: true)
@@ -342,20 +376,20 @@ struct WizardView: View {
             }
             if !model.demo { petOption }
             HStack {
-                TextField("Find a person", text: $model.query).textFieldStyle(.roundedBorder)
+                TextField(previewText("Find a person", "Знайти людину"), text: $model.query).textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 260)
                 Spacer()
-                if model.demo { Button("Select sample family") { model.selectExamples() } }
-                Button("Refresh") { Task { await model.refresh() } }
+                if model.demo { Button(previewText("Select sample family", "Вибрати родину з прикладу")) { model.selectExamples() } }
+                Button(previewText("Refresh", "Оновити")) { Task { await model.refresh() } }
             }
             if model.participantCount < model.policy.minimum && model.policy.minimum > 1 {
                 note(cardText("Choose another person or change the minimum in Rules.",
                               "Виберіть ще одну людину або змініть мінімум у правилах."), warning: true)
             }
             if model.plan.paused {
-                note("A saved card could not be verified. Refresh or start over before continuing.", warning: true)
+                note(previewText("A saved card could not be verified. Refresh or start over before continuing.", "Не вдалося перевірити збережену картку. Оновіть список або почніть спочатку."), warning: true)
             } else if model.refreshed {
-                Text("List refreshed. Check new names and choose Keep out where needed.").foregroundStyle(pine)
+                Text(previewText("List refreshed. Check new names and choose Keep out where needed.", "Список оновлено. Перевірте нові імена й за потреби виберіть «Виключити».")).foregroundStyle(pine)
             }
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -374,11 +408,11 @@ struct WizardView: View {
                     if !model.demo && model.query.isEmpty {
                         let groups = model.library.people.filter(\.unnamed)
                         if !groups.isEmpty {
-                            Button(model.groupsShown == 0 ? "Review largest unnamed groups" : "Hide unnamed groups") {
+                            Button(model.groupsShown == 0 ? previewText("Review largest unnamed groups", "Переглянути найбільші групи без імен") : previewText("Hide unnamed groups", "Сховати групи без імен")) {
                                 model.groupsShown = model.groupsShown == 0 ? 20 : 0
                             }.padding(.vertical, 8)
                             if model.groupsShown > 0 {
-                                Text("Choose Include to match a group to an album member. Nobody we need leaves other matches unchanged. Crops stay on screen.").foregroundStyle(muted)
+                                Text(previewText("Choose Include to match a group to an album member. Nobody we need leaves other matches unchanged. Crops stay on screen.", "Виберіть «Додати», щоб пов’язати групу з людиною в альбомі. «Ніхто з наших» залишає інші збіги без змін. Фрагменти фото залишаються на екрані.")).foregroundStyle(muted)
                                 ForEach(groups.prefix(model.groupsShown)) { person in
                                     HStack {
                                         if let crop = model.library.crops.example(for: person.id, since: model.policy.startDate) {
@@ -392,19 +426,19 @@ struct WizardView: View {
                                     Divider()
                                 }
                                 if groups.count > model.groupsShown {
-                                    Button("Show 20 more") { model.groupsShown += 20 }
+                                    Button(previewText("Show 20 more", "Показати ще 20")) { model.groupsShown += 20 }
                                 }
                             }
                         }
                     }
-                    if model.shown.isEmpty && model.library.people.isEmpty { Text("No matches. Check the name in Photos.").padding() }
+                    if model.shown.isEmpty && model.library.people.isEmpty { Text(previewText("No matches. Check the name in Photos.", "Збігів немає. Перевірте ім’я у програмі «Фотографії».")).padding() }
                 }
             }
             HStack {
-                Text("\(model.policy.included.count) included").foregroundStyle(pine)
-                Text("·  \(model.policy.blocked.count) kept out").foregroundStyle(rust)
+                Text(previewText("\(model.policy.included.count) included", "Додано \(model.policy.included.count)")).foregroundStyle(pine)
+                Text(previewText("·  \(model.policy.blocked.count) kept out", "·  Виключено \(model.policy.blocked.count)")).foregroundStyle(rust)
                 Spacer()
-                Text("\(model.plan.ready.count) matching photos").bold()
+                Text(previewText("\(model.plan.ready.count) matching photos", "Знайдено фото · \(model.plan.ready.count)")).bold()
             }.monospacedDigit()
         }
     }
@@ -418,25 +452,25 @@ struct WizardView: View {
                 Toggle(previewText("I checked this folder and its subfolders", "Я перевірив папку й вкладені папки"),
                        isOn: Binding(get: { model.needsNaming == false }, set: { model.needsNaming = $0 ? false : nil }))
             } else {
-            title("Anyone else to keep out?",
-                  model.source?.takeout == nil ? "Is someone you want to exclude still unnamed in Photos?" :
+            title(previewText("Anyone else to keep out?", "Кого ще виключити?"),
+                  model.source?.takeout == nil ? previewText("Is someone you want to exclude still unnamed in Photos?", "У програмі «Фотографії» залишилися люди без імен, яких треба виключити?") :
                   previewText("Does this export miss anyone you want to exclude?", "В експорті немає когось, кого слід виключити?"))
-            Picker("Unnamed people", selection: $model.needsNaming) {
-                Text("No, continue with my choices").tag(Optional(false))
-                Text("Yes, I need to name someone first").tag(Optional(true))
+            Picker(previewText("Unnamed people", "Люди без імен"), selection: $model.needsNaming) {
+                Text(previewText("No, continue with my choices", "Ні, продовжити з моїм вибором")).tag(Optional(false))
+                Text(previewText("Yes, I need to name someone first", "Так, спершу потрібно вказати ім’я")).tag(Optional(true))
             }.pickerStyle(.radioGroup).labelsHidden()
             if model.needsNaming == true {
                 note(model.source?.takeout != nil ? previewText("Name them in Google Photos and make a fresh export. Start over to choose it.",
                     "Назвіть їх у Google Фото й створіть новий експорт. Почніть спочатку, щоб вибрати його.") :
-                     model.demo ? "Try a refresh to add Taylor to the sample People list. Choose Keep out for the new card and continue." :
-                     "In Photos, open a picture of that person. Choose View → Show Face Names. Name the face and check the matches in People & Pets. Then refresh and mark the new card Keep out.")
-                Button(model.demo ? "Simulate refresh with Taylor" : "Refresh and check People") {
+                     model.demo ? previewText("Try a refresh to add Taylor to the sample People list. Choose Keep out for the new card and continue.", "Оновіть список, щоб додати Тейлора в демоверсії. Виберіть «Виключити» на новій картці й продовжуйте.") :
+                     previewText("In Photos, open a picture of that person. Choose View → Show Face Names. Name the face and check the matches in People & Pets. Then refresh and mark the new card Keep out.", "Відкрийте знімок цієї людини в «Фотографіях». Виберіть «Перегляд → Показати імена облич». Додайте ім’я, перевірте збіги в «Люди й тварини», оновіть список і виберіть «Виключити»."))
+                Button(model.demo ? previewText("Simulate refresh with Taylor", "Додати Тейлора до прикладу") : previewText("Refresh and check People", "Оновити й перевірити людей")) {
                     Task { await model.refresh() }
                 }
             }
             note(previewText("Missing or incorrect labels can let someone through. Check the cards before proceeding.",
                              "Якщо мітка відсутня або неправильна, людина може потрапити в альбом. Перевірте картки."), warning: true)
-            Text("These rules apply only to this library. A second contributor may have a separate copy.")
+            Text(previewText("These rules apply only to this library. A second contributor may have a separate copy.", "Правила діють лише для цієї медіатеки. Інший учасник може мати окрему копію."))
                 .foregroundStyle(muted)
             }
         }
@@ -444,13 +478,13 @@ struct WizardView: View {
 
     private var rules: some View {
         Group {
-            title("Choose your rules.", "Apply these settings to this run. Hidden photos stay out.")
+            title(previewText("Choose your rules.", "Виберіть правила."), previewText("Apply these settings to this run. Hidden photos stay out.", "Ці параметри діють для поточного імпорту. Приховані фото пропускаються."))
             if model.policy.minimum > model.participantCount && model.policy.minimum > 1 {
                 note(cardText("You chose at least two people. Choose At least one here or go back to include another person.",
                               "Ви вибрали щонайменше двох людей. Виберіть «Принаймні одна» або поверніться й додайте ще одну людину."), warning: true)
             }
             if model.policy.includeUnlabelled != true {
-            Picker("Included people per photo", selection: $model.policy.minimum) {
+            Picker(previewText("Included people per photo", "Скільки вибраних людей має бути на фото"), selection: $model.policy.minimum) {
                 Text(cardText("At least one", "Принаймні одна")).tag(1)
                 Text(cardText("At least two", "Принаймні дві")).tag(2).disabled(model.participantCount < 2)
             }.fixedSize()
@@ -463,23 +497,23 @@ struct WizardView: View {
                                  "Правило «Принаймні дві» вже застосовує «Лише разом» до всіх."))
                     .font(.callout).foregroundStyle(muted)
             }
-            Toggle(model.source?.takeout == nil ? "Skip screenshots" :
+            Toggle(model.source?.takeout == nil ? previewText("Skip screenshots", "Пропускати знімки екрана") :
                    previewText("Skip screenshots by filename", "Пропускати знімки екрана за назвою файлу"),
                    isOn: .constant(true)).disabled(true)
             if !model.demo && !model.plainFolder { petOption }
-            if !model.plainFolder { Toggle("Only include favorites", isOn: $model.policy.favoritesOnly) }
+            if !model.plainFolder { Toggle(previewText("Only include favorites", "Лише улюблені"), isOn: $model.policy.favoritesOnly) }
             if !model.demo && model.source?.takeout == nil {
                 Toggle(previewText("Allow iCloud downloads for the optional search, local copies and sending",
                                    "Дозволити завантаження з iCloud для додаткового пошуку, локальних копій і надсилання"), isOn: $model.download)
-                Text("If off, any unavailable images are skipped and counted.").foregroundStyle(muted)
+                Text(previewText("If off, any unavailable images are skipped and counted.", "Якщо вимкнено, недоступні фото буде пропущено й пораховано.")).foregroundStyle(muted)
             }
             if !model.demo { Divider(); AlbumConnection(model: model) }
             if model.acceptsUnlabelled, let album = model.album, album.unlabelledImport == true, album.faceReader != true {
                 note(previewText("Automatic face checks are unavailable. Photos without names will wait for you in Sort imports.",
                                  "Автоматична перевірка облич недоступна. Фото без імен чекатимуть на вас у розділі сортування."), warning: true)
             }
-            note(model.demo ? "The demo simulates private review and duplicate detection. No images will be written." :
-                 "This Mac does not screen documents or sensitive content. Review your selection before sharing.", warning: !model.demo)
+            note(model.demo ? previewText("The demo simulates private review and duplicate detection. No images will be written.", "Демоверсія імітує приватну перевірку й пошук дублікатів. Фото не записуються.") :
+                 previewText("This Mac does not screen documents or sensitive content. Review your selection before sharing.", "Цей Mac не перевіряє наявність документів і приватних матеріалів. Перегляньте вибрані фото, перш ніж ділитися ними."), warning: !model.demo)
         }
     }
 
@@ -553,12 +587,12 @@ struct WizardView: View {
 
     private var preview: some View {
         Group {
-            title("\(model.plan.ready.count.formatted()) photos selected.",
+            title(previewText("\(model.plan.ready.count.formatted()) photos selected.", "Вибрано фото · \(model.plan.ready.count.formatted())"),
                   model.acceptsUnlabelled ? previewText("Photos without names go to the album for private review.", "Фото без імен надійдуть до альбому на приватну перевірку.") :
-                  "\(model.plan.unnamed.formatted()) contain unnamed faces detected in the index.")
+                  previewText("\(model.plan.unnamed.formatted()) contain unnamed faces detected in the index.", "Фото з обличчями без імен · \(model.plan.unnamed.formatted())"))
             VStack(spacing: 9) {
                 if !model.demo { petProgress; ImportYears(plan: model.plan) }
-                total("Photos scanned", model.library.shots.count)
+                total(previewText("Photos scanned", "Перевірено фото"), model.library.shots.count)
                 if let issue = model.source?.takeout?.transferIssue(for: model.policy) {
                     note(issue.localizedDescription, warning: true)
                 }
@@ -587,8 +621,8 @@ struct WizardView: View {
                         .font(.callout).foregroundStyle(muted)
                 }
                 total(previewText("Selected by a named pet alone", "Вибрано лише за іменем тварини"), model.plan.pets)
-                total("Blocked by Keep out", model.plan[.blocked])
-                total("Too few included people", model.plan[.noMatch])
+                total(previewText("Blocked by Keep out", "Виключено за правилами"), model.plan[.blocked])
+                total(previewText("Too few included people", "Замало вибраних людей"), model.plan[.noMatch])
                 if model.plan[.onlyAlone] > 0 {
                     total(previewText("Only one selected member recognised", "Упізнано лише одного вибраного учасника"), model.plan[.onlyAlone])
                     if !model.demo {
@@ -606,17 +640,17 @@ struct WizardView: View {
                         }.onDisappear { model.examplesOpen = false }
                     }
                 }
-                total("Other filters", model.plan[.skip] + (model.source?.takeout == nil ? model.plan[.hidden] : 0))
+                total(previewText("Other filters", "Інші фільтри"), model.plan[.skip] + (model.source?.takeout == nil ? model.plan[.hidden] : 0))
                 if model.demo {
-                    total("Simulated holds and copies", model.plan[.hold] + model.plan[.known])
+                    total(previewText("Simulated holds and copies", "Відкладені фото й копії в прикладі"), model.plan[.hold] + model.plan[.known])
                 }
             }
             if model.demo {
-                note("Run a simulation with synthetic records. No Photos access, files or uploads.")
+                note(previewText("Run a simulation with synthetic records. No Photos access, files or uploads.", "Змоделюйте імпорт на вигаданих даних. Без доступу до «Фотографій», запису файлів і надсилання."))
             } else {
                 if model.album != nil && !model.plan.ready.isEmpty { comparisonPanel }
                 if !model.plan.ready.isEmpty {
-                    Text("A sample of recent matches").font(.headline)
+                    Text(previewText("A sample of recent matches", "Приклади останніх збігів")).font(.headline)
                     ScrollView(.horizontal) {
                         HStack(spacing: 6) {
                             ForEach(model.plan.ready.prefix(7), id: \.id) {
@@ -627,14 +661,14 @@ struct WizardView: View {
                     }
                 }
                 if let album = model.album {
-                    note("Send to \(album.album) at \(model.history.address). Full-size files keep embedded metadata. The album receives locations, dates, source IDs and matched members. Finishing can publish photos to your family.", warning: true)
+                    note(previewText("Send to \(album.album) at \(model.history.address). Full-size files keep embedded metadata. The album receives locations, dates, source IDs and matched members. Finishing can publish photos to your family.", "Надсилання до \(album.album) за адресою \(model.history.address). Повнорозмірні файли зберігають метадані. Альбом отримує місця, дати, ідентифікатори джерел і знайдених учасників. Після завершення фото можуть стати доступними родині."), warning: true)
                     MemberSummary(model: model)
                         .sheet(isPresented: $model.memberLogin) { MemberApproval(model: model) }
                 }
                 if model.album == nil {
-                    note("To send photos, go back to Rules and connect your home album. You can also save local copies without a server.")
+                    note(previewText("To send photos, go back to Rules and connect your home album. You can also save local copies without a server.", "Щоб надіслати фото, поверніться до правил і під’єднайте домашній альбом. Локальні копії можна зберегти без сервера."))
                 }
-                note("Local copies stay in the folder you choose. Use a private, unsynced folder. Files keep metadata and the manifest includes dates, locations, identifiers and included names.", warning: model.album == nil)
+                note(previewText("Local copies stay in the folder you choose. Use a private, unsynced folder. Files keep metadata and the manifest includes dates, locations, identifiers and included names.", "Копії залишаться у вибраній папці. Виберіть приватну папку без синхронізації. Файли зберігають метадані, а перелік містить дати, місця, ідентифікатори й вибрані імена."), warning: model.album == nil)
             }
         }
     }
@@ -642,15 +676,15 @@ struct WizardView: View {
     private var result: some View {
         let r = model.report
         return Group {
-            title(model.exporting ? "Preparing your selection…" : r.stopped ? "Preparation stopped." :
-                    model.demo ? "Simulation complete." : "Local preparation finished.",
-                  model.demo ? "No files were created." : "No photos were uploaded. Your originals are untouched.")
+            title(model.exporting ? previewText("Preparing your selection…", "Підготовка вибраного…") : r.stopped ? previewText("Preparation stopped.", "Підготовку зупинено.") :
+                    model.demo ? previewText("Simulation complete.", "Моделювання завершено.") : previewText("Local preparation finished.", "Локальну підготовку завершено."),
+                  model.demo ? previewText("No files were created.", "Файлів не створено.") : previewText("No photos were uploaded. Your originals are untouched.", "Фото не надіслано. Оригінали залишилися без змін."))
             ProgressView(value: Double(r.completed), total: Double(max(1, r.completed, model.plan.ready.count)))
-            total(model.demo ? "Simulated copies" : "Files prepared", r.written)
-            total("Unavailable or failed files", r.failed)
+            total(model.demo ? previewText("Simulated copies", "Копій у прикладі") : previewText("Files prepared", "Підготовлено файлів"), r.written)
+            total(previewText("Unavailable or failed files", "Недоступні файли й помилки"), r.failed)
             if let folder = r.folder {
-                Button("Show folder in Finder") { NSWorkspace.shared.open(folder) }
-                note("Inspect the copies before sharing. Starting another run creates a separate folder.")
+                Button(previewText("Show folder in Finder", "Показати папку у Finder")) { NSWorkspace.shared.open(folder) }
+                note(previewText("Inspect the copies before sharing. Starting another run creates a separate folder.", "Перевірте копії, перш ніж ділитися ними. Для наступного запуску буде створено окрему папку."))
             }
         }
     }
@@ -658,16 +692,16 @@ struct WizardView: View {
     private var footer: some View {
         HStack {
             if model.stage != .start && !model.exporting {
-                Button("Start over") { model.reset() }.buttonStyle(.plain)
+                Button(previewText("Start over", "Почати спочатку")) { model.reset() }.buttonStyle(.plain)
             }
             Spacer()
             if model.stage != .start && model.stage != .result && model.stage != .people {
-                Button("Back") { model.stage = Stage.allCases[model.stage.number - 2] }
+                Button(previewText("Back", "Назад")) { model.stage = Stage.allCases[model.stage.number - 2] }
             }
             switch model.stage {
             case .start:
-                Button("Library check…") { Task { await model.connect(checkOnly: true) } }
-                Button("Try the demo") { model.sample() }
+                Button(previewText("Library check…", "Перевірити медіатеку…")) { Task { await model.connect(checkOnly: true) } }
+                Button(previewText("Try the demo", "Спробувати демо")) { model.sample() }
                 Button(Locale.preferredLanguages.first?.hasPrefix("uk") == true ? "Використати медіатеку" : "Use this library") { Task { await model.connect() } }
                     .buttonStyle(.borderedProminent)
             case .result:
@@ -675,18 +709,18 @@ struct WizardView: View {
                     Button(model.sending?.handedOff == true
                            ? previewText("Stop watching", "Припинити стежити") : previewText("Stop", "Зупинити")) { model.stop() }
                 } else if model.sendStopped && !model.history.processingOnAlbum {
-                    Button("Resume") { model.send() }.buttonStyle(.borderedProminent)
+                    Button(previewText("Resume", "Продовжити")) { model.send() }.buttonStyle(.borderedProminent)
                 }
             case .preview:
                 if model.album != nil {
-                    Button(!model.history.unfinished ? "Send to album" : "Resume import") { model.confirmSend() }
+                    Button(!model.history.unfinished ? previewText("Send to album", "Надіслати до альбому") : previewText("Resume import", "Продовжити імпорт")) { model.confirmSend() }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.history.processingOnAlbum || model.comparing || !model.allowed || model.memberProblem != nil || model.toSend.isEmpty)
                 }
-                Button(model.demo ? "Run simulation" : "Local copies…") { model.startExport() }
+                Button(model.demo ? previewText("Run simulation", "Змоделювати") : previewText("Local copies…", "Локальні копії…")) { model.startExport() }
                     .disabled(model.plan.ready.isEmpty || !model.allowed)
             default:
-                Button(model.stage == .rules ? previewText("Preview", "Попередній перегляд") : "Continue") {
+                Button(model.stage == .rules ? previewText("Preview", "Попередній перегляд") : previewText("Continue", "Далі")) {
                     if model.stage == .rules { Task { await model.preview() }; return }
                     model.stage = Stage.allCases[model.stage.number]
                 }
@@ -711,19 +745,19 @@ private struct PersonRow: View {
             VStack(alignment: .leading) {
                 Text(person.name).bold().lineLimit(1)
                 Text(skippedOnly ? previewText("Skipped files only", "Лише пропущені файли") :
-                     ambiguous ? "\(count.formatted()) photos · card …\(person.id.suffix(5))" : "\(count.formatted()) photos")
+                     ambiguous ? previewText("\(count.formatted()) photos · card …\(person.id.suffix(5))", "\(count.formatted()) фото · картка …\(person.id.suffix(5))") : previewText("\(count.formatted()) photos", "\(count.formatted()) фото"))
                     .font(.caption).foregroundStyle(muted)
             }
             Spacer()
             HStack(spacing: 2) {
                 ForEach(Rule.allCases.filter { !person.pet || $0 != .withOthers }, id: \.self) { option in
-                    let label = option == .withOthers ? previewText("Only together", "Лише разом") : option.rawValue
+                    let label = option.label
                     let selected = option == role
-                    let color = option == .exclude ? rust : (option.selected ? pine : Color.white)
+                    let color = option == .exclude ? rust : (option.selected ? pine : Color(nsColor: .controlBackgroundColor))
                     Button { role = option } label: {
-                        Text(person.unnamed && option == .neutral ? "Nobody we need" : label).font(.callout.weight(.medium))
+                        Text(person.unnamed && option == .neutral ? previewText("Nobody we need", "Ніхто з наших") : label).font(.callout.weight(.medium))
                             .frame(width: person.unnamed && option == .neutral ? 125 : (option == .withOthers ? 112 : 80), height: 30)
-                            .foregroundStyle(selected && option != .neutral ? .white : ink)
+                            .foregroundStyle(selected && option != .neutral ? paper : ink)
                             .background(selected ? color : .clear, in: RoundedRectangle(cornerRadius: 7))
                             .contentShape(Rectangle())
                     }

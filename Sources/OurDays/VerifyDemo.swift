@@ -53,6 +53,10 @@ func verifyDemo(_ wizard: Wizard) async {
     precondition(wizard.chosenLibrary == package)
     try! FileManager.default.removeItem(at: testRoot)
     wizard.chosenLibrary = nil
+    precondition(Stage.start.label == previewText("Library", "Медіатека"))
+    precondition(Rule.exclude.label == previewText("Keep out", "Виключити"))
+    precondition(Set(Stage.allCases.map(\.label)).count == Stage.allCases.count)
+    precondition(Set(Rule.allCases.map(\.label)).count == Rule.allCases.count)
     wizard.sample()
     wizard.selectExamples()
     let catalog = wizard.library, excluded = catalog.people[5]
@@ -113,6 +117,10 @@ func verifyDemo(_ wizard: Wizard) async {
     wizard.policy.minimum = 1
     precondition(wizard.allowed)
     wizard.reset()
+    precondition(Stage.start.label == previewText("Library", "Медіатека"))
+    precondition(Rule.exclude.label == previewText("Keep out", "Виключити"))
+    precondition(Set(Stage.allCases.map(\.label)).count == Stage.allCases.count)
+    precondition(Set(Rule.allCases.map(\.label)).count == Rule.allCases.count)
     wizard.sample()
     wizard.selectExamples()
     let count = wizard.plan.ready.count

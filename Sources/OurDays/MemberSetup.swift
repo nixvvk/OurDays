@@ -33,7 +33,7 @@ extension Wizard {
             memberLoginCancelled = false
         } catch {
             message = previewText("Could not save your choices. Reconnect in Rules before trying again.",
-                                  "Не вдалося зберегти вибір. Під’єднайтеся ще раз у Rules.")
+                                  "Не вдалося зберегти вибір. Під’єднайтеся ще раз у розділі «Правила».")
         }
     }
 
@@ -204,7 +204,7 @@ struct MemberChoice: View {
             }
             if skip {
                 Text(previewText("Other people can still select this photo. Use Keep out in People to exclude it.",
-                                 "Фото може потрапити до вибірки через інших людей. Щоб виключити, виберіть Keep out у розділі «Люди»."))
+                                 "Фото може потрапити до вибірки через інших людей. Щоб виключити, виберіть «Виключити» у розділі «Люди»."))
             } else if let alias, model.selectedCards.filter({ model.policy.aliases[$0.id] == alias }).count > 1 {
                 Text(previewText("These cards count as one member.", "Ці картки враховуються як один учасник."))
             }
@@ -226,7 +226,7 @@ struct MemberSummary: View {
                                  "Позначає картки без рішення. Перед надсиланням перевірте вибір і ввійдіть."))
                     .font(.caption)
             }
-            Button(previewText("Go to Rules", "Перейти до Rules")) { model.stage = .rules }
+            Button(previewText("Go to Rules", "Перейти до розділу «Правила»")) { model.stage = .rules }
         } else if model.toSend.isEmpty {
             Text(previewText("No photos left to send with this selection.", "За цим вибором немає фото для надсилання."))
             Button(previewText("Review selection", "Перевірити вибір")) { model.stage = .rules }

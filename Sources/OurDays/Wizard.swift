@@ -250,7 +250,7 @@ final class Wizard: ObservableObject {
             if !history.unfinished { policy.scanForPets = nil }
             expected = history.includedCards ?? [:]
         } catch {
-            message = "Could not read the private settings for this library. Check Application Support before continuing."
+            message = previewText("Could not read the private settings for this library. Check Application Support before continuing.", "Не вдалося прочитати налаштування медіатеки. Перевірте папку Application Support.")
             return
         }
         source = SourceLibrary(package: url)
@@ -445,7 +445,7 @@ final class Wizard: ObservableObject {
         history.policy = policy
         history.rememberIncluded(in: library)
         do { try store?.save(history) }
-        catch { message = "Your settings could not be saved. Check Application Support and try again."; return }
+        catch { message = previewText("Your settings could not be saved. Check Application Support and try again.", "Не вдалося зберегти налаштування. Перевірте папку Application Support і повторіть спробу."); return }
         stage = .preview
         guard let source, policy.scansPets, plan.petCandidates > 0 else { return }
         let current = library, settings = policy, network = download
@@ -507,9 +507,9 @@ final class Wizard: ObservableObject {
         var destination: URL?
         if adapter != nil {
             let panel = NSOpenPanel()
-            panel.title = "Choose a private destination"
-            panel.message = "Use a folder outside the Photos library and outside shared or synced folders. Each run creates a new folder."
-            panel.prompt = "Prepare local copies"
+            panel.title = previewText("Choose a private destination", "Виберіть приватну папку")
+            panel.message = previewText("Use a folder outside the Photos library and outside shared or synced folders. Each run creates a new folder.", "Виберіть папку поза медіатекою, спільними й синхронізованими папками. Кожен запуск створює нову папку.")
+            panel.prompt = previewText("Prepare local copies", "Підготувати копії")
             panel.canChooseFiles = false
             panel.canChooseDirectories = true
             panel.canCreateDirectories = true
@@ -549,7 +549,7 @@ final class Wizard: ObservableObject {
             catch {
                 report.stopped = true
                 if !(error is CancellationError) {
-                    message = "Preparation stopped. " + error.localizedDescription
+                    message = previewText("Preparation stopped. ", "Підготовку зупинено. ") + error.localizedDescription
                     policy.indexAvailable = false
                 }
             }
