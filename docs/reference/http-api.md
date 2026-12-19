@@ -476,6 +476,22 @@ Response `{"revision", "languages", "sourceLanguage", "members": [{"id", "name",
 #### POST /api/admin/members
 Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "group"?, "kind"?, "birthday"?}]}`, 1 to 40 members. `id` is `[a-z][a-z0-9-]{0,30}`. Omitting `group` preserves the choice when the kind is unchanged. The defaults are `family` for a person and `pets` for a pet. Groups affect display only. A name that photos carry cannot be dropped. A member that saved decisions refer to cannot be removed or switched between person and pet: confirmed or named faces, names found by the album (active, paused or not yet checked) and approved name updates. The server checks this again under its write lock. Send the optional `revision` from GET alongside `members` to guard an edit or its undo. `409` if the reviewed family, birthdays or counts have changed. Response `{"ok", "changed": [...], ...members}`.
 
+#### GET /api/admin/recognition/results
+Query `kind` (`people` or `pets`, default `people`). Response `{"revision", "scan", "members", "folds"}`.
+- `scan` is `{"state", "done", "total", "finished", "job"}`. `state` is `queued`, `running`, `paused`, `failed` or `done`. `finished` is true only when the pass for the active people index (`job`) is complete.
+- `members` lists people or pets in family order: `{"id", "name", "group", "confirmed", "found", "waiting", "tagged", "audit", "checked"}`. The counts are distinct photos, as on the Family page. For people, `audit` is `{"state", "required", "checked", "planned", "remaining", "paused", "enabled"}`, or null while no index is ready. `paused` is `"correction"` after a "Not X". `checked` is true when the scan is finished and the person's accuracy check is neither running nor paused.
+- `folds`: for people `{"notFamily", "later"}`, each `{"groups", "faces"}`; for pets `{"notOurs", "later"}`, each `{"photos"}`.
+- `revision` changes with any decision, the family list or the photos, never with recognition progress alone.
+
+#### GET /api/admin/recognition/results/{member}
+Query `view` (`confirmed`, `found`, `waiting` or `tagged`), `offset`, `limit` (24, 48 or 96). Response `{"revision", "member", "view", "total", "offset", "limit", "photos"}`, newest first. Each photo is `{"photo", "face", "thumb", "full", "crop", "date", "datePrecision", "dateFrom", "place", "event", "hidden"}`. `face` and `crop` are null for `tagged`. `404` for an unknown member.
+
+#### POST /api/admin/recognition/results/{member}/not
+Request `{"view", "photo", "face", "revision"}` with `view` `confirmed`, `found` or `waiting`. Removes this member's name from one photo. A confirmed face goes back to "Later" and the album keeps the refusal. A name the album found is removed and that person's automatic names pause until a new accuracy check. `tagged` returns `400`: change a library name in the library. A different `revision` returns `409`. Response `{"removed": 1, "batch", "paused", "audit"}`.
+
+#### POST /api/admin/recognition/results/undo
+Request `{"batch"}`. Restores exactly what that "Not X" changed. Returns `409` if any of those decisions changed since, or if the batch was already undone. Response `{"ok": true}`.
+
 #### POST /api/admin/people/relative
 Request `{"name", "group"?}`. The group defaults to `relatives`. Adds a person with a new id to the end of the list. Response `{"id", "name"}`.
 

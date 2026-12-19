@@ -2507,7 +2507,10 @@ class Admin:
     for key in {person_key(s) for s in p.get('people',[])+p.get('selections',[])}:use[key]=use.get(key,0)+1
   return use
  def member_counts(self,live=None):
-  """{member id: {tagged, confirmed, found, waiting}}: distinct photos in events that were not removed, hidden photos
+  """{member id: {route: number of photos}}, from member_photos."""
+  return {m:{k:len(v) for k,v in routes.items()} for m,routes in self.member_photos(live).items()}
+ def member_photos(self,live=None):
+  """{member id: {tagged, confirmed, found, waiting}} as sets of photo ids: distinct photos in events that were not removed, hidden photos
   included, so a person who is on any photo is never offered for removal. tagged: names from photo libraries or uploads.
   confirmed: confirmed by an administrator (pets: named pets). found: named by the album (accuracy check passed, or an
   approved name update), without photos already tagged or confirmed. waiting: found by the album but not named yet,
@@ -2543,7 +2546,7 @@ class Admin:
    mine=named.get(m['id'],set())-tagged
    seen=tagged|mine
    more=found.get(m['id'],set())-seen
-   counts[m['id']]={'tagged':len(tagged),'confirmed':len(mine),'found':len(more),'waiting':len(waiting.get(m['id'],set())-seen-more)}
+   counts[m['id']]={'tagged':tagged,'confirmed':mine,'found':more,'waiting':waiting.get(m['id'],set())-seen-more}
   return counts
  def members(self):
   """Family members as the album uses them now, with how many photos carry each of their names, and how many photos
@@ -5315,6 +5318,23 @@ class Handler(BaseHTTPRequestHandler):
      with opened(admin.store.db,timeout=10) as db:
       result=pet_review.review(admin,db,payload if method=='POST' else None,now())
     return self.reply(200,result,robots)
+   if path.startswith('/api/admin/recognition/results'):
+    try:from . import recognition_results as results
+    except ImportError:import recognition_results as results
+    rest=path[len('/api/admin/recognition/results'):].strip('/').split('/') if path!='/api/admin/recognition/results' else []
+    query=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
+    if method=='GET' and not rest:
+     return self.reply(200,results.results(admin,(query.get('kind') or ['people'])[0]),robots)
+    if method=='GET' and len(rest)==1 and re.fullmatch('[a-z][a-z0-9-]{0,30}',rest[0]):
+     offset,limit=(query.get('offset') or ['0'])[0],(query.get('limit') or ['48'])[0]
+     if not re.fullmatch('[0-9]{1,9}',offset) or not re.fullmatch('[0-9]{1,3}',limit):raise ValueError('Invalid page')
+     return self.reply(200,results.detail(admin,rest[0],(query.get('view') or ['confirmed'])[0],int(offset),int(limit)),robots)
+    if method=='POST' and rest in (['undo'],) or method=='POST' and len(rest)==2 and rest[1]=='not' and re.fullmatch('[a-z][a-z0-9-]{0,30}',rest[0]):
+     # The same guards as People and Pets decisions: no checkpoint or index swap in between.
+     with admin.import_review_lock,admin.people.lock:
+      result=results.undo(admin,payload,now()) if rest==['undo'] else results.not_this(admin,rest[0],payload,now())
+     return self.reply(200,result,robots)
+    return self.reply(404,{'error':'Not found'},robots)
    if (method=='GET' and path=='/api/admin/homes/questions') or (method=='POST' and path in (
        '/api/admin/homes/questions/apply','/api/admin/homes/questions/undo')):
     try:from . import trip_questions
