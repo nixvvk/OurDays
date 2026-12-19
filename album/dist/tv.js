@@ -137,7 +137,15 @@
   if(uk&&event.titleSource==='auto'&&event.titleUk)return event.titleUk;
   return String(event.title||'');
  }
- const core={tvLanguage,eventName,selectedLabel,visibleEvents,moveInGrid,stepFilterNav,initialFocus,statusCounts,cardBadge,dateRange,keyName};
+ function coverPosition(p,img){
+  const box=img.getBoundingClientRect();
+  const shape=(Number(p.width)||img.naturalWidth||4)/(Number(p.height)||img.naturalHeight||3);
+  const frame=box.width&&box.height?box.width/box.height:16/9;
+  const focus=Array.isArray(p.focus)?p.focus:album.coverFocus(img);
+  const [x,y]=album.cropPosition(shape,frame,focus);
+  return `${(x*100).toFixed(1)}% ${(y*100).toFixed(1)}%`;
+ }
+ const core={coverPosition,tvLanguage,eventName,selectedLabel,visibleEvents,moveInGrid,stepFilterNav,initialFocus,statusCounts,cardBadge,dateRange,keyName};
  if(typeof module==='object'&&module.exports){module.exports=core;return}
  root.TvCore=core;
 
@@ -335,13 +343,12 @@
    '<button class="year" role="tab" data-strip="1">'+t('All years','Усі роки')+'</button>'+
    state.years.map((y,i)=>`<button class="year" role="tab" data-strip="${i+2}">${esc(yearTitle(y.year))}</button>`).join('');
  }
- // Covers are cropped to 4:3. Hold the crop where the faces are (the photo's focus), as the album page does; without a
- // focus a crop that cuts top and bottom leans to the upper part.
- function coverPosition(p){
-  const shape=(Number(p.width)||4)/(Number(p.height)||3),frame=4/3,focus=Array.isArray(p.focus)?p.focus.map(Number):null;
-  const hold=(at,part)=>part>=1?.5:Math.min(1,Math.max(0,(at-part/2)/(1-part)));
-  const x=shape>frame&&focus?hold(focus[0],frame/shape):.5,y=shape>frame?.5:focus?hold(focus[1],shape/frame):.35;
-  return `${(x*100).toFixed(1)}% ${(y*100).toFixed(1)}%`;
+ function fitCovers(list){
+  $('events').querySelectorAll('button.event img').forEach((img,i)=>{
+   if(!list[i])return;
+   const place=()=>{img.style.objectPosition=coverPosition(list[i].coverPhoto,img)};
+   if(img.complete&&img.naturalWidth)place();else img.onload=place;
+  });
  }
  function renderEvents(){
   const list=state.events;
@@ -353,8 +360,9 @@
    const badge=cardBadge(e);
    const badgeTitle=e.stacked>0?` title="${e.photos.length} ${t('shown','показано')}, ${e.stacked} ${t('in stacks','у стосах')}"`:'';
    const trip=e.kind==='trip'?'<span class="trip-badge">'+t('Trip','Поїздка')+'</span>':'';
-   return `<button class="event" data-event="${i}"><img loading="lazy" decoding="async" src="${esc(c.preview||c.thumb||c.src)}" style="object-position:${coverPosition(c)}" alt="">${trip}<span class="count"${badgeTitle}>${esc(badge)}</span><span class="meta"><h2>${esc(title)}</h2><p>${esc(line)}</p></span></button>`;
+   return `<button class="event" data-event="${i}"><img loading="lazy" decoding="async" src="${esc(c.preview||c.thumb||c.src)}" alt="">${trip}<span class="count"${badgeTitle}>${esc(badge)}</span><span class="meta"><h2>${esc(title)}</h2><p>${esc(line)}</p></span></button>`;
   }).join('');
+  fitCovers(list);
   $('events').scrollTop=0;
   const period=state.year===ALL?t('All years','Усі роки'):yearTitle(state.year);
   const kind=state.trips?'trip':'event';
@@ -387,7 +395,7 @@
   bar.classList.toggle('more-right',bar.scrollLeft+bar.clientWidth<bar.scrollWidth-1);
  }
  $('years').addEventListener('scroll',yearEdges);
- root.addEventListener('resize',yearEdges);
+ root.addEventListener('resize',()=>{yearEdges();fitCovers(state.events)});
  function paintFocus(){
   document.querySelectorAll('.focus').forEach(n=>n.classList.remove('focus'));
   const selected=stripFor(state.year);

@@ -269,7 +269,7 @@ At read time `UploadStore.events` merges the archive events, the `upload_events`
 | `onTrip` | `true` when an administrator or the uploader confirmed a photo the trip rule doubted. |
 | `seriesHint` | `true` when look-alikes were found at upload, so the series review looks at the event again. |
 | `dateFrom`, `placeFrom` | `sender` when an import app supplied the time or place. Archive photos may use `event`, `estimated`, `unknown`. |
-| `focus` | Only in public year answers: `[x, y]`, from `photo_focus`. |
+| `focus` | A display point `[x, y]` in year and trip responses. A manual point takes priority over an estimate from the current local face index. Detections smaller than 15% of the largest face area are ignored for framing. Only the point travels with the photo. The page can also estimate a subject from the loaded cover and otherwise favours the upper third. |
 | `favorite`, `favourite`, `caption`, `notes` | Not written by the service. If present, the automatic stacking keeps such a photo as the shown one. |
 
 ### Upload file payload (`upload_files.payload`)

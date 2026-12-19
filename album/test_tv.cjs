@@ -237,3 +237,12 @@ test('TV language follows a supported override, local preference or album langua
  assert.match(statusCounts([],'trip',true),/Поїздок немає/);
  assert.equal(require('./dist/tv.js').selectedLabel(['A','B'],'any',true),'A або B');
 });
+
+test('TV fits the loaded cover to the actual frame, including an off-centre focus',()=>{
+ const {coverPosition}=require('./dist/tv.js');
+ const image={getBoundingClientRect:()=>({width:1600,height:900})};
+ const p={width:1500,height:1000,focus:[.5,.10]};
+ assert.equal(coverPosition(p,image),'50.0% 0.0%');
+ image.getBoundingClientRect=()=>({width:400,height:300});
+ assert.equal(coverPosition(p,image),'50.0% 50.0%');
+});
