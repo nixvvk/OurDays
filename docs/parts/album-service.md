@@ -4,7 +4,7 @@ summary: What the album service is responsible for, how it handles a request, ho
 type: part
 audience: [family, developer, agent]
 sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
-verified: a408428
+verified: bdb664e
 ---
 
 # The album service
@@ -54,7 +54,7 @@ The service uses `album/hosting/shared_edits.py` (edits, admin, backup, download
 | `server.admin` | `Admin` | `shared_edits.py` | Everything behind `/api/admin/`, and favourites and downloads. Holds sign-in sessions. |
 | `admin.people` | `PeopleReview` | `shared_edits.py` | The review of faces: suggestions, rounds and checks, built from the face index and the saved answers. |
 | `server.backup` | `Backup` | `shared_edits.py` | The second copy of the album, its settings and its daily run. |
-| `uploads.screening` | `PrivacyGate` | `uploads.py` | A child process that checks each upload for private content. Present only when the folder `privacy/` exists. |
+| `uploads.screening` | `PrivacyGate` | `uploads.py` | A child process that checks each upload for private content. Present when `OURDAYS_PRIVACY_DIR` (from `setup_readers.py`) or the folder `privacy/` is configured. |
 | the request | `Handler` | `shared_edits.py` | Routes, Host and Origin checks, sign-in cookie, JSON replies. |
 
 Other functions of note: `archive_key` and `archive_load` (where the first archive is read from), `archive_fold` (move it into the database), `print_copy` and `zip_stream` (downloads), `migrate_faces` (count or save face positions), `hash_password` and `check_password` (PBKDF2-SHA256, 600,000 rounds), `family_hosts` (the names the album answers to).
@@ -243,7 +243,7 @@ Run as `python shared_edits.py <command>` by whoever runs the album. Commands wi
 | Administrator name, password | up to 30 characters; 10 to 1,000 |
 | Sign-in | 12 hours; 5 wrong passwords in 15 minutes lock everyone |
 | Backup | one run at a time; a daily run; 7 database copies; stalled after 15 minutes without progress |
-| Database | Schema 15 separates manual event votes from reversible automatic cover choices. A newer schema is refused. |
+| Database | Schema 17 separates manual event votes from reversible automatic cover choices, stores per-filter opt-in switches (`training_audit.enabled`), and tracks face-job revision retries (`revision_retries`, `resume_after`). A newer schema is refused. |
 | Methods | `GET` and `POST` only |
 | Import app questions | 2,000 photos per `known` call |
 

@@ -1,22 +1,31 @@
 # Our Days
 
-**Make a family album from separate private photo libraries.** Pick the people you want to include, keep others out and preview the result before making local copies or sending to an album.
+**A self-hosted, offline-first family photo album that one household runs on a computer at home.**
 
-Use the Mac app for Apple Photos or the [Windows preview](windows/README.md) for Google Photos Takeout and ordinary folders. Both importers work with the [self-hosted family album](album/README.md) using import contract v2. There is no telemetry.
+Our Days brings separate private photo libraries together into one shared home album — browsable in **English and Ukrainian** on phones and laptops, playable from the sofa on a **living-room TV slideshow**, sorted locally by **offline ML and OCR workers** with zero cloud calls at runtime, fed by **native macOS and Windows import apps**, and protected by **verified daily backups**.
 
-**Before using real photos** — Read the [known limits and tested devices](album/dist/known-limits.txt). The downloadable importers are previews. Keep your originals and test a backup first.
+- **Private to your home network:** Runs on a Mac, Linux computer or Windows PC at home. Photos, face vectors, home coordinates and decisions never leave your computer. There is no cloud account, no analytics and no telemetry.
+- **Selective native importers (import contract v2):** Pick who to **Include**, **Only together**, or **Keep out** (a Keep-out match vetoes the entire group photo) before anything leaves your library. Native apps for **macOS** ([`docs/parts/mac-app.md`](docs/parts/mac-app.md) — Apple Photos, Google Photos Takeout and local folders) and **Windows** ([`docs/parts/windows-app.md`](docs/parts/windows-app.md) — Google Photos Takeout ZIPs/folders and local folders), plus browser upload (`/upload.html`).
+- **Offline local ML & OCR sorting:** A one-time setup downloads SHA-256-pinned models into `~/.ourdays-readers`. At runtime, isolated offline workers hold documents, screenshots and private exposure cues for administrator review, group near-identical bursts into expandable stacks, and build live face-review suggestions without ever assigning automatic names behind your back.
+- **Bilingual web album & TV view:** Light, Dark and Christmas themes in English and Ukrainian, remote-driven `/tv.html` slideshow with English/Ukrainian remote controls and generated titles (user-written titles stay as stored, with an optional [Samsung Tizen launcher](tv/README.md) and [guides for other TVs](docs/guides/build-a-tv-app.md)), metadata-stripped print downloads, and daily snapshots verified by `restore_check.py`.
 
-**Setting up with an AI assistant?** [Copy the setup prompt and follow the playbook](docs/Agent-setup.md) for a demo, the home server, importers, checks and your own Samsung TV launcher. For a manual installation, start with [home setup](album/SETUP.md).
+> **Before using real photos:** Read [known limits and tested devices](album/dist/known-limits.txt), [what stays private](PRIVACY.md), and [third-party notices](THIRD-PARTY-NOTICES.md) (including the licensing note on the optional screening detector). Keep your original libraries intact and test a backup restore first.
 
-**Documentation** — [What the product does, how its parts work together and every flow](docs/README.md). Assistants can start from [docs/llms.txt](docs/llms.txt).
+---
 
-## See an album before sharing photos
+## Quick Start
 
-Start on the computer that will stay at home. The album service lets you browse from a phone, laptop or TV. Install an importer later if you have a library to bring over.
+Choose where you want to start:
 
-With Git and Python 3.12+ installed, open a terminal in a new private workspace. Skip the clone if you already have this checkout.
+| Path | Best for | Where to go |
+| --- | --- | --- |
+| **1. Set up a home server** | Installing a lasting family album on a Mac, Linux PC or Windows PC (choose automatic startup vs. manual terminal launch **before** creating the album folder) | Automatic sign-in/boot service: [`docs/Home-service.md`](docs/Home-service.md)<br>Foreground terminal launch: [`album/SETUP.md`](album/SETUP.md)<br>Guided setup with an AI assistant: [`docs/Agent-setup.md`](docs/Agent-setup.md) |
+| **2. Import photos from Mac or Windows** | Selecting people, excluding bystanders or private rules, previewing counts and transferring photos to your home server | macOS importer (Apple Photos, Takeout, folders): [`docs/parts/mac-app.md`](docs/parts/mac-app.md)<br>Windows importer (Takeout ZIPs/folders, folders): [`docs/parts/windows-app.md`](docs/parts/windows-app.md) · [`windows/README.md`](windows/README.md)<br>Exporting from Google Photos: [`docs/guides/google-takeout.md`](docs/guides/google-takeout.md) |
+| **3. Explore architecture & docs** | Understanding every user flow, component boundary, HTTP route, SQLite table and design decision | Documentation index: [`docs/README.md`](docs/README.md)<br>Function catalogue: [`docs/features.md`](docs/features.md)<br>Compact index for AI assistants: [`docs/llms.txt`](docs/llms.txt) |
 
-Copy and run these commands to try a temporary fictional album (use the block’s Copy button; on Windows PowerShell put the clone URL on one line and use `py` instead of `python3`):
+### Try a disposable fictional demo in 60 seconds
+
+With Git and Python 3.12+ installed, run these three commands to open a temporary **fictional** album on `127.0.0.1` (no real photos, no cloud calls beyond installing `Pillow` and `pillow-heif` into a temporary venv; on Windows PowerShell put the clone URL on one line and use `py` instead of `python3`):
 
 ```sh
 git clone \
@@ -25,84 +34,104 @@ cd OurDays
 python3 scripts/try-demo.py --install
 ```
 
-This downloads the two image packages into a temporary environment and opens a **fictional** album on this computer only. Visit the printed address (no sign-in needed), open an event and try `/tv.html`. The printed temporary login is only for `/admin.html` if you want to try the admin page; keep it private. Stop with Ctrl+C. The demo disappears. For a test with no login printed, add `--check`.
-
-[Keep a real album](album/SETUP.md) · [Check a running installation](docs/Agent-setup.md#3-check-the-installation) · [Watch on TV](tv/README.md)
+Open the printed loopback address in your browser (no sign-in needed), switch between English and Ukrainian, try `/tv.html` with your arrow keys, or sign in to `/admin.html` using the temporary terminal login. Press `Ctrl+C` to stop — the temporary demo folder disappears automatically. (Add `--check` for a headless nine-probe verification.)
 
 ![Our Days People step with fictional sample records and private exclusions](docs/demo.png)
 
-To browse the family album from the sofa, see the [Samsung TV guide](tv/README.md). Contributors can start with the [plan for other TV platforms](docs/TV-platforms.md).
+---
 
-Before installing optional tools, review [the third-party notices](THIRD-PARTY-NOTICES.md), including the differing license statements for the optional screening model.
+## Architecture
 
-## Build on another Mac
+```mermaid
+flowchart LR
+    subgraph Senders["Devices Sending Photos"]
+        Mac["macOS App (Swift)\nApple Photos · Takeout · Folders"]
+        Win["Windows App (.NET 10 WPF)\nTakeout ZIPs/Folders · Folders"]
+        WebUp["Browser /upload.html\n& agent_upload.py"]
+    end
 
-On macOS 14 or newer, start from a clean checkout with Apple’s Command Line Tools installed. Full Xcode and third-party packages are unnecessary. From the repository root, run one command.
+    subgraph Home["Home Server (Home LAN / HTTPS only)"]
+        Service["Album Service (Python)\nhome_album.py / album-service.py\nalbum/hosting/"]
+        DB["Local Storage\nalbum.sqlite3 · uploads/originals/\nuploads/images/ (EXIF stripped)"]
+        Readers["Offline Local Readers (~/.ourdays-readers)\nCLIP + NudeNet · OpenCV YuNet + SFace\nTesseract OCR (zero network)"]
+        Backup["Daily Verified Backup\nalbum-backup/ + restore_check.py"]
+    end
 
-```sh
-bash scripts/build-app.sh
+    subgraph Viewers["Household Viewers on LAN"]
+        Pages["Phones & Computers\nEnglish & Ukrainian Album"]
+        TV["Living-Room TV\n/tv.html & Samsung App"]
+        Admin["Admin & Training\n/admin.html (PBKDF2 auth)"]
+    end
+
+    Mac -- "Import Contract v2" --> Service
+    Win -- "Import Contract v2" --> Service
+    WebUp -- "Batched Uploads" --> Service
+    Service <--> DB
+    Service <--> Readers
+    Service --> Backup
+    Service --> Pages
+    Service --> TV
+    Service <--> Admin
 ```
 
-Open **build → Our Days.app** in Finder. This is a local development build with an ad hoc signature and no notarization. A local build may open immediately. If macOS says it cannot verify the developer or check the app for malicious software, first confirm that you built it from a trusted checkout. After attempting to open it, use **System Settings → Privacy & Security → Open Anyway** and confirm **Open** for this app only. Stop if macOS reports damage or malware. See [Apple’s guidance for opening apps safely](https://support.apple.com/en-us/102445).
+---
 
-Choose **Try the demo** before granting Photos access. For the numbers-only diagnostic directly, use `bash scripts/library-check.sh`. The library owner selects the package and saves the report privately.
+## System Requirements
 
-## Try it
+| Requirement | Details |
+| --- | --- |
+| **Home server OS** | macOS, Linux (Ubuntu/Debian/systemd and others) or Windows 10/11 (64-bit) on a computer that stays at home |
+| **Python runtime** | **64-bit CPython 3.12+** (`CPython 3.12` recommended so prebuilt `onnxruntime` wheels are available for the local ML readers; the core service is tested on Python 3.12 and 3.15) |
+| **Free disk space** | **~3 GB** for the isolated reader environment (`~/.ourdays-readers`, ~660 MB of SHA-256-pinned models plus wheels and staging space), plus local storage for original photos and a **separate disk or NAS share** for backups |
+| **Document OCR** | `tesseract-ocr` with English data (`eng`, Apache-2.0): `brew install tesseract` (macOS), `sudo apt install tesseract-ocr tesseract-ocr-eng` (Ubuntu/Debian), or the Windows Tesseract installer on `PATH` |
+| **Importer OS** | **macOS 14+** for the Mac app ([build & usage guide](docs/parts/mac-app.md#build-on-another-mac)); **Windows 10/11 x64** for the Windows app ([guide](windows/README.md)) |
+| **Network & HTTPS** | Private home LAN only (`127.0.0.0/8`, `10/8`, `172.16/12`, `192.168/16`, IPv6 ULA/link-local). Supports built-in private-CA HTTPS (`--https`, requires `openssl` CLI for creation/renewal), your own PEM chain (`--cert-file` / `--key-file`), or a same-host reverse proxy (`--proxy-url`). Never forward a public internet port to the album |
 
-Use macOS 14 or newer and a Swift 5.9+ toolchain with the macOS SDK. From the repository root, run
+---
 
-```sh
-bash scripts/build-app.sh
-open "build/Our Days.app"
-```
+## Development & Verification
 
-Choose **Try the demo**. No Photos permission is needed. Select the sample family, set Jo to **Keep out**, and try the missing-person step. Refresh to add Taylor, exclude that card and compare the totals. A simulated run writes no photos.
-
-The build script creates an ad hoc signed development app. It has no third-party package dependencies. It is intended for local builds and has not been notarized.
-
-For a metadata-only diagnostic, use [Library check](docs/LibraryCheck.md).
-
-## Try a real library carefully
-
-**Experimental reader.** The app combines PhotoKit and a read-only query of an Apple Photos database. Apple's internal schema and identifier mapping can change. Start with a test library that contains only non-sensitive sample photos. Real-library compatibility and large iCloud libraries still need validation.
-
-1. Check the library shown and choose **Use this library**. For a different location, open Photos → Settings → General → Show in Finder. Drag the highlighted System Photo Library into Our Days or use **Browse…**. Allow full Photos access. macOS calls the access level read/write. Our Days makes no change requests.
-2. Use **Include**, **No rule** or **Keep out** for each named card. Nothing is selected initially. One included card qualifies a photo by default. An exclusion blocks the entire picture, even when other people are included.
-3. Choose **Review largest unnamed groups** to review 20 at a time. Include a group for mapping to an album member, block it, or leave it neutral. Each choice uses the local Photos group identifier. Crops appear only when local previews and valid face coordinates are available. No crop is saved. Check missing names. If necessary, [name a person in Photos](https://support.apple.com/en-asia/guide/photos/phtad9d981ab/mac), let indexing finish, then refresh. Check duplicate cards for the same person.
-4. Choose how many included cards must match and whether to select only favorites. Screenshots and hidden photos stay out. **My pets** starts on. Choose **Include** for the pets you want. Their names work without scanning pictures. **Also look for other dogs and cats** starts off. If you choose it, you can skip the search in Preview. Extra matches wait for an administrator in the album. [How pet selection works](docs/Import.md#choosing-pets).
-5. To connect, enter the HTTPS origin on Rules, then choose **Connect**. Grant Local Network access if prompted. For plain HTTP only private IPv4 literals and loopback are accepted. HTTP is unencrypted. Redirects are rejected. The Mac uses normal system certificate checks. Confirm the album name and each match. Add any missing member on the album admin page and choose **Refresh**.
-6. Check counts and recent local thumbnails. **Send to album** sends selected IDs and revisions for a duplicate check, then transfers remaining files in batches. The album gets capture dates, location, embedded metadata and approved member IDs. Finishing the import can publish to the family. **Stop** pauses the transfer. Reopen the library and review your choices to resume. **Set aside this import…** clears an unfinished checkpoint on this Mac. Earlier receipts and files already on the server stay in place. Keep out rules and face crops are never sent as separate fields.
-7. For private local copies instead, choose **Local copies** and an **unsynced private folder**. Each run creates a new subfolder with full-size current renditions and a private manifest listing file names, types, pixel sizes, asset IDs, edit dates, capture dates, locations when available and included names.
-
-**Returning to an existing album?** Preview counts skips from this Mac’s import history, including items that were waiting for review. **Check this album** sends only the library ID, photo IDs and edit dates. It checks earlier imports from this library without transferring pictures. Send repeats that check. A new computer or an older export can lack matching records. Ordinary sending skips existing photos without changing them; to add missing names or links to already-imported photos, use **Check for changes** in Preview with an administrator sign-in. For recent pictures, connect in **Rules** and choose **Since a date**. A new Mac may suggest 30 days before the album’s newest visible picture. Check **Selected by year** before sending. Choose **Everything** to include older or undated pictures in the selection.
-
-The album uses the date in the image first. For files without one, the app sends the Photos capture time in the Mac’s current time zone, using the offset on the date of the photo. Check dates near midnight if you travelled or moved. This does not change photos already in the album.
-
-The app reads the index again before writing or sending. A changed selection stops the run. The **Stop** button lets the current item finish and leaves completed files in place. A later run creates a separate folder. Open the output and check it before sharing.
-
-### Privacy and limits
-
-- An unnamed bystander is allowed. Missed faces, mistaken labels or a stale index can let a person through. A rule applies only to this contributor’s library. The reader cannot guarantee exclusion by identity.
-- Only visible still images returned by PhotoKit are considered. A Live Photo contributes its still image. Some assets may be unavailable locally. An unavailable or failed item is counted separately.
-- This Mac does not check for documents, text or sensitive content. Review your selection before sharing.
-- The app preserves the current file exactly as supplied by PhotoKit, including any embedded EXIF, GPS or other metadata. Treat the entire folder as private. No automatic transfer to a family album occurs. A cloud-synced destination may sync independently.
-- Connecting or previewing saves card rules, included card labels for local repairs, album mappings, address and transfer history under `~/Library/Application Support/OurDays` with owner-only permissions. Local copies do not count as album transfers. A date limit excludes undated pictures. Private album exclusions, cross-library matching, automatic sync and adaptive series are future work. The sample library simulates previously known and held records.
-
-For help, [prepare a report without family details](PRIVACY.md#reporting-a-problem) or [report a security concern privately](SECURITY.md).
-
-## Development
+Every change uses **strictly fictional data** (`album/config/family.example.json` and synthetic images). Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md) before opening a pull request.
 
 ```sh
+# 1. Album service & reader unit tests (from album/, with hosting/requirements.txt installed)
+cd album
+PYTHONDONTWRITEBYTECODE=1 PYTHONWARNDEFAULTENCODING=1 PYTHONWARNINGS=error::EncodingWarning \
+  python3 -B -m unittest test_readers test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config test_restore_guide
+
+# 2. Frontend, localization, TV & theme checks (from album/, Node 18+)
+node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.cjs
+
+# 3. macOS importer checks & local app bundle (from repo root, macOS 14+ with Command Line Tools)
+cd ..
 swift run ImportChecks
-swift run OurDays --verify-demo
+bash scripts/build-app.sh
+
+# 4. Windows importer engine checks (from repo root, .NET 10 SDK; set TMPDIR=/private/tmp on macOS)
+TMPDIR=/private/tmp dotnet run --project windows/Checks
+
+# 5. Documentation & reference coverage check (from repo root, full git clone)
+python3 -B scripts/check-docs.py
+python3 -B scripts/test_check_docs.py
 ```
 
-The first command runs the selection fixtures, temporary SQLite compatibility checks, and synthetic image tests. The second runs a DEBUG-only wizard check in a macOS GUI session without requesting Photos access. Add `--render-sample` to capture a fictional People screen under the ignored build directory.
+See [`docs/reference/checks.md`](docs/reference/checks.md) for the complete test matrix and [`Fixtures/Import-Cases.json`](Fixtures/Import-Cases.json) / [`Fixtures/Series-Cases.json`](Fixtures/Series-Cases.json) for cross-platform selection scenarios.
 
-- [Import and privacy design](docs/Import.md)
-- [Learning from series decisions](docs/Series.md)
-- [Selection examples](Fixtures/Import-Cases.json) and [future personalization scenarios](Fixtures/Series-Cases.json)
+---
 
-Please use fictional data in issues, screenshots and tests. Do not attach real libraries, photo databases, manifests, faces or unredacted logs.
+## FAQ
 
-[MIT license](LICENSE)
+**Why is Docker not required?**
+Our Days is built for an ordinary home computer owned by a family, without requiring root daemons, container bridge networking on home Wi-Fi, or volume permission troubleshooting. The album service needs only Python 3.12+ and two base image wheels (`Pillow` and `pillow-heif`), and [`scripts/album-service.py`](docs/Home-service.md) registers a native per-user startup job (`launchd` on macOS, `systemd --user` on Linux, Task Scheduler on Windows) with verified rollback on updates.
+
+**What downloads during `setup_readers.py`, and is runtime really 100% offline?**
+Only the one-time setup step (`album/setup_readers.py`, also called by `scripts/album-service.py install` and `update`) contacts PyPI and Hugging Face over HTTPS to download pinned wheels and four SHA-256-verified models (~660 MB total: OpenCV YuNet, OpenCV SFace, Xenova CLIP ViT-B/32, and NudeNet `320n.onnx`) into `~/.ourdays-readers`. Once setup finishes, the server and reader subprocesses run with `HF_HUB_OFFLINE=1` and `ORT_DISABLE_TELEMETRY=1` and never make outbound network calls. Passing `--manual-readers` skips all model downloads and installs only the two base image wheels.
+
+**How are privacy, biometric data and third-party model licenses handled?**
+Uploaded originals stay off public routes, display and print copies have EXIF/GPS metadata stripped, home coordinates and birthdays never reach a browser, and shipped starter thresholds are aggregate numbers only — never trained weights from real families. Face recognition suggestions stay private to signed-in administrators and never auto-name anyone unless an administrator passes a 100-photo blind check and explicitly switches automatic naming on for that person. Note that NudeNet 3.4.2 carries conflicting upstream license declarations (MIT on PyPI vs. AGPL-3 in its repository) and is never bundled in this repository; review [`PRIVACY.md`](PRIVACY.md), [`SECURITY.md`](SECURITY.md) and [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md#screening-detector) before installing.
+
+---
+
+For support without exposing personal details, see [preparing a sanitized support report](PRIVACY.md#reporting-a-problem). To report a vulnerability privately, see [`SECURITY.md`](SECURITY.md).
+
+[MIT License](LICENSE)

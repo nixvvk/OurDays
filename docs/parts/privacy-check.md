@@ -3,13 +3,13 @@ title: Privacy check (picture screening)
 summary: What the optional screening worker and the privacy gate look for, how a picture is held, what happens when the worker is missing or fails, and what the check cannot do.
 type: part
 audience: [family, developer, agent]
-sources: [album/privacy_worker.py, album/hosting/screening.py, album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/README.md, album/IMPORT.md, album/skills/album-photo-screening/SKILL.md, album/test_uploads.py, album/test_import.py, album/test_admin.py]
-verified: cc7e665
+sources: [album/privacy_worker.py, album/setup_readers.py, album/readers.py, album/hosting/screening.py, album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/README.md, album/IMPORT.md, album/skills/album-photo-screening/SKILL.md, album/test_uploads.py, album/test_import.py, album/test_admin.py, album/test_readers.py]
+verified: bdb664e
 ---
 
 # Privacy check (picture screening)
 
-The privacy check is an optional, local program that looks at each new upload before it can enter the album. If it thinks a picture may be private, a document or a screenshot, the picture is held back and only a signed-in administrator can release it. Once the check is switched on, it can never fail open: if the worker is missing or breaks, uploads are held, not published.
+The privacy check is a local program that looks at each new upload before it can enter the album. Standard setup (`album/setup_readers.py` or `scripts/album-service.py install` on macOS, Linux and Windows with 64-bit CPython 3.12+) provisions it automatically unless `--manual-readers` is chosen. If it thinks a picture may be private, a document or a screenshot, the picture is held back and only a signed-in administrator can release it. Once the check is switched on, it can never fail open: if the worker is missing or breaks, uploads are held, not published.
 
 ## What it does
 
@@ -55,22 +55,22 @@ An older service can still use the one-word protocol with a new worker. The new 
 
 ### Models and files
 
-The worker directory is `privacy/` next to the album database (`<data folder>/privacy`).
+On a standard installation (`album/setup_readers.py` or `scripts/album-service.py install`), the worker lives in an isolated, owner-only directory under `~/.ourdays-readers/<key>-*`, recorded in `<venv>/ourdays-readers.json` and passed to the server at startup through `OURDAYS_PRIVACY_DIR` and `OURDAYS_PRIVACY_STATE` (`album/readers.py`). On a manual or custom managed server (`--manual-readers`), the worker directory can instead be placed at `privacy/` next to the album database (`<data folder>/privacy`).
 
 | Path inside it | What |
 |---|---|
 | `privacy_worker.py` | The worker script. |
-| `venv/bin/python` | A Linux Python environment with NumPy, OpenCV headless, ONNX Runtime (CPU), Tokenizers and NudeNet 3.4.2. |
-| `clip/text_model.onnx`, `clip/vision_model.onnx`, `clip/tokenizer.json` | CLIP ViT-B/32 files, pinned to one revision (`CLIP_REVISION`) with fixed byte lengths and SHA-256 digests in `CLIP_FILES`. |
+| `venv/bin/python` (`venv\Scripts\python.exe` on Windows) | An isolated Python environment (macOS, Linux or Windows, 64-bit CPython 3.12+) with NumPy, OpenCV headless, ONNX Runtime (CPU), Tokenizers and NudeNet 3.4.2 (`album/workers.lock`). |
+| `clip/vision_model.onnx`, plus either `clip/prompts.f32` or `clip/text_model.onnx` + `clip/tokenizer.json` | CLIP ViT-B/32 files pinned to `CLIP_REVISION` (`CLIP_FILES`). Setup can precompute the fixed prompt vectors offline into `clip/prompts.f32` alongside `vision_model.onnx` so runtime workers do not load the 254 MB `text_model.onnx` or `tokenizer.json`; both layouts are verified by `privacy_worker.py` and `Admin.optional_tools`. |
 
-The detector file `320n.onnx` comes inside the NudeNet wheel and is also pinned (`REGION_FILE`). The worker verifies all four files before each start. About 620 MB of files are needed. ONNX Runtime telemetry is switched off before import. Install, recovery and the verify commands are in [hosting README](../../album/hosting/README.md#restore-or-install-local-upload-screening). Two worker commands exist:
+The detector file `320n.onnx` comes inside the NudeNet wheel and is also pinned (`REGION_FILE`). The worker verifies its model files before each start. About 620 MB of downloaded screening files are verified during setup (or ~364 MB in the active runtime folder when `clip/prompts.f32` replaces `text_model.onnx` and `tokenizer.json`). ONNX Runtime telemetry is switched off before import. Manual install, recovery and verify commands are in [hosting README](../../album/hosting/README.md#restore-or-install-local-upload-screening). Worker verification commands:
 
-- `venv/bin/python -I -B privacy_worker.py --verify clip` checks the four files and prints "Verified four model files.".
+- `venv/bin/python -I -B privacy_worker.py --verify clip` checks the model files (`CLIP_FILES` or `vision_model.onnx` + `prompts.f32`, plus `320n.onnx`).
 - `venv/bin/python -I -B privacy_worker.py --self-test clip` also classifies a grey picture (must be `clear`) and invalid bytes (must fail). Exit 2 means screening is unavailable.
 
 ### The gate in the service
 
-`UploadStore.__init__` activates the gate if a `privacy/` directory exists. The activation is written to the table `privacy_gate` and stays on at every later start, even if the directory or models disappear. `GET /api/uploads/status` reports `privacyGate` (enforcement only, not model health).
+`UploadStore.__init__` activates the gate when `OURDAYS_PRIVACY_DIR` or `OURDAYS_PRIVACY_STATE` is set by `readers.activate()` or when a `privacy/` directory exists next to the database. The activation is written to the table `privacy_gate` and stays on at every later start, even if the directory or models disappear. `GET /api/uploads/status` reports `privacyGate` (enforcement only, not model health).
 
 `UploadStore.process_one` runs for each queued file:
 
@@ -115,13 +115,13 @@ The admin section "Privacy check" lists proposals from the table `review_items` 
 
 | Situation | What the service does |
 |---|---|
-| No `privacy/` directory, gate never activated | Gate off. `privacyGate` is false. Uploads follow the earlier rules, with no privacy verdict. |
-| Directory existed once, now missing, or Python or model files missing | Gate stays on. The worker cannot start, so `check` returns `unavailable`. The picture is held. |
+| No `OURDAYS_PRIVACY_DIR` / `OURDAYS_PRIVACY_STATE` and no `privacy/` directory, gate never activated | Gate off. `privacyGate` is false. Uploads follow the earlier rules, with no privacy verdict. |
+| Provisioned reader or `privacy/` directory existed once, now missing, or Python or model files missing | Gate stays on. The worker cannot start, so `check` returns `unavailable`. The picture is held. |
 | Worker crashes, times out (30 s), returns an unknown reply or fails to decode the picture | `check` returns `unavailable` after the child is stopped. The next picture starts a new worker. The picture is held. |
 | File is empty or larger than 40 MiB | `unavailable`, held. |
 | Worker replaced or repaired | Future checks use it. Held pictures stay held until an administrator decides. Nothing is re-checked automatically. |
 
-The admin page shows the kind of hold: `unavailable` pictures are marked so the administrator knows the check did not run. The "Experimental tools" panel reports the worker as `off`, `configured` (all five files present) or `incomplete` (`Admin.optional_tools`). That is a file check, not a test that the worker can run.
+The admin page shows the kind of hold: `unavailable` pictures are marked so the administrator knows the check did not run. The "Experimental tools" panel reports the worker as `off`, `configured` (required worker, `vision_model.onnx`, and either `prompts.f32` or `text_model.onnx` + `tokenizer.json` present) or `incomplete` (`Admin.optional_tools`). That is a file check; **Admin → Is everything ready?** (`GET /api/admin/ready`) reflects the startup self-test and live worker health.
 
 ## Its functions
 
@@ -149,7 +149,7 @@ The admin page shows the kind of hold: `unavailable` pictures are marked so the 
 
 ## Limits
 
-- Linux host only. Python 3.12.
+- Cross-platform on macOS, Linux and Windows with **64-bit CPython 3.12+** (use CPython 3.12 where prebuilt `onnxruntime` wheels are not yet published for newer Python versions such as 3.15).
 - One picture at a time per worker. Each check is limited to 30 seconds.
 - The model can flag ordinary swimwear and miss private moments. A person must look at holds.
 - It reads the album-sized "full" copy (up to 2000 pixels), not the original.

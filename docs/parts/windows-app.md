@@ -4,7 +4,7 @@ summary: What the Windows app "Our Days" reads from a Google Takeout export or a
 type: part
 audience: [family, developer, agent]
 sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Checks/Program.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, album/IMPORT.md]
-verified: cff8d0b
+verified: bdb664e
 ---
 
 # Windows import app
@@ -13,22 +13,23 @@ The Windows app is a window with five steps. It scans a folder on the PC — eit
 
 ## What it does
 
-- Scans a local folder and its subfolders for photos, or reads multi-part `takeout-*.zip` archives directly without unpacking them to disk. For a Takeout export it pairs each photo with its JSON sidecar across all archive parts and honours `trashed` (skipped), `archived` (included by default; one switch leaves them out), and `favorited` (kept as ordinary photos; album favourites stay separate).
+- Scans a local folder and its subfolders for photos, or reads multi-part `takeout-*.zip` archives directly without unpacking them to disk. For a Takeout export it pairs each photo with its JSON sidecar across all archive parts and honours `trashed` (skipped), `archived` (**skipped by default** via `Selection.IncludeArchived = false`; turn on **Include archived Google Photos** to include them), and `favorited` (kept as ordinary photos; album favourites stay separate).
 - Shows counts and local previews. "Copy counts only" puts totals on the clipboard. A person can stop here without any album.
-- Connects to the album, reads its name, members and limits.
-- For Takeout: maps Google people labels to album members, or marks a label "Keep out".
-- For both sources: lets a person check photos on a page and tag them with members, one page at a time.
+- Connects to the album, reads its name, members (including an empty member list on a fresh album) and limits, and over HTTPS (`createMembers: true`) lets an administrator add new family members or pets directly inside the app.
+- For Takeout: maps Google people labels to album members, marks a label "Keep out", or (when the album advertises `unlabelledImport: true`) optionally includes photos without names for private face recognition and review on the server.
+- For both sources: lets a person check photos on a page and tag them with members — or send checked photos without names on `unlabelledImport` albums — one page at a time.
 - Handles Takeout capture times: a time zone for the whole import and exceptions for single photos.
-- Sends the selected originals to the album in batches, saves choices and unfinished batches per album in `%LOCALAPPDATA%\OurDays`, and can stop, close and resume across restarts.
+- Over HTTPS (`update: 1`, `exact`), offers administrator-approved **Check for changes** by SHA-256 checksum to link already-imported photos and add missing names without re-uploading image bytes.
+- Sends the selected originals to the album in batches (using the asynchronous background import queue `POST /api/import/batches/<batch>/queue` and five-stage `processingProgress` tracking when advertised, or synchronous `/finish` on older servers), saves choices and unfinished batches per album in `%LOCALAPPDATA%\OurDays`, and can stop, close and resume across restarts.
 
 ## What it does not do
 
-- It does not detect faces and does not sign in to Google. For an ordinary folder nobody is labelled, so every photo is tagged by hand. For Takeout it uses only the labels that Google wrote into the sidecar files.
+- It does not detect faces locally and does not sign in to Google. For Takeout it uses only the labels that Google wrote into the sidecar files; for photos without labels (or ordinary folders), photos are either tagged by hand or sent explicitly without names (`recognize: true` when `unlabelledImport` is advertised) for private identification on the server.
 - It does not read photos from Apple Photos, a network drive or a cloud-synced folder. Choosing a network path fails with "Choose a local folder on this PC."
 - It does not send videos, links, hidden files, system files, offline cloud placeholders, dot-files or files with names that look like screenshots.
-- It cannot send a pet-only photo. A pet appears only if the person tags it as a named album member. The app always sends `pet: false`.
-- It does not screen documents or private content. The album checks files after it receives them. The app says "Check the pictures yourself for private content."
-- It cannot add names to photos that are already in the album. See [Import again](../flows/import-again.md).
+- It cannot send a pet-only photo without a named pet member. A pet appears only if the person tags it as a named album member (`kind: "pet"`). The app always sends `pet: false`.
+- It does not screen documents or private content locally. The album checks files after it receives them. The app says "Check the pictures yourself for private content."
+- Ordinary sending skips photos that are already in the album without changing them; adding missing names or source links to already-imported photos uses the separate HTTPS administrator-approved **Check for changes** comparison (`CompareExactBySha`). See [Import again](../flows/import-again.md).
 
 ## Comparison with the Mac app
 
@@ -45,8 +46,11 @@ Every function of the [Mac app](mac-app.md) and where the Windows app stands:
 | Privacy confirmation step ("unnamed people check") | Has (adapted) | Step 3 warns about missing/incorrect labels and Step 1 reminds to check private pictures yourself. |
 | Minimum included people & Favorites filter | Not needed | Google Photos favourites (`favorited`) are read but not carried into the album (the import contract has no favourite field); ordinary folders carry none. Manual review covers subsetting. |
 | Skip screenshots & hidden files | Has | Skips hidden/system/offline/link/dot items and common EN/UK/RU screenshot filenames. |
-| Start date filter (suggest 30 days before album's newest photo) | Has (P3) | Reads JPEG/PNG EXIF dates and Takeout dates during scan before sending, and suggests 30 days before the album's newest photo on a computer without history. |
+| Start date filter (suggest 30 days before album's newest photo) | Has (P3) | Reads JPEG (`APP1`, including large ICC/XMP headers), PNG (`eXIf`), ISO-BMFF `.heic`/`.heif`/`.avif` and `.webp` EXIF dates plus Takeout dates during scan before sending, and suggests 30 days before the album's newest photo on a computer without history. |
 | Check this album before sending (metadata only, "Not checked yet") | Has | Step 5 "Check this album" queries `/api/import/known` without creating a batch or sending bytes. |
+| Check for changes by exact SHA-256 & in-app member setup over HTTPS | Has | Compares local SHA-256 hashes (`POST /api/admin/import/update/preview` and `/apply`) to add missing names or links without uploading bytes, connects cleanly to empty-member albums, and creates new people or pets via `POST /api/admin/import/members`. |
+| Unlabelled photo import (`unlabelledImport` / `recognize: true`) | Has | Sends explicitly unlabelled Takeout or folder photos (`Include photos without names` / `Send checked without names`) for private server face recognition and review. |
+| Background import queue & 5-stage progress (`backgroundImport` / `processingProgress`) | Has | Enqueues batches asynchronously via `POST /api/import/batches/<batch>/queue`, seals and polls `POST /api/import/runs/status` (`includeProcessing: true`) with 5-stage progress and safe-to-close / "Check progress" recovery, falling back to synchronous `/finish` on older servers. |
 | Persistent per-album state, receipts & Resume import across restarts | Has (P1) | Atomic per-album JSON in `%LOCALAPPDATA%\OurDays` (current Windows user only), reusing batch and upload IDs. |
 | Safe resume when files changed, deleted, deselected or now kept out (D3) | Has (P1) | Leaves changed/deleted/deselected/blocked files out of the old batch; never finishes a now-blocked photo; sends edited files in the next batch; keeps earlier receipts. |
 | Continue past one bad/locked file or brief disconnect, bilingual errors | Has (P2) | Skips oversized (`> MaxFileBytes`), locked, or vanished single files with counts & reasons on the final page; resends once on `"Upload interrupted"` and stops with the album's own message (keeping the checkpoint) on any other HTTP 400 (such as low disk space); retries transient disconnects/restarts; translates all window messages to English and Ukrainian. |
@@ -70,7 +74,7 @@ The app has three projects. `windows/Import` is the engine (scan, Takeout reader
 - It walks the folder and all subfolders. A subfolder, file or link that is hidden, a system file, offline, a reparse point (link), a cloud placeholder, or named with a leading dot is skipped and counted under "Files or folders skipped". A name that starts with "screenshot", "screen shot" or "screen capture", or with the Ukrainian or Russian words for a screenshot, is skipped too (case-insensitive).
 - It takes files with the extensions `.jpg`, `.jpeg`, `.png`, `.heic`, `.heif`, `.webp` that are not empty. Everything else is ignored.
 - The scan is read-only. Files are read in place and never moved.
-- The scan reads JPEG (`APP1`) and PNG (`eXIf`) EXIF capture dates from file headers before sending so the start-date filter can skip older photos locally; the album still reads full EXIF timestamps after receiving each file.
+- The scan reads EXIF capture dates (`DateTimeOriginal` / `DateTimeDigitized`) from JPEG (`APP1`, streaming past large ICC/XMP segments), PNG (`eXIf`), ISO-BMFF (`.heic`, `.heif`, `.avif` `Exif` metadata items) and WebP (`RIFF....WEBP` `EXIF` chunks) on both disk files and Takeout ZIP entries before sending so the start-date filter can skip older photos locally; the album still reads full EXIF timestamps after receiving each file.
 
 For Takeout archives (`takeout-*.zip` in the chosen folder), the engine reads entries directly from the ZIP parts without extracting them to disk, matching photos and sidecars across parts by full relative folder path. Unsafe archive paths (absolute paths, drive prefixes, `..` traversal, symlinks) are rejected, total sidecar JSON reading is capped at 256 MiB, a corrupted entry is skipped without stopping the rest of the import, and missing numbered parts (`001`, `003` without `002`) show a warning and block sending unless the person explicitly chooses to continue with an incomplete export. When a folder contains both `takeout-*.zip` parts and loose photos, the app reads the Takeout archives and notes the skipped loose files.
 
@@ -79,7 +83,7 @@ For Takeout (both ZIP parts and extracted folders), the engine pairs each photo 
 - `people[].name`, trimmed, unique ignoring case;
 - `photoTakenTime.timestamp`, as an instant;
 - `geoData`, or else `geoDataExif`, as latitude and longitude, unless both are zero or out of range;
-- `trashed: true` (skipped completely, never selected or previewed), `archived: true` (included by default; turn off "Include archived Google Photos" to leave them out), and `favorited: true` (kept as an ordinary photo without setting family album favourites).
+- `trashed: true` (skipped completely, never selected or previewed), `archived: true` (**skipped by default**; turn on "Include archived Google Photos" to include them), and `favorited: true` (kept as an ordinary photo without setting family album favourites).
 
 A Takeout export can also hold other Google products, such as `Takeout/Drive/` or `Takeout/Fit/`. When the ZIP parts contain a Google Photos folder (`Google Photos`, or a localized name such as `Google Фото`, under `Takeout/` or at the archive root), or an extracted folder holds one inside a folder named `Takeout` (up to four levels below the chosen folder, so parts extracted to separate folders all count), the app reads only those folders, never opens the other products' files, and reports their photos and JSON files as "Other Google products not read".
 
@@ -131,8 +135,10 @@ Until every page of the reply arrives, previous imports stay "Not checked yet". 
 | `POST /api/import/known` | `source` (`google-takeout` or `windows-folder`), a library ID, and for each selected photo an opaque ID and the file's modified time. Up to 2,000 per request |
 | `POST /api/import/batches` | `source` and the library ID |
 | `POST /api/uploads/batches/<batch>/files` | The original file bytes. Headers: `X-Upload-Id` and `X-Source-Id` (the opaque ID), `X-Source-Rev` (modified time, UTC), `X-File-Name` (opaque ID plus extension), `X-Taken-At` (when known), `X-Location` (Takeout location, when known) |
-| `GET /api/uploads/batches/<batch>` | Batch state |
-| `POST /api/import/batches/<batch>/finish` | For each photo: opaque ID, member IDs, `pet: false` |
+| `POST /api/import/batches/<batch>/queue`, `POST /api/import/runs/status` | Background handoff choices (`run`, `photos`, including `recognize: true` for explicitly unlabelled items) and run sealing / five-stage progress polling when `backgroundImport` is true |
+| `GET /api/uploads/batches/<batch>` | Batch state and final file receipts |
+| `POST /api/import/batches/<batch>/finish` | Fallback on older servers without `backgroundImport`: opaque ID, member IDs (or `recognize: true`), `pet: false` |
+| `POST /api/admin/import/members`, `POST /api/admin/import/update/preview`, `/apply` | Optional HTTPS administrator requests: create new family members or pets, or preview and apply SHA-256 exact-match name and link additions |
 
 Identical copies inside one export (the same bytes in an album folder and a year folder, for example) are found by size and then SHA-256 of the original bytes and sent once; the kept copy carries the people from every copy, and a Keep out label on any copy blocks them all. On a second computer an administrator can sign in and compare the export with the album by SHA-256. Photos the album already has are linked without sending their bytes, new names are added only after the administrator approves the preview, and sending files stays a separate step. The password is typed into the app, used for that comparison and never saved. Pages are previewed and applied one at a time against the album's current revision.
 
@@ -171,7 +177,7 @@ Address rules (`AlbumClient.Origin`): `https` with any host, or `http` only for 
 | "Google Photos Takeout" / "Photo folder on this PC" | Step 1 | Chooses how the folder is read |
 | "Choose folder…" | Step 1 | Opens the folder picker ("Choose a local photo folder") and starts the scan |
 | "Copy counts only" | Step 2 | Copies the counts report to the clipboard |
-| "Home album address" box and "Connect" | Step 2 | Reads album name, members and limits. Needs at least one member and `enabled`, `indexReady` and `keepsOriginals` all true |
+| "Home album address" box and "Connect" | Step 2 | Reads album name, members (including empty member lists on fresh installations) and limits. Needs `enabled`, `indexReady` and `keepsOriginals` all true; over HTTPS with `createMembers: true`, Step 3 can also add new members or pets |
 | "Filter labels" | Step 3 | Filters the label list. Labels list 24 per page with "Previous" and "Next page" |
 | Per-label menu | Step 3 | "No rule", "Keep out", or "Include · member" |
 | "Review photos" | Step 3 | Applies the rules (if they changed) and opens the review |
@@ -194,7 +200,7 @@ The result page lists: "added", "already handled by this album", "waiting for re
 ## How it connects to other parts
 
 - The [album service](album-service.md) answers the same `/api/import/*` and `/api/uploads/*` routes as for the Mac app and does the checks and placement. See [http-api](../reference/http-api.md).
-- The [Mac app](mac-app.md) is the sibling for Apple Photos. Differences: it has no folder source, it keeps a receipt file, it reads names from Photos, and it can send pet-only photos.
+- The [Mac app](mac-app.md) is the macOS sibling. Both importers read Google Photos Takeout exports (ZIP parts or extracted folders) and ordinary local photo folders, support background import queues, **Check for changes** over HTTPS, in-app member creation, and unlabelled photo imports; the Mac app additionally reads Apple Photos libraries, runs optional Vision dog/cat detection (`pet: true` / `petFound: true`), and exports standalone `Local copies…`.
 - `windows/check_service.py` starts a disposable album and runs the engine against it (see [scripts and demo](scripts-and-demo.md)).
 
 ## Limits
@@ -214,7 +220,7 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | Path | Names |
 |---|---|
 | `windows/Import/Library.cs` | `Library.Scan`, `Library.Recheck`, `Library.Counts`, `Photo`, `ImportProblem` |
-| `windows/Import/ExifDate.cs` | `ExifDate.Read`, `ExifDate.ReadBytes` (JPEG/PNG EXIF capture day reader) |
+| `windows/Import/ExifDate.cs` | `ExifDate.Read`, `ExifDate.ReadBytes` (JPEG, PNG, HEIC/HEIF/AVIF ISO-BMFF and WebP EXIF capture day reader) |
 | `windows/Import/Takeout.cs` | `Takeout` (`Find`, `Variants`, `Parse`), `Metadata`, `Match` |
 | `windows/Import/Selection.cs` | `Selection` (`ApplyRules`, `Assign`, `Remove`, `SetTimeZone`, `DateHint`, `ExportState`, `RestoreFrom`, `IsBlocked`, `Reviewed`), `LabelRule`, `Choice`, `AlbumInfo`, `Member`, `Limits` |
 | `windows/Import/StateStore.cs` | `StateStore` (`Load`, `LoadLatestPending`, `Save`, `ClearPending`), `SavedAlbumState`, `PendingBatch`, `ResumeReport`, `SendOutcome` |

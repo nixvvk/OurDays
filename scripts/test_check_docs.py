@@ -78,7 +78,9 @@ def make_repo(root):
     subprocess.run(['git', 'config', 'commit.gpgsign', 'false'], cwd=root, check=True)
     subprocess.run(['git', 'add', '.'], cwd=root, check=True)
     subprocess.run(['git', 'commit', '-q', '-m', 'Initial'], cwd=root, check=True)
-    rev = subprocess.check_output(['git', 'rev-parse', '--short=7', 'HEAD'], cwd=root, text=True).strip()
+    rev = subprocess.check_output(
+        ['git', 'rev-parse', '--short=7', 'HEAD'], cwd=root, text=True, encoding='utf-8'
+    ).strip()
 
     def page(title, kind, sources, body, verified=rev):
         return (
@@ -229,6 +231,65 @@ class CheckDocsTests(unittest.TestCase):
             history_msgs = [p for p in problems if 'full git history' in p]
             self.assertEqual(len(history_msgs), 1, problems)
             self.assertFalse(any('verified revision does not exist' in p for p in problems), problems)
+
+    def test_undocumented_create_table_in_hosting_submodule_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            make_repo(repo)
+            extra = repo / 'album/hosting/extra.py'
+            extra.write_text('def migrate(db):\n    db.execute("CREATE TABLE foo(id INTEGER PRIMARY KEY)")\n', encoding='utf-8')
+            code, problems, _ = run_checker(repo)
+            self.assertEqual(code, 1)
+            self.assertTrue(any('data-model.md' in p and 'foo' in p for p in problems), problems)
+
+            # Documenting `foo` (plus pre-documenting an upcoming `future_table`) passes via subset check.
+            data_model = repo / 'docs/reference/data-model.md'
+            data_model.write_text(
+                data_model.read_text(encoding='utf-8') + '\n`foo` `future_table`\n',
+                encoding='utf-8',
+            )
+            code, problems, _ = run_checker(repo)
+            self.assertEqual(code, 0, problems)
+
+    def test_broken_relative_link_or_anchor_in_root_or_album_markdown_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            make_repo(repo)
+            setup = repo / 'album/SETUP.md'
+            setup.write_text('# Setup guide\n\nSee [missing](../docs/no-such-file.md).\n', encoding='utf-8')
+            code, problems, _ = run_checker(repo)
+            self.assertEqual(code, 1)
+            self.assertTrue(any('album/SETUP.md' in p and 'no-such-file.md' in p for p in problems), problems)
+
+            # Fix album/SETUP.md, then add a broken heading anchor link in root README.md.
+            setup.write_text('# Setup guide\n\n## 1. Get the code\n', encoding='utf-8')
+            readme = repo / 'README.md'
+            readme.write_text('# Example\n\nRead [setup](album/SETUP.md#wrong-heading).\n', encoding='utf-8')
+            code, problems, _ = run_checker(repo)
+            self.assertEqual(code, 1)
+            self.assertTrue(any('README.md' in p and 'album/SETUP.md#wrong-heading' in p for p in problems), problems)
+
+            readme.write_text('# Example\n\nRead [setup](album/SETUP.md#1-get-the-code).\n', encoding='utf-8')
+            code, problems, _ = run_checker(repo)
+            self.assertEqual(code, 0, problems)
+
+    def test_undocumented_ourdays_env_var_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            make_repo(repo)
+            readers = repo / 'album/readers.py'
+            readers.write_text("import os\nVAL = os.environ.get('OURDAYS_NEW_VAR')\n", encoding='utf-8')
+            code, problems, _ = run_checker(repo)
+            self.assertEqual(code, 1)
+            self.assertTrue(any('settings.md' in p and 'OURDAYS_NEW_VAR' in p for p in problems), problems)
+
+            settings = repo / 'docs/reference/settings.md'
+            settings.write_text(
+                settings.read_text(encoding='utf-8') + '\n`OURDAYS_NEW_VAR`\n',
+                encoding='utf-8',
+            )
+            code, problems, _ = run_checker(repo)
+            self.assertEqual(code, 0, problems)
 
     def test_real_checkout_passes(self):
         code, problems, _ = run_checker(ROOT)

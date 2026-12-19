@@ -3,8 +3,8 @@ title: Settings reference
 summary: Every key of the family settings file, every environment variable, which settings can also be changed on the admin page, and which value wins.
 type: reference
 audience: [family, developer, agent]
-sources: [album/album_config.py, album/config/family.example.json, album/config/README.md, album/home_album.py, album/local_album.py, album/refresh_static_frontend.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/tv_preview.py, scripts/stage-album.py, scripts/check-weekend-service.py, scripts/check-tv-browser.py]
-verified: 002d856
+sources: [album/album_config.py, album/config/family.example.json, album/config/README.md, album/readers.py, album/setup_readers.py, album/home_album.py, album/local_album.py, album/refresh_static_frontend.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/people_live.py, album/hosting/training.py, album/hosting/photo_turns.py, album/tv_preview.py, scripts/stage-album.py, scripts/check-weekend-service.py, scripts/check-tv-browser.py]
+verified: bdb664e
 ---
 
 # Settings reference
@@ -100,6 +100,7 @@ The admin page ("Just for us", then "Album settings" and "Family") stores its ch
 | Family: names, aliases, birthdays, order | `members` (whole list) and table `person_birthday` | `members` |
 | Homes and trips: home places & grouping rules | `grouping.homes`, `grouping.awayKm`, `grouping.bridgeKm`, `grouping.weeklyHomeGroups`, `grouping.custom` | `homes`, `grouping.*` (except `coastKm`) |
 | Old photos section | `site.oldPhotosTitle`, as translated text | Old photos / Старі фото |
+| Rotate photos | `photo.turn.<photo id>` (`0`..`3` clockwise quarter-turns, display-only) | none |
 | Import identity | `albumId`, `generation` and the snapshot-only marker `restore.pending` | automatically managed |
 | Backup: folder | `backup.folder`, `backup.home`, `backup.last` | none |
 
@@ -129,14 +130,21 @@ A change to the file takes effect after the album is stopped and started again.
 
 ## Environment variables
 
-| Variable | Read by | Effect |
+| Variable | Read or set by | Effect |
 |---|---|---|
 | `ALBUM_CONFIG` | `album_config.load()` | Path of the family settings file when no path is passed. `local_album.py` sets it for the page build. |
 | `ALBUM_SITE` | `tv_preview.py` | Album address to read data from. Default `server.url` of the family file. |
 | `PORT` | `tv_preview.py` | Listening port. Default `8769`. |
 | `HOST` | `tv_preview.py` | Listening address. Default `127.0.0.1`. |
+| `OURDAYS_TESSERACT` | `readers.activate()`, `uploads.py`, `training.py` | Absolute path to a verified `tesseract` executable with English (`eng`) data, recorded in `<venv>/ourdays-readers.json` by `setup_readers.py`. When set, `uploads.py` runs that binary directly instead of searching `PATH`. |
+| `OURDAYS_OCR_STATE` | `readers.activate()`, `training.py` | `'configured'` when `ourdays-readers.json` supplies a verified Tesseract binary, or `'missing'` when reader setup ran without Tesseract so **Admin → Is everything ready?** and Training report `needs` instead of `off`. |
+| `OURDAYS_FACE_PYTHON` | `readers.activate()`, `hosting/people_live.py` | Absolute path to the isolated Python executable (`~/.ourdays-readers/<key>-*/venv/...`) used by the live background face reader. Can also be set manually with `OURDAYS_FACE_MODELS` on `--manual-readers` installations. |
+| `OURDAYS_FACE_MODELS` | `readers.activate()`, `hosting/people_live.py` | Absolute path to the folder holding the SHA-256-verified YuNet and SFace `.onnx` face models (`~/.ourdays-readers/<key>-*/face`). Paired with `OURDAYS_FACE_PYTHON`. |
+| `OURDAYS_FACE_STATE` | `readers.activate()`, `training.py` | `'ready'` or `'failed'`, recorded after `readers.activate()` runs the startup synthetic face self-test (`readers.py --test-faces`). |
+| `OURDAYS_PRIVACY_DIR` | `readers.activate()`, `uploads.py` | Absolute path to the verified screening worker root (`~/.ourdays-readers/<key>-*`, holding `privacy_worker.py`, `venv/` and `clip/`). Overrides `<database dir>/privacy` when set. |
+| `OURDAYS_PRIVACY_STATE` | `readers.activate()`, `uploads.py`, `training.py` | `'ready'` or `'failed'`, recorded after `readers.activate()` runs the startup synthetic privacy self-test (`privacy_worker.py --self-test`). When `'failed'`, activates and enforces `privacy_gate` so new uploads wait for review instead of failing open. |
 | `OURDAYS_DRILL_DIR` | `Backup.drill_status` | Absolute private local directory holding the optional restore report. Defaults to the database directory. Choose a directory outside the web root and off the backup share. |
-| `OURDAYS_BACKUP_MEDIA_DIGESTS` | `Backup._locked_run` | Set to `1` to compare each media file against the source and record digests for `--verify-media`. Off by default. |
+| `OURDAYS_BACKUP_MEDIA_DIGESTS` | `Backup._locked_run`, `restore_check.py` | Set to `1` to compare each media file against the source and record digests for `--verify-media`. Off by default. |
 | `OURDAYS_BACKUP_FAMILY` | `Backup.private_config` | Absolute path of the private family file that a managed server copies into its backups. `home_album.py` does not need it: it sets the path itself. |
 | `FAMILY_ALBUM_ADMIN_PASSWORD_FILE` | `shared_edits.py` | Path of the shared setup password file of older installations. Default `/etc/family-album/admin-password`. |
 | `CHROME` | `check-tv-browser.py`, `check-weekend-service.py` | Path of the Chrome program. Default `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. |
@@ -144,7 +152,7 @@ A change to the file takes effect after the album is stopped and started again.
 
 `stage-album.py` removes `ALBUM_CONFIG`, `OURDAYS_BACKUP_FAMILY` and `FAMILY_ALBUM_ADMIN_PASSWORD_FILE` from its environment before it starts.
 
-The code sets these variables itself; a person does not need to: `TZ` (check-weekend-service.py, for the Swift client), `OMP_THREAD_LIMIT` (text recognition in uploads.py), `ORT_DISABLE_TELEMETRY`, `OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS` and `TOKENIZERS_PARALLELISM` (privacy_worker.py).
+The code sets these variables internally; a person does not need to: `HF_HUB_OFFLINE`, `HF_HUB_DISABLE_TELEMETRY` and `DO_NOT_TRACK` (`readers.py` offline worker probes and server runtime), `OURDAYS_PET_REVIEW` (`uploads.py`, asking `privacy_worker.py` for local unmarked-pet visual evidence during screening), `TZ` (`check-weekend-service.py`, for the Swift client), `OMP_THREAD_LIMIT` (text recognition in `uploads.py`), `ORT_DISABLE_TELEMETRY`, `OPENBLAS_NUM_THREADS`, `OMP_NUM_THREADS` and `TOKENIZERS_PARALLELISM` (`privacy_worker.py`), `MKL_NUM_THREADS` (`photo_turns.py`), and `OURDAYS_ACTION`, `OURDAYS_EXE`, `OURDAYS_HOST`, `OURDAYS_BOOT` (passed to PowerShell inside `scripts/home_service/native.py` when registering or removing a Windows scheduled task).
 
 ## Fixed values
 

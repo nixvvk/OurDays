@@ -11,7 +11,7 @@ Our Days runs on the computer your household chooses. You decide which libraries
 Standard setup downloads the packages and four pinned models (~660 MB total) before starting the album:
 
 - **OpenCV YuNet** (`233 kB`, MIT) and **OpenCV SFace** (`38.7 MB`, Apache-2.0) from Hugging Face for local face detection and comparison;
-- **Xenova CLIP ViT-B/32** (`608 MB`, MIT; see OpenAI CLIP terms) from Hugging Face for local scene, document and screenshot cues;
+- **Xenova CLIP ViT-B/32** (`608 MB`, MIT; see OpenAI CLIP terms) from Hugging Face for local scene, document and screenshot cues (during setup, `setup_readers.py` can precompute the fixed prompt vectors into `clip/prompts.f32` so runtime workers load only `vision_model.onnx` and `prompts.f32`);
 - **NudeNet 3.4.2** (`320n.onnx`, `12.2 MB`, inside the publisher’s PyPI wheel) for local exposure checks, plus pinned Python wheels (`Pillow`, `pillow-heif`, `NumPy`, `opencv-python-headless`, `onnxruntime`, `tokenizers`) from PyPI. **Tesseract OCR** with English data (`eng`, Apache-2.0) is installed locally from your operating system package manager or official installer.
 
 PyPI and Hugging Face see those setup download requests. **The album service is offline afterwards.** Only the setup step downloads packages or weights; the running server and both reader workers execute locally in a separate private environment (`~/.ourdays-readers`) and never send photos, face vectors or decisions off your computer. Treat the local face index and any restored copies of it as private. Starting a reader does not turn on automatic naming or automatic hiding.
@@ -22,11 +22,11 @@ The terms of NudeNet 3.4.2 are unclear. Its PyPI packaging says MIT and the repo
 
 ## Privacy questions
 
-During import the three existing exposure checks remain independent. A scene score of 0.44, either additional region score at its own boundary (0.45 or 0.30), or a specific intimate-scene score of 0.80 also pauses an upload for a household decision. The scores measure visual cues. They do not give the probability that a photo is private. Inside an existing album the additional signals can ask a question. They cannot hide a photo by themselves. Answering Keep does not clear a separate document hold.
+During import and rechecks, privacy and document decisions stay independent (`album/hosting/screening.py`). By default, a direct anatomical region detection across the three exposure zones (`FEMALE_GENITALIA_EXPOSED`, `MALE_GENITALIA_EXPOSED`, `FEMALE_BREAST_EXPOSED`) at or above **0.25** or a private-scene score (`context`) at or above **0.40** (or a household's learned `RULE_VERSION = 2` thresholds, capped by any lower safety ceiling learned from a **Hide** decision; thresholds saved under the earlier `0.60` start are not reused) holds an upload for review. Detector scores measure peak visual cues rather than calibrated probabilities, so a check can flag ordinary swimwear or miss private moments — review your selection before sending.
 
-On a held-out set of previously flagged photos, this starting rule recovered **43 of 52** Hide decisions, missed **9**, and flagged **358 of 423** Keep decisions. The narrower rule recovered 19 and flagged 157. These counts describe a difficult, preselected sample. They cannot estimate how often the check will interrupt an ordinary import or catch unreviewed private photos. Check what you send.
+Independently of the privacy hold, `privacy_worker.py` still scores document and screenshot prompts (`paper` at **0.50** or above for documents; `screen` at **0.80** or above and at least as high as `paper` for screenshots) for document and screenshot sorting. Answering **Keep** on a privacy review never clears a separate document hold.
 
-Training asks up to ten questions per round. Five distinct nearby Keep answers with just one cause can move a scene or extra-region boundary by up to 0.05. A Hide blocks that relaxation for signals that caught it. An upload hold can still require a decision after training.
+In **Admin → Training**, short rounds ask up to ten questions at a time to tune local filter rules, and automatic hiding stays off until a rule passes its independent 60-group verification and an administrator explicitly switches it on. Earlier automatic holds can be compared against current region thresholds in **Sort imports → Recheck private photos** without automatically publishing or training on them.
 
 ## Reporting a problem
 
@@ -40,6 +40,6 @@ python3 -I scripts/support-report.py
 
 This prints the operating system family and tool versions. The checkout version describes the source here. It can differ from the running album. A missing version appears as `null`.
 
-Optionally add `--database PATH` using the local album database. The quick start stores `album.sqlite3` inside the chosen album folder. This opens it read-only and adds the schema number, upload row counts and up to three error categories from the most recent failed upload rows. These counts include upload history and can differ from the visible album. Missing or incompatible data produces a fixed code.
+Optionally add `--database PATH` using the local album database. The quick start stores `album.sqlite3` inside the chosen album folder. This opens it read-only and adds the schema number, upload row counts, up to three fixed error categories from the most recent failed upload rows, and (when background processing tables exist) `processingFailed` plus allowlisted background failure categories. These counts include upload history and can differ from the visible album. Missing or incompatible data produces a fixed code.
 
 Review the output before you share it. You can omit any field, especially counts. The command sends nothing. Paste only the JSON output you have checked. Do not copy the command line, terminal prompt, file path or other terminal text.

@@ -4,7 +4,7 @@ summary: Every function of the product on one page, who uses it, where it is, an
 type: overview
 audience: [family, developer, agent]
 sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/dist/app.js, album/dist/admin.js, album/dist/upload.js, album/dist/tv.js, Sources/OurDays/Wizard.swift, windows/Desktop/MainWindow.xaml.cs]
-verified: d75e9ee
+verified: bdb664e
 ---
 
 # Function catalogue
@@ -122,7 +122,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Function | Who | Where | Explained in | Route |
 | --- | --- | --- | --- | --- |
 | Try a made-up album | Anyone | `scripts/try-demo.py` | [Set up](flows/setup.md) | none |
-| Start a family's album (or install automatic startup) | Parent or assistant | `home_album.py` / `scripts/install-album-service.py` | [Set up](flows/setup.md), [Start automatically](Home-service.md) | none |
+| Start a family's album (or install automatic startup) | Parent or assistant | `home_album.py` / `scripts/album-service.py` | [Set up](flows/setup.md), [Start automatically](Home-service.md) | none |
 | Serve over HTTPS and trust it on a device | Parent | `home_album.py --https` | [Set up](flows/setup.md) | `GET /api/tls/ca` |
 | Check an installation or readiness checklist | Parent or assistant | `scripts/check-install.py` / Overview | [Commands](reference/commands.md), [Admin page](parts/admin-page.md) | `GET /api/health`, `GET /api/admin/ready` |
 | Manage administrators | Parent | "Administrators" | [Admin page](parts/admin-page.md) | `GET /api/admin/accounts` |

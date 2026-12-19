@@ -3,8 +3,8 @@ title: Data model of the album service
 summary: The SQLite tables, JSON shapes, folders, upload statuses and settings keys that the album service creates and uses.
 type: reference
 audience: [developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/test_admin.py, album/test_uploads.py]
-verified: f4e97d8
+sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/cover_evidence.py, album/hosting/cover_rounds.py, album/hosting/document_scores.py, album/hosting/face_audit.py, album/hosting/filter_audit.py, album/hosting/forget.py, album/hosting/forget_history.py, album/hosting/import_queue.py, album/hosting/import_update.py, album/hosting/other_faces.py, album/hosting/people_generation.py, album/hosting/people_live.py, album/hosting/people_worker.py, album/hosting/photo_turns.py, album/hosting/processing.py, album/hosting/training.py, album/hosting/training_journal.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/test_admin.py, album/test_uploads.py]
+verified: bdb664e
 ---
 
 # Data model of the album service
@@ -17,9 +17,11 @@ For the routes that read and write this data see [the HTTP API](http-api.md). Fo
 
 | Store | Where | Who writes it |
 |---|---|---|
-| Album database | `<album folder>/album.sqlite3` (`home_album.py`) or `edits.sqlite3` (a managed server) | the service (`Store` in `shared_edits.py`, `UploadStore` in `uploads.py`), and the commands of `shared_edits.py` |
+| Album database | `<album folder>/album.sqlite3` (`home_album.py`) or `edits.sqlite3` (a managed server) | the service (`Store` in `shared_edits.py`, `UploadStore` in `uploads.py`, and the `album/hosting/*.py` modules), and the commands of `shared_edits.py` |
 | Uploaded photos | `<folder of the database>/uploads/` | `UploadStore` |
-| Face index (sidecar) | `<database path>.people.sqlite3` | the recognition worker (see [recognition](../parts/recognition.md)). The service opens it read-only, except that "delete for good" removes the rows of that photo. |
+| Screening cache (sidecar) | `<database path>.screening.sqlite3` | `Cache` in `hosting/document_scores.py` (`photo_score`); omitted from backups and rebuilt automatically |
+| Face index and live generations (sidecars) | `<database path>.people.sqlite3` (standalone), `<database path>.people-v2-<32-hex>.sqlite3` (live generations), `<database path>.readings-v2.sqlite3`, `<database path>.readings-v2.links.sqlite3` | `hosting/people_live.py`, `people_worker.py`, `people_generation.py`, or standalone `album/recognition` (see [recognition](../parts/recognition.md)); permanent deletion and Forget scrub active and rollback sidecars |
+| Private Forget ledger (sidecar) | `<folder of the database>/recognition-history/forget-<sha256>.sqlite3` | `hosting/forget_history.py` (attached as `ledger`); preserved outside backups to reconcile Forget requests after a restore |
 | The first archive | the site folder: `assets/*.json` (events) and `media/` (photos), or the table `archive_events` once folded in | a build outside the service. The service never writes these files. |
 
 The database holds `PRAGMA user_version` = `17` (`SCHEMA_VERSION`). Step 1 creates the tables of `shared_edits.py`. Step 2 adds columns. Step 3 separates reasons for hiding photos. Existing hides are manual unless an import receipt, the latest event series choice or a completed series decision identifies the reason. Step 4 adds the processing queue. Step 5 adds administrator rounds and versioned training rules. Step 6 adds the reversible action journal. Step 7 records a pending cache rebuild and requires processing checks in new backups. Step 8 records the frozen candidate and verification sets for each filter rule. Step 9 stores a pointer to the current and previous private face plans and the revision of their inputs. Step 10 keeps recurring-face deferrals, follow-up targets and retry receipts. Step 11 records the per-person check and separate system labels. Step 12 records forget refusals across index rebuilds. Step 13 keeps a recoverable record of forget requests. Step 14 records versioned cover evidence. Step 15 separates automatic covers from manual choices. Step 16 records an independent administrator switch for each verified filter in `training_audit.enabled`. It starts off on upgrade and resets on restore. Step 17 records how often an album revision interrupted each face job and when it may resume. Existing jobs start with both values at zero. A database with a higher number is refused at start and nothing is written. The tables of `uploads.py` are created with `CREATE TABLE IF NOT EXISTS` each time `UploadStore` starts.
@@ -50,6 +52,7 @@ The `person_forgotten` table uses face number, photo and position together. Rest
 | `home_undo` | Private restore point for the latest grouping change | token, previous grouping values and changed event rows, fingerprints of replacements | Administrator home settings | One step. A later edit to an affected event prevents Undo. |
 | `import_runs` | One app transfer, possibly many batches | SHA-256 digest of a random run key, source, library, start and closed flag | Import queue and status | Counts remain available after restart |
 | `import_dispatch` | One durable instruction per batch | Batch key, run digest, immutable request digest, amount, manifest, attempts, retry time, completion time and result counts | App handoff and worker | Erase manifest after successful finish |
+| `import_dispatch_error` | Sanitized failure reason for a failed background import batch handoff | `batch` (primary key), `code` (allowlisted token), `error_type` (allowlisted exception class), `at` (Unix seconds); never stores raw error strings, paths or photo IDs | `hosting/import_queue.py` (`step`) | Cleared automatically when dispatch succeeds |
 | `import_hidden` | Private ownership of an import hide | batch, photo, Undo token | Administrator import actions, review decisions and manual returns | One outstanding hide per batch. Visibility uses ordinary edits. |
 | `import_operations` | Private receipts for approved name and link changes | Generation and operation key, administrator, request digest, receipt, source, library, added names and links, Undo flag | `Checks.change` and `commit_page` in `hosting/import_update.py` | An exclusion takes precedence over that approved name on the same photo. Any administrator can undo the additions. The original actor stays on record. Older services ignore the extra table. |
 | `upload_folders` | Uploaded events without a day, private to the new reader on downgrade | `id`, event JSON with year-only or unknown dates | Upload and administrator actions via `upload_timeline` (union with `upload_events`) | The previous reader omits these folders. Reopen with this version to see them. |
@@ -72,6 +75,9 @@ The `person_forgotten` table uses face number, photo and position together. Rest
 | `photo_focus` | Where a crop of a photo should stay (the middle of its faces). | `photo` (primary key), `x`, `y` (fractions of the picture from the left and top edge) | `focus_add` (command `focus-add`) | Yes, from the face detector's output, by running `focus-add` again |
 | `favourites` | The hearts on photos. One list for the whole family. | `photo` (primary key), `at` | `Admin.favourite` | Never |
 | `event_cover_vote` | A cover chosen on the admin page. | `id`, `event` (unique), `photo`, `delta` (JSON: four numbers that tune later suggestions), `actor` | `cover_review` | Never |
+| `cover_examples` | Versioned candidate feature snapshot saved with an explicit cover vote. | `event` (primary key), `version`, `choices` (JSON) | `hosting/cover_evidence.py` (trigger `forget_cover_choices` clears it when its `event_cover_vote` is deleted) | Never |
+| `cover_tone` | Cached lightness and contrast numbers per photo for cover ranking. | `photo` (primary key), `light`, `contrast` | `hosting/cover_evidence.py` | Yes, re-measured from the image |
+| `automatic_cover` | Reversible event cover chosen by an automatic cover pass, kept separate from manual votes. | `event` (primary key), `photo`, `version` | `hosting/cover_rounds.py` (trigger `expire_automatic` clears it when a manual `event_cover_vote` is inserted) | Yes, by running or undoing a cover pass |
 
 ### People (face decisions made in this database)
 
@@ -89,6 +95,16 @@ The face index and its vectors live in the sidecar file, not here. These tables 
 | `person_check` | The faces of that draw and the answers. | `position` (primary key), `face` (unique), `photo`, `member`, `verify`, `stamp`, `batch`, `result` (`right`, `wrong`, `unsure`) | the planner (rows), `PeopleReview.change` (`batch`, `result`) | As `person_check_run` |
 | `person_round_step` | One row per step of the guided "Confirm people" rounds. | `batch` (primary key), `round`, `action`, `target` | `PeopleReview.change` | Never |
 | `person_focus_step` | The same for rounds about one person. | `batch` (primary key), `round`, `action`, `target` | `PeopleReview.change` | Never |
+| `person_audit` | Per-person 100-sample blind check state and administrator opt-in switch for automatic naming. | `member`, `rule` (composite primary key), `started`, `total`, `planned`, `state`, `enabled` (`0`, `1`, or `2` for advance consent on an active draw) | `hosting/face_audit.py`, `auto_name.py` | Never |
+| `person_sample` | Fixed blind sample of candidate faces and answers for a `person_audit` draw. | `member`, `rule`, `face` (composite primary key), `photo`, `number`, `answer` (`yes`, `no`, `unsure`) | `hosting/face_audit.py` | Never |
+| `person_system` | Automatic system face-name assignments, visible to family views only while the matching `(member, rule)` audit is `passed` and `enabled=1`. | `face` (primary key), `photo`, `member`, `rule`, `created`, `control`, unique (`photo`, `member`) | `hosting/auto_name.py`, `face_audit.py` | Yes, recomputed for audited rules |
+| `person_rejected` | System face assignments removed by an administrator or rejected during verification so they do not return automatically. | `face`, `member` (composite primary key), `photo` | `hosting/auto_name.py`, `face_audit.py` | Never |
+| `person_other` | Decisions, `later` deferrals, `not_relative` dismissals and `follow` markers for recurring unnamed face groups in "Other faces". | `face` (primary key), `photo`, `collection`, `action`, `member`, `batch` | `hosting/other_faces.py` | Never |
+| `person_request` | Idempotent retry receipts for "Other faces", Forget and recognition recovery requests. | `actor`, `retry` (composite primary key, `WITHOUT ROWID`), `digest`, `result` (JSON) | `hosting/other_faces.py`, `forget.py`, `forget_history.py` | After recovery or clear |
+| `person_forgotten` | Face positions erased by a Forget request so future or restored face scans mask those faces while leaving library tags untouched. | `face`, `photo`, `box` (composite primary key; migrated via transient `restored_marks` in Schema 13) | `hosting/forget.py`, `forget_history.py` | Never |
+| `forget_applied` | Tokens of applied Forget operations. | `token` (primary key) | `hosting/forget.py` | Never |
+| `restored_marks` | Transient Schema 13 migration table used to widen `person_forgotten` to composite primary key `(face, photo, box)` and immediately renamed to `person_forgotten`. | `face`, `photo`, `box` (composite primary key) | `hosting/forget_history.migrate` | Transient migration step only |
+| `forget_history` | In-database log of Forget requests, compared at startup against the external `recognition-history/` ledger. | `token` (primary key), `member`, `created`, `scope` (JSON) | `hosting/forget_history.py` | Reconciled via `/api/admin/people/auto-name/recover` |
 
 ### Administration
 
@@ -104,9 +120,11 @@ The face index and its vectors live in the sidecar file, not here. These tables 
 | `training_applying` | Transaction-local marker for automatic writes. Empty at rest | `module` | Training | Cleared in the same transaction |
 | `training_action` | A series `partition` holds one connected set of stack changes. A private `checkpoint` saves prior review and receipt rows. Per-object versions for decisions, inverses and the latest edit marker per object for holds, stacks, series, face choices, exclusions and cover votes | `run`, `object_type`, `object_id`, `actor`, `version_after`, `undo_of` | Training and manual actions | Never |
 | `training_run` | Reports of background and manual passes. Undo appends undone, restored, skipped and laterUndo while keeping the original counts | `id`, `module`, `version`, `state`, `report` | Training | Never |
+| `training_audit` | Frozen candidate pool, 60-group blind verification sample, upper error bound and independent administrator `enabled` switch for `documents` and `nudity` filter rules | `id` (primary key), `module`, `version`, `created`, `admin`, `candidates`, `sample`, `checked`, `errors`, `state`, `bound`, `reader`, `policy`, `enabled` | `hosting/filter_audit.py` | Never (`enabled` resets to `0` on restore) |
 | `processing_rebuild` | A real restore requests fresh caches once. | `id`, `epoch` | Restore | Removed when queued. |
 | `processing_epoch` | Identifies this restore. The next start after restore changes the value. | `id`, `value` | Backup initialization | Yes, on restore. |
 | `processing_job` | Post-publication tasks. | Retry key, version, digest, predecessor, lease, attempts, next position, `revision_retries` and `resume_after` (Unix seconds). | Processing worker | Resume at the last committed portion. |
+| `processing_error` | Sanitized failure reason for a failed background `processing_job` row | `job` (primary key), `code` (allowlisted token), `error_type` (allowlisted exception class), `at` (Unix seconds); never stores raw error text, paths or photo IDs | `hosting/processing.py` | Cleared when a portion succeeds, retries, goes stale or resets on restore |
 | `processing_input` | Photo revisions for rejecting stale work after an edit or withdrawal. | Photo ID and revision. | Local change triggers and processing queue | No image data. |
 | `processing_item` | Ordered photo IDs for each job. | Job, position and photo ID. | Publication and processing | No photo data or scores. |
 | `photo_hold` | Independent reasons a photo stays hidden. | `photo`, `reason` (manual, documents, nudity, series or import), `source`, `at`, `released`. One active row per photo and reason. | `Store.hold` and `Store.release` | No. Restore from backup. |
@@ -115,9 +133,17 @@ The face index and its vectors live in the sidecar file, not here. These tables 
 
 The `admin_log.action` values written by the service are: `login`, `login-failed`, `logout`, `admin-added`, `admin-removed`, `password-changed`, `settings`, `settings-reset`, `backup-folder`, `backup-run`, `members`, `focus-add`, `archive-fold`, `archive-unfold`, `restore`, `restore-removed-event`, `delete`, `review-hide`, `review-keep`, `held-add`, `held-many`, `held-dismiss`, `held-stack`, `held-undo`, `import-finish`, `stack-auto`, `stack-cover`, `stack-relink`, `stack-undo`, `scene-auto`, `scene-undo`, `series-scan`, `series-skip`, `series-hide`, `series-keep`, `series-return`, `series-different`, `series-undo`, `event-cover`, `event-cover-undo`, and `person-<action>` for each People step.
 
-### Tables of the recognition worker
+### Sidecar databases
 
-The sidecar file `<database path>.people.sqlite3` holds tables made by the code in `album/recognition` (`meta`, `image`, `face`, `edge`, `hint`, and more). They are described with [the recognition part](../parts/recognition.md). The album service only reads them, attached under the name `people`. It deletes the `image` row of a photo that is deleted for good.
+These separate SQLite files live next to the main database (or inside `recognition-history/`) so disposable numeric caches, biometric vectors and external Forget ledgers stay out of `album.sqlite3`:
+
+| Sidecar file | Tables inside it | Role and backup policy |
+|---|---|---|
+| `<database>.screening.sqlite3` | `photo_score` (`photo`, `module`, `model`, `stamp`, `scores`, `WITHOUT ROWID`) | WAL-mode numeric screening cache (`hosting/document_scores.py`) for `documents` and `nudity`. Omitted from backups and rebuilt automatically; permanent deletion scrubs the photo's rows. |
+| `<database>.people.sqlite3` and `<database>.people-v2-<32-hex>.sqlite3` | `meta`, `image`, `face`, `edge`, `hint`, plus `proposal`, `summary`, `snapshot` in `people-v2` generations | Offline (`recognition/build_index.py`) or live online (`hosting/people_generation.py`, `people_live.py`) face indexes. Active and rollback generation tokens live in `people_generation`. Omitted from backups; permanent deletion and Forget scrub active and rollback files. |
+| `<database>.readings-v2.sqlite3` | `readings` (`photo`, `stamp`, `model`, `faces`, `width`, `height`) | Private disposable per-photo face detections and 128-float vectors (`hosting/people_worker.py`, `recognition/read.py`). Omitted from backups; permanent deletion and Forget mask or delete affected rows. |
+| `<database>.readings-v2.links.sqlite3` | `ranking` | Private disposable similarity ranking cache (`hosting/people_worker.py`, `recognition/incremental.py`), holding rankings without face vectors. Omitted from backups. |
+| `recognition-history/forget-<sha256>.sqlite3` | `request` (`token`, `member`, `created`, `scope`), attached as `ledger` | Private Forget ledger (`hosting/forget_history.py`) stored outside backups and retained by `scripts/album-service.py erase`. If an older backup is restored, newer `ledger.request` rows pause recognition until reapplied or cleared. |
 
 ## Upload file statuses
 
@@ -257,10 +283,10 @@ After checking, the JSON holds: `date`, `dateFrom`, `lat`, `lon`, `placeFrom`, `
 | `uploads/raw/<id>` | Received bytes awaiting checks. After a storage failure, the latest verified copy waits here for retry. A read failure preserves the staged file until it can be checked. A successful resend clears it. |
 | `uploads/images/<id>-full.jpg`, `-preview.jpg`, `-thumb.jpg` | The three sizes the album shows. Fresh JPEGs without EXIF, profile or comment. Served through `/api/upload-media/`. |
 | `uploads/originals/<id>.<jpg\|png\|heic\|webp>` | The file as it was received, kept for photos that reached `ready`, `document` or `similar`. May hold location data. Never served as it is. Only a download for printing reads it, and strips it first. Photos uploaded before originals were kept have none. |
-| `recognition-history/` | Private requests to forget faces, stored separately from backups. This folder does not enable screening. |
-| `privacy/` | The optional local privacy worker: `privacy_worker.py`, `venv/`, `clip/`. Its existence switches the privacy check on. |
+| `recognition-history/forget-<sha256>.sqlite3` | Private ledger of requests to forget faces, stored separately from backups. This folder does not enable screening. |
+| `privacy/` | Manual local privacy worker directory (`privacy_worker.py`, `venv/`, `clip/`); standard `setup_readers.py` installs keep the worker in `~/.ourdays-readers` via `OURDAYS_PRIVACY_DIR` instead. Either switches the privacy gate on permanently. |
 | `<database>.screening.sqlite3` | Rebuildable `photo_score` cache. Photo id, module, model version, file stamp and numeric features only. Missing OCR evidence stays absent. The backup omits this cache. |
-| `<database>.people.sqlite3` | The face index sidecar (recognition worker). |
+| `<database>.people.sqlite3`, `<database>.people-v2-<32-hex>.sqlite3` | Standalone face index or live immutable face-review generations (`active` and `previous` in `people_generation`). |
 | `<database>.readings-v2.sqlite3` | Private, disposable detections and face prints per photo revision and model. Keep outside the web root and backups. |
 | `<database>.readings-v2.links.sqlite3` | Private, disposable rankings for the current photos and examples. No face prints. Exclude from backups. |
 | `edits-before-archive-fold.sqlite3` | A copy of the database made by `archive-fold --apply`. |
@@ -301,23 +327,30 @@ The `settings` table. Values are JSON text.
 
 | Key | Value | Written by | Rebuild |
 |---|---|---|---|
-| `site.title`, `site.caption`, `site.uploadNote` | `{"<language>": "<text>"}` | admin page "Album settings" | Yes: `settings/reset` removes them, the family settings file applies again |
+| `site.title`, `site.caption`, `site.uploadNote`, `site.oldPhotosTitle` | `{"<language>": "<text>"}` (`oldPhotosTitle` renames the unknown-year "Old photos" section, up to 80 characters) | admin page "Album settings" | Yes: `settings/reset` removes them, the family settings file (or default "Old photos" / "Старі фото") applies again |
 | `site.festive` | `true` or `false` | admin page | Yes, as above |
 | `site.design` | `light`, `dark` or `christmas` | admin page | Yes, together with the older switch |
-| `members` | list of `{"id", "name": {language: text}, "aliases": [...], "kind"?}` | admin page "Family" | Never: it replaces the family settings file's list |
-| `grouping.homes` | list of `{"id", "name", "place", "lat", "lon", "from", "until"}`. Private: no route returns it. | `shared_edits.py homes-set`, `home_album.py` at start | Yes, by running `homes-set` again |
-| `grouping.awayKm` | number of kilometres, 1 to 1000 (default 60): how far from home a photo counts as away | `homes-set` | Yes |
-| `grouping.bridgeKm` | number, 0 to 20000 (default 300): trip days with one empty day between them join when closer than this | `homes-set` | Yes |
-| `grouping.weeklyHomeGroups` | `true` or `false` (default `true`): photos taken at home go into one event per week | `homes-set` | Yes |
+| `members` | list of `{"id", "name": {language: text}, "aliases": [...], "group"?, "kind"?}` | admin page "Family", `/api/admin/import/members`, `/api/admin/people/other-faces/decide` | Never: it replaces the family settings file's list |
+| `photo.turn.<photo id>` | `'0'`, `'1'`, `'2'` or `'3'` (clockwise quarter-turns applied to display URLs `/api/rotated/<photo>/<turn>/<size>`; `'0'` keeps the original view and suppresses future rotation suggestions) | `hosting/photo_turns.py` (`POST /api/admin/turns`) | Never: explicit administrator orientation choices |
+| `grouping.homes` | list of `{"id", "name", "place", "lat", "lon", "from", "until"}`. Private: no route returns it to viewers. | `shared_edits.py homes-set`, `home_album.py` at start, `POST /api/admin/homes/apply` | Yes, by running `homes-set` again or updating on the admin page |
+| `grouping.awayKm` | number of kilometres, 1 to 2000 (default 60): how far from home a photo counts as away | `homes-set`, `POST /api/admin/homes/apply` | Yes |
+| `grouping.bridgeKm` | number, 0 to 20000 (default 300): trip days with one empty day between them join when closer than this | `homes-set`, `POST /api/admin/homes/apply` | Yes |
+| `grouping.weeklyHomeGroups` | `true` or `false` (default `true`): photos taken at home go into one event per week | `homes-set`, `POST /api/admin/homes/apply` | Yes |
+| `grouping.custom` | `true` once an administrator saves homes and grouping rules on the admin page, preventing `home_album.py` startup from overwriting them from `family.json` | `hosting/home_rules.py` (`POST /api/admin/homes/apply`) | Cleared by `shared_edits.py homes-set` |
 | `archive.folded` | `{"at", "from", "events", "photos"}`: present when the first archive lives in `archive_events` | `archive-fold` | Yes: `archive-fold --undo` |
 | `archive.manifest` | the archive manifest with `years` emptied | `archive-fold` | Yes, as above |
-| `albumId` | Random identity saved with the first backup destination and retained on restore | `Backup` | No |
+| `albumId` | Random identity saved with the first backup destination (or import discovery) and retained on restore | `Backup`, `Store` | No |
+| `generation` | Integer restore generation counter incremented whenever a restored snapshot (`restore.pending`) starts; returned in `GET /api/import/info` | `Store` | Incremented on restore |
+| `restore.pending` | `'true'` written only into backup database snapshots and consumed on the first upload-enabled start of a restored copy | `Backup`, `Store` | Transient snapshot marker |
+| `recognition.restore`, `recognition.note` | Snapshot timestamp marker (`recognition.restore`) consumed by `forget_history.inspect()` on restore, and warning JSON (`recognition.note`: `{"missing": true, "at": ...}`) when `recognition-history/` was absent on restore | `Backup`, `hosting/forget_history.py` | Cleared once Forget history is reconciled |
+| `processing.retry` | JSON idempotency receipt for `POST /api/admin/processing/retry` | `hosting/processing.py` | Overwritten on the next retry action |
+| `series.fallback` | `'1'` or `'0'`: whether the latest completed stack or scene pass kept the starter model | `Store`, `hosting/training.py` | Updated on each completed series pass |
 | `backup.folder` | absolute path of the backup folder | admin page "Backup" | Yes, by saving the folder again |
 | `backup.home` | `true` when the backup shared the database volume at setup. Prevents fallback to that volume after a disconnect | admin page | Yes |
 | `backup.shared` | Last comparison with the database, uploads and site volumes. Absent on older installations until the next run or save | `Backup` | Yes |
 | `backup.last` | the record of the last run: `at`, `ok`, `files`, `bytes`, `copied`, `removed`, `heldRemovals`, `databases`, `error`, `seconds`, `lastSuccess` and the private `drillProof` digest on success | `Backup` | Yes |
 
-A key that the service does not list in `SETTING_KEYS` cannot be set from the admin page (`site.title`, `site.caption`, `site.uploadNote`, `site.festive`, `site.design`, `members` only). The other keys are written by commands or by the service itself.
+A key that the service does not list in `SETTING_KEYS` cannot be set through `Store.set_setting` (`site.title`, `site.caption`, `site.uploadNote`, `site.oldPhotosTitle`, `site.festive`, `site.design`, `members` only). The other keys are written by dedicated admin routes, commands or the service itself.
 
 Settings that live outside the database: the shared setup password hashes (a text file, one per line, at `/etc/family-album/admin-password` or the path in `FAMILY_ALBUM_ADMIN_PASSWORD_FILE`), and the family settings file (`family-settings.json` in the site folder, or `config/family.json` in a checkout). See [settings](settings.md).
 

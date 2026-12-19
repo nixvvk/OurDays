@@ -1,6 +1,6 @@
 # Series that learn from corrections
 
-**Design background.** Series learning, five-width short rounds, held-out event validation and reversible runs are now implemented on `main` (see [Series of similar photos](flows/series.md) and [Training and post-import processing](flows/training.md) for current behaviour). This page remains as the design background and acceptance scenario reference.
+> **Legacy design note.** Series learning, five-width short rounds, held-out event validation and reversible runs are implemented on `main`. For current behaviour, read [`docs/flows/series.md`](flows/series.md) and [`docs/flows/training.md`](flows/training.md). This page is kept as historical design background and acceptance-scenario context.
 
 A stack displays one representative image and keeps every alternate accessible. People should only need to answer genuinely doubtful questions. Provide an initial grouping model so a new family can browse immediately, then learn locally from actual choices.
 
