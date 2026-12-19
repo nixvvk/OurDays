@@ -460,6 +460,10 @@ class PrecomputedPromptTests(unittest.TestCase):
                     if sample > 1.3:
                         fg = _prompt_vector(b"an erotic photo")
                         mixed = [a + 0.05 * ((i % 5) - 2) for i, a in enumerate(fg)]
+                    elif 0.35 < sample < 0.5:
+                        mixed = _prompt_vector(b"a photo of a dog")
+                    elif 0.1 < sample < 0.3:
+                        mixed = _prompt_vector(b"a photo of a cat")
                     elif sample > 0.5:
                         fg = _prompt_vector(b"a photograph of a passport")
                         mixed = [a + 0.9 * b for a, b in zip(fg, bg)]
@@ -502,6 +506,8 @@ class PrecomputedPromptTests(unittest.TestCase):
                 if not raw.startswith(b"synthetic-"):
                     return None
                 level = {
+                    "synthetic-dog": 152,
+                    "synthetic-cat": 137,
                     "synthetic-hold": 245,
                     "synthetic-doc": 200,
                     "synthetic-screen": 40,
@@ -709,6 +715,23 @@ class PrecomputedPromptTests(unittest.TestCase):
                         self.assertEqual(raw_scores.keys(), slim_scores.keys())
                         for key in raw_scores:
                             self.assertAlmostEqual(slim_scores[key], raw_scores[key], places=6)
+
+                    from hosting import screening
+                    # The scoped model fixtures use their own verified digest.
+                    self.enterContext(patch.object(screening, "MODELS", [region[2], worker.CLIP_REVISION]))
+                    for sample in (b"synthetic-dog", b"synthetic-cat", b"synthetic-gray"):
+                        pet = {}
+                        scores = slim.score(sample, pet)
+                        self.assertEqual(pet["candidate"], sample != b"synthetic-gray")
+                        self.assertEqual(slim.score(sample), scores)
+                        request = bytes(range(16))
+                        raw = (worker.response(request, scores, pet)+"\n").encode()
+                        self.assertEqual(screening.decode(raw, request), scores)
+                        _, data = screening.decode(raw, request, include_pet=True)
+                        self.assertEqual(len(data[1]), 512)
+                        for bad in (dict(pet, vector="abcd"), dict(pet, candidate=1)):
+                            with self.assertRaises(ValueError):
+                                screening.decode((worker.response(request, scores, bad)+"\n").encode(), request)
 
                     # CLI --verify and --self-test succeed on slimmed directory without tokenizers.
                     out = io.StringIO()

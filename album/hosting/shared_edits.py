@@ -20,6 +20,7 @@ REVIEW_KINDS=('document','sensitive')
 # Largest request body the admin routes accept; routes that carry a list of photo IDs need more than the default 4 KB.
 ADMIN_REQUEST_LIMITS={'/api/admin/turns':524288,'/api/admin/import/members':32768,'/api/admin/import/update/apply':2*1024*1024,'/api/admin/import/update/preview':2*1024*1024,'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
 REVIEW_PAGE=120
+ADMIN_REQUEST_LIMITS['/api/admin/pets']=32768  # Up to 200 photo IDs in one review.
 DOWNLOAD_LIMIT=2000        # photos in one downloaded archive
 DOWNLOAD_BYTES=3*1024**3   # ... and its size as estimated beforehand
 DOWNLOAD_ROOM=4*1024**3-64*1024**2   # what a plain zip archive can hold; a photo that would not fit is left out and the archive says so

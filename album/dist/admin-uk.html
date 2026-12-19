@@ -356,6 +356,7 @@
 <section id="admin-pets"><h2>Тварини</h2>
  <p class="muted">Виберіть фото з однієї чи кількох груп, щоб дати їм одне ім’я. Зніміть позначки з зайвих фото. Схожість лише допомагає з вибором.</p>
  <details><summary>Приклади з кожного імпорту</summary><ul id="pet-examples"></ul></details>
+ <details id="pet-skipped-list" hidden><summary>Відхилені пропозиції</summary><div id="pet-skipped" class="pet-tiles"></div></details>
  <details id="pet-edits" hidden><summary>Виправити ім’я тварини</summary><div id="pet-assigned" class="pet-tiles"></div></details>
  <p class="muted">Фото з черги залишиться неопублікованим. Перевірте його в розділі <a href="#admin-held">Розібрати імпорт</a>.</p>
  <form id="pet-form" hidden>
@@ -363,6 +364,7 @@
   <label>Знайома тварина<select id="pet-choice"></select></label>
   <label>Або ім’я нової тварини<input id="pet-new" type="text" maxlength="60"></label>
   <button class="primary" type="submit" id="pet-save" disabled>Зберегти імена тварин</button>
+  <button type="button" class="text-button" id="pet-skip" hidden>На цих фото немає тварин</button>
   <button type="button" class="text-button" id="pet-clear">Зняти вибір</button>
   <small>Можна вибрати до 200 фото за раз.</small>
  </form>

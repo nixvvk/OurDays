@@ -31,11 +31,7 @@ Leave this tab open for a completion message. Where browser notifications are av
 - Edits private home places and trip grouping rules with preview and Undo ("Homes and trips"), the family list ("Family"), the album name, caption and design template (Light, Dark, Christmas) ("Album settings"), the backup folder ("Backup"), and the administrators ("Administrators").
 - Lists recorded imports with senders and reversible hide/undo controls, plus the last 200 actions ("Activity log").
 
-## Pets
-
-Choose **Pets** to review marked animal photos across imports. Tick matching pictures in one or several groups, leave mistakes unticked and select a pet or enter a new name. Save to give the selected photos one name. **Correct a pet label** removes a label assigned here. Original library tags are preserved.
-
-**Examples from each import** counts visible single-pet examples, unnamed photos and waiting uploads by batch. Waiting photos still need a separate decision in **Sort imports**. A hint compares similar frames against named pet photos from any import. Different views may have no match. The separate face review uses its own confirmed boxes.
+See [Pets](#pets-admin-pets) for reviewing animal photos, possible matches and corrections across imports.
 
 ## What it does not do
 
@@ -286,9 +282,11 @@ Copy a latitude and longitude together from a map and paste into either coordina
 
 #### Pets (`#admin-pets`)
 
-Choose **Pets** to review marked animal photos across imports. Tick matching pictures in one or several groups, leave mistakes unticked and select a pet or enter a new name. Save to give the selected photos one name. **Correct a pet label** removes a label assigned here. Original library tags are preserved.
+Choose **Pets** to review tagged photos and local reader suggestions across imports. Tick matching pictures in one or several groups, leave mistakes unticked and select a pet or enter a new name. Save to give the selected photos one name. **Correct a pet label** removes a label assigned here. If hidden or removed photos prevent removing a pet from Family, check the count and confirm **Remove unavailable labels** for that pet. Restoring those photos later will not restore these labels. Original library tags are preserved.
 
-**Examples from each import** counts visible single-pet examples, unnamed photos and waiting uploads by batch. Waiting photos still need a separate decision in **Sort imports**. A hint compares similar frames against named pet photos from any import. Different views may have no match. The separate face review uses its own confirmed boxes.
+**Examples from each import** counts visible single-pet examples, unnamed photos and waiting uploads by batch. Waiting photos still need a separate decision in **Sort imports**. A hint compares similar frames and, where available, local CLIP image vectors with named pet examples across imports. Different views may have no match. The background can influence a suggestion. Check every picture before naming it. Select **No pet in these photos** to dismiss incorrect reader suggestions and **Dismissed suggestions → Review again** to bring them back.
+
+A current local screening reader checks new imports for dogs and cats even if the importer sent no pet tag. Update the local readers to install the additional prompts. An older prompt table with an updated worker provides only a generic pet check. Older workers still support marked photos. Existing originals are never scanned automatically.
 
 #### Family (`#admin-members`)
 

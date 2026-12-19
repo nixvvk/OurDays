@@ -15,18 +15,37 @@ def labels(db):
     return json.loads(row[0]) if row else {}
 
 
-def group(unknown, learned, prints):
-    """Only compare pet candidates. Compare to the representative, avoiding chains of matches."""
-    def close(a, b):
-        if a not in prints or b not in prints:
+def group(unknown, learned, prints, visual=None):
+    """Compare to a representative only. Never assign a pet by similarity."""
+    vectors = {}
+    for key, raw in (visual or {}).items():
+        if isinstance(raw,bytes) and len(raw)==512:
+            values = tuple(n-128 for n in raw)
+            length = sum(n*n for n in values)**.5
+            if length:
+                vectors[key] = (values,length)
+
+    def close(a,b):
+        if a in prints and b in prints:
+            if similarity(prints[a], prints[b], max_hash_distance=6, max_colour_rms=20) is not None:
+                return True
+        if a not in vectors or b not in vectors:
             return False
-        return similarity(prints[a], prints[b], max_hash_distance=6, max_colour_rms=20) is not None
+        x,s = vectors[a]
+        y,t = vectors[b]
+        return sum(m*n for m,n in zip(x,y)) >= .86*s*t
 
     groups = []
+    # Bound comparisons even when a family has thousands of photos of one pet.
+    examples = defaultdict(list)
+    for key, pet in sorted(learned.items()):
+        if len(examples[pet])<32:
+            examples[pet].append(key)
     for key in sorted(unknown):
-        names = {pet for other, pet in learned.items() if close(key, other)}
+        names = {pet for pet, keys in examples.items() if any(close(key, k) for k in keys)}
         hint = next(iter(names)) if len(names) == 1 else ''
-        target = next((g for g in groups if g['hint'] == hint and close(key, g['ids'][0])), None)
+        target = next((g for g in reversed(groups[-64:]) if g['hint']==hint and len(g['ids'])<100
+                       and close(key, g['ids'][0])), None)
         if target is None:
             target = dict(hint=hint, ids=[])
             groups.append(target)
@@ -46,15 +65,16 @@ def review(admin, db, payload, stamp):
     overlay = labels(db)
     sources, prints, rows, unknown, learned = {}, {}, {}, set(), {}
     found, waiting = set(), set()
+    detected, ignored = set(), set()
     dates = {}
     if uploads:
         dates = dict(db.execute('SELECT id,created FROM upload_batches'))
-        for i, batch, state, flag, privacy, document, fp in db.execute("""
-            SELECT id,batch,status,json_extract(payload,'$.petFound'),json_extract(payload,'$.privacy'),
-                   json_extract(payload,'$.document.suspected'),json_extract(payload,'$.fingerprint')
-              FROM upload_files WHERE status='published' OR
-                (status='similar' AND json_extract(payload,'$.petFound')=1)
-              ORDER BY rowid"""):
+        for i, batch, state, flag, privacy, document, fp, candidate in db.execute("""
+            SELECT f.id,batch,status,json_extract(payload,'$.petFound'),json_extract(payload,'$.privacy'),
+                   json_extract(payload,'$.document.suspected'),json_extract(payload,'$.fingerprint'),v.candidate
+              FROM upload_files f LEFT JOIN pet_visual v ON v.file=f.id WHERE status='published' OR
+                (status='similar' AND (json_extract(payload,'$.petFound')=1 OR v.candidate IN (1,-1)))
+              ORDER BY f.rowid"""):
             key = 'upload-' + i
             sources[key] = batch
             if state == 'similar':
@@ -64,6 +84,10 @@ def review(admin, db, payload, stamp):
                 waiting.add(key)
             if flag:
                 found.add(key)
+            elif candidate in (1,-1) and privacy=='clear' and document==0:
+                detected.add(key)
+                if candidate==-1:
+                    ignored.add(key)
             if fp and payload is None and (key in active or key in waiting):
                 prints[key] = fp
     confirmed = defaultdict(set)
@@ -79,7 +103,7 @@ def review(admin, db, payload, stamp):
         names = {aliases.get(person_key(a)) for a in p.get('people', []) + p.get('selections', [])}
         names.discard(None)
         names.update(confirmed[key])
-        if key not in found and not p.get('pet') and not names and key not in overlay:
+        if key not in found and key not in detected and not p.get('pet') and not names and key not in overlay:
             continue
         if key in waiting:
             thumb = '/api/admin/held-media/' + key[7:] + '/thumb'
@@ -88,12 +112,20 @@ def review(admin, db, payload, stamp):
         manual = overlay.get(key, '')
         if manual in pets:
             names.add(manual)
-        if not names:
+        suggested = key in detected and not names and not p.get('pet')
+        skipped = suggested and key in ignored
+        if not names and not skipped:
             unknown.add(key)
         elif len(names) == 1 and key not in waiting:
             learned[key] = next(iter(names))
-        rows[key] = dict(thumb=thumb, waiting=key in waiting, manual=manual, names=sorted(names))
-    revision = hashlib.sha256(json.dumps([rows, pets], sort_keys=True).encode()).hexdigest()
+        rows[key] = dict(thumb=thumb, waiting=key in waiting, manual=manual, names=sorted(names),
+                         suggested=suggested, skipped=skipped)
+    # Let an admin explicitly release labels that can no longer be edited on a tile.
+    # Return counts only. The revision covers the precise set, including unavailable photos.
+    unavailable = defaultdict(list)
+    for key in overlay.keys() - rows.keys():
+        unavailable[overlay[key]].append(key)
+    revision = hashlib.sha256(json.dumps([rows, pets, overlay], sort_keys=True).encode()).hexdigest()
     if payload is None:
         batches = defaultdict(lambda: dict(learned=0, waiting=0, unnamed=0))
         for key in rows:
@@ -102,23 +134,37 @@ def review(admin, db, payload, stamp):
             summary['waiting'] += key in waiting
             summary['unnamed'] += key in unknown
         prints = {k: json.loads(prints[k]) for k in rows if k in prints}
+        visual = {}
         if uploads:
+            for k in unknown | learned.keys():
+                vector = db.execute('SELECT vector FROM pet_visual WHERE file=?',(k.removeprefix('upload-'),)).fetchone()
+                if vector:
+                    visual[k] = vector[0]
             for k in rows.keys() - prints.keys():
                 fp = db.execute('SELECT payload FROM photo_fingerprints WHERE id=?', (k,)).fetchone()
                 if fp:
                     prints[k] = json.loads(fp[0])
         batches_by_time = sorted(batches, key=lambda b: (dates.get(b,''), b))
         return dict(revision=revision, photos=rows, pets=list(pets.values()),
+                    unavailable={m:len(keys) for m,keys in unavailable.items()},
                     imports=[dict(number=n, date=dates.get(b,'')[:10], **batches[b]) for n, b in enumerate(batches_by_time, 1)],
-                    groups=group(unknown, learned, prints))
+                    groups=group(unknown, learned, prints, visual))
     if payload.get('revision') != revision:
         raise FileExistsError
     picked = payload.get('photos')
     action = payload.get('action')
-    if (action not in ('name','remove') or not isinstance(picked, list) or not 1 <= len(picked) <= 200
+    if action == 'clearUnavailable':
+        member = payload.get('member')
+        if not isinstance(member,str) or picked is not None or not unavailable.get(member):
+            raise ValueError('Invalid pet')
+        picked = unavailable[member]
+    elif (action not in ('name','remove','skip','restore') or not isinstance(picked, list) or not 1 <= len(picked) <= 200
             or any(not isinstance(k, str) or k not in rows for k in picked) or len(set(picked)) != len(picked)):
         raise ValueError('Invalid photo list')
-    if action == 'remove':
+    if action in ('skip','restore'):
+        if any(not rows[k]['suggested'] or rows[k]['skipped']!=(action=='restore') for k in picked):
+            raise FileExistsError
+    elif action in ('remove','clearUnavailable'):
         if any(k not in overlay for k in picked):
             raise FileExistsError
         for k in picked:
@@ -141,6 +187,9 @@ def review(admin, db, payload, stamp):
     db.execute('BEGIN IMMEDIATE')
     if version != db.execute('PRAGMA data_version').fetchone():
         raise FileExistsError
+    if action in ('skip','restore'):
+        db.executemany('UPDATE pet_visual SET candidate=? WHERE file=?',
+                       [(-1 if action=='skip' else 1,k[7:]) for k in picked])
     if members is not None:
         db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",
                    (json.dumps(members, ensure_ascii=False), stamp))

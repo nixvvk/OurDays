@@ -1,6 +1,7 @@
 """Local screening worker. Protocol: a four-byte network-order length, then a JPEG.
 A legacy verdict or a private versioned numeric reply, never paths, text or pixels.
 """
+import base64
 import hashlib
 import json
 import os
@@ -64,6 +65,9 @@ PHOTOS = (
     "a solid color", "a graphic design", "a painting", "a photo of a book",
 )
 UNIQUE_PROMPTS = tuple(dict.fromkeys(SENSITIVE + BACKGROUND + SCENES + ORDINARY + PAPER + SCREEN + PHOTOS))
+PET_LABELS = ("a photo of a dog", "a photo of a cat", "a person with a dog", "a person with a cat")
+PET_OTHER = ("a wild animal", "a stuffed toy", "a farm animal")
+PET_PROMPTS = PET_LABELS + PET_OTHER
 PROMPT_EMBEDDING_DIM = 512
 
 EXPOSED = frozenset(("FEMALE_GENITALIA_EXPOSED", "MALE_GENITALIA_EXPOSED",
@@ -108,13 +112,13 @@ REGION_FILE = ("320n.onnx", 12150158, "c15d8273adad2d0a92f014cc69ab2d6c311a06777
 PROMPT_MAGIC = b"ODCLIP01"
 
 
-def _prompt_header():
-    schema = (CLIP_REVISION + "\0" + "\0".join(UNIQUE_PROMPTS)).encode("utf-8")
+def _prompt_header(labels=None):
+    schema = (CLIP_REVISION + "\0" + "\0".join(labels or UNIQUE_PROMPTS)).encode("utf-8")
     return PROMPT_MAGIC + hashlib.sha256(schema).digest()[:24]
 
 
-def _prompts_size():
-    return 32 + len(UNIQUE_PROMPTS) * PROMPT_EMBEDDING_DIM * 4
+def _prompts_size(labels=None):
+    return 32 + len(labels or UNIQUE_PROMPTS) * PROMPT_EMBEDDING_DIM * 4
 
 
 PROMPT_HEADER = _prompt_header()
@@ -132,9 +136,9 @@ def verify_file(path, size, expected):
         raise ValueError("Model checksum mismatch")
 
 
-def verify_prompts_file(path):
+def verify_prompts_file(path, labels=None):
     path = Path(path)
-    expected_size = _prompts_size()
+    expected_size = _prompts_size(labels)
     if path.is_symlink() or not path.is_file():
         raise ValueError("Missing or unexpected prompt cache")
     info = path.stat()
@@ -151,7 +155,7 @@ def verify_prompts_file(path):
         raw = stream.read(expected_size + 1)
     if len(raw) != expected_size:
         raise ValueError("Missing or unexpected prompt cache")
-    if raw[:32] != _prompt_header():
+    if raw[:32] != _prompt_header(labels):
         raise ValueError("Prompt cache header mismatch")
     return raw
 
@@ -208,22 +212,22 @@ def _session(ort, path):
     return ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
 
 
-def _validate_prompt_table(table, np):
-    if table.shape != (len(UNIQUE_PROMPTS), PROMPT_EMBEDDING_DIM) or not np.isfinite(table).all():
+def _validate_prompt_table(table, np, labels=None):
+    if table.shape != (len(labels or UNIQUE_PROMPTS), PROMPT_EMBEDDING_DIM) or not np.isfinite(table).all():
         raise ValueError("Invalid prompt table")
     norms = np.linalg.norm(table, axis=1)
     if not np.all(np.abs(norms - 1.0) < 1e-3):
         raise ValueError("Invalid prompt norms")
 
 
-def encode_prompt_table(models, ort, np):
+def encode_prompt_table(models, ort, np, labels=None):
     models = Path(models)
     from tokenizers import Tokenizer
     tokenizer = Tokenizer.from_file(str(models / "tokenizer.json"))
     text = _session(ort, models / "text_model.onnx")
     names = {x.name for x in text.get_inputs()}
     rows = []
-    for label in UNIQUE_PROMPTS:
+    for label in labels or UNIQUE_PROMPTS:
         ids = np.asarray([tokenizer.encode(label).ids], np.int64)
         feed = {"input_ids": ids}
         if "attention_mask" in names:
@@ -234,23 +238,28 @@ def encode_prompt_table(models, ort, np):
             raise ValueError("Invalid prompt vector")
         rows.append(vector / norm)
     table = np.stack(rows).astype(np.float32, copy=False)
-    _validate_prompt_table(table, np)
+    _validate_prompt_table(table, np, labels)
     return table
 
 
 def precompute_prompts(models, destination):
-    import tempfile
     models = Path(models)
     destination = Path(destination)
-    if destination.is_symlink() or destination.is_dir() or destination.parent.is_symlink():
-        raise ValueError("Missing or unexpected prompt cache")
     verify_models(models, require_text=True)
     ort = _offline_runtime()
     import numpy as np
-    table = encode_prompt_table(models, ort, np)
-    _validate_prompt_table(table, np)
-    payload = _prompt_header() + table.astype("<f4", copy=False).tobytes()
-    if len(payload) != _prompts_size():
+    # Keep the original table byte-compatible with older installations and rollback.
+    for path, labels in ((destination, UNIQUE_PROMPTS), (destination.with_name("pets.f32"), PET_PROMPTS)):
+        if path.is_symlink() or path.is_dir() or path.parent.is_symlink():
+            raise ValueError("Missing or unexpected prompt cache")
+        table = encode_prompt_table(models, ort, np, labels)
+        write_table(path, table, labels)
+
+
+def write_table(destination, table, labels):
+    import tempfile
+    payload = _prompt_header(labels) + table.astype("<f4", copy=False).tobytes()
+    if len(payload) != _prompts_size(labels):
         raise ValueError("Missing or unexpected prompt cache")
     destination.parent.mkdir(parents=True, exist_ok=True)
     temp = None
@@ -264,7 +273,7 @@ def precompute_prompts(models, destination):
     finally:
         if temp is not None:
             temp.unlink(missing_ok=True)
-    verify_prompts_file(destination)
+    verify_prompts_file(destination, labels)
 
 
 class Detector:
@@ -293,6 +302,24 @@ class Detector:
         self.vectors = np.stack([vectors[k] for k in SENSITIVE + BACKGROUND])
         self.specific = np.stack([vectors[k] for k in SCENES + ORDINARY])
         self.documents = np.stack([vectors[k] for k in PAPER + SCREEN + PHOTOS])
+        # An older slim setup still has the generic pet prompt in the document table.
+        pet_file = models / "pets.f32"
+        extra = {}
+        if _present(pet_file):
+            try:
+                raw = verify_prompts_file(pet_file, PET_PROMPTS)
+                table = (np.frombuffer(raw[32:], dtype="<f4").astype(np.float32, copy=True)
+                         .reshape(len(PET_PROMPTS), PROMPT_EMBEDDING_DIM))
+                _validate_prompt_table(table, np, PET_PROMPTS)
+                extra = dict(zip(PET_PROMPTS, table))
+            except (OSError, ValueError):
+                pass  # Optional hints must not disrupt privacy screening.
+        elif not _present(prompts):
+            extra = dict(zip(PET_PROMPTS, encode_prompt_table(models, ort, np, PET_PROMPTS)))
+        labels = PET_LABELS if extra else ("a photo of a pet",)
+        negatives = EVERYDAY + OTHER[:-1] + (PET_OTHER if extra else ())
+        self.pet_count = len(labels)
+        self.pet_vectors = np.stack([(extra if k in extra else vectors)[k] for k in labels + negatives])
         self.visual = _session(ort, models / "vision_model.onnx")
         self.regions = _session(ort, region)
         self.input = self.regions.get_inputs()[0].name
@@ -307,9 +334,9 @@ class Detector:
             return "hold"
         return paper_or_screen(values['paper'], values['screen'])
 
-    def score(self, data):
+    def score(self, data, pet=None):
         img, detections = self.regional_scores(data)
-        context, erotic, paper, screen = self.image_scores(img)
+        context, erotic, paper, screen = self.image_scores(img, pet)
         values = {k: float(v) for k, v in detections if k in EXPOSED}
         if set(values) != EXPOSED:
             raise ValueError("Missing regions")
@@ -335,7 +362,7 @@ class Detector:
         peaks = labels.max(axis=1)
         return img, list(zip(self.labels, peaks))
 
-    def image_scores(self, img):
+    def image_scores(self, img, pet=None):
         np = self.np
         feature = self.features(img)
         logits = 100 * feature @ self.vectors.T
@@ -345,6 +372,13 @@ class Detector:
         weights = np.exp((logits - logits.max()).astype(np.float64))
         weights /= weights.sum()
         erotic = float(np.minimum(1, weights[len(NUDITY):len(NUDITY) + len(EROTIC)].sum()))
+        if pet is not None:
+            # One vision inference. Independent competition leaves all existing scores unchanged.
+            logits = 100 * feature @ self.pet_vectors.T
+            weights = np.exp(logits - logits.max())
+            score = float(weights[:self.pet_count].sum() / weights.sum())
+            packed = bytes(128 + round(127 * float(x)) for x in feature)
+            pet.update(candidate=score >= .65, vector=base64.b64encode(packed).decode('ascii'))
         return context, erotic, *self.document_scores(feature)
 
     def features(self, img):
@@ -366,9 +400,11 @@ class Detector:
                 float(weights[len(PAPER):len(PAPER) + len(SCREEN)].sum()))
 
 
-def response(request, values):
-    return json.dumps(dict(version=1, request=request.hex(), models=[REGION_FILE[2], CLIP_REVISION],
-                           scores=values), allow_nan=False, separators=(',', ':'))
+def response(request, values, pet=None):
+    data = dict(version=1, request=request.hex(), models=[REGION_FILE[2], CLIP_REVISION], scores=values)
+    if pet:
+        data['pet'] = pet
+    return json.dumps(data, allow_nan=False, separators=(',', ':'))
 
 
 def main():
@@ -420,7 +456,8 @@ def main():
         if len(data) != size:
             raise ValueError("Incomplete image")
         try:
-            verdict = response(request, detector.score(data)) if args.scores_v1 else detector.classify(data)
+            pet = {} if os.environ.get("OURDAYS_PET_REVIEW") == "1" else None
+            verdict = response(request, detector.score(data, pet), pet) if args.scores_v1 else detector.classify(data)
         except Exception:
             verdict = "unavailable"
         print(verdict, flush=True)
