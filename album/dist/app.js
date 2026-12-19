@@ -7,7 +7,7 @@ let storageRef=null;try{storageRef=localStorage}catch{}
 const initialPrefs=FamilyFilter.readPrefs(storageRef);
 const groupLabels={family:'Family',relatives:'Relatives',friends:'Friends',pets:'Pets'};
 const state={eventRedirects:{},events:[],years:[],year:'2026',kind:'all',fav:false,query:'',mode:'album',place:'all',current:null,lightPhotos:[],lightIndex:0,world:null,prefs:initialPrefs,family:FamilyFilter.selectedFromPrefs(initialPrefs),match:'groups',fromLink:false,expandedGroups:new Set(),loading:false};
-const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const esc=x=>String(x??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'),cssAttr=x=>String(x??'').replace(/["\\]/g,'\\$&');
 const txt=x=>esc(Locale.content(x));
 const editValue=(e,k)=>k==='title'?Locale.eventTitle(e):Locale.content(e[k]||'');
 const yearLabel=y=>AlbumCore.yearLabel(y,window.AlbumSettings,Locale.lang);
@@ -41,11 +41,11 @@ const placeholder='data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
 function imageHTML(photo,alt,kind='card'){
  const thumb=photo.thumb||photo.src,preview=photo.preview||photo.src;
  const source=kind==='tile'?thumb:preview;
- const width=photo.width||1280,height=photo.height||960,longest=Math.max(width,height);
+ const width=Number(photo.width)||1280,height=Number(photo.height)||960,longest=Math.max(width,height);
  // 'whole' shows the uncropped preview only: thumbnails are square crops, so they are left out of its choices.
  const candidates=kind!=='whole'&&photo.preview&&photo.thumb?[...new Map([[Math.round(width*Math.min(1,400/longest)),thumb],[Math.round(width*Math.min(1,800/longest)),preview],[width,photo.src]]).entries()].map(([w,url])=>`${url} ${w}w`).join(', '):'';
  const sizes=kind==='tile'?'(max-width:580px) 46vw, (max-width:850px) 44vw, 320px':'(max-width:580px) 90vw, (max-width:1000px) 75vw, 1000px';
- return `<img class="deferred-image" src="${placeholder}" data-src="${esc(source)}" ${candidates?`data-srcset="${esc(candidates)}" sizes="${sizes}"`:''} width="${photo.width||1280}" height="${photo.height||960}"${Array.isArray(photo.focus)?` data-focus="${Number(photo.focus[0])||0},${Number(photo.focus[1])||0}"`:''} loading="lazy" decoding="async" alt="${esc(alt)}">`;
+ return `<img class="deferred-image" src="${placeholder}" data-src="${esc(source)}" ${candidates?`data-srcset="${esc(candidates)}" sizes="${sizes}"`:''} width="${width}" height="${height}"${Array.isArray(photo.focus)?` data-focus="${Number(photo.focus[0])||0},${Number(photo.focus[1])||0}"`:''} loading="lazy" decoding="async" alt="${esc(alt)}">`;
 }
 // A photo cropped to its card or tile keeps its faces: the crop is held where the photo's focus is (see AlbumCore.cropPosition).
 function placeCrop(img){
@@ -87,10 +87,10 @@ function render(){
  const groups=new Map();for(const e of list){const m=AlbumCore.groupKey(e);if(!groups.has(m))groups.set(m,[]);groups.get(m).push(e)}
  const groupLinkLabel=m=>m==='unknown'?esc(yearLabel(AlbumCore.UNKNOWN_YEAR)):m==='year'?esc(state.year):months[m];
  const groupHeading=m=>m==='unknown'?esc(yearLabel(AlbumCore.UNKNOWN_YEAR)):m==='year'?esc(state.year):`${months[m]} <small>${esc(state.year)}</small>`;
- $('#months').innerHTML=[...groups].map(([m])=>`<a href="#month-${m}">${groupLinkLabel(m)}</a>`).join('');
+ $('#months').innerHTML=[...groups].map(([m])=>`<a href="#month-${esc(m)}">${groupLinkLabel(m)}</a>`).join('');
  $('#months').querySelectorAll('a').forEach(link=>link.onclick=e=>{e.preventDefault();document.querySelector(link.getAttribute('href'))?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})});
  const hiddenByPeople=!list.length&&!state.fav&&state.events.some(matchesNonPeople);
- $('#timeline').innerHTML=list.length?(state.fav&&canDownload?'<p class="fav-download"><button class="text-button download-button" id="download-favourites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg><span>Download these photos</span></button></p>':'')+[...groups].map(([m,events],gi)=>`<section class="month-section" id="month-${m}"><div class="month-heading"><h2>${groupHeading(m)}</h2><span>${eventCount(events.length)}</span></div><div class="event-grid">${events.map((e,i)=>card(e,gi===0&&i===0||events.length===1)).join('')}</div></section>`).join(''):`<div class="empty"><p class="eyebrow">OUR ALBUM · ${esc(yearLabel(state.year))}</p><h2>${state.fav?'No favourites here yet':'No matching photos yet'}</h2><p class="muted">${state.fav?'Open a photo and press the heart to add it.':hiddenByPeople?'Some photos in this year are hidden by your current people filter.':state.family.length?'Try another year, place or family selection.':'Select at least one family member.'}</p><div class="empty-actions">${hiddenByPeople?'<button class="primary first-photos" id="show-added-photos">Show added photos</button>':''}<button class="text-button" id="reset-filters">Reset filters</button></div></div>`;
+ $('#timeline').innerHTML=list.length?(state.fav&&canDownload?'<p class="fav-download"><button class="text-button download-button" id="download-favourites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg><span>Download these photos</span></button></p>':'')+[...groups].map(([m,events],gi)=>`<section class="month-section" id="month-${esc(m)}"><div class="month-heading"><h2>${groupHeading(m)}</h2><span>${eventCount(events.length)}</span></div><div class="event-grid">${events.map((e,i)=>card(e,gi===0&&i===0||events.length===1)).join('')}</div></section>`).join(''):`<div class="empty"><p class="eyebrow">OUR ALBUM · ${esc(yearLabel(state.year))}</p><h2>${state.fav?'No favourites here yet':'No matching photos yet'}</h2><p class="muted">${state.fav?'Open a photo and press the heart to add it.':hiddenByPeople?'Some photos in this year are hidden by your current people filter.':state.family.length?'Try another year, place or family selection.':'Select at least one family member.'}</p><div class="empty-actions">${hiddenByPeople?'<button class="primary first-photos" id="show-added-photos">Show added photos</button>':''}<button class="text-button" id="reset-filters">Reset filters</button></div></div>`;
  $('#show-added-photos')?.addEventListener('click',()=>{state.family=FamilyFilter.all();state.fromLink=true;syncURL(true);render()});
  $('#reset-filters')?.addEventListener('click',resetFilters);
  $('#download-favourites')?.addEventListener('click',e=>downloadSet(list.flatMap(shownPhotos),`Favourites ${yearLabel(state.year)}`,e.currentTarget));
@@ -125,14 +125,14 @@ function renderFamily(list){
    const expanded=state.expandedGroups.has(g);
    const mark=st==='on'?'✓':st==='partial'?'◐':'+';
    const part=st==='partial'?` <span class="group-partial">${on} of ${members.length}</span>`:'';
-   return `<span class="family-group is-${st}"><button type="button" class="family-group-toggle" data-group="${g}" aria-pressed="${pressed}"><span class="member-check" aria-hidden="true">${mark}</span>${groupLabels[g]}${part}</button><button type="button" class="family-group-expand" data-group-expand="${g}" aria-expanded="${expanded}" aria-label="Choose people in ${groupLabels[g]}" title="Choose people in ${groupLabels[g]}">${expanded?'▴':'▾'}</button></span>`;
+   return `<span class="family-group is-${st}"><button type="button" class="family-group-toggle" data-group="${esc(g)}" aria-pressed="${pressed}"><span class="member-check" aria-hidden="true">${mark}</span>${groupLabels[g]}${part}</button><button type="button" class="family-group-expand" data-group-expand="${esc(g)}" aria-expanded="${expanded}" aria-label="Choose people in ${groupLabels[g]}" title="Choose people in ${groupLabels[g]}">${expanded?'▴':'▾'}</button></span>`;
   }).join('')+(state.fromLink?'<button type="button" class="text-button saved-filter-reset" id="return-saved-filter">Use my saved filter</button>':'');
   groupsEl.hidden=!nonEmpty.length;
  }
  const shownGroups=state.expandedGroups.size?nonEmpty.filter(g=>state.expandedGroups.has(g)):(state.match==='groups'?[]:nonEmpty);
  const shownMembers=shownGroups.flatMap(g=>FamilyFilter.groupMembers(g));
  const membersEl=$('#family-members');
- membersEl.innerHTML=shownMembers.map(m=>`<button class="family-member" data-member="${m.id}" aria-pressed="${chosen.has(m.id)}" aria-label="${m.label}" title="${m.label}: ${counts[m.id]} photos in ${esc(yearLabel(state.year))}"><span class="member-check" aria-hidden="true">${chosen.has(m.id)?'✓':'+'}</span>${m.label}<span class="member-count" aria-hidden="true">${counts[m.id]}</span></button>`).join('');
+ membersEl.innerHTML=shownMembers.map(m=>`<button class="family-member" data-member="${esc(m.id)}" aria-pressed="${chosen.has(m.id)}" aria-label="${esc(m.label)}" title="${esc(m.label)}: ${counts[m.id]} photos in ${esc(yearLabel(state.year))}"><span class="member-check" aria-hidden="true">${chosen.has(m.id)?'✓':'+'}</span>${esc(m.label)}<span class="member-count" aria-hidden="true">${counts[m.id]}</span></button>`).join('');
  membersEl.hidden=!shownMembers.length;
  $('#family-hint').textContent=state.match==='groups'?(state.family.length?'Photos are hidden only when everyone tagged on them is turned off. Photos without people tags stay visible.':'All people groups are turned off. Only photos without people tags are shown.'):(!state.family.length?'Select the people you want to see in the photo.':state.match==='all'?'All selected people together, with no other tagged family members. Based on photo library tags.':'Only photos with at least one selected person. Other people may be present too.');
  const modeLabel=state.match==='groups'?'By groups':state.match==='all'?'All together':'Only selected';
@@ -140,7 +140,7 @@ function renderFamily(list){
  $('#select-family').disabled=familyIsAll()&&!state.fromLink;
  document.querySelectorAll('[data-group]').forEach(b=>{
   let holdTimer=0,held=false;
-  b.addEventListener('pointerdown',()=>{held=false;clearTimeout(holdTimer);holdTimer=setTimeout(()=>{held=true;suppressGroupClickUntil=Date.now()+400;const g=b.dataset.group;state.expandedGroups.has(g)?state.expandedGroups.delete(g):state.expandedGroups.add(g);render();document.querySelector(`[data-group="${g}"]`)?.focus({preventScroll:true})},500)});
+  b.addEventListener('pointerdown',()=>{held=false;clearTimeout(holdTimer);holdTimer=setTimeout(()=>{held=true;suppressGroupClickUntil=Date.now()+400;const g=b.dataset.group;state.expandedGroups.has(g)?state.expandedGroups.delete(g):state.expandedGroups.add(g);render();document.querySelector(`[data-group="${cssAttr(g)}"]`)?.focus({preventScroll:true})},500)});
   const stopHold=()=>clearTimeout(holdTimer);
   b.addEventListener('pointerup',stopHold);b.addEventListener('pointercancel',stopHold);b.addEventListener('pointerleave',stopHold);
   b.onclick=()=>{
@@ -158,13 +158,13 @@ function renderFamily(list){
     for(const m of members)allOn?next.delete(m.id):next.add(m.id);
     state.family=[...next];
    }
-   syncURL(true);render();document.querySelector(`[data-group="${g}"]`)?.focus({preventScroll:true});
+   syncURL(true);render();document.querySelector(`[data-group="${cssAttr(g)}"]`)?.focus({preventScroll:true});
   };
  });
  document.querySelectorAll('[data-group-expand]').forEach(b=>b.onclick=()=>{
   const g=b.dataset.groupExpand;
   state.expandedGroups.has(g)?state.expandedGroups.delete(g):state.expandedGroups.add(g);
-  render();document.querySelector(`[data-group-expand="${g}"]`)?.focus({preventScroll:true});
+  render();document.querySelector(`[data-group-expand="${cssAttr(g)}"]`)?.focus({preventScroll:true});
  });
  $('#return-saved-filter')?.addEventListener('click',()=>{
   state.fromLink=false;state.match='groups';state.prefs=FamilyFilter.readPrefs(storageRef);state.family=FamilyFilter.selectedFromPrefs(state.prefs);
@@ -181,7 +181,7 @@ function renderFamily(list){
   }else{
    const next=new Set(state.family);next.has(id)?next.delete(id):next.add(id);state.family=[...next];
   }
-  syncURL(true);render();document.querySelector(`[data-member="${id}"]`)?.focus({preventScroll:true});
+  syncURL(true);render();document.querySelector(`[data-member="${cssAttr(id)}"]`)?.focus({preventScroll:true});
  });
 }
 function resetFilters(){
@@ -212,14 +212,14 @@ const seriesLabel=n=>n>2?`Show all ${n} similar photos`:'Show both photos';
 function eventTile({photo,others,stack},e,p,day){
  const sign=others?`<button type="button" class="stack-badge" data-stack="${esc(stack)}" aria-label="${seriesLabel(others.length+1)}" title="${seriesLabel(others.length+1)}">${seriesIcon}${others.length+1}</button>`:'';
  const dl=fmt(day),alt=Locale.eventTitle(e)+(dl?', '+dl:''),label=dl?`Open photo, ${esc(dl)}`:esc(Locale.eventTitle(e));
- return `<div class="photo-tile"><button class="photo-open" data-photo="${photo.id}" aria-label="${label}">${imageHTML(photo,alt,'tile')}</button>${sign}${favMark(photo)}${readOnly?'':`<div class="photo-tools"><button data-cover="${photo.id}">${photo.id===p.id?'✓ Cover':'Set as cover'}</button><button data-hide="${photo.id}">Remove from event</button></div>`}</div>`;
+ return `<div class="photo-tile"><button class="photo-open" data-photo="${esc(photo.id)}" aria-label="${label}">${imageHTML(photo,alt,'tile')}</button>${sign}${favMark(photo)}${readOnly?'':`<div class="photo-tools"><button data-cover="${esc(photo.id)}">${photo.id===p.id?'✓ Cover':'Set as cover'}</button><button data-hide="${esc(photo.id)}">Remove from event</button></div>`}</div>`;
 }
 function openStack(id){
  const e=state.current,tile=AlbumCore.stackTiles(visible(e),e.stacks).find(t=>t.stack===id);if(!tile)return;
  const photos=[tile.photo,...tile.others],day=photo=>photoDateLabel(photo),link=$('#stack-review');
  $('#stack-title').textContent=`Similar photos · ${photoCount(photos.length)}`;
  link.hidden=!readOnly||!canEdit;link.href=(Locale.lang==='uk'?'/admin-uk.html':'/admin.html')+'?stack='+encodeURIComponent(id);
- $('#stack-photos').innerHTML=photos.map((photo,i)=>{const dl=day(photo),alt=Locale.eventTitle(e)+(dl?', '+dl:''),label=dl?`Open photo, ${esc(dl)}`:esc(Locale.eventTitle(e));return `<div class="photo-tile"><button class="photo-open" data-series-photo="${photo.id}" aria-label="${label}">${imageHTML(photo,alt,'whole')}</button>${i?'':'<span class="stack-shown">Shown in the album</span>'}${favMark(photo)}</div>`}).join('');
+ $('#stack-photos').innerHTML=photos.map((photo,i)=>{const dl=day(photo),alt=Locale.eventTitle(e)+(dl?', '+dl:''),label=dl?`Open photo, ${esc(dl)}`:esc(Locale.eventTitle(e));return `<div class="photo-tile"><button class="photo-open" data-series-photo="${esc(photo.id)}" aria-label="${label}">${imageHTML(photo,alt,'whole')}</button>${i?'':'<span class="stack-shown">Shown in the album</span>'}${favMark(photo)}</div>`}).join('');
  // Inside the series window the full-size viewer walks through this series only.
  $('#stack-photos').querySelectorAll('[data-series-photo]').forEach(b=>b.onclick=()=>openLight(b.dataset.seriesPhoto,photos));
  $('#stack-dialog').showModal();observeImages();
@@ -348,7 +348,7 @@ function renderPlaces(){
  for(const e of list)for(const p of visible(e)){const place=AlbumCore.photoCountry(p,e);if(!groups.has(place))groups.set(place,{count:0,events:new Set()});groups.get(place).count++;groups.get(place).events.add(e.id);if(Number.isFinite(p.lat)&&Number.isFinite(p.lon))points.push({lat:p.lat,lon:p.lon,label:AlbumCore.photoPlace(p,e),id:e.id})}
  $('#place-groups').innerHTML=[...groups].sort((a,b)=>b[1].count-a[1].count).map(([name,g])=>`<button class="place-group" data-place="${esc(name)}"><strong>${txt(name)}</strong><span>${photoCount(g.count)} · ${eventCount(g.events.size)}</span></button>`).join('');
  $('#place-groups').querySelectorAll('[data-place]').forEach(b=>b.onclick=()=>choosePlace(b.dataset.place));
- $('#place-list').innerHTML=list.map(e=>{const d=range(e),suffix=d?(AlbumCore.datePrecision(e)==='year'?d:`${d} ${state.year}`):'';return `<button class="place-button" data-place-event="${e.id}"><strong>${esc(Locale.eventTitle(e))}</strong><span>${txt(e.place)}${suffix?' · '+esc(suffix):''}</span></button>`}).join('');document.querySelectorAll('[data-place-event]').forEach(b=>b.onclick=()=>openEvent(b.dataset.placeEvent));
+ $('#place-list').innerHTML=list.map(e=>{const d=range(e),suffix=d?(AlbumCore.datePrecision(e)==='year'?d:`${d} ${state.year}`):'';return `<button class="place-button" data-place-event="${esc(e.id)}"><strong>${esc(Locale.eventTitle(e))}</strong><span>${txt(e.place)}${suffix?' · '+esc(suffix):''}</span></button>`}).join('');document.querySelectorAll('[data-place-event]').forEach(b=>b.onclick=()=>openEvent(b.dataset.placeEvent));
  paintMap($('#world-map'),points,true);
 }
 function choosePlace(place){state.place=place;syncURL(true);render()}
@@ -385,7 +385,7 @@ function drawMap(el,raw,clickable){
   const name=point.label.split(',')[0].split(' · ')[0];
   if(name&&!['Location not yet set','No location','Location on the map'].includes(name)&&!labels.has(name))labels.set(name,point);
  }
- el.innerHTML=`<svg class="map-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Map of photo locations"><defs><pattern id="grid-${clickable?'all':'event'}" width="80" height="70" patternUnits="userSpaceOnUse"><path d="M80 0H0V70" class="map-grid"/></pattern></defs><rect width="800" height="420" fill="url(#grid-${clickable?'all':'event'})"/>${shapes}${points.map(p=>`<circle class="map-pin" cx="${x(p.lon)}" cy="${y(p.lat)}" r="${clickable?5:6}" ${clickable?`data-pin="${p.id}" tabindex="0" role="button" aria-label="${txt(p.label)}"`:''}><title>${txt(p.label)} · ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</title></circle>`).join('')}${[...labels.keys()].slice(0,8).map(name=>`<text class="map-label">${txt(name)}</text>`).join('')}</svg><div class="map-toolbar"><button data-zoom="in" aria-label="Zoom in">+</button><button data-zoom="out" aria-label="Zoom out">−</button></div><div class="map-credit">Offline map · Natural Earth · Photo GPS</div>`;
+ el.innerHTML=`<svg class="map-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Map of photo locations"><defs><pattern id="grid-${clickable?'all':'event'}" width="80" height="70" patternUnits="userSpaceOnUse"><path d="M80 0H0V70" class="map-grid"/></pattern></defs><rect width="800" height="420" fill="url(#grid-${clickable?'all':'event'})"/>${shapes}${points.map(p=>`<circle class="map-pin" cx="${x(p.lon)}" cy="${y(p.lat)}" r="${clickable?5:6}" ${clickable?`data-pin="${esc(p.id)}" tabindex="0" role="button" aria-label="${txt(p.label)}"`:''}><title>${txt(p.label)} · ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</title></circle>`).join('')}${[...labels.keys()].slice(0,8).map(name=>`<text class="map-label">${txt(name)}</text>`).join('')}</svg><div class="map-toolbar"><button data-zoom="in" aria-label="Zoom in">+</button><button data-zoom="out" aria-label="Zoom out">−</button></div><div class="map-credit">Offline map · Natural Earth · Photo GPS</div>`;
  // Measure translated labels in viewBox units. Pins keep their own titles
  // and actions even when the map is too crowded to print every name.
  const anchors=[...labels.values()];

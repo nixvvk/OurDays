@@ -3683,3 +3683,355 @@ test('year display type stays scoped to the timeline, with ordinary family contr
  assert.match(admin,/\.member-top-row\{[^}]*grid-column:1\/-1/);
  assert.match(admin,/\.member-order-controls button\{[^}]*min-width:44px;min-height:44px/);
 });
+
+for(const lang of ['en','uk']){
+ test(lang+' stored DOM XSS: esc escapes quotes and tags across app, upload, and admin pages',async()=>{
+  const raw=`A & B <img src=x onerror=1> "double" 'single'`;
+  const expected='A &amp; B &lt;img src=x onerror=1&gt; &quot;double&quot; &#39;single&#39;';
+  const {ctx:adminCtx}=adminPage(lang);
+  assert.equal(vm.runInContext(`esc(${JSON.stringify(raw)})`,adminCtx),expected);
+
+  // Test upload.js / upload.uk.js with malicious member label + batch file attributes
+  const maliciousName=`Anna "Admin" O'Neil <svg onload=1>`;
+  const xssSettings={
+   site:{sourceLanguage:'en',languages:['en','uk'],title:{en:'Our Days',uk:'Наші дні'},caption:{en:'Family',uk:'Родина'}},
+   members:[{id:'anna',group:'family',name:{en:maliciousName,uk:maliciousName},aliases:['Anna']}]
+  };
+  const filterCtx={window:{AlbumSettings:xssSettings}};
+  vm.createContext(filterCtx);
+  for(const name of ['locale-data.js','locale.js','family-filter.js']){
+   filterCtx.document={documentElement:{lang},querySelector:()=>({})};
+   filterCtx.location={pathname:'/',search:'',hash:''};
+   filterCtx.localStorage={getItem:()=>null,setItem(){}};
+   filterCtx.Intl=Intl;
+   vm.runInContext(fs.readFileSync('dist/'+name,'utf8'),filterCtx);
+  }
+  Object.defineProperty(filterCtx.window.FamilyFilter.members[0],'label',{get:()=>maliciousName});
+
+  const upFields=new Map();
+  const upNode=k=>{
+   if(!upFields.has(k))upFields.set(k,{value:'',textContent:'',innerHTML:'',hidden:false,disabled:false,files:[],addEventListener(){},querySelectorAll:()=>[]});
+   return upFields.get(k);
+  };
+  const upCtx={
+   document:{activeElement:null,querySelector:upNode,querySelectorAll:()=>[],createElement:()=>({innerHTML:''})},
+   window:{addEventListener(){}},
+   Locale:load(lang).L,
+   FamilyFilter:filterCtx.window.FamilyFilter,
+   FormData:class{},
+   localStorage:{getItem:()=>null,setItem(){},removeItem(){}},
+   setTimeout:()=>1,clearTimeout(){},Date,
+   fetch:async()=>({ok:false,status:404,json:async()=>({error:'Not found'})})
+  };
+  vm.createContext(upCtx);
+  vm.runInContext(fs.readFileSync(lang==='uk'?'dist/upload.uk.js':'dist/upload.js','utf8'),upCtx);
+  const memberHtml=upCtx.memberInputs(['anna'],`pic" onfocus="1.jpg`);
+  assert.ok(!memberHtml.includes('<svg onload=1>'),memberHtml);
+  assert.match(memberHtml,/&quot;Admin&quot;/);
+  assert.match(memberHtml,/O&#39;Neil/);
+  assert.match(memberHtml,/pic&quot; onfocus=&quot;1\.jpg/);
+  vm.runInContext(`batch={id:'b1',published:false,files:[{id:'p1" onclick="alert(1)',status:'ready" data-evil="1',name:'bad" onerror="1.jpg',date:'2026-06-01',people:[]}]};renderReview(true)`,upCtx);
+  const reviewHtml=upNode('#review-photos').innerHTML;
+  assert.ok(!reviewHtml.includes('onclick="alert(1)"'),reviewHtml);
+  assert.ok(!reviewHtml.includes('data-evil="1"'),reviewHtml);
+  assert.match(reviewHtml,/data-id="p1&quot; onclick=&quot;alert\(1\)"/);
+
+  // Test app.js / app.uk.js member buttons, photo tiles, stack dialog, places list, and map pins
+  const appFields=new Map();
+  const appNode=k=>{
+   if(!appFields.has(k)){
+    appFields.set(k,{
+     value:'',textContent:'',innerHTML:'',hidden:false,open:false,disabled:false,scrollLeft:0,clientWidth:100,scrollWidth:100,
+     dataset:{readOnly:'false'},classList:{add(){},remove(){},toggle(){}},
+     setAttribute(){},getAttribute:()=>'/upload.html',addEventListener(){},close(){},showModal(){},
+     querySelector:()=>({onclick:null,addEventListener(){},scrollIntoView(){}}),
+     querySelectorAll:()=>[]
+    });
+   }
+   return appFields.get(k);
+  };
+  const appCtx={
+   document:{documentElement:{lang,dataset:{readOnly:'false'},classList:{add(){}}},body:{append(){}},visibilityState:'hidden',querySelector:appNode,querySelectorAll:()=>[],createElement:()=>({className:'',append(){},click(){},remove(){}})},
+   window:{AlbumSettings:xssSettings,scrollY:0,addEventListener(){},scrollTo(){}},
+   location:{pathname:'/',search:'',hash:''},
+   history:{pushState(){},replaceState(){}},
+   localStorage:{getItem:()=>null,setItem(){}},
+   matchMedia:()=>({matches:false,addEventListener(){}}),
+   IntersectionObserver:class{observe(){}unobserve(){}disconnect(){}},
+   Image:class{},
+   Locale:load(lang).L,
+   AlbumCore:require('./dist/album-core'),
+   FamilyFilter:filterCtx.window.FamilyFilter,
+   Intl,setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,addEventListener(){},
+   fetch:async()=>({ok:true,status:200,json:async()=>({years:[]})})
+  };
+  vm.createContext(appCtx);
+  vm.runInContext(fs.readFileSync(lang==='uk'?'dist/app.uk.js':'dist/app.js','utf8'),appCtx);
+  const evilPhoto={id:`ph" onclick="alert(1) 'x'`,date:'2026-06-01',src:'/s.jpg',thumb:'/t.jpg',preview:'/p.jpg',width:'800" onload="1',height:600,lat:41.15,lon:-8.61,place:'Porto'};
+  const evilEvent={id:`ev" onmouseover="alert(1) 'y'`,title:'Trip',start:'2026-06-01',end:'2026-06-01',place:'Porto',kind:'trip',photos:[evilPhoto,{...evilPhoto,id:`ph2" onfocus="1`}],stacks:[{id:'st1',cover:evilPhoto.id,photos:[evilPhoto.id,`ph2" onfocus="1`]}]};
+  vm.runInContext(`state.years=[{year:'2026',photos:2,events:1,places:{Portugal:2},facets:{Portugal:{'':2}}}];state.year='2026';state.events=[${JSON.stringify(evilEvent)}];state.expandedGroups.add('family');state.current=state.events[0];state.world={features:[]};`,appCtx);
+  appCtx.renderFamily(vm.runInContext('state.events',appCtx));
+  const famHtml=appNode('#family-members').innerHTML;
+  assert.ok(!famHtml.includes('<svg onload=1>'),famHtml);
+  assert.match(famHtml,/aria-label="Anna &quot;Admin&quot; O&#39;Neil &lt;svg onload=1&gt;"/);
+  assert.match(famHtml,/title="Anna &quot;Admin&quot; O&#39;Neil &lt;svg onload=1&gt;:/);
+  const tileHtml=appCtx.eventTile({photo:evilPhoto,others:[evilPhoto],stack:'st"1'},evilEvent,evilPhoto,'2026-06-01');
+  assert.ok(!tileHtml.includes('onclick="alert(1)"'),tileHtml);
+  assert.ok(!tileHtml.includes('onload="1"'),tileHtml);
+  assert.match(tileHtml,/data-photo="ph&quot; onclick=&quot;alert\(1\) &#39;x&#39;"/);
+  assert.match(tileHtml,/data-cover="ph&quot; onclick=&quot;alert\(1\) &#39;x&#39;"/);
+  assert.match(tileHtml,/data-hide="ph&quot; onclick=&quot;alert\(1\) &#39;x&#39;"/);
+  appCtx.openStack('st1');
+  assert.match(appNode('#stack-photos').innerHTML,/data-series-photo="ph&quot; onclick=&quot;alert\(1\) &#39;x&#39;"/);
+  appCtx.renderPlaces();
+  assert.match(appNode('#place-list').innerHTML,/data-place-event="ev&quot; onmouseover=&quot;alert\(1\) &#39;y&#39;"/);
+  const mapEl={innerHTML:'',querySelector:()=>({onclick:null}),querySelectorAll:()=>[]};
+  appCtx.drawMap(mapEl,[{lat:41.15,lon:-8.61,label:'Porto',id:evilEvent.id}],true);
+  assert.match(mapEl.innerHTML,/data-pin="ev&quot; onmouseover=&quot;alert\(1\) &#39;y&#39;"/);
+ });
+
+ test(lang+' admin displays human-readable background failure reasons in Overview and Training',async()=>{
+  const {ctx}=adminPage(lang);
+  const uk=lang==='uk';
+  const makeEl=()=>({hidden:true,textContent:'',innerHTML:'',disabled:false,onclick:null,replaceChildren(){this.innerHTML='';this.textContent=''}});
+  const nodes={
+   '#album-processing':makeEl(),'#processing-title':makeEl(),'#processing-note':makeEl(),
+   '#processing-scope':makeEl(),'#processing-stages':makeEl(),'#processing-outcome':makeEl(),
+   '#processing-notify':makeEl(),'#training-summary':makeEl(),'#training-summary-lead':makeEl(),
+   '#training-summary-detail':makeEl(),'#training-summary-failures':makeEl(),
+   '#training-summary-review':makeEl(),'#training-summary-retry':makeEl(),'#training-jobs-retry':makeEl(),
+   '#admin-training':makeEl(),'#training-cards':makeEl(),'#training-lead':makeEl(),
+   '#training-error':makeEl(),'#training-retry':makeEl()
+  };
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>nodes[sel]||prevQuery(sel);
+  ctx.clearTimeout=()=>{};ctx.setTimeout=()=>1;
+
+  const sampleFailures=[
+   {module:'covers',kind:'rescore-all',code:'timeout',errorType:'TimeoutError',cursor:12,total:40,attempts:3},
+   {module:'faces',kind:'index-new',code:'missing_file',errorType:'FileNotFoundError',cursor:0,total:0,attempts:2},
+   {module:'import_dispatch',kind:'place',code:'member_changed',errorType:'ValueError',attempts:5},
+   {module:'<img src=x onerror=1>',code:'"custom"',errorType:'<RuntimeError>'}
+  ];
+  ctx.renderProcessing({state:'attention',received:10,stages:[],failures:sampleFailures});
+  assert.equal(nodes['#album-processing'].hidden,false);
+  assert.equal(nodes['#processing-scope'].hidden,true);
+  const procHtml=nodes['#processing-stages'].innerHTML;
+  assert.ok(procHtml.includes(uk?'<strong>Обкладинки подій</strong> — Перевищено час очікування помічника':'<strong>Event covers</strong> — Helper timed out'),procHtml);
+  assert.ok(procHtml.includes(uk?'12 / 40 · Спроб: 3':'12 / 40 · Attempts: 3'),procHtml);
+  assert.ok(procHtml.includes(uk?'<strong>Індекс облич</strong> — Файл фото відсутній на диску':'<strong>Face index</strong> — Photo file missing on disk'),procHtml);
+  assert.ok(procHtml.includes(uk?'<strong>Розміщення імпорту</strong> — Склад родини змінився перед розміщенням':'<strong>Import placement</strong> — Family member changed before placement'),procHtml);
+  assert.ok(!procHtml.includes('<img src=x'),procHtml);
+  assert.ok(procHtml.includes('&lt;img src=x onerror=1&gt;'),procHtml);
+  assert.ok(procHtml.includes('(&lt;RuntimeError&gt;)'),procHtml);
+
+  // Backward compatibility when failures is absent or empty
+  ctx.renderProcessing({state:'complete',received:10,stages:[],waitingReview:0,fileErrors:0});
+  assert.equal(nodes['#processing-stages'].innerHTML,'');
+
+  // Overview #training-summary renders failure items and clears them when resolved
+  ctx.drawTrainingSummary({modules:[],jobs:{ready:8,waiting:0,background:0,failed:2,failedJobs:2,revision:5,failures:sampleFailures.slice(0,2)}});
+  assert.equal(nodes['#training-summary'].hidden,false);
+  assert.equal(nodes['#training-summary-failures'].hidden,false);
+  assert.ok(nodes['#training-summary-failures'].innerHTML.includes(uk?'Перевищено час очікування помічника':'Helper timed out'));
+  ctx.drawTrainingSummary({modules:[],jobs:{ready:8,waiting:0,background:0,failed:0,failedJobs:0}});
+  assert.equal(nodes['#training-summary-failures'].hidden,true);
+  assert.equal(nodes['#training-summary-failures'].innerHTML,'');
+
+  // Training tab fetches GET /api/admin/processing when failedJobs > 0 and failures not embedded on /api/admin/training
+  const seenUrls=[];
+  ctx.fetch=async url=>{
+   seenUrls.push(url);
+   if(url==='/api/admin/training'){
+    return {ok:true,status:200,json:async()=>({
+     modules:[{module:'covers',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',running:false,audit:{state:'none'}}],
+     jobs:{ready:8,waiting:0,background:0,failed:1,failedJobs:1,revision:9}
+    })};
+   }
+   if(url==='/api/admin/processing'){
+    return {ok:true,status:200,json:async()=>({failed:1,revision:9,failures:[sampleFailures[0]]})};
+   }
+   return {ok:false,status:404,json:async()=>({error:'Not found'})};
+  };
+  await ctx.loadTraining(true);
+  assert.deepEqual(seenUrls,['/api/admin/training','/api/admin/processing']);
+  const cardsHtml=nodes['#training-cards'].innerHTML;
+  assert.ok(cardsHtml.includes(uk?'Невдалі фонові перевірки':'Failed background checks'),cardsHtml);
+  assert.ok(cardsHtml.includes(uk?'Перевищено час очікування помічника':'Helper timed out'),cardsHtml);
+ });
+
+ test(lang+' Find a relative cluster thumbnails reserve 128x128 intrinsic box and handle broken crops',()=>{
+  const adminCss=fs.readFileSync('dist/admin.css','utf8');
+  assert.match(adminCss,/#relative-grid button\{[^}]*width:100%[^}]*grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(adminCss,/#relative-grid img\{[^}]*display:block;width:100%[^}]*aspect-ratio:1 \/ 1;object-fit:cover;background:var\(--surface-media-soft\)/);
+  assert.match(adminCss,/#relative-grid img\.crop-missing\{/);
+
+  const {ctx}=adminPage(lang);
+  const fields=new Map(),createdButtons=[];
+  const field=s=>{
+   if(!fields.has(s))fields.set(s,{value:'',innerHTML:'',textContent:'',hidden:false,disabled:false,children:[],replaceChildren(){this.children=[]},append(c){this.children.push(c)}});
+   return fields.get(s);
+  };
+  ctx.document.querySelector=field;
+  ctx.document.createElement=tag=>{
+   assert.equal(tag,'button');
+   const classes=new Set(),imgClasses=new Set();
+   const img={src:'',onload:null,onerror:null,classList:{add:c=>imgClasses.add(c),remove:c=>imgClasses.delete(c),has:c=>imgClasses.has(c)}};
+   const span={textContent:''};
+   const btn={
+    type:'',innerHTML:'',dataset:{},attrs:{},img,span,
+    classList:{add:c=>classes.add(c),remove:c=>classes.delete(c),has:c=>classes.has(c)},
+    setAttribute(k,v){this.attrs[k]=v},
+    querySelector:s=>s==='img'?img:s==='span'?span:null
+   };
+   createdButtons.push(btn);
+   return btn;
+  };
+  ctx.relativeGroups({
+   view:'discover',offset:0,total:2,examples:{anna:3},
+   card:{faces:[{id:'f1'}]},
+   groups:[{offset:0,face:'face-1',count:5,events:2},{offset:1,face:'face 2',count:3,events:1}]
+  });
+  assert.equal(createdButtons.length,2);
+  for(const btn of createdButtons){
+   assert.match(btn.innerHTML,/width="128" height="128" loading="lazy"/);
+  }
+  assert.equal(createdButtons[1].img.src,'/api/admin/people/face%202/crop');
+  createdButtons[0].img.onerror();
+  assert.equal(createdButtons[0].img.classList.has('crop-missing'),true);
+  assert.equal(createdButtons[0].classList.has('crop-missing'),true);
+  createdButtons[0].img.onload();
+  assert.equal(createdButtons[0].img.classList.has('crop-missing'),false);
+  assert.equal(createdButtons[0].classList.has('crop-missing'),false);
+ });
+
+ test(lang+' Activity log decouples from /api/admin/hidden, paginates imports by 20, and aborts stale tab GETs without aborting POSTs',async()=>{
+  const {ctx,links}=adminPage(lang);
+  ctx.AbortController=AbortController;
+  const uk=lang==='uk';
+  const fields=new Map();
+  function node(key){
+   if(!fields.has(key)){
+    fields.set(key,{
+     dataset:{},classList:{add(){},remove(){},toggle(){}},
+     querySelector:()=>({tabIndex:0,focus(){}}),
+     querySelectorAll:()=>[],
+     replaceChildren(){this.innerHTML='';this.textContent=''},
+     setAttribute(){},removeAttribute(){},scrollIntoView(){},focus(){},
+     firstChild:{textContent:''},
+     textContent:'',innerHTML:'',hidden:false,disabled:false,open:false
+    });
+   }
+   return fields.get(key);
+  }
+  const prevQuery=ctx.document.querySelector;
+  ctx.document.querySelector=sel=>node(sel)||prevQuery(sel);
+  ctx.window.scrollTo=()=>{};
+  ctx.clearTimeout=()=>{};ctx.setTimeout=()=>1;
+  for(const link of links){
+   link.setAttribute=()=>{};
+   link.removeAttribute=()=>{};
+  }
+  vm.runInContext('menu.setAttribute=()=>{};view.querySelectorAll=()=>[]',ctx);
+
+  // 1. Client-side pagination of 45 imports in pages of 20
+  const all45=Array.from({length:45},(_,i)=>({
+   batch:'b'+String(i+1).padStart(2,'0'),
+   created:'2026-06-01T10:00:00Z',
+   sender:{id:'anna',name:{en:'Anna',uk:'Анна'}},
+   photos:3,undo:null
+  }));
+  const urls=[];
+  ctx.fetch=async url=>{
+   urls.push(url);
+   if(url==='/api/admin/imports')return {ok:true,status:200,json:async()=>({imports:all45})};
+   if(url==='/api/admin/hidden')return {ok:true,status:200,json:async()=>({years:[],total:0,removedEvents:[],log:[{at:'2026-06-01T10:00:00Z',admin:'anna',action:'login',event:'',eventTitle:'',photo:''}]})};
+   return {ok:true,status:200,json:async()=>({})};
+  };
+  ctx.location.hash='#admin-history';
+  await ctx.openTool(true);
+  assert.ok(!urls.includes('/api/admin/log'),'Activity log calls /api/admin/hidden directly without a 404 probe');
+  assert.match(node('#admin-log').innerHTML,/anna/);
+  assert.equal((node('#admin-imports-list').innerHTML.match(/class="held-group import-row"/g)||[]).length,20);
+  assert.ok(node('#admin-imports-list').innerHTML.includes(uk?'Показати старіші імпорти':'Show older imports'));
+  await ctx.loadMoreImports();
+  assert.equal((node('#admin-imports-list').innerHTML.match(/class="held-group import-row"/g)||[]).length,40);
+  assert.match(node('#admin-imports-list').innerHTML,/id="admin-imports-more"/);
+  await ctx.loadMoreImports();
+  assert.equal((node('#admin-imports-list').innerHTML.match(/class="held-group import-row"/g)||[]).length,45);
+  assert.doesNotMatch(node('#admin-imports-list').innerHTML,/id="admin-imports-more"/);
+
+  // 2. Server-paginated {imports, hasMore, nextOffset} shape + parallel imports render while /api/admin/hidden is still loading
+  let releaseHidden;
+  const page1=all45.slice(0,20),page2=all45.slice(20,25);
+  urls.length=0;
+  ctx.fetch=async url=>{
+   urls.push(url);
+   if(url==='/api/admin/imports')return {ok:true,status:200,json:async()=>({imports:page1,hasMore:true,nextOffset:20})};
+   if(url==='/api/admin/imports?offset=20&limit=20')return {ok:true,status:200,json:async()=>({imports:page2,hasMore:false,nextOffset:null})};
+   if(url==='/api/admin/hidden')return new Promise(r=>{releaseHidden=()=>r({ok:true,status:200,json:async()=>({years:[],total:0,removedEvents:[],log:[]})})});
+   return {ok:true,status:200,json:async()=>({})};
+  };
+  const pendingHistory=ctx.loadHistory();
+  await new Promise(r=>setImmediate(r));
+  await new Promise(r=>setImmediate(r));
+  // Imports rendered 20 items immediately BEFORE /api/admin/hidden finished!
+  assert.equal((node('#admin-imports-list').innerHTML.match(/class="held-group import-row"/g)||[]).length,20);
+  assert.match(node('#admin-imports-list').innerHTML,/id="admin-imports-more"/);
+  releaseHidden();
+  await pendingHistory;
+  await ctx.loadMoreImports();
+  assert.ok(urls.includes('/api/admin/imports?offset=20&limit=20'));
+  assert.equal((node('#admin-imports-list').innerHTML.match(/class="held-group import-row"/g)||[]).length,25);
+  assert.doesNotMatch(node('#admin-imports-list').innerHTML,/id="admin-imports-more"/);
+
+  // 3. AbortController aborts in-flight tab GET on tab switch, ignores AbortError, drops stale replies, and never attaches tab signal to POST
+  let settingsSignal=null,rejectSettings=null,postSignal='unset';
+  ctx.fetch=async(url,opts={})=>{
+   if(opts.method==='POST'){
+    postSignal=opts.signal;
+    return {ok:true,status:200,json:async()=>({changed:['design']})};
+   }
+   if(url==='/api/admin/settings'){
+    settingsSignal=opts.signal;
+    return new Promise((_,rej)=>{rejectSettings=rej});
+   }
+   if(url==='/api/admin/accounts'){
+    return {ok:true,status:200,json:async()=>({shared:false,me:'anna',accounts:[{name:'anna',created:'2026-01-01',updated:'2026-01-01'}]})};
+   }
+   return {ok:true,status:200,json:async()=>({})};
+  };
+  ctx.location.hash='#admin-settings';
+  const firstTab=ctx.openTool(true);
+  await new Promise(r=>setImmediate(r));
+  assert.ok(settingsSignal,'GET /api/admin/settings received an AbortSignal');
+  assert.equal(settingsSignal.aborted,false);
+  await ctx.api('/api/admin/settings',{design:'dark'});
+  assert.equal(postSignal,undefined,'POST mutations must never receive the tab AbortSignal');
+
+  ctx.location.hash='#admin-accounts';
+  const secondTab=ctx.openTool(true);
+  assert.equal(settingsSignal.aborted,true,'Switching tabs aborted the in-flight GET signal');
+  rejectSettings(Object.assign(new Error('The operation was aborted.'),{name:'AbortError'}));
+  await Promise.all([firstTab,secondTab]);
+  assert.equal(node('#care-state').hidden,true,'AbortError must not trigger an error banner');
+  assert.equal(vm.runInContext('settings',ctx),null,'Aborted settings load did not mutate settings');
+  assert.match(node('#accounts-list').innerHTML,/anna/);
+
+  // Also verify late-resolving stale GET (if a custom fetch ignores signal) is dropped by version !== navigation
+  let resolveStaleDates;
+  ctx.fetch=async url=>{
+   if(url==='/api/admin/dates')return new Promise(r=>{resolveStaleDates=r});
+   if(url==='/api/admin/accounts')return {ok:true,status:200,json:async()=>({shared:false,me:'ben',accounts:[{name:'ben',created:'2026-01-01',updated:'2026-01-01'}]})};
+   return {ok:true,status:200,json:async()=>({years:[]})};
+  };
+  ctx.location.hash='#admin-dates';
+  const staleDatesPromise=ctx.openTool(true);
+  await new Promise(r=>setImmediate(r));
+  ctx.location.hash='#admin-accounts';
+  await ctx.openTool(true);
+  resolveStaleDates({ok:true,status:200,json:async()=>({undo:'u1'})});
+  await staleDatesPromise;
+  assert.equal(vm.runInContext('datesState',ctx),null,'Late stale loadDates response must not mutate datesState');
+ });
+}
