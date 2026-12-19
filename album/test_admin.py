@@ -7663,7 +7663,8 @@ class HeldInboxTests(AdminBase):
    return result
   with patch.object(home_rules,'regroup',side_effect=regroup):
    code,receipt=self.request(api+'apply',dict(body,ticket=preview['ticket']))
-  self.assertFalse(pending)
+  # A quality score touches nothing a regroup reads, so the apply goes through on the first calculation.
+  self.assertEqual(pending,[True])
   self.assertEqual(code,200,receipt)
  def test_pending_checkpoints_do_not_starve_home_apply(self):
   from hosting import home_rules
@@ -7753,6 +7754,49 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.request(api+'/undo',dict(undo=q['undo']))[0],200)
   self.assertEqual(snap(),start)
   self.assertEqual(self.request(api)[1]['suggestedCount'],14)
+ def test_trip_answers_go_through_while_the_album_works_in_the_background(self):
+  # On a busy album, recognition and pet checks commit all the time. An answer was refused as stale on every try.
+  from hosting import home_rules
+  api,snap,rule=self.trip_question_fixture(3)
+  u=self.server.uploads;original=home_rules.regroup
+  def busy(key):
+   def run(*args,**kwargs):
+    with opened(u.db) as other:other.execute("INSERT INTO settings VALUES(?,'1','') ON CONFLICT(key) DO UPDATE SET value=value+1",(key,))
+    return original(*args,**kwargs)
+   return run
+  q=self.request(api)[1];r=q['rows'][0]
+  with patch('hosting.home_rules.regroup',side_effect=busy('revision.people')):
+   code,done=self.request(api+'/apply',dict(photo=r['photo'],choice=r['suggested'],version=q['version']))
+  self.assertEqual(code,200,done);self.assertEqual(done['changed'],1)
+  self.assertIn(r['photo'],[p['id'] for p in json.loads(snap()['uploaded-event-coast'])['photos']])
+  q=self.request(api)[1]
+  with patch('hosting.home_rules.regroup',side_effect=busy('revision.people')):
+   code,done=self.request(api+'/apply',dict(all=True,version=q['version']))
+  self.assertEqual(code,200,done);self.assertEqual(done['changed'],2)
+  # A change to what a regroup reads (here, the events) still stops the answer, and nothing moves.
+  self.assertEqual(self.request(api+'/undo',dict(undo=done['undo']))[0],200)
+  q=self.request(api)[1];r=q['rows'][0];before=snap()
+  with patch('hosting.home_rules.regroup',side_effect=busy('revision.uploads')):
+   code,_=self.request(api+'/apply',dict(photo=r['photo'],choice=r['suggested'],version=q['version']))
+  self.assertEqual(code,409);self.assertEqual(snap(),before)
+ def test_trip_answer_refused_when_an_event_changes_just_before_the_regroup(self):
+  # An edit between the list check and the regroup's own snapshot must still refuse the answer.
+  from hosting import home_rules
+  api,snap,rule=self.trip_question_fixture(3)
+  u=self.server.uploads;original=home_rules.change
+  def edit_first(*args,**kwargs):
+   with opened(u.db) as other:
+    raw=other.execute("SELECT payload FROM upload_events WHERE id='uploaded-event-coast'").fetchone()[0]
+    other.execute("UPDATE upload_events SET payload=? WHERE id='uploaded-event-coast'",(json.dumps(dict(json.loads(raw),title='Rock pools')),))
+   return original(*args,**kwargs)
+  for body in ('one','all'):
+   with self.subTest(body=body):
+    q=self.request(api)[1];r=q['rows'][0]
+    request=dict(photo=r['photo'],choice=r['suggested'],version=q['version']) if body=='one' else dict(all=True,version=q['version'])
+    with patch('hosting.home_rules.change',side_effect=edit_first):
+     code,_=self.request(api+'/apply',request)
+    self.assertEqual(code,409)
+    self.assertTrue(all(p['id']!=r['photo'] for p in json.loads(snap()['uploaded-event-coast'])['photos']))
  def test_trip_question_all_uses_server_picks_with_no_page_or_request_body_limit(self):
   api,snap,rule=self.trip_question_fixture(501)
   start=snap()
@@ -10371,6 +10415,59 @@ class FocusTests(AdminBase):
   # A photo deleted for good takes its focus point with it.
   self.hide(['photo-b']);self.login();self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-b','confirm':'photo-b'})[0],200)
   with sqlite3.connect(self.root/'edits.sqlite3') as con:self.assertEqual(sorted(r[0] for r in con.execute('SELECT photo FROM photo_focus')),['not-in-the-album','photo-a'])
+ def test_cover_fits_groups_and_prefers_larger_faces_when_space_is_tight(self):
+  from hosting.cover_evidence import face_focus
+  self.assertIsNone(face_focus([(.1,.2,0,.2),(1,.1,.4,.4),(float('nan'),0,1,1)],1))
+  boxes=[(.04,.1,.08,.2),(.13,.1,.08,.2),(.43,.1,.09,.2)]
+  self.assertEqual(face_focus(boxes,2),[.28,.2])
+  # A wide frame cannot show both ends of this portrait.
+  self.assertEqual(face_focus([(.35,.03,.3,.28),(.44,.8,.12,.1)],.75),[.5,.17])
+  self.assertEqual(face_focus([(-.05,.2,.3,.3)],1),[.125,.35])
+  side_by_side=[(.05,.4,.24,.2),(.85,.45,.10,.10)]
+  self.assertEqual(face_focus(side_by_side,1),[.5,.5])
+  self.assertEqual(face_focus(side_by_side,1,1),[.17,.5])
+  # Three small background detections on the far edge must not win on count.
+  portrait=[(.1,.2,.3,.4),(.77,.74,.03,.04),(.83,.71,.04,.06),(.9,.69,.03,.05)]
+  for turn in (0,1):
+   self.assertEqual(face_focus(portrait,2,turn),[.25,.4])
+
+ @unittest.skipUnless(HAVE_IMAGES,'requires image support')
+ def test_live_crop_point_tracks_the_pass_but_keeps_manual_focus_and_cover(self):
+  admin=self.server.admin
+  people=admin.people
+  chosen=self.request('/api/library/year/2020')[1]['events'][0]['cover']
+  self.assertNotIn('focus',self.year()['photo-a'])
+  people.path=self.root/'crop-index.sqlite3'
+  with opened(people.path) as index:
+   index.executescript("""
+    CREATE TABLE meta(generation);
+    INSERT INTO meta VALUES('ready');
+    CREATE TABLE face(photo,x,y,w,h,vector);
+    INSERT INTO face VALUES('photo-a',.1,.2,.2,.2,'test-only');
+    INSERT INTO face VALUES('photo-b',.4,.1,.1,.2,'test-only');
+   """)
+  def active(token):
+   with opened(admin.store.db) as db:
+    db.execute('UPDATE people_generation SET active=?,ready=revision',(token,))
+  active('previous')
+  self.assertNotIn('focus',self.year()['photo-a'])
+  active('ready')
+  self.assertEqual(self.year()['photo-a']['focus'],[.2,.3])
+  admin.store.focus_add([dict(photo='photo-b',x=.8,y=.1)],apply=True)
+  self.assertEqual(self.year()['photo-b']['focus'],[.8,.1])
+  with opened(admin.store.db) as db:
+   db.execute("INSERT INTO settings VALUES('photo.turn.photo-a','1','now')")
+   db.execute('UPDATE people_generation SET ready=revision')
+  self.assertEqual(self.year()['photo-a']['focus'],[.7,.2])
+  events=self.request('/api/library/year/2020')[1]['events']
+  self.assertEqual(events[0]['cover'],chosen)
+  self.assertNotIn('test-only',json.dumps(events))
+  with opened(admin.store.db) as db:db.execute('UPDATE people_generation SET revision=revision+1')
+  self.assertNotIn('focus',self.year()['photo-a'])
+  self.assertEqual(self.year()['photo-b']['focus'],[.8,.1])
+  self.hide(['photo-a'])
+  active('ready')
+  self.assertNotIn('photo-a',self.year())
 class ArchiveFoldTests(AdminBase):
  """The first archive moves from the album files into the database: every ID kept, nothing the album serves changes."""
  uploads=HAVE_IMAGES

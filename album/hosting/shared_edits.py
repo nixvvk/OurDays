@@ -2778,8 +2778,10 @@ class Admin:
   with _readonly_db(self.store.db) as db:
    try:
     revs=dict(db.execute("SELECT key,value FROM settings WHERE (key>='revision.' AND key<'revision/') OR key IN ('archive.folded','generation')"))
+    focus_index=db.execute('SELECT active FROM people_generation WHERE ready=revision').fetchone()
     have_settings=True
    except sqlite3.OperationalError:
+    focus_index=None
     revs={};have_settings=False
    if 'archive.folded' in revs:
     catalog='db:'+json.loads(revs['archive.folded'])['at']
@@ -2805,7 +2807,7 @@ class Admin:
    try:from . import uploads as umod
    except ImportError:import uploads as umod
    members_mark=(id(umod.MEMBERS),id(umod.ALIASES))
-  return (catalog,revs.get('generation'),*(revs[k] for k in required),
+  return (catalog,revs.get('generation'),focus_index,self.people.path,*(revs[k] for k in required),
           bool(getattr(self.store,'recognition_block',None)),fam_mark,world_mark,members_mark)
  def cached_projection_bytes(self,cache_id,builder):
   stamp=self.projection_stamp()
@@ -2825,8 +2827,13 @@ class Admin:
   hidden=self.hidden_ids();out=[]
   self.store.confirmed_names(events)
   with contextlib.closing(self.store.connect()) as db:
+   try:from . import cover_evidence
+   except ImportError:import cover_evidence
    stacks=self.active_stacks(db);focus=self.focus_points(db)
+   unpinned={p['id']:p for e in events if not e.get('deleted') for p in e['photos']
+             if p['id'] not in hidden and p['id'] not in focus and not p.get('focus')}
    turns=photo_turns.choices(db)
+   focus={**cover_evidence.crop_points(self.people,db,unpinned,turns),**focus}
    selected=dict(db.execute('SELECT event,photo FROM automatic_cover UNION ALL SELECT event,photo FROM event_cover_vote'))
   for e in events:
    if e.get('deleted'):

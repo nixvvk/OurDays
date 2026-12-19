@@ -714,7 +714,7 @@ Administrator only. Returns the saved album's visible trip questions without a s
 
 #### POST /api/admin/homes/questions/apply
 
-Send `{"version":"list-key","photo":"upload-example","choice":"trip-key"}` using an offered key, `home` when allowed, `own` for an independent event or `later` to defer. Send `{"version":"list-key","all":true}` for one atomic decision on all current suggestions except those deferred. A success returns `changed`, the number of placements. Fetch the list again for its new version and undo key. Only the chosen photos can move. A change that would affect other photos requires a grouping preview first. A stale list or invalid destination returns 409. Refresh before deciding again.
+Send `{"version":"list-key","photo":"upload-example","choice":"trip-key"}` using an offered key, `home` when allowed, `own` for an independent event or `later` to defer. Send `{"version":"list-key","all":true}` for one atomic decision on all current suggestions except those deferred. A success returns `changed`, the number of placements. Fetch the list again for its new version and undo key. Only the chosen photos can move. A change that would affect other photos requires a grouping preview first. A stale list or invalid destination returns 409. Refresh before deciding again. Only changes to what grouping reads make a list stale: events, grouping rules, hidden or removed photos, manual edits, stacks, series and covers. Background work such as face and pet recognition or privacy checks does not.
 
 #### POST /api/admin/homes/questions/undo
 
