@@ -1243,6 +1243,15 @@ Requested by the maintainer to reduce waiting for hosted Macs. Prepared by the c
 - **Requested by the owner.** Codex on macOS.
 - **Checks** — Synthetic boundary scores, runtime opt-out order, missing worker and mixed imports. No new photographic accuracy claim.
 - **Deployed** — No. The optional worker is installed separately.
+
+## 2026-12-14 — Compare candidate privacy checks offline
+
+- **What changed** — A separate, opt-in evaluation tool compares first-use screening with a model trained in memory from explicit owner decisions. It reports counts and has no publishing or database access.
+- **Why** — We need to measure missed privacy holds and avoidable reviews on independent events before changing the upload policy.
+- **Requested by the owner.** Codex on macOS.
+- **Checks** — Verified model hashes, CPU inference on synthetic JPEGs, telemetry opt-out at startup, input validation, separated folds and agreement between streamed and direct counts. Real-world accuracy remains unverified.
+- **Deployed** — No. Research only.
+
 ## 2026-12-14 — Warn about stalled backups without polling the network drive
 
 - **What changed** — Keep the current start time and elapsed time since progress locally. After 15 quiet minutes the dashboard, backup view and inbox flag the run. The same worker can finish and the previous result is preserved.

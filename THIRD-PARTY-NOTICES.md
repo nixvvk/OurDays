@@ -27,6 +27,16 @@ Before activating either tool, review the following sources and obtain the house
 | [Xenova CLIP export](https://huggingface.co/Xenova/clip-vit-base-patch32) | Vision and text ONNX models and tokenizer | The model card lists MIT. See also [OpenAI CLIP](https://github.com/openai/CLIP/blob/main/LICENSE). |
 | [NudeNet 3.4.2](https://pypi.org/project/nudenet/3.4.2/) | Screening detector and its packaged 320n model | **Conflicting declarations.** Read the note below before choosing this component. |
 
+### Separate offline privacy experiment
+
+The [comparison tool](album/screening/README.md) uses NumPy, OpenCV, ONNX Runtime and Tokenizers as above. It loads the following separate files only for a requested experiment. Nothing is bundled. Review each model card and the upstream terms before use.
+
+| Model source | Purpose | License listed by the export |
+| --- | --- | --- |
+| [SigLIP 2 ONNX](https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX) from [Google](https://huggingface.co/google/siglip2-base-patch16-224) | Image and text encoders and tokenizer | Apache-2.0 |
+| [OwenElliott image safety classifier S](https://huggingface.co/OwenElliott/image-safety-classifier-s) | Whole image and detail views | MIT |
+| [Marqo ONNX export](https://huggingface.co/kasimtmc/nsfw-image-detection-384-onnx) from [Marqo](https://huggingface.co/Marqo/nsfw-image-detection-384) | Independent image classification | Apache-2.0 |
+
 ### Screening detector
 
 The publisher's [3.4.2 packaging file](https://github.com/notAI-tech/NudeNet/blob/v3/setup.py) states MIT, while its [v3 license file](https://github.com/notAI-tech/NudeNet/blob/v3/LICENSE) contains GNU AGPL version 3. The [model description](https://github.com/notAI-tech/NudeNet/blob/v3/README.md) identifies 320n as based on Ultralytics YOLOv8n. See [Ultralytics' licensing information](https://www.ultralytics.com/license). We have no separate verified permissive grant for the bundled weights.
