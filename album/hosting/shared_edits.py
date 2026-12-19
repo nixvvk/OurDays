@@ -2549,11 +2549,13 @@ class Admin:
   each person is on by any route (see member_counts)."""
   live=self.store.site_settings();use=self.name_use();birthdays=self.store.birthdays();counts=self.member_counts(live)
   zero={'tagged':0,'confirmed':0,'found':0,'waiting':0}
+  with contextlib.closing(self.store.connect()) as db:linked=self.linked_members(db)
+  # `linked` says only that saved decisions keep this member, which may be on hidden photos or in a paused check.
   result={'languages':live['site']['languages'],'sourceLanguage':live['site']['sourceLanguage'],
    'members':[{**m,'birthday':birthdays.get(m['id'],''),'use':{a:use.get(person_key(a),0) for a in m['aliases']},
-   'counts':counts.get(m['id'],zero)} for m in live['members']]}
+   'counts':counts.get(m['id'],zero),'linked':m['id'] in linked} for m in live['members']]}
   # Counts change while recognition runs. Leave them out of the revision so they never make a family edit conflict.
-  stable={**result,'members':[{k:v for k,v in m.items() if k!='counts'} for m in result['members']]}
+  stable={**result,'members':[{k:v for k,v in m.items() if k not in ('counts','linked')} for m in result['members']]}
   result['revision']=hashlib.sha256(json.dumps(stable,sort_keys=True).encode()).hexdigest()
   return result
  def add_relative(self,req):
@@ -2609,14 +2611,33 @@ class Admin:
    for a in m['aliases']:
     n=use.get(person_key(a),0)
     if n and person_key(a) not in owner:raise ValueError(f'The name “{a}” is on {n} photos: it and this family member cannot be removed while such photos exist')
-  with contextlib.closing(self.store.connect()) as db:
-   linked={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='confirm'")}
-   pets={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='pet'")}
-   pets.update(self.store.pet_labels(db).values())
-   if pets-{m['id'] for m in members if m.get('kind')=='pet'}:raise ValueError('Reopen the confirmed pet faces first.')
-   if {m for _,m in self.store.approved_names(db)}-{m['id'] for m in members}:raise ValueError('Undo the approved name updates for this member first.')
-  if linked-{m['id'] for m in members if m.get('kind')!='pet'}:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
+  with contextlib.closing(self.store.connect()) as db:self.check_links(db,members)
   return live,old,prior,birthdays,members
+ def linked_members(self,db):
+  """Members that saved decisions refer to: confirmed or named faces, pet labels, names found by the album and
+  approved name updates."""
+  found={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action IN ('confirm','pet')")}
+  found.update(self.store.pet_labels(db).values());found.update(m for _,m in self.store.approved_names(db))
+  tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+  for table in ('person_system','person_audit'):
+   if table in tables:found|={m for m, in db.execute(f'SELECT DISTINCT member FROM {table}')}
+  return found
+ def check_links(self,db,members):
+  """Refuse a family list that would orphan decisions: a removed member, or a person turned into a pet or back,
+  who still has confirmed faces, names found by the album (active or paused, visible or not) or approved names.
+  _save_members repeats this under its write lock, so a decision saved after the page loaded still counts."""
+  people={m['id'] for m in members if m.get('kind')!='pet'};pets_kept={m['id'] for m in members if m.get('kind')=='pet'}
+  linked={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='confirm'")}
+  tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+  found=set()
+  for table in ('person_system','person_audit'):
+   if table in tables:found|={m for m, in db.execute(f'SELECT DISTINCT member FROM {table}')}
+  pets={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='pet'")}
+  pets.update(self.store.pet_labels(db).values())
+  if pets-pets_kept:raise ValueError('Reopen the confirmed pet faces first.')
+  if {m for _,m in self.store.approved_names(db)}-{m['id'] for m in members}:raise ValueError('Undo the approved name updates for this member first.')
+  if linked-people:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
+  if found-people:raise ValueError('The album found this person in photos. Turn off and undo those names first.')
  def _save_members(self,wanted,revision=None):
   live,old,prior,birthdays,members=self.validate_members(wanted)
   # A correction or its inverse must still describe the family and tags reviewed.
@@ -2628,6 +2649,7 @@ class Admin:
   with self.store.lock,opened(self.store.db,timeout=10) as db:
    db.execute('BEGIN IMMEDIATE')
    if prior!=dict(db.execute('SELECT member,born FROM person_birthday')) or self.store.site_settings()['members']!=live['members']:raise FileExistsError()
+   self.check_links(db,members)
    if members!=live['members']:
     db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",(json.dumps(members,ensure_ascii=False),now()))
    for i in prior.keys()-birthdays.keys():db.execute('DELETE FROM person_birthday WHERE member=?',(i,))

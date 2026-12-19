@@ -2825,7 +2825,7 @@ function memberBlock(m,isNew){
  // Every route that puts this person on a photo counts: library names, confirmed faces and names found by the album.
  const counts=[c.tagged&&'Позначено в медіатеках · '+c.tagged,c.confirmed&&(isPet?'Назвали ви · ':'Підтвердили ви · ')+c.confirmed,
   c.found&&'Знайшов альбом · '+c.found,c.waiting&&'Чекають перевірки точності · '+c.waiting].filter(Boolean);
- const onPhotos=counts.length>0;
+ const onPhotos=counts.length>0,kept=onPhotos||m.linked;
  const names=family.languages.map(l=>`<label>Ім’я · ${esc(languageNames[l]||l)}${l===family.sourceLanguage?' (основна мова)':''}<input name="name.${esc(l)}" maxlength="40" ${l===family.sourceLanguage?'required data-main-name':''} value="${esc(m.name[l]||'')}"></label>`).join('');
  const groupField=isPet
   ?`<label class="member-group-field">Група<select name="group" disabled><option value="pets" selected>Тварини</option></select></label>`
@@ -2839,7 +2839,7 @@ function memberBlock(m,isNew){
  <details><summary>Додаткові параметри</summary>
  <label>Код<input name="id" maxlength="31" value="${esc(m.id)}" ${isNew?'':'readonly'}></label>
  <p>За цим кодом альбом визначає людину під час імпорту. Після збереження код не змінюється.</p></details>
- <p class="muted member-use">${isNew?'Поки без фото.':onPhotos?counts.join(' · '):'Фото з цією людиною поки немає.'} ${onPhotos?'':'<button type="button" class="text-button" data-member-remove>Прибрати з родини</button>'}</p></fieldset>`;
+ <p class="muted member-use">${isNew?'Поки без фото.':onPhotos?counts.join(' · '):m.linked?'Людину тримають попередні рішення щодо прихованих фото або призупинена перевірка.':'Фото з цією людиною поки немає.'} ${kept?'':'<button type="button" class="text-button" data-member-remove>Прибрати з родини</button>'}</p></fieldset>`;
 }
 function syncMemberGroups(){
  for(const section of document.querySelectorAll('#members-list .member-group')){

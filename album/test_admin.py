@@ -3630,6 +3630,38 @@ class AdminAlbumTests(AdminBase):
   # Grandma is on photos now, so the family page keeps her: the server refuses to drop her.
   status,r=self.request('/api/admin/members',{'members':members,'revision':again['revision']})
   self.assertEqual(status,400,r);self.assertIn('confirmed faces',r['error'])
+ def test_a_person_only_the_album_found_stays_in_the_family(self):
+  # No library name and no confirmed face: only names the album found, active, paused or not yet checked.
+  self.login();d=self.request('/api/admin/members')[1];source=d['sourceLanguage']
+  members=[{k:m[k] for k in ('id','name','aliases')} for m in d['members']]
+  for state,enabled in (('running',1),('passed',0),('passed',1)):
+   with self.subTest(state=state,enabled=enabled):
+    import contextlib;admin=self.server.admin
+    status,r=self.request('/api/admin/members',{'members':[*members,{'id':'nora','name':{source:'Grandma'},'aliases':[]}]});self.assertEqual(status,200,r)
+    photo=next(p['id'] for e in (admin.store.uploads.events() if getattr(admin.store,'uploads',None) else (admin.store.catalog(),admin.store.base_events)[1]) if not e.get('deleted') for p in e['photos'])
+    with contextlib.closing(admin.store.connect()) as db,db:
+     db.execute("INSERT INTO person_system VALUES(97,?,'nora','test',1,0)",(photo,))
+     db.execute("INSERT INTO person_audit VALUES('nora','test',0,20,20,?,?)",(state,enabled))
+    snap=self.request('/api/admin/members')[1]
+    self.assertTrue(next(m for m in snap['members'] if m['id']=='nora')['linked'])
+    status,r=self.request('/api/admin/members',{'members':members,'revision':snap['revision']})
+    self.assertEqual(status,400,r);self.assertIn('found this person',r['error'])
+    status,r=self.request('/api/admin/members',{'members':[*members,{'id':'nora','name':{source:'Grandma'},'aliases':[],'kind':'pet'}],'revision':snap['revision']})
+    self.assertEqual(status,400,r)
+    self.assertIn('nora',[m['id'] for m in self.request('/api/admin/members')[1]['members']])
+    with contextlib.closing(admin.store.connect()) as db,db:
+     db.execute("DELETE FROM person_system WHERE member='nora'");db.execute("DELETE FROM person_audit WHERE member='nora'")
+  # A decision saved after the page loaded still counts: the write lock checks again.
+  snap=self.request('/api/admin/members')[1]
+  with patch.object(self.server.admin,'validate_members',wraps=self.server.admin.validate_members) as checked:
+   def late(*args,**kwargs):
+    result=checked._mock_wraps(*args,**kwargs)
+    with contextlib.closing(admin.store.connect()) as db,db:db.execute("INSERT INTO person_system VALUES(98,?,'nora','test',1,0)",(photo,))
+    return result
+   checked.side_effect=late
+   status,r=self.request('/api/admin/members',{'members':members,'revision':snap['revision']})
+  self.assertEqual(status,400,r);self.assertIn('found this person',r['error'])
+  self.assertIn('nora',[m['id'] for m in self.request('/api/admin/members')[1]['members']])
  def test_family_correction_keeps_tags_and_can_be_reversed_only_at_reviewed_revision(self):
   self.login()
   route='/api/admin/members'

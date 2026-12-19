@@ -4258,5 +4258,9 @@ for(const lang of ['en','uk']){
   const old=ctx.memberBlock({id:'grandma',name:{en:'Grandma'},aliases:['Nan'],use:{Nan:3}},false);
   assert.doesNotMatch(old,/data-member-remove/);
   assert.ok(old.includes(lang==='uk'?'Позначено в медіатеках · 3':'Tagged in photo libraries · 3'));
+  // Decisions on hidden photos or a paused check keep the person without showing what they are.
+  const kept=ctx.memberBlock({id:'grandma',name:{en:'Grandma'},aliases:[],use:{},counts:{tagged:0,confirmed:0,found:0,waiting:0},linked:true},false);
+  assert.doesNotMatch(kept,/data-member-remove/);
+  assert.ok(kept.includes(lang==='uk'?'Людину тримають попередні рішення':'Kept by earlier decisions'));
  });
 }
