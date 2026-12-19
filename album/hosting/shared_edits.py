@@ -2184,7 +2184,7 @@ class PeopleReview:
     for i in ids:
      pid=self.frames[i][0]
      event,photo=self.visible[pid]
-     tiles.append({'id':str(i),'date':photo.get('date',''),'event':event.get('title',''),
+     tiles.append({'id':str(i),'date':photo.get('date',''),'place':event.get('place',''),'event':event.get('title',''),
                    'assigned':sorted(self.confirmed.get(pid,())),**({'awaitPeople':True} if photo.get('awaitPeople') else {})})
     result['card']={'member':suggestion,'learned':learned,'faces':tiles}
    return result

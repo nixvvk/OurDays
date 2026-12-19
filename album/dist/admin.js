@@ -79,6 +79,8 @@ function showLogin(message=''){
  login.elements[byName&&!login.elements.name.value?'name':'password'].focus();
 }
 const photoWord=n=>Locale.count(n,'photo'),eventWord=n=>Locale.count(n,'event');
+// Date and place under a photo in People and Pets, so an admin can tell similar photos apart.
+const photoMeta=(date,place)=>fmtPhotoDate({date})+' · '+(place?Locale.content(place):'Place unknown');
 // A close, a navigation or an expired session always cancels the question.
 // Only an explicit submit can run an action. Keep sensitive errors in the dialog.
 function askAdmin(tool,title,action,text,{danger=false,preview='',password=false,submit}={}){
@@ -2421,7 +2423,7 @@ function drawPeople(state){
  title.textContent=done?(name||'Not a family member'):name?'Is this '+name+'?':'Who is this?';
  for(const f of card.faces){
   const tile=document.createElement('article');
-  const label=f.awaitPeople&&!f.date?'Undated import · approve sharing in Sort imports':f.awaitPeople?'Private import · confirming a name adds this photo to the album':fmt(f.date)+' · '+Locale.content(f.event||'Untitled');
+  const label=f.awaitPeople&&!f.date?'Undated import · approve sharing in Sort imports':f.awaitPeople?'Private import · confirming a name adds this photo to the album':photoMeta(f.date,f.place)+(f.event&&f.event!==f.place?' · '+Locale.content(f.event):'');
   tile.innerHTML='<label><img alt=""><input type="checkbox" checked><span></span></label><button type="button" class="text-button">View full photo</button>';
   const input=tile.querySelector('input'),img=tile.querySelector('img');
   input.value=f.id;
@@ -2980,7 +2982,7 @@ function renderPetPage(){
  const {photos,groups}=petPanel;
  const tile=k=>{
   const p=photos[k];
-  return `<label class="pet-tile"><input type="checkbox" data-pet-photo="${esc(k)}" ${petSelection.has(k)?'checked':''}><img loading="lazy" src="${esc(p.thumb)}" data-full="${esc(p.full||p.thumb)}" alt="Pet photo"><button type="button" class="pet-zoom" data-open-full aria-label="Open full size">⤢</button>${p.waiting?'<small>Waiting for review</small>':''}</label>`;
+  return `<label class="pet-tile"><input type="checkbox" data-pet-photo="${esc(k)}" ${petSelection.has(k)?'checked':''}><img loading="lazy" src="${esc(p.thumb)}" data-full="${esc(p.full||p.thumb)}" alt="Pet photo"><button type="button" class="pet-zoom" data-open-full aria-label="Open full size">⤢</button><small class="pet-meta">${esc(p.waiting&&!p.date?'Waiting for review':photoMeta(p.date,p.place))}</small></label>`;
  };
  $('#pet-queue').innerHTML=groups.slice(petOffset,petOffset+8).map((g,i)=>
   `<article><div class="pet-line"><strong>Photos in group · ${g.ids.length}</strong>
@@ -4464,7 +4466,7 @@ function drawOtherFaces(){
    <div class="training-card-head"><strong>${esc(photoWord(count))} · ${esc(eventWord(g.events||0))}</strong><span class="muted">${esc(years)}</span></div>
    ${withNames?`<p class="muted">Often with: ${esc(withNames)}</p>`:''}
    ${maybe}
-   <div class="other-face-grid">${faces.map(f=>{const cropUrl=`/api/admin/people/${encodeURIComponent(f.face)}/crop`;return `<label class="other-face-tile">${isSetAside?'':`<input type="checkbox" data-other-face="${esc(f.face)}">`}<img src="${esc(cropUrl)}" alt="Face for review"><small>${esc(fmt(f.date||''))}${f.uncertain?' · Uncertain':''}</small></label>`}).join('')}</div>
+   <div class="other-face-grid">${faces.map(f=>{const cropUrl=`/api/admin/people/${encodeURIComponent(f.face)}/crop`;return `<label class="other-face-tile">${isSetAside?'':`<input type="checkbox" data-other-face="${esc(f.face)}">`}<img src="${esc(cropUrl)}" alt="Face for review"><small>${esc(photoMeta(f.date,f.place))}${f.uncertain?' · Uncertain':''}</small></label>`}).join('')}</div>
    ${isSetAside?'':'<strong data-other-picked>Selected faces · 0</strong>'}
    <div class="other-face-actions">${actions}</div>
    <p role="alert" data-other-error tabindex="-1" hidden></p>

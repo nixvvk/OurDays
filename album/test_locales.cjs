@@ -4242,3 +4242,17 @@ for(const lang of ['en','uk']){
   assert.deepEqual(calls.find(c=>c.url==='/api/admin/training/hidden/return').body,{module:'documents',photos:['upload-d1'],revision:4});
  });
 }
+
+for(const lang of ['en','uk']){
+ test(lang+' photos in People and Pets show their date and place',()=>{
+  const {ctx}=adminPage(lang);
+  const uk=lang==='uk';
+  ctx.photoMeta=(d,p)=>vm.runInContext('photoMeta('+JSON.stringify(d)+','+JSON.stringify(p)+')',ctx);
+  assert.equal(ctx.photoMeta('',''),uk?'Рік невідомий · Місце невідоме':'Year unknown · Place unknown');
+  assert.equal(ctx.photoMeta('1998',''),uk?'1998 · Місце невідоме':'1998 · Place unknown');
+  assert.match(ctx.photoMeta('2019-07-12T10:00:00','Seaside'),/2019( р\.)? · Seaside$/);
+  const admin=fs.readFileSync(uk?'dist/admin.uk.js':'dist/admin.js','utf8');
+  assert.match(admin,/<small class="pet-meta">/);
+  assert.match(admin,/photoMeta\(f\.date,f\.place\)\)\}\$\{f\.uncertain/);
+ });
+}

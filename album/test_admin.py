@@ -2092,6 +2092,8 @@ class RecurringFacesTests(AdminBase):
   item=panel['items'][0]
   self.assertEqual((item['photos'],len(item['faces'])),(3,2))
   self.assertTrue(item['faces'][1]['uncertain'])
+  # Each face carries its photo's date and place, so similar photos can be told apart.
+  self.assertTrue(all({'date','place'}<=set(f) and isinstance(f['place'],str) for f in item['faces']))
   data=dict(action='new',id=item['id'],revision=panel['revision'],retry='fictional-attempt',name='Robin',
             faces=[item['faces'][0]['face']])
   bad=dict(data,faces=['12345'])
@@ -2113,6 +2115,7 @@ class RecurringFacesTests(AdminBase):
   self.assertEqual(len(follow['card']['faces']),1)
   full=self.request(self.route)[1]
   self.assertEqual(len(full['card']['faces']),2)
+  self.assertTrue(all({'date','place','event'}<=set(f) for f in full['card']['faces']))
   self.assertEqual(full['card']['member'],result['member'])
   self.assertFalse(full['refreshing'])
   self.assertIsNone(full['counts']['next'])
@@ -6178,6 +6181,7 @@ class HeldInboxTests(AdminBase):
   photos=['upload-'+k for k in keys]
   panel=state()
   self.assertTrue(all(panel['photos'][k]['full']=='/api/admin/held-media/'+k[7:]+'/full' for k in photos))
+  self.assertTrue(all({'date','place'}<=set(panel['photos'][k]) for k in photos))
   self.assertEqual(self.request(api,dict(action='notOurs',revision=panel['revision'],photos=photos[:2]))[0],200)
   self.assertEqual(self.request(api,dict(action='notOurs',revision=panel['revision'],photos=photos[2:]))[0],409)
   panel=state()

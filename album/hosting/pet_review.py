@@ -179,7 +179,9 @@ def review(admin, db, payload, stamp):
     config = store.site_settings()
     pets = {m['id']: m for m in config['members'] if m.get('kind') == 'pet'}
     aliases = {person_key(a): k for k, m in pets.items() for a in m['aliases']}
-    active = {k: p for k, (_, p, hidden) in admin.album_index().items() if not hidden}
+    index = admin.album_index()
+    active = {k: p for k, (_, p, hidden) in index.items() if not hidden}
+    places = {k: e.get('place', '') for k, (e, _, hidden) in index.items() if not hidden}
     overlay = labels(db)
     strangers = not_ours(db)
     sources, prints, rows, unknown, learned = {}, {}, {}, set(), {}
@@ -240,6 +242,7 @@ def review(admin, db, payload, stamp):
             learned[key] = next(iter(names))
         rows[key] = dict(thumb=thumb, full=thumb.rsplit('/',1)[0]+'/full' if key in waiting else ('/api/admin/media/'+key+'/full'),
                          waiting=key in waiting, manual=manual, names=sorted(names),
+                         date=str(p.get('date', '')), place=places.get(key, ''),
                          suggested=suggested, skipped=skipped, notOurs=stranger)
     # Let an admin explicitly release labels that can no longer be edited on a tile.
     # Return counts only. The revision covers the precise set, including unavailable photos.
