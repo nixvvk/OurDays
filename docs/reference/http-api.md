@@ -564,6 +564,14 @@ Administrator only. Returns availability, state, threshold and counts for the cu
 
 Administrator only. Send `{"action":"start","threshold":0.4,"confirmed":true}` for a fresh local exposure check of visible pictures, or `{"action":"stop"}` to stop after the current picture. Threshold range is 0.01 through 1 inclusive. A second start while running returns 409. Matches are held immediately. Stopping keeps all holds. See [Privacy check](../parts/privacy-check.md#check-the-entire-album).
 
+#### GET /api/admin/document-scan
+
+Administrator only. Returns `{"state", "total", "checked", "found", "unsure", "skipped", "errors", "available"}` for the current or most recent "Check all photos again" in Documents and screenshots since the service started. `state` is `idle`, `running`, `stopping`, `stopped`, `failed` or `done`. `checked` counts photos read without error; `found` the photos hidden as documents during this pass; `unsure` the photos the check was not sure about, which stay in the album. No filenames, scores or photo IDs.
+
+#### POST /api/admin/document-scan
+
+Administrator only. Send `{"action":"start","confirmed":true}` to check every visible photo again with the document reader, cache and rule that new photos use, or `{"action":"stop"}` to stop after the current photo. A second start while running returns 409. A document or screenshot is hidden as a document, under the write lock, only if the album did not change and nobody decided on that photo before (kept, shown in the album again, or answered in a round). Hidden photos are listed under "Hidden as documents", where "Show in the album" returns them and teaches the check. `400` when the reader is unavailable or the request is malformed.
+
 #### GET /api/admin/review
 
 For a match from a fresh scan the card contains a numeric `scan` identifier. Return those identifiers in `scans` keyed by photo ID when deciding. A stale decision returns 409.

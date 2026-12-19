@@ -7,9 +7,9 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import photo_turns,privacy_scan
+ from . import document_scan,photo_turns,privacy_scan
 else:
- import photo_turns,privacy_scan
+ import document_scan,photo_turns,privacy_scan
 PUBLIC_CA=Path('/etc/family-album-public/ca.crt')
 # Admin password hashes, one per line (created by the administrator with `shared_edits.py hash-password`).
 ADMIN_PASSWORD_FILE=Path(os.environ.get('FAMILY_ALBUM_ADMIN_PASSWORD_FILE','/etc/family-album/admin-password'))
@@ -2352,6 +2352,7 @@ class Admin:
   self.people=PeopleReview(self)
   self.turns=photo_turns.Review(self)
   self.privacy_scan=privacy_scan.Scan(self)
+  self.document_scan=document_scan.Scan(self)
   try:from . import scene_journal
   except ImportError:import scene_journal
   vars(self).setdefault('training_restore',{})['series']=scene_journal.restore
@@ -5189,6 +5190,9 @@ class Handler(BaseHTTPRequestHandler):
    if path=='/api/admin/privacy-scan':
     if method=='POST':admin.privacy_scan.change(payload)
     return self.reply(200,admin.privacy_scan.state(),robots)
+   if path=='/api/admin/document-scan':
+    if method=='POST':admin.document_scan.change(payload)
+    return self.reply(200,admin.document_scan.state(),robots)
    if method=='GET' and path=='/api/admin/photo-counts':
     return self.reply(200,admin.photo_counts(),robots)
    if path=='/api/admin/turns':

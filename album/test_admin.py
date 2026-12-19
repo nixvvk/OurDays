@@ -591,6 +591,61 @@ class TrainingTests(AdminBase):
    with db:db.execute("UPDATE training_module SET version=2 WHERE module='documents'")
    self.assertFalse(audit.approved(db,'documents',admin))
 
+ def test_documents_check_all_photos_again_hides_matches_keeps_decisions_and_stops(self):
+  import threading
+  from hosting import document_rounds,document_scan
+  route='/api/admin/document-scan'
+  self.assertEqual(self.request(route,dict(action='start',confirmed=True))[0],401)
+  self.login()
+  admin=self.server.admin
+  self.assertFalse(self.request(route)[1]['available'])
+  worker=document_rounds.Documents(admin)
+  gate=threading.Event();gate.set();seen=[]
+  def extract(path,original):
+   seen.append(path.name);gate.wait(5)
+   return dict(mrz=1) if path.name.startswith('a') else dict()
+  worker.extract=extract
+  def wait():
+   for _ in range(250):
+    state=self.request(route)[1]
+    if state['state'] not in ('running','stopping'):return state
+    time.sleep(.02)
+   self.fail('Check never stopped')
+  with patch.object(document_scan.Scan,'worker',lambda self:worker):
+   self.assertTrue(self.request(route)[1]['available'])
+   for body in (dict(action='start'),dict(action='start',confirmed=1),dict(action='start',confirmed=True,extra=1)):
+    self.assertEqual(self.request(route,body)[0],400)
+   self.assertEqual(self.request(route,dict(action='start',confirmed=True))[0],200)
+   state=wait()
+   self.assertEqual((state['state'],state['found'],state['errors']),('done',1,0))
+   self.assertEqual(state['checked'],state['total'])
+   self.assertNotIn('photo-',json.dumps(state))
+   self.assertIn('photo-a',admin.hidden_ids())
+   hidden=self.request('/api/admin/training/hidden?module=documents')[1]
+   self.assertEqual([i['photo'] for i in hidden['items']],['photo-a'])
+   # Shown in the album again: a second check leaves it alone, and checks nothing that is still hidden.
+   r=self.request('/api/admin/training/hidden/return',dict(module='documents',photos=['photo-a'],revision=hidden['revision'],retry='return-a'))
+   self.assertEqual(r[0],200,r)
+   self.assertNotIn('photo-a',admin.hidden_ids())
+   self.assertEqual(self.request(route,dict(action='start',confirmed=True))[0],200)
+   state=wait()
+   self.assertEqual((state['state'],state['found']),('done',0))
+   self.assertNotIn('photo-a',admin.hidden_ids())
+   # One check at a time, and Stop ends it after the photo being read.
+   gate.clear();del seen[:]
+   score=worker.score
+   def slow(photo,entry):
+    seen.append(photo);gate.wait(5);return score(photo,entry)
+   worker.score=slow
+   self.assertEqual(self.request(route,dict(action='start',confirmed=True))[0],200)
+   for _ in range(250):
+    if seen:break
+    time.sleep(.02)
+   self.assertEqual(self.request(route,dict(action='start',confirmed=True))[0],409)
+   self.assertEqual(self.request(route,dict(action='stop'))[1]['state'],'stopping')
+   gate.set()
+   self.assertEqual(wait()['state'],'stopped')
+   self.assertNotIn('photo-a',admin.hidden_ids())
  def test_small_verification_applies_hides_without_a_pass_and_binds_restored_rules(self):
   from hosting import document_rounds,filter_audit,processing_backup,training_journal
   self.login()

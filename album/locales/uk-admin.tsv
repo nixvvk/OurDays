@@ -1446,3 +1446,11 @@ Found by the album ·	Знайшов альбом ·
 Waiting for an accuracy check ·	Чекають перевірки точності ·
 Kept by earlier decisions on hidden photos or in a paused check.	Людину тримають попередні рішення щодо прихованих фото або призупинена перевірка.
 Place unknown	Місце невідоме
+Check all photos again	Перевірити всі фото знову
+Check every photo in the album again for documents and screenshots, with what the check has learned so far. Matches are hidden as documents until you look at them below. Photos you already decided on are left alone.	Ще раз перевірити всі фото в альбомі на документи й знімки екрана з урахуванням того, чого перевірка вже навчилася. Знайдене приховується як документи, доки ви не переглянете його нижче. Фото, щодо яких ви вже вирішили, не змінюються.
+Hidden as documents during this check ·	Приховано як документи під час цієї перевірки ·
+Not sure, left in the album ·	Немає впевненості, залишено в альбомі ·
+The local document reader is unavailable.	Локальна перевірка документів недоступна.
+Some photos could not be checked. They stay in the album. Check the reader and run again.	Деякі фото не вдалося перевірити. Вони залишаються в альбомі. Перевірте читач і запустіть знову.
+Check all photos	Перевірити всі фото
+Each photo that looks like a document or screenshot is hidden from the album and TV until you look at it here. Photos you already kept or showed in the album stay as they are.	Кожне фото, схоже на документ або знімок екрана, приховується з альбому й телевізора, доки ви не переглянете його тут. Фото, які ви вже залишили або показали в альбомі, не змінюються.

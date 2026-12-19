@@ -5914,7 +5914,7 @@ async function openTool(move=false){
    case 'overview':await overview(version);break;
    case 'training':await loadTraining(true);break;
    case 'review':await loadReview();break;
-   case 'documents':await loadDocuments(version);break;
+   case 'documents':await Promise.all([loadDocuments(version),refreshDocumentScan(undefined,true)]);break;
    case 'held':await loadHeld();break;
    case 'covers':await loadCovers();break;
    case 'turns':await loadTurns();break;
@@ -6301,6 +6301,49 @@ function drawDocuments(){
  }).join('');
  $('#documents-hidden-more').hidden=!(items.length<(documentsHidden?.total||0));
 }
+const documentScanApi='/api/admin/document-scan';
+let documentScanTimer,documentScanQuery=0;
+function renderDocumentScan(result){
+ const busy=['running','stopping'].includes(result.state);
+ const start=$('#documents-scan-start'),stop=$('#documents-scan-stop');
+ start.hidden=busy;start.disabled=!result.available;
+ stop.hidden=!busy;stop.disabled=result.state==='stopping';
+ const labels={idle:'Ready to check',running:'Checking photos',stopping:'Finishing this photo',stopped:'Check stopped',failed:'Could not finish the check',done:'Check complete'};
+ const tried=result.checked+result.errors;
+ const progress=$('#documents-scan-progress');
+ progress.hidden=!busy||!result.total;progress.max=result.total||1;progress.value=tried;
+ const label=result.state==='done'&&(result.errors||result.skipped)?'Check finished with gaps':labels[result.state];
+ $('#documents-scan-status').textContent=label+(result.state==='idle'?'':' · '+tried+' / '+result.total);
+ $('#documents-scan-detail').textContent=result.state==='idle'?'':[
+  'Hidden as documents during this check ·'+' '+result.found,'Not sure, left in the album ·'+' '+result.unsure,
+  'Skipped after changes ·'+' '+result.skipped,'Could not check ·'+' '+result.errors].join('  ·  ');
+ $('#documents-scan-error').textContent=!result.available?'The local document reader is unavailable.':
+  (result.errors||result.state==='failed'?'Some photos could not be checked. They stay in the album. Check the reader and run again.':'');
+ return busy;
+}
+async function refreshDocumentScan(body,first=false){
+ const version=navigation,query=++documentScanQuery;
+ const current=()=>navigation===version&&activeTool==='documents'&&query===documentScanQuery;
+ clearTimeout(documentScanTimer);
+ $('#documents-scan-start').disabled=$('#documents-scan-stop').disabled=true;
+ try{
+  const result=await api(documentScanApi,body,body===undefined?tabSignal():undefined);
+  if(!current())return;
+  const busy=renderDocumentScan(result);
+  if(busy)documentScanTimer=setTimeout(()=>refreshDocumentScan(),3000);
+  else if(!first)await loadDocuments(version);
+ }catch(err){
+  if(isAbortError(err)||!current())return;
+  if(err.status===404){$('#documents-scan-panel').hidden=true;return}
+  $('#documents-scan-error').textContent=err.message;
+ }
+}
+$('#documents-scan-start')?.addEventListener('click',async()=>{
+ const ok=await askAdmin('documents','Check all photos again?','Check all photos',
+  'Each photo that looks like a document or screenshot is hidden from the album and TV until you look at it here. Photos you already kept or showed in the album stay as they are.',{danger:true});
+ if(ok)await refreshDocumentScan({action:'start',confirmed:true});
+});
+$('#documents-scan-stop')?.addEventListener('click',()=>refreshDocumentScan({action:'stop'}));
 async function returnDocuments(photos){
  const version=navigation;
  if(!photos.length)return;
