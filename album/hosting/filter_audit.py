@@ -54,8 +54,9 @@ def policy(db, module, signature):
     try:
         rule = json.loads(raw)
         if module == 'nudity' and isinstance(rule, dict):
-            # A pass for the prior .25 default cannot authorize the new set.
-            rule = {'directExposure': screening.limits(rule)}
+            # A pass for an earlier rule cannot authorize the current one.
+            rule = {'directExposure': screening.limits(rule), 'context': screening.DEFAULT_CONTEXT,
+                    'rule': screening.RULE_VERSION}
         encoded = json.dumps([signature, rule], sort_keys=True, separators=(',', ':'), allow_nan=False)
     except (ValueError, RecursionError, AttributeError, TypeError):
         return ''

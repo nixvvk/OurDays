@@ -3769,7 +3769,8 @@ class AlbumExposureTests(AdminBase):
   return patch.object(self.server.uploads,'screening',SimpleNamespace(exchange=fn))
  def scores(self,score):
   from hosting import screening
-  return dict(dict.fromkeys(screening.FIELDS,1),**dict.fromkeys(screening.ZONES,score))
+  # Every other signal is maximal except the private scene, which holds on its own from .40.
+  return dict(dict.fromkeys(screening.FIELDS,1),context=0,**dict.fromkeys(screening.ZONES,score))
  def test_only_admin_can_start_with_consent_and_real_threshold(self):
   for payload in (None,self.start,dict(action='stop')):
    self.assertEqual(self.request(self.route,payload)[0],401)
@@ -6735,7 +6736,7 @@ class HeldInboxTests(AdminBase):
    self.assertEqual(active()['ceilings'][zone],.50)
    learn('photo-c',.60,'keep')
    self.assertEqual(active()['thresholds'][zone],.50)
-   self.assertEqual(active()['thresholds'][other],.60)
+   self.assertEqual(active()['thresholds'][other],.25)
    with patch.object(privacy_rounds.Privacy,'model','other-reader'):
     j.recalculate(admin,db,'nudity',1,view=private)
     self.assertFalse(active())
@@ -6755,7 +6756,7 @@ class HeldInboxTests(AdminBase):
     training.answer(db,'nudity',0,1,'Sky',dict(answer=ans,reason=reason,question=q,retry=str(q)))
    private.evidence={'photo-b':{**old,b:.52}}
    changed=private.learn(db,prior)
-   self.assertEqual(changed['thresholds'][b],.60)
+   self.assertEqual(changed['thresholds'][b],.55)
    self.assertEqual(changed['ceilings'][a],.45)
    self.assertNotIn('.47',json.dumps(changed))
    self.assertNotIn('.52',json.dumps(changed))
@@ -6775,7 +6776,7 @@ class HeldInboxTests(AdminBase):
    prior=dict(thresholds=dict.fromkeys(screening.ZONES,.25),ceilings=dict.fromkeys(screening.ZONES,.70))
    db.execute("UPDATE training_rule SET rule=? WHERE module='nudity' AND version=?",(json.dumps(prior),version))
    self.assertEqual(audit.policy(db,'nudity',sig),current)
-   prior['ceilings'][screening.ZONES[0]]=.45
+   prior['ceilings'][screening.ZONES[0]]=.20
    db.execute("UPDATE training_rule SET rule=? WHERE module='nudity' AND version=?",(json.dumps(prior),version))
    self.assertNotEqual(audit.policy(db,'nudity',sig),current)
 
@@ -6793,7 +6794,7 @@ class HeldInboxTests(AdminBase):
   ids=[]
   for n in range(count):
    reader.values=dict.fromkeys(screening.FIELDS,0.)
-   reader.values.update(FEMALE_BREAST_EXPOSED=.85 if n==1 else .1,context=.78)
+   reader.values.update(FEMALE_BREAST_EXPOSED=.85 if n==1 else .1,context=.30)
    data=photo_at(20+n,'2020-05-04T11:00:00')
    with patch.object(worker,'admit',return_value=('hold','document' if n==2 else 'clear')):
     ids.append(store.receive(batch,str(n),'sample.jpg',io.BytesIO(data),len(data))['id'])
@@ -6905,7 +6906,7 @@ class HeldInboxTests(AdminBase):
   ids=[]
   with patch.object(worker,'admit',return_value=('hold','clear')):
    for i in range(4):
-    values.update(context=.93,erotic=.99,FEMALE_BREAST_EXPOSED=.60 if i==1 else .599)
+    values.update(context=.39,erotic=.99,FEMALE_BREAST_EXPOSED=.25 if i==1 else .249)
     ids.append(self.send(photo_at(37+i,'2020-05-04T11:00:00'))[1])
   store.close()
   worker.cache.erase('upload-'+ids[2])
@@ -6924,7 +6925,7 @@ class HeldInboxTests(AdminBase):
     self.assertEqual(result['recheck'],dict(recheck=1,flagged=1,unverified=2))
     self.assertEqual([p['id'] for p in result['unsure']],expected)
     self.assertTrue(all(p['private'] for p in result['unsure']))
-    self.assertNotIn('0.93',json.dumps(result))
+    self.assertNotIn('0.39',json.dumps(result))
   self.assertEqual([self.state(i) for i in ids],prior)
   for i in ids:self.assertEqual(self.request('/api/upload-media/'+i+'/thumb',raw=True)[0],404)
   self.assertNotIn('recheck',self.request(route+'all')[1])
@@ -6934,11 +6935,12 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.request(route+'recheck')[1]['filtered'],0)
   self.assertEqual([self.state(i) for i in ids],prior)
 
- def test_context_and_pose_neither_block_intake_nor_hide_existing_items(self):
+ def test_pose_and_a_weak_scene_neither_block_intake_nor_hide_existing_items(self):
   from hosting import screening
   from test_uploads import photo_at
   values=dict.fromkeys(screening.FIELDS,0.)
-  values.update(context=.99,erotic=1.,FEMALE_BREAST_EXPOSED=.25)
+  # Below both starting levels: a direct zone from .25 or a private scene from .40 would hold.
+  values.update(context=.30,erotic=1.,BUTTOCKS_EXPOSED=1.,FEMALE_BREAST_EXPOSED=.15)
   class Reader:
    def check(self,path):return screening.admission(values)
    def close(self):pass
@@ -7074,7 +7076,7 @@ class HeldInboxTests(AdminBase):
    modules=self.request('/api/admin/training')[1]['modules']
    row=next(i for i in modules if i['module']=='nudity')
    self.assertTrue(row['enabled'])
-   self.assertEqual(row['sensitivity'],dict(female='low',male='low',breast='low'))
+   self.assertEqual(row['sensitivity'],dict(female='high',male='high',breast='low'))
    self.assertNotIn('thresholds',row)
  def test_viewer_sender_and_admin_have_distinct_media_access(self):
   from test_uploads import photo_at
