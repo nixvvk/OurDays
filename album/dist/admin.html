@@ -371,6 +371,23 @@
 </section>
 <section class="admin-settings" id="admin-members"><h2>Family</h2><p class="muted">Add the people you want to find in the album. Include the names used in Apple Photos or Google Photos. People already tagged in photos cannot be removed.</p>
 <p class="birth-help">A birth year is enough to skip face suggestions on earlier photos. Add a full date for more precision. Only administrators can see birthdays.</p>
+<details class="family-correction" id="family-correction" hidden>
+ <summary>Correct a library name or combine duplicate profiles</summary>
+ <p class="muted">Use this only when the same correction fits every photo with that library name. For individual faces, reopen the decision in Reviewed.</p>
+ <div class="correction-fields">
+  <label>Current person<select id="correction-from"></select></label>
+  <label>Library names to move<select id="correction-tag"></select></label>
+  <label>Keep these names with<select id="correction-to"></select></label>
+ </div>
+ <div id="correction-preview" aria-live="polite"></div>
+ <div class="correction-actions">
+  <button type="button" class="primary" id="correction-review">Preview changes</button>
+  <button type="button" class="primary" id="correction-apply" hidden>Apply changes</button>
+  <button type="button" class="text-button" id="correction-undo" hidden>Undo this step</button>
+  <button type="button" class="text-button" id="correction-cancel" hidden>Cancel</button>
+ </div>
+ <p role="alert" id="correction-error"></p>
+</details>
 <form id="members-form"><div id="members-list"></div><div class="settings-actions"><p id="members-error" role="alert"></p><button class="primary" type="submit">Save family</button><button type="button" id="member-add" class="text-button">Add a person</button><button type="button" id="pet-add" class="text-button">Add a pet</button></div><div id="care-saved" hidden>Family list saved.<a href="/upload.html">Add photos</a><a href="#admin-overview">Back to overview</a></div></form></section>
 <section class="admin-settings" id="admin-backup"><h2>Backup</h2><p class="muted">Choose a private folder on another drive for a daily copy of the album, including hidden photos. Use the folder path on the computer that runs the album.</p>
 <form id="backup-form"><label class="backup-folder">Backup folder<input name="folder" autocomplete="off" maxlength="500" spellcheck="false"></label><p id="backup-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Save folder</button><button type="button" id="backup-run" class="text-button" hidden>Back up now</button></div></form>

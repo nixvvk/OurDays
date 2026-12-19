@@ -3573,6 +3573,25 @@ class AdminAlbumTests(AdminBase):
   log=self.request('/api/admin/hidden')[1]['log'][0];self.assertEqual((log['action'],log['photo']),('members','added: nora; changed: '+first['id']));self.assertNotIn('Нора',json.dumps(log,ensure_ascii=False))
   # a member nobody is tagged as can be removed again
   status,r=self.request('/api/admin/members',{'members':[renamed,*members[1:]]});self.assertEqual(status,200,r);self.assertEqual(r['changed'],['removed: nora'])
+ def test_family_correction_keeps_tags_and_can_be_reversed_only_at_reviewed_revision(self):
+  self.login()
+  route='/api/admin/members'
+  def save(snapshot,members):
+   return self.request(route,{'revision':snapshot['revision'],'members':members})
+  with patch.object(self.server.admin,'name_use',return_value={}) as counts:
+   initial=self.request(route)[1]
+   a,b,*others=initial['members']
+   counts.return_value={a['aliases'][0].lower():2,b['aliases'][0].lower():4}
+   before=self.request(route)[1]
+   combined=[{**b,'aliases':b['aliases']+a['aliases']},*others]
+   self.assertEqual(save(initial,combined)[0],409)
+   status,after=save(before,combined)
+   self.assertEqual(status,200,after)
+   self.assertEqual(sum(after['members'][0]['use'].values()),6)
+   self.assertEqual(save(before,before['members'])[0],409)
+   status,restored=save(after,before['members'])
+   self.assertEqual(status,200,restored)
+   self.assertEqual(restored['members'],before['members'])
  def test_name_that_photos_carry_cannot_be_dropped(self):
   self.login();d=self.request('/api/admin/members')[1];source=d['sourceLanguage'];members=[{k:m[k] for k in ('id','name','aliases')} for m in d['members']]
   n,who=next((n,m) for n,m in enumerate(members) if any(a!=m['name'][source] for a in m['aliases']));alias=next(a for a in who['aliases'] if a!=who['name'][source]);rest=members[:n]+members[n+1:]

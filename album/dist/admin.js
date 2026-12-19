@@ -22,7 +22,15 @@ function showLogin(message=''){
  resetPhotoCounts();
  navigation++;activeTool='';familyChecked=false;clearTurns();summaryLibrary=null;summaryPrivacy=null;summaryData=null;
  heldRequest?.abort();
- family=null;
+ family=null;correctionUndo=null;
+ const correction=$('#family-correction');
+ if(correction){
+  correction.hidden=true;correction.open=false;
+  for(const field of correction.querySelectorAll('select,button,#correction-preview,#correction-error')){
+   field.onchange=field.onclick=null;
+   if(field.tagName!=='BUTTON')field.replaceChildren();
+  }
+ }
  clearTimeout(importPoll);importSession++;renderRunProgress([]);renderProcessing(null);
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
  resetPeople();heldChecked.clear();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();
@@ -2396,7 +2404,97 @@ function fillCodes(){
   taken.add(field.value);
  }
 }
+// A library name represents a set of tags. Never rewrite a photo or silently transfer face decisions.
+function correctedMembers(list,source,from,to,tag){
+ const a=list.find(m=>m.id===from),b=list.find(m=>m.id===to);
+ if(!a||!b||a===b||a.kind==='pet'||b.kind==='pet')return null;
+ const combine=tag===null;
+ if(!combine&&(!a.aliases.includes(tag)||tag.toLowerCase()===a.name[source].toLowerCase()))return null;
+ if(combine&&a.birthday&&b.birthday&&a.birthday!==b.birthday)return null;
+ const moved=combine?a.aliases:[tag];
+ const members=list.filter(m=>m!==a||!combine).map(m=>{
+  if(m===a)return {...m,aliases:m.aliases.filter(t=>t!==tag)};
+  if(m===b)return {...m,aliases:[...m.aliases,...moved],birthday:m.birthday||(combine?a.birthday:'')};
+  return m;
+ });
+ return {members,moved,combine,a,b};
+}
+function familyEntries(list){
+ return list.map(({use,...entry})=>entry);
+}
+let correctionUndo=null,editingFamily=false;
+function prepareCorrection(){
+ const area=$('#family-correction');
+ if(!area||!family?.revision)return;
+ const people=family.members.filter(m=>m.kind!=='pet'),lang=family.sourceLanguage;
+ const from=$('#correction-from'),to=$('#correction-to'),tag=$('#correction-tag');
+ const apply=$('#correction-apply'),cancel=$('#correction-cancel'),undo=$('#correction-undo'),review=$('#correction-review');
+ const summary=$('#correction-preview'),err=$('#correction-error');
+ const option=m=>`<option value="${esc(m.id)}">${esc(m.name[lang])}</option>`;
+ let pending=null;
+ editingFamily=false;
+ area.hidden=people.length<2&&!correctionUndo;
+ function reset(){
+  pending=null;
+  summary.replaceChildren();err.textContent='';
+  apply.hidden=cancel.hidden=true;
+  review.hidden=people.length<2;
+  undo.hidden=!correctionUndo;
+  from.disabled=to.disabled=tag.disabled=people.length<2;
+ }
+ function fill(){
+  reset();
+  const person=people.find(m=>m.id===from.value);
+  if(!person)return;
+  to.innerHTML='<option value="">Choose a person</option>'+people.filter(m=>m!==person).map(option).join('');
+  tag.innerHTML='<option value="">Choose a library name</option>'+
+   person.aliases.filter(t=>t.toLowerCase()!==person.name[lang].toLowerCase()).map((t,i)=>`<option value="${i}">${esc(t)}</option>`).join('')+
+   '<option value="all">All names · combine duplicate profiles</option>';
+ }
+ from.innerHTML=people.map(option).join('');fill();
+ from.onchange=fill;to.onchange=tag.onchange=cancel.onclick=reset;
+ function ready(){
+  if(!editingFamily)return true;
+  err.textContent='Save your other Family edits before making a correction.';
+  return false;
+ }
+ review.onclick=()=>{
+  reset();
+  if(!ready())return;
+  if(!tag.value||!to.value){err.textContent='Choose a library name and another person.';return}
+  const choice=tag.value==='all'?null:tag.selectedOptions[0].textContent;
+  pending=correctedMembers(family.members,lang,from.value,to.value,choice);
+  if(!pending){err.textContent='Check the two profiles and their birthdays first.';return}
+  const {a,b,moved,combine}=pending;
+  const note=combine?'The first profile will be removed. The second keeps its name, code and group.':'Both profiles will stay in Family.';
+  summary.innerHTML=`<p><strong>${esc(a.name[lang])} → ${esc(b.name[lang])}</strong></p><ul>${moved.map(t=>`<li>${esc(t)} · ${photoWord(a.use[t]||0)}</li>`).join('')}</ul><p>${note}</p><p>Original library tags stay on the photos. You can undo here before leaving or making another change.</p>`;
+  apply.hidden=cancel.hidden=false;
+  from.disabled=to.disabled=tag.disabled=true;
+  review.hidden=undo.hidden=true;
+  apply.focus();
+ };
+ async function save(list,restore){
+  if(!list||!ready()||area.inert)return;
+  const previous=family,form=$('#members-form');
+  area.inert=form.inert=true;
+  try{
+   const next=await api('/api/admin/members',{members:familyEntries(list),revision:previous.revision});
+   if(family!==previous||activeTool!=='members')return;
+   correctionUndo=restore?null:previous.members;
+   family=next;
+   if(window.AlbumSettings)window.AlbumSettings.members=next.members.map(({use,birthday,...m})=>m);
+   renderMembers();
+   summary.textContent=restore?'Correction undone':'Family saved';
+   toast(summary.textContent);
+  }catch(e){
+   err.textContent=e.status===409?'Family or photo tags changed. Reload and check again.':e.message;
+  }finally{area.inert=form.inert=false}
+ }
+ apply.onclick=()=>save(pending?.members,false);
+ undo.onclick=()=>save(correctionUndo,true);
+}
 function renderMembers(){
+ prepareCorrection();
  const buckets=Object.fromEntries(MEMBER_GROUPS.map(g=>[g,[]]));
  for(const m of family.members)buckets[resolveMemberGroup(m)].push(m);
  $('#members-list').innerHTML=MEMBER_GROUPS.map(g=>`<section class="member-group" data-group="${g}"><h3>${MEMBER_GROUP_LABELS[g]}</h3><p class="muted member-group-empty"${buckets[g].length?' hidden':''}>No one in this group yet.</p><div class="member-group-items">${buckets[g].map(m=>memberBlock(m,false)).join('')}</div></section>`).join('');
@@ -2481,7 +2579,11 @@ $('#admin-pets').addEventListener('click',e=>{
  }
 });
 
-async function loadMembers(){family=await api('/api/admin/members');renderMembers()}
+async function loadMembers(){family=await api('/api/admin/members');correctionUndo=null;renderMembers()}
+$('#members-form').addEventListener('input',()=>{editingFamily=true});
+$('#members-form').addEventListener('click',e=>{
+ if(e.target.closest('#member-add,#pet-add,[data-member-move],[data-member-remove]'))editingFamily=true;
+});
 function addMemberRow(kind){
  const isPet=kind==='pet';
  const group=isPet?'pets':'relatives';
@@ -2539,7 +2641,7 @@ $('#members-form').onsubmit=async ev=>{
    ...(isPet?{kind:'pet'}:{}),
    ...(birth&&birth.value!==birth.defaultValue?{birthday:birth.value.trim()}:{})};
  });
- try{const r=await api('/api/admin/members',{members});toast(r.changed.length?'Family saved':'Nothing changed');if(window.AlbumSettings)window.AlbumSettings.members=r.members.map(({use,birthday,...m})=>m);familyChecked=true;await load();if(activeTool==='members'){$('#care-saved').hidden=false;$('#care-saved').scrollIntoView({block:'nearest'})}}catch(err){$('#members-error').textContent=err.message}
+ try{const r=await api('/api/admin/members',{members,revision:family.revision});toast(r.changed.length?'Family saved':'Nothing changed');if(window.AlbumSettings)window.AlbumSettings.members=r.members.map(({use,birthday,...m})=>m);familyChecked=true;await load();if(activeTool==='members'){$('#care-saved').hidden=false;$('#care-saved').scrollIntoView({block:'nearest'})}}catch(err){$('#members-error').textContent=err.status===409?'Family or photo tags changed. Reload and check again.':err.message}
 };
 let accounts=null;
 function renderAccounts(){
