@@ -2611,7 +2611,7 @@ class Admin:
    for a in m['aliases']:
     n=use.get(person_key(a),0)
     if n and person_key(a) not in owner:raise ValueError(f'The name “{a}” is on {n} photos: it and this family member cannot be removed while such photos exist')
-  with contextlib.closing(self.store.connect()) as db:self.check_links(db,members)
+  with contextlib.closing(self.store.connect()) as db:self.check_links(db,members,list(old.values()))
   return live,old,prior,birthdays,members
  def linked_members(self,db):
   """Members that saved decisions refer to: confirmed or named faces, pet labels, names found by the album and
@@ -2622,11 +2622,16 @@ class Admin:
   for table in ('person_system','person_audit'):
    if table in tables:found|={m for m, in db.execute(f'SELECT DISTINCT member FROM {table}')}
   return found
- def check_links(self,db,members):
+ def check_links(self,db,members,before):
   """Refuse a family list that would orphan decisions: a removed member, or a person turned into a pet or back,
   who still has confirmed faces, names found by the album (active or paused, visible or not) or approved names.
-  _save_members repeats this under its write lock, so a decision saved after the page loaded still counts."""
-  people={m['id'] for m in members if m.get('kind')!='pet'};pets_kept={m['id'] for m in members if m.get('kind')=='pet'}
+  Only members this change removes or converts are checked: rows left behind by an earlier version for someone
+  already gone never block an unrelated edit. _save_members repeats this under its write lock, so a decision saved
+  after the page loaded still counts."""
+  kind={m['id']:m.get('kind','person') for m in members}
+  touched={m['id'] for m in before if kind.get(m['id'])!=m.get('kind','person')}
+  people={m['id'] for m in members if m.get('kind')!='pet'}|({m['id'] for m in before}-touched)
+  pets_kept={m['id'] for m in members if m.get('kind')=='pet'}|({m['id'] for m in before}-touched)
   linked={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='confirm'")}
   tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
   found=set()
@@ -2634,8 +2639,9 @@ class Admin:
    if table in tables:found|={m for m, in db.execute(f'SELECT DISTINCT member FROM {table}')}
   pets={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='pet'")}
   pets.update(self.store.pet_labels(db).values())
+  linked&=touched;found&=touched;pets&=touched
   if pets-pets_kept:raise ValueError('Reopen the confirmed pet faces first.')
-  if {m for _,m in self.store.approved_names(db)}-{m['id'] for m in members}:raise ValueError('Undo the approved name updates for this member first.')
+  if {m for _,m in self.store.approved_names(db)}&touched-{m['id'] for m in members}:raise ValueError('Undo the approved name updates for this member first.')
   if linked-people:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
   if found-people:raise ValueError('The album found this person in photos. Turn off and undo those names first.')
  def _save_members(self,wanted,revision=None):
@@ -2649,7 +2655,7 @@ class Admin:
   with self.store.lock,opened(self.store.db,timeout=10) as db:
    db.execute('BEGIN IMMEDIATE')
    if prior!=dict(db.execute('SELECT member,born FROM person_birthday')) or self.store.site_settings()['members']!=live['members']:raise FileExistsError()
-   self.check_links(db,members)
+   self.check_links(db,members,live['members'])
    if members!=live['members']:
     db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",(json.dumps(members,ensure_ascii=False),now()))
    for i in prior.keys()-birthdays.keys():db.execute('DELETE FROM person_birthday WHERE member=?',(i,))

@@ -3662,6 +3662,28 @@ class AdminAlbumTests(AdminBase):
    status,r=self.request('/api/admin/members',{'members':members,'revision':snap['revision']})
   self.assertEqual(status,400,r);self.assertIn('found this person',r['error'])
   self.assertIn('nora',[m['id'] for m in self.request('/api/admin/members')[1]['members']])
+ def test_rows_left_for_a_removed_member_do_not_block_other_family_edits(self):
+  import contextlib
+  self.login();admin=self.server.admin;d=self.request('/api/admin/members')[1];source=d['sourceLanguage']
+  members=[{k:m[k] for k in ('id','name','aliases')} for m in d['members']]
+  photo=next(p['id'] for e in (admin.store.uploads.events() if getattr(admin.store,'uploads',None) else (admin.store.catalog(),admin.store.base_events)[1]) if not e.get('deleted') for p in e['photos'])
+  # An earlier version removed "ghost" but left found names, an audit and a confirmed face behind.
+  with contextlib.closing(admin.store.connect()) as db,db:
+   db.execute("INSERT INTO person_system VALUES(95,?,'ghost','test',1,0)",(photo,))
+   db.execute("INSERT INTO person_audit VALUES('ghost','test',0,20,20,'passed',1)")
+   db.execute("INSERT INTO person_choice VALUES(96,?,'confirm','ghost',1,'user','time','')",(photo,))
+  edited=[dict(m,aliases=[*m['aliases'],'Nickname '+str(i)]) if i==0 else m for i,m in enumerate(members)]
+  status,r=self.request('/api/admin/members',{'members':edited,'revision':d['revision']});self.assertEqual(status,200,r)
+  status,r=self.request('/api/admin/members',{'members':[*edited,{'id':'nora','name':{source:'Grandma'},'aliases':[]}]});self.assertEqual(status,200,r)
+  # Turning a person with a confirmed face into a pet is still refused, and so is removing her.
+  with contextlib.closing(admin.store.connect()) as db,db:
+   db.execute("INSERT INTO person_choice VALUES(94,?,'confirm','nora',1,'user','time','')",(photo,))
+  snap=self.request('/api/admin/members')[1]
+  status,r=self.request('/api/admin/members',{'members':[*edited,{'id':'nora','name':{source:'Grandma'},'aliases':[],'kind':'pet'}],'revision':snap['revision']})
+  self.assertEqual(status,400,r);self.assertIn('confirmed faces',r['error'])
+  status,r=self.request('/api/admin/members',{'members':edited,'revision':snap['revision']})
+  self.assertEqual(status,400,r);self.assertIn('confirmed faces',r['error'])
+  self.assertNotIn('pet',[m.get('kind') for m in self.request('/api/admin/members')[1]['members'] if m['id']=='nora'])
  def test_family_correction_keeps_tags_and_can_be_reversed_only_at_reviewed_revision(self):
   self.login()
   route='/api/admin/members'
