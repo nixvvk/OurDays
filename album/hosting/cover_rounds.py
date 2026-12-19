@@ -118,17 +118,34 @@ class Covers:
             rule = json.loads(raw)
             votes = db.execute("SELECT id,event,photo,delta,actor FROM event_cover_vote ORDER BY id").fetchall()
             protected = {e for _,e,*_ in votes}
-            stacks = admin.active_stacks(db)
-            events = admin.store.events()
-            admin.store.confirmed_names(events)
+            restored = db.execute("SELECT source='restore' FROM training_rule WHERE module='covers' AND version=?",
+                                  (version,)).fetchone()
             hidden = admin.hidden_ids()
-            quality = dict(db.execute('SELECT photo,sharp FROM photo_quality'))
+            all_events = admin.store.events()
+            if part.scope is not None:
+                scope_ids = set(part.scope[0])
+                needed = set(scope_ids)
+                if len(votes) >= 16 and not (restored and restored[0]):
+                    if __package__:
+                        from .series_rounds import cover_examples
+                    else:
+                        from series_rounds import cover_examples
+                    needed.update(s['event'] for s in cover_examples(db) if isinstance(s.get('event'), str))
+                events = [e for e in all_events if not e.get('deleted') and e['id'] in needed]
+                stacks = (admin.active_stacks(db, event=next(iter(scope_ids)))
+                          if len(scope_ids) == 1 else admin.active_stacks(db))
+                scoped_photos = sorted({p['id'] for e in events for p in e['photos']})
+                quality = (dict(db.execute('SELECT photo,sharp FROM photo_quality WHERE photo IN (SELECT value FROM json_each(?))',
+                                           (json.dumps(scoped_photos),))) if scoped_photos else {})
+            else:
+                events = all_events
+                stacks = admin.active_stacks(db)
+                quality = dict(db.execute('SELECT photo,sharp FROM photo_quality'))
+            admin.store.confirmed_names(events)
             values,weights = evidence.collect(admin,db,events,hidden,votes,{p for p, in stamp[-1]},quality=quality)
             initial = part.kind=='index-new' and version==1 and not votes and not part.retry.startswith('round:')
             if initial:
                 already = set(versions) | {k for k, in db.execute('SELECT event FROM automatic_cover')}
-            restored = db.execute("SELECT source='restore' FROM training_rule WHERE module='covers' AND version=?",
-                                  (version,)).fetchone()
             if restored and restored[0]:
                 weights = rule.get('weights',evidence.PRIORS)
             fresh = {p for p, in db.execute('SELECT photo FROM processing_item WHERE job=?',(part.job,))}

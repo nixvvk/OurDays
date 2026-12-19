@@ -172,16 +172,21 @@ class Series:
             if answer == 'compact':
                 series_choices.collapse(db, event, photos, kept, actor, choice, stamp)
 
-    def sample(self, db, fresh):
+    def sample(self, db, fresh, scope=None):
         blocked, _ = self.admin.series_history(db, True)
         excluded = set(blocked) | self.admin.hidden_ids()
         for row in db.execute('SELECT '+series_choices.COLUMNS+' FROM photo_stacks'):
             excluded.update(series_choices.frames(row))
-        quality = dict(db.execute('SELECT photo,sharp FROM photo_quality'))
+        events = [e for e in self.admin.review_events()
+                  if not e.get('deleted') and (scope is None or e['id'] in scope[0])]
+        if scope is not None:
+            scoped_ids = sorted({p['id'] for e in events for p in e['photos'] if p['id'] not in excluded})
+            quality = (dict(db.execute('SELECT photo,sharp FROM photo_quality WHERE photo IN (SELECT value FROM json_each(?))',
+                                       (json.dumps(scoped_ids),))) if scoped_ids else {})
+        else:
+            quality = dict(db.execute('SELECT photo,sharp FROM photo_quality'))
         cards = []
-        for event in self.admin.review_events():
-            if event.get('deleted'):
-                continue
+        for event in events:
             items = [p for p in event['photos'] if p['id'] not in excluded]
             if len(items) < 2 or fresh is not None and all(p['id'] not in fresh for p in items):
                 continue
@@ -208,7 +213,7 @@ class Series:
             # New arrivals use the fitted starter immediately. Three rounds
             # limit follow-up questions during a training pass only.
             ask = part.retry.startswith('round:') or previous.get('rounds', 0) < 3
-            cards = self.sample(db, fresh) if not incoming and ask else []
+            cards = self.sample(db, fresh, part.scope) if not incoming and ask else []
             chosen = training.choose(db, self.module, cards) if cards else ()
             if part.kind == 'run' and (training.previous_round(db,self.module)[1] >= 5 or db.execute(
                     "SELECT 1 FROM training_rule WHERE module=? AND version=? AND source='restore'",
