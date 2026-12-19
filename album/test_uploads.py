@@ -3,6 +3,47 @@ from pathlib import Path
 from PIL import Image,ImageDraw,ImageFont
 from hosting.uploads import UploadStore,document_signals,MAX_FILE,family
 from hosting.shared_edits import serve
+class LocationSourceTests(unittest.TestCase):
+ def photo(self,attrs='',body=''):
+  im=Image.new('RGB',(16,16))
+  im.info['xmp']=(f'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+                  f'<rdf:Description xmlns:e="http://ns.adobe.com/exif/1.0/" {attrs}>{body}</rdf:Description>'
+                  '</rdf:RDF></x:xmpmeta>').encode()
+  return im
+ def test_exif_first_then_embedded_xmp_and_real_coordinates_near_zero(self):
+  from hosting.uploads import _embedded_location,located,metadata
+  im=self.photo('e:GPSLatitude="0,30S" e:GPSLongitude="0,15,0E"')
+  self.assertEqual(_embedded_location(im,im.getexif()),dict(lat=-.5,lon=.25))
+  # Both hemisphere representations occur in image readers.
+  class Exif:
+   def get_ifd(self,key):return {1:b'S',2:(13,0,0),3:'W',4:(24,30,0)}
+  self.assertEqual(_embedded_location(im,Exif()),dict(lat=-13,lon=-24.5))
+  self.assertTrue(located(dict(lat=0,lon=.01)))
+  self.assertFalse(located(dict(lat=0,lon=0)))
+  self.assertFalse(located(dict(lat=90.5,lon=134)))
+  im=self.photo(body='<e:GPSLatitude>13.5</e:GPSLatitude><e:GPSLongitude>-24.5</e:GPSLongitude>')
+  self.assertEqual(metadata(im)['lon'],-24.5)
+  # A real encoded file also passes the same reader.
+  from PIL.PngImagePlugin import PngInfo
+  info=PngInfo()
+  info.add_itxt("XML:com.adobe.xmp",im.info['xmp'].decode())
+  stream=io.BytesIO()
+  im.save(stream,format='PNG',pnginfo=info)
+  with Image.open(stream) as photo:
+   self.assertEqual(metadata(photo)['lat'],13.5)
+ def test_invalid_missing_and_unrelated_packets_leave_room_for_library_data(self):
+  from hosting.uploads import metadata,clean_hints
+  for attrs in ('e:GPSLatitude="13N"','e:GPSLongitude="24W"',
+                'e:GPSLatitude="0" e:GPSLongitude="0"','e:GPSLatitude="13,61N" e:GPSLongitude="24W"',
+                'e:GPSLatitude="13N" e:GPSLongitude="nan"', 'e:GPSLatitude="13N" e:GPSLongitude="24N"',
+                'rdf:about="other" e:GPSLatitude="13N" e:GPSLongitude="24W"'):
+   self.assertNotIn('lat',metadata(self.photo(attrs)))
+  self.assertEqual(clean_hints(None,None,None,'0,0'),{})
+  for packet in [b'not xml',b'<!DOCTYPE x><x/>',b' '*(1024*1024+1)]:
+   im=self.photo()
+   im.info['xmp']=packet
+   self.assertNotIn('lon',metadata(im))
+
 class ScoreProtocolTests(unittest.TestCase):
  def test_private_ceilings_survive_missing_evidence_and_never_relax_a_hide(self):
   from hosting import privacy_rounds as r,screening as s

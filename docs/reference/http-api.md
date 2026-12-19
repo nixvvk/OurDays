@@ -275,7 +275,7 @@ Receives one file. This is the same route import apps use.
 | `X-File-Name` | the file name, percent-encoded. Only the last path part is kept, up to 200 characters. Default `photo`. |
 | `X-Source-Id`, `X-Source-Rev` | the photo's id (`[\x21-\x7e]{1,200}`) and edit time (ISO 8601) in the sender's library. Sent together or not at all. |
 | `X-Taken-At` | optional capture time, ISO 8601. The clock time as written is kept and the offset is ignored. |
-| `X-Location` | optional `lat,lon` in degrees. |
+| `X-Location` | optional `lat,lon` in degrees, used when EXIF GPS and embedded XMP supply no valid pair. Exactly `0,0` is ignored. |
 
 - Response `202`: `{"id": "<album file id>"}`.
 - Codes: `400` missing `X-Upload-Id`, a bad header ("Check the details sent with the file..."), an invalid file id, size 0 or over 40 MB, less than 512 MB of free disk beyond the file, the batch already published, 300 files already in the batch, an interrupted upload, or checks not enabled; `404` unknown batch.
