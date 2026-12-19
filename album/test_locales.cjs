@@ -173,6 +173,9 @@ for(const lang of ['en','uk']){
   const copy={folder:'test',sameDisk:false,last:{ok:true},running:false};
   const plan=()=>carePlan(library,inbox,groups,copy);
   assert.equal(plan().next.key,'held');
+  inbox.peopleReady=false;
+  assert.equal(plan().next.key,'people');
+  delete inbox.peopleReady;
   inbox.held={copy:0,frame:0,unsure:0};
   assert.equal(plan().next.key,'review');
   inbox.held={copy:0,frame:1,unsure:2};
@@ -421,7 +424,7 @@ for(const lang of ['en','uk']){
   const inbox={review:0,held:{copy:0,frame:0,unsure:2},people:10};
   const groups={available:true,compact:{rounds:1,newAnswers:7},open:1200};
   const plan=()=>ctx.carePlan({totalPhotos:20},inbox,groups,{folder:'test',sameDisk:false,last:{ok:true}});
-  assert.deepEqual(Array.from(plan().rows,r=>r.key).slice(0,5),['held','people','series','covers','discover']);
+  assert.deepEqual(Array.from(plan().rows,r=>r.key).slice(0,5),['people','held','series','covers','discover']);
   assert.equal(links.find(a=>a.dataset.tool==='discover').href,'?people=discover');
   assert.match(html,/id="relative-grid"/);
   assert.match(html,/id="held-tabs"/);
@@ -1706,6 +1709,11 @@ for(const lang of ['en','uk']){
   for(const act of ['round','more','hidden','other-faces','runs'])await open(act);
   assert.deepEqual(scrolled,['#training-round','#training-round','#training-hidden','#training-other-faces','#training-runs']);
   assert.deepEqual(scrolled,focused);
+  nodes['#training-result']={hidden:true,dataset:{},focus(){focused.push('result')},scrollIntoView(){}};
+  ctx.showTrainingResult('documents','done');
+  assert.match(nodes['#training-result'].innerHTML,/sort=sensitive/);
+  assert.match(ctx.trainingNext('faces'),/sort=document/);
+  assert.match(ctx.trainingNext('nudity'),/admin-review/);
   ctx.openTrainingRuns=async()=>{nodes['#training-error'].textContent='offline'};
   await open('runs');
   assert.equal(focused.at(-1),'#training-error');

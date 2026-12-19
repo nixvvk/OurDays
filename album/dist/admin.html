@@ -51,7 +51,7 @@
   <p id="round-description"></p>
   <p id="round-facts"></p>
   <div id="check-report" hidden></div>
-  <div class="round-links"><button type="button" class="primary" id="round-verify" hidden>Check accuracy and automatic naming</button><button type="button" class="text-button" id="round-find" hidden>Find another relative</button><a id="round-open" href="/" hidden>Open album</a><button type="button" class="primary" data-people-action="advance" id="round-advance" hidden></button></div>
+  <div class="round-links"><button type="button" class="primary" id="round-verify" hidden>Check accuracy and automatic naming</button><button type="button" class="text-button" id="round-find" hidden>Find another relative</button><a class="text-button" id="round-documents" href="?sort=document#admin-held" hidden>Next · Check documents</a><a id="round-open" href="/" hidden>Open album</a><button type="button" class="primary" data-people-action="advance" id="round-advance" hidden></button></div>
  </section>
  <div class="people-panel">
   <p id="people-source" class="eyebrow"></p>
@@ -203,10 +203,16 @@
  <section class="admin-settings" id="admin-training" hidden>
   <h2>Training</h2>
   <p class="muted" id="training-lead">Short rounds of up to 10 questions teach the album your family’s rules.</p>
+  <ol class="training-guide">
+   <li><a href="?people=guided" id="guide-people">Quick setup</a><span>Confirm a few clear examples to improve suggestions on later imports.</span></li>
+   <li><a href="?sort=document#admin-held">Documents and screenshots</a><span>Decide which withheld items belong in the album.</span></li>
+   <li><a href="?sort=sensitive#admin-held">Private review</a><span>Check flagged photos and incomplete scans separately before sharing.</span></li>
+  </ol>
   <p id="training-error" role="alert"></p>
   <button type="button" class="text-button" id="training-retry" hidden>Try again</button>
   <button type="button" class="text-button" id="training-jobs-retry" hidden>Retry failed jobs</button>
   <div id="training-cards" class="training-cards"></div>
+  <div id="training-result" class="training-round" role="status" hidden></div>
   <div id="training-round" class="training-round" hidden>
    <div class="training-round-bar"><strong id="training-round-title"></strong><span id="training-round-progress" class="muted"></span><div class="training-round-nav"><button type="button" class="text-button" id="training-round-back" hidden>Back</button><button type="button" class="text-button" id="training-round-later">Later</button><button type="button" class="text-button" id="training-round-done">Finish for today</button></div></div>
    <p id="training-conflict" class="training-conflict" role="status" hidden></p>
@@ -250,6 +256,7 @@
 <p class="muted">Check the visibility label. Keep for this check returns a photo to the album only if nothing else is keeping it hidden.</p><div id="admin-review-list"></div></section>
 <section class="admin-review" id="admin-held" hidden><h2>Sort imports</h2><p class="muted">Open and check each private photo. Confirmed photos can be added together. Set aside keeps a photo out of the album.</p>
 <div class="task-links"><a href="#admin-members">Match library names</a><a href="#admin-review">Check privacy in the album</a><a href="/upload.html">Fix missing dates</a><a id="name-old-photos" hidden href="#admin-old-photos">Names and dates in Old photos</a></div>
+<p id="held-guidance" class="muted" hidden></p>
 <div id="held-tabs" class="people-tabs"></div><div id="held-groups"></div><p id="held-last" hidden></p><div id="held-unsure"></div>
 <section id="held-drafts" class="held-drafts" hidden aria-labelledby="held-drafts-heading">
  <h3 id="held-drafts-heading">Unfinished browser uploads</h3>

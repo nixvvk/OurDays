@@ -929,3 +929,10 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .pet-tile input:checked+img{outline:3px solid var(--ink)}
 #pet-queue{scroll-margin-top:15rem}
 @media(max-width:680px),(max-height:620px){#pet-form:not([hidden]){position:static}#pet-queue{scroll-margin-top:1rem}}
+.training-guide{display:flex;flex-wrap:wrap;gap:12px 30px;padding:14px 18px 14px 34px;border-radius:12px;background:var(--surface-tabs)}
+.training-guide li{flex:1 1 11rem;min-width:0;font-size:.9375rem}
+.training-guide li::marker,.training-guide a,#training-result a,#held-guidance a{font-weight:650}
+.training-guide span{display:block;color:var(--muted);font-size:.875rem;line-height:1.45;margin-top:4px}
+#training-result{scroll-margin-top:16px}
+#training-result p{margin:8px 0}
+#training-result .primary{width:auto;margin:8px}
