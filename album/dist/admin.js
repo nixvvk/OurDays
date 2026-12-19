@@ -22,6 +22,7 @@ async function api(path,body,signal){
 function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3500)}
 let byName=false;
 function showLogin(message=''){
+ resetPetScan();
  petPanel=null;petSelection.clear();$('#pet-new').value='';$('#pet-form').hidden=true;
  for(const id of ['pet-queue','pet-assigned','pet-skipped','pet-examples','pet-choice'])$('#'+id).replaceChildren();
  resetPhotoCounts();
@@ -2766,6 +2767,7 @@ function petName(k){
 }
 function updatePetCount(){
  const count=petSelection.size;
+ $('#pet-scan-refresh').disabled=petBusy||count>0;
  $('#pet-count').textContent='Selected photos · '+count;
  $('#pet-save').disabled=petBusy||!count||count>200||!($('#pet-choice').value||$('#pet-new').value.trim());
  $('#pet-form').hidden=!count;
@@ -2790,6 +2792,68 @@ function renderPetPage(){
  $('#pet-pages').hidden=groups.length<=8;
  updatePetCount();
 }
+let petScanTimer,petScanSequence=0;
+function resetPetScan(){
+ clearTimeout(petScanTimer);
+ petScanSequence++;
+ $('#pet-scan').hidden=true;
+ $('#pet-results').hidden=false;
+ $('#pet-scan-status').textContent='';
+}
+async function petScan(body){
+ clearTimeout(petScanTimer);
+ const seq=++petScanSequence,epoch=navigation;
+ const live=()=>seq===petScanSequence&&epoch===navigation&&activeTool==='pets';
+ const start=$('#pet-scan-start'),stop=$('#pet-scan-stop'),note=$('#pet-scan-status');
+ start.disabled=stop.disabled=true;
+ try{
+  const result=await api('/api/admin/pets/scan',body);
+  if(!live())return;
+  const {state,checked,total,saved,candidates,errors,available}=result;
+  const running=state==='running'||state==='stopping';
+  const labels={running:'Looking for pets…',stopping:'Stopping…',stopped:'Stopped',failed:'Check interrupted. Try again.',done:'Check complete',updateReader:'Update the local readers first.'};
+  $('#pet-scan').hidden=false;
+  // A new comparison can invalidate the whole group's revision. Never let a user
+  // select photos from an old result while new groups are being built.
+  const results=$('#pet-results');
+  results.hidden=running||Boolean(results.hidden&&saved);
+  start.hidden=running||results.hidden;
+  start.disabled=!available||state==='updateReader';
+  stop.hidden=!running;
+  stop.disabled=state!=='running';
+  $('#pet-scan-refresh').hidden=running||!saved;
+  const counts=state==='idle'?'':' · '+checked+' / '+total+' · Possible pets '+candidates+(errors?' · Errors '+errors:'');
+  note.textContent=(!available?'Set up the local readers to check earlier photos.':labels[state]||'')+counts;
+  if(state==='done'&&!total)note.textContent='No earlier photos need checking.';
+  if(running)note.textContent+=' · Stop or wait until the check finishes to review groups.';
+  if(running)petScanTimer=setTimeout(()=>{if(live())petScan()},2500);
+ }catch(e){
+  if(!live())return;
+  if(e.status===404){resetPetScan();return}
+  $('#pet-scan').hidden=false;
+  note.textContent=e.message;
+  petScanTimer=setTimeout(()=>{if(live())petScan()},8000);
+ }
+}
+$('#pet-scan-start').onclick=async()=>{
+ if(petSelection.size||petBusy){toast('Save or clear the selected photos first.');return}
+ if(await askAdmin('pets','Check earlier photos','Start check','Check visible uploads missing pet comparisons on this computer? This can take a while. It does not change names or visibility.')){
+  $('#pet-results').hidden=true;
+  await petScan({action:'start',confirmed:true});
+ }
+};
+$('#pet-scan-stop').onclick=()=>petScan({action:'stop'});
+$('#pet-scan-refresh').onclick=async()=>{
+ if(petBusy||petSelection.size)return;
+ try{
+  await loadPets();
+  if(activeTool!=='pets')return;
+  $('#pet-results').hidden=false;
+  $('#pet-scan-start').hidden=false;
+  $('#pet-scan-refresh').hidden=true;
+  $('#pet-queue').focus();
+ }catch(e){toast(e.message)}
+};
 async function loadPets(){
  const version=navigation;
  const panel=await api('/api/admin/pets',undefined,tabSignal());
@@ -5170,6 +5234,7 @@ async function openTool(move=false){
   heldKind='all';heldOffset=0;held=null;heldChecked.clear();heldSelected.clear();
   $('#held-unsure').replaceChildren();$('#held-groups').replaceChildren();
  }
+ if(changed&&activeTool==='pets')resetPetScan();
  if(changed&&activeTool==='turns')clearTurns();
  if(changed&&activeTool==='settings')restoreSavedDesign();
  $('#care-saved').hidden=true;
@@ -5200,7 +5265,7 @@ async function openTool(move=false){
    case 'stacks':await loadStacks();break;
    case 'settings':await loadSettings();break;
    case 'homes':await loadHomes();break;
-   case 'pets':await loadPets();break;
+   case 'pets':await loadPets();if(activeTool==='pets')petScan();break;
    case 'members':await loadMembers();break;
    case 'backup':await loadBackup();break;
    case 'accounts':await loadAccounts();break;

@@ -940,6 +940,10 @@ html:has(#admin-confirm[open]){overflow:hidden}
 .other-face-card [data-other-error]{border-left:3px solid currentColor;padding:.5rem .75rem;margin:.5rem 0 0;font-weight:600}
 .other-face-card [data-other-picked]{display:block;margin-top:.75rem;font-size:.875rem}
 #relative-grid button span{overflow-wrap:anywhere}
+#pet-scan:not([hidden]){padding:.75rem 1rem;margin-block:1rem;background:var(--tint);border-radius:12px}
+#pet-scan p{margin:0 0 .45rem}
+#pet-scan .pet-line button{margin-left:0;width:auto}
+#pet-scan-status:empty{display:none}
 #admin-pets details{margin:.65rem 0}
 #admin-pets summary{cursor:pointer;font-weight:600}
 #admin-imports table{width:100%;border-collapse:collapse}

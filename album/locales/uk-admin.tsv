@@ -1272,6 +1272,23 @@ No pet examples yet.	Поки що немає прикладів.
 Unavailable photos	Недоступні фото
 Remove unavailable labels	Зняти позначки з недоступних фото
 Remove this pet’s labels from all hidden, removed or set-aside photos? Restoring a photo will not restore its label.	Зняти позначки цієї тварини з усіх прихованих, видалених або відкладених фото? Після відновлення фото позначка не повернеться.
+Stop or wait until the check finishes to review groups.	Щоб переглянути групи, зупиніть перевірку або дочекайтеся її завершення.
+Check earlier photos	Перевірити попередні фото
+Look for pets in earlier uploads that passed the privacy and document checks. You can stop and continue later.	Шукайте тварин серед попередніх завантажень, які пройшли перевірки приватності та документів. Можна зупинитися й продовжити пізніше.
+Looking for pets…	Шукаємо тварин…
+Check interrupted. Try again.	Перевірка перервалася. Спробуйте ще раз.
+Update the local readers first.	Спочатку оновіть локальні засоби розпізнавання.
+Possible pets	Можливі збіги з тваринами
+No earlier photos need checking.	Немає попередніх фото для перевірки.
+Save or clear the selected photos first.	Спочатку збережіть вибрані фото або скасуйте вибір.
+Set up the local readers to check earlier photos.	Налаштуйте локальні засоби розпізнавання, щоб перевірити попередні фото.
+Check visible uploads missing pet comparisons on this computer? This can take a while. It does not change names or visibility.	Перевірити на цьому комп’ютері видимі фото без даних для порівняння тварин? Це може тривати довго. Імена та видимість фото не зміняться.
+Show updated groups	Показати оновлені групи
+Start check	Почати перевірку
+Stop check	Зупинити перевірку
+Stopping…	Зупиняємо…
+Stopped	Зупинено
+Errors	Помилки
 Remove label	Зняти позначку
 Pet label removed	Позначку тварини знято
 Pet labels saved	Імена тварин збережено

@@ -290,6 +290,8 @@ Choose **Pets** to review tagged photos and local reader suggestions across impo
 
 A current local screening reader checks new imports for dogs and cats even if the importer sent no pet tag. Update the local readers to install the additional prompts. An older prompt table with an updated worker provides only a generic pet check. Older workers still support marked photos. Existing originals are never scanned automatically.
 
+For an existing album, select **Check earlier photos** and confirm. The local reader checks visible, published uploads with a clear privacy and document history and no saved pet comparison. It skips any photo it cannot clear again. You can leave the page, check progress when you return, or stop and continue later. **Show updated groups** reloads the list after the check. The count of possible pets includes earlier examples that already have a name. The check never publishes, hides or names photos.
+
 #### Family (`#admin-members`)
 
 Each card starts with Group and the move buttons. The two name fields sit side by side on wider screens and stack on phones. Family uses the same compact form text as Album settings. The large year selector style is confined to the timeline.

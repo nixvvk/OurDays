@@ -363,6 +363,16 @@
 </form></section>
 <section id="admin-pets"><h2>Тварини</h2>
  <p class="muted">Виберіть фото з однієї чи кількох груп, щоб дати їм одне ім’я. Зніміть позначки з зайвих фото. Схожість лише допомагає з вибором.</p>
+ <div id="pet-scan" hidden>
+  <p class="muted">Шукайте тварин серед попередніх завантажень, які пройшли перевірки приватності та документів. Можна зупинитися й продовжити пізніше.</p>
+  <div class="pet-line">
+   <span role="status" id="pet-scan-status"></span>
+   <button type="button" class="primary" id="pet-scan-start">Перевірити попередні фото</button>
+   <button type="button" class="text-button" id="pet-scan-stop" hidden>Зупинити перевірку</button>
+   <button type="button" class="text-button" id="pet-scan-refresh" hidden>Показати оновлені групи</button>
+  </div>
+ </div>
+ <div id="pet-results">
  <details><summary>Приклади з кожного імпорту</summary><ul id="pet-examples"></ul></details>
  <details id="pet-skipped-list" hidden><summary>Відхилені пропозиції</summary><div id="pet-skipped" class="pet-tiles"></div></details>
  <details id="pet-edits" hidden><summary>Виправити ім’я тварини</summary><div id="pet-assigned" class="pet-tiles"></div></details>
@@ -378,6 +388,7 @@
  </form>
  <div id="pet-queue" tabindex="-1"></div>
  <div class="pet-line" id="pet-pages" hidden><button type="button" class="text-button" id="pet-prev">Попередня сторінка</button><span id="pet-range"></span><button type="button" class="text-button" id="pet-next">Наступна сторінка</button></div>
+ </div>
 </section>
 <section class="admin-settings" id="admin-members"><h2>Родина</h2><p class="muted">Додайте тих, кого хочете знаходити в альбомі. Вкажіть імена з Apple Photos або Google Фото. Людину, яка вже позначена на фото, не можна вилучити.</p>
 <p class="birth-help">Достатньо вказати рік народження, щоб альбом не пропонував це ім’я на давніших фото. Для більшої точності вкажіть повну дату. Дати народження бачать лише адміністратори.</p>

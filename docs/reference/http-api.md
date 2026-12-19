@@ -692,6 +692,14 @@ Admin review for marked pet photos. Returns a revision, pet members, groups in d
 
 Send `revision`, `photos` (1 to 200 IDs) and `action`. Use `name` with either an existing pet `member` or a new `name`. Use `remove` to remove assignments made here. `skip` and `restore` dismiss or reopen a reader suggestion without changing its photo or a library tag. Refresh after a conflict. To remove all unavailable labels for one pet after confirmation, send `revision`, `action: "clearUnavailable"` and `member` without `photos`. The operation never publishes uploads.
 
+#### GET /api/admin/pets/scan
+
+Returns the state and counts for the current or last check on this service. Requires an administrator session.
+
+#### POST /api/admin/pets/scan
+
+An administrator starts a local check for missing comparisons with `{"action":"start","confirmed":true}` or stops it with `{"action":"stop"}`. GET only reports progress. Both return `state` (idle, running, stopping, stopped, done, failed or updateReader), `available`, `total`, `checked`, `saved`, `candidates` and `errors`. A second start during a check returns 409. No photo IDs or features are returned. The next run skips completed rows, including dismissed suggestions. Only published uploads that are visible and passed privacy and document screening are eligible. Each comparison also needs a fresh clear verdict.
+
 #### GET /api/admin/homes
 Administrator only. Private home labels and coordinates never go to the album or TV. The latest administrator choice survives a restart. Example response
 
