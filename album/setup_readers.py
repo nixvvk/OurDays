@@ -51,12 +51,21 @@ def asset(cache, name, limit, digest, url):
     readers.say("Downloading", "Завантаження", f" {name}")
     deadline = time.monotonic() + 1800
     fetch = urllib.request.build_opener(SecureRedirect())
+    progress_min = 4 * 1024 * 1024
+    progress_step = 50 * 1024 * 1024
     try:
         with tempfile.NamedTemporaryFile(dir=cache, delete=False) as out:
             temp = Path(out.name)
             with fetch.open(url, timeout=30) as response:
                 if not response.geturl().startswith("https://"):
                     raise ValueError("Insecure model download")
+                headers = getattr(response, "headers", None)
+                raw_total = headers.get("Content-Length") if headers else None
+                expected_total = int(raw_total) if raw_total and raw_total.isdigit() else 0
+                if expected_total > limit:
+                    raise ValueError(f"{name} exceeds size limit")
+                next_quarter = 25
+                next_bytes = progress_step
                 # A normal read can wait for an entire buffer on a trickling stream.
                 while True:
                     chunk = response.read1(1024 * 1024)
@@ -64,9 +73,24 @@ def asset(cache, name, limit, digest, url):
                         raise TimeoutError(f"{name} download exceeded 30 minutes")
                     if not chunk:
                         break
-                    if out.tell() + len(chunk) > limit:
+                    written = out.tell() + len(chunk)
+                    if written > limit:
                         raise ValueError(f"{name} exceeds size limit")
                     out.write(chunk)
+                    if expected_total >= progress_min:
+                        pct = (written * 100) // expected_total
+                        if pct >= next_quarter:
+                            mb_done = written / (1024 * 1024)
+                            mb_all = expected_total / (1024 * 1024)
+                            readers.say(
+                                "Downloaded", "Завантажено",
+                                f" {name}: {min(100, (pct // 25) * 25)}% ({mb_done:.0f}/{mb_all:.0f} MB)",
+                            )
+                            next_quarter = ((pct // 25) + 1) * 25
+                    elif expected_total == 0 and written >= next_bytes:
+                        mb_done = written / (1024 * 1024)
+                        readers.say("Downloaded", "Завантажено", f" {name}: {mb_done:.0f} MB")
+                        next_bytes = ((written // progress_step) + 1) * progress_step
         verify_file(temp, temp.stat().st_size, digest)
         os.replace(temp, path)
         return path
