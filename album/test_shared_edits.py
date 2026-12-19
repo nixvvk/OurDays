@@ -560,4 +560,201 @@ class EventNameTests(unittest.TestCase):
      self.assertLessEqual(len(result[k]),40)
     previous=result
 
+class FaceGenerationTriggerTests(unittest.TestCase):
+ def setUp(self):
+  from hosting import people_generation as gen, people_input
+  from hosting.shared_edits import Admin, opened, store_suggestion
+  from hosting.uploads import UploadStore
+  self.gen=gen
+  self.people_input=people_input
+  self.opened=opened
+  self.store_suggestion=store_suggestion
+  self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+  self._open_dbs=[]
+  self.addCleanup(lambda:[c.close() for c in self._open_dbs])
+  (self.root/'assets').mkdir()
+  (self.root/'media').mkdir()
+  for n in ('1','2','3'):
+   (self.root/'media'/f'p{n}.jpg').write_bytes(b'JPEG-'+n.encode())
+  (self.root/'index.html').write_text('<html data-album-url="/assets/index.json">',encoding='utf-8')
+  (self.root/'assets/index.json').write_text(json.dumps({'years':[{'url':'/assets/year.json'}]}),encoding='utf-8')
+  (self.root/'assets/year.json').write_text(json.dumps({'events':[
+   {'id':'day-1','title':'Morning Walk','titleSource':'auto','start':'2024-05-01','end':'2024-05-01',
+    'photos':[{'id':'photo-1','date':'2024-05-01','src':'/media/p1.jpg'},
+              {'id':'photo-2','date':'2024-05-01','src':'/media/p2.jpg'}]},
+   {'id':'day-2','title':'Garden','start':'2024-05-02','end':'2024-05-02',
+    'photos':[{'id':'photo-3','date':'2024-05-02','src':'/media/p3.jpg'}]}]}),encoding='utf-8')
+  self.db_path=self.root/'edits.sqlite3'
+  self.store=Store(self.root,self.db_path)
+  self.uploads=UploadStore(self.root,self.db_path,start_worker=False)
+  self.addCleanup(self.uploads.close)
+  for obj in (self.store,self.uploads):
+   orig=obj.connect
+   obj.connect=lambda orig=orig:self._track(orig())
+  self.store.uploads=self.uploads
+  self.uploads.edits_store=self.store
+  self.admin=Admin(self.store)
+
+ def _track(self,con):
+  self._open_dbs.append(con)
+  return con
+
+ def revision(self):
+  with self.opened(self.db_path) as db:
+   return self.gen.revision(db)
+
+ def test_text_and_cover_edits_do_not_advance_face_revision(self):
+  before=self.revision()
+  snap_before=self.people_input.snapshot(self.admin).version
+  # Title, place, notes and auto-title recipes on a clean event do not touch face inputs.
+  with self.opened(self.db_path) as db,db:
+   event=next(e for e in self.store.events() if e['id']=='day-1')
+   db.execute('BEGIN IMMEDIATE')
+   suggestion={'title':'Sunny Walk','titleUk':'Прогулянка',
+               'recipe':{'pattern':'plain','wording':0,'slots':{}}}
+   self.assertTrue(self.store_suggestion(db,event,suggestion,0))
+  self.assertEqual(self.revision(),before)
+  self.store.save('day-1',{'title':'Harbor Walk','place':'Harbor','notes':'Clear sky','revision':1})
+  self.assertEqual(self.revision(),before)
+  with self.opened(self.db_path) as db,db:
+   db.execute("INSERT OR REPLACE INTO event_cover_vote(event,photo,delta,actor) VALUES('day-1','photo-2','{}','admin')")
+  self.assertEqual(self.revision(),before)
+  self.assertEqual(self.people_input.snapshot(self.admin).version,snap_before)
+
+  # Hiding a photo bumps revision; subsequent title/place/notes edits via INSERT OR REPLACE do not.
+  self.store.save('day-1',{'hiddenPhotos':['photo-1'],'revision':2})
+  after_hide=self.revision()
+  snap_hidden=self.people_input.snapshot(self.admin).version
+  self.assertGreater(after_hide,before)
+  self.assertNotEqual(snap_hidden,snap_before)
+  self.store.save('day-1',{'title':'Evening Harbor','place':'Pier','notes':'Windy','revision':3})
+  self.assertEqual(self.revision(),after_hide)
+  self.assertEqual(self.people_input.snapshot(self.admin).version,snap_hidden)
+
+  # Clearing hiddenPhotos via INSERT OR REPLACE alone must still advance revision.
+  with self.opened(self.db_path) as db,db:
+   payload=json.loads(db.execute("SELECT payload FROM edits WHERE id='day-1'").fetchone()[0])
+   payload['hiddenPhotos']=[]
+   db.execute("INSERT OR REPLACE INTO edits VALUES('day-1',?,4,'now')",(json.dumps(payload),))
+  after_unhide=self.revision()
+  self.assertEqual(after_unhide,after_hide+1)
+
+  # Deleting an event bumps revision; editing notes while deleted does not; restoring bumps revision.
+  self.store.save('day-2',{'deleted':True,'revision':0})
+  self.assertEqual(self.revision(),after_unhide+1)
+  self.store.save('day-2',{'notes':'Keep note while removed','revision':1})
+  self.assertEqual(self.revision(),after_unhide+1)
+  self.store.save('day-2',{'deleted':False,'revision':2},admin=True)
+  self.assertEqual(self.revision(),after_unhide+2)
+
+  # Deleting a text-only edits row is a no-op; deleting an active visibility row bumps revision.
+  with self.opened(self.db_path) as db,db:
+   db.execute("DELETE FROM edits WHERE id='day-2'")
+  self.assertEqual(self.revision(),after_unhide+2)
+  with self.opened(self.db_path) as db,db:
+   db.execute("INSERT INTO edits VALUES('day-3','{\"title\":\"Plain\"}',1,'now')")
+   self.assertEqual(self.gen.revision(db),after_unhide+2)
+   db.execute("UPDATE edits SET payload='{\"title\":\"Renamed\",\"cover\":\"photo-1\"}' WHERE id='day-3'")
+   self.assertEqual(self.gen.revision(db),after_unhide+2)
+   db.execute("UPDATE edits SET id='day-4' WHERE id='day-3'")
+   self.assertEqual(self.gen.revision(db),after_unhide+3)
+   db.execute("UPDATE edits SET payload='{\"deleted\":true}' WHERE id='day-4'")
+   self.assertEqual(self.gen.revision(db),after_unhide+4)
+   db.execute("DELETE FROM edits WHERE id='day-4'")
+   self.assertEqual(self.gen.revision(db),after_unhide+5)
+
+ def test_upload_event_and_folder_metadata_edits_preserve_face_revision(self):
+  trip_id='uploaded-event-trip-coast'
+  folder_id='uploaded-event-folder-box'
+  trip={'id':trip_id,'title':'Coast','titleSource':'auto','place':'Bay','notes':'','kind':'day',
+        'start':'2024-06-01','end':'2024-06-02','cover':'upload-a',
+        'photos':[{'id':'upload-a','date':'2024-06-01','people':[]}],'hiddenPhotos':[]}
+  folder={'id':folder_id,'title':'Box','titleSource':'person','place':'','notes':'','kind':'day',
+          'start':'','end':'','datePrecision':'unknown','cover':'upload-b',
+          'photos':[{'id':'upload-b','date':'','datePrecision':'unknown'}],'hiddenPhotos':[]}
+  before=self.revision()
+  with self.opened(self.db_path) as db,db:
+   db.execute('INSERT INTO upload_events VALUES(?,?)',(trip_id,json.dumps(trip)))
+   db.execute('INSERT INTO upload_folders VALUES(?,?)',(folder_id,json.dumps(folder)))
+  inserted=self.revision()
+  self.assertEqual(inserted,before+2)
+
+  # In-place regrouping rename/place/kind and timeline text/cover updates do not invalidate faces.
+  res=self.uploads.absorb_event(trip_id,trip_id,title='Summer Coast',place='Cove',kind='trip')
+  self.assertTrue(res['retitled'])
+  self.assertEqual(self.revision(),inserted)
+  with self.opened(self.db_path) as db,db:
+   for ident in (trip_id,folder_id):
+    row=json.loads(db.execute('SELECT payload FROM upload_timeline WHERE id=?',(ident,)).fetchone()[0])
+    row.update(title='Edited Title',notes='Added memory',place='New Place',cover='other-cover')
+    db.execute('UPDATE upload_timeline SET payload=? WHERE id=?',(json.dumps(row),ident))
+   folder_row=json.loads(db.execute('SELECT payload FROM upload_folders WHERE id=?',(folder_id,)).fetchone()[0])
+   folder_row['notes']='Replaced folder note'
+   db.execute('INSERT OR REPLACE INTO upload_folders VALUES(?,?)',(folder_id,json.dumps(folder_row)))
+  self.assertEqual(self.revision(),inserted)
+
+  # Real face-input mutations on upload_events and upload_folders still fence in-flight plans.
+  with self.opened(self.db_path) as db:
+   def expect_bump(fn):
+    cur=self.gen.revision(db)
+    draft=self.gen.Generation('a'*32,self.root,cur,())
+    with db:fn()
+    self.assertEqual(self.gen.revision(db),cur+1)
+    with self.assertRaises(self.gen.FaceRevisionChanged):draft(db)
+
+   expect_bump(lambda:db.execute(
+    "UPDATE upload_timeline SET payload=json_set(payload,'$.photos[0].people',json_array('Anna')) WHERE id=?",(trip_id,)))
+   expect_bump(lambda:db.execute(
+    "UPDATE upload_timeline SET payload=json_set(payload,'$.hiddenPhotos',json_array('upload-a')) WHERE id=?",(trip_id,)))
+   expect_bump(lambda:db.execute(
+    "UPDATE upload_events SET payload=json_set(payload,'$.deleted',json('true')) WHERE id=?",(trip_id,)))
+   expect_bump(lambda:db.execute(
+    "UPDATE upload_events SET payload=json_set(payload,'$.end','2024-06-03') WHERE id=?",(trip_id,)))
+   def replace_trip_end():
+    row=json.loads(db.execute('SELECT payload FROM upload_events WHERE id=?',(trip_id,)).fetchone()[0])
+    row['end']='2024-06-04'
+    db.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(trip_id,json.dumps(row)))
+   expect_bump(replace_trip_end)
+   expect_bump(lambda:db.execute(
+    "UPDATE upload_folders SET payload=json_set(payload,'$.datePrecision','year','$.start','1999') WHERE id=?",(folder_id,)))
+   expect_bump(lambda:db.execute(
+    "UPDATE upload_folders SET payload=json_set(payload,'$.end','1999') WHERE id=?",(folder_id,)))
+   def replace_folder_end():
+    row=json.loads(db.execute('SELECT payload FROM upload_folders WHERE id=?',(folder_id,)).fetchone()[0])
+    row['end']='2000'
+    db.execute('INSERT OR REPLACE INTO upload_folders VALUES(?,?)',(folder_id,json.dumps(row)))
+   expect_bump(replace_folder_end)
+   expect_bump(lambda:db.execute('DELETE FROM upload_timeline WHERE id=?',(folder_id,)))
+
+ def test_existing_unconditional_triggers_upgrade_idempotently_on_startup(self):
+  from hosting import processing_backup
+  # Simulate a database created with the old unconditional AFTER triggers.
+  with self.opened(self.db_path) as db,db:
+   for table in ('edits','upload_events','upload_folders'):
+    for op in ('INSERT','UPDATE','DELETE'):
+     db.execute(f'DROP TRIGGER IF EXISTS plan_on_{table}_{op}')
+     db.execute(f'''CREATE TRIGGER plan_on_{table}_{op} AFTER {op} ON {table}
+                    BEGIN UPDATE people_generation SET revision=revision+1; END''')
+   start_rev=self.gen.revision(db)
+   db.execute("INSERT INTO edits VALUES('legacy','{\"title\":\"Before upgrade\"}',1,'now')")
+   self.assertEqual(self.gen.revision(db),start_rev+1)
+   proof_before=processing_backup.proof(db)
+
+  # Re-opening Store and UploadStore upgrades the legacy triggers in place.
+  Store(self.root,self.db_path)
+  with self.opened(self.db_path) as db:
+   self.gen.observe(db)
+   schema_ver=db.execute('PRAGMA schema_version').fetchone()[0]
+   # Subsequent observe() calls perform zero DDL writes when triggers already match.
+   self.gen.observe(db)
+   self.assertEqual(db.execute('PRAGMA schema_version').fetchone()[0],schema_ver)
+   self.assertEqual(processing_backup.proof(db),proof_before)
+   upgraded_rev=self.gen.revision(db)
+   with db:
+    db.execute("INSERT OR REPLACE INTO edits VALUES('legacy','{\"title\":\"After upgrade\",\"notes\":\"Quiet\"}',2,'now')")
+   self.assertEqual(self.gen.revision(db),upgraded_rev)
+   with db:
+    db.execute("INSERT OR REPLACE INTO edits VALUES('legacy','{\"deleted\":true}',3,'now')")
+   self.assertEqual(self.gen.revision(db),upgraded_rev+1)
+
 if __name__=='__main__':unittest.main()
