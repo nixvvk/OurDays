@@ -97,7 +97,10 @@ def proxy_request(peer, headers, address, aliases):
 def home_handler(base, client_check=home_address):
     class Home(base):
         """The album as local_album.py serves it, for callers on the home network only."""
+        protocol_version = 'HTTP/1.1'
         def __init__(self, request, address, server):
+            if getattr(server, '_closing', False):
+                return
             # Each handshake runs on a separate client thread with a bounded wait.
             context = getattr(server, 'home_tls', None)
             if not context:

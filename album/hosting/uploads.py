@@ -102,6 +102,122 @@ def same_rendering(left,right):
  return max(b for _,b in grid.getextrema())<=12
 
 MATCH_BITS=8
+def _hash_bands(bits,width=64):
+ if width>64:
+  return ((0,bits&0xfffffff),(1,(bits>>28)&0xfffffff),(2,(bits>>56)&0xfffffff),(3,(bits>>84)&0xfffffff),
+   (4,(bits>>112)&0xfffffff),(5,(bits>>140)&0xfffffff),(6,(bits>>168)&0xfffffff),(7,(bits>>196)&0xfffffff),(8,bits>>224))
+ return ((0,bits&0x7f),(1,(bits>>7)&0x7f),(2,(bits>>14)&0x7f),(3,(bits>>21)&0x7f),
+  (4,(bits>>28)&0x7f),(5,(bits>>35)&0x7f),(6,(bits>>42)&0x7f),(7,(bits>>49)&0x7f),(8,bits>>56))
+
+class _BandHashDict(dict):
+ """Photo hash map synchronized with a 9-band pigeonhole LSH bucket index (exact for Hamming distance <= 8)."""
+ def __init__(self,width=64):
+  super().__init__()
+  self._lock=threading.RLock()
+  self.width=256 if width>64 else 64
+  self.buckets={}
+  self.max_rowid=0
+  self.pending_rowids=set()
+ def _reband(self,width):
+  with self._lock:
+   self.width=width;self.buckets.clear()
+   for key,bits in self.items():
+    for band in _hash_bands(bits,self.width):
+     self.buckets.setdefault(band,set()).add(key)
+ def add_hex(self,key,hex_value):
+  with self._lock:
+   if len(hex_value)>16 and self.width==64:self._reband(256)
+   self[key]=int(hex_value,16)
+ def __setitem__(self,key,bits):
+  with self._lock:
+   if bits>=(1<<64) and self.width==64:self._reband(256)
+   if key in self:
+    old=super().__getitem__(key)
+    if old==bits:return
+    for band in _hash_bands(old,self.width):
+     bucket=self.buckets.get(band)
+     if bucket is not None:
+      bucket.discard(key)
+      if not bucket:self.buckets.pop(band,None)
+   super().__setitem__(key,bits)
+   for band in _hash_bands(bits,self.width):
+    self.buckets.setdefault(band,set()).add(key)
+ def pop(self,key,*default):
+  with self._lock:
+   if key in self:
+    old=super().pop(key)
+    for band in _hash_bands(old,self.width):
+     bucket=self.buckets.get(band)
+     if bucket is not None:
+      bucket.discard(key)
+      if not bucket:self.buckets.pop(band,None)
+    return old
+   if default:return default[0]
+   raise KeyError(key)
+ def __delitem__(self,key):
+  self.pop(key)
+ def clear(self):
+  with self._lock:
+   super().clear();self.buckets.clear();self.max_rowid=0;self.pending_rowids.clear()
+ def candidates(self,bits,max_distance=MATCH_BITS):
+  with self._lock:
+   width=256 if bits>=(1<<64) or self.width>64 else 64
+   if width!=self.width:self._reband(256);width=256
+   seen=set();out=[];buckets=self.buckets
+   for band in _hash_bands(bits,width):
+    group=buckets.get(band)
+    if not group:continue
+    for key in group:
+     if key not in seen:
+      seen.add(key)
+      if (super().__getitem__(key)^bits).bit_count()<=max_distance:out.append(key)
+   return out
+
+def _within_bbox(plat,plon,qlat,qlon,limit_km):
+ max_dlat=limit_km/110.0
+ if abs(qlat-plat)>max_dlat:return False
+ max_lat=abs(plat)+max_dlat
+ if max_lat<85.0:
+  max_dlon=limit_km/(105.0*math.cos(math.radians(max_lat)))
+  if max_dlon<=60.0:
+   dlon=abs(qlon-plon)
+   if dlon>180.0:dlon=360.0-dlon
+   if dlon>max_dlon:return False
+ return True
+
+def _clone_events(evs):
+ out=[]
+ for e in evs:
+  c=e.copy()
+  c['photos']=[{**p,'people':p['people'].copy(),**({'selections':p['selections'].copy()} if 'selections' in p else {})}
+               if 'people' in p else p.copy() for p in e['photos']]
+  if 'hiddenPhotos' in c:c['hiddenPhotos']=list(c['hiddenPhotos'])
+  if 'absorbed' in c:c['absorbed']=[a.copy() for a in c['absorbed']]
+  out.append(c)
+ return out
+
+def ensure_upload_revision_triggers(con):
+ tables={r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+ if 'settings' not in tables:return
+ triggers={r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
+ pairs=(
+  ('upload_events','revision.uploads'),
+  ('upload_folders','revision.uploads'),
+  ('photo_dates','revision.grouping'),
+  ('removed_photos','revision.removed'),
+  ('import_operations','revision.people'),
+ )
+ seeded=set()
+ for table,rev_key in pairs:
+  if table not in tables:continue
+  seeded.add(rev_key)
+  for op in ('INSERT','UPDATE','DELETE'):
+   tname=f'rev_{table}_{op.lower()}'
+   if tname not in triggers:
+    con.execute(f"CREATE TRIGGER IF NOT EXISTS {tname} AFTER {op} ON {table} BEGIN INSERT INTO settings VALUES('{rev_key}','1','') ON CONFLICT(key) DO UPDATE SET value=value+1; END")
+ if seeded:
+  con.executemany("INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES(?,'1','')",[(k,) for k in sorted(seeded)])
+
 def similarity(a,b,*,max_hash_distance=MATCH_BITS,max_colour_rms=24):
  if abs(math.log(a['ratio']/b['ratio']))>.06:return None
  distance=(int(a['hash'],16)^int(b['hash'],16)).bit_count()
@@ -848,7 +964,7 @@ class UploadStore:
   self.webroot=Path(webroot);self.db=Path(db);self.root=self.db.parent/'uploads'
   for part in ('raw','images','originals'): (self.root/part).mkdir(parents=True,exist_ok=True)
   self.lock=threading.RLock();self.wake=threading.Event();self.stop=threading.Event()
-  self.match_hashes=None
+  self.match_hashes=None;self._removed_cache=None;self._events_cache=None;self._events_cache_lock=threading.RLock()
   self.index_ready=False;self.index_error='';self.base_key=None;self.base=[];self.manifest={};self._base_state=None
   self.reader_version='';self.reader_failed=False
   self.ocr_function=ocr_function;self.languages='eng';self.available=ocr_function is not None
@@ -912,6 +1028,7 @@ class UploadStore:
    try:from . import people_generation
    except ImportError:import people_generation
    people_generation.observe(con)
+   if _writable_db(self.db):ensure_upload_revision_triggers(con)
    # Remember activation across restarts. Losing the models must never switch protection off.
    root=Path(os.environ.get('OURDAYS_PRIVACY_DIR',self.db.parent/'privacy'))
    state=os.environ.get('OURDAYS_PRIVACY_STATE')
@@ -968,13 +1085,13 @@ class UploadStore:
   if self.thread:self.thread.join(timeout=70)
   if self.processing_thread:self.processing_thread.join(timeout=70)
   if self.screening:self.screening.close()
-  self.match_hashes=None
+  self.match_hashes=None;self._removed_cache=None;self._events_cache=None
  def read(self,url):
   p=(self.webroot/url.lstrip('/')).resolve()
   if not p.is_relative_to(self.webroot.resolve()):raise ValueError('Invalid album path')
   return json.loads(p.read_text(encoding='utf-8'))
  def load_base(self,con=None):
-  return copy.deepcopy(self._base_events(con))
+  return _clone_events(self._base_events(con))
  def _base_events(self,con=None):
   # The worker only reads this snapshot. External callers of load_base still get a copy.
   archive_key,archive_load=archive_readers()
@@ -1269,11 +1386,18 @@ class UploadStore:
 
  def build_match_hashes(self,con):
   # The same assets may be moved, dismissed, restored or published at any
-  # time. Only an immutable image hash belongs in this optional shortcut.
+  # time. Index every non-deleted row (including held-removed and dismissed
+  # items that undo can restore) so LSH never misses a returned photo.
   def hashes(sql):
-   return {key:int(value,16) for key,value in con.execute(sql) if value}
-  archive=hashes("SELECT id,json_extract(payload,'$.hash') FROM photo_fingerprints WHERE id NOT IN (SELECT id FROM removed_photos)")
-  uploads=hashes("SELECT id,json_extract(payload,'$.fingerprint.hash') FROM upload_files WHERE status NOT IN ('deleted','removed','duplicate','error')")
+   d=_BandHashDict();top=0
+   for rowid,key,pending,value in con.execute(sql):
+    if rowid>top:top=rowid
+    if value:d.add_hex(key,value)
+    elif pending:d.pending_rowids.add(rowid)
+   d.max_rowid=top
+   return d
+  archive=hashes("SELECT rowid,id,0,json_extract(payload,'$.hash') FROM photo_fingerprints WHERE id NOT IN (SELECT id FROM removed_photos)")
+  uploads=hashes("SELECT rowid,id,status IN ('queued','processing'),json_extract(payload,'$.fingerprint.hash') FROM upload_files WHERE status NOT IN ('deleted','duplicate','error')")
   return archive,uploads
 
  def prepare_matches(self,con):
@@ -1293,11 +1417,40 @@ class UploadStore:
     args=()
    fields='id,batch,status,payload' if upload else 'id,payload'
    if hashes is not None:
-    # Read eligible IDs again, including records that first became usable
-    # after warmup. A missing key always takes the full comparison path.
+    # Sync any records inserted or finished after warmup, then shortlist in sub-linear
+    # time via the 9-band pigeonhole LSH index without scanning all table IDs.
     known=hashes[upload];bits=int(fp['hash'],16)
-    ids=[key for key, in db.execute('SELECT id'+query,args)
-         if key not in known or (known[key]^bits).bit_count()<=MATCH_BITS]
+    if isinstance(known,_BandHashDict):
+     table='upload_files' if upload else 'photo_fingerprints'
+     if upload and known.pending_rowids:
+      pending=sorted(known.pending_rowids)
+      for r_id,key,st,val in db.execute(
+       "SELECT rowid,id,status,json_extract(payload,'$.fingerprint.hash') FROM upload_files WHERE rowid IN (SELECT value FROM json_each(?))",
+       (json.dumps(pending),)):
+       if val:
+        if st not in ('deleted','duplicate','error'):known.add_hex(key,val)
+        known.pending_rowids.discard(r_id)
+       elif st not in ('queued','processing'):
+        known.pending_rowids.discard(r_id)
+     top=db.execute('SELECT coalesce(max(rowid),0) FROM '+table).fetchone()[0]
+     if top>known.max_rowid:
+      if upload:
+       for r_id,key,st,val in db.execute(
+        "SELECT rowid,id,status,json_extract(payload,'$.fingerprint.hash') FROM upload_files WHERE rowid>? AND status NOT IN ('deleted','duplicate','error')",
+        (known.max_rowid,)):
+        if val:known.add_hex(key,val)
+        elif st in ('queued','processing'):known.pending_rowids.add(r_id)
+      else:
+       for r_id,key,val in db.execute(
+        "SELECT rowid,id,json_extract(payload,'$.hash') FROM photo_fingerprints WHERE rowid>? AND id NOT IN (SELECT id FROM removed_photos)",
+        (known.max_rowid,)):
+        if val:known.add_hex(key,val)
+      known.max_rowid=top
+     ids=known.candidates(bits,MATCH_BITS)
+     if upload and row['id'] in ids:ids.remove(row['id'])
+    else:
+     ids=[key for key, in db.execute('SELECT id'+query,args)
+          if key not in known or (known[key]^bits).bit_count()<=MATCH_BITS]
     if not ids:return []
     query+=' AND id IN (SELECT value FROM json_each(?))'
     args+=(json.dumps(ids),)
@@ -1506,8 +1659,11 @@ class UploadStore:
       for old in prior:
        con.execute("UPDATE upload_files SET payload=json_remove(payload,'$.retryStorage') WHERE id=?",(old,))
        con.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?',(old,))
-   if self.match_hashes is not None and status in ('ready','document','similar'):
-    try:self.match_hashes[1][ident]=int(data['fingerprint']['hash'],16)
+   if self.match_hashes is not None and status not in ('deleted','duplicate','error') and data.get('fingerprint',{}).get('hash'):
+    try:
+     target=self.match_hashes[1]
+     if isinstance(target,_BandHashDict):target.add_hex(ident,data['fingerprint']['hash'])
+     elif status in ('ready','document','similar','published'):target[ident]=int(data['fingerprint']['hash'],16)
     except MemoryError:self.match_hashes=None
    if verified is False:prior.append(ident)
    for old in prior:
@@ -1887,43 +2043,79 @@ class UploadStore:
   con.execute('INSERT OR REPLACE INTO removed_photos VALUES(?,?,?,?)',(photo_id,sha,json.dumps(fp) if fp else None,dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')))
  def removed_match(self,fp,con=None):
   """ID of a removed photo with the same pixels, or one that looks the same (re-saved or re-exported copy)."""
+  in_tx=con is not None and con.in_transaction
   with closing(self.connect()) if con is None else nullcontext(con) as db:
-   rows=db.execute('SELECT id,fingerprint FROM removed_photos WHERE fingerprint IS NOT NULL').fetchall()
-  for r in rows:
-   other=json.loads(r['fingerprint'])
-   if other.get('pixels')==fp['pixels']:return r['id']
-  for r in rows:
-   other=json.loads(r['fingerprint'])
-   score=similarity(fp,other) if 'rgb' in other else None
-   if score is not None and score<REMOVED_SIMILARITY:return r['id']
+   rev=None
+   if not in_tx:
+    with suppress(sqlite3.OperationalError):
+     r=db.execute("SELECT value FROM settings WHERE key='revision.removed'").fetchone()
+     if r:rev=r[0]
+   stamp=('rev',rev) if rev is not None else ('cnt',db.execute('SELECT count(*),coalesce(max(rowid),0) FROM removed_photos').fetchone())
+   cached=self._removed_cache
+   if not in_tx and cached is not None and cached[0]==stamp:
+    by_pixels,hashes,entries=cached[1],cached[2],cached[3]
+   else:
+    rows=db.execute('SELECT id,fingerprint FROM removed_photos WHERE fingerprint IS NOT NULL').fetchall()
+    by_pixels={};hashes=_BandHashDict();entries={}
+    for idx,r in enumerate(rows):
+     ident=r['id']
+     other=json.loads(r['fingerprint'])
+     px=other.get('pixels')
+     if px is not None:by_pixels.setdefault(px,ident)
+     if 'rgb' in other and 'hash' in other and 'ratio' in other:
+      hashes.add_hex(ident,other['hash'])
+      entries[ident]=(idx,ident,other)
+    if not in_tx:
+     self._removed_cache=(stamp,by_pixels,hashes,entries)
+  px=fp.get('pixels')
+  if px is not None and px in by_pixels:return by_pixels[px]
+  if 'hash' not in fp or 'rgb' not in fp or 'ratio' not in fp:return None
+  hits=hashes.candidates(int(fp['hash'],16),MATCH_BITS)
+  if not hits:return None
+  for _,ident,other in sorted((entries[k] for k in hits),key=lambda item:item[0]):
+   score=similarity(fp,other)
+   if score is not None and score<REMOVED_SIMILARITY:return ident
   return None
  def load_world(self):
   """The map of countries from the site folder; read again when a deploy replaces the file."""
   path=self.webroot/'world.json';stamp=path.stat().st_mtime_ns if path.exists() else 0
   if getattr(self,'world_stamp',None)!=stamp:
    self.world=json.loads(path.read_text(encoding='utf-8')).get('features',[]) if stamp else [];self.world_stamp=stamp;self.world_names={f['properties']['name'] for f in self.world}
+   shapes=[]
+   for feature in self.world:
+    name=feature['properties']['name']
+    g=feature['geometry'];parts=[g['coordinates']] if g['type']=='Polygon' else g['coordinates']
+    for rings in parts:
+     if not rings or not rings[0]:continue
+     outer=rings[0]
+     ox=[pt[0] for pt in outer];oy=[pt[1] for pt in outer]
+     holes=[]
+     for h in rings[1:]:
+      if not h:continue
+      hx=[pt[0] for pt in h];hy=[pt[1] for pt in h]
+      holes.append(((min(hx),min(hy),max(hx),max(hy)),h))
+     shapes.append((name,(min(ox),min(oy),max(ox),max(oy)),outer,holes))
+   self.world_shapes=shapes
   return self.world
  def country(self,photo):
   if 'lat' not in photo:return ''
   self.load_world()
   x,y=photo['lon'],photo['lat']
-  for feature in self.world:
-   g=feature['geometry'];parts=[g['coordinates']] if g['type']=='Polygon' else g['coordinates']
-   for rings in parts:
-    if point_inside(x,y,rings[0]) and not any(point_inside(x,y,r) for r in rings[1:]):return feature['properties']['name']
+  for name,(x0,y0,x1,y1),outer,holes in self.world_shapes:
+   if not (x0<=x<=x1 and y0<=y<=y1):continue
+   if point_inside(x,y,outer) and not any(hx0<=x<=hx1 and hy0<=y<=hy1 and point_inside(x,y,h) for (hx0,hy0,hx1,hy1),h in holes):return name
   # The outlines are coarse and cut off points on the coast (much of a seaside city): take the nearest outline within COAST_KM.
   best=(COAST_KM,'');kx=111.32*math.cos(math.radians(y));reach=COAST_KM/111.32+.01
-  for feature in self.world:
-   g=feature['geometry'];parts=[g['coordinates']] if g['type']=='Polygon' else g['coordinates']
-   for rings in parts:
-    ring=rings[0]
-    for i in range(len(ring)-1):
-     (ax,ay),(bx,by)=ring[i][:2],ring[i+1][:2]
-     if min(ay,by)-reach>y or max(ay,by)+reach<y or abs(min(ax,bx)-x)>5 and abs(max(ax,bx)-x)>5 and not min(ax,bx)<x<max(ax,bx):continue
-     px,py=(ax-x)*kx,(ay-y)*111.32;qx,qy=(bx-x)*kx,(by-y)*111.32;dx,dy=qx-px,qy-py
-     s=max(0,min(1,-(px*dx+py*dy)/(dx*dx+dy*dy))) if dx or dy else 0
-     d=math.hypot(px+s*dx,py+s*dy)
-     if d<best[0]:best=(d,feature['properties']['name'])
+  for name,(x0,y0,x1,y1),ring,_ in self.world_shapes:
+   if y0-reach>y or y1+reach<y:continue
+   if not (x0<=x<=x1) and abs(x0-x)>5 and abs(x1-x)>5:continue
+   for i in range(len(ring)-1):
+    (ax,ay),(bx,by)=ring[i][:2],ring[i+1][:2]
+    if min(ay,by)-reach>y or max(ay,by)+reach<y or abs(min(ax,bx)-x)>5 and abs(max(ax,bx)-x)>5 and not min(ax,bx)<x<max(ax,bx):continue
+    px,py=(ax-x)*kx,(ay-y)*111.32;qx,qy=(bx-x)*kx,(by-y)*111.32;dx,dy=qx-px,qy-py
+    s=max(0,min(1,-(px*dx+py*dy)/(dx*dx+dy*dy))) if dx or dy else 0
+    d=math.hypot(px+s*dx,py+s*dy)
+    if d<best[0]:best=(d,name)
   return best[1]
  def country_names(self):
   self.load_world();return self.world_names
@@ -1933,13 +2125,24 @@ class UploadStore:
  @staticmethod
  def near_events(p,events):
   """Events that already hold photos of this photo's day within 35 km of it, and the event with the closest located photo."""
-  day=p['date'][:10];candidates=[];nearest=None
+  if 'lat' not in p or 'lon' not in p:return [],None
+  plat,plon=p['lat'],p['lon']
+  day=p['date'][:10];candidates=[];nearest=None;best_km=float('inf')
   for e in events:
    if e.get('datePrecision'):continue
-   ds=[distance(p,q) for q in e['photos'] if 'lat' in q];ds=[d for d in ds if d is not None]
-   closest=min(ds) if ds else None
-   if closest is not None and (nearest is None or closest<nearest[0]):nearest=(closest,e)
-   if e['start']<=day<=e['end'] and closest is not None and closest<35:candidates.append(e)
+   same_day=e['start']<=day<=e['end']
+   limit_km=max(35.0,best_km) if same_day else best_km
+   closest=None;cur_limit=limit_km
+   for q in e['photos']:
+    if 'lat' not in q or 'lon' not in q:continue
+    if cur_limit!=float('inf') and not _within_bbox(plat,plon,q['lat'],q['lon'],cur_limit):continue
+    d=distance(p,q)
+    if d is not None and (closest is None or d<closest):
+     closest=d
+     if d<cur_limit:cur_limit=max(35.0,d) if same_day else d
+   if closest is not None and (nearest is None or closest<nearest[0]):
+    nearest=(closest,e);best_km=closest
+   if same_day and closest is not None and closest<35:candidates.append(e)
   return candidates,nearest
  # --- uploads held back at upload time: the administrator's inbox ---------------------------------------------
  def held(self,album):
@@ -2056,35 +2259,49 @@ class UploadStore:
  def held_return(self,batch,keep=frozenset()):
   """Undo one step on the held list. Uploads set aside in it are held again. Frames it added behind a photo leave the
   album and their stacks and are held again, except those in `keep` (photos an administrator has hidden since)."""
-  with self.lock,closing(self.connect()) as con,con:
-   con.execute('BEGIN IMMEDIATE')
-   back=con.execute("UPDATE upload_files SET status=json_extract(payload,'$.held.as'),payload=json_remove(payload,'$.held','$.reason') WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).rowcount
-   ids={'upload-'+r[0] for r in con.execute("SELECT id FROM upload_files WHERE status='published' AND json_extract(payload,'$.held.batch')=?",(batch,))}-set(keep)
-   if ids:
-    if con.execute("SELECT 1 FROM sqlite_master WHERE name='processing_job'").fetchone():
-     try:from . import processing
-     except ImportError:import processing
-     processing.invalidate(con,ids)
-    for ident,payload in con.execute('SELECT id,payload FROM upload_timeline').fetchall():
-     e=json.loads(payload)
-     if not any(p['id'] in ids for p in e['photos']):continue
-     e['photos']=[p for p in e['photos'] if p['id'] not in ids];e['hiddenPhotos']=[h for h in e.get('hiddenPhotos',[]) if h not in ids]
-     if not e['photos']:con.execute('DELETE FROM upload_timeline WHERE id=?',(ident,));continue
-     e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10]
-     if e.get('cover') not in {p['id'] for p in e['photos']}:e['cover']=e['photos'][0]['id']
-     con.execute('UPDATE upload_timeline SET payload=? WHERE id=?',(json.dumps(e),ident))
-    try:found=con.execute('SELECT id,cover,alternate,members FROM photo_stacks').fetchall()
-    except sqlite3.OperationalError:found=[]
-    for ident,cover,alternate,members in found:
-     members=json.loads(members) if members else [cover,alternate];left=[i for i in members if i not in ids]
-     if len(left)==len(members):continue
-     if len(left)<2:con.execute('DELETE FROM photo_stacks WHERE id=?',(ident,));continue
-     shown=cover if cover in left else left[0];others=[i for i in left if i!=shown]
-     con.execute('UPDATE photo_stacks SET cover=?,alternate=?,members=? WHERE id=?',(shown,others[0],json.dumps([shown,*others]),ident))
-    for photo in ids:
-     con.execute("""UPDATE upload_files SET status=json_extract(payload,'$.held.as'),
-      payload=json_remove(CASE WHEN json_extract(payload,'$.held.recheck') THEN
-        json_set(payload,'$.privacy','hold') ELSE payload END,'$.held') WHERE id=?""",(photo[7:],))
+  with self.lock:
+   restored_hashes=[]
+   with closing(self.connect()) as con,con:
+    con.execute('BEGIN IMMEDIATE')
+    restored_hashes.extend(con.execute("SELECT id,json_extract(payload,'$.fingerprint.hash') FROM upload_files WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).fetchall())
+    back=con.execute("UPDATE upload_files SET status=json_extract(payload,'$.held.as'),payload=json_remove(payload,'$.held','$.reason') WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).rowcount
+    ids={'upload-'+r[0] for r in con.execute("SELECT id FROM upload_files WHERE status='published' AND json_extract(payload,'$.held.batch')=?",(batch,))}-set(keep)
+    if ids:
+     if con.execute("SELECT 1 FROM sqlite_master WHERE name='processing_job'").fetchone():
+      try:from . import processing
+      except ImportError:import processing
+      processing.invalidate(con,ids)
+     for ident,payload in con.execute('SELECT id,payload FROM upload_timeline').fetchall():
+      e=json.loads(payload)
+      if not any(p['id'] in ids for p in e['photos']):continue
+      e['photos']=[p for p in e['photos'] if p['id'] not in ids];e['hiddenPhotos']=[h for h in e.get('hiddenPhotos',[]) if h not in ids]
+      if not e['photos']:con.execute('DELETE FROM upload_timeline WHERE id=?',(ident,));continue
+      e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10]
+      if e.get('cover') not in {p['id'] for p in e['photos']}:e['cover']=e['photos'][0]['id']
+      con.execute('UPDATE upload_timeline SET payload=? WHERE id=?',(json.dumps(e),ident))
+     try:found=con.execute('SELECT id,cover,alternate,members FROM photo_stacks').fetchall()
+     except sqlite3.OperationalError:found=[]
+     for ident,cover,alternate,members in found:
+      members=json.loads(members) if members else [cover,alternate];left=[i for i in members if i not in ids]
+      if len(left)==len(members):continue
+      if len(left)<2:con.execute('DELETE FROM photo_stacks WHERE id=?',(ident,));continue
+      shown=cover if cover in left else left[0];others=[i for i in left if i!=shown]
+      con.execute('UPDATE photo_stacks SET cover=?,alternate=?,members=? WHERE id=?',(shown,others[0],json.dumps([shown,*others]),ident))
+     for photo in ids:
+      uid=photo[7:]
+      hrow=con.execute("SELECT json_extract(payload,'$.fingerprint.hash') FROM upload_files WHERE id=?",(uid,)).fetchone()
+      if hrow and hrow[0]:restored_hashes.append((uid,hrow[0]))
+      con.execute("""UPDATE upload_files SET status=json_extract(payload,'$.held.as'),
+       payload=json_remove(CASE WHEN json_extract(payload,'$.held.recheck') THEN
+         json_set(payload,'$.privacy','hold') ELSE payload END,'$.held') WHERE id=?""",(uid,))
+   if self.match_hashes is not None and restored_hashes:
+    try:
+     target=self.match_hashes[1]
+     for ident,hval in restored_hashes:
+      if hval:
+       if isinstance(target,_BandHashDict):target.add_hex(ident,hval)
+       else:target[ident]=int(hval,16)
+    except MemoryError:self.match_hashes=None
   return {'returned':back,'taken':len(ids)}
  def held_add(self,ident,members,prefer='',*,privacy_checked=False,date=''):
   """An administrator adds one held photo to the album, naming the people in it. It goes into the event that already
@@ -2265,8 +2482,9 @@ class UploadStore:
   dated=self.date_events() if rules is None else set()
   for e in everything:
    if e['id'] in dated or e.get('deleted') or e.get('datePrecision') or not e['photos']:continue
-   g={'target':e['id'],'place':e.get('place',''),'kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photoIds':[],'start':D(e['start']),'end':D(e['end']),'photos':[q for q in e['photos'] if q['id'] not in e.get('hiddenPhotos',())]}
-   g['manualGroup']=bool(e.get('manualGroup'))
+   visible_photos=[q for q in e['photos'] if q['id'] not in e.get('hiddenPhotos',())]
+   lats=[q['lat'] for q in visible_photos if located(q)]
+   g={'target':e['id'],'place':e.get('place',''),'kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photoIds':[],'start':D(e['start']),'end':D(e['end']),'photos':visible_photos,'manualGroup':bool(e.get('manualGroup')),'_min_lat':min(lats) if lats else None,'_max_lat':max(lats) if lats else None}
    pool.append(g);by_id[e['id']]=g
    # A place name the album already uses within about 20 km names a new event better than the country does.
    if g['place'] and g['place'] not in (PLACE_UNSET,NO_LOCATION):
@@ -2277,20 +2495,44 @@ class UploadStore:
    for a in (-.2,-.1,0,.1,.2):
     for b in (-.2,-.1,0,.1,.2):
      hit=cells.get((round(p['lat']+a,1),round(p['lon']+b,1)))
-     if hit and distance(p,hit[0])<20 and (best is None or distance(p,hit[0])<best[0]):best=(distance(p,hit[0]),hit[1])
+     if hit:
+      d=distance(p,hit[0])
+      if d<20 and (best is None or d<best[0]):best=(d,hit[1])
    return best[1] if best else (self.country(p) or '')
-  def reach(g,p):
-   ds=[distance(p,q) for q in g['photos'] if located(q)];return min(ds) if ds else None
+  def reach(g,p,limit_km=float('inf')):
+   if g.get('_min_lat') is None:return None
+   plat,plon=p['lat'],p['lon']
+   if limit_km!=float('inf'):
+    pad=limit_km/110.0
+    if plat<g['_min_lat']-pad or plat>g['_max_lat']+pad:return None
+   best=None;cur=limit_km
+   for q in g['photos']:
+    if not located(q):continue
+    if cur!=float('inf') and not _within_bbox(plat,plon,q['lat'],q['lon'],cur):continue
+    d=distance(p,q)
+    if d is not None and (best is None or d<best):
+     best=d
+     if d<cur:cur=d
+   return best
   def within(g,p,km):
-   r=reach(g,p);return r is not None and r<km
+   r=reach(g,p,km);return r is not None and r<km
   def closest(groups,p):
-   ranked=sorted(((reach(g,p),n) for n,g in enumerate(groups)),key=lambda r:(r[0] is None,r[0] or 0,r[1]))
-   return groups[ranked[0][1]] if ranked else None
+   if not groups:return None
+   best_g=groups[0];best_d=None;cur=float('inf')
+   for g in groups:
+    r=reach(g,p,cur)
+    if r is not None and (best_d is None or r<best_d):
+     best_d=r;best_g=g;cur=r
+   return best_g
   def put(g,p):
    d=D(p['date'][:10]);g['photoIds'].append(p['id'].removeprefix('upload-'));g['photos'].append(p)
    g['start']=min(g['start'],d) if g['start'] else d;g['end']=max(g['end'],d) if g['end'] else d
+   if located(p):
+    lat=p['lat']
+    g['_min_lat']=lat if g.get('_min_lat') is None else min(g['_min_lat'],lat)
+    g['_max_lat']=lat if g.get('_max_lat') is None else max(g['_max_lat'],lat)
   def fresh(**kw):
-   g={'target':'','id':'','title':'','name':'','place':'','kind':'day','photoIds':[],'start':None,'end':None,'photos':[],**kw};pool.append(g);return g
+   g={'target':'','id':'','title':'','name':'','place':'','kind':'day','photoIds':[],'start':None,'end':None,'photos':[],'_min_lat':None,'_max_lat':None,**kw};pool.append(g);return g
   def week(home,d):
    mon=d-dt.timedelta(days=d.weekday());a=max(mon,dt.date(d.year,1,1),D(home['from']));b=min(mon+dt.timedelta(days=6),dt.date(d.year,12,31),D(home['until']))
    ident='uploaded-event-week-%s-%s'%(re.sub('[^a-z0-9-]','',home['id'].lower()) or 'home',a.isoformat())
@@ -2610,34 +2852,73 @@ class UploadStore:
  def date_events(self,con=None):
   with closing(self.connect()) if con is None else nullcontext(con) as db:
    return {i for i, in db.execute('SELECT source FROM photo_dates UNION SELECT target FROM photo_dates')}
- def events(self,con=None):
-  events={e['id']:e for e in self.load_base(con)}
-  with closing(self.connect()) if con is None else nullcontext(con) as db:
-   for row in db.execute('SELECT payload FROM upload_timeline ORDER BY id'):
-    e=json.loads(row[0])
-    names=self.country_names()
-    for p in e['photos']:
-     if p.get('country') not in names and p.get('country')!=NO_LOCATION:p['country']=self.country_from_place(p.get('place')) or p.get('country')
-    if e['id'] in events:
-     target=events[e['id']];target['photos']+=e['photos'];target['photos'].sort(key=lambda p:p['date'])
-     target['hiddenPhotos']=list(dict.fromkeys(list(target.get('hiddenPhotos',[]))+e.get('hiddenPhotos',[])))
-     target['start']=min(target['start'],e['start']);target['end']=max(target['end'],e['end'])
-    else:events[e['id']]=e
-   try:from . import date_edits
-   except ImportError:import date_edits
-   date_edits.project(db,events)
-   if getattr(self,'edits_store',None):
-    for ident,edit in self.edits_store.all(db).items():
-     if ident in events:
-      self.edits_store.apply_title(events[ident],edit)
-      if 'deleted' in edit:events[ident]['deleted']=edit['deleted']
-      # A hidden list carried on the upload row (by a move, merge or absorb) stays in force next to the saved edit:
-      # only the admin page takes a photo out of both.
-      if 'hiddenPhotos' in edit:
-       have={p['id'] for p in events[ident]['photos']}
-       events[ident]['hiddenPhotos']=list(dict.fromkeys(list(edit['hiddenPhotos'])+[h for h in events[ident].get('hiddenPhotos',[]) if h in have]))
-    self.edits_store.apply_holds(events.values(),db)
+ def _events_cache_key(self,con):
+  archive_key_fn,_=archive_readers()
+  try:
+   revs=dict(con.execute("SELECT key,value FROM settings WHERE (key>='revision.' AND key<'revision/') OR key IN ('archive.folded','generation')"))
+  except sqlite3.OperationalError:
+   revs=None
+  if revs is not None and 'archive.folded' in revs:
+   bkey='db:'+json.loads(revs['archive.folded'])['at']
+  else:
+   bkey=archive_key_fn(self.webroot,con)
+  if bkey!=self.base_key or self._base_state is None or self._base_state[0]!=bkey:
+   self._base_events()
+   bkey=self.base_key
+  self.load_world()
+  if revs is None or 'revision.uploads' not in revs or 'revision.grouping' not in revs:
+   return None
+  store=getattr(self,'edits_store',None)
+  if store is not None and ('revision.edits' not in revs or 'revision.holds' not in revs):
+   return None
+  return (bkey,self.world_stamp,revs.get('generation'),revs['revision.uploads'],revs['revision.grouping'],
+          revs.get('revision.edits') if store is not None else None,
+          revs.get('revision.holds') if store is not None else None)
+ def _build_events_on(self,db):
+  events={e['id']:e for e in self.load_base(db)}
+  names=self.country_names()
+  for row in db.execute('SELECT payload FROM upload_timeline ORDER BY id'):
+   e=json.loads(row[0])
+   for p in e['photos']:
+    if p.get('country') not in names and p.get('country')!=NO_LOCATION:p['country']=self.country_from_place(p.get('place')) or p.get('country')
+   if e['id'] in events:
+    target=events[e['id']];target['photos']+=e['photos'];target['photos'].sort(key=lambda p:p['date'])
+    target['hiddenPhotos']=list(dict.fromkeys(list(target.get('hiddenPhotos',[]))+e.get('hiddenPhotos',[])))
+    target['start']=min(target['start'],e['start']);target['end']=max(target['end'],e['end'])
+   else:events[e['id']]=e
+  try:from . import date_edits
+  except ImportError:import date_edits
+  date_edits.project(db,events)
+  if getattr(self,'edits_store',None):
+   for ident,edit in self.edits_store.all(db).items():
+    if ident in events:
+     self.edits_store.apply_title(events[ident],edit)
+     if 'deleted' in edit:events[ident]['deleted']=edit['deleted']
+     # A hidden list carried on the upload row (by a move, merge or absorb) stays in force next to the saved edit:
+     # only the admin page takes a photo out of both.
+     if 'hiddenPhotos' in edit:
+      have={p['id'] for p in events[ident]['photos']}
+      events[ident]['hiddenPhotos']=list(dict.fromkeys(list(edit['hiddenPhotos'])+[h for h in events[ident].get('hiddenPhotos',[]) if h in have]))
+   self.edits_store.apply_holds(events.values(),db)
   return sorted(events.values(),key=lambda e:(e['start'],e['end']),reverse=True)
+ def _events_readonly(self):
+  with closing(self.connect()) as con:
+   cache_key=self._events_cache_key(con)
+   if cache_key is not None:
+    cached=self._events_cache
+    if cached is not None and cached[0]==cache_key:return cached[1]
+  with self._events_cache_lock:
+   with closing(self.connect()) as con:
+    cache_key=self._events_cache_key(con)
+    if cache_key is not None and self._events_cache is not None and self._events_cache[0]==cache_key:
+     return self._events_cache[1]
+    result=self._build_events_on(con)
+    if cache_key is not None and self._events_cache_key(con)==cache_key:
+     self._events_cache=(cache_key,result)
+    return result
+ def events(self,con=None):
+  if con is not None:return self._build_events_on(con)
+  return _clone_events(self._events_readonly())
  def name_use(self):
   """How many photos carry each person name (as the photo library or an upload wrote it), hidden photos included."""
   use={}

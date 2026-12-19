@@ -458,6 +458,121 @@ class HomeAlbumTests(unittest.TestCase):
    with self.assertRaisesRegex(SystemExit,'OpenSSL'):self.start(https=True)
   self.assertEqual(list(self.folder.iterdir()),[])
 
+ def test_first_archive_media_and_year_json_visibility_gating(self):
+  from hosting import shared_edits
+  server,_=self.start()
+  self.stop(*self.servers.pop())
+
+  web=self.folder/'web'
+  (web/'media/keep.jpg').write_bytes(local_album.picture(11,'2025-06-01T10:00:00'))
+  (web/'media/secret.jpg').write_bytes(local_album.picture(12,'2025-06-01T10:05:00'))
+  (web/'media/gone.jpg').write_bytes(local_album.picture(13,'2025-06-02T14:00:00'))
+  year_payload={'events':[
+   {'id':'arch-ev-1','title':'Lantern Quay','place':'Acorn Quay','kind':'day','start':'2025-06-01','end':'2025-06-01','cover':'arch-keep',
+    'photos':[
+     {'id':'arch-keep','src':'/media/keep.jpg','preview':'/media/keep.jpg','thumb':'/media/keep.jpg',
+      'date':'2025-06-01T10:00:00','country':'Farland','place':'Acorn Quay','people':['Kit']},
+     {'id':'arch-secret','src':'/media/secret.jpg','preview':'/media/secret.jpg','thumb':'/media/secret.jpg',
+      'date':'2025-06-01T10:05:00','country':'Farland','place':'Secret Cove','lat':51.5123,'lon':-0.1234,'people':['Ivy']}
+    ]},
+   {'id':'arch-ev-2','title':'Old Draft Walk','place':'North Pier','kind':'day','start':'2025-06-02','end':'2025-06-02','cover':'arch-gone',
+    'photos':[
+     {'id':'arch-gone','src':'/media/gone.jpg','preview':'/media/gone.jpg','thumb':'/media/gone.jpg',
+      'date':'2025-06-02T14:00:00','country':'Farland','place':'North Pier','people':['Pip']}
+    ]}
+  ]}
+  (web/'assets/year-2025.json').write_text(json.dumps(year_payload),encoding='utf-8')
+  manifest={'schema':2,'totalPhotos':3,'totalEvents':2,
+            'years':[{'year':'2025','url':'/assets/year-2025.json','photos':3,'events':2,'places':{'Farland':3},'facets':{'Farland':{'kit':1,'ivy':1,'pip':1}}}]}
+  (web/'assets/manifest.json').write_text(json.dumps(manifest),encoding='utf-8')
+
+  server,_=self.start(catalog='/assets/manifest.json')
+  port=server.server_port
+  with server.store.connect() as db:
+   db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',('ivy','Ivy',shared_edits.hash_password('made-up password 9'),shared_edits.now(),shared_edits.now()))
+
+  def request(method,path,payload=None,headers=None):
+   con=http.client.HTTPConnection('127.0.0.1',port,timeout=20)
+   try:
+    hdrs=dict(headers or {})
+    body=None
+    if payload is not None:
+     body=json.dumps(payload).encode('utf-8')
+     hdrs['Content-Type']='application/json'
+    con.request(method,path,body=body,headers=hdrs)
+    r=con.getresponse()
+    return r.status,dict(r.getheaders()),r.read()
+   finally:
+    con.close()
+
+  # 1. While visible, first-archive media serves 200 with no-store + ETag and 304 (without Content-Length) on If-None-Match.
+  st,hdrs,img=request('GET','/media/secret.jpg')
+  self.assertEqual((st,hdrs.get('Cache-Control')),(200,'no-store'));self.assertGreater(len(img),100)
+  secret_etag=hdrs.get('ETag');self.assertTrue(secret_etag)
+  st304,hdrs304,empty=request('GET','/media/secret.jpg',headers={'If-None-Match':secret_etag})
+  self.assertEqual((st304,empty,hdrs304.get('Content-Length')),(304,b'',None))
+  self.assertEqual(len(json.loads(request('GET','/assets/year-2025.json')[2])['events']),2)
+
+  # 2. Sign in as administrator, hide arch-secret, and delete arch-ev-2.
+  st,login_hdrs,_=request('POST','/api/admin/login',{'name':'Ivy','password':'made-up password 9'})
+  self.assertEqual(st,200)
+  cookie=login_hdrs['Set-Cookie'].split(';',1)[0]
+  self.assertEqual(request('POST','/api/events/arch-ev-1',{'revision':0,'hiddenPhotos':['arch-secret']})[0],200)
+  self.assertEqual(request('POST','/api/events/arch-ev-2',{'revision':0,'deleted':True})[0],200)
+
+  # Unauthenticated viewers immediately get 404 on hidden & deleted-event media (even with If-None-Match or altered letter case!),
+  # while visible /media/keep.jpg stays 200 (no-store) and raw /assets/*.json strips hidden metadata, GPS, tags, and counts.
+  self.assertEqual(request('GET','/media/secret.jpg',headers={'If-None-Match':secret_etag})[0],404)
+  self.assertEqual(request('GET','/media/gone.jpg')[0],404)
+  for case_path in ('/Media/secret.jpg','/media/SECRET.JPG','/Media/gone.jpg','/Media/keep.jpg','/Assets/year-2025.json','/assets/YEAR-2025.JSON','/Assets/manifest.json'):
+   self.assertEqual(request('GET',case_path)[0],404,case_path)
+  st_keep,keep_hdrs,_=request('GET','/media/keep.jpg')
+  self.assertEqual((st_keep,keep_hdrs.get('Cache-Control')),(200,'no-store'))
+
+  # Updating assets/year-2025.json on disk to reference a new file inside already-deleted arch-ev-2
+  # (without changing any database fingerprint!) must immediately block that new media path too.
+  (web/'media/newly-listed.jpg').write_bytes(local_album.picture(14,'2025-06-02T15:00:00'))
+  updated_year=copy.deepcopy(year_payload) if 'copy' in globals() else json.loads(json.dumps(year_payload))
+  updated_year['events'][1]['photos'].append({
+   'id':'arch-newly-listed','src':'/media/newly-listed.jpg','preview':'/media/newly-listed.jpg','thumb':'/media/newly-listed.jpg',
+   'date':'2025-06-02T15:00:00','country':'Farland','place':'North Pier','people':['Pip']
+  })
+  (web/'assets/year-2025.json').write_text(json.dumps(updated_year),encoding='utf-8')
+  self.assertEqual(request('GET','/media/newly-listed.jpg')[0],404)
+  (web/'assets/year-2025.json').write_text(json.dumps(year_payload),encoding='utf-8')
+
+  st,_,year_raw=request('GET','/assets/year-2025.json')
+  self.assertEqual(st,200)
+  for forbidden in (b'arch-secret',b'Secret Cove',b'51.5123',b'arch-ev-2',b'arch-gone',b'hiddenPhotos'):
+   self.assertNotIn(forbidden,year_raw)
+  year_data=json.loads(year_raw)
+  self.assertEqual([[p['id'] for p in e['photos']] for e in year_data['events']],[['arch-keep']])
+
+  st,_,man_raw=request('GET','/assets/manifest.json')
+  self.assertEqual(st,200)
+  man_data=json.loads(man_raw)
+  self.assertEqual((man_data['totalPhotos'],man_data['totalEvents'],man_data['years'][0]['photos'],man_data['years'][0]['events']),(1,1,1,1))
+  self.assertNotIn('ivy',json.dumps(man_data['years'][0]['facets']))
+
+  # Authenticated administrator can still review hidden first-archive photos via /api/admin/media/* and /media/*.
+  st,adm_hdrs,adm_bytes=request('GET','/api/admin/media/arch-secret/full',headers={'Cookie':cookie})
+  self.assertEqual((st,adm_hdrs.get('Cache-Control'),len(adm_bytes)>100),(200,'private, no-store',True))
+  st,raw_hdrs,raw_bytes=request('GET','/media/secret.jpg',headers={'Cookie':cookie})
+  self.assertEqual((st,raw_hdrs.get('Cache-Control'),len(raw_bytes)>100),(200,'private, no-store',True))
+
+  # 3. Restoring arch-secret makes /media/secret.jpg and /assets/year-2025.json public again immediately.
+  self.assertEqual(request('POST','/api/admin/restore',{'photo':'arch-secret'},headers={'Cookie':cookie})[0],200)
+  self.assertEqual(request('GET','/media/secret.jpg')[0],200)
+  self.assertIn(b'arch-secret',request('GET','/assets/year-2025.json')[2])
+
+  # 4. Permanently deleting arch-secret keeps first-archive files on disk for backup safety, yet blocks public HTTP access.
+  self.assertEqual(request('POST','/api/events/arch-ev-1',{'revision':2,'hiddenPhotos':['arch-secret']})[0],200)
+  st,_,del_raw=request('POST','/api/admin/delete',{'photo':'arch-secret','confirm':'arch-secret'},headers={'Cookie':cookie})
+  self.assertEqual((st,json.loads(del_raw)['filesKept']),(200,True))
+  self.assertTrue((web/'media/secret.jpg').is_file())
+  self.assertEqual(request('GET','/media/secret.jpg')[0],404)
+  self.assertNotIn(b'arch-secret',request('GET','/assets/year-2025.json')[2])
+
 class HomeDesignTests(unittest.TestCase):
     def test_design_defaults(self):
         import album_config

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """LAN family-album editing API. Bind to loopback and expose only through private nginx."""
-import argparse,base64,contextlib,copy,datetime,getpass,hashlib,hmac,io,ipaddress,json,os,re,secrets,shutil,sqlite3,struct,sys,tempfile,threading,time,unicodedata,zlib
+import argparse,base64,contextlib,copy,datetime,getpass,hashlib,hmac,io,ipaddress,json,os,re,secrets,shutil,socket,sqlite3,struct,sys,tempfile,threading,time,unicodedata,zlib
 from http.cookies import SimpleCookie
 import ssl
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
@@ -34,6 +34,11 @@ def now():return datetime.datetime.now(datetime.timezone.utc).isoformat()
 def _writable_db(path):
  s=str(path)
  return bool(s and s!=':memory:' and 'mode=memory' not in s and 'mode=ro' not in s)
+@contextlib.contextmanager
+def _readonly_db(path,timeout=15):
+ con=sqlite3.connect(path,timeout=timeout)
+ try:yield con
+ finally:con.close()
 @contextlib.contextmanager
 def opened(path,**options):
  """A database file that is committed and then closed at the end of the block. A plain `with sqlite3.connect(...)`
@@ -177,16 +182,69 @@ class Store:
  def __init__(self,webroot,db):
   self.webroot=Path(webroot);self.db=Path(db);self.lock=threading.Lock()
   self.db.parent.mkdir(parents=True,exist_ok=True)
-  self.catalog_key=None;self.ids=set();self.photo_ids={};self.redirects={};self.base_events=[]
+  self.catalog_key=None;self.ids=set();self.photo_ids={};self.redirects={};self.base_events=[];self._covers_cache=None
   with opened(self.db,timeout=15) as db:
    if _writable_db(self.db):
     if db.execute('PRAGMA journal_mode').fetchone()[0].lower()!='wal':db.execute('PRAGMA journal_mode=WAL')
     db.execute('PRAGMA synchronous=NORMAL')
     db.execute('PRAGMA busy_timeout=15000')
    self.upgrade(db)
+   if _writable_db(self.db):self.ensure_revision_triggers(db)
    try:from . import people_generation
    except ImportError:import people_generation
    people_generation.observe(db)
+ @classmethod
+ def ensure_revision_triggers(cls,db):
+  tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+  if 'settings' not in tables:return
+  triggers={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
+  pairs=(
+   ('edits','revision.edits'),
+   ('archive_events','revision.edits'),
+   ('photo_hold','revision.holds'),
+   ('admin_purged','revision.purged'),
+   ('photo_focus','revision.focus'),
+   ('photo_stacks','revision.stacks'),
+   ('event_series_choices','revision.stacks'),
+   ('series','revision.stacks'),
+   ('event_cover_vote','revision.covers'),
+   ('automatic_cover','revision.covers'),
+   ('person_choice','revision.people'),
+   ('person_exclusion','revision.people'),
+   ('person_birthday','revision.people'),
+   ('person_system','revision.people'),
+   ('person_audit','revision.people'),
+   ('upload_events','revision.uploads'),
+   ('upload_folders','revision.uploads'),
+   ('photo_dates','revision.grouping'),
+   ('removed_photos','revision.removed'),
+   ('import_operations','revision.people'),
+  )
+  seeded={'revision.edits','revision.holds','revision.purged','revision.grouping',
+          'revision.turns','revision.focus','revision.stacks','revision.covers',
+          'revision.people','revision.settings'}
+  for table,rev_key in pairs:
+   if table not in tables:continue
+   seeded.add(rev_key)
+   for op in ('INSERT','UPDATE','DELETE'):
+    tname=f'rev_{table}_{op.lower()}'
+    if tname not in triggers:
+     db.execute(f"CREATE TRIGGER IF NOT EXISTS {tname} AFTER {op} ON {table} BEGIN INSERT INTO settings VALUES('{rev_key}','1','') ON CONFLICT(key) DO UPDATE SET value=value+1; END")
+  if 'admin_log' in tables:
+   cond="action IN ('dates-apply','dates-undo','homes-apply','homes-undo')"
+   for op,when in (('INSERT',f'NEW.{cond}'),('UPDATE',f'NEW.{cond} OR OLD.{cond}'),('DELETE',f'OLD.{cond}')):
+    tname=f'rev_admin_log_{op.lower()}'
+    if tname not in triggers:
+     db.execute(f"CREATE TRIGGER IF NOT EXISTS {tname} AFTER {op} ON admin_log WHEN {when} BEGIN INSERT INTO settings VALUES('revision.grouping','1','') ON CONFLICT(key) DO UPDATE SET value=value+1; END")
+  for op,when,turn_cond in (
+   ('INSERT',"NEW.key NOT LIKE 'revision.%'","NEW.key GLOB 'photo.turn.*'"),
+   ('UPDATE',"NEW.key NOT LIKE 'revision.%' AND OLD.key NOT LIKE 'revision.%'","NEW.key GLOB 'photo.turn.*' OR OLD.key GLOB 'photo.turn.*'"),
+   ('DELETE',"OLD.key NOT LIKE 'revision.%'","OLD.key GLOB 'photo.turn.*'"),
+  ):
+   tname=f'rev_settings_{op.lower()}'
+   if tname not in triggers:
+    db.execute(f"CREATE TRIGGER IF NOT EXISTS {tname} AFTER {op} ON settings WHEN {when} BEGIN INSERT INTO settings VALUES(CASE WHEN {turn_cond} THEN 'revision.turns' ELSE 'revision.settings' END,'1','') ON CONFLICT(key) DO UPDATE SET value=value+1; END")
+  db.executemany("INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES(?,'1','')",[(k,) for k in sorted(seeded)])
  @classmethod
  def ensure_indexes(cls,db):
   have={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
@@ -388,7 +446,7 @@ class Store:
   The family settings file is the base; values changed on the admin page replace its values."""
   base=family_file(self.webroot);site=dict(base['site']);members=base['members']
   with contextlib.closing(self.connect()) if db is None else contextlib.nullcontext(db) as con:
-   changed={k:json.loads(v) for k,v in con.execute("SELECT key,value FROM settings WHERE key!='pet.labels'")}
+   changed={k:json.loads(v) for k,v in con.execute("SELECT key,value FROM settings WHERE key!='pet.labels' AND key NOT LIKE 'revision.%'") if k in SETTING_KEYS}
   site.setdefault('uploadNote',{});site.setdefault('oldPhotosTitle',{})
   apply_design(site,changed)
   for key in ('title','caption','uploadNote','oldPhotosTitle'):
@@ -459,9 +517,9 @@ class Store:
   with contextlib.closing(self.connect()) as db,db:
    db.execute('BEGIN IMMEDIATE')
    purged=self.purged(db)
-   before=db.total_changes
+   before=db.execute('SELECT count(*) FROM review_items').fetchone()[0]
    db.executemany('INSERT OR IGNORE INTO review_items(kind,photo,score,source,created_at) VALUES(?,?,?,?,?)',(r for r in rows if r[1] not in purged))
-   added=db.total_changes-before
+   added=db.execute('SELECT count(*) FROM review_items').fetchone()[0]-before
   return {'added':added,'known':len(rows)-added}
  def catalog(self):
   with self.lock:
@@ -496,12 +554,20 @@ class Store:
   if db is None:
    with contextlib.closing(self.connect()) as db:return self.purged(db)
   return {r[0] for r in db.execute('SELECT photo FROM admin_purged')}
+ def _chosen_covers(self):
+  with _readonly_db(self.db) as db:
+   row=db.execute("SELECT value FROM settings WHERE key='revision.covers'").fetchone()
+   cached=self._covers_cache
+   if row and cached is not None and cached[0]==row[0]:return cached[1]
+   chosen=dict(db.execute('SELECT event,photo FROM automatic_cover UNION ALL SELECT event,photo FROM event_cover_vote'))
+   if row:self._covers_cache=(row[0],chosen)
+   return chosen
  def events(self,db=None):
   """All events with saved hiddenPhotos/deleted applied (album and uploaded)."""
   if getattr(self,'uploads',None):
    events=self.uploads.events(db)
-   with contextlib.closing(self.connect()) if db is None else contextlib.nullcontext(db) as con:
-    chosen=dict(con.execute('SELECT event,photo FROM automatic_cover UNION ALL SELECT event,photo FROM event_cover_vote'))
+   if db is None:chosen=self._chosen_covers()
+   else:chosen=dict(db.execute('SELECT event,photo FROM automatic_cover UNION ALL SELECT event,photo FROM event_cover_vote'))
    for event in events:
     if event['id'] in chosen:event['cover']=chosen[event['id']]
    return events
@@ -1548,9 +1614,12 @@ class PeopleReview:
           db.execute("SELECT count(*),max(at) FROM admin_purged").fetchone(),
           db.execute("SELECT updated_at FROM settings WHERE key='members'").fetchone()]
   if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_events'").fetchone():
-   tables.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
-   if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():
-    tables.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
+   up_rev=db.execute("SELECT value FROM settings WHERE key='revision.uploads'").fetchone()
+   if up_rev:tables.append(up_rev)
+   else:
+    tables.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():
+     tables.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
   tables.append(db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo')").fetchone())
   tables.append(db.execute('SELECT revision,ready,active FROM people_generation').fetchone())
   return tuple(tables)
@@ -2207,7 +2276,8 @@ class PeopleReview:
 class Admin:
  """Password-protected review of hidden photos: restore, or delete for good. Records IDs and actions only."""
  def __init__(self,store,password_file=None):
-  self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self.cache_key=None;self.cache=frozenset();self.actor=threading.local()
+  self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self._hidden_lock=threading.RLock();self.cache_key=None;self.cache=frozenset();self.live_photos=frozenset();self.actor=threading.local()
+  self._projection_lock=threading.RLock();self._projection_stamp=None;self._projection_bytes={}
   self.people=PeopleReview(self)
   self.turns=photo_turns.Review(self)
   self.privacy_scan=privacy_scan.Scan(self)
@@ -2486,20 +2556,36 @@ class Admin:
  def fingerprint(self,current=None,scope=None):
   # Capture the catalogue key before the transaction. Writers compare the
   # in-memory key and folded-archive marker without opening any album files.
-  if current is None or not current.in_transaction:self.store.catalog()
-  with contextlib.closing(self.store.connect()) if current is None else contextlib.nullcontext(current) as db:
-   catalog=self.store.catalog_key
-   if current is not None:
-    folded=db.execute("SELECT value FROM settings WHERE key='archive.folded'").fetchone()
-    if folded:catalog='db:'+json.loads(folded[0])['at']
+  outside=current is None or not current.in_transaction
+  if outside and self.store.catalog_key is None:self.store.catalog()
+  refresh_catalog=False
+  with _readonly_db(self.store.db) if current is None else contextlib.nullcontext(current) as db:
+   try:
+    revs=dict(db.execute("SELECT key,value FROM settings WHERE (key>='revision.' AND key<'revision/') OR key='archive.folded'"))
+   except sqlite3.OperationalError:
+    revs={}
+   if 'archive.folded' in revs:
+    catalog='db:'+json.loads(revs['archive.folded'])['at']
+   elif outside:
+    catalog=archive_key(self.store.webroot,db)
+   else:
+    catalog=self.store.catalog_key
+   if outside and catalog!=self.store.catalog_key:
+    refresh_catalog=True
    # For an event job the queue already compares visibility for the
    # affected events inside this transaction. Do not reintroduce a global
    # title/notes revision here. Manual tools keep the full cache key.
-   edits=None if scope is not None else db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone()
-   key=[db.execute('SELECT count(*),max(rowid) FROM photo_hold WHERE released IS NULL').fetchone(),
-        db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo','homes-apply','homes-undo')").fetchone(),catalog,edits,db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()]
-   if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
-   if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_events'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
+   edits=None if scope is not None else (revs['revision.edits'] if 'revision.edits' in revs else db.execute('SELECT count(*),max(updated_at),sum(revision) FROM edits').fetchone())
+   holds=revs['revision.holds'] if 'revision.holds' in revs else db.execute('SELECT count(*),max(rowid) FROM photo_hold WHERE released IS NULL').fetchone()
+   grouping=revs['revision.grouping'] if 'revision.grouping' in revs else db.execute("SELECT max(id) FROM admin_log WHERE action IN ('dates-apply','dates-undo','homes-apply','homes-undo')").fetchone()
+   purged=revs['revision.purged'] if 'revision.purged' in revs else db.execute('SELECT count(*),max(at) FROM admin_purged').fetchone()
+   key=[holds,grouping,catalog,edits,purged]
+   if 'revision.uploads' in revs:
+    key.append(revs['revision.uploads'])
+   else:
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='upload_folders'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_folders').fetchone())
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_events'").fetchone():key.append(db.execute('SELECT count(*),sum(length(payload)) FROM upload_events').fetchone())
+  if refresh_catalog:self.store.catalog()
   return json.dumps(key)
  @staticmethod
  def count_placements(events,published,purged):
@@ -2533,15 +2619,21 @@ class Admin:
  def hidden_ids(self):
   """Every photo that is hidden in any event or deleted for good. Used to keep them out of public responses."""
   key=self.fingerprint()
-  if key!=self.cache_key:
-   ids=set(self.store.purged())
-   live=set()
-   for e in self.store.events():
-    ids.update(e.get('hiddenPhotos',[]))
-    if not e.get('deleted'):live.update(p['id'] for p in e['photos'])
-   self.live_photos=frozenset(live-ids)
-   self.cache,self.cache_key=frozenset(ids),key
-  return self.cache
+  if key==self.cache_key:return self.cache
+  with self._hidden_lock:
+   key=self.fingerprint()
+   if key!=self.cache_key:
+    ids=set(self.store.purged())
+    live=set()
+    uploads=getattr(self.store,'uploads',None)
+    source=uploads._events_readonly() if uploads and hasattr(uploads,'_events_readonly') else self.store.events()
+    for e in source:
+     ids.update(e.get('hiddenPhotos',[]))
+     if not e.get('deleted'):live.update(p['id'] for p in e['photos'])
+    self.live_photos=frozenset(live-ids)
+    self.cache=frozenset(ids)
+    self.cache_key=key
+   return self.cache
  def cover_stamp(self,db,scope=None):
   # A scoped job already checks visibility in the affected events. A title
   # edit can invalidate a pending face plan, but no boxes were read from it.
@@ -2624,6 +2716,55 @@ class Admin:
    db.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,'',?,'',?)",(now(),action,event,actor))
   return self.cover_review()
 
+ def projection_stamp(self):
+  """Fast O(1) stamp covering every input to public library, year and trip views."""
+  uploads=getattr(self.store,'uploads',None)
+  with _readonly_db(self.store.db) as db:
+   try:
+    revs=dict(db.execute("SELECT key,value FROM settings WHERE (key>='revision.' AND key<'revision/') OR key IN ('archive.folded','generation')"))
+    have_settings=True
+   except sqlite3.OperationalError:
+    revs={};have_settings=False
+   if 'archive.folded' in revs:
+    catalog='db:'+json.loads(revs['archive.folded'])['at']
+   elif have_settings:
+    with (Path(self.store.webroot)/'index.html').open('rb') as f:head=f.read(4096)
+    m=re.search(rb'data-album-url="([^"]+)"',head)
+    catalog=m[1].decode('utf-8') if m else archive_key(self.store.webroot,db)
+   else:
+    catalog=archive_key(self.store.webroot,db)
+  if catalog!=self.store.catalog_key:self.store.catalog()
+  required=('revision.edits','revision.holds','revision.purged','revision.grouping','revision.turns',
+            'revision.focus','revision.stacks','revision.covers','revision.people','revision.settings')
+  if uploads is not None:required+=('revision.uploads',)
+  if not all(k in revs for k in required):return None
+  fam_path=Path(self.store.webroot)/'family-settings.json'
+  try:fam_st=fam_path.stat();fam_mark=(fam_st.st_mtime_ns,fam_st.st_size)
+  except OSError:fam_mark=None
+  world_path=Path(self.store.webroot)/'world.json'
+  try:w_st=world_path.stat();world_mark=(w_st.st_mtime_ns,w_st.st_size)
+  except OSError:world_mark=None
+  members_mark=None
+  if uploads is not None:
+   try:from . import uploads as umod
+   except ImportError:import uploads as umod
+   members_mark=(id(umod.MEMBERS),id(umod.ALIASES))
+  return (catalog,revs.get('generation'),*(revs[k] for k in required),
+          bool(getattr(self.store,'recognition_block',None)),fam_mark,world_mark,members_mark)
+ def cached_projection_bytes(self,cache_id,builder):
+  stamp=self.projection_stamp()
+  if stamp is None:return json.dumps(builder(),ensure_ascii=False).encode('utf-8')
+  with self._projection_lock:
+   if self._projection_stamp!=stamp:
+    self._projection_bytes.clear()
+    self._projection_stamp=stamp
+   hit=self._projection_bytes.get(cache_id)
+  if hit is not None:return hit
+  body=json.dumps(builder(),ensure_ascii=False).encode('utf-8')
+  with self._projection_lock:
+   if self._projection_stamp==stamp:
+    self._projection_bytes[cache_id]=body
+  return body
  def public_year(self,events):
   hidden=self.hidden_ids();out=[]
   self.store.confirmed_names(events)
@@ -2646,14 +2787,14 @@ class Admin:
     e.pop('hiddenPhotos',None)
     out.append(e)
     continue
+   visible={p['id'] for p in e['photos']}
    if e['id'] in stacks:
-    visible={p['id'] for p in e['photos']}
     e['stacks']=[]
     for ident,(shown,others) in stacks[e['id']].items():
      frames=[i for i in (shown,*others) if i in visible]
      if len(frames)>1:e['stacks'].append({'id':ident,'cover':frames[0],'alternate':frames[1],'photos':frames})
    if e['id'] in selected:e['cover']=selected[e['id']]
-   if e.get('cover') not in {p['id'] for p in e['photos']}:e['cover']=e['photos'][0]['id']
+   if e.get('cover') not in visible:e['cover']=e['photos'][0]['id']
    out.append(e)
   return out
  def entries(self):
@@ -2827,8 +2968,10 @@ class Admin:
        db.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(eid,json.dumps(edit,ensure_ascii=False),rev+1,stamp))
      db.executemany('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
                     [(stamp,'delete',i,e['id'],'upload' if i.startswith('upload-') else 'album',actor) for i,(e,_) in chosen])
-   if uploads and getattr(uploads,'match_hashes',None) is not None:
-    for slot,key in hash_drops:uploads.match_hashes[slot].pop(key,None)
+    if uploads and getattr(uploads,'match_hashes',None) is not None:
+     with upload_guard:
+      if uploads.match_hashes is not None:
+       for slot,key in hash_drops:uploads.match_hashes[slot].pop(key,None)
    self.cache_key=None
   if unlink_ids and uploads:
    keeper=getattr(self.store,'backup',None)
@@ -3148,19 +3291,33 @@ class Admin:
   self.match_cache=key,result
   return result
 
- def import_history(self):
+ def import_history(self,limit=None,offset=0):
   uploads=getattr(self.store,'uploads',None)
-  if not uploads:return {'imports':[]}
+  if not uploads:
+   return {'imports':[]} if limit is None else {'imports':[],'total':0,'hasMore':False,'nextOffset':0}
   members=self.store.site_settings()['members']
+  where="published=1 AND json_type(payload,'$.import')='object' AND NOT coalesce(json_extract(payload,'$.discarded'),0)"
   with opened(self.store.db,timeout=10) as db:
-   undo=dict(db.execute("SELECT DISTINCT batch,token FROM import_hidden"))
-   counts=dict(db.execute("SELECT batch,count(*) FROM upload_files WHERE status='published' GROUP BY batch"))
    runs=uploads.dispatch.recent(db)
-   return {**({'background':runs} if runs else {}),'imports':[{'batch':b,'created':at,'sender':uploads.import_sender(json.loads(spec),members),
-                       'photos':counts.get(b,0),'undo':undo.get(b)}
-           for b,at,spec in db.execute("""SELECT id,created,json_extract(payload,'$.import') FROM upload_batches
-           WHERE published=1 AND json_type(payload,'$.import')='object' AND NOT coalesce(json_extract(payload,'$.discarded'),0)
-           ORDER BY created DESC,id""")]}
+   if limit is None:
+    undo=dict(db.execute("SELECT DISTINCT batch,token FROM import_hidden"))
+    counts=dict(db.execute("SELECT batch,count(*) FROM upload_files WHERE status='published' GROUP BY batch"))
+    rows=db.execute("SELECT id,created,json_extract(payload,'$.import') FROM upload_batches WHERE "+where+" ORDER BY created DESC,id").fetchall()
+    return {**({'background':runs} if runs else {}),'imports':[{'batch':b,'created':at,'sender':uploads.import_sender(json.loads(spec),members),
+                        'photos':counts.get(b,0),'undo':undo.get(b)} for b,at,spec in rows]}
+   total=db.execute("SELECT count(*) FROM upload_batches WHERE "+where).fetchone()[0]
+   rows=db.execute("SELECT id,created,json_extract(payload,'$.import') FROM upload_batches WHERE "+where+" ORDER BY created DESC,id LIMIT ? OFFSET ?",(limit,offset)).fetchall()
+   batch_ids=[b for b,_,_ in rows]
+   if batch_ids:
+    encoded=json.dumps(batch_ids)
+    undo=dict(db.execute("SELECT DISTINCT batch,token FROM import_hidden WHERE batch IN (SELECT value FROM json_each(?))",(encoded,)))
+    counts=dict(db.execute("SELECT batch,count(*) FROM upload_files WHERE status='published' AND batch IN (SELECT value FROM json_each(?)) GROUP BY batch",(encoded,)))
+   else:
+    undo={};counts={}
+   page=[{'batch':b,'created':at,'sender':uploads.import_sender(json.loads(spec),members),
+          'photos':counts.get(b,0),'undo':undo.get(b)} for b,at,spec in rows]
+   end=offset+len(page)
+   return {**({'background':runs} if runs else {}),'imports':page,'total':total,'hasMore':end<total,'nextOffset':end}
  def change_import(self,action,body):
   if action=='preview':return self._change_import(action,body)
   with self.import_review_lock:return self._change_import(action,body)
@@ -3755,30 +3912,50 @@ class Admin:
    cutoff=db.execute("""SELECT coalesce(json_extract(r.rule,'$.choice'),0)
        FROM training_module m JOIN training_rule r ON m.module=r.module AND m.version=r.version
        WHERE m.module='series' AND r.source='restore'""").fetchone()
+   choices_key=(cutoff,db.execute('SELECT max(id),count(*) FROM event_series_choices').fetchone())
    choices=db.execute("""SELECT photos,kept,event FROM event_series_choices WHERE kept!=''
        AND action!='series-different' AND (? IS NULL OR id<=?) ORDER BY id""",cutoff*2 if cutoff else (None,None)).fetchall()
-   quality=dict(db.execute('SELECT photo,sharp FROM photo_quality'))
    changed_by_hand={r[0] for r in db.execute("SELECT photo FROM admin_log WHERE action='stack-cover'")}
    try:from . import series_rounds
    except ImportError:import series_rounds
    examples=series_rounds.cover_examples(db)
-  events=self.review_events();hidden=self.hidden_ids()
+   events=self.review_events();hidden=self.hidden_ids()
+   if scope is not None:
+    scoped_ids={p['id'] for e in events if not e.get('deleted') and e['id'] in scope[0] for p in e['photos'] if p['id'] not in hidden}
+    if len(examples)>=16:
+     scoped_ids.update(k for r in examples for k in r.get('photos',()) if k not in hidden)
+    encoded_ids=json.dumps(sorted(scoped_ids))
+    quality=dict(db.execute('SELECT photo,sharp FROM photo_quality WHERE photo IN (SELECT value FROM json_each(?))',(encoded_ids,))) if scoped_ids else {}
+   else:
+    scoped_ids=None
+    quality=dict(db.execute('SELECT photo,sharp FROM photo_quality'))
   index={p['id']:p for e in events for p in e['photos']}
-  data=[]
-  for group,answer,event_id in choices:
-   keys=json.loads(group);kept=json.loads(answer)
-   if kept and all(i in index for i in keys):
-    photos=[index[i] for i in keys]
-    features=engine.group_features(photos,self.store.uploads.event_fingerprints(photos))
-    if features:data.append((features,len(kept)>1,event_id,keys))
-  model=engine.scene_model(data)
+  cached_model=getattr(self,'_scene_model_cache',None)
+  model_stamp=(choices_key,self.store.uploads.base_key,len(index))
+  if cached_model and cached_model[0]==model_stamp:
+   model=cached_model[1]
+  else:
+   data=[]
+   for group,answer,event_id in choices:
+    keys=json.loads(group);kept=json.loads(answer)
+    if kept and all(i in index for i in keys):
+     photos=[index[i] for i in keys]
+     features=engine.group_features(photos,self.store.uploads.event_fingerprints(photos))
+     if features:data.append((features,len(kept)>1,event_id,keys))
+   model=engine.scene_model(data)
+   self._scene_model_cache=(model_stamp,model)
   answers=model['decisions']
   # Use only framing from an existing, opted-in index. Never read vectors or write crops.
   boxes={}
   if self.people.available():
    with opened(self.people.path) as faces:
-    for key,x,y,w,h in faces.execute('SELECT photo,x,y,w,h FROM face ORDER BY w*h DESC'):
-     if key in index and key not in hidden:boxes.setdefault(key,(x,y,w,h))
+    if scoped_ids is not None:
+     if scoped_ids:
+      for key,x,y,w,h in faces.execute('SELECT photo,x,y,w,h FROM face WHERE photo IN (SELECT value FROM json_each(?)) ORDER BY w*h DESC',(json.dumps(sorted(scoped_ids)),)):
+       if key in index and key not in hidden:boxes.setdefault(key,(x,y,w,h))
+    else:
+     for key,x,y,w,h in faces.execute('SELECT photo,x,y,w,h FROM face ORDER BY w*h DESC'):
+      if key in index and key not in hidden:boxes.setdefault(key,(x,y,w,h))
   examples=[r for r in examples if all(k in index and k not in hidden for k in r['photos'])]
   for example in examples:example['photos'].sort(key=lambda k:(index[k].get('date',''),k))
   preference=series_rounds.preference(examples,quality,boxes)
@@ -4342,7 +4519,10 @@ class Admin:
   hidden={i for e in events if not e.get('deleted') for i in e.get('hiddenPhotos',[])};found=[s for s in found if sum(i not in hidden for i in s['photos'])>=2]
   rows=[(hashlib.sha256('|'.join(sorted(s['photos'])).encode()).hexdigest()[:24],s['event'],json.dumps(s['photos']),stamp) for s in found]
   with contextlib.closing(self.store.connect()) as db,db:
-   before=db.total_changes;db.executemany('INSERT OR IGNORE INTO series(id,event,photos,created_at) VALUES(?,?,?,?)',rows);added=db.total_changes-before
+   db.execute('BEGIN IMMEDIATE')
+   before=db.execute('SELECT count(*) FROM series').fetchone()[0]
+   db.executemany('INSERT OR IGNORE INTO series(id,event,photos,created_at) VALUES(?,?,?,?)',rows)
+   added=db.execute('SELECT count(*) FROM series').fetchone()[0]-before
    waiting=db.execute("SELECT count(*) FROM series WHERE state='open'").fetchone()[0]
   self.log('series-scan',str(added),'','series')
   return {'ok':True,'found':len(found),'added':added,'open':waiting}
@@ -4425,22 +4605,217 @@ class Admin:
   path=(self.store.webroot/url.lstrip('/')).resolve()
   if not path.is_relative_to(self.store.webroot.resolve()) or not path.is_file():raise LookupError('Photo not found')
   return path
+CSP_POLICY="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; frame-ancestors 'none'"
+
+def etag_matches(header,etag):
+ if not header:return False
+ raw=header.strip()
+ if raw=='*':return True
+ target=etag[2:] if etag.startswith('W/') else etag
+ for part in raw.split(','):
+  token=part.strip()
+  if token.startswith('W/'):token=token[2:].strip()
+  if token==target:return True
+ return False
+
+class _CountedReader:
+ def __init__(self,handler):self.h=handler
+ def read(self,n=-1):
+  chunk=self.h.rfile.read(n)
+  if self.h._body_left>0:self.h._body_left=max(0,self.h._body_left-len(chunk))
+  return chunk
+
+class _HeaderDeadlineState:
+ def __init__(self,header_timeout):
+  self.deadline=None
+  self.idle_wait=None
+  self.header_timeout=header_timeout
+
 class Handler(BaseHTTPRequestHandler):
+ protocol_version='HTTP/1.1'
+ header_timeout=15.0
+ keepalive_idle_timeout=5.0
  def log_message(self,*args):pass
- def reply(self,status,data,headers=()):
-  body=json.dumps(data,ensure_ascii=False).encode();self.send_response(status);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff')
+ def setup(self):
+  super().setup()
+  state=_HeaderDeadlineState(self.header_timeout)
+  self._raw_io=state
+  raw=getattr(getattr(self,'rfile',None),'raw',None)
+  if raw is not None and hasattr(raw,'readinto'):
+   idle=getattr(self.server,'_idle_conns',None)
+   lock=getattr(self.server,'_conn_lock',None)
+   orig_readinto=raw.readinto
+   sock=self.connection
+   def readinto(b):
+    if state.idle_wait is not None:
+     with contextlib.suppress(OSError):sock.settimeout(state.idle_wait)
+     n=orig_readinto(b)
+     state.idle_wait=None
+     if idle is not None and lock is not None:
+      with lock:idle.discard(sock)
+     if n:state.deadline=time.monotonic()+state.header_timeout
+     return n
+    if state.deadline is not None:
+     rem=state.deadline-time.monotonic()
+     if rem<=0:raise TimeoutError
+     with contextlib.suppress(OSError):sock.settimeout(rem)
+    return orig_readinto(b)
+   raw.readinto=readinto
+ def handle(self):
+  if getattr(self.connection,'gettimeout',lambda:None)() is None:
+   with contextlib.suppress(OSError):self.connection.settimeout(30)
+  self._io_timeout=getattr(self.connection,'gettimeout',lambda:30)() or 30
+  self.close_connection=True
+  self._body_left=0
+  self._headers_flushed=False
+  self._raw_io.idle_wait=None
+  self._raw_io.deadline=time.monotonic()+self.header_timeout
+  try:self.handle_one_request()
+  except (ConnectionResetError,BrokenPipeError,OSError):
+   self.close_connection=True
+   return
+  idle=getattr(self.server,'_idle_conns',None)
+  lock=getattr(self.server,'_conn_lock',None)
+  while not self.close_connection and not getattr(self.server,'_closing',False):
+   if idle is not None and lock is not None:
+    with lock:
+     if getattr(self.server,'_closing',False):break
+     idle.add(self.connection)
+   self._headers_flushed=False
+   self._raw_io.header_timeout=self.header_timeout
+   self._raw_io.deadline=None
+   self._raw_io.idle_wait=min(self.keepalive_idle_timeout,self._io_timeout)
+   try:self.handle_one_request()
+   except (ConnectionResetError,BrokenPipeError,OSError):
+    self.close_connection=True
+   finally:
+    self._raw_io.idle_wait=None
+    self._raw_io.deadline=None
+    if idle is not None and lock is not None:
+     with lock:idle.discard(self.connection)
+ def parse_request(self):
+  idle=getattr(self.server,'_idle_conns',None)
+  lock=getattr(self.server,'_conn_lock',None)
+  if idle is not None and lock is not None:
+   with lock:idle.discard(self.connection)
+  if getattr(self,'_raw_io',None) is not None and self._raw_io.deadline is None:
+   self._raw_io.idle_wait=None
+   self._raw_io.deadline=time.monotonic()+self.header_timeout
+  self._body_left=0
+  self._sent_headers=set()
+  self._headers_flushed=False
+  self._response_code=200
+  ok=super().parse_request()
+  if getattr(self,'_raw_io',None) is not None:
+   self._raw_io.deadline=None
+   self._raw_io.idle_wait=None
+  with contextlib.suppress(OSError):self.connection.settimeout(getattr(self,'_io_timeout',30))
+  if not ok:return False
+  if 'Transfer-Encoding' in self.headers:self._body_left=-1
+  elif 'Content-Length' in self.headers:
+   try:self._body_left=max(0,int(self.headers.get('Content-Length','0')))
+   except ValueError:self._body_left=-1
+  return True
+ def _read_body(self,size):
+  data=self.rfile.read(size)
+  if self._body_left>0:self._body_left=max(0,self._body_left-len(data))
+  return data
+ def _write_body(self,body):
+  if self.command=='HEAD' or not body:return
+  try:self.wfile.write(body)
+  except (BrokenPipeError,ConnectionResetError):self.close_connection=True
+ def send_response_only(self,code,message=None):
+  self._sent_headers=set()
+  self._response_code=code
+  super().send_response_only(code,message)
+ def send_header(self,keyword,value):
+  if not hasattr(self,'_sent_headers'):self._sent_headers=set()
+  self._sent_headers.add(keyword.lower())
+  super().send_header(keyword,value)
+ def end_headers(self):
+  sent=getattr(self,'_sent_headers',set())
+  if 'x-content-type-options' not in sent:self.send_header('X-Content-Type-Options','nosniff')
+  if 'cross-origin-resource-policy' not in sent:
+   corp='cross-origin' if getattr(self,'command','')=='HEAD' and urlsplit(getattr(self,'path','')).path=='/tv.html' else 'same-origin'
+   self.send_header('Cross-Origin-Resource-Policy',corp)
+  if 'content-security-policy' not in sent:self.send_header('Content-Security-Policy',CSP_POLICY)
+  if (getattr(self,'_body_left',0)!=0 or getattr(self,'close_connection',False)) and 'connection' not in sent:
+   self.send_header('Connection','close')
+   self.close_connection=True
+  if 'content-length' not in sent and 'transfer-encoding' not in sent:
+   code=getattr(self,'_response_code',200)
+   if code==304 or (100<=code<200):
+    pass
+   elif code==204 or getattr(self,'command','')=='HEAD':
+    self.send_header('Content-Length','0')
+   elif 'connection' not in sent:
+    self.send_header('Connection','close')
+    self.close_connection=True
+  self._headers_flushed=True
+  super().end_headers()
+ def reply_bytes(self,status,body,headers=()):
+  empty=status in (204,304)
+  self.send_response(status)
+  if not empty:self.send_header('Content-Type','application/json; charset=utf-8')
+  if status!=304:self.send_header('Content-Length','0' if empty else str(len(body)))
+  self.send_header('Cache-Control','no-store')
+  self.send_header('X-Content-Type-Options','nosniff')
   for k,v in headers:self.send_header(k,v)
   self.end_headers()
   # A denied or missing TV page also needs a bodyless HEAD response.
-  if self.command!='HEAD':self.wfile.write(body)
+  if not empty:self._write_body(body)
+ def reply(self,status,data,headers=()):
+  body=b'' if status in (204,304) else json.dumps(data,ensure_ascii=False).encode('utf-8')
+  self.reply_bytes(status,body,headers)
  def send_download(self,kind,name,fallback,body=None):
   """Headers of a file the browser saves; the body follows here, or is streamed by the caller."""
   self.send_response(200);self.send_header('Content-Type',kind);self.send_header('Content-Disposition',f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name)}")
   if body is not None:self.send_header('Content-Length',str(len(body)))
+  else:self.send_header('Connection','close');self.close_connection=True
   self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers()
-  if body is not None:self.wfile.write(body)
- def send_jpeg(self,path,cache):
-  body=path.read_bytes();self.send_response(200);self.send_header('Content-Type','image/jpeg');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control',cache);self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body)
+  if body is not None:self._write_body(body)
+ def stream_file(self,path,content_type,cache,*,use_etag=False,headers=()):
+  if use_etag:
+   st=path.stat()
+   tag=f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
+   if etag_matches(self.headers.get('If-None-Match'),tag):
+    self.send_response(304)
+    self.send_header('Cache-Control',cache)
+    self.send_header('ETag',tag)
+    for k,v in headers:self.send_header(k,v)
+    self.end_headers()
+    return
+  with path.open('rb') as f:
+   st=os.fstat(f.fileno())
+   tag=f'"{st.st_mtime_ns:x}-{st.st_size:x}"' if use_etag else None
+   if tag and etag_matches(self.headers.get('If-None-Match'),tag):
+    self.send_response(304)
+    self.send_header('Cache-Control',cache)
+    self.send_header('ETag',tag)
+    for k,v in headers:self.send_header(k,v)
+    self.end_headers()
+    return
+   self.send_response(200)
+   self.send_header('Content-Type',content_type)
+   self.send_header('Content-Length',str(st.st_size))
+   self.send_header('Cache-Control',cache)
+   if tag:self.send_header('ETag',tag)
+   self.send_header('X-Content-Type-Options','nosniff')
+   for k,v in headers:self.send_header(k,v)
+   self.end_headers()
+   if self.command=='HEAD':return
+   remaining=st.st_size
+   try:
+    while remaining>0:
+     chunk=f.read(min(65536,remaining))
+     if not chunk:break
+     remaining-=len(chunk)
+     self.wfile.write(chunk)
+    if remaining>0:self.close_connection=True
+   except (BrokenPipeError,ConnectionResetError):
+    self.close_connection=True
+ def send_jpeg(self,path,cache,*,use_etag=False,headers=()):
+  self.stream_file(path,'image/jpeg',cache,use_etag=use_etag,headers=headers)
  def secure_request(self):
   # home_handler verifies the peer and forwarded client before any route can reach this.
   return isinstance(self.connection,ssl.SSLSocket) or bool(getattr(self.server,'proxy_url',None))
@@ -4466,7 +4841,7 @@ class Handler(BaseHTTPRequestHandler):
    except (OSError,ValueError,LookupError):return self.reply(404,{'error':'Photo not found'})
    self.send_response(200);self.send_header('Content-Type','image/jpeg');self.send_header('Content-Length',str(len(body)))
    self.send_header('Cache-Control','private, no-store');self.send_header('X-Content-Type-Options','nosniff')
-   self.end_headers();self.wfile.write(body);return
+   self.end_headers();self._write_body(body);return
   if path=='/api/tls/ca':
    if getattr(self.server,'proxy_url',None) or getattr(self.server,'own_certificate',False):
     return self.reply(404,{'error':'Home HTTPS has not been configured yet'})
@@ -4474,11 +4849,11 @@ class Handler(BaseHTTPRequestHandler):
    if body is None:
     if not PUBLIC_CA.is_file():return self.reply(404,{'error':'Home HTTPS has not been configured yet'})
     body=PUBLIC_CA.read_bytes()
-   self.send_response(200);self.send_header('Content-Type','application/x-x509-ca-cert');self.send_header('Content-Disposition','attachment; filename="family-album-ca.crt"');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body);return
+   self.send_response(200);self.send_header('Content-Type','application/x-x509-ca-cert');self.send_header('Content-Disposition','attachment; filename="family-album-ca.crt"');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self._write_body(body);return
   if path=='/api/settings.js':
    # Loaded by every page as a script, before it draws: the album's current name, caption, decoration and members.
    body=('window.AlbumSettings='+json.dumps(self.server.store.site_settings())+';\n').encode()
-   self.send_response(200);self.send_header('Content-Type','text/javascript; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-cache');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body);return
+   self.send_response(200);self.send_header('Content-Type','text/javascript; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.send_header('Cache-Control','no-cache');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self._write_body(body);return
   if path=='/api/settings':return self.reply(200,self.server.store.site_settings())
   if path=='/api/health':
    # Reachability is independent of terminal background failures. Never send job details here.
@@ -4522,20 +4897,28 @@ class Handler(BaseHTTPRequestHandler):
      return self.reply(200,{'events':[{**{k:e.get(k,'') for k in ('id','title','place','start','end','kind')},**{k:v for k,v in edits.get(e['id'],{}).items() if k in ('title','place')}} for e in uploads.events() if not e.get('deleted')]})
     if re.fullmatch('/api/uploads/batches/[a-f0-9]{32}',path):return self.reply(200,uploads.sender_view(path.rsplit('/',1)[1]))
     if path=='/api/library':
-     return self.reply(200,{**uploads.catalog(self.server.admin.hidden_ids()),'tripsUrl':'/api/library/trips'})
+     admin=self.server.admin
+     return self.reply_bytes(200,admin.cached_projection_bytes(('library',),lambda:{**uploads.catalog(admin.hidden_ids()),'tripsUrl':'/api/library/trips'}))
     if path=='/api/library/trips':
      # Use the same projection as a year, once for the whole trip selection.
-     trips=[e for e in uploads.events() if e.get('kind')=='trip' and not e.get('deleted')]
-     visible=self.server.admin.public_year(trips)
-     return self.reply(200,{'events':[e for e in visible if e['photos']]})
+     admin=self.server.admin
+     def build_trips():
+      trips=[e for e in uploads.events() if e.get('kind')=='trip' and not e.get('deleted')]
+      return {'events':[e for e in admin.public_year(trips) if e['photos']]}
+     return self.reply_bytes(200,admin.cached_projection_bytes(('trips',),build_trips))
     # Hidden photos are left out of public responses; only their IDs stay in hiddenPhotos for the editor.
     if re.fullmatch('/api/library/year/([0-9]{4}|unknown)',path):
-     year=path.rsplit('/',1)[1]
-     return self.reply(200,{'events':self.server.admin.public_year([e for e in uploads.events() if (e['start'][:4] or 'unknown')==year])})
+     year=path.rsplit('/',1)[1];admin=self.server.admin
+     return self.reply_bytes(200,admin.cached_projection_bytes(('year',year),lambda:{'events':admin.public_year([e for e in uploads.events() if (e['start'][:4] or 'unknown')==year])}))
     match=re.fullmatch('/api/upload-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
     if match:return self.send_upload(*match.groups())
-   except LookupError as e:return self.reply(404,{'error':str(e)})
-   except Exception:return self.reply(503,{'error':'The album is temporarily unavailable. Please try again.'})
+   except LookupError as e:
+    if getattr(self,'_headers_flushed',False):self.close_connection=True;return
+    return self.reply(404,{'error':str(e)})
+   except Exception:
+    self.close_connection=True
+    if getattr(self,'_headers_flushed',False):return
+    return self.reply(503,{'error':'The album is temporarily unavailable. Please try again.'})
   self.reply(404,{'error':'Not found'})
  def do_POST(self):
   if not self.allowed():return
@@ -4549,7 +4932,7 @@ class Handler(BaseHTTPRequestHandler):
    try:
     size=int(self.headers.get('Content-Length','0'))
     if not 0<size<=(1024 if path=='/api/favourites' else 131072):raise ValueError('Request too large')
-    payload=json.loads(self.rfile.read(size))
+    payload=json.loads(self._read_body(size))
     if not isinstance(payload,dict):raise ValueError('Invalid request')
     return self.reply(200,self.server.admin.favourite(payload) if path=='/api/favourites' else self.server.admin.download_prepare(payload))
    except LookupError as e:return self.reply(404,{'error':str(e)})
@@ -4558,7 +4941,7 @@ class Handler(BaseHTTPRequestHandler):
   try:
    size=int(self.headers.get('Content-Length','0'))
    if not 0<size<=131072:raise ValueError('Request too large')
-   payload=json.loads(self.rfile.read(size));answer=self.server.store.save(unquote(path[len('/api/events/'):]),payload)
+   payload=json.loads(self._read_body(size));answer=self.server.store.save(unquote(path[len('/api/events/'):]),payload)
    if answer.get('deleted'):answer={k:answer[k] for k in ('ok','id','deleted','revision','updatedAt')}
    self.reply(200,answer)
   except FileExistsError as e:self.reply(409,{'error':str(e)})
@@ -4577,7 +4960,8 @@ class Handler(BaseHTTPRequestHandler):
   batch=parse_qs(urlsplit(self.path).query).get('batch',[None])[0]
   image=self.server.uploads.upload_media(ident,size,admin=admin,held=held,batch=batch,visible='upload-'+ident in viewer.live_photos)
   if size=='print':return self.send_download('image/jpeg','photo.jpg','photo.jpg',print_copy(image))
-  return self.send_jpeg(image,'private, no-store')
+  if admin:return self.send_jpeg(image,'private, no-store',headers=[('X-Robots-Tag','noindex, nofollow')])
+  return self.send_jpeg(image,'private, no-store',use_etag=True)
  def admin_token(self):
   cookie=SimpleCookie()
   try:cookie.load(self.headers.get('Cookie',''))
@@ -4600,7 +4984,7 @@ class Handler(BaseHTTPRequestHandler):
     if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
     size=int(self.headers.get('Content-Length','0'))
     if not 0<size<=ADMIN_REQUEST_LIMITS.get(path,4096):raise ValueError('Invalid request size')
-    payload=json.loads(self.rfile.read(size))
+    payload=json.loads(self._read_body(size))
     if not isinstance(payload,dict):raise ValueError('Invalid request')
    if method=='POST' and path=='/api/admin/login':
     token=admin.login(payload.get('password'),payload.get('name'));secure='; Secure' if self.secure_request() else ''
@@ -4690,7 +5074,7 @@ class Handler(BaseHTTPRequestHandler):
     body=admin.people.picture(int(face[1]),face[2]=='picture')
     self.send_response(200);self.send_header('Content-Type','image/jpeg');self.send_header('Content-Length',str(len(body)))
     self.send_header('Cache-Control','private, no-store');self.send_header('X-Robots-Tag','noindex, nofollow')
-    self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(body);return
+    self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self._write_body(body);return
    if method=='GET' and path=='/api/admin/settings':return self.reply(200,admin.settings(),robots)
    if method=='POST' and path=='/api/admin/settings':return self.reply(200,admin.save_settings(payload),robots)
    if method=='POST' and path=='/api/admin/settings/reset':return self.reply(200,admin.reset_settings(),robots)
@@ -4773,7 +5157,18 @@ class Handler(BaseHTTPRequestHandler):
      result={'background':uploads.dispatch.recent(db) if uploads else []}
      if uploads:result['processing']=uploads.dispatch.processing_status(db,uploads)
     return self.reply(200,result,robots)
-   if method=='GET' and path=='/api/admin/imports':return self.reply(200,admin.import_history(),robots)
+   if method=='GET' and path=='/api/admin/imports':
+    query=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
+    if 'limit' not in query and 'offset' not in query:
+     return self.reply(200,admin.import_history(),robots)
+    raw_limit=query.get('limit',[''])
+    raw_offset=query.get('offset',['0'])
+    if (len(raw_limit)!=1 or len(raw_offset)!=1 or not raw_limit[0].isascii() or not raw_limit[0].isdigit()
+        or not raw_offset[0].isascii() or not raw_offset[0].isdigit()):
+     raise ValueError('Invalid request')
+    lim,off=int(raw_limit[0]),int(raw_offset[0])
+    if not (1<=lim<=200 and off>=0):raise ValueError('Invalid request')
+    return self.reply(200,admin.import_history(lim,off),robots)
    if method=='POST' and path in ('/api/admin/imports/preview','/api/admin/imports/hide','/api/admin/imports/undo'):
     return self.reply(200,admin.change_import(path.rsplit('/',1)[1],payload),robots)
    if method=='GET' and path=='/api/admin/held':
@@ -4847,10 +5242,10 @@ class Handler(BaseHTTPRequestHandler):
      from uploads import clean_hints
     hints=clean_hints(*(self.headers.get(k) for k in ('X-Source-Id','X-Source-Rev','X-Taken-At','X-Location')))
     if self.headers.get('X-Pet-Found')=='1':hints={**(hints or {}),'petFound':True}
-    return self.reply(202,uploads.receive(match[1],self.headers['X-Upload-Id'],unquote(self.headers.get('X-File-Name','photo')),self.rfile,size,hints))
+    return self.reply(202,uploads.receive(match[1],self.headers['X-Upload-Id'],unquote(self.headers.get('X-File-Name','photo')),_CountedReader(self),size,hints))
    if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
    if not 0<size<=(1048576 if path=='/api/import/known' else 262144):raise ValueError('Invalid request size')
-   payload=json.loads(self.rfile.read(size))
+   payload=json.loads(self._read_body(size))
    if path=='/api/import/known':return self.reply(200,uploads.known(payload))
    if path=='/api/import/batches':return self.reply(201,uploads.create_import(payload))
    if uploads.finish_in_background:
@@ -4885,10 +5280,34 @@ def family_hosts(webroot):
  if not hosts:raise RuntimeError('Family settings: no server names (server.url, server.host)')
  return hosts|{'localhost','127.0.0.1'}
 
+class AlbumHTTPServer(ThreadingHTTPServer):
+ request_queue_size=128
+ daemon_threads=True
+ block_on_close=False
+ def __init__(self,server_address,RequestHandlerClass,bind_and_activate=True):
+  self._conn_lock=threading.Lock()
+  self._idle_conns=set()
+  self._closing=False
+  super().__init__(server_address,RequestHandlerClass,bind_and_activate=bind_and_activate)
+ def process_request(self,request,client_address):
+  with self._conn_lock:
+   if self._closing:
+    self.shutdown_request(request)
+    return
+  super().process_request(request,client_address)
+ def server_close(self):
+  with self._conn_lock:
+   self._closing=True
+   idle=list(self._idle_conns)
+   self._idle_conns.clear()
+  for conn in idle:
+   with contextlib.suppress(OSError):conn.shutdown(socket.SHUT_RDWR)
+  super().server_close()
+
 def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None,bind='127.0.0.1',rehearsal=False):
  # `bind`: 127.0.0.1 when a web server in front hands requests over; home_album.py passes the home network's side.
  check_compatible(db)
- server=ThreadingHTTPServer((bind,port),Handler)
+ server=AlbumHTTPServer((bind,port),Handler)
  try:server.store=Store(webroot,db)
  except Exception:server.server_close();raise
  server.store.catalog();server.hosts=set(hosts or family_hosts(webroot))
@@ -4896,6 +5315,8 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
   try:from .uploads import UploadStore
   except ImportError:from uploads import UploadStore
   server.uploads=UploadStore(webroot,db,start_worker=not rehearsal);server.store.uploads=server.uploads;server.uploads.edits_store=server.store
+  if _writable_db(db):
+   with contextlib.closing(server.store.connect()) as con,con:server.store.ensure_revision_triggers(con)
   # Members changed on the admin page win over the family settings file the upload checks started with.
   live=server.store.site_settings();server.uploads.set_members(live['members'],live['site']['sourceLanguage'])
  server.admin=Admin(server.store,admin_password_file);server.backup=Backup(server.store);server.store.backup=server.backup

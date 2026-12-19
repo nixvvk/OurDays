@@ -574,6 +574,35 @@ class UploadTests(unittest.TestCase):
   self.assertEqual(set(moved)-{key(0)},set(compare()))
   self.assertNotIn(key(0),store.match_hashes[1])
   self.assertNotIn('base-photo',store.match_hashes[0])
+ def test_remove_warmup_undo_reupload_detects_duplicate(self):
+  from contextlib import closing
+  store=self.store
+  b1=self.batch();raw=photo(23)
+  held_id=self.add(b1,raw)
+  # Hold the uploaded photo as 'removed' (e.g. held_add_behind refusal) and a second photo as 'dismissed'.
+  raw2=photo(29)
+  b2=self.batch();dismissed_id=self.add(b2,raw2)
+  with closing(store.connect()) as con,con:
+   con.execute("UPDATE upload_files SET status='removed',payload=json_set(payload,'$.held',json(?),'$.reason','Removed earlier') WHERE id=?",
+               (json.dumps({'batch':'undo-rem','as':'similar'}),held_id))
+   con.execute("UPDATE upload_files SET status='similar' WHERE id=?",(dismissed_id,))
+  store.held_dismiss([dismissed_id],'undo-dis')
+  # Simulate restart / cold warm-up while both uploads are set aside ('removed' and 'dismissed').
+  store.match_hashes=None
+  with closing(store.connect()) as con:
+   self.assertIsNotNone(store.prepare_matches(con))
+  # Undo both steps, restoring them to held status with their original rowids.
+  self.assertEqual(store.held_return('undo-rem')['returned'],1)
+  self.assertEqual(store.held_return('undo-dis')['returned'],1)
+  # Re-uploading either picture (or a re-encoded copy with different bytes) must still be caught!
+  b3=self.batch();dup1=self.add(b3,raw)
+  self.assertEqual(store.batch(b3)['files'][0]['status'],'duplicate',dup1)
+  reencoded=io.BytesIO()
+  with Image.open(io.BytesIO(raw)) as im:im.save(reencoded,'JPEG',quality=82)
+  b4=self.batch();sim1=self.add(b4,reencoded.getvalue())
+  self.assertIn(store.batch(b4)['files'][0]['status'],('duplicate','similar'),sim1)
+  b5=self.batch();dup2=self.add(b5,raw2)
+  self.assertEqual(store.batch(b5)['files'][0]['status'],'duplicate',dup2)
  def test_slow_phone_does_not_block_checks_or_race_a_second_sender(self):
   from concurrent.futures import ThreadPoolExecutor
   batch=self.batch();data=photo(17);waiting=threading.Event();resume=threading.Event()

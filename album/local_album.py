@@ -11,7 +11,7 @@ and drawn pictures. It listens on 127.0.0.1 only and holds nothing real.
 Open the address it prints in a browser; connect an import app to the same address (IMPORT.md). Stop with Ctrl+C.
 The starting photos go in through the import routes, so the album places them the way it places any import.
 """
-import argparse, io, json, mimetypes, os, random, secrets, shutil, signal, subprocess, sys, tempfile, time
+import argparse, copy, io, json, mimetypes, os, random, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -90,11 +90,195 @@ def starting_photos(family, geometry=None):
     return out
 
 
+HASHED_ASSET = re.compile(r'^(?:.+[.-])?[0-9a-f]{8,64}\.(?:js|css|woff2?|svg|png|jpg|webp)$')
+
+
+def _media_rel(web, url):
+    if not isinstance(url, str) or not url.lower().startswith('/media/'): return None
+    try:
+        target = (web / unquote(url.split('?', 1)[0]).lstrip('/')).resolve()
+        if web in target.parents: return target.relative_to(web).as_posix().lower()
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _exact_web_target(web, raw_rel):
+    """Resolve `raw_rel` inside `web` only when every path segment matches on-disk letter case."""
+    if not raw_rel or '\\' in raw_rel:
+        return None, ''
+    parts = [seg for seg in raw_rel.split('/') if seg]
+    if not parts or any(seg in ('.', '..') for seg in parts):
+        return None, ''
+    target = (web / '/'.join(parts)).resolve()
+    if web not in target.parents or not target.is_file():
+        return None, ''
+    cur = web
+    for seg in parts:
+        try:
+            if seg not in os.listdir(cur):
+                return None, ''
+        except OSError:
+            return None, ''
+        cur = cur / seg
+    if cur.resolve() != target:
+        return None, ''
+    return target, '/'.join(parts)
+
+
 def local_handler(base, web):
     web = web.resolve()
+    assets_dir = web / 'assets'
+    gate_lock = threading.RLock()
+    gate_state = {'fp': None, 'assets_mark': None, 'disk_refs': frozenset(), 'blocked': frozenset()}
+    json_cache = {'stamp': None, 'entries': {}}
+
+    def current_assets_mark():
+        try:
+            if not assets_dir.is_dir(): return ()
+            return tuple(sorted(
+                (p.name, p.stat().st_mtime_ns, p.stat().st_size)
+                for p in assets_dir.iterdir()
+                if p.name.lower().endswith('.json') and p.is_file()
+            ))
+        except OSError:
+            return ()
+
+    def disk_media_refs(mark):
+        if gate_state['assets_mark'] == mark: return gate_state['disk_refs']
+        refs = set()
+        for name, _, _ in mark:
+            try: raw = json.loads((assets_dir / name).read_text(encoding='utf-8'))
+            except (OSError, ValueError): continue
+            if isinstance(raw, dict) and isinstance(raw.get('events'), list):
+                for ev in raw['events']:
+                    if not isinstance(ev, dict): continue
+                    for p in ev.get('photos', ()):
+                        if not isinstance(p, dict): continue
+                        for field in ('src', 'preview', 'thumb'):
+                            rel = _media_rel(web, p.get(field, ''))
+                            if rel: refs.add(rel)
+        return frozenset(refs)
+
+    def blocked_media(admin):
+        fp = admin.fingerprint()
+        mark = current_assets_mark()
+        if gate_state['fp'] == fp and gate_state['assets_mark'] == mark:
+            return gate_state['blocked']
+        with gate_lock:
+            fp = admin.fingerprint()
+            mark = current_assets_mark()
+            if gate_state['fp'] == fp and gate_state['assets_mark'] == mark:
+                return gate_state['blocked']
+            disk_refs = disk_media_refs(mark)
+            hidden = admin.hidden_ids()
+            uploads = getattr(admin.store, 'uploads', None)
+            events = uploads._events_readonly() if uploads and hasattr(uploads, '_events_readonly') else admin.store.events()
+            referenced = set(disk_refs); visible = set()
+            for ev in admin.store.base_events:
+                for p in ev.get('photos', ()):
+                    for field in ('src', 'preview', 'thumb'):
+                        rel = _media_rel(web, p.get(field, ''))
+                        if rel: referenced.add(rel)
+            for ev in events:
+                deleted = bool(ev.get('deleted'))
+                ev_hidden = set(ev.get('hiddenPhotos', ())) | hidden
+                for p in ev.get('photos', ()):
+                    shown = (not deleted) and (p['id'] not in ev_hidden)
+                    for field in ('src', 'preview', 'thumb'):
+                        rel = _media_rel(web, p.get(field, ''))
+                        if rel:
+                            referenced.add(rel)
+                            if shown: visible.add(rel)
+            blocked = frozenset(referenced - visible)
+            gate_state['disk_refs'] = disk_refs
+            gate_state['assets_mark'] = mark
+            gate_state['blocked'] = blocked
+            gate_state['fp'] = fp
+            return blocked
+
+    def filter_year_events(admin, raw_events):
+        edits = admin.store.all()
+        uploads = getattr(admin.store, 'uploads', None)
+        live_list = uploads._events_readonly() if uploads and hasattr(uploads, '_events_readonly') else admin.store.events()
+        live_map = {e['id']: e for e in live_list}
+        prepared = []
+        for raw_e in raw_events:
+            if not isinstance(raw_e, dict) or 'id' not in raw_e: continue
+            eid = raw_e['id']
+            edit = edits.get(eid, {})
+            live_e = live_map.get(eid)
+            if raw_e.get('deleted') or edit.get('deleted') or (live_e is not None and live_e.get('deleted')):
+                continue
+            ev = copy.deepcopy(raw_e)
+            if edit:
+                admin.store.apply_title(ev, edit)
+                for field in ('place', 'notes'):
+                    if field in edit: ev[field] = edit[field]
+            ev_hidden = set(ev.get('hiddenPhotos', ())) | set(edit.get('hiddenPhotos', ()))
+            if live_e is not None: ev_hidden.update(live_e.get('hiddenPhotos', ()))
+            if ev_hidden: ev['hiddenPhotos'] = sorted(ev_hidden)
+            prepared.append(ev)
+        projected = admin.public_year(prepared) if prepared else []
+        out = []
+        for ev in projected:
+            if ev.get('deleted'): continue
+            ev = dict(ev); ev.pop('hiddenPhotos', None)
+            out.append(ev)
+        return out
+
+    def filtered_archive_bytes(admin, target, rel):
+        db_stamp = (admin.projection_stamp() if hasattr(admin, 'projection_stamp') else None) or admin.fingerprint()
+        stamp = (db_stamp, current_assets_mark())
+        st = target.stat(); file_mark = (rel, st.st_mtime_ns, st.st_size)
+        with gate_lock:
+            if json_cache['stamp'] != stamp:
+                json_cache['entries'].clear(); json_cache['stamp'] = stamp
+            hit = json_cache['entries'].get(file_mark)
+        if hit is not None: return hit
+        try: data = json.loads(target.read_text(encoding='utf-8'))
+        except (OSError, ValueError): return None
+        if not isinstance(data, dict): return None
+        if isinstance(data.get('events'), list):
+            data = {**data, 'events': filter_year_events(admin, data['events'])}
+        elif isinstance(data.get('years'), list):
+            try: from hosting import uploads as umod
+            except ImportError: umod = None
+            new_years = []
+            for y in data['years']:
+                if not isinstance(y, dict) or not isinstance(y.get('url'), str):
+                    new_years.append(y); continue
+                ypath = (web / unquote(y['url']).lstrip('/')).resolve()
+                if web not in ypath.parents or not ypath.is_file():
+                    new_years.append(y); continue
+                try: yraw = json.loads(ypath.read_text(encoding='utf-8'))
+                except (OSError, ValueError): new_years.append(y); continue
+                evs = filter_year_events(admin, yraw.get('events', ())) if isinstance(yraw, dict) else []
+                facets = {}; places = {}; count = 0; ev_count = 0
+                for ev in evs:
+                    photos = ev.get('photos', ())
+                    if photos: ev_count += 1
+                    for p in photos:
+                        place = p.get('country') or 'No location'
+                        key = (','.join(umod.family(p)) if umod else '') or (':pet' if p.get('pet') is True else '')
+                        places[place] = places.get(place, 0) + 1
+                        grp = facets.setdefault(place, {}); grp[key] = grp.get(key, 0) + 1
+                        count += 1
+                ny = dict(y, photos=count, events=ev_count)
+                if 'facets' in ny: ny['facets'] = facets
+                if 'places' in ny: ny['places'] = places
+                new_years.append(ny)
+            data = {**data, 'years': new_years}
+            if 'totalPhotos' in data: data['totalPhotos'] = sum(y.get('photos', 0) for y in new_years if isinstance(y, dict))
+            if 'totalEvents' in data: data['totalEvents'] = sum(y.get('events', 0) for y in new_years if isinstance(y, dict))
+        body = json.dumps(data, ensure_ascii=False).encode('utf-8')
+        with gate_lock:
+            if json_cache['stamp'] == stamp: json_cache['entries'][file_mark] = body
+        return body
 
     class Local(base):
         """The album service, which here also hands out the pages. At home a web server in front of it does that."""
+        protocol_version = 'HTTP/1.1'
         def do_HEAD(self):
             # The signed TV launcher probes its page before navigating. Never
             # dispatch a HEAD request to the API, downloads or media handlers.
@@ -106,13 +290,28 @@ def local_handler(base, web):
             path = urlsplit(self.path).path
             if path.startswith('/api/'): return super().do_GET()
             if not self.allowed(): return
-            target = (web / (unquote(path).lstrip('/') or 'index.html')).resolve()
-            if web not in target.parents or not target.is_file(): return self.reply(404, {'error': 'Not found'})
-            body = target.read_bytes(); kind = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
+            target, rel = _exact_web_target(web, unquote(path).lstrip('/') or 'index.html')
+            if target is None: return self.reply(404, {'error': 'Not found'})
+            rel_low = rel.lower()
+            admin = getattr(self.server, 'admin', None)
+            kind = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
             if kind.startswith('text/') or kind.endswith(('json', 'javascript')): kind += '; charset=utf-8'
-            self.send_response(200); self.send_header('Content-Type', kind); self.send_header('Content-Length', str(len(body)))
-            self.send_header('Cache-Control', 'no-store'); self.end_headers()
-            if self.command != 'HEAD': self.wfile.write(body)
+            if rel_low.startswith('media/'):
+                if admin is not None and rel_low in blocked_media(admin):
+                    if not (self.from_lan() and admin.valid(self.admin_token())):
+                        return self.reply(404, {'error': 'Not found'})
+                    return self.stream_file(target, kind, 'private, no-store', headers=[('X-Robots-Tag', 'noindex, nofollow')])
+                return self.stream_file(target, kind, 'no-store', use_etag=True)
+            if rel_low.startswith('assets/') and rel_low.endswith('.json') and admin is not None and not (self.from_lan() and admin.valid(self.admin_token())):
+                filtered = filtered_archive_bytes(admin, target, rel)
+                if filtered is not None:
+                    self.send_response(200); self.send_header('Content-Type', kind); self.send_header('Content-Length', str(len(filtered)))
+                    self.send_header('Cache-Control', 'no-store'); self.end_headers()
+                    self._write_body(filtered)
+                    return
+            if rel_low.startswith('assets/') and HASHED_ASSET.fullmatch(target.name):
+                return self.stream_file(target, kind, 'public, max-age=31536000, immutable', use_etag=True)
+            self.stream_file(target, kind, 'no-store')
     return Local
 
 
