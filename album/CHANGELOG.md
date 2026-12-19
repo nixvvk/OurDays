@@ -2,7 +2,21 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
-## 2026-12-20 — Hold private photos again with the zone and scene rule
+## 2026-12-19 — Prepare Preview 4 for the album and both import apps
+- **What:** The album, the Windows app and the Mac build now report Preview 4. The known limits explain choosing the TV language, ongoing processing after a Windows import, and how trips treat photos without GPS, in English and Ukrainian.
+- **Why:** This release gathers the night-shift work since Preview 3.2:
+  - trips that follow each photo's location when only part of the family travels;
+  - people and pets across imports;
+  - a guided review after each import and the restored private-photo hold;
+  - the TV language switch;
+  - faster Mac scans;
+  - Windows imports of unlabelled photos, with dark and high-contrast themes;
+  - safer proxy, backup and blocked-import handling.
+- **Checked:** Version checks in the packaging script, 707 album tests, 131 interface tests, 19 TV tests, the import journey, the service test and the documentation check, all on the merged tree. No real photos.
+- **Requested by:** maintainer. **Done by:** Astra; reviewed by Claude.
+- **Deployed:** not yet.
+
+## 2026-12-19 — Hold private photos again with the zone and scene rule
 - **What:** A photo is held for review when a direct detection of exposed genitals or exposed female breasts scores 0.25 or higher, or when the private-scene score is 0.40 or higher. The whole-album check starts at 0.25 and always includes the scene check. Thresholds learned under the 0.60 start are not reused. Learned Hide limits stay.
 - **Why:** In local checks, the 17 December change to "direct detections at 0.60 only" missed most private photos. This rule finds far more, and it holds only a small share of ordinary photos. It is the maintainer's choice.
 - **Checked:** Synthetic score fixtures at each boundary, old saved rules, learned limits and the document and screenshot checks. No images were used.
