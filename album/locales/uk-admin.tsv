@@ -879,6 +879,18 @@ The start date must be on or before the end date.	Дата початку не �
 Enter a distance between 1 and 2000 km.	Введіть відстань від 1 до 2000 км.
 Preview: 	Попередній перегляд: 
 Calculating changes…	Обчислюємо зміни…
+Short trip	Коротка подорож
+Home week	Домашній тиждень
+Possible trip	Можлива подорож
+Where does this belong?	Куди додати це фото?
+Check trip photos ·	Перевірити фото з подорожей ·
+Uncertain photos stay separate. Short trips appear only in Trips until you confirm them.	Спірні фото залишаються окремо. Короткі подорожі до підтвердження видно лише в розділі «Подорожі».
+Only in Trips	Лише в «Подорожах»
+Confirm short trip	Підтвердити коротку подорож
+Decide later	Вирішити пізніше
+Keep separate	Залишити окремо
+Update preview	Оновити попередній перегляд
+Update the preview before applying these choices.	Оновіть попередній перегляд перед застосуванням змін.
 Type only	Лише тип
 Mixed: needs split · Home	Змішана подія, потрібен поділ · Вдома
  · Away	 · У подорожі

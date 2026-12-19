@@ -7430,6 +7430,152 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(code,200,receipt)
   self.assertEqual(attempts,[False])
 
+ def test_many_trip_choices_stay_independent_across_rounds(self):
+  self.login()
+  api='/api/admin/homes/'
+  u=self.server.uploads
+  u.processing_handlers.clear()
+  rule={'homes':[{'id':'nest','lat':12,'lon':12}],
+        'grouping':{'weeklyHomeGroups':True,'awayKm':60,'bridgeKm':300}}
+  def shot(n,**location):
+   return dict(id='upload-'+str(n).zfill(32),date='2018-02-01T10:00:00',thumb='/thumb',people=[],**location)
+  first=shot(1,lat=40,lon=40)
+  home=shot(2,lat=12,lon=12)
+  mobile=shot(3,lat=12,lon=12.4)
+  unknown=[shot(i) for i in range(10,110)]
+  key='uploaded-event-round'
+  event=dict(id=key,kind='day',title='One day',titleSource='auto',place='',photos=[first,home,mobile,*unknown],
+             cover=first['id'],start='2018-02-01',end='2018-02-01')
+  with opened(u.db) as db:db.execute("INSERT INTO upload_events VALUES(?,?)",(key,json.dumps(event)))
+  def snapshot():
+   with opened(u.db) as db:return dict(db.execute('SELECT id,payload FROM upload_events'))
+  def place():
+   return {p['id']:e for e in map(json.loads,snapshot().values()) for p in e['photos']}
+  def apply(choices):
+   body=dict(rule,choices=choices)
+   code,p=self.request(api+'preview',body)
+   self.assertEqual(code,200,p)
+   code,r=self.request(api+'apply',dict(body,ticket=p['ticket']))
+   self.assertEqual(code,200,r)
+   return r
+  picks={p['id']:'separate' for p in unknown[:-2]}
+  picks[unknown[-2]['id']]='home'
+  picks[first['id']]='confirm'
+  self.assertGreater(len(json.dumps(picks)),4096)
+  apply(picks)
+  saved=snapshot()
+  grouped=place()
+  self.assertEqual(len(grouped),103)
+  self.assertEqual(len(grouped[unknown[0]['id']]['photos']),1)
+  self.assertEqual(grouped[unknown[-2]['id']]['id'],grouped[home['id']]['id'])
+  rule['grouping']['awayKm']=10
+  later=apply({})
+  self.assertEqual([q['photo'] for q in later['pending']],[unknown[-1]['id']])
+  self.assertEqual(place()[mobile['id']]['kind'],'trip')
+  self.assertEqual(place()[unknown[-2]['id']]['kind'],'day')
+  self.assertNotEqual(place()[unknown[-1]['id']]['id'],place()[home['id']]['id'])
+  self.assertEqual(self.request(api+'undo',dict(undo=later['undo']))[0],200)
+  self.assertEqual(saved,snapshot())
+
+ def test_short_trip_growing_through_manual_paths(self):
+  from test_uploads import photo_at
+  u=self.server.uploads
+  def make(key,short):
+   key='uploaded-event-trip-'+key
+   photo=dict(id='upload-'+key,date='2018-02-01T10:00:00',thumb='/thumb',lat=40,lon=40,people=[])
+   event=dict(id=key,title='Trip',titleSource='auto',kind='trip',photos=[photo],place='',
+              start='2018-02-01',end='2018-02-01',cover=photo['id'])
+   if short:event['shortTrip']=True
+   with opened(u.db) as db:db.execute('INSERT INTO upload_events VALUES(?,?)',(key,json.dumps(event)))
+   return key,photo['id']
+  for action in ('merge','move','absorb','held'):
+   with self.subTest(action=action):
+    dst,twin=make(action,True)
+    if action=='held':
+     _,i=self.send(photo_at(39,'2018-02-01T10:00:00',(40,40)))
+     with opened(u.db) as db:db.execute("UPDATE upload_files SET status='similar' WHERE id=?",(i,))
+     u.held_add_behind([(i,twin)],'batch',set())
+    else:
+     src,p=make(action+'-src',False)
+     if action=='merge':u.merge_event(src,dst,on_trip=True)
+     elif action=='move':u.move_photos(src,dst,[p],on_trip=True)
+     else:u.absorb_event(src,dst)
+    with opened(u.db) as db:event=json.loads(db.execute('SELECT payload FROM upload_events WHERE id=?',(dst,)).fetchone()[0])
+    self.assertEqual(len(event['photos']),2)
+    self.assertNotIn('shortTrip',event)
+
+ def test_short_trip_manual_title_and_protected_kind_flip(self):
+  from hosting.uploads import edited_event
+  u=self.server.uploads
+  self.login()
+  api='/api/admin/homes/'
+  key='uploaded-event-trip-short'
+  shot=dict(id='upload-a',date='2018-02-01T10:00:00',thumb='/thumb',lat=40,lon=40,people=[])
+  event=dict(id=key,title='One trip',titleSource='auto',kind='trip',shortTrip=True,photos=[shot],
+             place='',start='2018-02-01',end='2018-02-01',cover=shot['id'])
+  self.assertNotIn('shortTrip',json.loads(edited_event(dict(event,photos=[shot,dict(shot,id='b')]))))
+  self.assertNotIn('shortTrip',json.loads(edited_event(dict(event,kind='day'))))
+  with opened(u.db) as db:
+   db.execute("INSERT INTO upload_events VALUES(?,?)",(key,json.dumps(event)))
+   db.execute("INSERT INTO event_cover_vote(event,photo,delta,actor) VALUES(?,?,?,?)",(key,shot['id'],'{}','demo'))
+  def current():
+   with opened(u.db) as db:return json.loads(db.execute('SELECT payload FROM upload_events WHERE id=?',(key,)).fetchone()[0])
+  rule={'homes':[{'id':'nest','lat':40,'lon':40}],
+        'grouping':{'weeklyHomeGroups':True,'awayKm':60,'bridgeKm':300}}
+  for manual in (False,True):
+   if manual:
+    self.server.store.save(key,dict(revision=0,title='Edited'))
+    rule.update(choices={shot['id']:'confirm'})
+   code,p=self.request(api+'preview',rule)
+   self.assertEqual(code,200,p)
+   self.assertEqual(len(p['short']),int(manual))
+   code,receipt=self.request(api+'apply',dict(rule,ticket=p['ticket']))
+   self.assertEqual(code,200,receipt)
+   self.assertNotIn('shortTrip',current())
+   self.assertEqual(current()['kind'],'trip' if manual else 'day')
+   self.assertEqual(self.request(api+'undo',dict(undo=receipt['undo']))[0],200)
+   self.assertEqual(current(),event)
+
+ def test_trip_review_choices_are_previewed_validated_and_reversible(self):
+  from hosting.uploads import save_homes
+  from test_uploads import photo_at
+  u=self.server.uploads
+  u.processing_handlers.clear()
+  save_homes(u.db,{'homes':[]})
+  self.login()
+  api='/api/admin/homes'
+  rule={'homes':[{'id':'nest','lat':12,'lon':12}],
+        'grouping':{'weeklyHomeGroups':True,'awayKm':60,'bridgeKm':300}}
+  _,ids=self.finished_import([photo_at(4,'2018-02-01T10:00:00',(40,40)),
+                              photo_at(15,'2018-02-01T20:00:00'),
+                              photo_at(31,'2018-03-08T10:00:00',(35,35))])
+  def snap():
+   with opened(u.db) as db:return dict(db.execute('SELECT id,payload FROM upload_events'))
+  start=snap()
+  def preview(**kw):
+   status,p=self.request(api+'/preview',dict(rule,**kw))
+   self.assertEqual(status,200,p)
+   return p
+  p=preview()
+  self.assertCountEqual([s['photo'] for s in p['short']],[ids[0],ids[2]])
+  self.assertEqual([s['photo'] for s in p['pending']],[ids[1]])
+  self.assertEqual(self.request(api+'/preview',dict(rule,choices={ids[1]:'invalid'}))[0],409)
+  choices={ids[1]:p['pending'][0]['options'][0]['key'],ids[2]:'confirm'}
+  self.assertEqual(self.request(api+'/apply',dict(rule,ticket=p['ticket'],choices=choices))[0],409)
+  second=preview(choices=choices)
+  self.assertEqual(snap(),start)
+  code,r=self.request(api+'/apply',dict(rule,ticket=second['ticket'],choices=choices))
+  self.assertEqual(code,200,r)
+  events=[json.loads(raw) for raw in snap().values()]
+  self.assertEqual(sorted(len(e['photos']) for e in events if e['kind']=='trip'),[1,2])
+  self.assertFalse(any(e.get('shortTrip') for e in events))
+  self.assertEqual(self.request(api+'/undo',{'undo':r['undo']})[0],200)
+  self.assertEqual(snap(),start)
+  code,r=self.request(api+'/apply',dict(rule,ticket=p['ticket']))
+  self.assertEqual(code,200,r)
+  self.assertEqual(sum(bool(json.loads(raw).get('shortTrip')) for raw in snap().values()),2)
+  self.assertEqual(self.request(api+'/undo',{'undo':r['undo']})[0],200)
+
  def test_referenced_auto_events_keep_members_and_undo_type_only(self):
   from hosting.uploads import save_homes
   from test_uploads import photo_at
@@ -7524,7 +7670,7 @@ class HeldInboxTests(AdminBase):
   for bad in [dict(rule,grouping={'awayKm':2001}),dict(rule,homes=[{'lat':91,'lon':-60}]),dict(rule,homes=rule['homes']*2)]:
    self.assertEqual(self.request(api+'/preview',bad)[0],400)
   code,p=self.request(api+'/preview',rule);self.assertEqual(code,200,p)
-  self.assertEqual(set(p),{'before','after','moved','tripsBefore','tripsAfter','typeOnly','mixed','ticket'})
+  self.assertEqual(set(p),{'before','after','moved','tripsBefore','tripsAfter','typeOnly','mixed','short','pending','ticket'})
   self.assertEqual(p['before']-p['after'],1);self.assertEqual(p['moved'],2)
   self.assertEqual(events(),original)
   apply=lambda:self.request(api+'/apply',dict(rule,ticket=p['ticket']))

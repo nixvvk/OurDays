@@ -242,6 +242,55 @@ class ImportTests(unittest.TestCase):
   self.assertEqual(sorted(x['private'] for x in waiting),[False,True])
   self.assertTrue(next(x for x in waiting if x['private'])['unavailable'])
   self.assertEqual(next(x for x in waiting if not x['private'])['status'],'document')
+ def test_camera_only_neighbours_and_partial_week(self):
+  from hosting import trip_evidence
+  class Camera:
+   def getexif(self):
+    class Exif(dict):
+     def get_ifd(self,key):
+      return {42033:'A011234'} if key==34665 else {31:1100}
+    return Exif({271:'demo',34665:1})
+  info=trip_evidence.capture(Camera())
+  self.assertEqual(len(info['cameraKey']),64)
+  self.assertNotIn('A011234',str(info))
+  self.assertEqual(info['gpsErrorM'],1100)
+  rules=(u.clean_homes(self.SETTINGS['homes']),60,300,True)
+  data={}
+  def shot(key,time,place=None,camera=None):
+   key='upload-'+key
+   if camera:data[key]=(camera,None)
+   return dict(id=key,date='2019-03-07T'+time+':00',people=self.names,
+     **(dict(lat=place[0],lon=place[1]) if place else {}))
+  def classify(photos):
+   inferred=set();review={}
+   groups=self.store.auto_groups(photos,'tag',rules=rules,data=data,inferred=inferred,review=review)
+   self.assertCountEqual([k for g in groups for k in g['photoIds']],[p['id'][7:] for p in photos])
+   return {k:g['kind'] for g in groups for k in g['photoIds']},inferred,review
+  route=[shot('before','12:00',self.AWAY,'a'),shot('between','12:30',None,'a'),shot('after','13:00',self.AWAY,'a'),
+         shot('other','12:20',None,'b'),shot('later','18:15',None,'a'),shot('unknown','12:05')]
+  kinds,inferred,review=classify(route)
+  self.assertEqual(inferred,{'upload-between'})
+  self.assertEqual(kinds['between'],'trip')
+  self.assertEqual({q['photo'] for q in review['pending']},{'upload-unknown','upload-other','upload-later'})
+  kinds,inferred,review=classify(route+[shot('home','12:00',self.HOME,'b')])
+  self.assertEqual((kinds['other'],kinds['later']),('day','trip'))
+  self.assertEqual(inferred,{'upload-between','upload-other','upload-later'})
+  self.assertEqual([q['photo'] for q in review['pending']],['upload-unknown'])
+  data['upload-before']=('a',1001)
+  self.assertEqual(classify(route[:1])[0]['before'],'day')
+  data['upload-before']=('a',1000)
+  self.assertEqual(len(classify(route[:1])[2]['short']),1)
+  together=route[:1]+[shot('parallel','13:05',self.AWAY,'b')]
+  for order in (together,together[::-1]):
+   groups=self.store.auto_groups(order,'tag',rules=rules,data=data,review={})
+   self.assertEqual([(g['kind'],g['photoIds']) for g in groups],[('trip',['before','parallel'])])
+  self.assertEqual(len(classify(route[:1]+[shot('distant','13:05',self.FAR,'b')])[2]['short']),2)
+  data['upload-before']=('a',1001)
+  kinds,inferred,review=classify(route[:2]+[shot('home','12:00',self.HOME,'b')])
+  self.assertNotIn('trip',kinds.values())
+  self.assertFalse(inferred)
+  self.assertFalse(review['pending']+review['short'])
+
  def test_partial_week_two_journeys_and_no_name_only_placement(self):
   homes=u.clean_homes(self.SETTINGS['homes'])
   rules=(homes,60,300,True)

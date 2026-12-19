@@ -169,6 +169,8 @@ The server continues across restarts without a connected sender. It checks every
 
 - Classify each located photo using the home for its capture date. At or inside the configured radius, it belongs with nearby everyday photos or in the home week (day if weekly grouping is off).
 - A single photo beyond the radius starts a trip. Separate same-day stops more than 35 km apart. Use the existing bridge distance across one empty day.
+- For a photo without GPS, two located neighbours from the same camera can establish an event when they bracket that photo within 30 minutes on either side and are within 1 km of one another. On a day split between home and travel, a camera linked to exactly one event can place its other frames there. The service uses a private hash of camera make and EXIF body serial when available. Model, sender and library alone are insufficient. No coordinates are inferred.
+- A single away photo appears as a short trip only under Trips until confirmed in the home preview. A reported location error above 1 km disqualifies a lone point.
 - A face or a matching date never puts a photo without coordinates into a trip. Keep uncertain frames separate on travel dates. Manual additions to a GPS-backed trip need confirmation when there is no location.
 - Without a dated home, use an existing nearby event or start an ordinary event.
 

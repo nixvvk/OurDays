@@ -93,7 +93,7 @@ Held files (`similar`, `document`) wait on the admin page. An administrator adds
 
 - Classify each located photo using the home for its capture date. At or inside the configured radius, it belongs with nearby everyday photos or in the home week (day if weekly grouping is off).
 - A single photo beyond the radius starts a trip. Separate same-day stops more than 35 km apart. Use the existing bridge distance across one empty day.
-- A face or a matching date never puts a photo without coordinates into a trip. Keep uncertain frames separate on travel dates. Manual additions to a GPS-backed trip need confirmation when there is no location.
+- Camera evidence can place an unlocated frame without adding a pin. Single-photo trips await confirmation before appearing on the main feed or TV. A face or a matching date never puts a photo without coordinates into a trip. Keep uncertain frames separate on travel dates. Manual additions to a GPS-backed trip need confirmation when there is no location.
 - Without a dated home, use an existing nearby event or start an ordinary event.
 
 Homes come from the `settings` table (`grouping.homes`). No route returns them. The upload page asks a person to choose the events, with a proposal from `plan`.

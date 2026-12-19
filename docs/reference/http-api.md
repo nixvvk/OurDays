@@ -61,6 +61,7 @@ Every request, `GET` or `POST`, is checked first by `Handler.allowed`.
 | `POST /api/admin/held/add-many` | 196,608 |
 | `POST /api/admin/restore-many`, `/delete-many`, `/review/decide` | 131,072 |
 | `POST /api/admin/members`, `/held/decide` | 32,768 |
+| `POST /api/admin/homes/preview`, `/api/admin/homes/apply` | 524,288 |
 | Every other `POST /api/admin/*` | 4,096 |
 
 ### Responses and errors
@@ -698,7 +699,9 @@ Administrator only. Private home labels and coordinates never go to the album or
 ```
 
 #### POST /api/admin/homes/preview
-Send the previous example without `undo`. Use numeric decimal degrees for latitude and longitude, a unique short ID for each home, non-overlapping inclusive YYYY-MM-DD ranges or null for open ends, 1–2000 km away and 0–20000 km bridge. Empty homes turn off the trip rule. Example response `{"before":18,"after":16,"tripsBefore":1,"tripsAfter":2,"moved":12,"ticket":"opaque"}`. Counts cover visible events, their trip subset and visible photos changing event IDs. Only untouched automatic uploads with known days are regrouped. Archive events, manual names, moves, splits, merges and edits stay in place. The response includes `typeOnly` for intact events with stacks, series or cover choices and `mixed` listing conflicting groups with id, title and home, away and unknown counts. The latter retain their membership.
+Preview and apply accept up to 524,288 bytes, including decisions made on earlier pages. Choosing a home or separate placement affects that photo only. Deferred photos can still be reviewed when a trip on their date is locked. A renamed short trip still needs explicit confirmation.
+
+Send the previous example without `undo`. Use numeric decimal degrees for latitude and longitude, a unique short ID for each home, non-overlapping inclusive YYYY-MM-DD ranges or null for open ends, 1–2000 km away and 0–20000 km bridge. Empty homes turn off the trip rule. Example response `{"before":18,"after":16,"tripsBefore":1,"tripsAfter":2,"moved":12,"ticket":"opaque"}`. Counts cover visible events, their trip subset and visible photos changing event IDs. Only untouched automatic uploads with known days are regrouped. Archive events, manual names, moves, splits, merges and edits stay in place. The response includes `typeOnly` for intact events with stacks, series or cover choices and `mixed` listing conflicting groups with id, title and home, away and unknown counts. The latter retain their membership. The signed-in preview also includes `pending` photos and `short` trips. Optional `choices` maps a photo ID to an offered trip key, `home`, `separate` or `confirm` for a short trip. Preview again after choosing and send the same choices with the returned ticket. The service recalculates destinations before applying.
 
 #### POST /api/admin/homes/apply
 Repeat the preview body with its `ticket`. Example response `{"before":18,"after":16,"tripsBefore":1,"tripsAfter":2,"moved":12,"undo":"saved-key"}`. The current grouping changes together with the rules for future imports. A stale plan returns 409. Preview again.

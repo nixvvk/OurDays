@@ -350,6 +350,9 @@ let homesState=null,homesPreview=null,homesSeq=0,homesRevision=0;
 function clearHomesPreview(){
  homesRevision++;
  homesPreview=null;
+ tripRows=[];tripPicks={};tripPage=0;
+ $('#trip-review').replaceChildren();
+ $('#trip-review').hidden=true;
  $('#homes-error').textContent='';
  $('#homes-preview-btn').hidden=false;
  $('#homes-preview').hidden=true;
@@ -451,7 +454,52 @@ async function loadHomes(){
  catch(err){if(err.status!==404)throw err;homesState={available:false}}
  renderHomes();
 }
-async function previewHomes(){
+let tripPicks={},tripPage=0,tripRows=[];
+function showTripPage(){
+ const area=$('#trip-review');
+ area.hidden=!tripRows.length;
+ if(!tripRows.length){area.replaceChildren();return}
+ const size=12, pages=Math.ceil(tripRows.length/size);
+ tripPage=Math.min(tripPage,pages-1);
+ const items=tripRows.slice(tripPage*size,(tripPage+1)*size).map(item=>{
+  const selected=tripPicks[item.photo]||'';
+  const option=(value,label)=>`<option value="${esc(value)}" ${selected===value?'selected':''}>${esc(label)}</option>`;
+  const options=item.options?
+   option('','Вирішити пізніше')+item.options.map((t,i)=>option(t.key,`Можлива подорож ${i+1} · ${t.place||t.date}`)).join('')+
+   option('home','Домашній тиждень')+option('separate','Залишити окремо'):
+   option('','Лише в «Подорожах»')+option('confirm','Підтвердити коротку подорож');
+  return `<label class="trip-question"><img loading="lazy" alt="" src="${esc(item.thumb)}">
+   <strong>${item.options?'Куди додати це фото?':'Коротка подорож'}</strong>
+   <span>${esc(item.date.replace('T',' '))}</span><select data-trip-choice="${esc(item.photo)}">${options}</select></label>`;
+ }).join('');
+ area.innerHTML=`<h3>Перевірити фото з подорожей · ${tripRows.length}</h3>
+ <p>Спірні фото залишаються окремо. Короткі подорожі до підтвердження видно лише в розділі «Подорожі».</p>
+ <div class="trip-questions">${items}</div><div class="settings-actions">
+ <button type="button" class="quiet" data-trip-offset="-1" ${!tripPage?'disabled':''}>Попередня сторінка</button>
+ <span>${tripPage+1} / ${pages}</span>
+ <button type="button" class="quiet" data-trip-offset="1" ${tripPage+1>=pages?'disabled':''}>Наступна сторінка</button>
+ <button type="button" class="secondary" data-trip-recalc>Оновити попередній перегляд</button></div>`;
+}
+function editHomes(ev){
+ const field=ev.target;
+ if(!field.matches?.('[data-trip-choice]')){clearHomesPreview();return}
+ if(field.value)tripPicks[field.dataset.tripChoice]=field.value;
+ else delete tripPicks[field.dataset.tripChoice];
+ homesPreview=null;
+ $('#homes-apply').disabled=true;
+ $('#homes-error').textContent='Оновіть попередній перегляд перед застосуванням змін.';
+}
+$('#trip-review').addEventListener('click',ev=>{
+ const btn=ev.target.closest('button');
+ if(!btn)return;
+ if(btn.hasAttribute('data-trip-recalc'))return previewHomes({...tripPicks},tripPage);
+ if(btn.dataset.tripOffset){
+  tripPage+=Number(btn.dataset.tripOffset);
+  showTripPage();
+  $('#trip-review').focus();
+ }
+});
+async function previewHomes(choices={},page=0){
  clearHomesPreview();
  const revision=homesRevision;
  const btn=$('#homes-preview-btn');
@@ -460,8 +508,13 @@ async function previewHomes(){
  btn.disabled=true;
  btn.textContent='Обчислюємо зміни…';
  try{
+  if(Object.keys(choices).length)payload.choices=choices;
   const result=await api('/api/admin/homes/preview',payload);
   if(revision!==homesRevision)return false;
+  tripRows=[...(result.pending||[]),...(result.short||[])];
+  tripPage=page;tripPicks={...choices};
+  showTripPage();
+  $('#homes-apply').disabled=false;
   homesPreview={...payload,ticket:result.ticket,before:result.before,after:result.after,moved:result.moved};
   $('#homes-preview-title').textContent=`Фото, що перейдуть до іншої події · ${result.moved}`;
   const trips=Number.isInteger(result.tripsAfter)?` · Поїздки ${result.tripsBefore} → ${result.tripsAfter}`:'';
@@ -491,7 +544,7 @@ async function applyHomes(){
  const btn=$('#homes-apply');
  if(btn)btn.disabled=true;
  try{
-  const result=await api('/api/admin/homes/apply',{homes:preview.homes,grouping:preview.grouping,ticket:preview.ticket});
+  const result=await api('/api/admin/homes/apply',{homes:preview.homes,grouping:preview.grouping,ticket:preview.ticket,...(preview.choices?{choices:preview.choices}:{})});
   if(!homesState)return false;
   homesState={...homesState,homes:preview.homes,grouping:preview.grouping,undo:result.undo||null};
   clearHomesPreview();
@@ -527,8 +580,8 @@ $('#homes-list').addEventListener('click',ev=>{
  const rem=ev.target.closest('[data-home-remove]');
  if(rem){rem.closest('.home-row').remove();clearHomesPreview()}
 });
-$('#homes-form').addEventListener('input',clearHomesPreview);
-$('#homes-form').addEventListener('change',clearHomesPreview);
+$('#homes-form').addEventListener('input',editHomes);
+$('#homes-form').addEventListener('change',editHomes);
 $('#homes-form').onsubmit=ev=>{ev.preventDefault();previewHomes()};
 $('#homes-apply').onclick=()=>applyHomes();
 $('#homes-undo').onclick=()=>undoHomes();
