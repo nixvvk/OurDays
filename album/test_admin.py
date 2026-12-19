@@ -7343,6 +7343,46 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(code,200,receipt)
   self.assertEqual(attempts,[False])
 
+ def test_trip_review_choices_are_previewed_validated_and_reversible(self):
+  from hosting.uploads import save_homes
+  from test_uploads import photo_at
+  u=self.server.uploads
+  u.processing_handlers.clear()
+  save_homes(u.db,{'homes':[]})
+  self.login()
+  api='/api/admin/homes'
+  rule={'homes':[{'id':'nest','lat':12,'lon':12}],
+        'grouping':{'weeklyHomeGroups':True,'awayKm':60,'bridgeKm':300}}
+  _,ids=self.finished_import([photo_at(4,'2018-02-01T10:00:00',(40,40)),
+                              photo_at(15,'2018-02-01T20:00:00'),
+                              photo_at(31,'2018-03-08T10:00:00',(35,35))])
+  def snap():
+   with opened(u.db) as db:return dict(db.execute('SELECT id,payload FROM upload_events'))
+  start=snap()
+  def preview(**kw):
+   status,p=self.request(api+'/preview',dict(rule,**kw))
+   self.assertEqual(status,200,p)
+   return p
+  p=preview()
+  self.assertCountEqual([s['photo'] for s in p['short']],[ids[0],ids[2]])
+  self.assertEqual([s['photo'] for s in p['pending']],[ids[1]])
+  self.assertEqual(self.request(api+'/preview',dict(rule,choices={ids[1]:'invalid'}))[0],409)
+  choices={ids[1]:p['pending'][0]['options'][0]['key'],ids[2]:'confirm'}
+  self.assertEqual(self.request(api+'/apply',dict(rule,ticket=p['ticket'],choices=choices))[0],409)
+  second=preview(choices=choices)
+  self.assertEqual(snap(),start)
+  code,r=self.request(api+'/apply',dict(rule,ticket=second['ticket'],choices=choices))
+  self.assertEqual(code,200,r)
+  events=[json.loads(raw) for raw in snap().values()]
+  self.assertEqual(sorted(len(e['photos']) for e in events if e['kind']=='trip'),[1,2])
+  self.assertFalse(any(e.get('shortTrip') for e in events))
+  self.assertEqual(self.request(api+'/undo',{'undo':r['undo']})[0],200)
+  self.assertEqual(snap(),start)
+  code,r=self.request(api+'/apply',dict(rule,ticket=p['ticket']))
+  self.assertEqual(code,200,r)
+  self.assertEqual(sum(bool(json.loads(raw).get('shortTrip')) for raw in snap().values()),2)
+  self.assertEqual(self.request(api+'/undo',{'undo':r['undo']})[0],200)
+
  def test_referenced_auto_events_keep_members_and_undo_type_only(self):
   from hosting.uploads import save_homes
   from test_uploads import photo_at
@@ -7437,7 +7477,7 @@ class HeldInboxTests(AdminBase):
   for bad in [dict(rule,grouping={'awayKm':2001}),dict(rule,homes=[{'lat':91,'lon':-60}]),dict(rule,homes=rule['homes']*2)]:
    self.assertEqual(self.request(api+'/preview',bad)[0],400)
   code,p=self.request(api+'/preview',rule);self.assertEqual(code,200,p)
-  self.assertEqual(set(p),{'before','after','moved','tripsBefore','tripsAfter','typeOnly','mixed','ticket'})
+  self.assertEqual(set(p),{'before','after','moved','tripsBefore','tripsAfter','typeOnly','mixed','short','pending','ticket'})
   self.assertEqual(p['before']-p['after'],1);self.assertEqual(p['moved'],2)
   self.assertEqual(events(),original)
   apply=lambda:self.request(api+'/apply',dict(rule,ticket=p['ticket']))

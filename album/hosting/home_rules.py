@@ -77,11 +77,11 @@ def only_kind(before, after):
             and left == right)
 
 
-def regroup(db, uploads, group, homes, hidden):
+def regroup(db, uploads, group, homes, hidden, choices=None):
     if __package__:
-        from .uploads import whereabouts, NO_LOCATION
+        from .uploads import whereabouts, NO_LOCATION, trip_evidence
     else:
-        from uploads import whereabouts, NO_LOCATION
+        from uploads import whereabouts, NO_LOCATION, trip_evidence
     locked, fixed = protected(db), manual(db)
     original, photos, owner, taken = {}, {}, {}, set()
     retained, conflicts = {}, []
@@ -90,7 +90,7 @@ def regroup(db, uploads, group, homes, hidden):
         e = json.loads(raw)
         if (key in fixed or not key.startswith('uploaded-event-') or e.get('titleSource')!='auto'
             or any(e.get(k) for k in ('notes','absorbed','manualGroup','hiddenPhotos','deleted','datePrecision'))
-            or any(p.get('onTrip') or p['id'] in hidden or not p['id'].startswith('upload-') for p in e['photos'])):
+            or any(p.get('onTrip') or p.get('groupChoice') or p['id'] in hidden or not p['id'].startswith('upload-') for p in e['photos'])):
             continue
         if key in locked:
             # Never move the frames inside a referenced event.
@@ -108,7 +108,17 @@ def regroup(db, uploads, group, homes, hidden):
             photos[p['id']] = p
             owner[p['id']] = key
     rules = (homes,group['awayKm'],group['bridgeKm'],group['weeklyHomeGroups'])
-    groups = uploads.auto_groups(list(photos.values()),digest(sorted(photos)),rules=rules)
+    review,inferred = {},set()
+    groups = uploads.auto_groups(list(photos.values()),digest(sorted(photos)),rules=rules,
+        data=trip_evidence.metadata(db),review=review,choices=choices,inferred=inferred)
+    if set(choices or {})!=review.pop('used'):
+        raise FileExistsError
+    for p in photos.values():
+        p.pop('locationInferred',None)
+        if p['id'] in inferred:
+            p['locationInferred']=True
+    for row in review['pending']+review['short']:
+        row['thumb']=photos[row['photo']]['thumb']
     result = {}
     moved = 0
     for g in groups:
@@ -122,7 +132,9 @@ def regroup(db, uploads, group, homes, hidden):
         if key in result or (key in taken and key not in original) or key in locked:
             raise FileExistsError
         moved += sum(owner[p['id']]!=key and p['id'] not in hidden for p in rows)
-        if same and old.get('kind')==g['kind'] and old.get('title')==g['title'] and old.get('place')==g['place']:
+        short = g['kind']=='trip' and len(rows)==1 and not rows[0].get('onTrip')
+        same_payload = same and rows==sorted(old['photos'],key=lambda p:(p['date'],p['id']))
+        if same_payload and bool(old.get('shortTrip'))==short and old.get('kind')==g['kind'] and old.get('title')==g['title'] and old.get('place')==g['place']:
             result[key] = original[key]
             continue
         for p in rows:
@@ -130,7 +142,7 @@ def regroup(db, uploads, group, homes, hidden):
             p['country'] = uploads.country(p) or uploads.country_from_place(g['place']) or NO_LOCATION
         result[key] = json.dumps(dict(id=key, title=g['title'], titleSource='auto', kind=g['kind'], place=g['place'],
             notes='', start=rows[0]['date'][:10], end=rows[-1]['date'][:10], photos=rows,
-            cover=old['cover'] if same else rows[0]['id'], hiddenPhotos=[]))
+            cover=old['cover'] if same else rows[0]['id'], hiddenPhotos=[],**({'shortTrip':True} if short else {})))
     if sorted('upload-'+i for g in groups for i in g['photoIds'])!=sorted(photos):
         raise FileExistsError
     for key,(old,new) in retained.items():
@@ -152,6 +164,7 @@ def regroup(db, uploads, group, homes, hidden):
                   tripsAfter=sum(k == 'trip' for k in after.values()))
     counts['typeOnly'] = len(retained)
     counts['mixed'] = conflicts
+    counts.update(review)
     for key in list(original):
         if original[key]==result.get(key):
             del original[key],result[key]
@@ -186,10 +199,13 @@ def change(admin, db, action, body, stamp, *, retry=3):
         db.execute('DELETE FROM home_undo')
     else:
         new, clean = check(body)
-        counts, remove, write = regroup(db,uploads,new['grouping'],clean,admin.hidden_ids())
+        choices=body.get('choices',{})
+        if not isinstance(choices,dict) or not all(isinstance(v,str) for v in choices.values()):
+            raise ValueError('Invalid request')
+        counts, remove, write = regroup(db,uploads,new['grouping'],clean,admin.hidden_ids(),choices)
         prior = db.execute("SELECT * FROM settings WHERE key LIKE 'grouping.%' ORDER BY key").fetchall()
         generation = db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()
-        ticket = digest([generation,prior,new,counts,remove,write,row])
+        ticket = digest([generation,prior,new,counts,remove,write,row,choices])
         # A preview writes nothing. Apply recomputes this ticket and checks
         # for concurrent writes under the lock before changing the album.
         if action=='preview':

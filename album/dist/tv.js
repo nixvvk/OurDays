@@ -12,7 +12,7 @@
   const out=[];
   for(const source of events||[]){
    const e=Object.assign({},source,(edits||{})[source.id]||{});
-   if(e.deleted||(trips&&e.kind!=='trip'))continue;
+   if(e.deleted||e.shortTrip||(trips&&e.kind!=='trip'))continue;
    // Filter before choosing the series tile. A different frame may match
    // even when the chosen cover is hidden or shows someone else.
    const matches=mode==='groups'?activeFilter.visible(e,people,'groups',prefs):(people.length?activeFilter.visible(e,people,mode):activeFilter.unhidden(e));

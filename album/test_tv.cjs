@@ -21,6 +21,13 @@ test('shared edit can hide a photo the year data still lists',()=>{
  const shown=visibleEvents([{id:'a',start:'2026-01-01',photos:[photo('a1'),photo('a2')]}],{a:{hiddenPhotos:['a1']}});
  assert.deepStrictEqual(shown[0].photos.map(p=>p.id),['a2']);
 });
+test('pending short trips stay off both TV views',()=>{
+ const e={id:'stop',start:'2025-01-03',kind:'trip',shortTrip:true,photos:[photo('x')]};
+ for(const trips of [true,false]){
+  assert.equal(visibleEvents([e],{},{trips}).length,0);
+  assert.equal(visibleEvents([{...e,shortTrip:false}],{},{trips}).length,1);
+ }
+});
 test('newest event first',()=>{
  const shown=visibleEvents([{id:'old',start:'2026-01-01',photos:[photo('1')]},{id:'new',start:'2026-06-01',photos:[photo('2')]}],{});
  assert.deepStrictEqual(shown.map(e=>e.id),['new','old']);
