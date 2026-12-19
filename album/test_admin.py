@@ -3684,6 +3684,16 @@ class AdminAlbumTests(AdminBase):
   status,r=self.request('/api/admin/members',{'members':edited,'revision':snap['revision']})
   self.assertEqual(status,400,r);self.assertIn('confirmed faces',r['error'])
   self.assertNotIn('pet',[m.get('kind') for m in self.request('/api/admin/members')[1]['members'] if m['id']=='nora'])
+  # Approved name updates block removing that member and converting them, not other edits.
+  with contextlib.closing(admin.store.connect()) as db,db:db.execute("DELETE FROM person_choice WHERE face=94")
+  with patch.object(type(admin.store),'approved_names',staticmethod(lambda db:{(photo,'nora')})):
+   snap=self.request('/api/admin/members')[1]
+   status,r=self.request('/api/admin/members',{'members':[*edited,{'id':'nora','name':{source:'Grandma'},'aliases':[],'kind':'pet','group':'pets'}],'revision':snap['revision']})
+   self.assertEqual(status,400,r);self.assertIn('approved name',r['error'])
+   status,r=self.request('/api/admin/members',{'members':edited,'revision':snap['revision']})
+   self.assertEqual(status,400,r);self.assertIn('approved name',r['error'])
+   status,r=self.request('/api/admin/members',{'members':[*[dict(m,aliases=m['aliases'][:1]) if i==0 else m for i,m in enumerate(edited)],{'id':'nora','name':{source:'Grandma'},'aliases':[]}],'revision':snap['revision']})
+   self.assertEqual(status,200,r)
  def test_family_correction_keeps_tags_and_can_be_reversed_only_at_reviewed_revision(self):
   self.login()
   route='/api/admin/members'

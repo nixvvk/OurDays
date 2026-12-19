@@ -2641,7 +2641,7 @@ class Admin:
   pets.update(self.store.pet_labels(db).values())
   linked&=touched;found&=touched;pets&=touched
   if pets-pets_kept:raise ValueError('Reopen the confirmed pet faces first.')
-  if {m for _,m in self.store.approved_names(db)}&touched-{m['id'] for m in members}:raise ValueError('Undo the approved name updates for this member first.')
+  if {m for _,m in self.store.approved_names(db)}&touched:raise ValueError('Undo the approved name updates for this member first.')
   if linked-people:raise ValueError('This person has confirmed faces. Reopen their decisions first.')
   if found-people:raise ValueError('The album found this person in photos. Turn off and undo those names first.')
  def _save_members(self,wanted,revision=None):
