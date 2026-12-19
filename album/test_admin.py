@@ -3745,7 +3745,9 @@ class AdminAlbumTests(AdminBase):
   self.assertEqual(d['years'][0]['year'],'2020');ev=d['years'][0]['events'][0];self.assertEqual((ev['id'],ev['title']),('event','Summer'))
   self.assertEqual([p['id'] for p in ev['photos']],['photo-a','photo-c']);self.assertEqual(ev['photos'][0]['kind'],'album')
   status,body=self.request('/api/admin/media/photo-a/thumb',raw=True);self.assertEqual((status,body),(200,(self.root/'media/a.jpg').read_bytes()))
-  self.assertEqual(self.request('/api/admin/media/photo-b/thumb')[0],404)
+  # Review pages (Pets, training rounds) open visible photos full size too, so the admin route serves them as well.
+  status,body=self.request('/api/admin/media/photo-b/full',raw=True);self.assertEqual(status,200);self.assertEqual(body,(self.root/'media/b.jpg').read_bytes())
+  self.assertEqual(self.request('/api/admin/media/photo-x/full')[0],404)
   self.assertEqual(self.request('/api/admin/media/..%2Fedits/thumb')[0],404)
   self.assertEqual([e['action'] for e in d['log']],['login'])
   self.request('/api/admin/logout',{});self.assertEqual(self.request('/api/admin/hidden')[0],401)
@@ -10403,6 +10405,59 @@ class FocusTests(AdminBase):
   # A photo deleted for good takes its focus point with it.
   self.hide(['photo-b']);self.login();self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-b','confirm':'photo-b'})[0],200)
   with sqlite3.connect(self.root/'edits.sqlite3') as con:self.assertEqual(sorted(r[0] for r in con.execute('SELECT photo FROM photo_focus')),['not-in-the-album','photo-a'])
+ def test_cover_fits_groups_and_prefers_larger_faces_when_space_is_tight(self):
+  from hosting.cover_evidence import face_focus
+  self.assertIsNone(face_focus([(.1,.2,0,.2),(1,.1,.4,.4),(float('nan'),0,1,1)],1))
+  boxes=[(.04,.1,.08,.2),(.13,.1,.08,.2),(.43,.1,.09,.2)]
+  self.assertEqual(face_focus(boxes,2),[.28,.2])
+  # A wide frame cannot show both ends of this portrait.
+  self.assertEqual(face_focus([(.35,.03,.3,.28),(.44,.8,.12,.1)],.75),[.5,.17])
+  self.assertEqual(face_focus([(-.05,.2,.3,.3)],1),[.125,.35])
+  side_by_side=[(.05,.4,.24,.2),(.85,.45,.10,.10)]
+  self.assertEqual(face_focus(side_by_side,1),[.5,.5])
+  self.assertEqual(face_focus(side_by_side,1,1),[.17,.5])
+  # Three small background detections on the far edge must not win on count.
+  portrait=[(.1,.2,.3,.4),(.77,.74,.03,.04),(.83,.71,.04,.06),(.9,.69,.03,.05)]
+  for turn in (0,1):
+   self.assertEqual(face_focus(portrait,2,turn),[.25,.4])
+
+ @unittest.skipUnless(HAVE_IMAGES,'requires image support')
+ def test_live_crop_point_tracks_the_pass_but_keeps_manual_focus_and_cover(self):
+  admin=self.server.admin
+  people=admin.people
+  chosen=self.request('/api/library/year/2020')[1]['events'][0]['cover']
+  self.assertNotIn('focus',self.year()['photo-a'])
+  people.path=self.root/'crop-index.sqlite3'
+  with opened(people.path) as index:
+   index.executescript("""
+    CREATE TABLE meta(generation);
+    INSERT INTO meta VALUES('ready');
+    CREATE TABLE face(photo,x,y,w,h,vector);
+    INSERT INTO face VALUES('photo-a',.1,.2,.2,.2,'test-only');
+    INSERT INTO face VALUES('photo-b',.4,.1,.1,.2,'test-only');
+   """)
+  def active(token):
+   with opened(admin.store.db) as db:
+    db.execute('UPDATE people_generation SET active=?,ready=revision',(token,))
+  active('previous')
+  self.assertNotIn('focus',self.year()['photo-a'])
+  active('ready')
+  self.assertEqual(self.year()['photo-a']['focus'],[.2,.3])
+  admin.store.focus_add([dict(photo='photo-b',x=.8,y=.1)],apply=True)
+  self.assertEqual(self.year()['photo-b']['focus'],[.8,.1])
+  with opened(admin.store.db) as db:
+   db.execute("INSERT INTO settings VALUES('photo.turn.photo-a','1','now')")
+   db.execute('UPDATE people_generation SET ready=revision')
+  self.assertEqual(self.year()['photo-a']['focus'],[.7,.2])
+  events=self.request('/api/library/year/2020')[1]['events']
+  self.assertEqual(events[0]['cover'],chosen)
+  self.assertNotIn('test-only',json.dumps(events))
+  with opened(admin.store.db) as db:db.execute('UPDATE people_generation SET revision=revision+1')
+  self.assertNotIn('focus',self.year()['photo-a'])
+  self.assertEqual(self.year()['photo-b']['focus'],[.8,.1])
+  self.hide(['photo-a'])
+  active('ready')
+  self.assertNotIn('photo-a',self.year())
 class ArchiveFoldTests(AdminBase):
  """The first archive moves from the album files into the database: every ID kept, nothing the album serves changes."""
  uploads=HAVE_IMAGES

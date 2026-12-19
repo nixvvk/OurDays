@@ -515,7 +515,7 @@ Request `{"removals": true?}`. `removals: true` confirms pending removals. A mis
 Response `{"years": [{"year", "photos", "events": [{"id", "title", "place", "start", "end", "deleted", "photos": [{"id", "kind": "upload" | "album", "date", "thumb", "preview"}]}]}], "total", "albumDeletionsPending", "removedEvents": [...], "log": [<200 newest admin log rows>]}`.
 
 #### GET /api/admin/media/<photo id>/<size>
-A JPEG of a photo that is hidden and not deleted for good. `<size>` is `full`, `preview` or `thumb`. `404` otherwise.
+A JPEG of a photo the album still has: a hidden photo that is not deleted for good, or a photo in an event that is in the album. Review pages use it to open visible photos full size too (Pets, training rounds). `<size>` is `full`, `preview` or `thumb`. `404` otherwise, including for photos deleted for good.
 
 #### POST /api/admin/restore
 Request `{"photo"}`. Returns one hidden photo to every event. Response `{"ok", "photo", "event"}`.

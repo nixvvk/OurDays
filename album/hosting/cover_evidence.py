@@ -2,6 +2,7 @@
 from contextlib import closing
 import hashlib
 import json
+import math
 import sqlite3
 
 PRIORS = (.32,.12,.55,.18,.18,.16,.08,.08,.04)
@@ -20,10 +21,17 @@ def family(members):
             for a in [*m['name'].values(),*m['aliases']] if a}
 
 
-def boxes(people, db):
+def current_index(people, db):
     active = db.execute("SELECT active FROM people_generation WHERE ready=revision").fetchone()
     if (getattr(people.store,'recognition_block',None) or not active or not active[0] or
             not people.available() or people.path == people.original):
+        return None
+    return active
+
+
+def boxes(people, db):
+    active = current_index(people, db)
+    if not active:
         return {}
     try:
         with closing(sqlite3.connect(people.path.absolute().as_uri()+'?mode=ro',uri=True)) as index:
@@ -32,6 +40,86 @@ def boxes(people, db):
             return dict(index.execute("SELECT photo,max(w*h) FROM face WHERE strong=1 GROUP BY photo"))
     except sqlite3.Error:
         return {}
+
+
+def _centre(spans, room):
+    """Retain the outer edges of a group, including an off-centre face."""
+    first = min(left for left, _, _ in spans)
+    last = max(right for _, right, _ in spans)
+    if last-first <= room or len(spans)==1:
+        return (first+last)/2
+    # In a tight crop, slide the window along the edges. Each complete face
+    # counts, with larger faces breaking ties. Centre on a lone oversized face.
+    best = None
+    for left, right, area in spans:
+        start = min(left, 1-room)
+        inside = [s for s in spans if start <= s[0] and s[1] <= start+room+1e-9]
+        if inside:
+            centre = (min(a for a,_,_ in inside)+max(b for _,b,_ in inside))/2
+            score = (len(inside),sum(a for _,_,a in inside),-abs(centre-.5),centre)
+        else:
+            centre = (left+right)/2
+            score = (0,area,-abs(centre-.5),centre)
+        best = max(best,score) if best is not None else score
+    return best[-1]
+
+
+def face_focus(boxes, shape, quarter_turns=0):
+    """A single display point. Face rectangles, identity and scores stay local."""
+    x_spans, y_spans = [], []
+    for x,y,w,h in boxes:
+        if not all(isinstance(v,(int,float)) and math.isfinite(v) for v in (x,y,w,h)):
+            continue
+        left,top,right,bottom = max(0,x),max(0,y),min(1,x+w),min(1,y+h)
+        if left >= right or top >= bottom:
+            continue
+        area = (right-left)*(bottom-top)
+        x_spans.append((left,right,area))
+        y_spans.append((top,bottom,area))
+    if not x_spans:
+        return None
+    # Keep similarly sized faces together. A cluster of tiny background
+    # detections must not outvote the person in the foreground.
+    minimum_area = .15 * max(area for _,_,area in x_spans)
+    x_spans = [s for s in x_spans if s[2] >= minimum_area]
+    y_spans = [s for s in y_spans if s[2] >= minimum_area]
+    # One point must work for both the narrow phone cards and wide covers.
+    if quarter_turns % 2:
+        # The display transform rotates the point later. Only swap the
+        # constraints here, keeping the point in source coordinates.
+        x_room,y_room = 1/(shape*1.95),1.17*shape
+    else:
+        x_room,y_room = 1.17/shape,shape/1.95
+    return [round(_centre(x_spans,min(1,x_room)),4),
+            round(_centre(y_spans,min(1,y_room)),4)]
+
+
+def crop_points(people, db, photos, turns):
+    """Read only visible, unpinned photos from the completed local pass."""
+    active = current_index(people, db)
+    if not active or not photos:
+        return {}
+    try:
+        with closing(sqlite3.connect(people.path.absolute().as_uri()+'?mode=ro',uri=True)) as index:
+            index.execute('BEGIN')
+            if index.execute('SELECT generation FROM meta').fetchone()!=active:
+                return {}
+            grouped = {}
+            for key,x,y,w,h in index.execute("""
+                    SELECT f.photo,f.x,f.y,f.w,f.h FROM json_each(?) p
+                    JOIN face f ON f.photo=p.value""",(json.dumps(list(photos)),)):
+                grouped.setdefault(key,[]).append((x,y,w,h))
+    except (sqlite3.Error,OSError):
+        return {}
+    result = {}
+    for key,boxes_for_photo in grouped.items():
+        p = photos[key]
+        width,height = p.get('width'),p.get('height')
+        shape = width/height if all(isinstance(v,(int,float)) and v>0 and math.isfinite(v) for v in (width,height)) else 4/3
+        point = face_focus(boxes_for_photo,shape,turns.get(key,0))
+        if point:
+            result[key] = point
+    return result
 
 
 def features(photos, aliases, favourites, quality, tones, area):

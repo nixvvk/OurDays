@@ -79,7 +79,7 @@ body{margin:0;height:100vh;overflow:hidden}
 .event{min-width:0}
 .events{flex:1;overflow:hidden;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:max-content;gap:1.6rem;padding:.9rem .9rem 4rem;scroll-behavior:smooth;align-content:start}
 .event{position:relative;border:0;padding:0;margin:0;background:var(--panel);color:inherit;font:inherit;text-align:left;border-radius:.9rem;overflow:hidden;cursor:pointer;outline:.25rem solid transparent;outline-offset:.2rem;transition:transform .12s,outline-color .12s;scroll-margin:1.4rem 0 4.5rem}
-.event img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--media-bg)}
+.event img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:var(--media-bg)}
 .event .meta{padding:.8rem 1rem 1rem}
 .event h2{margin:0 0 .3rem;font-size:1.25rem;font-weight:normal;line-height:1.2;height:3rem;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .event p{margin:0;min-height:1.2rem;font-size:.95rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -107,7 +107,6 @@ body{margin:0;height:100vh;overflow:hidden}
 
 /* Preserve two complete rows at living-room viewing distance. Keep focus inside the scroll area. */
 .events{gap:1.35rem 1.5rem;padding:.8rem .9rem 2rem}
-.event img{aspect-ratio:16/9}
 .event .meta{padding:.68rem .9rem .8rem}
 .event h2{font-size:1.28rem;line-height:1.12;height:2.9rem}
 .event p{font:1rem/1.2 system-ui,sans-serif}

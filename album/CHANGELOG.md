@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-19 — Open visible photos full size in Pets and training rounds
+- **What:** "Open full size" in Pets and in training rounds shows the photo again. The admin media route now also serves photos in events that are in the album, to administrators only. Photos deleted for good are still refused.
+- **Why:** The maintainer found a broken image in the Pets viewer in Preview 4.1. The route served hidden photos only, and the earlier test checked only the address.
+- **Checked:** 714 album tests, all interface suites, the documentation check, and a test that compares the bytes served. No real photos.
+- **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-19 — Prepare Preview 4.1 for the album and both import apps
 - **What:** The album, the Windows app and the Mac build now report Preview 4.1. The known limits point to Homes and trips → Photos to decide, in English and Ukrainian.
 - **Why:** A quick follow-up to Preview 4 after the maintainer's test: trips that stayed days after a regroup, a lasting list of trip photos to decide, full-size review photos, Documents in the menu again, and Pets' "Not our pet".
