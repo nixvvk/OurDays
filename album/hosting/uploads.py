@@ -2167,6 +2167,7 @@ class UploadStore:
   for e in everything:
    if e['id'] in dated or e.get('deleted') or e.get('datePrecision') or not e['photos']:continue
    g={'target':e['id'],'place':e.get('place',''),'kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photoIds':[],'start':D(e['start']),'end':D(e['end']),'photos':[q for q in e['photos'] if q['id'] not in e.get('hiddenPhotos',())]}
+   g['manualGroup']=bool(e.get('manualGroup'))
    pool.append(g);by_id[e['id']]=g
    # A place name the album already uses within about 20 km names a new event better than the country does.
    if g['place'] and g['place'] not in (PLACE_UNSET,NO_LOCATION):
@@ -2234,6 +2235,14 @@ class UploadStore:
              and all(whereabouts(q,homes,away_km)!='away' for q in g['photos'])]
     g=closest(matches,p) or (week(home,d) if weekly else plain(p,home['name'],home['place'],0))
    elif where=='away' and p['id'] not in off_trip:
+    # Preserve the administrator's split on a later import. Never put an away
+    # frame in a home week or change a mixed event simply because its date fits.
+    split=[g for g in near if g.get('manualGroup') and gap(g,d)==0
+           and any(q['date'][:10]==p['date'][:10] and located(q) and distance(p,q)<35 for q in g['photos'])
+           and all(whereabouts(q,homes,away_km)=='away' for q in g['photos'])]
+    if len(split)==1:
+     put(split[0],p)
+     continue
     candidates=[g for g in near if nearby_trip(g,p,d)]
     g=closest([g for g in candidates if gap(g,d)==0],p) or closest(candidates,p) or fresh(away=True,place=place_of(p))
    else:
