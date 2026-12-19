@@ -67,6 +67,8 @@ def erase(people, db, photo):
             continue
         db.execute(f'ATTACH DATABASE ? AS prior{n}', (str(path),))
         db.execute(f'PRAGMA prior{n}.secure_delete=ON')
+        if not db.in_transaction:
+            db.execute(f'PRAGMA prior{n}.synchronous=FULL')
         if db.execute(f"SELECT 1 FROM prior{n}.sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
             attached.append((n, table))
     for n, table in attached:
@@ -74,6 +76,184 @@ def erase(people, db, photo):
             db.execute(f'DELETE FROM prior{n}.ranking')
         else:
             db.execute(f'DELETE FROM prior{n}.{table} WHERE photo=?', (photo,))
+
+
+def reconcile_erased_faces(people):
+    """Idempotently finish any purged-photo or forgotten-person face erasure interrupted by a split WAL commit."""
+    from collections import defaultdict
+    try:
+        from . import forget
+    except ImportError:
+        import forget
+    admin = people.admin
+    lock_guard = getattr(admin, 'import_review_lock', None)
+    if lock_guard is None:
+        return
+    with lock_guard, people.lock, closing(people.store.connect()) as db:
+        has_table = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if 'admin_purged' not in has_table:
+            return
+        purged = {p for p, in db.execute('SELECT photo FROM admin_purged')}
+        forgotten = defaultdict(list)
+        if 'person_forgotten' in has_table:
+            for p, boxes in forget.refusals(db).items():
+                forgotten[p].extend(boxes)
+        forgotten_members = []
+        if 'forget_history' in has_table:
+            for raw, in db.execute('SELECT scope FROM forget_history'):
+                for _, p, box in json.loads(raw):
+                    if box not in forgotten[p]:
+                        forgotten[p].append(box)
+            for m, in db.execute('SELECT DISTINCT member FROM forget_history'):
+                if not db.execute("""SELECT 1 FROM person_choice WHERE member=?
+                    UNION ALL SELECT 1 FROM person_system WHERE member=?
+                    UNION ALL SELECT 1 FROM person_audit WHERE member=?""", (m, m, m)).fetchone():
+                    forgotten_members.append(m)
+        cleared_row = (
+            db.execute("SELECT value FROM settings WHERE key='recognition.cleared'").fetchone()
+            if 'settings' in has_table else None
+        )
+        cur_rev = (
+            db.execute('SELECT revision FROM people_generation').fetchone()
+            if 'people_generation' in has_table else None
+        )
+        cleared_all = bool(cleared_row and cur_rev and json.loads(cleared_row[0]) == cur_rev[0])
+        if not purged and not forgotten and not forgotten_members and not cleared_all:
+            if cleared_row:
+                with db:
+                    db.execute("DELETE FROM settings WHERE key='recognition.cleared'")
+            return
+
+        any_cleaned = False
+        base = Path(people.store.db)
+        index_paths = list(dict.fromkeys([people.original, people.path, *(p for p, _ in files(base))]))
+        for path in index_paths:
+            if not path.is_file() or path.is_symlink() or path.stat().st_nlink != 1:
+                continue
+            is_modern = path != people.original
+            with closing(sqlite3.connect(path.absolute().as_uri() + '?mode=rw', uri=True)) as idx:
+                idx.execute('PRAGMA trusted_schema=OFF')
+                tables = {r[0] for r in idx.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if 'image' not in tables or 'face' not in tables:
+                    continue
+                if cleared_all:
+                    if not idx.execute('SELECT 1 FROM image LIMIT 1').fetchone():
+                        continue
+                    idx.execute('PRAGMA foreign_keys=ON')
+                    idx.execute('PRAGMA secure_delete=ON')
+                    idx.execute('PRAGMA synchronous=FULL')
+                    with idx:
+                        for tbl in ('edge', 'hint', 'proposal', 'face', 'image'):
+                            if tbl in tables:
+                                idx.execute(f'DELETE FROM {tbl}')
+                        if is_modern and 'snapshot' in tables:
+                            idx.execute("UPDATE snapshot SET version=''")
+                        if is_modern and 'summary' in tables:
+                            idx.execute("UPDATE summary SET data='{}'")
+                    any_cleaned = True
+                    continue
+
+                stale_images = [p for p, in idx.execute('SELECT photo FROM image') if p in purged] if purged else []
+                stale_faces = []
+                if forgotten:
+                    for fid, p, x, y, w, h in idx.execute('SELECT id,photo,x,y,w,h FROM face'):
+                        if p in forgotten and p not in purged and any(
+                                not box or (w and h and forget.matches(x + w / 2, y + h / 2, w, h, box))
+                                for box in forgotten[p]):
+                            stale_faces.append(fid)
+                stale_members = []
+                if is_modern and forgotten_members:
+                    summary_keys = set()
+                    if 'summary' in tables:
+                        row = idx.execute('SELECT data FROM summary LIMIT 1').fetchone()
+                        if row and row[0]:
+                            summary_keys = set(json.loads(row[0]))
+                    for m in forgotten_members:
+                        has_prop = 'proposal' in tables and idx.execute(
+                            'SELECT 1 FROM proposal WHERE member=? LIMIT 1', (m,)).fetchone()
+                        if has_prop or m in summary_keys:
+                            stale_members.append(m)
+                if not stale_images and not stale_faces and not stale_members:
+                    continue
+                idx.execute('PRAGMA foreign_keys=ON')
+                idx.execute('PRAGMA secure_delete=ON')
+                idx.execute('PRAGMA synchronous=FULL')
+                with idx:
+                    if stale_images:
+                        idx.executemany('DELETE FROM image WHERE photo=?', [(p,) for p in stale_images])
+                        idx.executemany('DELETE FROM face WHERE photo=?', [(p,) for p in stale_images])
+                    for fid in stale_faces:
+                        idx.execute('DELETE FROM face WHERE id=?', (fid,))
+                    if stale_images or stale_faces:
+                        for tbl in ('edge', 'hint'):
+                            if tbl in tables:
+                                idx.execute(f'DELETE FROM {tbl} WHERE query NOT IN (SELECT id FROM face) OR ref NOT IN (SELECT id FROM face)')
+                        if 'proposal' in tables:
+                            idx.execute('DELETE FROM proposal WHERE face NOT IN (SELECT id FROM face)')
+                    for m in stale_members:
+                        if 'proposal' in tables:
+                            idx.execute('DELETE FROM proposal WHERE member=?', (m,))
+                        if 'summary' in tables:
+                            idx.execute('UPDATE summary SET data=json_remove(data,?)', ('$.' + json.dumps(m),))
+                    if is_modern and (stale_faces or stale_members) and 'snapshot' in tables:
+                        idx.execute("UPDATE snapshot SET version=''")
+                any_cleaned = True
+
+        readings_path = Path(str(base) + '.readings-v2.sqlite3')
+        if readings_path.is_file() and not readings_path.is_symlink() and readings_path.stat().st_nlink == 1:
+            with closing(sqlite3.connect(readings_path.absolute().as_uri() + '?mode=rw', uri=True)) as rdb:
+                rdb.execute('PRAGMA trusted_schema=OFF')
+                if rdb.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='readings'").fetchone():
+                    if cleared_all:
+                        if rdb.execute('SELECT 1 FROM readings LIMIT 1').fetchone():
+                            rdb.execute('PRAGMA secure_delete=ON')
+                            rdb.execute('PRAGMA synchronous=FULL')
+                            with rdb:
+                                rdb.execute('DELETE FROM readings')
+                            any_cleaned = True
+                    else:
+                        stale_r = [p for p, in rdb.execute('SELECT photo FROM readings') if p in purged] if purged else []
+                        masked_updates = []
+                        if forgotten:
+                            for p_id, raw_faces in rdb.execute('SELECT photo,faces FROM readings'):
+                                if p_id not in forgotten or p_id in purged:
+                                    continue
+                                items = json.loads(raw_faces)
+                                kept_items = [
+                                    f for f in items
+                                    if not any(
+                                        not box or forget.matches(f['x'], f['y'], f['width'], f['height'], box)
+                                        for box in forgotten[p_id]
+                                    )
+                                ]
+                                if len(kept_items) != len(items):
+                                    masked_updates.append((json.dumps(kept_items), p_id))
+                        if stale_r or masked_updates:
+                            rdb.execute('PRAGMA secure_delete=ON')
+                            rdb.execute('PRAGMA synchronous=FULL')
+                            with rdb:
+                                if stale_r:
+                                    rdb.executemany('DELETE FROM readings WHERE photo=?', [(p,) for p in stale_r])
+                                if masked_updates:
+                                    rdb.executemany('UPDATE readings SET faces=? WHERE photo=?', masked_updates)
+                            any_cleaned = True
+
+        links_path = Path(str(base) + '.readings-v2.links.sqlite3')
+        if (any_cleaned or cleared_all) and links_path.is_file() and not links_path.is_symlink() and links_path.stat().st_nlink == 1:
+            with closing(sqlite3.connect(links_path.absolute().as_uri() + '?mode=rw', uri=True)) as ldb:
+                ldb.execute('PRAGMA trusted_schema=OFF')
+                if (ldb.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ranking'").fetchone()
+                        and ldb.execute('SELECT 1 FROM ranking LIMIT 1').fetchone()):
+                    ldb.execute('PRAGMA secure_delete=ON')
+                    ldb.execute('PRAGMA synchronous=FULL')
+                    with ldb:
+                        ldb.execute('DELETE FROM ranking')
+
+        if cleared_row:
+            with db:
+                db.execute("DELETE FROM settings WHERE key='recognition.cleared'")
+        if any_cleaned:
+            people.base_key = people.queue_key = None
 
 
 class Live:
@@ -88,6 +268,7 @@ class Live:
             with admin.import_review_lock, closing(admin.store.connect()) as db, db:
                 generations.observe(db)
         generations.activate(self.people, legacy=reader is None)
+        reconcile_erased_faces(self.people)
 
     @contextmanager
     def guard(self, ids):

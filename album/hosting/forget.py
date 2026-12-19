@@ -91,6 +91,8 @@ def attach(db,path,alias):
             return
     db.execute(f'ATTACH DATABASE ? AS {alias}',(str(path),))
     db.execute(f'PRAGMA {alias}.secure_delete=ON')
+    if not db.in_transaction:
+        db.execute(f'PRAGMA {alias}.synchronous=FULL')
 
 
 def prepare(people, db):
@@ -197,6 +199,7 @@ def request(admin, member, data, actor):
             import forget_history as history
         history.attach(db,history.path(admin.store))
         schemas = prepare(people,db)
+        db.execute('PRAGMA synchronous=FULL')
         with db:
             db.execute('BEGIN IMMEDIATE')
             if (revision != data.get('revision') or start != people.db_stamp(db)

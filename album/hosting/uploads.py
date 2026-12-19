@@ -569,6 +569,9 @@ def trip_doubts(event_photos,incoming,homes,away_km):
   elif not located(p) and not p.get('onTrip'):
    out[p['id']]='nobody' if evidence>=TRIP_EVIDENCE and people and not people&who else 'unknown'
  return out
+def _writable_db(path):
+ s=str(path)
+ return bool(s and s!=':memory:' and 'mode=memory' not in s and 'mode=ro' not in s)
 def save_homes(db,settings,*,startup=False):
  """Store the homes and the trip distance of a family settings file in the service database. Returns how many homes."""
  if not isinstance(settings,dict) or not isinstance(settings.get('grouping',{}),dict):raise ValueError('Expected a family settings file')
@@ -578,7 +581,10 @@ def save_homes(db,settings,*,startup=False):
  if type(bridge_km) not in (int,float) or not 0<=bridge_km<=20000:raise ValueError('grouping.bridgeKm: expected a number of kilometres')
  if type(weekly) is not bool:raise ValueError('grouping.weeklyHomeGroups: expected true or false')
  stamp=dt.datetime.now(dt.timezone.utc).isoformat()
- with sqlite3.connect(db,timeout=30) as con:
+ with closing(sqlite3.connect(db,timeout=30)) as con,con:
+  if _writable_db(db):
+   con.execute('PRAGMA synchronous=NORMAL')
+   con.execute('PRAGMA busy_timeout=30000')
   con.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TEXT NOT NULL)')
   if startup and con.execute("SELECT 1 FROM settings WHERE key='grouping.custom'").fetchone():
    return len(json.loads(con.execute("SELECT value FROM settings WHERE key='grouping.homes'").fetchone()[0]))
@@ -843,7 +849,7 @@ class UploadStore:
   for part in ('raw','images','originals'): (self.root/part).mkdir(parents=True,exist_ok=True)
   self.lock=threading.RLock();self.wake=threading.Event();self.stop=threading.Event()
   self.match_hashes=None
-  self.index_ready=False;self.index_error='';self.base_key=None;self.base=[];self.manifest={}
+  self.index_ready=False;self.index_error='';self.base_key=None;self.base=[];self.manifest={};self._base_state=None
   self.reader_version='';self.reader_failed=False
   self.ocr_function=ocr_function;self.languages='eng';self.available=ocr_function is not None
   if not self.available:
@@ -859,6 +865,10 @@ class UploadStore:
   self.document_check=self.available and ocr_function is None
   self.document_failed=False;self.privacy_ok=None
   with closing(self.connect()) as con, con:
+   if _writable_db(self.db):
+    if con.execute('PRAGMA journal_mode').fetchone()[0].lower()!='wal':con.execute('PRAGMA journal_mode=WAL')
+    con.execute('PRAGMA synchronous=NORMAL')
+    con.execute('PRAGMA busy_timeout=15000')
    con.executescript('''
     CREATE TABLE IF NOT EXISTS pet_visual(file TEXT PRIMARY KEY, candidate INTEGER NOT NULL, vector BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS privacy_gate(enabled INTEGER PRIMARY KEY CHECK(enabled=1));
@@ -891,6 +901,9 @@ class UploadStore:
       generation INTEGER,operation TEXT,actor TEXT,digest TEXT,receipt TEXT,source TEXT,library TEXT,
       names TEXT,links TEXT,undone INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(generation,operation));
     CREATE INDEX IF NOT EXISTS upload_hints_asset ON upload_hints(asset);
+    CREATE INDEX IF NOT EXISTS idx_upload_files_status ON upload_files(status);
+    CREATE INDEX IF NOT EXISTS idx_upload_files_sha ON upload_files(sha);
+    CREATE INDEX IF NOT EXISTS idx_removed_photos_sha ON removed_photos(sha);
    ''')
    try:from . import processing
    except ImportError:import processing
@@ -914,9 +927,25 @@ class UploadStore:
   self.processing_commit=threading.RLock()
   self.model_slot=threading.Lock()
   self.processing_error=False;self.processing_thread=None
+  self.sweep_deleted_files()
   if start_worker:
    self.clear_old_transfers()
    self.thread=threading.Thread(target=self.worker,daemon=True);self.thread.start()
+ def unlink_deleted_files(self,idents):
+  for ident in idents:
+   if not isinstance(ident,str) or not re.fullmatch('[a-f0-9]{32}',ident):continue
+   for size in ('full','preview','thumb'):
+    with suppress(OSError):(self.root/'images'/f'{ident}-{size}.jpg').unlink(missing_ok=True)
+   with suppress(OSError):
+    for kept in (self.root/'originals').glob(ident+'.*'):kept.unlink(missing_ok=True)
+ def sweep_deleted_files(self):
+  with suppress(OSError,sqlite3.Error):
+   if self.root.is_symlink():return
+   with closing(self.connect()) as con:
+    gone={r[0] for r in con.execute("SELECT id FROM upload_files WHERE status='deleted'")}
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='admin_purged'").fetchone():
+     gone.update(r[0][7:] for r in con.execute("SELECT photo FROM admin_purged WHERE photo LIKE 'upload-%'") if re.fullmatch('upload-[a-f0-9]{32}',r[0]))
+   if gone:self.unlink_deleted_files(gone)
  def clear_old_transfers(self):
   # Only the temporary name used while receiving a file. Accepted files and
   # retryable originals have no suffix and must survive a restart.
@@ -928,8 +957,12 @@ class UploadStore:
     if not re.fullmatch(r'[0-9a-f]{32}\.part',path.name):continue
     with suppress(OSError):
      if not path.is_symlink() and path.is_file() and path.stat().st_mtime<before:path.unlink()
- def connect(self):
-  con=sqlite3.connect(self.db,timeout=30);con.row_factory=sqlite3.Row;return con
+ def connect(self,timeout=30):
+  con=sqlite3.connect(self.db,timeout=timeout);con.row_factory=sqlite3.Row
+  if _writable_db(self.db):
+   con.execute('PRAGMA synchronous=NORMAL')
+   con.execute(f'PRAGMA busy_timeout={max(1,int(timeout*1000))}')
+  return con
  def close(self):
   self.stop.set();self.wake.set()
   if self.thread:self.thread.join(timeout=70)
@@ -940,18 +973,33 @@ class UploadStore:
   p=(self.webroot/url.lstrip('/')).resolve()
   if not p.is_relative_to(self.webroot.resolve()):raise ValueError('Invalid album path')
   return json.loads(p.read_text(encoding='utf-8'))
- def load_base(self):
-  return copy.deepcopy(self._base_events())
- def _base_events(self):
+ def load_base(self,con=None):
+  return copy.deepcopy(self._base_events(con))
+ def _base_events(self,con=None):
   # The worker only reads this snapshot. External callers of load_base still get a copy.
   archive_key,archive_load=archive_readers()
+  if con is not None:
+   key=archive_key(self.webroot,con)
+   state=self._base_state
+   if state and state[0]==key and self.base_key==key:return state[2]
+   m,base=archive_load(self.webroot,con,key)
+   self.manifest=m;self.base=base;self.base_key=key;self._base_state=(key,m,base);self.index_ready=False;self.wake.set()
+   return base
+  with closing(self.connect()) as c:
+   key=archive_key(self.webroot,c)
+   state=self._base_state
+   if state and state[0]==key and self.base_key==key:return state[2]
+   m,base=archive_load(self.webroot,c,key)
   with self.lock:
-   with self.connect() as con:
-    key=archive_key(self.webroot,con)
-    if key!=self.base_key:m,base=archive_load(self.webroot,con,key)
-   if key!=self.base_key:
-    self.manifest=m;self.base=base;self.base_key=key;self.index_ready=False;self.wake.set()
-   return self.base
+   state=self._base_state
+   if state and state[0]==key and self.base_key==key:return state[2]
+   with closing(self.connect()) as c:
+    current=archive_key(self.webroot,c)
+    if current!=key:
+     if state and state[0]==current and self.base_key==current:return state[2]
+     m,base=archive_load(self.webroot,c,current);key=current
+   self.manifest=m;self.base=base;self.base_key=key;self._base_state=(key,m,base);self.index_ready=False;self.wake.set()
+   return base
  def status(self):
   self.load_base()
   return {'enabled':self.available,'indexReady':self.index_ready,'error':self.index_error,
@@ -966,11 +1014,20 @@ class UploadStore:
   return rows.get('grouping.homes',HOMES),float(rows.get('grouping.awayKm',AWAY_KM))
  def rebuild_index(self):
   base=self.load_base();key=self.base_key
-  with self.connect() as con:
+  with closing(self.connect()) as con:
    known={r['id']:r['source'] for r in con.execute('SELECT id,source FROM photo_fingerprints')}
+  pending=[];limit=1
+  def flush():
+   nonlocal limit
+   if not pending:return
+   with self.processing_commit,closing(self.connect()) as con,con:
+    con.executemany('INSERT OR REPLACE INTO photo_fingerprints VALUES(?,?,?)',pending)
+   pending.clear();limit=250
   for event in base:
    for p in event['photos']:
-    if self.stop.is_set():return
+    if self.stop.is_set():
+     flush()
+     return
     source=p.get('preview',p['src'])
     if known.get(p['id'])==source:continue
     path=(self.webroot/source.lstrip('/')).resolve()
@@ -978,9 +1035,10 @@ class UploadStore:
     with Image.open(path) as im:fp=fingerprint(ImageOps.exif_transpose(im).convert('RGB'))
     fp.update(id=p['id'],src=p.get('thumb',p['src']),eventId=event['id'],date=p['date'])
     # Startup indexing must not exhaust the reviewer's bounded snapshot
-    # retries. The image was opened and scored before taking this guard.
-    with self.processing_commit,self.connect() as con:
-     con.execute('INSERT OR REPLACE INTO photo_fingerprints VALUES(?,?,?)',(p['id'],source,json.dumps(fp)))
+    # retries. Batch writes after scoring images outside the commit guard.
+    pending.append((p['id'],source,json.dumps(fp)))
+    if len(pending)>=limit:flush()
+  flush()
   with self.lock:
    if key==self.base_key:
     self.match_hashes=None
@@ -1034,10 +1092,10 @@ class UploadStore:
   if payload['kind'] not in ('day','trip'):payload['kind']='day'
   if payload['target'] and payload['target'] not in {e['id'] for e in self.events()}:raise ValueError('Event no longer found')
   ident=uuid.uuid4().hex
-  with self.connect() as con:con.execute('INSERT INTO upload_batches(id,created,payload) VALUES(?,?,?)',(ident,dt.datetime.now(dt.timezone.utc).isoformat(),json.dumps(payload)))
+  with closing(self.connect()) as con,con:con.execute('INSERT INTO upload_batches(id,created,payload) VALUES(?,?,?)',(ident,dt.datetime.now(dt.timezone.utc).isoformat(),json.dumps(payload)))
   return self.batch(ident)
  def list_batches(self,unfinished=False):
-  with self.connect() as con:
+  with closing(self.connect()) as con:
    # Batches that an import app opened are its own: the upload page has nothing to do in them.
    return [{'id':r['id'],'created':r['created'],'published':bool(r['published']),**json.loads(r['payload'])} for r in con.execute("SELECT * FROM upload_batches WHERE json_extract(payload,'$.import') IS NULL AND (?=0 OR published=0) ORDER BY created DESC LIMIT 100",(int(unfinished),))]
  def sender_batch(self,ident):
@@ -1049,7 +1107,7 @@ class UploadStore:
  def discard(self,ident,admin=False):
   # Close an unfinished browser upload. Keep its pictures private and
   # recoverable. This is not a permanent deletion or a published receipt.
-  with self.lock,self.connect() as con:
+  with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
    row=con.execute('SELECT payload FROM upload_batches WHERE id=? AND published=0',(ident,)).fetchone()
    if not row or 'import' in json.loads(row[0]) or not (admin or json.loads(row[0]).get('privateDraft')):
@@ -1073,7 +1131,7 @@ class UploadStore:
    con.execute("UPDATE upload_batches SET published=1,payload=json_set(payload,'$.discarded',1) WHERE id=?",(ident,))
   return {'ok':True}
  def batch(self,ident):
-  with self.connect() as con:
+  with closing(self.connect()) as con:
    b=con.execute('SELECT * FROM upload_batches WHERE id=?',(ident,)).fetchone()
    if not b or json.loads(b['payload']).get('discarded'):raise LookupError('Batch not found')
    files=[{'id':r['id'],'upload':r['client'],'name':r['name'],'status':r['status'],**json.loads(r['payload'])} for r in con.execute('SELECT * FROM upload_files WHERE batch=? ORDER BY rowid',(ident,))]
@@ -1269,7 +1327,7 @@ class UploadStore:
   return candidates
 
  def process_one(self):
-  with self.connect() as con:
+  with closing(self.connect()) as con,con:
    row=con.execute("SELECT * FROM upload_files WHERE status='queued' ORDER BY rowid LIMIT 1").fetchone()
    if not row:return False
    # Two threads can see the same waiting file. Only the one whose claim changes the row checks it; the other looks again.
@@ -1278,7 +1336,7 @@ class UploadStore:
   # prevents the background thread from taking another portion.
   if not self.model_slot.acquire(timeout=1):
    # Stay visibly queued and private. Never bypass a check to free the worker.
-   with self.connect() as con:
+   with closing(self.connect()) as con,con:
     con.execute("UPDATE upload_files SET status='queued' WHERE id=? AND status='processing'",(row['id'],))
    return False
   try:return self._inspect_claim(row)
@@ -1286,7 +1344,7 @@ class UploadStore:
  def _inspect_claim(self,row):
   ident=row['id'];path=self.root/'raw'/ident;status='error';data={};kind=None;tone=None;pet_visual=None
   try:
-   with self.connect() as con:
+   with closing(self.connect()) as con:
     removed=con.execute('SELECT id FROM removed_photos WHERE sha=? LIMIT 1',(row['sha'],)).fetchone()
     match=con.execute("SELECT id,batch,payload FROM upload_files WHERE sha=? AND id!=? AND status IN ('ready','document','similar','published','dismissed') ORDER BY rowid LIMIT 1",(row['sha'],ident)).fetchone()
    if removed:
@@ -1305,7 +1363,7 @@ class UploadStore:
       profile=original.info.get('icc_profile')
       data=metadata(original);data.update(trip_evidence.capture(original));im=ImageOps.exif_transpose(original).convert('RGB');im.load()
     # What the sender's library says about the photo fills gaps only: a time or a place inside the file wins.
-    with self.connect() as con:hint=con.execute('SELECT taken,lat,lon FROM upload_hints WHERE file=?',(ident,)).fetchone()
+    with closing(self.connect()) as con:hint=con.execute('SELECT taken,lat,lon FROM upload_hints WHERE file=?',(ident,)).fetchone()
     if hint and hint['taken'] and not data['date']:data.update(date=hint['taken'],dateFrom='sender')
     if hint and located(dict(hint)) and not located(data):data.update(lat=hint['lat'],lon=hint['lon'],placeFrom='sender')
     fp=fingerprint(im);data.update(width=im.width,height=im.height,fingerprint=fp)
@@ -1423,7 +1481,7 @@ class UploadStore:
   # Hashing and all file operations stay outside the write transaction.
   with self.lock:
    prior=[]
-   with self.connect() as con:
+   with closing(self.connect()) as con,con:
     con.execute('UPDATE upload_files SET status=?,payload=? WHERE id=?',(status,json.dumps(data),ident))
     # Keep visual evidence out of all upload payloads. It never changes admission or tags.
     if pet_visual and status in ('ready','similar') and data.get('privacy')=='clear' and not data.get('document',{}).get('suspected',True):
@@ -1467,17 +1525,18 @@ class UploadStore:
  def publish(self,ident,payload,*,browser=False,awaiting=(),inferred=()):
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
   if not isinstance(payload,dict) or not isinstance(payload.get('photos'),list):raise ValueError('No photos selected')
-  with self.lock,self.connect() as con:
+  with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
    if browser:
     batch=con.execute('SELECT published,payload FROM upload_batches WHERE id=?',(ident,)).fetchone()
     if not batch or not json.loads(batch[1]).get('privateDraft') or json.loads(batch[1]).get('discarded'):
      raise LookupError('Batch not found')
     if batch[0]:return {'ok':True,'alreadyPublished':True,**json.loads(batch[1]).get('publication',{})}
-   result=self._publish(con,ident,payload,inferred=inferred)
+   events={e['id']:e for e in self.events(con)}
+   result=self._publish(con,ident,payload,inferred=inferred,snapshot=events)
    self._await_people(con,ident,awaiting)
    return result
- def _publish(self,con,ident,payload,events=None,*,reviewed_private=None,recognized=None,old_print=None,inferred=()):
+ def _publish(self,con,ident,payload,events=None,*,reviewed_private=None,recognized=None,old_print=None,inferred=(),snapshot=None):
   # All callers hold the upload lock and an IMMEDIATE transaction.
   b=con.execute('SELECT * FROM upload_batches WHERE id=?',(ident,)).fetchone()
   if not b or json.loads(b['payload']).get('discarded'):raise LookupError('Batch not found')
@@ -1531,7 +1590,7 @@ class UploadStore:
   if not photos:raise ValueError('Select at least one reviewed photo')
   groups=payload.get('groups',[{**spec,'photoIds':[p['id'].removeprefix('upload-') for p in photos]}])
   if not isinstance(groups,list) or not groups:raise ValueError('Assign events to the selected photos')
-  assigned=[];result=[];existing_events=events if events is not None else {e['id']:e for e in self.events()}
+  assigned=[];result=[];existing_events=events if events is not None else (snapshot if snapshot is not None else {e['id']:e for e in self.events(con)})
   dated=self.date_events(con)
   for n,group in enumerate(groups):
    if not isinstance(group,dict) or not isinstance(group.get('photoIds'),list):raise ValueError('Invalid groups')
@@ -1603,7 +1662,7 @@ class UploadStore:
    if not isinstance(m,list) or not m or any(type(x) is not str or x not in MEMBERS for x in m):raise ValueError('Invalid tags')
    wanted['upload-'+it['id']]=set(MEMBERS[x] for x in m)
   changed=0;found=0
-  with self.lock,self.connect() as con:
+  with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
    for ident,payload in con.execute('SELECT id,payload FROM upload_timeline').fetchall():
     e=json.loads(payload);dirty=False
@@ -1621,17 +1680,17 @@ class UploadStore:
   """Move photos of an uploaded event into another event on the same dates; the source row is removed.
   Merging into a trip follows the trip rule (see trip_doubts); `on_trip` confirms the photos for the trip."""
   if not isinstance(source,str) or not source.startswith('uploaded-event-') or not isinstance(into,str) or source==into:raise ValueError('Invalid events to merge')
-  with self.lock,self.connect() as con:
+  with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
+   existing={e['id']:e for e in self.events(con)}
    if {source,into}&self.date_events(con):raise ValueError('The original event has changed. Refresh the plan.')
    row=con.execute('SELECT payload FROM upload_events WHERE id=?',(source,)).fetchone()
    if not row:raise LookupError('Event not found')
-   existing={e['id']:e for e in self.events()}
    if into not in existing:raise LookupError('Event not found')
    src=json.loads(row[0]);dst_row=con.execute('SELECT payload FROM upload_events WHERE id=?',(into,)).fetchone();t=existing[into]
-   hidden=set(existing[source].get('hiddenPhotos',[]))&{p['id'] for p in src['photos']}
+   hidden=set(existing.get(source,{}).get('hiddenPhotos',[]))&{p['id'] for p in src['photos']}
    dst=json.loads(dst_row[0]) if dst_row else {'id':into,'title':t['title'],'place':t.get('place',''),'notes':'','kind':t.get('kind','day'),'photos':[],'hiddenPhotos':[]}
-   doubts=trip_doubts(t['photos'],src['photos'],*self.trip_settings()) if t.get('kind')=='trip' else {}
+   doubts=trip_doubts(t['photos'],src['photos'],*self.trip_settings(con)) if t.get('kind')=='trip' else {}
    if doubts and on_trip is not True:raise TripDoubt(doubts)
    for p in src['photos']:
     p['place']=dst.get('place') or t.get('place','');p['country']=self.country(p) or self.country_from_place(p['place']) or p.get('country') or NO_LOCATION
@@ -1648,11 +1707,12 @@ class UploadStore:
   Moving into a trip follows the trip rule (see trip_doubts); `on_trip` confirms the photos for the trip."""
   ok=lambda s:isinstance(s,str) and s.startswith('uploaded-event-')
   if not isinstance(source,str) or not isinstance(into,str) or source==into or not isinstance(ids,list) or not ids or any(type(i) is not str for i in ids):raise ValueError('Invalid events to move')
-  with self.lock,self.connect() as con:
+  with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
+   existing={e['id']:e for e in self.events(con)}
+   base_ids={e['id'] for e in self.load_base(con)}
    if {source,into}&self.date_events(con):raise ValueError('The original event has changed. Refresh the plan.')
    row=con.execute('SELECT payload FROM upload_events WHERE id=?',(source,)).fetchone()
-   existing={e['id']:e for e in self.events()}
    if not row:
     if source in existing:raise ValueError('Only uploaded photos can be moved; photos of the original archive stay in their event')
     raise LookupError('Event not found')
@@ -1669,9 +1729,9 @@ class UploadStore:
     elif ok(into) and isinstance(title,str) and title.strip():dst={'id':into,'title':title.strip()[:200],'place':(place or '')[:200],'notes':'','kind':kind if kind in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
     else:raise LookupError('Event not found')
    # An event of the original archive keeps its own kind, whatever the row that holds its uploads says.
-   whole=existing[into] if any(e['id']==into for e in self.load_base()) else {**dst,'photos':existing.get(into,dst)['photos']}
+   whole=existing[into] if into in base_ids else {**dst,'photos':existing.get(into,dst)['photos']}
    if whole.get('kind')=='trip':
-    doubts=trip_doubts(whole['photos'],moving,*self.trip_settings())
+    doubts=trip_doubts(whole['photos'],moving,*self.trip_settings(con))
     if doubts and on_trip is not True:raise TripDoubt(doubts)
    else:doubts={}
    for p in moving:
@@ -1682,7 +1742,7 @@ class UploadStore:
     if p['id'] in doubts:p['onTrip']=True
     else:p.pop('onTrip',None)
    src['manualGroup']=dst['manualGroup']=True
-   hidden=(set(src.get('hiddenPhotos',[]))|self.hidden_in(source))&want
+   hidden=(set(src.get('hiddenPhotos',[]))|set(existing.get(source,{}).get('hiddenPhotos',[])))&want
    src['photos']=[p for p in src['photos'] if p['id'] not in want];src['hiddenPhotos']=[h for h in src.get('hiddenPhotos',[]) if h not in want]
    dst['photos']+=moving;dst['photos'].sort(key=lambda p:p['date']);dst['hiddenPhotos']=list(dict.fromkeys(dst.get('hiddenPhotos',[])+sorted(hidden)))
    dst['start']=dst['photos'][0]['date'][:10];dst['end']=dst['photos'][-1]['date'][:10]
@@ -1695,12 +1755,12 @@ class UploadStore:
    else:con.execute('DELETE FROM upload_events WHERE id=?',(source,))
    stacks_follow(con,source,into,want)
   return {'ok':True,'id':into,'moved':len(moving),'sourceLeft':len(src['photos'])}
- def absorb_event(self,source,into,title='',place='',kind='day'):
+ def absorb_event(self,source,into,title='',place='',kind='day',*,revision=None):
   """Move a whole event (album or uploaded) into an uploaded-event-week/trip group. Album events are only marked deleted (reversible); the source is recorded in the target's 'absorbed' list."""
   if not isinstance(into,str) or not re.fullmatch('uploaded-event-(week|trip)-[a-z0-9-]{1,100}',into) or not isinstance(source,str):raise ValueError('Invalid events to move')
   if source==into:
    if not (isinstance(title,str) and title.strip()):raise ValueError('No changes')
-   with self.lock,self.connect() as con:
+   with self.lock,closing(self.connect()) as con,con:
     con.execute('BEGIN IMMEDIATE');row=con.execute('SELECT payload FROM upload_events WHERE id=?',(into,)).fetchone()
     if not row:raise LookupError('Event not found')
     dst=json.loads(row[0]);changed=regroup_fields(dst,title,place,kind)
@@ -1711,34 +1771,39 @@ class UploadStore:
   if source not in existing or existing[source].get('deleted'):raise LookupError('Event not found')
   src=existing[source];is_base=any(e['id']==source for e in self.load_base())
   if is_base and not store:raise ValueError('The edits store is unavailable')
-  if True:
-   with self.lock,self.connect() as con:
-    con.execute('BEGIN IMMEDIATE')
-    if {source,into}&self.date_events(con):raise ValueError('The original event has changed. Refresh the plan.')
-    dst_row=con.execute('SELECT payload FROM upload_events WHERE id=?',(into,)).fetchone()
-    if dst_row:
-     dst=json.loads(dst_row[0])
-     if isinstance(title,str) and title.strip():regroup_fields(dst,title,place,kind)
-    elif isinstance(title,str) and title.strip():dst={'id':into,'title':title.strip()[:200],'place':(place or '')[:200],'notes':'','kind':kind if kind in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
-    else:raise LookupError('Event not found')
-    srow=con.execute('SELECT payload FROM upload_events WHERE id=?',(source,)).fetchone()
-    if srow:
-     seen={p['id'] for p in src['photos']};src['photos']+=[p for p in json.loads(srow[0])['photos'] if p['id'] not in seen]
-    have={p['id'] for p in dst['photos']};moving=[p for p in src['photos'] if p['id'] not in have]
-    for p in moving:
-     p['place']=dst.get('place') or p.get('place','');p['country']=self.country(p) or self.country_from_place(p['place']) or p.get('country') or NO_LOCATION
-    dst['photos']+=moving;dst['photos'].sort(key=lambda p:p['date'])
-    dst['hiddenPhotos']=list(dict.fromkeys(dst.get('hiddenPhotos',[])+list(src.get('hiddenPhotos',[]))))
-    if (src.get('notes') or '').strip():dst['notes']=((dst.get('notes') or '')+'\n\n'+src['title']+'\n'+src['notes'].strip()).strip()
-    dst['start']=dst['photos'][0]['date'][:10];dst['end']=dst['photos'][-1]['date'][:10]
-    if dst.get('cover') not in {p['id'] for p in dst['photos']}:dst['cover']=src.get('cover') if src.get('cover') in {p['id'] for p in moving} else dst['photos'][0]['id']
-    dst.setdefault('absorbed',[]).append({'id':source,'title':src['title'],'base':is_base,'photos':[p['id'] for p in moving]})
-    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,edited_event(dst)))
-    con.execute('DELETE FROM upload_events WHERE id=?',(source,))
-    stacks_follow(con,source,into,[p['id'] for p in src['photos']])
-  if is_base:
-   rev=store.all().get(source,{}).get('revision',0)
-   store.save(source,{'revision':rev,'deleted':True})
+  expected_rev=revision if revision is not None else (store.all().get(source,{}).get('revision',0) if is_base else None)
+  with self.lock,closing(self.connect()) as con,con:
+   con.execute('BEGIN IMMEDIATE')
+   if {source,into}&self.date_events(con):raise ValueError('The original event has changed. Refresh the plan.')
+   if is_base:
+    erow=con.execute('SELECT payload,revision FROM edits WHERE id=?',(source,)).fetchone()
+    old_edit=json.loads(erow[0]) if erow else {};cur_rev=erow[1] if erow else 0
+    if cur_rev!=expected_rev or old_edit.get('deleted'):
+     raise FileExistsError('Someone else changed this event. Copy your text, close the editor and open it again.')
+   dst_row=con.execute('SELECT payload FROM upload_events WHERE id=?',(into,)).fetchone()
+   if dst_row:
+    dst=json.loads(dst_row[0])
+    if isinstance(title,str) and title.strip():regroup_fields(dst,title,place,kind)
+   elif isinstance(title,str) and title.strip():dst={'id':into,'title':title.strip()[:200],'place':(place or '')[:200],'notes':'','kind':kind if kind in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
+   else:raise LookupError('Event not found')
+   srow=con.execute('SELECT payload FROM upload_events WHERE id=?',(source,)).fetchone()
+   if srow:
+    seen={p['id'] for p in src['photos']};src['photos']+=[p for p in json.loads(srow[0])['photos'] if p['id'] not in seen]
+   have={p['id'] for p in dst['photos']};moving=[p for p in src['photos'] if p['id'] not in have]
+   for p in moving:
+    p['place']=dst.get('place') or p.get('place','');p['country']=self.country(p) or self.country_from_place(p['place']) or p.get('country') or NO_LOCATION
+   dst['photos']+=moving;dst['photos'].sort(key=lambda p:p['date'])
+   dst['hiddenPhotos']=list(dict.fromkeys(dst.get('hiddenPhotos',[])+list(src.get('hiddenPhotos',[]))))
+   if (src.get('notes') or '').strip():dst['notes']=((dst.get('notes') or '')+'\n\n'+src['title']+'\n'+src['notes'].strip()).strip()
+   dst['start']=dst['photos'][0]['date'][:10];dst['end']=dst['photos'][-1]['date'][:10]
+   if dst.get('cover') not in {p['id'] for p in dst['photos']}:dst['cover']=src.get('cover') if src.get('cover') in {p['id'] for p in moving} else dst['photos'][0]['id']
+   dst.setdefault('absorbed',[]).append({'id':source,'title':src['title'],'base':is_base,'photos':[p['id'] for p in moving]})
+   con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,edited_event(dst)))
+   con.execute('DELETE FROM upload_events WHERE id=?',(source,))
+   stacks_follow(con,source,into,[p['id'] for p in src['photos']])
+   if is_base:
+    old_edit['deleted']=True
+    con.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(source,json.dumps(old_edit,ensure_ascii=False),cur_rev+1,dt.datetime.now(dt.timezone.utc).isoformat()))
   return {'ok':True,'id':into,'moved':len(moving),'base':is_base}
  def trip_review(self):
   """Photos that sit in a trip but do not look taken on it. 'home': taken at home (`showsTraveller` tells the
@@ -1747,7 +1812,7 @@ class UploadStore:
   nothing about where home is."""
   homes,away_km=self.trip_settings();trips=[]
   if not homes:return {'ruleOn':False,'trips':[]}
-  with self.connect() as con:uploaded={r[0] for r in con.execute('SELECT id FROM upload_events')}
+  with closing(self.connect()) as con:uploaded={r[0] for r in con.execute('SELECT id FROM upload_events')}
   for e in self.events():
    if e.get('deleted') or e.get('kind')!='trip' or not any(whereabouts(p,homes,away_km)=='away' for p in e['photos']):continue
    who,evidence=travellers(e['photos'],homes,away_km);hidden=set(e.get('hiddenPhotos',[]));found=[]
@@ -1761,47 +1826,59 @@ class UploadStore:
      'movable':p['id'].startswith('upload-') and e['id'] in uploaded})
    if found:trips.append({'id':e['id'],'title':e.get('title',''),'start':e['start'],'end':e['end'],'travellers':sorted(who),'photos':found})
   return {'ruleOn':True,'trips':trips}
- def row_hidden(self,event_id):
+ def row_hidden(self,event_id,con=None):
   """hiddenPhotos stored on an uploaded-event row (used when no shared edit overrides it)."""
-  with self.connect() as con:row=con.execute('SELECT payload FROM upload_timeline WHERE id=?',(event_id,)).fetchone()
+  with closing(self.connect()) if con is None else nullcontext(con) as db:
+   row=db.execute('SELECT payload FROM upload_timeline WHERE id=?',(event_id,)).fetchone()
   return json.loads(row[0]).get('hiddenPhotos',[]) if row else []
  def forget_hidden(self,photo_id):
   """Admin restore: drop a photo from hiddenPhotos stored on uploaded-event rows."""
-  with self.lock,self.connect() as con:
+  with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
    for ident,payload in con.execute('SELECT id,payload FROM upload_timeline').fetchall():
     e=json.loads(payload)
     if photo_id in e.get('hiddenPhotos',[]):e['hiddenPhotos']=[h for h in e['hiddenPhotos'] if h!=photo_id];con.execute('UPDATE upload_timeline SET payload=? WHERE id=?',(json.dumps(e),ident))
- def remove_photo(self,photo_id):
-  """Admin "delete for good": take the photo out of every uploaded-event row. For an uploaded photo also
-  delete its three JPEG files and mark its upload record deleted. Album (static) files are never touched here."""
-  touched=[]
-  with self.lock,self.connect() as con:
-   con.execute('BEGIN IMMEDIATE')
-   for ident,payload in con.execute('SELECT id,payload FROM upload_timeline').fetchall():
-    e=json.loads(payload)
-    if not any(p['id']==photo_id for p in e['photos']):continue
-    touched.append(ident);e['photos']=[p for p in e['photos'] if p['id']!=photo_id];e['hiddenPhotos']=[h for h in e.get('hiddenPhotos',[]) if h!=photo_id]
-    if not e['photos']:con.execute('DELETE FROM upload_timeline WHERE id=?',(ident,));continue
+ def remove_photos_db(self,con,photo_ids):
+  """Update upload_timeline, removed_photos and upload_files for permanent deletion inside `con`'s transaction."""
+  wanted=set(photo_ids)
+  touched=[];unlink_ids=[];hash_drops=[]
+  if not wanted:return touched,unlink_ids,hash_drops
+  for ident,payload in con.execute('SELECT id,payload FROM upload_timeline').fetchall():
+   e=json.loads(payload)
+   has_photo=any(p['id'] in wanted for p in e['photos'])
+   has_hidden=any(h in wanted for h in e.get('hiddenPhotos',[]))
+   if not has_photo and not has_hidden:continue
+   if has_photo:touched.append(ident)
+   e['photos']=[p for p in e['photos'] if p['id'] not in wanted];e['hiddenPhotos']=[h for h in e.get('hiddenPhotos',[]) if h not in wanted]
+   if not e['photos']:con.execute('DELETE FROM upload_timeline WHERE id=?',(ident,));continue
+   if has_photo:
     e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10]
     if e.get('cover') not in {p['id'] for p in e['photos']}:e['cover']=e['photos'][0]['id']
-    con.execute('UPDATE upload_timeline SET payload=? WHERE id=?',(json.dumps(e),ident))
+   con.execute('UPDATE upload_timeline SET payload=? WHERE id=?',(json.dumps(e),ident))
+  for photo_id in photo_ids:
    ident=photo_id.removeprefix('upload-') if photo_id.startswith('upload-') else None
    if ident and re.fullmatch('[a-f0-9]{32}',ident):
     row=con.execute('SELECT sha,payload FROM upload_files WHERE id=?',(ident,)).fetchone()
-    fp=json.loads(row['payload']).get('fingerprint') if row else None
-    self.remember_removed(con,photo_id,row['sha'] if row else None,fp)
+    fp=json.loads(row[1]).get('fingerprint') if row else None
+    self.remember_removed(con,photo_id,row[0] if row else None,fp)
     # The fingerprint stays on the row so the record keeps matching even if removed_photos is ever rebuilt.
     con.execute("UPDATE upload_files SET status='deleted',payload=? WHERE id=?",(json.dumps({'reason':'Deleted for good by an administrator','fingerprint':fp}),ident))
+    unlink_ids.append(ident);hash_drops.append((1,ident))
    else:
-    ident=None
     row=con.execute('SELECT payload FROM photo_fingerprints WHERE id=?',(photo_id,)).fetchone()
-    self.remember_removed(con,photo_id,None,json.loads(row['payload']) if row else None)
+    self.remember_removed(con,photo_id,None,json.loads(row[0]) if row else None)
+    hash_drops.append((0,photo_id))
+  return touched,unlink_ids,hash_drops
+ def remove_photo(self,photo_id):
+  """Admin "delete for good": take the photo out of every uploaded-event row. For an uploaded photo also
+  delete its three JPEG files and mark its upload record deleted. Album (static) files are never touched here."""
+  with self.lock:
+   with closing(self.connect()) as con,con:
+    con.execute('BEGIN IMMEDIATE')
+    touched,unlink_ids,hash_drops=self.remove_photos_db(con,[photo_id])
    if self.match_hashes is not None:
-    self.match_hashes[1 if ident else 0].pop(ident or photo_id,None)
-  if ident:
-   for size in ('full','preview','thumb'):(self.root/'images'/f'{ident}-{size}.jpg').unlink(missing_ok=True)
-   for kept in (self.root/'originals').glob(ident+'.*'):kept.unlink(missing_ok=True)
+    for slot,key in hash_drops:self.match_hashes[slot].pop(key,None)
+  if unlink_ids:self.unlink_deleted_files(unlink_ids)
   return touched
  @staticmethod
  def remember_removed(con,photo_id,sha,fp):
@@ -1872,7 +1949,7 @@ class UploadStore:
   within a minute of that photo. 'unsure': everything else. Only the look-alikes found when the file was checked are
   compared, so this is quick. Returns [{'id','batch','status','date','group','twin','score'}], oldest first."""
   if self.screening:
-   with self.connect() as con:
+   with closing(self.connect()) as con:
     rows=con.execute("""SELECT id,batch,status,json_extract(payload,'$.date'),json_extract(payload,'$.privacy'),json_extract(payload,'$.petFound')
      FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid""")
     return [dict(id=i,batch=b,status=status,date=date or '',group='unsure',twin='',score=None,
@@ -1881,7 +1958,7 @@ class UploadStore:
    try:return dt.datetime.fromisoformat(str(value)[:19])
    except ValueError:return None
   out=[];prints={}
-  with self.connect() as con:
+  with closing(self.connect()) as con:
    def print_of(key):
     if key not in prints:
      r=con.execute("SELECT json_extract(payload,'$.fingerprint') FROM upload_files WHERE id=? AND status='published'",(key[7:],)).fetchone() if key.startswith('upload-') else con.execute('SELECT payload FROM photo_fingerprints WHERE id=?',(key,)).fetchone()
@@ -1908,7 +1985,7 @@ class UploadStore:
  def held_dismiss(self,ids,batch,strict=False):
   """Set held uploads aside: not wanted in the album. Their files stay, and held_return(batch) puts them back on the list."""
   mark=json.dumps({'batch':batch});done=0
-  with self.lock,self.connect() as con:
+  with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
    for ident in ids:
     done+=con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json_set(json(?),'$.as',status)),status='dismissed' WHERE id=? AND status IN ('similar','document')",(mark,ident)).rowcount
@@ -1925,7 +2002,7 @@ class UploadStore:
    if e.get('deleted'):continue
    for p in e['photos']:home.setdefault(p['id'],(e,p))
   stamp=dt.datetime.now(dt.timezone.utc).isoformat();added=0;skipped=0;refused=0;rows={};stacks={};fresh={};grown={}
-  with self.lock,self.connect() as con:
+  with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
    gone=[json.loads(r[0]) for r in con.execute('SELECT fingerprint FROM removed_photos WHERE fingerprint IS NOT NULL')]
    def deleted_for_good(sha,fp):
@@ -1979,7 +2056,7 @@ class UploadStore:
  def held_return(self,batch,keep=frozenset()):
   """Undo one step on the held list. Uploads set aside in it are held again. Frames it added behind a photo leave the
   album and their stacks and are held again, except those in `keep` (photos an administrator has hidden since)."""
-  with self.lock,self.connect() as con:
+  with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
    back=con.execute("UPDATE upload_files SET status=json_extract(payload,'$.held.as'),payload=json_remove(payload,'$.held','$.reason') WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).rowcount
    ids={'upload-'+r[0] for r in con.execute("SELECT id FROM upload_files WHERE status='published' AND json_extract(payload,'$.held.batch')=?",(batch,))}-set(keep)
@@ -2017,10 +2094,10 @@ class UploadStore:
  def held_add_many(self,rows,batch,*,privacy_checked=False,date='',reviewed=frozenset(),check_prints=None):
   """Publish all explicitly reviewed items or none, even across different upload batches."""
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
-  with self.lock,self.connect() as con:
+  with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
+   current={e['id']:e for e in self.events(con)}
    if check_prints is not None:check_prints(con)
-   current={e['id']:e for e in self.events()}
    results=[]
    for ident,members,prefer in rows:
     existing=con.execute("SELECT status FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
@@ -2032,7 +2109,7 @@ class UploadStore:
      con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)) WHERE id=?",(mark,ident))
     results.append(result)
   return results
- def _place_held(self,con,current,ident,members,prefer,privacy_checked,entered,*,recognized=None,old_print=None):
+ def _place_held(self,con,current,ident,members,prefer,privacy_checked,entered,*,recognized=None,old_print=None,pet=False):
   r=con.execute("SELECT batch,status,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
   if not r:raise LookupError('This photo is no longer waiting. Refresh the page.')
   d=json.loads(r['payload'])
@@ -2049,6 +2126,7 @@ class UploadStore:
    spec=json.loads(con.execute('SELECT payload FROM upload_batches WHERE id=?',(r['batch'],)).fetchone()[0])
    if 'import' in spec:
     item={'id':ident,'members':members,'notDocument':True,'differentPhoto':True}
+    if pet is True:item['pet']=True
     groups={}
     self.folder_group(spec['import'],dict(d,id=ident),item,groups,current,self.date_events(con))
     return self._publish(con,r['batch'],{'photos':[item],'groups':list(groups.values())},current,reviewed_private=reviewed,recognized=recognized,old_print=old_print)
@@ -2060,6 +2138,7 @@ class UploadStore:
   place=(nearest[1]['place'] if nearest and nearest[0]<20 else self.country(d)) or PLACE_UNSET
   own={'target':'','title':(place if place!=PLACE_UNSET else 'Family day')+' · '+f"{int(day[8:])} {MONTHS[int(day[5:7])-1]} {day[:4]}",'place':place,'kind':'day','notes':'','photoIds':[ident]}
   item={'id':ident,'members':members,'date':date,'notDocument':True,'differentPhoto':True}
+  if pet is True:item['pet']=True
   if target:
    try:return self._publish(con,r['batch'],{'photos':[item],'groups':[{'target':target['id'],'title':'','place':target.get('place',''),'kind':target.get('kind','day'),'notes':'','photoIds':[ident]}]},current,reviewed_private=reviewed,recognized=recognized)
    except TripDoubt:pass  # not a photo of that trip: it gets a day of its own
@@ -2094,7 +2173,7 @@ class UploadStore:
   if changes:
    # Record the decision before placement. Held pictures and an interrupted
    # finish must still use the chosen year when an administrator returns.
-   with self.connect() as con:
+   with closing(self.connect()) as con,con:
     con.executemany("""UPDATE upload_files SET payload=json_set(payload,'$.date',?,'$.folder',?,'$.dateFrom','scan')
        WHERE id=? AND status IN ('ready','similar','document')""",changes)
  def create_import(self,payload):
@@ -2110,7 +2189,7 @@ class UploadStore:
   if store and isinstance(payload.get('sender'),str):
    label=self.import_sender(payload,store.site_settings()['members'])
    if label and 'id' in label:spec['import']['sender']=label['id']
-  with self.connect() as con:con.execute('INSERT INTO upload_batches(id,created,payload) VALUES(?,?,?)',(ident,dt.datetime.now(dt.timezone.utc).isoformat(),json.dumps(spec)))
+  with closing(self.connect()) as con,con:con.execute('INSERT INTO upload_batches(id,created,payload) VALUES(?,?,?)',(ident,dt.datetime.now(dt.timezone.utc).isoformat(),json.dumps(spec)))
   return {'id':ident}
  def sender_view(self,ident):
   """A batch as its sender sees it. In a batch that an import app opened, a file is known by the id the app gave it
@@ -2151,7 +2230,7 @@ class UploadStore:
    if not isinstance(item,dict) or not isinstance(item.get('id'),str) or not isinstance(item.get('rev'),str) or not item['id'] or not item['rev']:raise ValueError('Invalid photo list')
    hint=clean_hints(item['id'],item['rev']);asked[hint['asset']]=hint['rev']
   have={};ids=list(asked)
-  with self.connect() as con:
+  with closing(self.connect()) as con:
    for n in range(0,len(ids),400):
     part=ids[n:n+400]
     for asset,rev in con.execute("SELECT h.asset,max(h.rev) FROM upload_hints h JOIN upload_files f ON f.id=h.file JOIN upload_batches b ON b.id=f.batch WHERE h.asset IN (%s) AND b.published=1 AND json_extract(b.payload,'$.import.source')=? AND json_extract(b.payload,'$.import.library')=? AND f.status IN ('published','similar','document','duplicate','dismissed','removed','deleted') GROUP BY h.asset"%','.join('?'*len(part)),(*part,payload['source'],payload['library'])):have[asset]=rev
@@ -2163,7 +2242,7 @@ class UploadStore:
   """(bridge km, weekly home groups) for placing new photos: what `homes-set` stored in the service database, else
   the family settings of a checkout, else the defaults."""
   try:
-   with self.connect() as con:rows={r[0]:json.loads(r[1]) for r in con.execute("SELECT key,value FROM settings WHERE key IN ('grouping.bridgeKm','grouping.weeklyHomeGroups')")}
+   with closing(self.connect()) as con:rows={r[0]:json.loads(r[1]) for r in con.execute("SELECT key,value FROM settings WHERE key IN ('grouping.bridgeKm','grouping.weeklyHomeGroups')")}
   except sqlite3.OperationalError:rows={}
   return float(rows.get('grouping.bridgeKm',BRIDGE_KM)),bool(rows.get('grouping.weeklyHomeGroups',WEEKLY))
  def auto_groups(self,photos,tag,off_trip=frozenset(),*,rules=None,data=None,review=None,choices=None,inferred=None,reserved=()):
@@ -2323,7 +2402,8 @@ class UploadStore:
   that passed the checks, and a file that was held back in a batch its app never finished. The held one keeps what the
   checks found, so this finish settles it or leaves it to a parent, as it does for any held file of its own batch.
   A file that waits for a parent after a finished import stays where it is."""
-  with self.lock,self.connect() as con:
+  if not files:return
+  with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
    for f in files:
     first=con.execute("SELECT f.id,f.batch,f.client,f.name FROM upload_files f JOIN upload_batches b ON b.id=f.batch WHERE f.id=? AND (f.status='ready' OR (f.status IN ('similar','document') AND b.published=0)) AND b.id!=? AND json_extract(b.payload,'$.import') IS NOT NULL",(str(f.get('duplicateOf','')),ident)).fetchone()
@@ -2375,6 +2455,12 @@ class UploadStore:
   that received them."""
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
   asked=self.import_choices(payload)
+  if not dispatched:
+   with closing(self.connect()) as db:
+    if db.execute('SELECT 1 FROM import_dispatch WHERE batch=?',(ident,)).fetchone():raise ValueError('Invalid request')
+  initial=self.batch(ident)
+  if 'import' not in initial:raise LookupError('Batch not found')
+  if any(f['status'] in ('queued','processing') for f in initial['files']):raise ValueError('Wait until all files have been checked')
   with self.lock:
    if not dispatched:
     with closing(self.connect()) as db:
@@ -2387,27 +2473,35 @@ class UploadStore:
    duplicates=[f for f in state['files'] if f['upload'] in asked and f['status']=='duplicate']
    for f in duplicates:
     if f.get('petFound'):asked[f['upload']]['petFound']=True
-   self.adopt(ident,duplicates)
-   files={f['upload']:f for f in self.batch(ident)['files'] if f['upload'] in asked};before={e['id'] for e in self.events()}
+   if duplicates:
+    self.adopt(ident,duplicates)
+    state=self.batch(ident)
+   files={f['upload']:f for f in state['files'] if f['upload'] in asked};before={e['id'] for e in self.events()}
    # Finish also covers a resumed batch or a file adopted from another
    # unfinished batch. Never clear a hold if a retry omits the marker.
-   with self.connect() as con:
-    for u,f in files.items():
-     if asked[u]['petFound'] and not f.get('petFound') and f['status'] in ('ready','similar','document'):
-      f['petFound']=True
-      if f['status']=='ready':f['status']='similar'
-      con.execute("UPDATE upload_files SET payload=json_set(payload,'$.petFound',json('true')),status=? WHERE id=?",(f['status'],f['id']))
+   pet_updates=[]
+   for u,f in files.items():
+    if asked[u]['petFound'] and not f.get('petFound') and f['status'] in ('ready','similar','document'):
+     f['petFound']=True
+     if f['status']=='ready':f['status']='similar'
+     pet_updates.append((f['status'],f['id']))
+   if pet_updates:
+    with closing(self.connect()) as con,con:
+     con.executemany("UPDATE upload_files SET payload=json_set(payload,'$.petFound',json('true')),status=? WHERE id=?",pet_updates)
    self.scan_dates(state['import'],asked,files)
    if self.screening:
     # Batches begun before activation cannot publish unchecked items, including adopted files.
-    with self.connect() as con:
-     for f in files.values():
-      # A plain folder can contain scans with optional library tags.
-      # Keep undated pictures for sorting even when names were supplied.
-      if f['status']=='ready' and (f.get('privacy')!='clear' or
-          (state['import']['source']=='photo-folder' and not f.get('date'))):
-       con.execute("UPDATE upload_files SET status='similar' WHERE id=? AND status='ready'",(f['id'],))
-       f['status']='similar'
+    hold_ids=[]
+    for f in files.values():
+     # A plain folder can contain scans with optional library tags.
+     # Keep undated pictures for sorting even when names were supplied.
+     if f['status']=='ready' and (f.get('privacy')!='clear' or
+         (state['import']['source']=='photo-folder' and not f.get('date'))):
+      hold_ids.append((f['id'],))
+      f['status']='similar'
+    if hold_ids:
+     with closing(self.connect()) as con,con:
+      con.executemany("UPDATE upload_files SET status='similar' WHERE id=? AND status='ready'",hold_ids)
    # An explicit request for server recognition carries no publication
    # authority. Keep it private across retries, even for an undated file.
    pending={u for u,f in files.items() if asked[u]['recognize'] or f.get('awaitPeople')}
@@ -2434,7 +2528,7 @@ class UploadStore:
       off|={'upload-'+i for i in e.photos}
    admitted={f['id'] for _,f in ready}
    held=[f for f in files.values() if f['id'] not in admitted and f['status'] in ('similar','document') and 'members' not in f]
-   with self.connect() as con:
+   with closing(self.connect()) as con,con:
     con.execute('BEGIN IMMEDIATE')
     if not ready:self._await_people(con,ident,awaiting)
     for u,f in files.items():
@@ -2444,10 +2538,10 @@ class UploadStore:
    if settle and ordinary and not self.screening:settle(ordinary)
    new={e['id'] for e in self.events()}-before
    if new:
-    with self.connect() as con:
+    with closing(self.connect()) as con,con:
      con.execute('BEGIN IMMEDIATE');spec=json.loads(con.execute('SELECT payload FROM upload_batches WHERE id=?',(ident,)).fetchone()[0])
      spec['import']['newEvents']=sorted(set(spec['import'].get('newEvents',[]))|new);con.execute('UPDATE upload_batches SET payload=? WHERE id=?',(json.dumps(spec),ident))
-   return self.import_summary(ident,list(asked))
+  return self.import_summary(ident,list(asked))
  def import_summary(self,ident,asked):
   """What became of the photos of an import batch, by the ids their sender gave them. `added`: in the album, also
   behind a photo it repeats. `alreadyInAlbum`: the album has this picture, or was told for good to keep it out.
@@ -2493,7 +2587,7 @@ class UploadStore:
  def event_fingerprints(self, photos):
   """Fetch just this event's fingerprints, using the existing primary key indexes."""
   result = {}
-  with self.connect() as db:
+  with closing(self.connect()) as db:
    for photo in photos:
     ident = photo['id']
     if ident.startswith('upload-'):
@@ -2507,7 +2601,7 @@ class UploadStore:
  def fingerprints(self):
   """{photo id: fingerprint} for every album photo: the original archive and the published uploads."""
   out={}
-  with self.connect() as con:
+  with closing(self.connect()) as con:
    for r in con.execute('SELECT id,payload FROM photo_fingerprints'):out[r['id']]=json.loads(r['payload'])
    for r in con.execute("SELECT id,payload FROM upload_files WHERE status='published'"):
     fp=json.loads(r['payload']).get('fingerprint')
@@ -2516,10 +2610,10 @@ class UploadStore:
  def date_events(self,con=None):
   with closing(self.connect()) if con is None else nullcontext(con) as db:
    return {i for i, in db.execute('SELECT source FROM photo_dates UNION SELECT target FROM photo_dates')}
- def events(self):
-  events={e['id']:e for e in self.load_base()}
-  with self.connect() as con:
-   for row in con.execute('SELECT payload FROM upload_timeline ORDER BY id'):
+ def events(self,con=None):
+  events={e['id']:e for e in self.load_base(con)}
+  with closing(self.connect()) if con is None else nullcontext(con) as db:
+   for row in db.execute('SELECT payload FROM upload_timeline ORDER BY id'):
     e=json.loads(row[0])
     names=self.country_names()
     for p in e['photos']:
@@ -2531,18 +2625,18 @@ class UploadStore:
     else:events[e['id']]=e
    try:from . import date_edits
    except ImportError:import date_edits
-   date_edits.project(con,events)
-  if getattr(self,'edits_store',None):
-   for ident,edit in self.edits_store.all().items():
-    if ident in events:
-     self.edits_store.apply_title(events[ident],edit)
-     if 'deleted' in edit:events[ident]['deleted']=edit['deleted']
-     # A hidden list carried on the upload row (by a move, merge or absorb) stays in force next to the saved edit:
-     # only the admin page takes a photo out of both.
-     if 'hiddenPhotos' in edit:
-      have={p['id'] for p in events[ident]['photos']}
-      events[ident]['hiddenPhotos']=list(dict.fromkeys(list(edit['hiddenPhotos'])+[h for h in events[ident].get('hiddenPhotos',[]) if h in have]))
-   self.edits_store.apply_holds(events.values())
+   date_edits.project(db,events)
+   if getattr(self,'edits_store',None):
+    for ident,edit in self.edits_store.all(db).items():
+     if ident in events:
+      self.edits_store.apply_title(events[ident],edit)
+      if 'deleted' in edit:events[ident]['deleted']=edit['deleted']
+      # A hidden list carried on the upload row (by a move, merge or absorb) stays in force next to the saved edit:
+      # only the admin page takes a photo out of both.
+      if 'hiddenPhotos' in edit:
+       have={p['id'] for p in events[ident]['photos']}
+       events[ident]['hiddenPhotos']=list(dict.fromkeys(list(edit['hiddenPhotos'])+[h for h in events[ident].get('hiddenPhotos',[]) if h in have]))
+    self.edits_store.apply_holds(events.values(),db)
   return sorted(events.values(),key=lambda e:(e['start'],e['end']),reverse=True)
  def name_use(self):
   """How many photos carry each person name (as the photo library or an upload wrote it), hidden photos included."""
@@ -2584,7 +2678,7 @@ class UploadStore:
  def upload_media(self,ident,size,*,admin=False,batch=None,visible=False,held=False):
   # One policy for every size and for printable copies. A batch key can
   # only authorize its own unfinished files. It cannot undo a private hold.
-  with self.connect() as con:
+  with closing(self.connect()) as con:
    row=con.execute('''SELECT f.status,json_extract(f.payload,'$.privacy'),json_extract(f.payload,'$.petFound'),b.id,b.published,
      json_extract(b.payload,'$.privateDraft'),json_extract(b.payload,'$.import')
      FROM upload_files f JOIN upload_batches b ON b.id=f.batch WHERE f.id=?''',(ident,)).fetchone()

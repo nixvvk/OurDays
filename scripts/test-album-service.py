@@ -787,6 +787,59 @@ def build(*args, **kwargs):
             self.assertTrue(erase(service))
         self.assertEqual(list(self.folder.iterdir()), [])
 
+    def test_retire_with_wal_sidecars_and_uncheckpointed_backup_proof(self):
+        import hashlib
+        service = self.retired()
+        drive = self.base / "wal-backup-drive"
+        target = drive / "album-backup"
+        (target / "database").mkdir(parents=True)
+        mark = target / "ALBUM-BACKUP.json"
+        mark.write_text('{"ok": true, "wal": 1}', encoding="utf-8")
+        proof = hashlib.sha256(mark.read_bytes()).hexdigest()
+        db_file = self.folder / "album.sqlite3"
+        # Write stale proof into main DB file, then switch to WAL with autocheckpoint=0 and keep a live connection
+        # open while writing the real proof into album.sqlite3-wal so immutable=1 on the main file would see stale data.
+        with closing(sqlite3.connect(db_file)) as setup_db:
+            setup_db.execute("PRAGMA journal_mode=WAL")
+            with setup_db:
+                setup_db.execute(
+                    "INSERT OR REPLACE INTO settings(key, value, updated_at) VALUES('backup.folder', ?, '2026-05-01T00:00:00Z')",
+                    (json.dumps(str(drive)),))
+                setup_db.execute(
+                    "INSERT OR REPLACE INTO settings(key, value, updated_at) VALUES('backup.last', ?, '2026-05-01T00:00:00Z')",
+                    (json.dumps({"ok": True, "drillProof": "0" * 64}),))
+            setup_db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        holder = sqlite3.connect(db_file)
+        try:
+            holder.execute("PRAGMA wal_autocheckpoint=0")
+            with holder:
+                holder.execute(
+                    "INSERT OR REPLACE INTO settings(key, value, updated_at) VALUES('backup.last', ?, '2026-05-02T00:00:00Z')",
+                    (json.dumps({"ok": True, "drillProof": proof}),))
+            wal_file = self.folder / "album.sqlite3-wal"
+            shm_file = self.folder / "album.sqlite3-shm"
+            self.assertTrue(wal_file.is_file())
+            self.assertGreater(wal_file.stat().st_size, 0)
+            saved_main = db_file.read_bytes()
+            saved_wal = wal_file.read_bytes()
+            saved_shm = shm_file.read_bytes() if shm_file.is_file() else b"shm"
+        finally:
+            holder.close()
+        # Restore the uncheckpointed main + -wal + -shm snapshot (as left by a crashed/killed process) with all handles closed.
+        db_file.write_bytes(saved_main)
+        wal_file.write_bytes(saved_wal)
+        shm_file.write_bytes(saved_shm)
+        with closing(sqlite3.connect(db_file.as_uri() + "?mode=ro&immutable=1", uri=True)) as imm:
+            raw_imm = imm.execute("SELECT value FROM settings WHERE key='backup.last'").fetchone()[0]
+            self.assertEqual(json.loads(raw_imm)["drillProof"], "0" * 64)
+        items, _ = inventory(service, drive)
+        self.assertIn(wal_file, items)
+        self.assertIn(shm_file, items)
+        with patch("builtins.input", return_value="ERASE"):
+            self.assertTrue(erase(service, drive))
+        self.assertFalse(target.exists())
+        self.assertEqual(list(self.folder.iterdir()), [])
+
     def release(self, name):
         target = self.root / "releases" / name
         album = target / "album"

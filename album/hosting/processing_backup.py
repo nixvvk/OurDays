@@ -1,4 +1,5 @@
 """Versioned checks for durable processing data. Excludes rebuildable caches and worker leases."""
+from contextlib import closing
 import hashlib
 import json
 import re
@@ -93,7 +94,7 @@ def rebuild(admin):
         from . import processing
     except ImportError:
         import processing
-    with admin.store.connect() as db:
+    with closing(admin.store.connect()) as db, db:
         row = db.execute('SELECT epoch FROM processing_rebuild').fetchone()
         if not row:
             return
