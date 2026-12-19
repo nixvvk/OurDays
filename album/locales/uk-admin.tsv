@@ -1334,3 +1334,26 @@ Import placement queued again.	Розміщення імпорту знову п
 Blocked import dismissed.	Заблокований імпорт відхилено.
 Dismiss blocked import (	Відхилити заблокований імпорт (
 Unplaced photos in this blocked transfer will be set aside without publishing. Future imports from the same library will skip them, and re-uploading the exact file will count as a duplicate until you undo this step in Sort imports.	Нерозміщені фото в цьому заблокованому імпорті буде відкладено без публікації. Наступні імпорти з тієї самої медіатеки пропустять їх, а повторне завантаження того самого файлу вважатиметься дублікатом, доки ви не скасуєте цей крок у розділі «Розібрати імпорт».
+Zoom	Збільшити
+Previous photo	Попереднє фото
+Next photo	Наступне фото
+Photo	Фото
+Documents	Документи
+Photos that look like documents or screenshots stay out of the album until you decide. Nothing here is deleted, and you can show any of them in the album again.	Фото, схожі на документи чи знімки екрана, не потрапляють до альбому, доки ви не вирішите. Тут нічого не видаляється, і будь-яке з них можна знову показати в альбомі.
+Waiting for a decision	Чекають на рішення
+Review waiting documents	Переглянути документи, що чекають
+Hidden as documents	Приховані як документи
+Show selected in the album	Показати вибрані в альбомі
+Selected	Вибрано
+Select	Вибрати
+Waiting for a decision: 	Чекають на рішення: 
+. They stay out of the album until you decide.	. Вони не потрапляють до альбому, доки ви не вирішите.
+Nothing is waiting. New photos that look like documents or screenshots will wait here for your decision.	Нічого не чекає. Нові фото, схожі на документи чи знімки екрана, чекатимуть тут на ваше рішення.
+Document checks are unavailable on this server version.	Перевірка документів недоступна в цій версії сервера.
+Hidden as documents: 	Приховано як документи: 
+. Showing one in the album also teaches the check.	. Коли ви показуєте фото в альбомі, перевірка теж навчається.
+No photos are hidden as documents.	Немає фото, прихованих як документи.
+Hidden document	Прихований документ
+Show in the album	Показати в альбомі
+Show selected photos in the album (	Показати вибрані фото в альбомі (
+They join their events again, and the document check learns that they are ordinary photos. Photos hidden for another reason stay hidden.	Вони повернуться до своїх подій, а перевірка документів запам’ятає, що це звичайні фото. Фото, приховані з іншої причини, залишаться прихованими.
