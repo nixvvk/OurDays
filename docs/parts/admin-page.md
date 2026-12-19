@@ -3,7 +3,7 @@ title: Admin page
 summary: Every section and button of the admin page (admin.html), what each one changes, whether it can be undone, and what needs sign-in.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md]
+sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md]
 verified: cc7e665
 ---
 
@@ -72,7 +72,7 @@ In each table "Undo" says how the change is taken back. "None" means the page ha
 
 The admin page shows every photo directly, private and document photos included, because only an administrator can open it. There is no "Show photo" step in Training rounds, Event covers, Sort imports, Privacy check or Hidden by filter.
 
-Click a review photo, or focus it and press Enter, to open it full size. This works in Privacy check, Sort imports, Documents, Hidden by filter, Training rounds and Check trip photos. The viewer has previous/next (arrow keys), Zoom (Z, or click the photo) and Close (Escape). Below the photo it repeats the decision buttons of that photo's card, so you can decide while looking at it.
+Click a review photo, or focus it and press Enter, to open it full size. This works in Privacy check, Sort imports, Documents, Hidden by filter, Training rounds, Check trip photos and Photos to decide. The viewer has previous/next (arrow keys), Zoom (Z, or click the photo) and Close (Escape). Below the photo it repeats the decision buttons of that photo's card, so you can decide while looking at it.
 
 #### Overview (`#admin-overview`)
 
@@ -291,7 +291,8 @@ Copy a latitude and longitude together from a map and paste into either coordina
 |---|---|---|
 | Home places (label, place, coordinates, optional from/until dates) | Private list of where the family lived, used to tell trips apart from everyday home days. Visible only to signed-in administrators and cleared on sign-out. | Edit again or "Undo last grouping change" |
 | "Distance that counts as away (km, 1–2000)" and "Group everyday photos near home by week" | Grouping rules applied across the album while preserving manual event titles, splits and merges. | Edit again or "Undo last grouping change" |
-| "Preview changes" → "Apply changes" | Shows visible event and trip totals before and after the change, plus the number of visible photos moving between events (`POST /api/admin/homes/preview`). A day with stacks, a series or a cover choice can become a trip without moving photos. The preview lists mixed groups and their counts for a manual split. Review uncertain frames and single-photo trips here. Choose a destination or leave a question open, then update the preview before applying. Editing a home field clears the preview. Only Apply changes saves the rules and regroups photos (`POST /api/admin/homes/apply`). | "Undo last grouping change" (`POST /api/admin/homes/undo`) |
+| Photos to decide | Open the count from Overview or the import guide. Check the date, people and reason for each suggestion. Open the thumbnail for a larger view. Apply one choice to join a trip, put a photo in its home week or give it its own event. Decide later leaves it on the list and skips it when you add all suggested photos across pages. | Undo last choice restores one answer or the whole batch. A new placement or regroup replaces the last placement undo. |
+| "Preview changes" → "Apply changes" | Shows visible event and trip totals before and after the change, plus the number of visible photos moving between events (`POST /api/admin/homes/preview`). A day with stacks, a series or a cover choice can become a trip without moving photos. The preview explains which events stay together and why, including missing home dates and mixed groups. Review single-photo trips here. Photos needing a decision appear in their own list after applying. Editing a home field clears the preview. Only Apply changes saves the rules and regroups photos (`POST /api/admin/homes/apply`). | "Undo last grouping change" (`POST /api/admin/homes/undo`) |
 
 #### Pets (`#admin-pets`)
 

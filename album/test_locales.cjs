@@ -753,6 +753,61 @@ for(const lang of ['en','uk']){
   assert.equal(node('#admin-imports').hidden,true);
  });
 
+ test(lang+' the trip inbox uses saved rules, individual answers, pages, all suggestions and undo',async()=>{
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/id="trip-decisions"[^>]*hidden/);
+  for(const id of ['guide-trips','held-trips'])assert.ok(html.includes('id="'+id+'" href="#admin-homes"'));
+  const fields=new Map(),calls=[];
+  function field(key){
+   if(!fields.has(key))fields.set(key,{classList:{add(){},remove(){}},querySelector:field,
+    replaceChildren(){this.innerHTML=''},focus(){this.focused=true},innerHTML:'',hidden:true});
+   return fields.get(key);
+  }
+  ctx.document.querySelector=field;
+  ctx.setTimeout=()=>1;ctx.clearTimeout=()=>{};
+  const box=field('#trip-decisions'),base='/api/admin/homes/questions';
+  const row={photo:'p',date:'2020-05-01',thumb:'/small',full:'/large',people:['A & B'],
+   options:[{key:'kept:trip',title:'Coast <west>',kept:true,date:'2020-04-30'}],
+   reason:['no_location','trip_dates','travellers'],trip:'Coast <west>',suggested:'kept:trip'};
+  const data={offset:0,limit:12,total:13,suggestedCount:10,version:'v',rows:[row],undo:'u'};
+  ctx.fetch=async(url,options)=>{
+   calls.push([url,options.body&&JSON.parse(options.body)]);
+   return {ok:true,json:async()=>url.endsWith('apply')?{changed:1}:data};
+  };
+  await ctx.loadTripQueue();
+  assert.equal(calls[0][0],base+'?offset=0');
+  assert.equal(box.hidden,false);
+  assert.match(box.innerHTML,/class="review-thumb".*data-full="\/large"/);
+  assert.match(box.innerHTML,/value="kept:trip" selected/);
+  assert.match(box.innerHTML,/Coast &lt;west&gt;/);
+  assert.match(box.innerHTML,/A &amp; B/);
+  assert.match(box.innerHTML,lang==='uk'?/Немає GPS-координат/:/No GPS coordinates/);
+  assert.match(box.innerHTML,lang==='uk'?/Удома того тижня.*Окрема подія.*Вирішити пізніше/:/At home that week.*Its own event.*Decide later/);
+  assert.match(box.innerHTML,/data-trip-all>[^<]+10</);
+  assert.match(box.innerHTML,/data-queue-offset="12"/);
+  assert.match(ctx.tripCard({...row,later:true}),/value="later" selected/);
+  assert.doesNotMatch(ctx.tripCard({...row,home:false}),/value="home"/);
+  const locked=ctx.tripCard({...row,protected:true,event:'a & b',year:'2020',options:[],suggested:''});
+  assert.match(locked,/\?year=2020#event=a%20%26%20b/);
+  assert.doesNotMatch(locked,/value="(home|own)"/);
+  await ctx.tripGuide('guide-trips',0);
+  assert.match(field('#guide-trips').textContent,/13/);
+  assert.equal(field('#trip-guide-item').hidden,false);
+  assert.equal(ctx.carePlan({totalPhotos:20},{tripQuestions:13}).next.key,'homes');
+  await ctx.answerTrip({photo:'p',choice:'home'});
+  await ctx.answerTrip({all:true});
+  await ctx.answerTrip({},true);
+  assert.deepEqual(calls.filter(([,body])=>body),[
+   [base+'/apply',{photo:'p',choice:'home',version:'v'}],
+   [base+'/apply',{all:true,version:'v'}],[base+'/undo',{undo:'u'}]]);
+  assert.ok(calls.every(([url])=>url.startsWith(base)));
+  const loading=ctx.loadTripQueue(12,true);
+  ctx.resetTripQueue();
+  await loading;
+  assert.equal(box.hidden,true);
+  assert.equal(box.innerHTML,'');
+  assert.equal(field('#guide-trips').textContent,'');
+ });
  test(lang+' homes and trips previews counts before apply, preserves bridgeKm, handles 409, and supports undo',async()=>{
   const {ctx,html}=adminPage(lang);
   assert.match(html,/data-tool="homes"/);
@@ -3857,7 +3912,7 @@ for(const lang of ['en','uk']){
    return {ok:false,status:404,json:async()=>({error:'Not found'})};
   };
   await ctx.loadTraining(true);
-  assert.deepEqual(seenUrls,['/api/admin/training','/api/admin/processing']);
+  assert.deepEqual(seenUrls,['/api/admin/training','/api/admin/processing','/api/admin/homes/questions?count=1']);
   const cardsHtml=nodes['#training-cards'].innerHTML;
   assert.ok(cardsHtml.includes(uk?'Невдалі фонові перевірки':'Failed background checks'),cardsHtml);
   assert.ok(cardsHtml.includes(uk?'Перевищено час очікування помічника':'Helper timed out'),cardsHtml);

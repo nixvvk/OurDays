@@ -895,15 +895,43 @@ Enter a distance between 1 and 2000 km.	Введіть відстань від 1
 Preview: 	Попередній перегляд: 
 Calculating changes…	Обчислюємо зміни…
 Short trip	Коротка подорож
-Home week	Домашній тиждень
-Possible trip	Можлива подорож
+Photos to decide after applying ·	Фото для розгляду після застосування ·
+Photos to decide ·	Фото для розгляду ·
+Photos to decide	Фото для розгляду
+Choose where uncertain trip photos belong.	Виберіть, куди додати фото, які можуть належати до подорожі.
+Review trip photos	Перевірити фото з подорожей
+Placed trip photos	Визначено події для фото
+Deferred a trip photo	Фото з подорожі відкладено
+Undid a trip choice	Вибір події для фото скасовано
+No GPS coordinates	Немає GPS-координат
+Near the dates of the trip to	Близько до дат подорожі
+People from the trip appear here	На фото є учасники подорожі
+In this photo ·	На фото ·
+Add to trip	Додати до подорожі
+Checking trip photos…	Перевіряємо фото з подорожей…
+Restoring trip photos…	Відновлюємо фото з подорожей…
+Saving your choice…	Зберігаємо ваш вибір…
+Open this event	Відкрити цю подію
+Other photos would move too. Preview the grouping changes first.	Перемістяться й інші фото. Спочатку перегляньте зміни групування.
+Close to the trip on the map and in time	Місце й час зйомки близькі до цієї подорожі
+This event changed. To move this photo, open its event in the album.	Подія змінилася. Щоб перемістити це фото, відкрийте його подію в альбомі.
+Apply the changed choice before adding all.	Перш ніж додати всі фото, застосуйте змінений вибір.
+Check where this photo belongs.	Перевірте, до якої події належить фото.
+At home that week	Удома того тижня
+Its own event	Окрема подія
+Apply choice	Застосувати вибір
+Its own event keeps one photo outside the trip and home week. Decide later keeps it here and skips it when adding all.	«Окрема подія» залишає одне фото поза подорожжю та домашнім тижнем. «Вирішити пізніше» залишає фото тут і пропускає його під час масового додавання.
+No trip photos waiting.	Усі фото з подорожей розглянуто.
+Add all to suggested trips ·	Додати всі до запропонованих подорожей ·
+Trip choice undone.	Вибір події скасовано.
+Saved for later.	Відкладено.
+Photos placed ·	Фото розподілено ·
 Where does this belong?	Куди додати це фото?
 Check trip photos ·	Перевірити фото з подорожей ·
 Uncertain photos stay separate. Short trips appear only in Trips until you confirm them.	Спірні фото залишаються окремо. Короткі подорожі до підтвердження видно лише в розділі «Подорожі».
 Only in Trips	Лише в «Подорожах»
 Confirm short trip	Підтвердити коротку подорож
 Decide later	Вирішити пізніше
-Keep separate	Залишити окремо
 Update preview	Оновити попередній перегляд
 Update the preview before applying these choices.	Оновіть попередній перегляд перед застосуванням змін.
 Type only	Лише тип

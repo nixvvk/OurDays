@@ -1017,6 +1017,10 @@ class UploadStore:
     CREATE TABLE IF NOT EXISTS upload_hints(file TEXT PRIMARY KEY,asset TEXT,rev TEXT,taken TEXT,lat REAL,lon REAL);
     CREATE TABLE IF NOT EXISTS photo_dates(source TEXT NOT NULL,photo TEXT NOT NULL,target TEXT NOT NULL,day TEXT NOT NULL,PRIMARY KEY(source,photo));
     CREATE TABLE IF NOT EXISTS date_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS trip_questions(photo TEXT PRIMARY KEY,payload TEXT NOT NULL,
+        later INTEGER NOT NULL DEFAULT 0,visible INTEGER NOT NULL DEFAULT 0,current INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS trip_question_state(id INTEGER PRIMARY KEY CHECK(id=1),source TEXT NOT NULL,
+        version TEXT NOT NULL,deferred TEXT);
     CREATE TABLE IF NOT EXISTS home_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS import_hidden(batch TEXT NOT NULL,photo TEXT PRIMARY KEY,token TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS import_operations(

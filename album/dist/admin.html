@@ -208,6 +208,7 @@
    <li><a href="?people=guided" id="guide-people">Quick setup</a><span>Confirm a few clear examples to improve suggestions on later imports.</span></li>
    <li><a href="?sort=document#admin-held">Documents and screenshots</a><span>Decide which withheld items belong in the album.</span></li>
    <li><a href="?sort=sensitive#admin-held">Private review</a><span>Check flagged photos and incomplete scans separately before sharing.</span></li>
+   <li id="trip-guide-item" hidden><a id="guide-trips" href="#admin-homes"></a><span>Choose where uncertain trip photos belong.</span></li>
   </ol>
   <p id="training-error" role="alert"></p>
   <button type="button" class="text-button" id="training-retry" hidden>Try again</button>
@@ -262,6 +263,7 @@
 <p class="muted">Check the visibility label. Keep for this check returns a photo to the album only if nothing else is keeping it hidden.</p><div id="admin-review-list"></div></section>
 <section class="admin-review" id="admin-held" hidden><h2>Sort imports</h2><p class="muted">Open and check each private photo. Confirmed photos can be added together. Set aside keeps a photo out of the album.</p>
 <div class="task-links"><a href="#admin-members">Match library names</a><a href="#admin-review">Check privacy in the album</a><a href="/upload.html">Fix missing dates</a><a id="name-old-photos" hidden href="#admin-old-photos">Names and dates in Old photos</a></div>
+<a id="held-trips" href="#admin-homes" hidden></a>
 <p id="held-guidance" class="muted" hidden></p>
 <div id="held-tabs" class="people-tabs"></div><div id="held-groups"></div><p id="held-last" hidden></p><div id="held-unsure"></div>
 <section id="held-drafts" class="held-drafts" hidden aria-labelledby="held-drafts-heading">
@@ -343,6 +345,7 @@
 </details>
 <form id="settings-form"><div id="settings-languages"></div><fieldset class="settings-design"><legend>Album design</legend><div id="settings-designs" class="design-cards" role="radiogroup" aria-label="Album design"></div><p class="muted">Applies to the album, upload, admin and TV pages for the whole family. Click a design to preview it here; Save applies it for everyone.</p></fieldset><p id="settings-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Save settings</button><button type="button" id="settings-reset" class="text-button">Reset to original</button></div></form></section>
 <section class="admin-settings" id="admin-homes" hidden><h2>Homes and trips</h2><p class="muted">List where the family lived so the album knows which photos are trips. Home places stay private and are visible only to administrators.</p>
+<section id="trip-decisions" aria-label="Photos to decide" tabindex="-1" hidden></section>
 <form id="homes-form" autocomplete="off">
  <div id="homes-list"></div>
  <button type="button" id="home-add" class="text-button">Add a home place</button>
