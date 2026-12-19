@@ -1651,11 +1651,11 @@ function petGroups(state){
   button.type='button';
   button.dataset.petFilter=id;
   button.textContent=displayRelative(id)+' · '+pet.examples;
-  button.setAttribute('aria-pressed',String(state.view==='next'&&state.person===id));
+  button.setAttribute('aria-pressed',String(['next','people'].includes(state.view)&&state.person===id));
   links.append(button);
  }
  const current=state.pets[state.person];
- note.hidden=state.view!=='next'||!current||!!state.card||state.refreshing;
+ note.hidden=!['next','people'].includes(state.view)||!current||!!state.card||state.refreshing;
  if(!note.hidden)note.querySelector('span').textContent=current.examples?
   'No suggestions for this pet right now. Confirm more examples in unnamed groups when you see this pet.':
   'No confirmed examples yet. Find a picture of your pet in an unnamed group, choose the pet below the pictures and confirm. Photo tags alone do not teach pet recognition.';
@@ -1667,8 +1667,8 @@ function relativePage(state){
   first:start+1,last:start+state.groups.length};
 }
 function browseRelatives(number){
- if(peopleState?.view!=='discover'||!Number.isInteger(number)||number<1||number>relativePage(peopleState).pages)return;
- return loadPeople('discover','',(number-1)*relativePageSize,'',0,true);
+ if(!['people','discover'].includes(peopleState?.view)||!Number.isInteger(number)||number<1||number>relativePage(peopleState).pages)return;
+ return loadPeople(peopleState.view,peopleState.person||'',(number-1)*relativePageSize,'',0,true);
 }
 $('#relative-pages').onsubmit=ev=>{
  ev.preventDefault();
@@ -1676,7 +1676,7 @@ $('#relative-pages').onsubmit=ev=>{
 };
 function relativeGroups(state){
  const box=$('#find-relative'),grid=$('#relative-grid');
- const browsing=state.view==='discover';
+ const browsing=['discover','people'].includes(state.view);
  box.hidden=!browsing;
  $('#relative-add').hidden=!browsing||!state.card;
  grid.replaceChildren();
@@ -1704,10 +1704,10 @@ function relativeGroups(state){
   button.setAttribute('aria-pressed',String(g.offset===state.offset));
   button.innerHTML='<img loading="lazy" decoding="async" alt=""><span></span>';
   button.querySelector('img').src=peoplePath+'/'+g.face+'/crop';
-  button.querySelector('span').textContent=photoWord(g.count)+' · '+eventWord(g.events);
+  button.querySelector('span').textContent=(state.view==='people'?(g.member?displayRelative(g.member):'No name yet')+' · ':'')+photoWord(g.count)+' · '+eventWord(g.events);
   grid.append(button);
  }
- if(!state.groups.length&&!state.refreshing)grid.textContent='No unnamed groups to review.';
+ if(!state.groups.length&&!state.refreshing)grid.textContent=state.view==='people'?'No groups here':'No unnamed groups to review.';
 }
 $('#relative-pick').onchange=ev=>{$('#relative-start').disabled=!ev.target.value};
 $('#relative-start').onclick=()=>loadPeople('focus',$('#relative-pick').value);
@@ -1716,7 +1716,7 @@ $('#relative-add').onsubmit=async ev=>{
  const form=ev.target,name=form.elements.relative.value.trim(),before=peopleState;
  const rawGroup=form.elements.group?form.elements.group.value:'relatives';
  const group=['family','relatives','friends'].includes(rawGroup)?rawGroup:'relatives';
- if(!name||peopleBusy||before.view!=='discover')return;
+ if(!name||peopleBusy||!['people','discover'].includes(before.view))return;
  if(!await askAdmin('discover',`Add “${name}” to the family?`,'Add to family',
   'This name will appear on all devices. You will check the faces separately.'))return;
  const session=peopleSession;
@@ -1727,7 +1727,7 @@ $('#relative-add').onsubmit=async ev=>{
   if(peopleSession!==session)return;
   relativeNames.set(result.id,result.name);
   form.reset();
-  const next=await api(peoplePath+'?view=discover&offset='+before.offset);
+  const next=await api(peoplePath+'?'+new URLSearchParams({view:before.view,person:before.person||'',offset:before.offset}));
   if(peopleSession!==session)return;
   drawPeople(next);
   const same=next.card&&JSON.stringify(next.card.faces.map(f=>f.id))===JSON.stringify(before.card.faces.map(f=>f.id));
@@ -1863,7 +1863,7 @@ function drawRound(state){
  $('#round-verify').hidden=!state.canVerify;
  $('#round-find').hidden=state.view!=='focus';
  const petEmpty=state.view==='next'&&state.pets?.[state.person]&&!state.refreshing;
- $('.people-panel').hidden=!state.card&&(guided||petEmpty||state.view==='discover'||state.refreshing);
+ $('.people-panel').hidden=!state.card&&(guided||petEmpty||['discover','people'].includes(state.view)||state.refreshing);
  $('#people-filter').hidden=guided||state.view==='discover';
  $('#people-progress').hidden=guided||state.view==='discover';
  $('#people-paging').hidden=guided||!state.card;
@@ -1888,7 +1888,7 @@ function drawRound(state){
   unknown:'These faces look alike. Choose a name only if you recognize them.'
  };
  $('#round-description').textContent=state.refreshing?updateMessage(state):active?explanations[g.why]:
-  g.ready?(g.more?'You can stop here. A short extra round is available if you want to improve suggestions.':state.canVerify?'Your examples are saved. Check accuracy separately before applying names across the album.':'Your answers are saved. You can always review more faces in All groups.'):
+  g.ready?(g.more?'You can stop here. A short extra round is available if you want to improve suggestions.':state.canVerify?'Your examples are saved. Check accuracy separately before applying names across the album.':'Your answers are saved. You can always review more faces in People.'):
   'Your answers have updated the suggestions. Start the next round when you’re ready.';
  const facts=['Confirmed faces · '+count];
  if(g.used)facts.push('Names added this round · '+g.newNames,'Examples from new events · '+g.events);
@@ -1916,7 +1916,7 @@ function drawPeople(state){
  for(const btn of peopleWork.querySelectorAll('[data-queue]')){
   btn.setAttribute('aria-pressed',String(btn.dataset.queue===view));
   const badge=btn.querySelector('b');
-  if(badge)badge.textContent=btn.dataset.queue==='next'&&['guided','focus','discover','checks'].includes(view)?'':counts[btn.dataset.queue]??'';
+  if(badge)badge.textContent=btn.dataset.queue==='people'&&state.directory?state.directory['@named']+state.directory['@unknown']:counts[btn.dataset.queue]??'';
  }
  const indexNote=$('#people-index');
  indexNote.hidden=!state.waitingIndex;
@@ -1932,18 +1932,31 @@ function drawPeople(state){
  quick.value=view==='focus'?state.person:'';
  const filter=$('#people-filter');
  filter.innerHTML=personOptions(Object.keys(examples),'All suggestions',state.pets,state.byMember);
+ if(state.directory){
+  const n=state.directory;
+  const labels=[['','All pending',n['@named']+n['@unknown']],['@named','Suggested name',n['@named']],['@unknown','No name yet',n['@unknown']],['@later','Later',n['@later']]];
+  filter.firstElementChild.remove();
+  filter.insertAdjacentHTML('afterbegin',labels.map(([value,label,count])=>'<option value="'+value+'">'+esc(label)+' · '+count+'</option>').join(''));
+ }
  filter.value=state.person;
  drawRound(state);
  relativeGroups(state);
  petGroups(state);
- $('#people-manual').hidden=view!=='next'||!card;
+ const instructions=$('#people-manual');
+ instructions.hidden=false;
+ instructions.textContent=checking?'Check suggestions before turning on automatic naming.':
+  done?'Review a past decision or return selected faces for another look.':
+  state.person==='@later'?'These groups are undecided. Name them now or return them for review.':
+  ['guided','focus'].includes(view)?'Start here to teach the album names in short rounds. You can stop after any round.':
+  'Optional review. One person can appear in several groups. You can finish Quick setup without reviewing them all.';
  const progress=[];
  if(!state.pets?.[state.person]){
-  const confirmed=state.person?examples[state.person]||0:Object.values(examples).reduce((a,b)=>a+b,0);
+  const confirmed=state.person&&!state.person.startsWith('@')?examples[state.person]||0:Object.values(examples).reduce((a,b)=>a+b,0);
   progress.push('Confirmed faces · '+confirmed);
  }
  if(card)progress.push('Group '+(offset+1)+' / '+total);
- if(!state.person&&state.byMember)progress.push('Groups without a suggested name · '+(state.byMember['']||0));
+ if(state.directory)progress.push('All pending'+' · '+(state.directory['@named']+state.directory['@unknown']),'Later'+' · '+state.directory['@later'],'Reviewed'+' · '+counts.done);
+ else if(!state.person&&state.byMember)progress.push('Groups without a suggested name · '+(state.byMember['']||0));
  $('#people-progress').textContent=progress.join('   /   ');
  $('#people-prev').disabled=!offset;
  $('#people-next').disabled=offset+1>=total;
@@ -1993,9 +2006,9 @@ function drawPeople(state){
  member.value=card.member;
  member.disabled=view==='focus';
  $('[data-people-action="reject"]').textContent=(card.faces.length===1?'This isn’t ':'None of these are ')+name;
- $('[data-people-action="later"]').hidden=!['next','guided','discover','focus'].includes(view);
+ $('[data-people-action="later"]').hidden=state.person==='@later'||!['people','next','guided','discover','focus'].includes(view);
  $('[data-people-action="dismiss"]').hidden=done;
- $('[data-people-action="reopen"]').hidden=!['later','done'].includes(view);
+ $('[data-people-action="reopen"]').hidden=state.person!=='@later'&&!['later','done'].includes(view);
  updatePeopleSelection();
 }
 function waitForPeople(state,attempt){
@@ -2042,15 +2055,19 @@ async function loadPeople(view='guided',person='',offset=0,action='',attempt=0,p
   drawPeople(next);
   peopleWork.inert=false;
   waitForPeople(next,attempt);
-  if(next.view==='discover'&&pageChange){
+  if(['people','discover'].includes(next.view)&&pageChange===true){
    const range=$('#relative-range');
    range.focus({preventScroll:true});
    range.scrollIntoView({block:'start'});
    return;
   }
-  if(next.view==='discover'&&!action&&next.offset>0)$('#people-question').focus();
+  if(pageChange==='open'&&next.card){
+   $('#people-question').focus({preventScroll:true});
+   $('.people-panel').scrollIntoView({block:'start'});
+   return;
+  }
   if(action==='advance')$('#round-title').focus({preventScroll:true});
-  else if(action==='reject')toast('Name ruled out. Find these faces in Later under All suggestions.');
+  else if(action==='reject')toast('Name ruled out. Find these faces in People under Later.');
   else if(action)toast(action==='undo'?'Decision undone':action==='confirm'?(next.refreshing?'Answer saved.':'Confirmed. Suggestions updated.'):'Review updated');
   const heading=['guided','focus','checks'].includes(next.view)?$('#round-title'):$('#people-question');
   if(!attempt&&heading.getBoundingClientRect().top<0)peopleWork.scrollIntoView({block:'start'});
@@ -2081,18 +2098,18 @@ peopleWork.onclick=ev=>{
   updatePeopleSelection();
   return;
  }
- if(btn.dataset.petFilter)return loadPeople('next',btn.dataset.petFilter);
- if(btn.id==='pet-browse')return loadPeople('discover');
- if(view==='discover'&&btn.id==='relative-prev')return browseRelatives(relativePage(peopleState).number-1);
- if(view==='discover'&&btn.id==='relative-next')return browseRelatives(relativePage(peopleState).number+1);
- if(btn.dataset.recurring!==undefined)return loadPeople('discover','',Number(btn.dataset.recurring));
+ if(btn.dataset.petFilter)return loadPeople('people',btn.dataset.petFilter);
+ if(btn.id==='pet-browse')return loadPeople('people','@unknown');
+ if(['people','discover'].includes(view)&&btn.id==='relative-prev')return browseRelatives(relativePage(peopleState).number-1);
+ if(['people','discover'].includes(view)&&btn.id==='relative-next')return browseRelatives(relativePage(peopleState).number+1);
+ if(btn.dataset.recurring!==undefined)return loadPeople(view,person,Number(btn.dataset.recurring),'',0,'open');
  if(btn.dataset.check&&view==='checks')return loadPeople(view,'',0,({yes:'confirm',no:'reject',unsure:'later',correct:'correct'})[btn.dataset.check]);
- if(btn.dataset.queue)loadPeople(btn.dataset.queue,['guided','discover','checks'].includes(btn.dataset.queue)||view==='focus'?'':person);
+ if(btn.dataset.queue)loadPeople(btn.dataset.queue);
  if(btn.dataset.peopleAction)loadPeople(view,person,offset,btn.dataset.peopleAction);
  if(btn.id==='people-next')loadPeople(view,person,offset+1);
  if(btn.id==='people-prev')loadPeople(view,person,offset-1);
  if(btn.id==='people-refresh')loadPeople(view,person,offset);
- if(btn.id==='round-find')loadPeople('discover');
+ if(btn.id==='round-find')loadPeople('people','@unknown');
  if(btn.id==='round-verify'&&peopleState.canVerify){
   const before=peopleState;
   loadAutoName().then(()=>{
@@ -2712,10 +2729,10 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const grouping={key:'series',label:'Start',title:'Group similar photos',description:'Stack repeated shots together. You can always open a stack to see every photo.',action:'See how it works'};
  const questions={key:'series',title:'Review similar photos',description:'Review uncertain groups and choose the photo shown for each stack.',action:'Review groups',amount:groups?.open};
  const busy={key:'series',title:'Grouping photos',description:'You can leave this page while the album compares your photos.',action:'View progress',label:'In progress'};
- const people={key:'people',title:'Confirm people',description:'Start with names from your library. Review a person in up to five short rounds.',action:'View suggestions',label:inbox?.peopleReady?'Setup complete':'Optional'};
+ const people={key:'people',title:'Quick setup',description:'Start with names from your library. Review a person in up to five short rounds.',action:'View suggestions',label:inbox?.peopleReady?'Setup complete':'Optional'};
  if(inbox?.peopleChecks)Object.assign(people,{title:'Face checks',description:'Check ten faces at a time. Only you can add a name.',action:'Start checking',amount:inbox.peopleChecks,label:''});
  const covers={key:'covers',title:'Choose event covers',description:'Compare a few possible covers per event. Your picks improve the next suggestions.',label:'5 at a time'};
- const discover={key:'discover',title:'Find a relative',description:'Name an unfamiliar group and check more photos of that person.',label:'Optional'};
+ const discover={key:'discover',title:'People',description:'Browse suggestions, unnamed faces and groups saved for later.',label:'Optional'};
  const backupTask={key:'backup',title:'Back up the album',description:'Keep a second copy of the album on a separate drive.',action:'Check backup'};
  if(!copy)backupTask.label='Not available';
  else if(copy.stalled){backupTask.label='Backup stalled';backupTask.description=stalledBackup(copy)}
@@ -3723,13 +3740,15 @@ function drawOtherFaces(){
     <button type="button" class="text-button" data-other-act="new">Add to family</button>
     <button type="button" class="text-button" data-other-act="not_relative">Not a relative</button>
     <button type="button" class="text-button" data-other-act="later">Later</button>`;
-  // No face starts ticked. A private face cannot be ticked until its photo is shown.
+  // Admin crops are visible immediately. Tag only the faces explicitly selected.
   return `<article class="other-face-card" data-other-group="${esc(g.id)}" data-other-photos="${esc(count)}">
    <div class="training-card-head"><strong>${esc(photoWord(count))} · ${esc(eventWord(g.events||0))}</strong><span class="muted">${esc(years)}</span></div>
    ${withNames?`<p class="muted">Often with: ${esc(withNames)}</p>`:''}
    ${maybe}
-   <div class="other-face-grid">${faces.map(f=>{const cropUrl=`/api/admin/people/${encodeURIComponent(f.face)}/crop`;return `<label class="other-face-tile">${isSetAside?'':`<input type="checkbox" data-other-face="${esc(f.face)}"${f.private?' disabled':''}>`}${f.private?`<img hidden data-src="${esc(cropUrl)}" alt="Face for review"><button type="button" class="text-button" data-face-reveal>Show photo</button>`:`<img src="${esc(cropUrl)}" alt="Face for review">`}<small>${esc(fmt(f.date||''))}${f.uncertain?' · Uncertain':''}</small></label>`}).join('')}</div>
+   <div class="other-face-grid">${faces.map(f=>{const cropUrl=`/api/admin/people/${encodeURIComponent(f.face)}/crop`;return `<label class="other-face-tile">${isSetAside?'':`<input type="checkbox" data-other-face="${esc(f.face)}">`}<img src="${esc(cropUrl)}" alt="Face for review"><small>${esc(fmt(f.date||''))}${f.uncertain?' · Uncertain':''}</small></label>`}).join('')}</div>
+   ${isSetAside?'':'<strong data-other-picked>Selected faces · 0</strong>'}
    <div class="other-face-actions">${actions}</div>
+   <p role="alert" data-other-error tabindex="-1" hidden></p>
   </article>`;
  }).join('');
  const first=otherFacesState.offset||0,total=otherFacesState.total||0;
@@ -3766,6 +3785,13 @@ async function loadOtherFaces(stateOrOffset=0,offsetArg=0){
 }
 async function decideOtherFace(card,action){
  const id=card.dataset.otherGroup;
+ const error=card.querySelector('[data-other-error]')||$('#training-error');
+ const warn=message=>{
+  error.hidden=false;error.textContent=message;
+  error.focus?.({preventScroll:true});error.scrollIntoView?.({block:'nearest'});
+ };
+ error.textContent='';
+ if(card.inert)return;
  const faces=[...card.querySelectorAll('[data-other-face]:checked')].filter(el=>!el.disabled).map(el=>el.dataset.otherFace);
  const version=navigation,load=otherFacesLoad;
  const stale=()=>version!==navigation||load!==otherFacesLoad;
@@ -3775,13 +3801,13 @@ async function decideOtherFace(card,action){
  if(action==='assign'){
   const member=card.querySelector('[data-other-member]')?.value;
   if(!member)return;
-  if(!faces.length){$('#training-error').textContent='Tick the faces you have looked at first.';return}
+  if(!faces.length)return warn('Tick the faces you have looked at first.');
   payload.member=member;
  }else if(action==='new'){
   const name=(card.querySelector('[data-other-new-name]')?.value||'').trim();
   const group=card.querySelector('[data-other-new-group]')?.value||'relatives';
-  if(!name)return;
-  if(!faces.length){$('#training-error').textContent='Tick the faces you have looked at first.';return}
+  if(!name)return warn('Enter a name for the new person.');
+  if(!faces.length)return warn('Tick the faces you have looked at first.');
   payload.name=name;payload.group=group;
  }else if(action==='not_relative'){
   const item=(otherFacesState?.items||[]).find(x=>x.id===id);
@@ -3793,10 +3819,11 @@ async function decideOtherFace(card,action){
  payload.retry=trainingRetryFor(slot);
  $('#training-error').textContent='';
  try{
-  await api('/api/admin/people/other-faces/decide',payload);
+  card.inert=true;
+  const saved=await api('/api/admin/people/other-faces/decide',payload);
   clearTrainingRetry(slot);
   if(stale())return;
-  toast(action==='return'?'Returned to Other faces':'Saved');
+  toast(action==='new'?payload.name+' · '+'Confirmed faces · '+saved.confirmed:action==='return'?'Returned to Other faces':'Saved');
   // The new person goes into the family list, so the "This is…" choices are read again.
   if(action==='new'){await loadFacesFamily(true);if(stale())return}
   await loadOtherFaces(otherFacesTab,otherFacesState?.offset||0);
@@ -3806,8 +3833,8 @@ async function decideOtherFace(card,action){
   if(err.status===409){
    await loadOtherFaces(otherFacesTab,otherFacesState?.offset||0);
    if(version===navigation)toast(err.message||'The album changed. Showing the latest list.');
-  }else $('#training-error').textContent=err.message;
- }
+  }else{card.inert=false;warn(err.message)}
+ }finally{card.inert=false}
 }
 function forgetRecoveryNote(rec){
  if(!rec||!rec.missing)return '';
@@ -3869,7 +3896,7 @@ function drawAutoName(){
     ?`<button type="button" class="text-button" data-autoname-check="${esc(p.member)}"${disAttr}>Check system names (${esc(p.controls)})</button>`
     :'';
   const forgetBtn=`<button type="button" class="text-button" data-autoname-forget="${esc(p.member)}" data-name="${esc(p.name||p.member)}"${disAttr}>Forget this person</button>`;
-  const recentHTML=recent.length?`<div class="autoname-recent">${recent.map(r=>{const cropUrl=`/api/admin/people/${encodeURIComponent(r.face)}/crop`;return `<div class="autoname-face" data-auto-face="${esc(r.face)}" data-auto-photo="${esc(r.photo)}" data-auto-member="${esc(p.member)}">${r.private?`<img hidden data-src="${esc(cropUrl)}" alt="Face for review"><button type="button" class="text-button" data-face-reveal>Show photo</button>`:`<img src="${esc(cropUrl)}" alt="Face for review">`}<div><span class="system-name-badge">Set by the system</span><small>${esc(fmt(r.date||''))}${r.eventTitle?` · ${esc(Locale.content(r.eventTitle))}`:''}</small><button type="button" class="text-button" data-autoname-remove${disAttr}>Remove name</button></div></div>`}).join('')}</div>`:'';
+  const recentHTML=recent.length?`<div class="autoname-recent">${recent.map(r=>{const cropUrl=`/api/admin/people/${encodeURIComponent(r.face)}/crop`;return `<div class="autoname-face" data-auto-face="${esc(r.face)}" data-auto-photo="${esc(r.photo)}" data-auto-member="${esc(p.member)}"><img src="${esc(cropUrl)}" alt="Face for review"><div><span class="system-name-badge">Set by the system</span><small>${esc(fmt(r.date||''))}${r.eventTitle?` · ${esc(Locale.content(r.eventTitle))}`:''}</small><button type="button" class="text-button" data-autoname-remove${disAttr}>Remove name</button></div></div>`}).join('')}</div>`:'';
   return `<article class="autoname-card" data-autoname-member="${esc(p.member)}">
    <div class="training-card-head"><strong>${esc(p.name||p.member)}</strong><span class="training-badge">${p.enabled?'Automatic naming on':p.paused?'Paused':'Suggestions only'}</span></div>
    <p class="muted">${esc(autoNameAuditText(p))}</p>
@@ -3981,11 +4008,8 @@ function drawAutoNameCheck(){
   const fid=String(it.face),cur=autoNameCheckAnswers.get(fid)||'';
   // Always the admin crop route for this face; the page does not follow addresses sent with the batch.
   const url=`/api/admin/people/${encodeURIComponent(fid)}/crop`;
-  const media=it.private
-   ?`<img hidden data-src="${esc(url)}" alt="Face for review"><button type="button" class="text-button" data-check-reveal>Show photo</button>`
-   :`<img src="${esc(url)}" alt="Face for review">`;
-  const dis=it.private?' disabled':'';
-  return `<div class="autoname-face" data-check-face="${esc(fid)}">${media}<div><small>${esc(fmt(it.date||''))}</small><div class="training-card-actions"><button type="button" class="text-button${cur==='yes'?' primary':''}" data-check-ans="yes"${dis}>Yes, this person</button><button type="button" class="text-button${cur==='no'?' primary':''}" data-check-ans="no"${dis}>Not this person</button><button type="button" class="text-button${cur==='unsure'?' primary':''}" data-check-ans="unsure">Not sure</button></div></div></div>`;
+  const media=`<img src="${esc(url)}" alt="Face for review">`;
+  return `<div class="autoname-face" data-check-face="${esc(fid)}">${media}<div><small>${esc(fmt(it.date||''))}</small><div class="training-card-actions"><button type="button" class="text-button${cur==='yes'?' primary':''}" data-check-ans="yes">Yes, this person</button><button type="button" class="text-button${cur==='no'?' primary':''}" data-check-ans="no">Not this person</button><button type="button" class="text-button${cur==='unsure'?' primary':''}" data-check-ans="unsure">Not sure</button></div></div></div>`;
  }).join('');
  // In a running check, a Not sure answer means the check can no longer pass: the service then needs a new check later.
  const hint=autoNameCheckState.audit?.state==='running'
@@ -4134,25 +4158,20 @@ $('#other-faces-list')?.addEventListener('click',async ev=>{
   if(epoch===navigation)focusTrainingPanel($('#training-error').textContent?$('#training-error'):$('#training-other-faces'));
   return;
  }
- const rev=ev.target.closest('[data-face-reveal]');
- if(rev){
-  ev.preventDefault();
-  const tile=rev.closest('.other-face-tile');const img=tile?.querySelector('img[data-src]');if(img){img.src=img.dataset.src;img.removeAttribute('data-src');img.hidden=false}
-  // A private face can be ticked only after its photo was shown.
-  const box=tile?.querySelector('[data-other-face]');if(box)box.disabled=false;
-  rev.remove();return;
- }
  const b=ev.target.closest('[data-other-act]');if(!b||b.disabled)return;
  const card=b.closest('.other-face-card');if(card)decideOtherFace(card,b.dataset.otherAct);
 });
 // Confirm stays disabled until a person is chosen.
 $('#other-faces-list')?.addEventListener('change',ev=>{
+ const card=ev.target.closest('.other-face-card');
+ if(card&&ev.target.matches('[data-other-face]')){
+  card.querySelector('[data-other-picked]').textContent='Selected faces · '+card.querySelectorAll('[data-other-face]:checked:not(:disabled)').length;
+  card.querySelector('[data-other-error]').hidden=true;
+ }
  const sel=ev.target.closest?.('[data-other-member]');if(!sel)return;
  const btn=sel.closest('.other-face-card')?.querySelector('[data-other-act="assign"]');if(btn)btn.disabled=!sel.value;
 });
 $('#autoname-list')?.addEventListener('click',ev=>{
- const rev=ev.target.closest('[data-face-reveal]');
- if(rev){const row=rev.closest('.autoname-face');const img=row?.querySelector('img[data-src]');if(img){img.src=img.dataset.src;img.removeAttribute('data-src');img.hidden=false}rev.remove();return}
  const rec=ev.target.closest('[data-autoname-recover]');
  if(rec&&!rec.disabled)return recoverAutoName(rec.dataset.autonameRecover);
  const toggle=ev.target.closest('[data-autoname-toggle]');
@@ -4174,15 +4193,6 @@ $('#autoname-list')?.addEventListener('click',ev=>{
 });
 $('#autoname-check')?.addEventListener('click',ev=>{
  if(ev.target.closest('[data-check-close]')){closeAutoNameCheck();return}
- const rev=ev.target.closest('[data-check-reveal]');
- if(rev){
-  const row=rev.closest('[data-check-face]');
-  const img=row?.querySelector('img[data-src]');
-  if(img){img.src=img.dataset.src;img.removeAttribute('data-src');img.hidden=false}
-  rev.remove();
-  for(const b of row?.querySelectorAll('[data-check-ans]')||[])b.disabled=false;
-  return;
- }
  const ans=ev.target.closest('[data-check-ans]');
  if(ans&&!ans.disabled){
   const row=ans.closest('[data-check-face]');
@@ -4788,7 +4798,7 @@ async function load(){
    location.replace(location.pathname+'#admin-settings');
    return;
   }
-  await loadPeople(['discover','checks','guided'].includes(view)?view:'start');
+  await loadPeople(view==='discover'?'people':['checks','guided'].includes(view)?view:'start');
   return;
  }
  if (eventReview) {

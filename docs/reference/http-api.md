@@ -870,7 +870,7 @@ With administrator access, request `offset` and `limit` (up to 24 groups). The o
 
 Supply `id`, `revision`, a unique `retry` key, `action` and `faces`. Use `assign` with a member id or `new` with a name and optional group (default `relatives`). Only selected, displayed faces get that name. Follow up on the remaining candidates in People. The actions `later` and `not_relative` always set the entire group aside. Omit `faces` for these actions. Existing clients can still send checked examples. Use `return` without any selected faces to bring the whole group back. Reconfirming an example after undo keeps its original face link. A link to a different photo returns 409. A stale revision returns 409. Repeat the exact request with its original key to recover a lost receipt.
 
-The other-faces list also returns `offset`. Each item has `id, photos, events, years, oftenWith, faces`. Each displayed face has `face, photo, date, crop, uncertain, private`. Respect the privacy flag before requesting the crop. A successful decision returns `ok, member, confirmed, remaining`. The decision accepts only the face IDs shown in that group.
+The other-faces list also returns `offset`. Each item has `id, photos, events, years, oftenWith, faces`. Each displayed face has `face, photo, date, crop, uncertain, private`. Only authenticated administrators see the crops. The private flag does not change selection or publication. A successful decision returns `ok, member, confirmed, remaining`. The decision accepts only the face IDs shown in that group.
 
 #### GET /api/admin/people/auto-name/forget
 
@@ -895,7 +895,9 @@ In a ready `next` response, `byMember` counts review cards before filtering. The
 
 `waitingIndex` counts visible imports missing from the current index, including any withheld from matching. It is not a job count. A personal view may offer verification via `canVerify`. The optional `pets` dictionary holds names and example counts separately from human examples.
 
-Query `view` (`next`, `later`, `done`, `discover`, `guided`, `checks`, `focus`, `start`), `person`, `offset`. Response: the review state: `{"available", "revision", "view", "person", "offset", "total", "counts", "checks", "waitingIndex", "examples", "undo", "card", "guided"}`. `card.faces` lists `{"id", "date", "event", "assigned"}`.
+With `view=people`, each eligible group appears once per proposed name and decision state. Results use the same paging and counts as `discover` and add a `member` per group. An empty `person` includes all pending groups. Filter by member ID or by `@named`, `@unknown` or `@later`. `directory` holds totals for these three filters. `byMember` counts pending groups per proposed name. Actions apply to displayed examples only. Reopen postponed examples with `person=@later`.
+
+Query `view` (`next`, `later`, `done`, `discover`, `people`, `guided`, `checks`, `focus`, `start`), `person`, `offset`. Response: the review state: `{"available", "revision", "view", "person", "offset", "total", "counts", "checks", "waitingIndex", "examples", "undo", "card", "guided"}`. `card.faces` lists `{"id", "date", "event", "assigned"}`.
 
 #### POST /api/admin/people/decide
 Request `{"view", "person", "offset", "revision", "action", "member"?, "faces": [<face ids as text>], "batch"?}`. `action` is `confirm`, `dismiss`, `later`, `reject`, `reopen`, `advance` or `undo`, as each view allows. At most 12 faces. `409` for a stale `revision`. Response: the new state.

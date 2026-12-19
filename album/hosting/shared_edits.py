@@ -1781,8 +1781,21 @@ class PeopleReview:
    groups.setdefault((view,suggestion,cluster),[]).append((i,reason))
   cards={v:[] for v in counts}
   recurring=[]
+  directory=[]
   limit=self.ROUND_SIZE if self.second else 12
   for (view,member,cluster),items in groups.items():
+   # The directory has one entry per actionable group, before short rounds
+   # slice it into cards. Never mix postponed faces with pending ones.
+   if view in ('next','later'):
+    distinct={}
+    for i,reason in items:
+     if view=='next' and not member and i in self.named_boxes and cluster not in touched:continue
+     distinct.setdefault(self.frames[i][0],(i,reason))
+    if distinct:
+     sample=tuple(i for i,_ in distinct.values())[:limit]
+     events=len({self.context[i][0] for i,_ in distinct.values()})
+     priority=(len(distinct),events,-sample[0],view=='later')
+     directory.append((priority,member,sample,any(r=='confirmed' for _,r in distinct.values())))
    # Discovery counts distinct pictures BEFORE review cards are split or
    # singletons are dropped from the quick-review queue. Keep one box per
    # picture and never offer already reviewed clusters as a new relative.
@@ -1818,6 +1831,10 @@ class PeopleReview:
   self.follow={i:m for i,(act,m) in held_groups.items() if act=='follow' and i not in choices}
   self.guided,self.cards['guided']=self.guide(steps,quality,touched)
   self.cards['discover']=sorted(recurring,reverse=True)
+  self.directory=sorted(directory,reverse=True)
+  self.directory_counts={'@named':0,'@unknown':0,'@later':0}
+  for priority,member,_,_ in directory:
+   self.directory_counts['@later' if priority[3] else '@named' if member else '@unknown']+=1
   # Both queues refresh on plan changes. A background link migration does
   # not change the legacy card already on screen, which has no plan proposals.
   visible_revision=revision if self.second else revision[:-1]
@@ -1896,6 +1913,15 @@ class PeopleReview:
     if person or offset:raise ValueError('Invalid request')
     if not checks:raise FileExistsError()
     rows=pending
+   elif view=='people':
+    if person and person not in self.directory_counts and person not in self.members and person not in self.pets:
+     raise ValueError('Invalid request')
+    def include(row):
+     if row[0][3]:return person=='@later'
+     if person=='@named':return bool(row[1])
+     if person=='@unknown':return not row[1]
+     return not person or row[1]==person
+    rows=[row for row in self.directory if include(row)]
    elif view=='focus':
     if person not in self.members or offset:raise ValueError('Invalid request')
     with self.store.connect() as db:
@@ -1908,7 +1934,7 @@ class PeopleReview:
     if person:rows=[row for row in rows if row[1]==person]
    # An old generation lacks current proposals. Showing it as an empty
    # name filter or as thousands of anonymous groups changes the question.
-   waiting=self.refreshing and view in ('next','discover') and offset>=len(rows)
+   waiting=self.refreshing and view in ('next','discover','people') and person!='@later' and offset>=len(rows)
    if waiting:rows=[]
    else:offset=min(offset,max(0,len(rows)-1))
    actor=getattr(self.admin.actor,'name','')
@@ -1941,9 +1967,15 @@ class PeopleReview:
     result['pets']={k:dict(name=m['name'],examples=0) for k,m in self.pets.items()}
     for action,m,*_ in self.choices.values():
      if action=='pet' and m in self.pets:result['pets'][m]['examples']+=1
-   if view=='discover':
+   if view=='people':
+    result['directory']=self.directory_counts
+    result['byMember']={}
+    for priority,key,_,_ in self.directory:
+     if not priority[3] and key:result['byMember'][key]=result['byMember'].get(key,0)+1
+   if view in ('discover','people'):
     start=offset//12*12
-    result['groups']=[{'offset':k,'face':str(row[2][0]),'count':row[0][0],'events':row[0][1]}
+    result['groups']=[{'offset':k,'face':str(row[2][0]),'count':row[0][0],'events':row[0][1],
+                       **({'member':row[1]} if view=='people' else {})}
                       for k,row in enumerate(rows[start:start+12],start)]
    if rows:
     _,suggestion,ids,learned=rows[offset]
@@ -1982,12 +2014,12 @@ class PeopleReview:
     if not state['card'] or not set(selected)<={f['id'] for f in state['card']['faces']}:raise FileExistsError()
     ids=list(map(int,selected))
     if view=='focus' and action=='confirm' and member!=person:raise ValueError('Invalid name')
-    if action not in {'checks':('confirm','later','dismiss','reject'),'focus':('confirm','dismiss','later','reject'),'discover':('confirm','dismiss','later'),'guided':('confirm','dismiss','later','reject'),'next':('confirm','dismiss','later','reject'),'later':('confirm','dismiss','reopen','reject'),'done':('reopen',)}[view]:raise ValueError('Invalid request')
+    if action not in {'people':('confirm','dismiss','reopen','reject') if person=='@later' else ('confirm','dismiss','later','reject'),'checks':('confirm','later','dismiss','reject'),'focus':('confirm','dismiss','later','reject'),'discover':('confirm','dismiss','later'),'guided':('confirm','dismiss','later','reject'),'next':('confirm','dismiss','later','reject'),'later':('confirm','dismiss','reopen','reject'),'done':('reopen',)}[view]:raise ValueError('Invalid request')
     if action=='reject':
      # A whole-card action is never inferred from an empty or partial selection.
      if not state['card']['member'] or member!=state['card']['member']:raise FileExistsError()
      if len(ids)!=len(state['card']['faces']):raise FileExistsError()
-   pet=action=='confirm' and isinstance(member,str) and member in self.pets and view in ('next','later','guided','discover')
+   pet=action=='confirm' and isinstance(member,str) and member in self.pets and view in ('next','later','guided','discover','people')
    if action=='confirm':
     if not pet and (not isinstance(member,str) or member not in self.members):raise ValueError('Invalid name')
     photos={self.frames[i][0] for i in ids}
