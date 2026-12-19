@@ -1,14 +1,19 @@
 'use strict';
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
-const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
 const actions={'hide-import':'Hid photos from an import','undo-import':'Returned photos from a hidden import','homes-apply':'Updated homes and grouping rules','homes-undo':'Undid grouping change','dates-apply':'Changed photo dates','dates-undo':'Undid photo date change','event-cover':'Chose an event cover','event-cover-undo':'Undid an event cover choice','scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-advance':'Started the next round of face review','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
 const settingNames={title:'Album name',caption:'Caption under the name',uploadNote:'Upload page note',festive:'Festive decoration',design:'Album design'},languageNames={ru:'Russian',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Hidden for good (archive)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
 const logWords=['Added: ','Removed: ','Changed: ','Order of people'];
-let data=null,events=new Map();const picked=new Set();
+let data=null,events=new Map(),tabRequest=null;const picked=new Set();
+const isAbortError=err=>!!(err&&(err.name==='AbortError'||err.code===20));
+function tabSignal(){return tabRequest?.signal}
 async function api(path,body,signal){
+ if(body&&typeof body==='object'&&!Array.isArray(body)&&Object.keys(body).length===1&&body.signal&&typeof body.signal.aborted==='boolean'){
+  signal=body.signal;body=undefined;
+ }
  const r=await fetch(path,body===undefined?{cache:'no-store',credentials:'same-origin',signal}:{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  let d={};try{d=await r.json()}catch{}
  if(r.status===401&&!path.endsWith('/login')){showLogin('Your session has ended. Please sign in again.');throw Error('Sign-in needed')}
@@ -21,6 +26,7 @@ function showLogin(message=''){
  for(const id of ['pet-queue','pet-assigned','pet-skipped','pet-examples','pet-choice'])$('#'+id).replaceChildren();
  resetPhotoCounts();
  navigation++;activeTool='';familyChecked=false;clearTurns();summaryLibrary=null;summaryPrivacy=null;summaryData=null;
+ tabRequest?.abort();tabRequest=null;
  heldRequest?.abort();
  family=null;correctionUndo=null;
  const correction=$('#family-correction');
@@ -31,7 +37,7 @@ function showLogin(message=''){
    if(field.tagName!=='BUTTON')field.replaceChildren();
   }
  }
- clearTimeout(importPoll);importSession++;renderRunProgress([]);renderProcessing(null);
+ clearTimeout(importPoll);importSession++;processingFailures=[];renderRunProgress([]);renderProcessing(null);
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
  resetPeople();heldChecked.clear();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();
  resetCoversTraining();
@@ -41,6 +47,7 @@ function showLogin(message=''){
  $('#toast').classList.remove('show');
  for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-imports-list','admin-log','homes-list','dates-photos','members-list','accounts-list','settings-languages','settings-designs','training-cards','training-stage','training-choices','training-runs'])$('#'+id)?.replaceChildren();
  const trainingSummary=$('#training-summary');if(trainingSummary)trainingSummary.hidden=true;
+ const trainingSummaryFailures=$('#training-summary-failures');if(trainingSummaryFailures){trainingSummaryFailures.innerHTML='';trainingSummaryFailures.hidden=true}
  const trainingJobsRetry=$('#training-jobs-retry');if(trainingJobsRetry)trainingJobsRetry.hidden=true;
  const resultBox=$('#training-result');if(resultBox){resultBox.hidden=true;resultBox.replaceChildren()}
  const trainingRoundBox=$('#training-round');if(trainingRoundBox)trainingRoundBox.hidden=true;
@@ -51,7 +58,7 @@ function showLogin(message=''){
  const draftsSection=$('#held-drafts');if(draftsSection)draftsSection.hidden=true;
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
- importsData=null;
+ importsData=null;importsShown=IMPORTS_PAGE_SIZE;importsMoreBusy=false;
  homesState=null;clearHomesPreview();$('#homes-undo').hidden=true;
  datesState=null;datesPreview=null;datesPicked.clear();$('#dates-preview').hidden=true;$('#dates-undo').hidden=true;$('#dates-error').textContent='';
  restoreSavedDesign();
@@ -127,7 +134,7 @@ function askAdmin(tool,title,action,text,{danger=false,preview='',password=false
  });
 }
 function render(){
- events=new Map();for(const y of data.years)for(const e of y.events)events.set(e.id,e);
+ events=new Map();for(const y of data?.years||[])for(const e of y.events)events.set(e.id,e);
  // The service returns a shared snapshot. Only build the requested panel.
  if(activeTool==='hidden'){
  $('#admin-summary').textContent=data.total?`Hidden now: ${photoWord(data.total)}. Events with hidden photos: ${events.size}.`:'There are no hidden photos.';
@@ -143,7 +150,7 @@ function render(){
  const removed=data.removedEvents||[];$('#admin-removed').hidden=!removed.length;
  $('#admin-removed-list').innerHTML=removed.map(e=>`<section class="admin-event" data-removed="${esc(e.id)}"><div class="admin-event-head"><h3>${esc(Locale.content(e.title)||'Untitled')}</h3><button type="button" class="admin-restore" data-restore-removed>Restore event</button></div><p>${esc(removedDetail(e))}</p></section>`).join('');
  }else if(activeTool==='history'){
- $('#admin-log').innerHTML=data.log.map(l=>`<tr><td>${esc(new Date(l.at).toLocaleString(Locale.locale))}</td><td>${esc(l.admin||'')}</td><td>${esc(actionName(l))}</td><td>${esc(Locale.content(l.eventTitle||events.get(l.event)?.title||l.event))}</td><td>${esc(l.action==='scene-auto'?'Photos stacked · '+l.photo:l.action==='members'?l.photo.replace(/added: /g,logWords[0]).replace(/removed: /g,logWords[1]).replace(/changed: /g,logWords[2]).replace('order',logWords[3]):l.action==='settings'?l.photo.split(', ').map(k=>settingNames[k]||k).join(', '):l.photo)}</td></tr>`).join('')||'<tr><td colspan="5">No records yet.</td></tr>';
+ $('#admin-log').innerHTML=(data?.log||[]).map(l=>`<tr><td>${esc(new Date(l.at).toLocaleString(Locale.locale))}</td><td>${esc(l.admin||'')}</td><td>${esc(actionName(l))}</td><td>${esc(Locale.content(l.eventTitle||events.get(l.event)?.title||l.event))}</td><td>${esc(l.action==='scene-auto'?'Photos stacked · '+l.photo:l.action==='members'?l.photo.replace(/added: /g,logWords[0]).replace(/removed: /g,logWords[1]).replace(/changed: /g,logWords[2]).replace('order',logWords[3]):l.action==='settings'?l.photo.split(', ').map(k=>settingNames[k]||k).join(', '):l.photo)}</td></tr>`).join('')||'<tr><td colspan="5">No records yet.</td></tr>';
  }
 }
 function removedDetail(e){
@@ -160,7 +167,73 @@ function senderLabel(sender){
  }
  return 'Sender not recorded';
 }
-let importsData=null,importPoll,importSession=0;
+const IMPORTS_PAGE_SIZE=20;
+let importsData=null,importsShown=IMPORTS_PAGE_SIZE,importsMoreBusy=false,importPoll,importSession=0;
+const FAILURE_MODULES={
+ documents:'Document check',
+ privacy:'Privacy check',
+ nudity:'Privacy check',
+ faces:'Face index',
+ series:'Similar photo grouping',
+ covers:'Event covers',
+ import_dispatch:'Import placement'
+};
+const FAILURE_REASONS={
+ timeout:'Helper timed out',
+ lease_expired:'Background task stalled before finishing',
+ database_locked:'Album database was busy',
+ database_error:'Album database error',
+ missing_file:'Photo file missing on disk',
+ permission_denied:'File access permission denied',
+ storage_io:'Disk read or write error',
+ worker_unavailable:'Local check helper unavailable',
+ worker_failed:'Local check helper stopped unexpectedly',
+ memory_limit:'Ran out of memory during check',
+ invalid_data:'Unreadable or damaged photo data',
+ input_conflict:'Photos changed while check was running',
+ member_changed:'Family member changed before placement',
+ trip_conflict:'Trip or event changed before placement',
+ unexpected_error:'Unexpected background check error',
+ unknown:'Background check failed for an unknown reason'
+};
+let processingFailures=[];
+function normalizeFailures(list){
+ return Array.isArray(list)?list.filter(f=>f&&typeof f==='object'):[];
+}
+function formatFailureEntry(f){
+ const mod=typeof f.module==='string'&&f.module.trim()?(FAILURE_MODULES[f.module]||f.module.trim()):'Background check';
+ const known=typeof f.code==='string'?FAILURE_REASONS[f.code]:'';
+ const extra=!known&&typeof f.errorType==='string'&&f.errorType.trim()?` (${f.errorType.trim()})`:'';
+ const reason=(known||FAILURE_REASONS.unknown)+extra;
+ const meta=[];
+ const total=Number(f.total),cursor=Number(f.cursor),attempts=Number(f.attempts);
+ if(Number.isFinite(total)&&total>0)meta.push(`${Number.isFinite(cursor)&&cursor>=0?Math.min(cursor,total):0} / ${total}`);
+ if(Number.isFinite(attempts)&&attempts>0)meta.push('Attempts: '+attempts);
+ return {module:mod,reason,meta:meta.join(' · ')};
+}
+function renderFailureItems(list){
+ return normalizeFailures(list).map(f=>{
+  const {module,reason,meta}=formatFailureEntry(f);
+  return `<li class="processing-failure-item"><span class="processing-failure-main"><strong>${esc(module)}</strong> — ${esc(reason)}</span>${meta?` <small class="processing-failure-meta">${esc(meta)}</small>`:''}</li>`;
+ }).join('');
+}
+function renderFailuresList(list){
+ const html=renderFailureItems(list);
+ return html?`<ul class="processing-failures">${html}</ul>`:'';
+}
+async function attachProcessingFailures(target,version,signal){
+ const jobs=target?.jobs;
+ if(!jobs||!((jobs.failedJobs??jobs.failed)>0)||Array.isArray(jobs.failures)||Array.isArray(target.failures))return target;
+ try{
+  const proc=await api('/api/admin/processing',undefined,signal);
+  if(version!==navigation)return target;
+  if(Array.isArray(proc?.failures)){
+   processingFailures=normalizeFailures(proc.failures);
+   return {...target,jobs:{...jobs,failures:proc.failures}};
+  }
+ }catch(err){if(isAbortError(err))throw err}
+ return target;
+}
 function importStatus(run){
  const heading={receiving:'Receiving an import',processing:'Checking imported photos',complete:'File checks complete',attention:'Import needs attention'}[run.state];
  if(!heading)return '';
@@ -204,15 +277,18 @@ function renderProcessing(p){
  const box=$('#album-processing');
  if(!box)return;
  if(!p){
-  box.hidden=true;lastProcessing=null;notifyProcessing=false;
+  box.hidden=true;lastProcessing=null;notifyProcessing=false;processingFailures=[];
   $('#processing-stages').replaceChildren();
   $('#processing-outcome').replaceChildren();$('#processing-outcome').hidden=true;
   $('#processing-scope').hidden=true;return;
  }
+ const failures=normalizeFailures(p.failures);
+ processingFailures=failures;
  const finished=lastProcessing==='processing'&&p.state==='complete';
  const settled=lastProcessing&&lastProcessing!=='complete'&&p.state==='complete';
  lastProcessing=p.state;
- box.hidden=!p.received&&!p.waitingReview&&!p.fileErrors&&!p.stages.length&&p.state==='complete';
+ const stageList=Array.isArray(p.stages)?p.stages:[];
+ box.hidden=!p.received&&!p.waitingReview&&!p.fileErrors&&!stageList.length&&!failures.length&&p.state==='complete';
  $('#processing-title').textContent=processingText(p);
  $('#processing-note').textContent=processingNote(p);
  const outcome=$('#processing-outcome');
@@ -225,14 +301,19 @@ function renderProcessing(p){
   if(ev.target.closest('a')?.getAttribute('href')==='#admin-held'){heldKind='all';heldOffset=0;heldSelected.clear()}
  };
  const stages=$('#processing-stages');
- const labels={documents:'Checking for documents and screenshots',nudity:'Checking photo privacy',faces:'Checking for faces',series:'Comparing similar photos',covers:'Checking photos for event covers'};
- const html=(p.state==='complete'?[]:p.stages).map(s=>{
+ const labels={documents:'Checking for documents and screenshots',nudity:'Checking photo privacy',privacy:'Checking photo privacy',faces:'Checking for faces',series:'Comparing similar photos',covers:'Checking photos for event covers'};
+ const stageHtml=(p.state==='complete'?[]:stageList).map(s=>{
   const label=labels[s.module];
   if(!label||!(s.total>0)||(!s.failed&&s.done>=s.total))return '';
   return `<label class="processing-row"><span>${esc(label)}${s.failed?' · Check failed':''}</span><progress max="${Number(s.total)}" value="${Number(s.done)}"></progress><span>${Number(s.done)} / ${Number(s.total)}</span></label>`;
  }).join('');
+ const failureHtml=renderFailuresList(failures);
+ const html=stageHtml+failureHtml;
  if(stages.innerHTML!==html)stages.innerHTML=html;
- $('#processing-scope').hidden=!html;
+ $('#processing-scope').hidden=!stageHtml;
+ if(failures.length&&activeTool==='overview'&&summaryData&&((summaryData.jobs?.failedJobs??summaryData.jobs?.failed)>0)&&!Array.isArray(summaryData.jobs?.failures)){
+  drawTrainingSummary(summaryData);
+ }
  if(settled&&activeTool==='overview'){
   const session=importSession,version=navigation;
   api('/api/library').then(album=>{
@@ -297,26 +378,89 @@ async function watchImports(session){
  }
  if(session===importSession&&!workspace.hidden)importPoll=setTimeout(()=>watchImports(session),active?delay:60000);
 }
+function normalizeImportsPayload(raw){
+ if(Array.isArray(raw))return {imports:raw,background:[],hasMore:false,nextOffset:null};
+ if(!raw||typeof raw!=='object')return {imports:[],background:[],hasMore:false,nextOffset:null};
+ const imports=Array.isArray(raw.imports)?raw.imports:[];
+ const background=Array.isArray(raw.background)?raw.background:[];
+ const nextOffset=Number.isInteger(raw.nextOffset)&&raw.nextOffset>=0?raw.nextOffset:null;
+ const hasMore=typeof raw.hasMore==='boolean'?raw.hasMore:(nextOffset!==null&&nextOffset>=imports.length&&imports.length>0);
+ return {imports,background,hasMore,nextOffset};
+}
+function hasMoreImports(){
+ const rows=importsData?.imports||[];
+ return rows.length>importsShown||Boolean(importsData?.hasMore);
+}
 function renderImports(){
  const box=$('#admin-imports'),list=$('#admin-imports-list');
  const rows=importsData?.imports||[];
  const runs=importsData?.background||[];
  box.hidden=!rows.length&&!runs.length;
  if(box.hidden){list.replaceChildren();return}
- const expanded=list.querySelector?.('details')?.open;
- const cards=rows.map(imp=>{
+ const cards=rows.slice(0,importsShown).map(imp=>{
   const when=imp.created?new Date(imp.created).toLocaleString(Locale.locale):'';
   const who=senderLabel(imp.sender);
   const count=Number(imp.photos)||0;
   return `<div class="held-group import-row" data-import-batch="${esc(imp.batch)}"><p><strong>${esc(who)}</strong><small>${when?esc(when)+' · ':''}${photoWord(count)}</small></p><div class="import-actions">${imp.undo?`<button type="button" class="text-button" data-import-undo="${esc(imp.undo)}">Undo hiding this import</button>`:(count?`<button type="button" class="admin-delete" data-import-hide="${esc(imp.batch)}">Hide everything from this import</button>`:'')}</div></div>`;
  });
- const extra=cards.length>5?`<details class="import-history" ${expanded?'open':''}><summary>Earlier imports · ${cards.length-5}</summary>${cards.slice(5).join('')}</details>`:'';
- list.innerHTML=runs.map(importStatus).join('')+cards.slice(0,5).join('')+extra;
+ const more=hasMoreImports()?`<button type="button" id="admin-imports-more" class="text-button" data-imports-more${importsMoreBusy?' disabled':''}>Show older imports</button>`:'';
+ list.innerHTML=runs.map(importStatus).join('')+cards.join('')+more;
 }
-async function loadImports(){
- try{importsData=await api('/api/admin/imports')}
- catch(err){if(err.status!==404)throw err;importsData={imports:[]}}
+async function loadImports(preserveShown=false,version=navigation,signal=tabSignal()){
+ if(!preserveShown)importsShown=IMPORTS_PAGE_SIZE;
+ let next;
+ try{next=normalizeImportsPayload(await api('/api/admin/imports',undefined,signal))}
+ catch(err){
+  if(isAbortError(err)||version!==navigation)return;
+  if(err.status!==404)throw err;
+  next=normalizeImportsPayload({imports:[]});
+ }
+ if(version!==navigation)return;
+ importsData=next;
  renderImports();
+}
+async function loadMoreImports(){
+ if(importsMoreBusy||!importsData)return;
+ const rows=importsData.imports||[];
+ if(rows.length>importsShown){
+  importsShown+=IMPORTS_PAGE_SIZE;
+  renderImports();
+  return;
+ }
+ if(!importsData.hasMore)return;
+ const version=navigation,signal=tabSignal();
+ const offset=Number.isInteger(importsData.nextOffset)?importsData.nextOffset:rows.length;
+ importsMoreBusy=true;
+ renderImports();
+ try{
+  const page=normalizeImportsPayload(await api(`/api/admin/imports?offset=${encodeURIComponent(offset)}&limit=${IMPORTS_PAGE_SIZE}`,undefined,signal));
+  if(version!==navigation||!importsData)return;
+  const seen=new Set(rows.map(r=>r?.batch));
+  const merged=[...rows,...page.imports.filter(r=>!r?.batch||!seen.has(r.batch))];
+  importsData={
+   ...importsData,
+   imports:merged,
+   background:page.background.length?page.background:importsData.background,
+   hasMore:page.hasMore,
+   nextOffset:page.nextOffset
+  };
+  importsShown=Math.max(importsShown+IMPORTS_PAGE_SIZE,merged.length);
+ }catch(err){
+  if(!isAbortError(err)&&version===navigation)toast(err.message);
+ }finally{
+  importsMoreBusy=false;
+  if(version===navigation&&importsData)renderImports();
+ }
+}
+async function loadActivityLog(version=navigation,signal=tabSignal()){
+ const full=await api('/api/admin/hidden',undefined,signal);
+ if(version!==navigation)return;
+ data=full;
+ if(activeTool==='history')render();
+}
+async function loadHistory(version=navigation){
+ const signal=tabSignal();
+ await Promise.all([loadImports(false,version,signal),loadActivityLog(version,signal)]);
 }
 async function hideImport(batch,button){
  if(button)button.disabled=true;
@@ -331,7 +475,8 @@ async function hideImport(batch,button){
   const result=await askAdmin('history',`Hide photos from this import (${count})?`,'Hide everything from this import',details,{danger:true,submit:()=>api('/api/admin/imports/hide',{batch,ticket:preview.ticket})});
   if(result){
    toast(`Photos hidden: ${result.count}`);
-   data=await api('/api/admin/hidden');render();await loadImports();
+   data=null;
+   await Promise.all([loadImports(true),activeTool==='history'?loadActivityLog():Promise.resolve()]);
    return true;
   }
   return false;
@@ -343,12 +488,14 @@ async function undoImport(batch,undo,button){
  try{
   const result=await api('/api/admin/imports/undo',{batch,undo});
   toast(`Photos returned: ${result.count}`);
-  data=await api('/api/admin/hidden');render();await loadImports();
+  data=null;
+  await Promise.all([loadImports(true),activeTool==='history'?loadActivityLog():Promise.resolve()]);
   return true;
  }catch(err){toast(err.message);return false}
  finally{if(button&&button.isConnected)button.disabled=false}
 }
 $('#admin-imports-list').addEventListener('click',ev=>{
+ if(ev.target.closest('[data-imports-more]'))return loadMoreImports();
  const hideBtn=ev.target.closest('[data-import-hide]');
  if(hideBtn)return hideImport(hideBtn.dataset.importHide,hideBtn);
  const undoBtn=ev.target.closest('[data-import-undo]');
@@ -459,8 +606,12 @@ function readHomesPayload(){
  return {homes,grouping};
 }
 async function loadHomes(){
- try{homesState=await api('/api/admin/homes')}
- catch(err){if(err.status!==404)throw err;homesState={available:false}}
+ const version=navigation;
+ let next;
+ try{next=await api('/api/admin/homes',undefined,tabSignal())}
+ catch(err){if(isAbortError(err)||version!==navigation)return;if(err.status!==404)throw err;next={available:false}}
+ if(version!==navigation)return;
+ homesState=next;
  renderHomes();
 }
 let tripPicks={},tripPage=0,tripRows=[];
@@ -617,12 +768,12 @@ async function loadTurns(){
 async function refreshTurns(view,action){
  if(!view||view!==turnView)return;
  clearTimeout(turnTimer);
- const seq=++view.poll;
+ const version=navigation,seq=++view.poll;
  if(action)$('#turn-start').disabled=$('#turn-stop').disabled=true;
  try{
   const path=action||!view.hintPage?turnApi:turnApi+'?offset='+view.hintPage*turnLimit;
-  const result=await api(path,action?{action}:undefined);
-  if(view!==turnView||seq!==view.poll)return;
+  const result=await api(path,action?{action}:undefined,action?undefined:tabSignal());
+  if(version!==navigation||view!==turnView||seq!==view.poll)return;
   view.result=result;view.hintPage=Math.floor((result.offset||0)/turnLimit);
   const busy=['running','stopping'].includes(result.state);
   $('#turn-count').textContent=result.remaining;
@@ -638,7 +789,7 @@ async function refreshTurns(view,action){
   if(!view.manual)renderTurns(view);
   if(busy)turnTimer=setTimeout(()=>refreshTurns(view),3500);
  }catch(err){
-  if(view!==turnView||seq!==view.poll)return;
+  if(isAbortError(err)||version!==navigation||view!==turnView||seq!==view.poll)return;
   $('#turn-error').textContent=err.message;
   $('#turn-start').disabled=$('#turn-stop').disabled=false;
  }
@@ -698,7 +849,7 @@ function previewTurn(card,delta){
 }
 async function browseTurns(view,year){
  if(!view||view!==turnView)return;
- const seq=++view.query;
+ const version=navigation,signal=tabSignal(),seq=++view.query;
  view.manual=true;view.page=0;
  $('#turn-hints').setAttribute('aria-pressed','false');$('#turn-manual').setAttribute('aria-pressed','true');
  $('#turn-filters').hidden=false;
@@ -706,19 +857,19 @@ async function browseTurns(view,year){
  $('#turn-pages').hidden=$('#turn-pages-bottom').hidden=true;
  try{
   if(!year){
-   const library=await api('/api/library');
-   if(turnView!==view||seq!==view.query)return;
+   const library=await api('/api/library',undefined,signal);
+   if(version!==navigation||turnView!==view||seq!==view.query)return;
    view.years=library.years.filter(y=>y.photos>0);
    $('#turn-year').innerHTML=view.years.map(y=>`<option value="${esc(y.year)}">${esc(datesYearLabel(y.year))}</option>`).join('');
    year=$('#turn-year').value;
   }
   const entry=view.years.find(y=>String(y.year)===year);
-  const result=entry?await api(entry.url||'/api/library/year/'+encodeURIComponent(year)):{events:[]};
-  if(turnView!==view||seq!==view.query)return;
+  const result=entry?await api(entry.url||'/api/library/year/'+encodeURIComponent(year),undefined,signal):{events:[]};
+  if(version!==navigation||turnView!==view||seq!==view.query)return;
   view.events=result.events.filter(e=>!e.deleted&&e.photos.length);
   $('#turn-event').innerHTML=view.events.map(e=>`<option value="${esc(e.id)}">${esc(Locale.eventTitle(e))} · ${esc(fmtPhotoDate(e))}</option>`).join('');
   renderTurns(view);
- }catch(err){if(turnView===view)$('#turn-error').textContent=err.message}
+ }catch(err){if(!isAbortError(err)&&version===navigation&&turnView===view)$('#turn-error').textContent=err.message}
 }
 function turnBar(view,message){
  const count=view.drafts?.size||0;
@@ -965,7 +1116,7 @@ function renderDatesEvent(){
  updateDatesSelectionUi();
 }
 async function selectDatesYear(year){
- const d=datesState;
+ const d=datesState,version=navigation,signal=tabSignal();
  if(!d)return;
  const entry=d.years.find(y=>String(y.year)===String(year));
  d.year=entry?String(entry.year):'';
@@ -977,8 +1128,8 @@ async function selectDatesYear(year){
  $('#old-names').hidden=$('#dates-scope').hidden=$('#dates-target').hidden=$('#dates-preview-btn').hidden=true;
  $('#dates-pager').hidden=$('#dates-empty').hidden=true;
  $('#dates-error').textContent='';
- const response=await api(entry.url||('/api/library/year/'+encodeURIComponent(entry.year)));
- if(d!==datesState||d.year!==String(entry.year))return;
+ const response=await api(entry.url||('/api/library/year/'+encodeURIComponent(entry.year)),undefined,signal);
+ if(version!==navigation||d!==datesState||d.year!==String(entry.year))return;
  d.events=(response.events||[]).filter(e=>!e.deleted&&e.photos?.length);
  if(d.missing){
   d.events=d.events.map(e=>({...e,photos:e.photos.filter(p=>!p.date&&!e.hiddenPhotos?.includes(p.id))})).filter(e=>e.photos.length);
@@ -1005,10 +1156,13 @@ async function showDatesMode(missing,page=0){
  await selectDatesYear(year);
 }
 async function loadDates(missing=true,page=0){
+ const version=navigation,signal=tabSignal();
  let info;
- try{info=await api('/api/admin/dates')}
- catch(err){if(err.status!==404)throw err;datesState={available:false};$('#admin-dates').hidden=true;return}
- const library=await api('/api/library');
+ try{info=await api('/api/admin/dates',undefined,signal)}
+ catch(err){if(isAbortError(err)||version!==navigation)return;if(err.status!==404)throw err;datesState={available:false};$('#admin-dates').hidden=true;return}
+ if(version!==navigation)return;
+ const library=await api('/api/library',undefined,signal);
+ if(version!==navigation)return;
  const years=[...(library.years||[])].filter(y=>y.photos>0).sort((a,b)=>{
   const ay=String(a.year),by=String(b.year);
   if(ay==='unknown'&&by==='unknown')return 0;
@@ -1023,10 +1177,11 @@ async function loadDates(missing=true,page=0){
  $('#dates-undo').hidden=!datesState.undo;
  $('#dates-waiting').innerHTML='<span>Still waiting for approval?</span> <a href="#admin-held">Sort imports</a>';
  await showDatesMode(missing,page);
+ if(version!==navigation)return;
  const owner=datesState;
  const request=heldRequest=typeof AbortController==='function'?new AbortController():null;
  api('/api/admin/held?category=all&limit=24',undefined,request?.signal).then(r=>{
-  if(owner!==datesState||!r.totals)return;
+  if(version!==navigation||owner!==datesState||!r.totals)return;
   const labels={prints:'Old photos',undated:'Other undated photos'};
   const links=Object.entries(labels).filter(([id])=>r.totals[id]>0).map(([id,label])=>
    `<a href="#admin-held" data-date-list="${id}">${label} · ${esc(r.totals[id])}</a>`);
@@ -1037,8 +1192,8 @@ $('#dates-waiting').addEventListener('click',ev=>{
  const link=ev.target.closest('a');
  if(link){heldKind=link.dataset.dateList||'all';heldOffset=0;heldSelected.clear()}
 });
-$('#dates-missing').onclick=()=>showDatesMode(true).catch(err=>{$('#dates-error').textContent=err.message});
-$('#dates-browse').onclick=()=>showDatesMode(false).catch(err=>{$('#dates-error').textContent=err.message});
+$('#dates-missing').onclick=()=>showDatesMode(true).catch(err=>{if(!isAbortError(err))$('#dates-error').textContent=err.message});
+$('#dates-browse').onclick=()=>showDatesMode(false).catch(err=>{if(!isAbortError(err))$('#dates-error').textContent=err.message});
 function datesPage(delta){
  if(!datesState?.missing||datesPicked.size)return;
  datesState.page=Math.max(0,datesState.page+delta);
@@ -1130,7 +1285,7 @@ function toggleWholeEventDates(){
  if($('#dates-whole-event').checked)datesPicked.clear();
  updateDatesSelectionUi();clearDatesPreview();
 }
-$('#dates-year').onchange=ev=>selectDatesYear(ev.target.value).catch(err=>{$('#dates-error').textContent=err.message});
+$('#dates-year').onchange=ev=>selectDatesYear(ev.target.value).catch(err=>{if(!isAbortError(err))$('#dates-error').textContent=err.message});
 $('#dates-event').onchange=ev=>{if(datesState){datesState.eventId=ev.target.value;renderDatesEvent()}};
 $('#dates-kind').onchange=syncDateKindFields;
 $('#dates-exact').oninput=clearDatesPreview;
@@ -1215,18 +1370,18 @@ async function refreshScan(body,first=false){
  clearTimeout(scanTimer);
  $('#exposure-start').disabled=$('#exposure-stop').disabled=true;
  try{
-  const result=await api(scanApi,body);
+  const result=await api(scanApi,body,body===undefined?tabSignal():undefined);
   if(!current())return;
   const busy=renderScan(result);
   if(busy)scanTimer=setTimeout(()=>refreshScan(),3000);
   else if(!first)await loadReviewList(version);
  }catch(err){
-  if(current())$('#exposure-error').textContent=err.message;
+  if(!isAbortError(err)&&current())$('#exposure-error').textContent=err.message;
  }
 }
 async function loadReviewList(version){
  let fresh;
- try{fresh=await api('/api/admin/review')}catch(err){if(err.status!==404)throw err;fresh={kinds:{}}}
+ try{fresh=await api('/api/admin/review',undefined,tabSignal())}catch(err){if(isAbortError(err)||version!==navigation)return;if(err.status!==404)throw err;fresh={kinds:{}}}
  if(version!==navigation||activeTool!=='review')return;
  for(const p of fresh.kinds.sensitive?.items||[]){
   if(p.scan&&review?.kinds.sensitive?.items.find(i=>i.photo===p.photo)?.scan!==p.scan)reviewPicked.delete('sensitive '+p.photo);
@@ -1282,14 +1437,14 @@ function renderHeld(){
  }
  $('#held-tabs').hidden=!c.unsure;
  $('#held-tabs').innerHTML=Object.entries(categories).map(([id,label])=>
-  `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${id==='all'?c.unsure:held.totals[id]}</button>`).join('');
+  `<button type="button" data-import="${esc(id)}" aria-pressed="${id===heldKind}">${label} · ${esc(id==='all'?c.unsure:held.totals[id])}</button>`).join('');
  const more=c.unsure&&!held.totals?.sensitive&&heldKind==='all'? `<button type="button" class="admin-delete held-all" data-held-step="dismiss-unsure">Set aside all waiting photos (${c.unsure})</button>`:'';
  $('#held-groups').innerHTML=heldRecheckPanel()+`<div class="held-group" ${held.exact?'':'hidden'}><p><strong>Exact duplicates skipped · ${held.exact||0}</strong><small>Across all imports. Nothing to decide.</small></p></div>
 <div class="held-group" ${c.copy?'':'hidden'}><p><strong>The same picture is already in the album: ${c.copy}</strong><small>Saved or sent twice. Setting them aside changes nothing in the album.</small></p><button type="button" class="admin-restore" data-held-step="dismiss-copies" ${c.copy?'':'disabled'}>Set them aside</button></div>
 <div class="held-group" ${c.frame?'':'hidden'}><p><strong>Another frame of a moment the album shows: ${c.frame}</strong><small>Taken within a minute of a photo that is in the album. Each is added behind that photo, with its people and place. The album keeps showing the same photo, and the added frames open from the series sign on it.</small></p><button type="button" class="admin-restore" data-held-step="add-frames" ${c.frame?'':'disabled'}>Add them behind their photos</button></div>
 <div class="held-group" ${c.unsure?'':'hidden'}><p>${sortingPrints?'<strong>Old photos</strong><small>Check the pictures before sharing. Only add old family photos. Names and dates are optional. You can add them later in Fix dates.</small>':'<strong>Before adding a photo</strong><small>Check the people, date and privacy of each photo. Similar photos are grouped after import.</small>'}</p>${more}</div>`;
  const last=held.last;$('#held-last').hidden=!last;
- if(last){const what=last.manual?`added to the album · ${last.added}`:last.added?`added behind their photos: ${last.added}`:`set aside: ${last.photos}`;$('#held-last').innerHTML=`Last step, ${esc(new Date(last.at).toLocaleString(Locale.locale))}: ${what}. <button type="button" class="text-button" data-held-undo="${esc(last.batch)}">Undo this step</button>`}
+ if(last){const what=last.manual?`added to the album · ${esc(last.added)}`:last.added?`added behind their photos: ${esc(last.added)}`:`set aside: ${esc(last.photos)}`;$('#held-last').innerHTML=`Last step, ${esc(new Date(last.at).toLocaleString(Locale.locale))}: ${what}. <button type="button" class="text-button" data-held-undo="${esc(last.batch)}">Undo this step</button>`}
  const archiveLink=$('#name-old-photos');
  if(archiveLink)archiveLink.hidden=!held.last?.added&&!data?.years?.some(y=>String(y.year)==='unknown');
  const labels=heldLabels();
@@ -1474,11 +1629,11 @@ async function loadHeld(){
  heldRequest?.abort();
  const request=heldRequest=typeof AbortController==='function'?new AbortController():null;
  const version=navigation,kind=heldKind;
- const loadDrafts=async()=>{try{const r=await api('/api/admin/uploads/batches');return Array.isArray(r?.batches)?r.batches:[]}catch(err){if(err.status===404)return [];return []}};
+ const loadDrafts=async()=>{try{const r=await api('/api/admin/uploads/batches',undefined,request?.signal);return Array.isArray(r?.batches)?r.batches:[]}catch(err){if(err.status===404)return [];return []}};
  let result;
  try{result=await Promise.all([api('/api/admin/held?offset='+heldOffset+'&limit='+heldLimit+'&category='+kind,undefined,request?.signal),loadDrafts()])}
  catch(err){
-  if(request?.signal.aborted||version!==navigation||kind!==heldKind||request!==heldRequest)return;
+  if(isAbortError(err)||request?.signal.aborted||version!==navigation||kind!==heldKind||request!==heldRequest)return;
   // Albums without upload screening have no private intake queue.
   if(err.status===400&&kind==='sensitive'&&reviewParams.get('sort')==='sensitive'){
    location.replace(location.pathname+'#admin-review');return;
@@ -1537,7 +1692,7 @@ async function heldStep(action,photos){
  });
 }
 function printLoaded(p){
- return !!document.querySelector(`[data-held="${p.id}"] img`)?.naturalWidth;
+ return !!document.querySelector(`[data-held="${String(p.id).replace(/["\\]/g,'\\$&')}"] img`)?.naturalWidth;
 }
 async function addOldPhotos(chosen,fromQueue=false){
  const page=held;
@@ -1780,8 +1935,11 @@ function relativeGroups(state){
   button.type='button';
   button.dataset.recurring=g.offset;
   button.setAttribute('aria-pressed',String(g.offset===state.offset));
-  button.innerHTML='<img loading="lazy" decoding="async" alt=""><span></span>';
-  button.querySelector('img').src=peoplePath+'/'+g.face+'/crop';
+  button.innerHTML='<img width="128" height="128" loading="lazy" decoding="async" alt=""><span></span>';
+  const img=button.querySelector('img');
+  img.onload=()=>{img.classList?.remove('crop-missing');button.classList?.remove('crop-missing')};
+  img.onerror=()=>{img.classList?.add('crop-missing');button.classList?.add('crop-missing')};
+  img.src=peoplePath+'/'+encodeURIComponent(g.face)+'/crop';
   button.querySelector('span').textContent=(state.view==='people'?(g.member?displayRelative(g.member):'No name yet')+' · ':'')+photoWord(g.count)+' · '+eventWord(g.events);
   grid.append(button);
  }
@@ -2106,7 +2264,7 @@ function waitForPeople(state,attempt){
 async function loadPeople(view='guided',person='',offset=0,action='',attempt=0,pageChange=false){
  if(peopleBusy)return;
  stopPeopleTimer();
- const session=peopleSession;
+ const session=peopleSession,version=navigation;
  const note=$('#people-note');
  peopleBusy=true;
  peopleWork.inert=true;
@@ -2123,13 +2281,13 @@ async function loadPeople(view='guided',person='',offset=0,action='',attempt=0,p
    const member=check?(action==='correct'?$('#check-name').value:card?.member||''):action==='reject'?card.member:$('#people-name').value;
    if(action==='correct')action='confirm';
    next=await api(peoplePath+'/decide',{action,faces,member,revision,view,person,offset,batch:undo});
-   if(view==='discover'&&action==='confirm'&&!peopleState.pets?.[member]&&session===peopleSession){
+   if(view==='discover'&&action==='confirm'&&!peopleState.pets?.[member]&&session===peopleSession&&version===navigation){
     // The decision already succeeded. A failed follow-up cannot undo it.
-    try{next=await api(peoplePath+'?'+new URLSearchParams({view:'focus',person:member}))}
-    catch{if(session===peopleSession)note.textContent='Answer saved. Refresh groups to see the latest suggestions.'}
+    try{next=await api(peoplePath+'?'+new URLSearchParams({view:'focus',person:member}),undefined,tabSignal())}
+    catch(e){if(!isAbortError(e)&&session===peopleSession&&version===navigation)note.textContent='Answer saved. Refresh groups to see the latest suggestions.'}
    }
-  }else next=await api(peoplePath+'?'+new URLSearchParams({view,person,offset}));
-  if(session!==peopleSession)return;
+  }else next=await api(peoplePath+'?'+new URLSearchParams({view,person,offset}),undefined,tabSignal());
+  if(session!==peopleSession||version!==navigation)return;
   if(!next.available){resetPeople();$('#admin-status').textContent='People review is not enabled on this server.';return}
   peopleWork.hidden=false;
   drawPeople(next);
@@ -2152,7 +2310,7 @@ async function loadPeople(view='guided',person='',offset=0,action='',attempt=0,p
   const heading=['guided','focus','checks'].includes(next.view)?$('#round-title'):$('#people-question');
   if(!attempt&&heading.getBoundingClientRect().top<0)peopleWork.scrollIntoView({block:'start'});
  }catch(err){
-  if(session!==peopleSession)return;
+  if(isAbortError(err)||session!==peopleSession||version!==navigation)return;
   if(attempt&&peopleState?.refreshing&&(!err.status||err.status>=500)){
    waitForPeople(peopleState,attempt+1);
   }
@@ -2274,14 +2432,17 @@ function renderSeries(){
  box.querySelector('[data-series="skip"]').disabled = series.open < 2;
 }
 async function loadSeries(focus='', refresh=false) {
+ const version = navigation, signal = tabSignal();
+ let nextSeries;
  if (eventReview) {
-  series = await api(eventReviewUrl('', focus));
+  nextSeries = await api(eventReviewUrl('', focus), undefined, signal);
  } else {
   const query = new URLSearchParams();
   if (focus) query.set('focus',focus);
   if (refresh) query.set('refresh','1');
-  try { series = await api(albumSeriesPath + '?' + query); }
+  try { nextSeries = await api(albumSeriesPath + '?' + query, undefined, signal); }
   catch (err) {
+   if (isAbortError(err) || version !== navigation) return;
    if (err.status !== 503) throw err;
    series = {available:true,open:0,series:[],undo:null};
    renderSeries();
@@ -2289,6 +2450,8 @@ async function loadSeries(focus='', refresh=false) {
    return;
   }
  }
+ if (version !== navigation) return;
+ series = nextSeries;
  renderSeries();
 }
 let seriesBusy=false;
@@ -2398,7 +2561,7 @@ function restoreSavedDesign(){
  if(saved)applyPreviewDesign(resolveSiteDesign(saved));
 }
 function renderSettings(){
- const site=settings.site,field=(lang,key,label,max)=>`<label>${label}<input name="${key}.${lang}" maxlength="${max}" value="${esc(site[key][lang]||'')}"></label>`;
+ const site=settings.site,field=(lang,key,label,max)=>`<label>${label}<input name="${key}.${esc(lang)}" maxlength="${max}" value="${esc(site[key][lang]||'')}"></label>`;
  $('#settings-languages').innerHTML=site.languages.map(l=>`<fieldset class="settings-language"><legend>${esc(languageNames[l]||l)}${l===site.sourceLanguage?' · main language':''}</legend>${field(l,'title','Album name',60)}${field(l,'caption','Caption under the name',80)}${field(l,'uploadNote','Note on the upload page (may be left empty)',300)}</fieldset>`).join('');
  const active=resolveSiteDesign(site);
  chosenDesign=active;
@@ -2418,7 +2581,12 @@ function renderSettings(){
  if(window.AlbumSettings&&window.SiteSettings){Object.assign(window.AlbumSettings.site,site);window.SiteSettings.apply(document,window.AlbumSettings)}
  else applyPreviewDesign(active);
 }
-async function loadSettings(){settings=await api('/api/admin/settings');renderSettings()}
+async function loadSettings(){
+ const version=navigation;
+ const next=await api('/api/admin/settings',undefined,tabSignal());
+ if(version!==navigation)return;
+ settings=next;renderSettings();
+}
 $('#settings-form').onsubmit=async ev=>{
  ev.preventDefault();const f=ev.target;
  const pickedDesign=f.elements.design?.value||chosenDesign||'light';
@@ -2452,7 +2620,7 @@ function memberBlock(m,isNew){
  const isPet=m.kind==='pet';
  const group=resolveMemberGroup(m);
  const used=Object.values(m.use||{}).reduce((a,b)=>a+b,0);
- const names=family.languages.map(l=>`<label>Person’s name · ${esc(languageNames[l]||l)}${l===family.sourceLanguage?' (main language)':''}<input name="name.${l}" maxlength="40" ${l===family.sourceLanguage?'required data-main-name':''} value="${esc(m.name[l]||'')}"></label>`).join('');
+ const names=family.languages.map(l=>`<label>Person’s name · ${esc(languageNames[l]||l)}${l===family.sourceLanguage?' (main language)':''}<input name="name.${esc(l)}" maxlength="40" ${l===family.sourceLanguage?'required data-main-name':''} value="${esc(m.name[l]||'')}"></label>`).join('');
  const groupField=isPet
   ?`<label class="member-group-field">Group<select name="group" disabled><option value="pets" selected>Pets</option></select></label>`
   :`<label class="member-group-field">Group<select name="group">${['family','relatives','friends'].map(g=>`<option value="${g}"${g===group?' selected':''}>${MEMBER_GROUP_LABELS[g]}</option>`).join('')}</select></label>`;
@@ -2623,8 +2791,9 @@ function renderPetPage(){
  updatePetCount();
 }
 async function loadPets(){
- const panel=await api('/api/admin/pets');
- if(activeTool!=='pets')return;
+ const version=navigation;
+ const panel=await api('/api/admin/pets',undefined,tabSignal());
+ if(version!==navigation||activeTool!=='pets')return;
  petPanel=panel;petSelection.clear();petOffset=0;
  $('#pet-choice').innerHTML='<option value="">Choose a pet</option>'+panel.pets.map(m=>`<option value="${esc(m.id)}">${esc(petName(m.id))}</option>`).join('');
  $('#pet-new').value='';
@@ -2684,7 +2853,12 @@ $('#admin-pets').addEventListener('click',async e=>{
  }
 });
 
-async function loadMembers(){family=await api('/api/admin/members');correctionUndo=null;renderMembers()}
+async function loadMembers(){
+ const version=navigation;
+ const next=await api('/api/admin/members',undefined,tabSignal());
+ if(version!==navigation)return;
+ family=next;correctionUndo=null;renderMembers();
+}
 $('#members-form').addEventListener('input',()=>{editingFamily=true});
 $('#members-form').addEventListener('click',e=>{
  if(e.target.closest('#member-add,#pet-add,[data-member-move],[data-member-remove]'))editingFamily=true;
@@ -2812,7 +2986,14 @@ function renderBackup(){
  const gaps=$('#backup-originals');gaps.textContent=b.folder&&!b.running?originalGaps(last):'';gaps.hidden=!gaps.textContent;
  clearTimeout(renderBackup.timer);if(b.running&&activeTool==='backup')renderBackup.timer=setTimeout(loadBackup,2000);
 }
-async function loadBackup(){try{backup=await api('/api/admin/backup');renderBackup()}catch(err){$('#backup-status').textContent=err.message}}
+async function loadBackup(){
+ const version=navigation;
+ try{
+  const next=await api('/api/admin/backup',undefined,tabSignal());
+  if(version!==navigation)return;
+  backup=next;renderBackup();
+ }catch(err){if(isAbortError(err)||version!==navigation)return;$('#backup-status').textContent=err.message}
+}
 $('#backup-form').onsubmit=async ev=>{
  ev.preventDefault();$('#backup-error').textContent='';
  try{backup=await api('/api/admin/backup',{folder:ev.target.elements.folder.value.trim()});ev.target.elements.folder.blur();toast(backup.folder?'Backup folder saved':'Backups switched off');await load()}catch(err){$('#backup-error').textContent=err.message}
@@ -2823,7 +3004,12 @@ $('#backup-removals').onclick=async()=>{
  if(await askAdmin('backup','Remove files from the backup?','Remove files',
   'Files that are no longer in the album will also be removed from the backup. Continue only if you deleted them on purpose.',{danger:true}))startBackup(true);
 };
-async function loadAccounts(){accounts=await api('/api/admin/accounts');byName=!accounts.shared;renderAccounts()}
+async function loadAccounts(){
+ const version=navigation;
+ const next=await api('/api/admin/accounts',undefined,tabSignal());
+ if(version!==navigation)return;
+ accounts=next;byName=!accounts.shared;renderAccounts();
+}
 const formError=(f,text)=>{f.querySelector('.account-error').textContent=text};
 $('#password-form').onsubmit=async ev=>{
  ev.preventDefault();const f=ev.target,v=n=>f.elements[n].value;formError(f,'');
@@ -3308,9 +3494,12 @@ function drawTrainingSummary(data){
  const jobs=data&&data.jobs;
  const blockedMods=Array.isArray(jobs?.blockedModules)?jobs.blockedModules:[];
  const faceRetries=faceRevisionRetryCounts(jobs);
+ const failures=normalizeFailures(jobs?.failures||data?.failures||(((jobs?.failedJobs??jobs?.failed)>0)?processingFailures:null));
  const trainingJobsRetry=$('#training-jobs-retry');
- if(!jobs||(!['ready','waiting','background','failed','blocked'].some(k=>Number.isInteger(jobs[k])&&jobs[k]>0)&&!blockedMods.length&&!faceRetries.length)){
-  box.hidden=true;if(trainingJobsRetry)trainingJobsRetry.hidden=true;return;
+ if(!jobs||(!['ready','waiting','background','failed','blocked'].some(k=>Number.isInteger(jobs[k])&&jobs[k]>0)&&!blockedMods.length&&!faceRetries.length&&!failures.length)){
+  box.hidden=true;if(trainingJobsRetry)trainingJobsRetry.hidden=true;
+  const oldFail=$('#training-summary-failures');if(oldFail){oldFail.innerHTML='';oldFail.hidden=true}
+  return;
  }
  const ready=jobs.ready||0,waiting=jobs.waiting||0,bg=jobs.background||0,failed=jobs.failed||0,blocked=jobs.blocked||0;
  const total=summaryLibrary?.totalPhotos;
@@ -3334,6 +3523,23 @@ function drawTrainingSummary(data){
  }
  if(faceRetries.length)parts.push(faceRevisionRetryText(faceRetries));
  $('#training-summary-detail').textContent=parts.join(' · ');
+ let failList=$('#training-summary-failures');
+ const detailEl=$('#training-summary-detail');
+ if(!failList&&failures.length&&typeof document.createElement==='function'&&(detailEl?.after||box.append)){
+  const created=document.createElement('ul');
+  if(created){
+   created.id='training-summary-failures';
+   created.className='processing-failures';
+   if(detailEl?.after)detailEl.after(created);
+   else box.append(created);
+   failList=created;
+  }
+ }
+ if(failList){
+  const fHtml=renderFailureItems(failures);
+  failList.innerHTML=fHtml;
+  failList.hidden=!fHtml;
+ }
  const btn=$('#training-summary-review');
  if(btn){
   btn.hidden=!waiting&&!optionalPending;
@@ -3431,7 +3637,9 @@ function drawTrainingCards(){
  if(lead)lead.textContent=anyPassed?'Short rounds of up to 10 questions teach the album your family’s rules. Every automatic pass can be undone.':'Short rounds of up to 10 questions teach the album your family’s rules.';
  const byId=new Map(trainingState.modules.map(m=>[m.module,m]));
  const faceRetries=faceRevisionRetryCounts(trainingState.jobs);
- container.innerHTML=TRAINING_MODULES.filter(id=>byId.has(id)).map(id=>{
+ const failures=normalizeFailures(trainingState.jobs?.failures||trainingState.failures||(((trainingState.jobs?.failedJobs??trainingState.jobs?.failed)>0)?processingFailures:null));
+ const failuresBlock=failures.length?`<div class="training-failures" role="status"><p class="training-failures-heading">Failed background checks</p>${renderFailuresList(failures)}</div>`:'';
+ container.innerHTML=failuresBlock+TRAINING_MODULES.filter(id=>byId.has(id)).map(id=>{
   const m=byId.get(id);
   const progressText=m.running&&m.progress&&Number.isInteger(m.progress.total)&&m.progress.total>0?`Scoring in the background (${m.progress.done||0} of ${m.progress.total})…`:'Scoring in the background…';
   const coverVotes=id==='covers'&&m.answers>0?Locale.count(m.answers,'choice'):'';
@@ -3602,12 +3810,15 @@ function scheduleTrainingPoll(version){
  }
 }
 async function loadTraining(fromOpenTool=false){
- const version=navigation;
+ const version=navigation,signal=tabSignal();
  $('#training-error').textContent='';
  if($('#training-retry'))$('#training-retry').hidden=true;
  try{
-  trainingState=await api('/api/admin/training');
+  let nextState=await api('/api/admin/training',undefined,signal);
   if(version!==navigation)return;
+  nextState=await attachProcessingFailures(nextState,version,signal);
+  if(version!==navigation)return;
+  trainingState=nextState;
   drawTrainingSummary(trainingState);
   drawTrainingCards();
   const first=$('#guide-people');
@@ -3631,7 +3842,7 @@ async function loadTraining(fromOpenTool=false){
    await openTrainingRound(mod,false);
   }
  }catch(err){
-  if(version!==navigation)return;
+  if(isAbortError(err)||version!==navigation)return;
   if(err.status===404){trainingState=null;$('#admin-training').hidden=true;return}
   if(fromOpenTool)throw err;
   $('#admin-training').hidden=false;
@@ -3767,7 +3978,7 @@ async function openTrainingRuns(module,targetSelector='#training-runs'){
  if(!box)return;
  if(targetSelector==='#training-runs')$('#training-error').textContent='';
  try{
-  const d=await api(`/api/admin/training/${encodeURIComponent(module)}/runs`);
+  const d=await api(`/api/admin/training/${encodeURIComponent(module)}/runs`,undefined,tabSignal());
   if(epoch!==navigation)return;
   const runs=Array.isArray(d.runs)?d.runs:[],versions=Array.isArray(d.versions)?d.versions:[];
   const runsHTML=runs.length?runs.map(run=>{
@@ -3777,7 +3988,7 @@ async function openTrainingRuns(module,targetSelector='#training-runs'){
   const restoreHTML=versions.length>1?`<div class="training-restore-row"><label>Restore previous rule <select data-training-restore-ver>${versions.slice(0,-1).map(v=>`<option value="${esc(v)}">Rule v${esc(v)}</option>`).join('')}</select></label><button type="button" class="text-button" data-training-restore="${esc(module)}" data-rev="${esc(d.revision)}">Restore previous rule</button></div>`:'';
   box.innerHTML=`<h3>${esc(TRAINING_LABELS[module]||module)} · Run history</h3>${runsHTML}${restoreHTML}`;
   box.hidden=false;
- }catch(err){if(epoch!==navigation)return;if(targetSelector==='#training-runs')$('#training-error').textContent=err.message;else toast(err.message)}
+ }catch(err){if(isAbortError(err)||epoch!==navigation)return;if(targetSelector==='#training-runs')$('#training-error').textContent=err.message;else toast(err.message)}
 }
 function hiddenFilterKindLabel(item){
  if(item.kind==='screenshot')return 'Screenshot';
@@ -3821,7 +4032,7 @@ async function loadTrainingHidden(module='all',offset=0){
  const version=navigation,load=++trainingHiddenLoad;
  $('#training-error').textContent='';
  try{
-  const page=await api(`/api/admin/training/hidden?module=${encodeURIComponent(module)}&offset=${offset}&limit=48`);
+  const page=await api(`/api/admin/training/hidden?module=${encodeURIComponent(module)}&offset=${offset}&limit=48`,undefined,tabSignal());
   // A reply after logout, or after a quicker tab click, is dropped.
   if(version!==navigation||load!==trainingHiddenLoad)return;
   trainingHiddenFilter=module;
@@ -3830,7 +4041,7 @@ async function loadTrainingHidden(module='all',offset=0){
   else trainingHidden=Object.assign({},page,{module});
   drawTrainingHidden();
  }catch(err){
-  if(version!==navigation||load!==trainingHiddenLoad)return;
+  if(isAbortError(err)||version!==navigation||load!==trainingHiddenLoad)return;
   if(err.status===404){trainingHidden=null;$('#training-hidden').hidden=true;return}
   $('#training-error').textContent=err.message;
  }
@@ -3938,11 +4149,11 @@ async function loadFacesFamily(force=false){
  if(family&&!force)return true;
  const version=navigation;
  try{
-  const list=await api('/api/admin/members');
+  const list=await api('/api/admin/members',undefined,tabSignal());
   if(version!==navigation)return false;
   family=list;return true;
  }catch(err){
-  if(version===navigation&&err.status!==404)$('#training-error').textContent=err.message;
+  if(!isAbortError(err)&&version===navigation&&err.status!==404)$('#training-error').textContent=err.message;
   return false;
  }
 }
@@ -4003,7 +4214,7 @@ async function loadOtherFaces(stateOrOffset=0,offsetArg=0){
   if(tab==='open')await loadFacesFamily();
   if(stale())return;
   const q=tab==='open'?`offset=${offset}&limit=24`:`offset=${offset}&limit=24&state=${encodeURIComponent(tab)}`;
-  const page=await api(`/api/admin/people/other-faces?${q}`);
+  const page=await api(`/api/admin/people/other-faces?${q}`,undefined,tabSignal());
   // A reply after logout, or after a quicker tab click, is dropped.
   if(stale())return;
   if(offset>0&&!page.items?.length&&Number.isInteger(page.total)&&offset>=page.total)
@@ -4011,7 +4222,7 @@ async function loadOtherFaces(stateOrOffset=0,offsetArg=0){
   otherFacesTab=tab;otherFacesState=page;
   drawOtherFaces();
  }catch(err){
-  if(stale())return;
+  if(isAbortError(err)||stale())return;
   if(err.status===404){otherFacesState=null;$('#training-other-faces').hidden=true;return}
   $('#training-error').textContent=err.message;
  }
@@ -4153,7 +4364,7 @@ async function loadMoreAutoNames(member,offset){
  autoNameMoreBusy=load;
  $('#training-error').textContent='';
  try{
-  const page=await api(`/api/admin/people/auto-name?member=${encodeURIComponent(member)}&offset=${encodeURIComponent(offset)}`);
+  const page=await api(`/api/admin/people/auto-name?member=${encodeURIComponent(member)}&offset=${encodeURIComponent(offset)}`,undefined,tabSignal());
   if(version!==navigation||load!==autoNameLoad||!autoNameState)return;
   const fresh=(Array.isArray(page?.people)?page.people:[]).find(x=>x&&x.member===member);
   const person=autoNameState.people.find(x=>x&&x.member===member);
@@ -4169,7 +4380,7 @@ async function loadMoreAutoNames(member,offset){
   if(Number.isInteger(fresh.total))person.total=fresh.total;
   drawAutoName();
  }catch(err){
-  if(version!==navigation||load!==autoNameLoad)return;
+  if(isAbortError(err)||version!==navigation||load!==autoNameLoad)return;
   if(err.status===409){await loadAutoName();if(version===navigation)toast(err.message||'The album changed. Showing the latest list.')}
   else $('#training-error').textContent=err.message;
  }finally{if(autoNameMoreBusy===load)autoNameMoreBusy=0}
@@ -4179,12 +4390,12 @@ async function loadAutoName(){
  $('#training-error').textContent='';
  try{
   const who=peopleMode&&peopleState?.view==='focus'?peopleState.person:'';
-  const state=await api('/api/admin/people/auto-name'+(who?'?member='+encodeURIComponent(who):''));
+  const state=await api('/api/admin/people/auto-name'+(who?'?member='+encodeURIComponent(who):''),undefined,tabSignal());
   if(version!==navigation||load!==autoNameLoad)return;
   autoNameState=state;
   drawAutoName();
  }catch(err){
-  if(version!==navigation||load!==autoNameLoad)return;
+  if(isAbortError(err)||version!==navigation||load!==autoNameLoad)return;
   if(err.status===404){autoNameState=null;$('#training-autoname').hidden=true;return}
   $('#training-error').textContent=err.message;
  }
@@ -4267,14 +4478,14 @@ async function loadAutoNameCheck(member){
  const version=navigation,load=++autoNameCheckLoad;
  $('#training-error').textContent='';
  try{
-  const batch=await api(`/api/admin/people/auto-name/check?member=${encodeURIComponent(member)}`);
+  const batch=await api(`/api/admin/people/auto-name/check?member=${encodeURIComponent(member)}`,undefined,tabSignal());
   if(version!==navigation||load!==autoNameCheckLoad)return;
   autoNameCheckState=batch;
   autoNameCheckAnswers.clear();
   drawAutoNameCheck();
   if(!autoNameCheckState?.items?.length)toast('No verification faces waiting right now.');
  }catch(err){
-  if(version!==navigation||load!==autoNameCheckLoad)return;
+  if(isAbortError(err)||version!==navigation||load!==autoNameCheckLoad)return;
   if(err.status===404){autoNameCheckState=null;drawAutoNameCheck();return}
   $('#training-error').textContent=err.message;
  }
@@ -4629,10 +4840,13 @@ document.addEventListener('keydown',ev=>{
 });
 
 async function overview(version){
- const optional=async path=>{try{return await api(path)}catch{return null}};
- const [album,inbox,groups,copy,ready,training]=await Promise.all([
+ const signal=tabSignal();
+ const optional=async path=>{try{return await api(path,undefined,signal)}catch{return null}};
+ const [album,inbox,groups,copy,ready,rawTraining]=await Promise.all([
   optional('/api/library'),optional('/api/admin/inbox'),optional(albumSeriesPath),optional('/api/admin/backup'),optional('/api/admin/ready'),optional('/api/admin/training')
  ]);
+ if(version!==navigation)return;
+ const training=rawTraining?await attachProcessingFailures(rawTraining,version,signal):null;
  if(version!==navigation)return;
  const library=Number.isInteger(album?.totalPhotos)&&Number.isInteger(album?.totalEvents)?album:null;
  const readyInbox=[inbox?.review,inbox?.held?.copy,inbox?.held?.frame,inbox?.held?.unsure].every(Number.isInteger);
@@ -4731,14 +4945,16 @@ function revealCoverPhotos(){
 // Reads the covers module and its round. Returns false when the service offers no cover questions, so the caller shows
 // the event-covers screen. A reply that arrives after a navigation or a logout changes nothing.
 async function loadCoversTraining(conflictNote='',first=false){
- const epoch=navigation;
+ const epoch=navigation,signal=tabSignal();
  let summary;
- try{summary=await api('/api/admin/training')}
- catch(err){if(first||err.status===404)return false;throw err}
+ try{summary=await api('/api/admin/training',undefined,signal)}
+ catch(err){if(isAbortError(err))return false;if(first||err.status===404)return false;throw err}
  if(epoch!==navigation)return false;
  const mod=coverRoundsModule(summary);
  if(!mod)return false;
- const round=await api('/api/admin/training/covers/round');
+ let round;
+ try{round=await api('/api/admin/training/covers/round',undefined,signal)}
+ catch(err){if(isAbortError(err))return false;throw err}
  if(epoch!==navigation)return false;
  coverTrainingMod=mod;
  coverTrainingRound=round;
@@ -4910,12 +5126,12 @@ async function loadCovers(offset=0,action='',photo='',legacyOnly=false){
  section.inert=true;
  try{
   const result=await api(coverPath+'?offset='+offset,action?{action,offset,photo,
-   event:coverState.card?.event,revision:coverState.revision,undo:coverState.undo}:undefined);
+   event:coverState.card?.event,revision:coverState.revision,undo:coverState.undo}:undefined,action?undefined:tabSignal());
   if(epoch!==navigation||workspace.hidden)return;
   coverState=result;
   drawCovers();
  }catch(err){
-  if(epoch!==navigation)return;
+  if(isAbortError(err)||epoch!==navigation)return;
   if(err.status===409){toast('The album changed. Check the current choices again.');return openTool(true)}
   if(action||offset)toast(err.message);else throw err;
  }finally{section.inert=false}
@@ -4944,6 +5160,8 @@ async function openTool(move=false){
  }
  if($('#admin-confirm').open)$('#admin-confirm').close();
  const version=++navigation;
+ tabRequest?.abort();
+ tabRequest=typeof AbortController==='function'?new AbortController():null;
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
  const key=destination(),panel=$('#admin-'+key);
  const changed=key!==activeTool;
@@ -4986,8 +5204,8 @@ async function openTool(move=false){
    case 'members':await loadMembers();break;
    case 'backup':await loadBackup();break;
    case 'accounts':await loadAccounts();break;
-   case 'history':data=await api('/api/admin/hidden');if(version===navigation){render();await loadImports()}break;
-   default:data=await api('/api/admin/hidden');if(version===navigation)render();
+   case 'history':await loadHistory(version);break;
+   default:{const hidden=await api('/api/admin/hidden',undefined,tabSignal());if(version===navigation){data=hidden;render()}}
   }
   if(version!==navigation)return;
   const empty=emptyMessages[key] && panel.hidden;
@@ -5003,7 +5221,7 @@ async function openTool(move=false){
   message('');
   if(changed||move)focusTool();
  }catch(err){
-  if(version!==navigation)return;
+  if(isAbortError(err)||version!==navigation)return;
   view.hidden=true;
   message(err.message,true);
  }
@@ -5071,7 +5289,12 @@ function renderStacks(append){
  $('#stacks-more').hidden=stacks.offset+stacks.stacks.length>=stacks.total;
 }
 async function loadStacks(offset=0){
- try{stacks=await api('/api/admin/stacks?offset='+offset+(stackFocus?'&focus='+encodeURIComponent(stackFocus):''))}catch(err){if(err.status!==404)throw err;stacks={available:false,total:0,tucked:0,offset:0,stacks:[]}}
+ const version=navigation;
+ let next;
+ try{next=await api('/api/admin/stacks?offset='+offset+(stackFocus?'&focus='+encodeURIComponent(stackFocus):''),undefined,tabSignal())}
+ catch(err){if(isAbortError(err)||version!==navigation)return;if(err.status!==404)throw err;next={available:false,total:0,tucked:0,offset:0,stacks:[]}}
+ if(version!==navigation)return;
+ stacks=next;
  renderStacks(offset>0);
 }
 $('#stacks-more').onclick=()=>loadStacks(stacks.offset+stacks.stacks.length).catch(err=>toast(err.message));

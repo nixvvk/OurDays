@@ -39,6 +39,14 @@ class LoadTests(unittest.TestCase):
         self.broken(lambda d: d['members'][0].update(id='Anna Smith'))
         self.broken(lambda d: d['members'][0].update(born='12.04.1985'))
         self.broken(lambda d: d['members'][0]['name'].update(en='<b>Anna</b>'))
+        self.broken(lambda d: d['members'][0]['name'].update(en='Anna\nSmith'))
+        self.broken(lambda d: d['members'][0]['name'].update(en='Anna\x00Smith'))
+        self.broken(lambda d: d['members'][0]['aliases'].append('Anna\x1fSmith'))
+        self.broken(lambda d: d['members'][0]['aliases'].append('<script>alert(1)</script>'))
+        quoted = copy.deepcopy(self.example)
+        quoted['members'][0]['name']['en'] = 'Anna "A"'
+        quoted['members'][0]['aliases'].append('Anna "A"')
+        self.assertEqual(album_config.Config(quoted).member_names('en')['anna'], 'Anna "A"')
         self.broken(lambda d: d['site'].update(sourceLanguage='fr'))
         self.broken(lambda d: d['site']['title'].update(de='Unsere Tage'))           # not a site language
         self.broken(lambda d: d['homes'][0].update(lat=120))

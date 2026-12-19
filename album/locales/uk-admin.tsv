@@ -4,7 +4,7 @@ Receiving photos	Отримуємо фото
 Checking and placing photos	Перевіряємо й додаємо фото
 Organizing the album	Упорядковуємо альбом
 Check failed jobs in Training or open Activity log.	Перевірте невдалі завдання в розділі навчання або відкрийте журнал дій.
-Earlier imports ·	Попередні імпорти ·
+Show older imports	Показати старіші імпорти
 Photos waiting for a decision stay private. You can review them now.	Фото, що очікують на рішення, залишаються приватними. Їх уже можна переглянути.
 Waiting for the sender to finish. Resume any interrupted import.	Чекаємо на завершення надсилання. Відновіть перерваний імпорт.
 Files to check	Файлів для перевірки
@@ -1286,3 +1286,26 @@ Confirm a few clear examples to improve suggestions on later imports.	Підтв
 Decide which withheld items belong in the album.	Вирішіть, які відкладені знімки додати до альбому.
 Check flagged photos and incomplete scans separately before sharing.	Перш ніж ділитися, окремо перегляньте позначені фото й знімки з незавершеною перевіркою.
 A flag is a suggestion. An incomplete scan means the album could not check that photo.	Позначка є підказкою. Незавершена перевірка означає, що альбом не зміг перевірити цей знімок.
+Failed background checks	Невдалі фонові перевірки
+Document check	Перевірка документів
+Face index	Індекс облич
+Similar photo grouping	Групування схожих фото
+Import placement	Розміщення імпорту
+Background check	Фонова перевірка
+Helper timed out	Перевищено час очікування помічника
+Background task stalled before finishing	Фонове завдання зупинилося до завершення
+Album database was busy	База даних альбому була зайнята
+Album database error	Помилка бази даних альбому
+Photo file missing on disk	Файл фото відсутній на диску
+File access permission denied	Немає доступу до файлу на диску
+Disk read or write error	Помилка читання або запису на диск
+Local check helper unavailable	Локальний помічник перевірки недоступний
+Local check helper stopped unexpectedly	Локальний помічник перевірки несподівано зупинився
+Ran out of memory during check	Не вистачило пам’яті під час перевірки
+Unreadable or damaged photo data	Нечитабельні або пошкоджені дані фото
+Photos changed while check was running	Фото змінилися під час перевірки
+Family member changed before placement	Склад родини змінився перед розміщенням
+Trip or event changed before placement	Поїздка або подія змінилася перед розміщенням
+Unexpected background check error	Неочікувана помилка фонової перевірки
+Background check failed for an unknown reason	Фонова перевірка зупинилася з невідомої причини
+Attempts: 	Спроб: 
