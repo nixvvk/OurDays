@@ -1,6 +1,8 @@
 .admin-page{
  --ink:#1c4037;
  --ink-on-dark:#ffffff;
+ --viewer-control-bg:rgba(0,0,0,.55);
+ --viewer-control-ink:#ffffff;
  --muted:#586c64;
  --paper:#fbfaf6;
  --line:#dedfd6;
@@ -983,11 +985,11 @@ html:has(#photo-viewer[open]){overflow:hidden}
 #viewer-image{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in}
 #photo-viewer.zoomed .viewer-stage{align-items:flex-start;justify-content:flex-start}
 #photo-viewer.zoomed #viewer-image{max-width:none;max-height:none;cursor:zoom-out}
-.viewer-step{position:sticky;top:50%;z-index:1;min-width:44px;min-height:44px;font-size:28px;border-radius:22px;border:0;background:rgba(0,0,0,.45);color:#fff}
+.viewer-step{position:sticky;top:50%;z-index:1;min-width:44px;min-height:44px;font-size:28px;border-radius:22px;border:0;background:var(--viewer-control-bg);color:var(--viewer-control-ink)}
 .viewer-step[disabled]{visibility:hidden}
 .viewer-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 img[data-full]{cursor:zoom-in}
 .documents-block{margin:18px 0 26px}
 .documents-block h3{margin:0 0 6px}
 .pet-tile{position:relative}
-.pet-zoom{position:absolute;top:6px;right:6px;min-width:32px;min-height:32px;border:0;border-radius:16px;background:rgba(0,0,0,.55);color:#fff;font-size:16px;line-height:1;cursor:zoom-in}
+.pet-zoom{position:absolute;top:6px;right:6px;min-width:32px;min-height:32px;border:0;border-radius:16px;background:var(--viewer-control-bg);color:var(--viewer-control-ink);font-size:16px;line-height:1;cursor:zoom-in}

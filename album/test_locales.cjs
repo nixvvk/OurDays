@@ -4149,6 +4149,8 @@ for(const lang of ['en','uk']){
   assert.equal(node('#viewer-actions').items.length,1);
   node('#viewer-actions').items[0].onclick();
   assert.equal(clicked,1);
+  assert.equal(node('#photo-viewer').open,false);
+  for(const fn of docListeners.click)fn({target:imgs[0],preventDefault(){},stopPropagation(){}});
   for(const fn of docListeners.keydown)fn({key:'ArrowRight',target:{},preventDefault(){}});
   assert.equal(node('#viewer-image').src,'/full/1');
   assert.equal(node('#photo-viewer [data-viewer="next"]').disabled,true);
@@ -4174,7 +4176,7 @@ for(const lang of ['en','uk']){
   };
   ctx.toast=()=>{};
   await ctx.loadDocuments();
-  assert.match(node('#documents-waiting-text').textContent,lang==='uk'?/Чекають на рішення: 3/:/Waiting for a decision: 3/);
+  assert.match(node('#documents-waiting-text').textContent,lang==='uk'?/Чекають на рішення \(3\)/:/Waiting for a decision \(3\)/);
   assert.equal(node('#documents-waiting-open').hidden,false);
   assert.match(node('#documents-hidden-list').innerHTML,/data-full="\/api\/admin\/media\/upload-d1\/full"/);
   assert.match(node('#documents-hidden-list').innerHTML,lang==='uk'?/Показати в альбомі/:/Show in the album/);

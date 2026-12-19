@@ -24,7 +24,8 @@ let byName=false;
 function showLogin(message=''){
  resetPetScan();
  petPanel=null;petSelection.clear();$('#pet-new').value='';$('#pet-form').hidden=true;
- for(const id of ['pet-queue','pet-assigned','pet-skipped','pet-examples','pet-choice'])$('#'+id).replaceChildren();
+ for(const id of ['pet-queue','pet-assigned','pet-skipped','pet-strangers','pet-examples','pet-choice'])$('#'+id).replaceChildren();
+ closeViewer();documentsHidden=null;documentsPicked.clear();$('#documents-hidden-list')?.replaceChildren();
  resetPhotoCounts();
  navigation++;activeTool='';familyChecked=false;clearTurns();summaryLibrary=null;summaryPrivacy=null;summaryData=null;
  tabRequest?.abort();tabRequest=null;
@@ -5287,6 +5288,7 @@ const emptyMessages={
  training:'Training is unavailable on this server version.'
 };
 async function openTool(move=false){
+ closeViewer();
  if(activeTool==='turns'&&hasTurnDrafts()){
   if(!await discardTurns()){
    if(activeTool==='turns')history.replaceState(null,'','#admin-turns');
@@ -5621,7 +5623,7 @@ function viewerShow(i){
    actions.append(copy);
   }else{
    const b=document.createElement('button');b.type='button';b.className=control.className;b.textContent=control.textContent;b.disabled=control.disabled;
-   b.addEventListener('click',()=>{control.click();after()});
+   b.addEventListener('click',()=>{closeViewer();control.click()});
    actions.append(b);
   }
  }
@@ -5635,7 +5637,12 @@ function openViewer(img){
  if(!box.open){if(box.showModal)box.showModal();else box.setAttribute('open','')}
  viewerShow(viewer.urls.indexOf(img.dataset.full));
 }
-function closeViewer(){const box=$('#photo-viewer');if(box?.open){if(box.close)box.close();else box.removeAttribute('open')}}
+function closeViewer(){
+ const box=$('#photo-viewer');if(!box)return;
+ if(box.open){if(box.close)box.close();else box.removeAttribute('open')}
+ const big=$('#viewer-image');if(big){big.removeAttribute?.('src');big.src='';big.alt=''}
+ $('#viewer-actions')?.replaceChildren();viewer.urls=[];viewer.at=0;
+}
 function viewerZoom(){
  const box=$('#photo-viewer'),on=!box.classList.contains('zoomed');
  box.classList.toggle('zoomed',on);box.querySelector('[data-viewer="zoom"]').setAttribute('aria-pressed',String(on));
@@ -5649,7 +5656,7 @@ document.addEventListener('click',ev=>{
 document.addEventListener('keydown',ev=>{
  const img=ev.target?.matches?.('img[data-full]')?ev.target:null;
  if(img&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();openViewer(img);return}
- if(!$('#photo-viewer')?.open)return;
+ if(!$('#photo-viewer')?.open||ev.target?.matches?.('select,input,textarea'))return;
  if(ev.key==='ArrowLeft'){ev.preventDefault();viewerShow(viewer.at-1)}
  else if(ev.key==='ArrowRight'){ev.preventDefault();viewerShow(viewer.at+1)}
  else if(ev.key==='z'||ev.key==='+'){ev.preventDefault();viewerZoom()}
@@ -5673,7 +5680,7 @@ async function loadDocuments(version=navigation,offset=0){
  if(version!==navigation)return;
  if(waiting!==undefined){
   const n=waiting?.totals?.document||0;
-  $('#documents-waiting-text').textContent=n?`Waiting for a decision: ${n}. They stay out of the album until you decide.`:
+  $('#documents-waiting-text').textContent=n?`Waiting for a decision (${n}). They stay out of the album until you decide.`:
    'Nothing is waiting. New photos that look like documents or screenshots will wait here for your decision.';
   $('#documents-waiting-open').hidden=!n;
  }
@@ -5686,7 +5693,7 @@ function drawDocuments(){
  const keys=new Set(items.map(it=>it.photo));
  for(const k of [...documentsPicked])if(!keys.has(k))documentsPicked.delete(k);
  $('#documents-hidden-status').textContent=!documentsHidden?'Document checks are unavailable on this server version.':
-  items.length?`Hidden as documents: ${documentsHidden.total||items.length}. Showing one in the album also teaches the check.`:
+  items.length?`Hidden as documents (${documentsHidden.total||items.length}). Showing one in the album also teaches the check.`:
   'No photos are hidden as documents.';
  $('#documents-return-many').hidden=!documentsPicked.size;
  list.innerHTML=items.map(it=>{
