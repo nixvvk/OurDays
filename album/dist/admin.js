@@ -2,7 +2,7 @@
 /* Admin page: photos that need review, hidden photos, removed events, settings, family and administrators. Written in English; build_locales.py writes the Ukrainian copy (admin.uk.js) with locales/uk-admin.tsv. Stored titles and places go through Locale.content. */
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
-const actions={'hide-import':'Hid photos from an import','undo-import':'Returned photos from a hidden import','import-retry':'Retried blocked import placement','import-dismiss':'Dismissed blocked import','homes-apply':'Updated homes and grouping rules','homes-undo':'Undid grouping change','dates-apply':'Changed photo dates','dates-undo':'Undid photo date change','event-cover':'Chose an event cover','event-cover-undo':'Undid an event cover choice','scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-advance':'Started the next round of face review','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
+const actions={'homes-place':'Placed trip photos','trip-later':'Deferred a trip photo','trip-later-undo':'Undid a trip choice','hide-import':'Hid photos from an import','undo-import':'Returned photos from a hidden import','import-retry':'Retried blocked import placement','import-dismiss':'Dismissed blocked import','homes-apply':'Updated homes and grouping rules','homes-undo':'Undid grouping change','dates-apply':'Changed photo dates','dates-undo':'Undid photo date change','event-cover':'Chose an event cover','event-cover-undo':'Undid an event cover choice','scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-advance':'Started the next round of face review','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
 const settingNames={title:'Album name',caption:'Caption under the name',uploadNote:'Upload page note',festive:'Festive decoration',design:'Album design'},languageNames={ru:'Russian',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Hidden for good (archive)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -61,7 +61,7 @@ function showLogin(message=''){
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
  importsData=null;importsShown=IMPORTS_PAGE_SIZE;importsMoreBusy=false;
- homesState=null;clearHomesPreview();$('#homes-undo').hidden=true;
+ resetTripQueue();homesState=null;clearHomesPreview();$('#homes-undo').hidden=true;
  datesState=null;datesPreview=null;datesPicked.clear();$('#dates-preview').hidden=true;$('#dates-undo').hidden=true;$('#dates-error').textContent='';
  restoreSavedDesign();
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
@@ -673,7 +673,137 @@ function readHomesPayload(){
  if(homesState?.grouping&&homesState.grouping.bridgeKm!==undefined)grouping.bridgeKm=homesState.grouping.bridgeKm;
  return {homes,grouping};
 }
+// This list reflects saved settings. Editing the form never changes the list.
+const tripQueuePath='/api/admin/homes/questions';
+let tripQueue=null,tripLoading=0;
+function resetTripQueue(){
+ tripLoading++;
+ tripQueue=null;
+ const box=$('#trip-decisions');
+ box.hidden=true;box.replaceChildren();
+ for(const id of ['guide-trips','held-trips']){
+  const link=$('#'+id);if(link){link.hidden=true;link.textContent=''}
+ }
+}
+function tripCountLink(id,count){
+ const link=$('#'+id);
+ if(!link)return;
+ link.hidden=!count;
+ if(id==='guide-trips'&&$('#trip-guide-item'))$('#trip-guide-item').hidden=!count;
+ link.textContent=count?'Photos to decide · '+count:'';
+}
+async function tripGuide(id,version){
+ tripCountLink(id,0);
+ try{
+  const result=await api(tripQueuePath+'?count=1',undefined,tabSignal());
+  if(version===navigation)tripCountLink(id,result.total);
+ }catch(err){if(!isAbortError(err)&&version===navigation)tripCountLink(id,0)}
+}
+function tripCard(row){
+ const why=row.reason||[],names=(row.people||[]).join(', ');
+ const notes=[];
+ if(why.includes('no_location'))notes.push('No GPS coordinates');
+ if(why.includes('trip_dates')&&row.trip)notes.push('Near the dates of the trip to '+row.trip);
+ if(why.includes('near_trip'))notes.push('Close to the trip on the map and in time');
+ if(row.protected)notes.push('This event changed. To move this photo, open its event in the album.');
+ if(why.includes('travellers'))notes.push('People from the trip appear here');
+ if(names)notes.push('In this photo · '+names);
+ const pick=row.later?'later':row.suggested||'later';
+ const option=(key,text)=>'<option value="'+esc(key)+'"'+(key===pick?' selected':'')+'>'+esc(text)+'</option>';
+ const trips=row.options.map(o=>option(o.key,'Add to trip “'+(o.title||o.place||fmt(o.date))+'”'+(o.date&&(o.title||o.place)?' · '+fmt(o.date):''))).join('');
+ return '<article class="trip-decision" data-question="'+esc(row.photo)+'">'+
+  '<img class="review-thumb" tabindex="0" role="button" loading="lazy" src="'+esc(row.thumb)+'" data-full="'+esc(row.full)+'" alt="View full photo">'+
+  '<div class="trip-reasons"><strong>'+esc(fmt(row.date))+'</strong><p>'+esc(notes.join(' · ')||'Check where this photo belongs.')+'</p>'+
+  (row.protected&&row.event?'<a href="'+esc(eventReturnLink(row.year,row.event))+'">Open this event</a>':'')+'</div>'+
+  '<div class="trip-place"><label>Where does this belong?'+
+  '<select data-initial="'+esc(pick)+'">'+trips+(row.protected||row.home===false?'':option('home','At home that week'))+(row.protected?'':option('own','Its own event'))+option('later','Decide later')+'</select></label>'+
+  '<button class="secondary" type="button" data-place>Apply choice</button></div></article>';
+}
+function drawTripQueue(list){
+ const box=$('#trip-decisions');
+ const {total,rows,offset,suggestedCount,undo}=list;
+ tripQueue=list;
+ box.hidden=false;
+ const button=(label,action)=>'<button type="button" class="text-button" '+action+'>'+label+'</button>';
+ box.innerHTML='<div class="trip-actions"><h3>Photos to decide · '+total+'</h3>'+
+  (undo?button('Undo last choice','data-trip-undo'):'')+'</div>'+
+  (total?'<p class="muted">Its own event keeps one photo outside the trip and home week. Decide later keeps it here and skips it when adding all.</p>':'<p class="muted">No trip photos waiting.</p>')+
+  (suggestedCount?'<button type="button" class="primary" data-trip-all>Add all to suggested trips · '+suggestedCount+'</button>':'')+
+  '<p role="alert"></p>'+rows.map(tripCard).join('')+
+  (total>rows.length?'<div class="trip-actions">'+
+   (offset?button('Previous page','data-queue-offset="'+Math.max(0,offset-list.limit)+'"'):'')+
+   '<span>'+(offset+1)+'–'+(offset+rows.length)+' / '+total+'</span>'+
+   (offset+rows.length<total?button('Next page','data-queue-offset="'+(offset+list.limit)+'"'):'')+'</div>':'');
+}
+async function loadTripQueue(offset=0,focus=false){
+ const version=navigation,id=++tripLoading;
+ const box=$('#trip-decisions');
+ if(box.hidden){
+  box.hidden=false;
+  box.innerHTML='<p role="status">Checking trip photos…</p>';
+ }
+ try{
+  const list=await api(tripQueuePath+'?offset='+offset,undefined,tabSignal());
+  if(version!==navigation||id!==tripLoading)return;
+  if(!Array.isArray(list.rows)){box.hidden=true;return}
+  drawTripQueue(list);
+  if(focus)box.focus();
+ }catch(err){
+  if(isAbortError(err)||version!==navigation||id!==tripLoading)return;
+  tripQueue=null;
+  box.hidden=err.status===404;
+  box.innerHTML='<p role="alert">'+esc(err.message)+'</p><button class="text-button" type="button" data-queue-offset="0">Try again</button>';
+ }
+}
+async function answerTrip(body,undo=false){
+ const version=navigation,box=$('#trip-decisions'),list=tripQueue;
+ if(!list||box.inert)return;
+ box.inert=true;
+ const status=box.querySelector('[role=alert]');
+ status.textContent=undo?'Restoring trip photos…':'Saving your choice…';
+ const id=++tripLoading;
+ try{
+  const result=await api(tripQueuePath+(undo?'/undo':'/apply'),undo?{undo:list.undo}:{...body,version:list.version});
+  if(version!==navigation||id!==tripLoading)return;
+  clearHomesPreview();
+  if(!undo&&body.choice!=='later'&&homesState){
+   homesState.undo=null;
+   $('#homes-undo').hidden=true;
+  }
+  toast(undo?'Trip choice undone.':body.choice==='later'?'Saved for later.':'Photos placed · '+result.changed);
+  await loadTripQueue(list.offset);
+ }catch(err){
+  if(version!==navigation||id!==tripLoading)return;
+  if(err.status===409){
+   toast('The album changed. Showing the latest list.');
+   await loadTripQueue(list.offset);
+  }else{
+   status.textContent=err.body?.error?.startsWith('Other photos would move too')?
+    'Other photos would move too. Preview the grouping changes first.':err.message;
+   status.scrollIntoView({block:'nearest'});
+  }
+ }finally{box.inert=false}
+}
+$('#trip-decisions').addEventListener('change',ev=>{
+ const box=ev.currentTarget,bulk=box.querySelector('[data-trip-all]');
+ if(!bulk)return;
+ const changed=Array.from(box.querySelectorAll('select')).some(s=>s.value!==s.dataset.initial);
+ bulk.disabled=changed;
+ box.querySelector('[role=alert]').textContent=changed?'Apply the changed choice before adding all.':'';
+});
+$('#trip-decisions').addEventListener('click',ev=>{
+ const btn=ev.target.closest('button');
+ if(!btn)return;
+ if(btn.hasAttribute('data-queue-offset'))return loadTripQueue(Number(btn.dataset.queueOffset),true);
+ if(btn.hasAttribute('data-trip-undo'))return answerTrip({},true);
+ if(btn.hasAttribute('data-trip-all'))return answerTrip({all:true});
+ if(btn.hasAttribute('data-place')){
+  const card=btn.closest('[data-question]');
+  return answerTrip({photo:card.dataset.question,choice:card.querySelector('select').value});
+ }
+});
 async function loadHomes(){
+ resetTripQueue();
  const version=navigation;
  let next;
  try{next=await api('/api/admin/homes',undefined,tabSignal())}
@@ -681,6 +811,7 @@ async function loadHomes(){
  if(version!==navigation)return;
  homesState=next;
  renderHomes();
+ if(next.available!==false)await loadTripQueue();
 }
 let tripPicks={},tripPage=0,tripRows=[];
 function showTripPage(){
@@ -692,12 +823,9 @@ function showTripPage(){
  const items=tripRows.slice(tripPage*size,(tripPage+1)*size).map(item=>{
   const selected=tripPicks[item.photo]||'';
   const option=(value,label)=>`<option value="${esc(value)}" ${selected===value?'selected':''}>${esc(label)}</option>`;
-  const options=item.options?
-   option('','Decide later')+item.options.map((t,i)=>option(t.key,`Possible trip ${i+1} · ${t.place||t.date}`)).join('')+
-   option('home','Home week')+option('separate','Keep separate'):
-   option('','Only in Trips')+option('confirm','Confirm short trip');
+  const options=option('','Only in Trips')+option('confirm','Confirm short trip');
   return `<label class="trip-question"><img loading="lazy" alt="" src="${esc(item.thumb)}" data-full="${esc(item.full||`/api/admin/media/${encodeURIComponent(item.photo)}/full`)}" tabindex="0">
-   <strong>${item.options?'Where does this belong?':'Short trip'}</strong>
+   <strong>Short trip</strong>
    <span>${esc(item.date.replace('T',' '))}</span><select data-trip-choice="${esc(item.photo)}">${options}</select></label>`;
  }).join('');
  area.innerHTML=`<h3>Check trip photos · ${tripRows.length}</h3>
@@ -739,7 +867,7 @@ async function previewHomes(choices={},page=0){
   if(Object.keys(choices).length)payload.choices=choices;
   const result=await api('/api/admin/homes/preview',payload);
   if(revision!==homesRevision)return false;
-  tripRows=[...(result.pending||[]),...(result.short||[])];
+  tripRows=result.short||[];
   tripPage=page;tripPicks={...choices};
   showTripPage();
   $('#homes-apply').disabled=false;
@@ -748,6 +876,7 @@ async function previewHomes(choices={},page=0){
   const trips=Number.isInteger(result.tripsAfter)?` · Trips ${result.tripsBefore} → ${result.tripsAfter}`:'';
   $('#homes-preview-detail').textContent=`Events ${result.before} → ${result.after}`+trips+
    (result.typeOnly?` · Type only ${result.typeOnly}`:'')+(result.kept?.length?` · Left as they are ${result.kept.length}`:'');
+  if(result.pending?.length)$('#homes-preview-detail').textContent+=' · Photos to decide after applying · '+result.pending.length;
   if(result.kept?.length){
    const list=document.createElement('ul');
    for(const g of result.kept){
@@ -781,6 +910,7 @@ async function applyHomes(){
   clearHomesPreview();
   $('#homes-undo').hidden=!homesState.undo;
   toast(`Grouping updated. Events now: ${result.after}.`);
+  await loadTripQueue();
   return true;
  }catch(err){
   if(err.status===409){clearHomesPreview();$('#homes-error').textContent='Events changed while previewing. Run Preview changes again.'}
@@ -1714,6 +1844,7 @@ async function loadHeld(){
  }
  if(version!==navigation||kind!==heldKind||request!==heldRequest)return;
  [held,heldDrafts]=result;
+ tripGuide('held-trips',version);
  heldOffset=held.offset||0;
  const visible=new Set((held.unsure||[]).filter(p=>!p.private).map(p=>p.id));
  for(const id of heldSelected)if(!visible.has(id))heldSelected.delete(id);
@@ -2437,9 +2568,9 @@ function eventReviewUrl(action='', focus='') {
  if (focus) url.searchParams.set('focus', focus);
  return url.pathname + url.search;
 }
-function eventReturnLink(year) {
+function eventReturnLink(year,id=reviewEventId) {
  const base = Locale.lang === 'uk' ? '/uk.html' : '/';
- return base + '?year=' + encodeURIComponent(year) + '#event=' + encodeURIComponent(reviewEventId);
+ return base + '?year=' + encodeURIComponent(year) + '#event=' + encodeURIComponent(id);
 }
 if (eventReview) {
  document.body.classList.add('event-review');
@@ -3278,6 +3409,8 @@ function carePlan(library, inbox, groups, copy, checked=false){
  if(!empty && inbox?.people!=null)rows.push(people);
  if(uploads||!empty||!inbox)rows.push(heldTask);
  if(privacy||!inbox)rows.push(review);
+ const trips={key:'homes',title:'Photos to decide',description:'Choose where uncertain trip photos belong.',action:'Review trip photos',amount:inbox?.tripQuestions};
+ if(inbox?.tripQuestions)rows.push(trips);
  if(!empty && groups?.available!==false)rows.push(stack);
  if(!empty)rows.push(covers);
  if(!empty&&inbox?.people!=null)rows.push(discover);
@@ -3288,7 +3421,8 @@ function carePlan(library, inbox, groups, copy, checked=false){
  if(library&&!empty&&inbox?.people>0&&inbox.peopleReady===false)next=people;
  else if(uploads>0)next=heldTask;
  else if(privacy>0)next=review;
- else if(!inbox||!library)next=missing;
+ else if(inbox?.tripQuestions>0)next=trips;
+ else if(!inbox||!library||inbox.tripQuestionsUnavailable)next=missing;
  else if(empty)next=checked?add:setup;
  else if(inbox.people>0&&inbox.peopleReady!==true)next=people;
  else if(groups?.available && (stack!==questions||questions.amount>0||questions.label==='Check again'))next=stack;
@@ -3961,6 +4095,7 @@ async function loadTraining(fromOpenTool=false){
   trainingState=nextState;
   drawTrainingSummary(trainingState);
   drawTrainingCards();
+  tripGuide('guide-trips',version);
   const first=$('#guide-people');
   if(first?.parentElement)first.parentElement.hidden=!indexReadyForReview;
   const notice=$('#training-result');

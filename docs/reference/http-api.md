@@ -3,7 +3,7 @@ title: HTTP API of the album service
 summary: Every route the album service answers, who may call it, what it takes and returns, and the rules that apply to all routes.
 type: reference
 audience: [developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/local_album.py, album/home_album.py, album/IMPORT.md, album/hosting/README.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/local_album.py, album/home_album.py, album/IMPORT.md, album/hosting/README.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
 verified: bdb664e
 ---
 
@@ -627,7 +627,7 @@ Reverse actions that still belong to this completed or superseded run and whose 
 ### Held uploads (inbox)
 
 #### GET /api/admin/inbox
-Response `{"review", "held": {"copy", "frame", "unsure"}, "total", "training"?, "backupFailed"?, "people"?, "peopleReady"?, "peopleChecks"?}`.
+Response `{"review", "held": {"copy", "frame", "unsure"}, "total", "training"?, "backupFailed"?, "people"?, "peopleReady"?, "peopleChecks"?, "tripQuestions"?, "tripQuestionsUnavailable"?}`. Visible trip questions, including deferred ones, count towards `total`. The service omits empty counts and reports `tripQuestionsUnavailable` if it could not refresh the list.
 
 #### GET /api/admin/optional-tools
 Response `{"people": "off" | "indexed" | "empty" | "unavailable", "screening": "off" | "configured" | "incomplete"}`. It reads configuration only.
@@ -708,6 +708,18 @@ Administrator only. Private home labels and coordinates never go to the album or
 {"homes":[{"id":"nest","name":"Nest","place":"","lat":10,"lon":10,"from":null,"until":null}],"grouping":{"awayKm":60,"bridgeKm":300,"weeklyHomeGroups":true},"undo":null}
 ```
 
+#### GET /api/admin/homes/questions
+
+Administrator only. Returns the saved album's visible trip questions without a settings preview. Use `?count=1` for `{"total":15}` or `?offset=12` for the next page. The response has `rows`, `offset`, `limit` (12), `total`, `suggestedCount` across all pages, an opaque `version` and the last available `undo` token or null. The final page adjusts after a decision. A row includes `photo`, `date`, `thumb`, `full`, `people`, `reason`, `options`, `suggested`, `trip`, `home`, `protected` and `later`. The reasons explain missing location, dates, proximity and shared travellers. Each option has an opaque `key`, place and date. A kept trip can also supply a title. Unresolved rows survive a stack, series or cover choice. A protected row without a current destination stays visible but cannot be moved using a stale suggestion. Hidden photos stay out of rows and counts.
+
+#### POST /api/admin/homes/questions/apply
+
+Send `{"version":"list-key","photo":"upload-example","choice":"trip-key"}` using an offered key, `home` when allowed, `own` for an independent event or `later` to defer. Send `{"version":"list-key","all":true}` for one atomic decision on all current suggestions except those deferred. A success returns `changed`, the number of placements. Fetch the list again for its new version and undo key. Only the chosen photos can move. A change that would affect other photos requires a grouping preview first. A stale list or invalid destination returns 409. Refresh before deciding again.
+
+#### POST /api/admin/homes/questions/undo
+
+Send `{"undo":"saved-key"}` to restore the previous placement or deferral. A bulk action has one undo. The last placement and grouping change share an undo slot. An obsolete token returns 409. Success returns `{"ok":true}`.
+
 #### POST /api/admin/homes/preview
 Preview and apply accept up to 524,288 bytes, including decisions made on earlier pages. Choosing a home or separate placement affects that photo only. Deferred photos can still be reviewed when a trip on their date is locked. A renamed short trip still needs explicit confirmation.
 
@@ -717,7 +729,7 @@ Send the previous example without `undo`. Use numeric decimal degrees for latitu
 Repeat the preview body with its `ticket`. Example response `{"before":18,"after":16,"tripsBefore":1,"tripsAfter":2,"moved":12,"undo":"saved-key"}`. The current grouping changes together with the rules for future imports. A stale plan returns 409. Preview again.
 
 #### POST /api/admin/homes/place
-Answers trip questions without a preview, with the saved rules. Send `{"choices":{"upload-…":"kept:uploaded-event-…"}}`, up to 500 answers, each an offered trip key, `home`, or `own` (its own event; for a lone trip photo this confirms the short trip). `later` is not sent: keep it on the page. Example response as for apply, with `undo`. If the answer would also move any other photo, or change the kind of an event without a chosen photo, the service refuses with 400 and asks for a preview. A key that is no longer offered returns 409. Ask again with a fresh preview. A photo that is no longer an open question (its event was changed by hand, or it was placed already) returns 400 and has to be moved from its event. This route is admin-only and the trip questions list is its only caller.
+Answers trip questions without a preview, with the saved rules. Send `{"choices":{"upload-…":"kept:uploaded-event-…"}}`, within the 65,536 byte request limit. Each answer is an offered trip key, `home` when allowed, or `own` for an independent event. For a lone trip photo, `own` confirms the short trip. Use `/api/admin/homes/questions/apply` to defer a photo. Example response as for apply, with `undo`. If the answer would also move any other photo, or change the kind of an event without a chosen photo, the service refuses with 400 and asks for a preview. A key that is no longer offered returns 409. Ask again with a fresh preview. A photo that is no longer an open question (its event was changed by hand, or it was placed already) returns 400 and has to be moved from its event. This admin-only route takes explicit choices. Photos to decide uses `/api/admin/homes/questions/apply` to check the list version and apply one answer or the entire batch.
 
 #### POST /api/admin/homes/undo
 Send `{"undo":"saved-key"}`. Example response `{"ok":true}`. Only the latest regroup or placement has Undo. Undo refuses photos that a stack or series has referenced since they joined a kept trip. If a changed event has been edited since, the server refuses with 409 and keeps the later work.

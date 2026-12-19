@@ -7680,6 +7680,150 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(code,200,receipt)
   self.assertEqual(attempts,[False])
 
+ def trip_question_fixture(self,n=2):
+  from hosting.uploads import save_homes
+  self.login()
+  u=self.server.uploads
+  u.processing_handlers.clear()
+  rule={'homes':[{'id':'nest','lat':12,'lon':12}],
+        'grouping':{'weeklyHomeGroups':True,'awayKm':60,'bridgeKm':300}}
+  save_homes(u.db,rule)
+  def shot(i,**where):
+   return dict(id='upload-'+i,date='2018-02-01T10:00:00',thumb='/thumb/'+i,preview='/small/'+i,src='/full/'+i,people=['Jo'],**where)
+  def event(key,photos,**attrs):
+   e=dict(id=key,kind='day',title='Round',titleSource='auto',place='',photos=photos,
+          cover=photos[0]['id'],start='2018-02-01',end='2018-02-01',hiddenPhotos=[],notes='')
+   e.update(attrs)
+   with opened(u.db) as db:db.execute('INSERT INTO upload_events VALUES(?,?)',(key,json.dumps(e)))
+  event('uploaded-event-coast',[shot('x',lat=40,lon=40),shot('y',lat=40,lon=40.1)],
+        kind='trip',title='Tide pools',titleSource='manual')
+  event('uploaded-event-wait',[shot(str(i).zfill(3)) for i in range(n)])
+  def snap():
+   with opened(u.db) as db:return dict(db.execute('SELECT id,payload FROM upload_events'))
+  return '/api/admin/homes/questions',snap,rule
+ def test_trip_question_queue_without_preview_later_bulk_and_exact_undo(self):
+  api,snap,rule=self.trip_question_fixture(15)
+  start=snap()
+  self.assertEqual(self.request('/api/admin/inbox')[1]['tripQuestions'],15)
+  self.assertEqual(self.request(api+'?count=1')[1],{'total':15})
+  code,q=self.request(api)
+  self.assertEqual(code,200,q)
+  self.assertEqual((q['total'],len(q['rows']),q['suggestedCount']),(15,12,15))
+  self.assertEqual(len(self.request(api+'?offset=12')[1]['rows']),3)
+  self.assertEqual(self.request(api+'?offset=-1')[0],400)
+  r=q['rows'][0]
+  self.assertEqual(r['suggested'],'kept:uploaded-event-coast')
+  self.assertEqual(r['full'],'/full/000')
+  self.assertIn('no_location',r['reason'])
+  self.assertEqual(r['people'],['Jo'])
+  self.assertEqual(snap(),start)
+  later=dict(photo=r['photo'],choice='later',version=q['version'])
+  self.assertEqual(self.request(api+'/apply',dict(later,choice='kept:wrong'))[0],409)
+  self.assertEqual(self.request(api+'/apply',later)[0],200)
+  self.assertEqual(self.request(api+'/apply',later)[0],409)
+  saved=self.request(api)[1]
+  self.assertEqual(saved['suggestedCount'],14)
+  self.assertTrue(self.request(api+'?offset=12')[1]['rows'][-1]['later'])
+  self.assertEqual(snap(),start)
+  self.assertEqual(self.request(api+'/undo',dict(undo=saved['undo']))[0],200)
+  q=self.request(api)[1]
+  self.assertEqual(q['suggestedCount'],15)
+  self.assertEqual(self.request(api+'/apply',dict(later,version=q['version']))[0],200)
+  saved=self.request(api)[1]
+  code,added=self.request(api+'/apply',dict(all=True,version=saved['version']))
+  self.assertEqual(code,200,added)
+  self.assertEqual(added['changed'],14)
+  self.assertEqual(len(json.loads(snap()['uploaded-event-coast'])['photos']),16)
+  q=self.request(api+'?offset=12')[1]
+  self.assertEqual((q['total'],q['offset'],q['suggestedCount']),(1,0,0))
+  self.assertTrue(q['rows'][0]['later'])
+  self.assertEqual(self.request(api+'/undo',dict(undo=saved['undo']))[0],409)
+  self.assertEqual(self.request(api+'/undo',dict(undo=q['undo']))[0],200)
+  self.assertEqual(snap(),start)
+  self.assertEqual(self.request(api)[1]['suggestedCount'],14)
+ def test_trip_question_all_uses_server_picks_with_no_page_or_request_body_limit(self):
+  api,snap,rule=self.trip_question_fixture(501)
+  start=snap()
+  q=self.request(api+'?offset=492')[1]
+  self.assertEqual(len(q['rows']),9)
+  code,r=self.request(api+'/apply',dict(all=True,version=q['version']))
+  self.assertEqual(code,200,r)
+  self.assertEqual(r['changed'],501)
+  self.assertEqual(self.request(api+'?count=1')[1],{'total':0})
+  self.assertEqual(self.request(api+'/undo',dict(undo=r['undo']))[0],200)
+  self.assertEqual(snap(),start)
+ def test_trip_question_survives_lock_and_never_serves_hidden_photos(self):
+  api,snap,rule=self.trip_question_fixture()
+  q=self.request(api)[1]
+  self.assertEqual(q['total'],2)
+  key='uploaded-event-wait'
+  with opened(self.server.uploads.db) as db:
+   db.execute('INSERT INTO photo_stacks(id,event,cover,alternate,batch) VALUES(?,?,?,?,?)',
+              ('pair',key,'upload-000','upload-001','batch'))
+  self.assertEqual(self.request(api+'/apply',dict(version=q['version'],all=True))[0],409)
+  locked=self.request(api)[1]
+  self.assertEqual((locked['total'],locked['suggestedCount']),(2,0))
+  self.assertTrue(all(r['protected'] and r['event']==key for r in locked['rows']))
+  with opened(self.server.uploads.db) as db:
+   saved=json.loads(db.execute("SELECT payload FROM trip_questions WHERE photo='upload-000'").fetchone()[0])
+   self.assertEqual(saved['options'][0]['key'],'kept:uploaded-event-coast')
+   db.execute("UPDATE upload_events SET payload=json_set(payload,'$.hiddenPhotos',json_array('upload-000')) WHERE id=?",(key,))
+  current=self.request(api)[1]
+  self.assertEqual(current['total'],1)
+  self.assertNotIn('/full/000',json.dumps(current))
+  self.assertEqual(self.request(api+'/apply',dict(photo='upload-000',choice='own',version=current['version']))[0],409)
+  with opened(self.server.uploads.db) as db:
+   db.execute("DELETE FROM photo_stacks WHERE id='pair'")
+   db.execute("UPDATE upload_events SET payload=json_set(payload,'$.hiddenPhotos',json_array()) WHERE id=?",(key,))
+  self.assertEqual(self.request(api)[1]['suggestedCount'],2)
+ def test_trip_question_admin_only_cache_refresh_and_deleted_destination(self):
+  from hosting import home_rules
+  base='/api/admin/homes/questions'
+  self.assertEqual(self.request(base)[0],401)
+  self.assertEqual(self.request(base+'/apply',dict(all=True))[0],401)
+  self.assertEqual(self.request(base+'/undo',dict(undo='stale'))[0],401)
+  api,snap,rule=self.trip_question_fixture(1)
+  with patch.object(home_rules,'questions',side_effect=AssertionError('session discovery')):
+   before=self.request('/api/admin/session')[1]['waiting']
+  q=self.request(api)[1]
+  self.assertEqual(self.request('/api/admin/session')[1]['waiting'],before+1)
+  with patch.object(home_rules,'questions',side_effect=AssertionError('unexpected rediscovery')):
+   self.assertEqual(self.request(api+'?count=1')[1],{'total':1})
+   self.assertEqual(self.request(api)[1],q)
+  self.server.store.save('uploaded-event-coast',dict(revision=0,title='The bay'))
+  renamed=self.request(api)[1]
+  self.assertEqual(renamed['rows'][0]['trip'],'The bay')
+  self.assertEqual(self.request(api+'/apply',dict(all=True,version=q['version']))[0],409)
+  self.server.store.save('uploaded-event-coast',dict(revision=1,deleted=True))
+  current=self.request(api)[1]
+  self.assertNotIn('The bay',json.dumps(current))
+  self.assertNotIn('Tide pools',json.dumps(current))
+  self.assertEqual(current['suggestedCount'],0)
+  self.assertEqual(self.request(api+'/apply',dict(all=True,version=current['version']))[0],409)
+ def test_trip_question_single_and_regroup_undo_restore_queue(self):
+  api,snap,rule=self.trip_question_fixture(1)
+  homes='/api/admin/homes/'
+  before=snap()
+  for choice in ('home','own','kept:uploaded-event-coast'):
+   q=self.request(api)[1]
+   code,action=self.request(api+'/apply',dict(photo='upload-000',choice=choice,version=q['version']))
+   self.assertEqual(code,200,(choice,action))
+   self.assertEqual(self.request(api)[1]['total'],0)
+   self.assertNotIn('tripQuestions',self.request('/api/admin/inbox')[1])
+   self.assertFalse(self.request(homes[:-1])[1]['undo'])
+   self.assertEqual(self.request(api+'/undo',dict(undo=action['undo']))[0],200)
+   self.assertEqual(snap(),before)
+  q=self.request(api)[1]
+  body=dict(rule,choices={'upload-000':'separate'})
+  code,p=self.request(homes+'preview',body)
+  self.assertEqual(code,200,p)
+  self.assertEqual(self.request(api)[1],q)
+  code,r=self.request(homes+'apply',dict(body,ticket=p['ticket']))
+  self.assertEqual(code,200,r)
+  self.assertEqual(self.request(api)[1]['total'],0)
+  self.assertEqual(self.request(homes+'undo',dict(undo=r['undo']))[0],200)
+  self.assertEqual(self.request(api)[1]['total'],1)
+  self.assertEqual(snap(),before)
  def test_many_trip_choices_stay_independent_across_rounds(self):
   self.login()
   api='/api/admin/homes/'

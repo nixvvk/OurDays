@@ -2341,6 +2341,7 @@ class Admin:
   vars(self).setdefault('training_after_undo',{})['series']=scene_journal.after_undo
   # A review decision and batch Undo must see one another's complete change.
   # Leave unrelated reads, background scoring and the login lock alone.
+  self.trip_question_lock=threading.Lock()
   self.import_review_lock=getattr(getattr(self.store,'uploads',None),'processing_commit',threading.RLock())
   self.scene_lock=threading.Lock();self.scene_progress={'busy':False}
   self.wider_cache = {}
@@ -3276,7 +3277,7 @@ class Admin:
    prompts=(gate.root/'clip/prompts.f32').is_file() or ((gate.root/'clip/text_model.onnx').is_file() and (gate.root/'clip/tokenizer.json').is_file())
    screening='configured' if base and prompts else 'incomplete'
   return {'people':people,'screening':screening}
- def inbox(self):
+ def inbox(self,*,session=False):
   """How much waits for an administrator: open proposals of the checks, and held uploads by kind. For the strip at the
   top of the admin page and the mark on its link in the album."""
   with contextlib.closing(self.store.connect()) as db:review=db.execute("SELECT count(*) FROM review_items WHERE state='open'").fetchone()[0]
@@ -3287,6 +3288,16 @@ class Admin:
    waiting=db.execute('''SELECT count(*) FROM training_question q JOIN training_round r ON q.round=r.id
     WHERE r.closed IS NULL AND NOT EXISTS(SELECT 1 FROM training_answer a WHERE a.question=q.id AND a.undone IS NULL)''').fetchone()[0]
   if waiting:result['training']=waiting;result['total']+=waiting
+  if getattr(self.store,'uploads',None):
+   try:from . import trip_questions
+   except ImportError:import trip_questions
+   try:
+    with opened(self.store.db,timeout=10) as db:
+     trips=trip_questions.cached_count(db) if session else trip_questions.questions(self,db,count=True)['total']
+    if trips:result['tripQuestions']=trips;result['total']+=trips
+   except (FileExistsError,ValueError,sqlite3.OperationalError):
+    # A busy or changing album must not prevent signing in.
+    result['tripQuestionsUnavailable']=True
   keeper=getattr(self.store,'backup',None)
   if keeper and keeper.folder():
    last=keeper.read('backup.last')
@@ -5048,7 +5059,7 @@ class Handler(BaseHTTPRequestHandler):
    if name_route or member_route:
     if not self.secure_request() or self.headers.get_all('Origin')!=['https://'+self.headers.get('Host','')]:
      return self.reply(403,{'error':'Invalid request origin'},robots)
-   if method=='GET' and path=='/api/admin/session':return self.reply(200,{'configured':admin.configured(),'authenticated':signed_in,'accounts':bool(admin.accounts()),'name':name or '',**({'waiting':admin.inbox()['total']} if signed_in else {})},robots)
+   if method=='GET' and path=='/api/admin/session':return self.reply(200,{'configured':admin.configured(),'authenticated':signed_in,'accounts':bool(admin.accounts()),'name':name or '',**({'waiting':admin.inbox(session=True)['total']} if signed_in else {})},robots)
    payload={}
    if method=='POST':
     if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
@@ -5217,14 +5228,27 @@ class Handler(BaseHTTPRequestHandler):
      with opened(admin.store.db,timeout=10) as db:
       result=pet_review.review(admin,db,payload if method=='POST' else None,now())
     return self.reply(200,result,robots)
+   if (method=='GET' and path=='/api/admin/homes/questions') or (method=='POST' and path in (
+       '/api/admin/homes/questions/apply','/api/admin/homes/questions/undo')):
+    try:from . import trip_questions
+    except ImportError:import trip_questions
+    guard=admin.import_review_lock if method=='POST' else contextlib.nullcontext()
+    with guard,opened(admin.store.db,timeout=10) as db:
+     if method=='GET':
+      query=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
+      offset=query.get('offset',['0'])
+      if len(offset)!=1 or not re.fullmatch('[0-9]{1,9}',offset[0]):raise ValueError('Invalid request')
+      result=trip_questions.questions(admin,db,int(offset[0]),query.get('count')==['1'])
+     else:result=trip_questions.decide(admin,db,path.rsplit('/',1)[1],payload,now())
+    return self.reply(200,result,robots)
    if (method=='GET' and path=='/api/admin/homes') or (method=='POST' and path in ('/api/admin/homes/preview','/api/admin/homes/apply','/api/admin/homes/undo','/api/admin/homes/place')):
-    try:from . import home_rules
-    except ImportError:import home_rules
+    try:from . import trip_questions
+    except ImportError:import trip_questions
     # Keep background checkpoints out of the preview-to-write validation window.
     # Do not block read-only requests, image processing or an unrelated edit.
-    guard=admin.import_review_lock if path.endswith(('/apply','/place')) else contextlib.nullcontext()
+    guard=admin.import_review_lock if path.endswith(('/apply','/place','/undo')) else contextlib.nullcontext()
     with guard,opened(admin.store.db,timeout=10) as db:
-     result=home_rules.change(admin,db,'get' if method=='GET' else path.rsplit('/',1)[1],payload,now())
+     result=trip_questions.regroup(admin,db,'get' if method=='GET' else path.rsplit('/',1)[1],payload,now())
     return self.reply(200,result,robots)
    if method=='GET' and path=='/api/admin/imports/progress':
     uploads=getattr(self.server,'uploads',None)
