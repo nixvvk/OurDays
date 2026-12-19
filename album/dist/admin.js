@@ -1107,7 +1107,7 @@ function renderReview(){
  const kinds=Object.keys(reviewKinds).filter(k=>review.kinds[k]&&review.kinds[k].total);$('#admin-review').hidden=false;$('#review-empty').hidden=!!kinds.length;
  const shown=new Set(kinds.flatMap(k=>review.kinds[k].items.map(p=>k+' '+p.photo)));for(const key of [...reviewPicked])if(!shown.has(key))reviewPicked.delete(key);
  const open=new Set([...document.querySelectorAll('.admin-review-kind[open]')].map(d=>d.dataset.kind)),seen=$('#admin-review-list').children.length>0;
- $('#admin-review-list').innerHTML=kinds.map((k,i)=>{const r=review.kinds[k];return `<details class="admin-year admin-review-kind" data-kind="${k}" ${(seen?open.has(k):i===0)?'open':''}><summary>${reviewKinds[k][0]}<small>${photoWord(r.total)}</small></summary><div class="admin-event-head">${k==='sensitive'?'<button type="button" class="text-button" data-reveal-page>Show private photos on this page</button>':''}<button type="button" class="text-button" data-review-all>Select all shown</button><button type="button" class="admin-delete" data-review-many="hide">Hide selected</button><button type="button" class="admin-restore" data-review-many="keep">Keep selected</button></div>${r.total>r.items.length?`<p class="muted">Shown: ${r.items.length}. More will appear as you review these.</p>`:''}<div class="admin-grid">${r.items.map(p=>{const key=k+' '+p.photo,on=reviewPicked.has(key);return `<article class="admin-photo${on?' picked':''}" data-review="${esc(p.photo)}"><label class="admin-pick"><input type="checkbox" data-pick ${on?'checked':''} aria-label="Select this photo, ${esc(fmt(p.date))}"></label>${k==='sensitive'?'<button type="button" class="private-reveal" data-reveal>Show private photo</button>':''}<img loading="lazy" decoding="async" ${k==='sensitive'?'hidden data-src':'src'}="${esc(p.thumb)}" alt="Photo for review, ${esc(fmt(p.date))}"><div class="admin-photo-body"><small>${reviewKinds[k][1]}${p.score==null?'':`: ${Math.round(p.score*100)}%`}</small><small>${esc(fmt(p.date))} · ${esc(Locale.content(p.eventTitle)||'Untitled')}</small><small>${p.hidden?'Hidden now':'In the album now'} · <a href="${esc(p.preview)}" target="_blank" rel="noopener">Open larger</a></small><button type="button" class="admin-delete" data-review-act="hide">${p.hidden?'Keep it hidden':'Hide from the album'}</button><button type="button" class="admin-restore" data-review-act="keep">Keep for this check</button></div></article>`}).join('')}</div></details>`}).join('');
+ $('#admin-review-list').innerHTML=kinds.map((k,i)=>{const r=review.kinds[k];return `<details class="admin-year admin-review-kind" data-kind="${k}" ${(seen?open.has(k):i===0)?'open':''}><summary>${reviewKinds[k][0]}<small>${photoWord(r.total)}</small></summary><div class="admin-event-head"><button type="button" class="text-button" data-review-all>Select all shown</button><button type="button" class="admin-delete" data-review-many="hide">Hide selected</button><button type="button" class="admin-restore" data-review-many="keep">Keep selected</button></div>${r.total>r.items.length?`<p class="muted">Shown: ${r.items.length}. More will appear as you review these.</p>`:''}<div class="admin-grid">${r.items.map(p=>{const key=k+' '+p.photo,on=reviewPicked.has(key);return `<article class="admin-photo${on?' picked':''}" data-review="${esc(p.photo)}"><label class="admin-pick"><input type="checkbox" data-pick ${on?'checked':''} aria-label="Select this photo, ${esc(fmt(p.date))}"></label><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Photo for review, ${esc(fmt(p.date))}"><div class="admin-photo-body"><small>${reviewKinds[k][1]}${p.score==null?'':`: ${Math.round(p.score*100)}%`}</small><small>${esc(fmt(p.date))} · ${esc(Locale.content(p.eventTitle)||'Untitled')}</small><small>${p.hidden?'Hidden now':'In the album now'} · <a href="${esc(p.preview)}" target="_blank" rel="noopener">Open larger</a></small><button type="button" class="admin-delete" data-review-act="hide">${p.hidden?'Keep it hidden':'Hide from the album'}</button><button type="button" class="admin-restore" data-review-act="keep">Keep for this check</button></div></article>`}).join('')}</div></details>`}).join('');
 }
 const scanApi='/api/admin/privacy-scan';
 let scanTimer,scanQuery=0;
@@ -1215,14 +1215,15 @@ function renderHeld(){
  for(const selected of heldPeople.values())for(const id of selected)if(!labels.has(id))selected.delete(id);
  const grid=$('#held-unsure');
  if(!held.unsure.length){grid.textContent=c.unsure?'Nothing in this category.':'';return}
- const showPreviews=privateTab(heldKind);
+
  grid.innerHTML=heldToolbar(labels)+'<div class="admin-grid held-grid">'+
   held.unsure.map(p=>heldCard(p,p.privacyResult||heldKind)).join('')+'</div>';
  // The mixed private view has one category per photo. Only the chosen tab
  // controls whether the browser loads previews.
  function heldCard(p,heldKind){
   const suggested=(p.suggested||[]).filter(id=>labels.has(id));
-  const covered=p.private&&!showPreviews;
+  // The admin page shows every photo directly. Only an administrator can open it.
+  const covered=false;
   return `<article class="admin-photo held-card" data-held="${esc(p.id)}">
    <label class="admin-pick" ${p.private?'hidden':''}><input type="checkbox" data-held-pick ${p.private?'disabled':''} aria-label="Select waiting photo"></label>
    ${covered?'<button type="button" class="private-reveal" data-reveal>Show private photo</button>':''}
@@ -2967,7 +2968,7 @@ function coverOptions(q){
 // One card per cover option, numbered like its key. A private question keeps every photo closed until Show.
 // On the Training page the buttons below the cards answer; on Event covers each card has its own button.
 function coverCardsHTML(q,page){
- const closed=q.private===true,training=page==='training';
+ const closed=false,training=page==='training';
  const cards=coverOptions(q).map(o=>{
   const media=!o.url?'':closed
    ?`<button type="button" class="private-reveal" ${training?'data-training-reveal':'data-cover-reveal'}>Show photo</button><img class="training-photo" hidden data-src="${esc(o.url)}" alt="${esc(o.label)}">`
@@ -3215,7 +3216,8 @@ function drawTrainingRound(conflictNote=''){
   if(conflict){conflict.textContent='';conflict.hidden=true}
   return;
  }
- const q=r.question,isPrivate=q.private===true||r.module==='documents'||r.module==='nudity';
+ // The admin page shows every photo directly, private questions included.
+ const q=r.question,isPrivate=false;
  box.hidden=false;
  const modLabel=TRAINING_LABELS[r.module]||r.module;
  $('#training-round-title').textContent=q.kind==='audit'?`${modLabel} · Verification`:modLabel;
@@ -3226,7 +3228,6 @@ function drawTrainingRound(conflictNote=''){
   conflict.textContent=conflictNote;
   conflict.hidden=!conflictNote;
  }
- // Closed images never set img.src until Show is clicked, so mobile browsers fetch zero bytes beforehand.
  const photos=Array.isArray(q.photos)?q.photos:[];
  if(r.module!=='series'||!photos.includes(trainingSeriesCover))trainingSeriesCover='';
  const faceCrop=q.subject&&q.subject.face?`/api/admin/people/${encodeURIComponent(q.subject.face)}/crop`:'';
@@ -3460,15 +3461,14 @@ function drawTrainingHidden(){
   const key=it.module+' '+it.photo,picked=trainingHiddenPicked.has(key);
   const url=`/api/admin/training/photo/${encodeURIComponent(it.photo)}/preview`;
   const returnLabel=it.module==='documents'?'This is an ordinary photo':'Return to the family album';
-  const blurred=it.module!=='documents'?' is-blurred':'';
+  const blurred='';
   return `<article class="admin-photo training-hidden-card${picked?' picked':''}${blurred}" data-hidden-photo="${esc(it.photo)}" data-hidden-module="${esc(it.module)}">
-   <label class="admin-pick"><input type="checkbox" data-hidden-pick ${picked?'checked':''}${it.module!=='documents'?' disabled':''} aria-label="Select this photo"></label>
-   <button type="button" class="private-reveal" data-hidden-reveal>Show photo</button>
-   <img class="training-hidden-img" hidden data-src="${esc(url)}" alt="Photo for review">
+   <label class="admin-pick"><input type="checkbox" data-hidden-pick ${picked?'checked':''} aria-label="Select this photo"></label>
+   <img class="training-hidden-img" src="${esc(url)}" alt="Photo for review">
    <div class="admin-photo-body">
     <small>${esc(hiddenFilterKindLabel(it))}</small>
     <small>${esc(typeof it.date==='string'?fmt(it.date):'')}${it.eventTitle?` · ${esc(Locale.content(it.eventTitle))}`:''}</small>
-    <button type="button" class="admin-restore" data-hidden-return${it.module!=='documents'?' disabled':''}>${returnLabel}</button>
+    <button type="button" class="admin-restore" data-hidden-return>${returnLabel}</button>
    </div>
   </article>`;
  }).join('');

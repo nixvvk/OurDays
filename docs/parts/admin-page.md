@@ -67,6 +67,8 @@ Other ways in: `?people=1`, `?people=discover` and `?people=checks` open the peo
 
 In each table "Undo" says how the change is taken back. "None" means the page has no way to do it.
 
+The admin page shows every photo directly, private and document photos included, because only an administrator can open it. There is no "Show photo" step in Training rounds, Event covers, Sort imports, Privacy check or Hidden by filter.
+
 #### Overview (`#admin-overview`)
 
 The summary and header show the same number of visible photos. Privacy review has its own count. Processing failures can be retried separately from import file errors. Activity log shows the five most recent imports first. Expand Earlier imports for the rest. The older link `#admin-places` opens Homes and trips.
@@ -95,13 +97,12 @@ Short rounds of up to 10 questions across five modules (Documents and screenshot
 | Control | What it does | Undo |
 |---|---|---|
 | "Start round" / "Another round" | Continue the open questions with "Start round" (read-only `GET /round`). When there are none, "Another round" requests a new set (`POST /more`). For People, "Quick setup" opens guided review when the face index is available. | "Back" inside the round |
-| "Show photo" | Reveals a private card by setting `img.src` from `data-src` on click (zero bytes fetched beforehand; always resets to closed on the next card). | n/a |
 | Answer buttons (`1–4` hotkeys on desktop) | Submits the decision (`POST /answer`) with an idempotent retry key. If another administrator already answered the same card, shows their decision and moves on. | "Back" (`POST /back`) |
 | "Start verification" (Documents and Private content) | Draws a fixed verification sample (`POST /audit`). Shown only when the module reports `candidates >= audit.minimum` (60) and no sample is already drawn for the current rule (`audit.planned` empty), with no open round, no run in progress, and no check running or passed. Below `audit.minimum`, the card says "Too few photos to check yet (N of 60)" and offers no check; after an insufficient or paused check whose sample was drawn, the card says another learning round is needed first; with no sample and no fresh photos left, it says there are no new photos to check yet. | n/a |
 | "Turn on auto-hide" / "Turn off auto-hide" (Documents and Private content) | Shown only when `audit.state === "passed"` and `audit.enabled` is a boolean. Sends `POST /api/admin/training/<module>/toggle` with `{enabled, revision, retry}` and refreshes the dashboard on success or `409`. A passed check stays in "Suggestions only" until switched on; turning off stops new holds and keeps existing holds for explicit return in "Hidden by filter". | "Turn off auto-hide" / "Hidden by filter" |
 | "Later" / "Finish for today" | Closes the active round view without discarding saved answers. | n/a |
 | "Run history" → "Undo this run" / "Restore previous rule" | Lists automatic runs (`GET /runs`), reverses a run per group (`POST /runs/<id>/undo`, reporting restored counts and skipped reasons `laterEdit`, `laterUndo`, `changed`), or restores an earlier rule version (`POST /restore`). | n/a |
-| "Hidden by filter" (`#training-hidden`) | Lists photos auto-hidden by Documents or Private content (`GET /api/admin/training/hidden`), kept closed until "Show photo" (and closed again on logout or tab switch). "This is an ordinary photo" / "Return to the family album" (`POST /api/admin/training/hidden/return`) removes only that filter's hold, teaches the filter not to hide it again, pauses auto-hide for that filter until verified again (without stopping a check already running), and reports any photos still hidden for another reason. | Hide again on the album or Privacy check |
+| "Hidden by filter" (`#training-hidden`) | Lists photos auto-hidden by Documents or Private content (`GET /api/admin/training/hidden`), each photo shown directly (the list is emptied on logout). "This is an ordinary photo" / "Return to the family album" (`POST /api/admin/training/hidden/return`) removes only that filter's hold, teaches the filter not to hide it again, pauses auto-hide for that filter until verified again (without stopping a check already running), and reports any photos still hidden for another reason. | Hide again on the album or Privacy check |
 | "Other faces" (`#training-other-faces`) | Browse 24 groups per page with "Previous page" and "Next page". Lists unnamed face groups sorted by photo count (`GET /api/admin/people/other-faces`) showing up to 6 faces, photo and event counts, years, and frequent companions. No face starts ticked: the administrator ticks the faces they looked at, and a private face can be ticked only after "Show photo". "This is…" starts at a blank "Choose a person" and its Confirm stays disabled until a person is chosen; the family list is read when Other faces opens. Confirming "This is…" or "New person" (defaults to Relatives) confirms only ticked faces on the card and sends remaining faces to short rounds; non-naming actions (`later`, `not_relative`, `return`) omit `faces` and act on the whole group. On the Faces card, when `readerConfigured === false`, the page shows "No face reader set up." | "Not a relative" / face checks |
 | "Automatic naming" (`#training-autoname`) | Shows per-person honest audit bounds (`checked N of M, no errors, upper bound X%`) from `GET /api/admin/people/auto-name`. The upper bound is shown only once a check has finished; before that only the progress (`checked N of M needed`). A "Not sure" answer in a running check means that check cannot pass, and a new check is needed later. Before starting, optionally select "Apply this name automatically if the check passes". You can cancel this choice during verification. Otherwise turn it on yourself after the check passes. One confirmed error pauses automatic naming. The page marks system-assigned faces "Set by the system" with one-click "Remove name" (`POST /api/admin/people/auto-name/remove`). Each card says how many names the system set and how many faces no check has used yet (`audit.remaining`). "Show more system names" asks for the next page with `?member=…&offset=…` until `nextOffset` is null; after a removal the list starts again from the first page. After a failed or inconclusive check, "Start a new check" requires at least 100 fresh candidates. | "Turn off automatic naming" / "Remove name" |
 
@@ -117,7 +118,7 @@ For a folder of prints, open **Sort imports → Old photos**. The server suggest
 
 Names are optional. To add one later, open **Fix dates → Without a date**, select uploaded photos from the same event and choose **Add name**. You can also give a picture a year or an exact date when you learn it.
 
-Open **Private review** to see private thumbnails and compare saved exposure results. These thumbnails also load in the three comparison tabs. In **All waiting** each private preview stays covered until you open it. Viewing photos never approves them. Choose **Resume cleared imports** to return eligible pictures across all pages in one confirmation. See [Privacy check](privacy-check.md#recheck-earlier-imports).
+Open **Private review** to see private thumbnails and compare saved exposure results. Every tab, **All waiting** included, shows private thumbnails directly. Viewing photos never approves them. Choose **Resume cleared imports** to return eligible pictures across all pages in one confirmation. See [Privacy check](privacy-check.md#recheck-earlier-imports).
 
 Uploads held back when they were checked and not yet decided. Photos here are private: the album does not show them. See [Review inbox](../flows/review-inbox.md) for the work flow.
 
@@ -130,7 +131,6 @@ Uploads held back when they were checked and not yet decided. Photos here are pr
 | "Add them behind their photos" (another frame of a moment the album shows) | Adds each such upload as another photo of the series behind the album photo it repeats, with its people and place. Asks first. | "Undo this step" |
 | "Set aside all waiting photos (N)" | Sets aside every waiting upload on all pages. Shown only when no private review is pending. Asks first. | "Undo this step" |
 | "Previous page", "Next page", "Per page" | Page through cards (24, 48 or 96). Asks to clear a selection first. | n/a |
-| "Show private photo" | In All waiting, reveals one private card. | n/a |
 | Person buttons on a card, "Capture date" | Name who is in the photo; give a missing date. | n/a |
 | "Add to the album" | Adds one photo to the album with the chosen people. Needs at least one person and a date. Asks first and shows the photo. For a private photo the dialog asks you to confirm it is safe for everyone. | "Undo this step" |
 | "Set aside" | Sets one photo aside. Asks first only when several are selected. | "Undo this step" |
@@ -148,7 +148,6 @@ Proposals made by the checks that run on the home server: "Possible documents" a
 
 | Control | What it does | Undo |
 |---|---|---|
-| "Show private photos on this page", "Show private photo" | Loads the pictures of sensitive proposals. They stay covered until pressed. | n/a |
 | "Select all shown" | Selects the shown cards. | n/a |
 | "Hide selected" / "Hide from the album" / "Keep it hidden" | Hides the photos in the album. Asks first when several are selected. Closes the proposal for good. | Return it on "Hidden photos". A later manual scan can flag a visible photo again. |
 | "Keep selected" / "Keep for this check" | Clears only this check's hold. If a photo is still hidden for another reason (or manually), it stays hidden and the notice reports how many remain hidden; use "Hidden photos" for a global restore. Closes the proposal for good. | Hide it again in the event editor. A fresh check can flag it again. |
@@ -212,7 +211,7 @@ While cover questions are scored in the background, the screen asks again every 
 
 | Control | What it does | Undo |
 |---|---|---|
-| "Use cover 1", "Use cover 2", "Use cover 3", "Keep current cover" (keys `1–4`) | One card per choice the question offers, in the service's order: `first`, `second` and `third` show that photo and carry its number, `current` keeps the cover. Sends exactly that code (`POST /api/admin/training/covers/answer`). A private question keeps photos closed until "Show photo". | "Back" |
+| "Use cover 1", "Use cover 2", "Use cover 3", "Keep current cover" (keys `1–4`) | One card per choice the question offers, in the service's order: `first`, `second` and `third` show that photo and carry its number, `current` keeps the cover. Sends exactly that code (`POST /api/admin/training/covers/answer`). A private question shows its photos directly too. | "Back" |
 | "Not sure" | Answers `unsure`. | "Back" |
 | "Back" | Shown when the round says `canBack` (or, without it, after your own answer here). Retracts your latest answer: sends the round's `lastQuestion`, else the question you last answered on this page. | Answer again |
 | "Later", "Finish for today" | Pause the round: "Round paused. Your answers are saved." with "Continue round". The questions stay open. | "Continue round" |
