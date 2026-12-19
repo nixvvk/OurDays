@@ -759,6 +759,18 @@ class HTTPUploadTests(unittest.TestCase):
    with urllib.request.urlopen(urllib.request.Request(self.url+path,data=body,headers=headers)) as r:return r.status,r.read()
   except urllib.error.HTTPError as e:
    with e:return e.code,e.read()
+ def test_tv_trips_share_year_visibility(self):
+  trips=json.loads(self.req('/api/library')[1])['tripsUrl']
+  self.assertEqual(trips,'/api/library/trips')
+  def fetch():
+   code,body=self.req(trips)
+   self.assertEqual(code,200)
+   return json.loads(body)['events']
+  year=json.loads(self.req('/api/library/year/2025')[1])['events']
+  self.assertEqual(fetch(),year)
+  self.assertEqual([e['id'] for e in year],['base-event'])
+  self.assertEqual(self.req('/api/events/base-event',{'revision':0,'hiddenPhotos':['base-photo']})[0],200)
+  self.assertEqual(fetch(),[])
  def test_http_upload_publish_library_edit_and_origin(self):
   status,data=self.req('/api/uploads/batches',{'title':'HTTP trip'});self.assertEqual(status,201);b=json.loads(data)['id'];path='/api/uploads/batches/'+b
   body=photo(7);status,data=self.req(path+'/files',body=body,headers={'X-Upload-Id':'one','X-File-Name':'photo.jpg','Content-Type':'application/octet-stream'});self.assertEqual(status,202);i=json.loads(data)['id']
@@ -772,6 +784,8 @@ class HTTPUploadTests(unittest.TestCase):
   self.assertEqual(self.req(path+'/publish',{'photos':[{'id':i,'members':['anna'],'date':'2025-07-18'}]},headers={'Origin':'http://evil.example'})[0],403)
   status,data=self.req(path+'/publish',{'photos':[{'id':i,'members':['anna'],'date':'2025-07-18'}]});self.assertEqual(status,200,data);event=json.loads(data)['eventId']
   self.assertEqual(json.loads(self.req('/api/library')[1])['totalPhotos'],2)
+  # The title contains "trip", but this new upload is an ordinary event.
+  self.assertEqual([e['id'] for e in json.loads(self.req('/api/library/trips')[1])['events']],['base-event'])
   self.assertEqual(self.req('/api/events/'+event,{'revision':0,'notes':'New memory'})[0],200)
   self.assertEqual(self.req('/api/upload-media/'+i+'/full')[0],200)
   status,body=self.req('/api/events/'+event,{'revision':1,'hiddenPhotos':['upload-'+i]});self.assertEqual(status,200,body)

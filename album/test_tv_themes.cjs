@@ -115,3 +115,10 @@ test('TV design updates via SiteSettings.apply on open, wake, and Refresh', () =
   assert.equal(doc.documentElement.dataset.design, 'dark');
   assert.equal(doc.documentElement.dataset.festive, undefined);
 });
+
+test('Pressed mode uses the active text color even when accent equals the active fill',()=>{
+ const css=stripComments(fs.readFileSync(path.join(DIST, 'tv.css'),'utf8'));
+ assert.match(css,/\.filter\[aria-pressed=true\][^{]*\{[^}]*color:var\(--filter-active-text\)/);
+ assert.doesNotMatch(css,/\.filter\.mode\{[^}]*color:var\(--accent\)/);
+ assert.match(css,/\.filter\.mode\[aria-pressed=false\]\{color:var\(--accent\)/);
+});

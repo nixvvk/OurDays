@@ -39,6 +39,7 @@ The page calls only these addresses on the album origin, with no cookies and no 
 | Address | Used for |
 |---|---|
 | `/api/library` | The list of years with photo and event counts and the address of each year's data. Years with no photos are dropped. |
+| `/api/library/trips` | Trips across all years with the same visibility rules as the year view, if the catalog supports it. |
 | each year's address (`/api/library/year/YYYY`) | The events of a year. Up to three years load at the same time. |
 | `/api/album-edits` | The latest edits: titles, hidden photos, removed events. One snapshot is applied to every year. |
 | `/api/settings` | The album name, family members and their library names, so a settings change shows after "Refresh". |
@@ -159,7 +160,9 @@ The widget asks for two privileges: `internet` and `tv.inputdevice`. Background 
 - That TV rejected a home certificate authority and a `.local` name. A certificate from a public authority worked, and so did a plain HTTP address on the home network (which is unencrypted).
 - A TV that cannot resolve or trust the album address cannot open it. The Mac's trust does not carry over.
 - The launcher's reachability check cannot tell that the page loaded.
-- A large album loads year by year. "All years" and "Trips" load every year.
+- "All years" loads every year for ordinary browsing. In Trips it uses the single `/api/library/trips` response if the catalog advertises it, with a separate cache entry. Earlier services still work through the year list.
+- The remote moves browser focus to the highlighted control. Tab also works. The year row fades at edges with more years. Long selections show a count with full names available in the status description.
+- Pausing finishes the current crossfade immediately. OK, Enter or Space resumes playback.
 - The TV page and the launcher each use English only.
 
 ## Where the code is

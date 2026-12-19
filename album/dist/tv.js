@@ -115,7 +115,13 @@
   const shown=event.photos.length,stacked=event.stacked||0;
   return stacked>0?`${shown} (+${stacked})`:String(shown);
  }
- const core={visibleEvents,moveInGrid,stepFilterNav,initialFocus,statusCounts,cardBadge,dateRange,keyName};
+ function selectedLabel(names,mode){
+  if(!names.length)return '';
+  const label=(mode==='all'?'Only ':'')+names.join(mode==='all'?' + ':' or ');
+  if(label.length<=34)return label;
+  return mode==='all'?'Together only ('+names.length+')':'Any selected ('+names.length+')';
+ }
+ const core={selectedLabel,visibleEvents,moveInGrid,stepFilterNav,initialFocus,statusCounts,cardBadge,dateRange,keyName};
  if(typeof module==='object'&&module.exports){module.exports=core;return}
  root.TvCore=core;
 
@@ -155,6 +161,7 @@
   const [library,settings]=await Promise.all([getJSON('/api/library'),getJSON('/api/settings')]);
   if(token!==state.loadToken)return;
   state.settings=settings;
+  state.hasTrips=library.tripsUrl==='/api/library/trips';
   family=root.FamilyFilter.fromSettings(settings);
   root.SiteSettings.apply(document,settings);
   state.prefs=family.readPrefs(safeStorage());
@@ -172,7 +179,11 @@
  // Cache raw year data so changing a person can bring other photos back.
  // One edits snapshot applies to the whole result, including across years.
  async function loadEvents(year,token){
-  const entries=year===ALL?state.years:state.years.filter(y=>y.year===year);
+  // The trip feed is a separate cache entry. A filtered set must never
+  // substitute for a full year when the viewer switches back to All events.
+  const entries=year===ALL&&state.trips&&state.hasTrips?
+   [{year:'*trips',url:'/api/library/trips'}]:
+   year===ALL?state.years:state.years.filter(y=>y.year===year);
   const missing=entries.filter(y=>!state.cache.has(y.year));
   async function worker(){
    while(missing.length&&state.loadToken===token){
@@ -295,7 +306,7 @@
   const period=state.year===ALL?'All years':yearTitle(state.year);
   const kind=state.trips?'trip':'event';
   const chosen=new Set(state.people);
-  let who='';
+  let who='',detail='';
   if(state.mode==='groups'){
    const groups=family.nonEmptyGroups(),parts=[];
    let allOn=true;
@@ -308,11 +319,22 @@
    who=allOn?'':' · '+(parts.length?parts.join(', '):'No people groups');
   }else{
    const names=family.members.filter(m=>chosen.has(m.id)).map(m=>m.label);
-   who=names.length?' · '+(state.mode==='all'?'Only ':'')+names.join(state.mode==='all'?' + ':' or '):'';
+   who=names.length?' · '+selectedLabel(names,state.mode):'';
+   if(names.length)detail=' · '+(state.mode==='all'?'Only ':'')+names.join(state.mode==='all'?' + ':' or ');
   }
   const count=statusCounts(list,kind);
-  $('status').textContent=period+' · '+count+who;
+  const status=$('status');
+  status.textContent=period+' · '+count+who;
+  status.title=period+' · '+count+(detail||who);
+  status.setAttribute('aria-label',status.title);
  }
+ function yearEdges(){
+  const bar=$('years');
+  bar.classList.toggle('more-left',bar.scrollLeft>1);
+  bar.classList.toggle('more-right',bar.scrollLeft+bar.clientWidth<bar.scrollWidth-1);
+ }
+ $('years').addEventListener('scroll',yearEdges);
+ root.addEventListener('resize',yearEdges);
  function paintFocus(){
   document.querySelectorAll('.focus').forEach(n=>n.classList.remove('focus'));
   const selected=stripFor(state.year);
@@ -331,23 +353,33 @@
     state.zone==='years'?`▲ Trips & people (${family.nonEmptyGroups().length} groups)`:'▲ Years & filters';
   const active=inMembers?$('group-members').querySelector(`[data-member-index="${state.memberIndex}"]`):
    $(state.zone).children[tool?state.tool+1:state.zone==='years'?state.strip:state.eventIndex];
-  if(active){active.classList.add('focus');active.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'})}
+  if(active&&!player.open){
+   active.classList.add('focus');
+   if(document.activeElement!==active){
+    active.focus({preventScroll:true});
+    active.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'});
+   }
+  }
+  yearEdges();
  }
- async function selectYear(year,immediate=false){
+ async function selectYear(year,immediate=false,initial=false){
   const token=++state.loadToken;
   state.year=year;state.eventIndex=0;state.error=false;state.loading=true;
   state.events=[];$('events').replaceChildren();
-  $('status').textContent=year===ALL?'Loading all years…':`Loading ${yearTitle(year)}…`;
+  $('status').removeAttribute('aria-label');$('status').removeAttribute('title');
+  $('status').textContent=year===ALL?(state.trips?'Loading trips…':'Loading all years…'):`Loading ${yearTitle(year)}…`;
   if(!immediate)await new Promise(resolve=>setTimeout(resolve,250));
   if(token!==state.loadToken)return false;
   if(Date.now()-state.loadedAt>STALE_MS){state.cache.clear();state.loadedAt=Date.now()}
   try{
    const events=await loadEvents(year,token);
    if(token!==state.loadToken)return false;
-   state.events=events;renderEvents();paintFocus();return true;
+   state.events=events;
+   if(initial&&state.zone==='events')Object.assign(state,initialFocus(events));
+   renderEvents();paintFocus();return true;
   }catch(err){
    if(token===state.loadToken){
-    state.error=true;
+    state.error=true;if(state.zone==='events')state.zone='years';paintFocus();
     $('status').textContent='Could not load the album. Check the home server and press OK on the year to retry.';
    }
    return false;
@@ -376,7 +408,7 @@
    else if(key==='down'&&state.events.length)state.zone='events';
    else if(key==='ok'){
     if(state.strip===0){surprise();return}
-    if(state.error)selectYear(state.year,true);
+    if(state.error||state.year!==yearAt(state.strip))selectYear(yearAt(state.strip),true);
     else if(state.events.length)state.zone='events';
     else if(!state.loading)state.zone='filters';
    }else if(key==='back'){exitApp();return}
@@ -415,6 +447,7 @@
   Object.assign(player,{open:true,events,e:eventIndex,p:photoIndex,paused:false});
   $('browse').hidden=true;$('player').hidden=false;$('paused').hidden=true;
   for(const id of ['frame-a','frame-b']){$(id).classList.remove('show');$(id).removeAttribute('src')}
+  $('player').classList.remove('is-paused');$('player').focus({preventScroll:true});
   keepAwake(true);show(true);
  }
  function stop(){
@@ -469,6 +502,7 @@
   if(key==='left'){step(-1);return}
   if(key==='ok'||key==='playpause'){
    player.paused=!player.paused;$('paused').hidden=!player.paused;
+   $('player').classList.toggle('is-paused',player.paused);
    if(player.paused){clearTimeout(player.timer);const bar=$('progress-bar');bar.style.transition='none';bar.style.width='0'}else schedule(SLIDE_MS);
   }
  }
@@ -478,6 +512,18 @@
  function exitApp(){try{if(root.tizen)root.tizen.application.getCurrentApplication().exit()}catch(e){}}
  function registerKeys(){try{if(root.tizen)['MediaPlayPause','MediaPlay','MediaPause'].forEach(k=>root.tizen.tvinputdevice.registerKey(k))}catch(e){}}
 
+ // Tab and assistive technology can move DOM focus independently of the remote.
+ $('browse').addEventListener('focusin',event=>{
+  const button=event.target;
+  if(button.classList.contains('focus')||player.open)return;
+  const data=button.dataset;
+  if(data.tool!==undefined){state.zone='filters';state.tool=+data.tool}
+  else if(data.memberIndex!==undefined){state.zone='members';state.memberIndex=+data.memberIndex}
+  else if(data.strip!==undefined){state.zone='years';state.strip=+data.strip}
+  else if(data.event!==undefined){state.zone='events';state.eventIndex=+data.event}
+  else return;
+  paintFocus();
+ });
  document.addEventListener('keydown',event=>{
   const key=keyName(event);if(!key)return;
   event.preventDefault();
@@ -512,6 +558,7 @@
   if($('group-members'))$('group-members').hidden=true;
   state.openGroup=null;
   try{
+   $('status').removeAttribute('aria-label');$('status').removeAttribute('title');
    $('status').textContent='Loading the album…';
    await loadYears(token);
    if(token!==state.loadToken)return;
@@ -521,10 +568,7 @@
    const year=valid(state.year)?state.year:state.years[0].year;
    if(!valid(state.previousYear))state.previousYear=state.years[0].year;
    state.strip=stripFor(year);state.zone='events';state.eventIndex=0;
-   await selectYear(year,true);
-   if(token!==state.loadToken)return;
-   Object.assign(state,initialFocus(state.events));
-   paintFocus();
+   await selectYear(year,true,true);
   }catch(err){if(token===state.loadToken)$('status').textContent='Could not reach the album. Check that the home server is on, then press OK.'}
  }
  function resume(){

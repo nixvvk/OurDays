@@ -156,8 +156,14 @@ Saves a change to one event. The id is percent-decoded. An old id that the archi
 ### GET /api/library
 
 - Who: anyone. Needs uploads.
-- Response: the catalog for the home page: the archive manifest with `years` replaced by `[{"year", "url": "/api/library/year/<year>", "photos", "events", "facets", "places"}]`, plus `totalPhotos`, `totalEvents` and `uploads: true`. Counts leave out hidden photos, photos deleted for good and removed events.
+- Response: the catalog for the home page: the archive manifest with `years` replaced by `[{"year", "url": "/api/library/year/<year>", "photos", "events", "facets", "places"}]`, plus `totalPhotos`, `totalEvents`, `tripsUrl` and `uploads: true`. Counts leave out hidden photos, photos deleted for good and removed events.
 - Codes: `200`; `503` for any failure.
+
+### GET /api/library/trips
+
+- The album advertises this read-only route in `tripsUrl` when uploads are available.
+- It returns `{"events": [...]}` across years, restricted to trips with visible photos. It uses the year response rules for hidden photos, rotations, covers and stacks.
+- The response uses HTTP 200 on success or 503 if the library cannot be read.
 
 ### GET /api/library/year/<yyyy>
 

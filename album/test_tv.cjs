@@ -204,3 +204,13 @@ test('An album before its first member shows no sample names and keeps untagged 
   assert.equal(visibleEvents(events,{},{people,mode:'groups',prefs,filter}).length,1);
  }
 });
+
+test('TV selection summary keeps short names and counts long selections in either mode',()=>{
+ const {selectedLabel}=require('./dist/tv.js');
+ assert.equal(selectedLabel([], 'any'),'');
+ assert.equal(selectedLabel(['A','B'],'any'),'A or B');
+ assert.equal(selectedLabel(['A','B'],'all'),'Only A + B');
+ const many=Array.from({length:20},(_,i)=>'Example '+i);
+ assert.equal(selectedLabel(many,'any'),'Any selected (20)');
+ assert.equal(selectedLabel(many,'all'),'Together only (20)');
+});
