@@ -28,7 +28,7 @@ a second computer before importing a large library. Keep your originals.
   the album can view photos. HTTP sends data and passwords unencrypted.
   Sign in on the album computer or use trusted HTTPS. Never forward a port.
 
-• Mac. Preview 4 targets Apple Silicon and macOS 14+. It has an ad hoc
+• Mac. Preview 4.1 targets Apple Silicon and macOS 14+. It has an ad hoc
   signature and is not notarized. Choose Apple Photos, Google Takeout
   or a local folder. Sending unlabelled photos for private review requires
   a compatible album. The reader depends on Apple's Photos layout and can
@@ -37,7 +37,7 @@ a second computer before importing a large library. Keep your originals.
   name, link to someone in the album, skip it or choose Create new
   member. Creation starts off and requires administrator sign-in.
 
-• Windows. Preview 4 for x64 is unsigned. Use one folder with all the
+• Windows. Preview 4.1 for x64 is unsigned. Use one folder with all the
   Takeout ZIP parts, an extracted export or an ordinary photo folder.
   Keep JSON files with the images. Review people and dates before sending.
   Sending unlabelled photos requires a compatible album. Check the
@@ -53,9 +53,10 @@ a second computer before importing a large library. Keep your originals.
   Automatic naming requires a separate decision for each person.
 
 • Trips. For photos without GPS, the album may use other shots from
-  the same camera. Use the preview in Homes and trips to review uncertain
-  photos. A trip with just one photo appears only in Trips until you
-  confirm it for the timeline and TV.
+  the same camera. Open Homes and trips → Photos to decide to review
+  uncertain photos. You can undo the last choice or batch. A trip with
+  just one photo appears only in Trips until you confirm it for the
+  timeline and TV.
 
 • Recovery. A database copy alone omits pictures. Keep settings, originals,
   archive files, the database and optional worker data together on a second
@@ -95,7 +96,7 @@ Our Days · Обмеження попередньої версії
   шифрування. Входьте на комп’ютері з альбомом або через довірене
   HTTPS-з’єднання. Не відкривайте порт в інтернет.
 
-• Mac. Preview 4 для Apple Silicon і macOS 14+ має локальний підпис.
+• Mac. Preview 4.1 для Apple Silicon і macOS 14+ має локальний підпис.
   Застосунок не пройшов нотаризацію Apple. Виберіть Фото Apple,
   Google Takeout чи звичайну папку. Для приватного перегляду фото без
   імен потрібен сумісний альбом. Оновлення системи може змінити формат
@@ -106,7 +107,7 @@ Our Days · Обмеження попередньої версії
   «Створити нового учасника». За замовчуванням створення вимкнено.
   Щоб додати учасників, увійдіть як адміністратор.
 
-• Windows. Preview 4 для x64 не має цифрового підпису. Виберіть теку
+• Windows. Preview 4.1 для x64 не має цифрового підпису. Виберіть теку
   з усіма ZIP-частинами одного експорту Takeout, розпакований експорт
   або звичайну теку з фото. Зберігайте файли JSON поруч із фото.
   Перевірте імена й дати перед надсиланням. Для фото без імен потрібен
@@ -123,10 +124,11 @@ Our Days · Обмеження попередньої версії
   Автоматичне додавання імен вмикають окремо для кожної людини.
 
 • Подорожі. Якщо у фото немає GPS-координат, альбом може врахувати
-  інші знімки з тієї самої камери. Перевірте сумнівні фото під час
-  попереднього перегляду в розділі «Доми та поїздки». Подорож з одним
-  фото видно лише в розділі «Подорожі». Після підтвердження вона
-  з’явиться на часовій шкалі й на ТБ.
+  інші знімки з тієї самої камери. Перевірте сумнівні знімки в розділі
+  «Доми та поїздки» → «Фото для розгляду». Останню дію можна скасувати
+  для одного фото або для всієї добірки. Подорож з одним фото видно
+  лише в розділі «Подорожі». Після підтвердження вона з’явиться на
+  часовій шкалі й на ТБ.
 
 • Відновлення. Окрема копія бази даних не містить знімків. Збережіть
   на іншому приватному диску налаштування, оригінали, архів, базу даних
