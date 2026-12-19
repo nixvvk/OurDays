@@ -910,7 +910,10 @@ Type only	Лише тип
 Mixed: needs split · Home	Змішана подія, потрібен поділ · Вдома
  · Away	 · У подорожі
  · No location data	 · Без даних про місце
-Mixed groups kept	Збережено змішаних груп
+ · Left as they are 	 · Залишено без змін 
+ — no home is set for 	 — для дат 
+. Add a home for these dates, then preview again.	 не вказано дім. Додайте дім для цих дат і перегляньте ще раз.
+ — only one photo has a location, so the kind stays as it is.	 — місце відоме лише для одного фото, тому тип не змінено.
 Photos moving to another event ·	Фото, що перейдуть до іншої події ·
 Events	Події
 Trips	Поїздки

@@ -746,12 +746,15 @@ async function previewHomes(choices={},page=0){
   $('#homes-preview-title').textContent=`Photos moving to another event · ${result.moved}`;
   const trips=Number.isInteger(result.tripsAfter)?` · Trips ${result.tripsBefore} → ${result.tripsAfter}`:'';
   $('#homes-preview-detail').textContent=`Events ${result.before} → ${result.after}`+trips+
-   (result.typeOnly?` · Type only ${result.typeOnly}`:'')+(result.mixed?.length?` · Mixed groups kept ${result.mixed.length}`:'');
-  if(result.mixed?.length){
+   (result.typeOnly?` · Type only ${result.typeOnly}`:'')+(result.kept?.length?` · Left as they are ${result.kept.length}`:'');
+  if(result.kept?.length){
    const list=document.createElement('ul');
-   for(const g of result.mixed){
+   for(const g of result.kept){
     const row=document.createElement('li');
-    row.textContent=`${g.title} — Mixed: needs split · Home ${g.home} · Away ${g.away} · No location data ${g.unknown}`;
+    const days=g.start===g.end?g.start:`${g.start} – ${g.end}`;
+    row.textContent=g.reason==='noHome'?`${g.title} — no home is set for ${days}. Add a home for these dates, then preview again.`:
+     g.reason==='tooFew'?`${g.title} — only one photo has a location, so the kind stays as it is.`:
+     `${g.title} — Mixed: needs split · Home ${g.home} · Away ${g.away} · No location data ${g.unknown}`;
     list.append(row);
    }
    $('#homes-preview-detail').append(list);

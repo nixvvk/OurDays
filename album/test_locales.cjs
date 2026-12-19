@@ -781,7 +781,7 @@ for(const lang of ['en','uk']){
    if(url==='/api/admin/homes')return status404
     ?{ok:false,status:404,json:async()=>({error:'Not found'})}
     :{ok:true,status:200,json:async()=>({homes:[{id:'h1',name:'Base',place:'Harbour Town',lat:10.5,lon:20.5,from:'2023-01-01',until:null}],grouping:{awayKm:50,bridgeKm:25,weeklyHomeGroups:true},undo:undoKey})};
-   if(url==='/api/admin/homes/preview')return {ok:true,status:200,json:async()=>({before:42,after:39,tripsBefore:0,tripsAfter:2,moved:11,ticket:'tk-h1'})};
+   if(url==='/api/admin/homes/preview')return {ok:true,status:200,json:async()=>({before:42,after:39,tripsBefore:0,tripsAfter:2,moved:11,ticket:'tk-h1',kept:[{id:'e1',title:'Coast',reason:'noHome',start:'2017-06-01',end:'2017-06-03',home:0,away:0,unknown:2},{id:'e2',title:'Lake',reason:'mixed',start:'2019-01-01',end:'2019-01-01',home:1,away:1,unknown:0}]})};
    if(url==='/api/admin/homes/apply'){
     if(conflictOnApply)return {ok:false,status:409,json:async()=>({error:'Changed'})};
     undoKey='u-h1';
@@ -791,6 +791,8 @@ for(const lang of ['en','uk']){
    return {ok:true,status:200,json:async()=>({})};
   };
   ctx.setTimeout=fn=>1;ctx.clearTimeout=()=>{};
+  ctx.document.createElement=()=>({textContent:'',items:[],append(...c){this.items.push(...c)}});
+  node('#homes-preview-detail').append=function(list){this.textContent+=' '+list.items.map(i=>i.textContent).join(' ')};
   await ctx.loadHomes();
   assert.equal(node('#admin-homes').hidden,false);
   assert.equal(awayInput.value,50);
@@ -841,6 +843,7 @@ for(const lang of ['en','uk']){
   assert.match(node('#homes-preview-title').textContent,/11/);
   assert.match(node('#homes-preview-detail').textContent,/42.*39/);
   assert.match(node('#homes-preview-detail').textContent,lang==='uk'?/Поїздки 0 → 2/:/Trips 0 → 2/);
+  assert.match(node('#homes-preview-detail').textContent,lang==='uk'?/Залишено без змін 2.*Coast — для дат 2017-06-01 – 2017-06-03 не вказано дім/:/Left as they are 2.*Coast — no home is set for 2017-06-01 – 2017-06-03/);
   assert.equal(paste('homeLon','10.02, 11.03'),true);
   assert.equal(node('#homes-preview').hidden,true);
   assert.equal(await ctx.applyHomes(),false);
