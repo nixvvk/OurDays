@@ -382,11 +382,21 @@ def regroup(db, uploads, group, homes, hidden, choices=None):
     return counts,original,result
 
 
+def inputs(db):
+    """Everything a regroup reads from the database: events, grouping rules, hidden and removed photos, manual
+    edits, stacks, series and covers, and the undo slot. The revision triggers bump these keys on every change.
+    Background work that touches nothing here (face and pet recognition, privacy checks, thumbnails, logs) must not
+    turn an answer into a conflict: on a busy album that made every answer fail."""
+    return digest(db.execute("""SELECT key,value FROM settings WHERE key LIKE 'grouping.%' OR key IN ('generation',
+        'revision.uploads','revision.edits','revision.grouping','revision.holds','revision.purged','revision.removed',
+        'revision.stacks','revision.covers') ORDER BY key""").fetchall() + db.execute('SELECT token FROM home_undo').fetchall())
+
+
 def change(admin, db, action, body, stamp, *, retry=3):
     uploads = getattr(admin.store,'uploads',None)
     if not uploads:
         raise LookupError('Event not found')
-    version = db.execute('PRAGMA data_version').fetchone()
+    version = inputs(db)
     row = db.execute('SELECT token FROM home_undo').fetchone()
     if action=='get':
         return dict(settings(db, uploads),undo=row[0] if row else None)
@@ -457,7 +467,7 @@ def change(admin, db, action, body, stamp, *, retry=3):
         if action=='preview':
             return dict(counts,ticket=ticket)
         db.execute('BEGIN IMMEDIATE')
-        if db.execute('PRAGMA data_version').fetchone()!=version:
+        if inputs(db)!=version:
             # Recalculate outside the transaction. Every attempt still needs the original ticket.
             db.rollback()
             if retry:

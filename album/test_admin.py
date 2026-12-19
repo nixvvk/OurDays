@@ -7651,7 +7651,8 @@ class HeldInboxTests(AdminBase):
    return result
   with patch.object(home_rules,'regroup',side_effect=regroup):
    code,receipt=self.request(api+'apply',dict(body,ticket=preview['ticket']))
-  self.assertFalse(pending)
+  # A quality score touches nothing a regroup reads, so the apply goes through on the first calculation.
+  self.assertEqual(pending,[True])
   self.assertEqual(code,200,receipt)
  def test_pending_checkpoints_do_not_starve_home_apply(self):
   from hosting import home_rules
@@ -7741,6 +7742,31 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.request(api+'/undo',dict(undo=q['undo']))[0],200)
   self.assertEqual(snap(),start)
   self.assertEqual(self.request(api)[1]['suggestedCount'],14)
+ def test_trip_answers_go_through_while_the_album_works_in_the_background(self):
+  # On a busy album, recognition and pet checks commit all the time. An answer was refused as stale on every try.
+  from hosting import home_rules
+  api,snap,rule=self.trip_question_fixture(3)
+  u=self.server.uploads;original=home_rules.regroup
+  def busy(key):
+   def run(*args,**kwargs):
+    with opened(u.db) as other:other.execute("INSERT INTO settings VALUES(?,'1','') ON CONFLICT(key) DO UPDATE SET value=value+1",(key,))
+    return original(*args,**kwargs)
+   return run
+  q=self.request(api)[1];r=q['rows'][0]
+  with patch('hosting.home_rules.regroup',side_effect=busy('revision.people')):
+   code,done=self.request(api+'/apply',dict(photo=r['photo'],choice=r['suggested'],version=q['version']))
+  self.assertEqual(code,200,done);self.assertEqual(done['changed'],1)
+  self.assertIn(r['photo'],[p['id'] for p in json.loads(snap()['uploaded-event-coast'])['photos']])
+  q=self.request(api)[1]
+  with patch('hosting.home_rules.regroup',side_effect=busy('revision.people')):
+   code,done=self.request(api+'/apply',dict(all=True,version=q['version']))
+  self.assertEqual(code,200,done);self.assertEqual(done['changed'],2)
+  # A change to what a regroup reads (here, the events) still stops the answer, and nothing moves.
+  self.assertEqual(self.request(api+'/undo',dict(undo=done['undo']))[0],200)
+  q=self.request(api)[1];r=q['rows'][0];before=snap()
+  with patch('hosting.home_rules.regroup',side_effect=busy('revision.uploads')):
+   code,_=self.request(api+'/apply',dict(photo=r['photo'],choice=r['suggested'],version=q['version']))
+  self.assertEqual(code,409);self.assertEqual(snap(),before)
  def test_trip_question_all_uses_server_picks_with_no_page_or_request_body_limit(self):
   api,snap,rule=self.trip_question_fixture(501)
   start=snap()
