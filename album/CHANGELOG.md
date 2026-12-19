@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-19 — Let trip answers through while the album works in the background
+- **What:** In Homes and trips → Photos to decide, "Apply choice" and "Add all to suggested trips" work again while the album is busy. An answer is refused only when something grouping depends on changed: events, grouping rules, hidden or removed photos, manual edits, stacks, series or covers. That check runs again under the write lock, and a placement is never retried.
+- **Why:** The maintainer found that every answer reloaded the page with "The album changed" and nothing moved. Recognition, pet and privacy checks write to the album all the time, and any write counted as a change.
+- **Checked:** 716 album tests, all interface suites, the documentation check, a test that reproduces the maintainer's failure, and a test for an event edited just before the regroup. No real photos.
+- **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
+- **Deployed:** not yet.
+
+## 2026-12-19 — Keep faces in view on album and TV covers
+- **What:** Covers in the album feed, on the event page and on the TV keep the people in frame. The album works out one focus point per photo from the faces it has found, fits the whole group when it can, and otherwise keeps the larger faces. Tiny background faces do not pull the crop. A focus or cover chosen by hand always wins. Photos without faces lean towards their main subject, else the upper third. The TV now crops for its real 16:9 card and again after a resize.
+- **Why:** The maintainer saw covers that cut off faces and were centred on the middle of the photo.
+- **Checked:** 716 album tests, all interface suites, the TV in Chrome, rotation and resize cases, and the documentation check. Only one point per photo reaches the album, never face boxes or names. No real photos, no physical TV.
+- **Requested by:** maintainer. **Done by:** Astra; reviewed by Claude.
+- **Deployed:** not yet.
+
 ## 2026-12-19 — Open visible photos full size in Pets and training rounds
 - **What:** "Open full size" in Pets and in training rounds shows the photo again. The admin media route now also serves photos in events that are in the album, to administrators only. Photos deleted for good are still refused.
 - **Why:** The maintainer found a broken image in the Pets viewer in Preview 4.1. The route served hidden photos only, and the earlier test checked only the address.
