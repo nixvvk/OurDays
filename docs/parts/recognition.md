@@ -3,15 +3,15 @@ title: People recognition worker
 summary: What the optional face-recognition worker reads, stores and never sends out, which commands and models it needs, how its suggestions reach the admin page, and how it is evaluated.
 type: part
 audience: [family, developer, agent]
-sources: [album/recognition/README.md, album/recognition/opencv.py, album/recognition/models.py, album/recognition/build_index.py, album/recognition/indexer.py, album/recognition/matcher.py, album/recognition/incremental.py, album/recognition/sources.py, album/recognition/named.py, album/recognition/questions.py, album/recognition/guided.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/checks.py, album/recognition/prepare_checks.py, album/recognition/nearcopy.py, album/recognition/evaluation.py, album/recognition/benchmark.py, album/recognition/trial.py, album/recognition/parity.py, album/recognition/standin.py, album/recognition/rebuild_check.py, album/hosting/shared_edits.py]
-verified: f4e97d8
+sources: [album/recognition/README.md, album/setup_readers.py, album/readers.py, album/hosting/people_live.py, album/hosting/people_worker.py, album/hosting/people_generation.py, album/hosting/people_input.py, album/hosting/auto_name.py, album/hosting/face_audit.py, album/hosting/other_faces.py, album/hosting/forget.py, album/hosting/forget_history.py, album/recognition/opencv.py, album/recognition/models.py, album/recognition/build_index.py, album/recognition/indexer.py, album/recognition/matcher.py, album/recognition/incremental.py, album/recognition/sources.py, album/recognition/named.py, album/recognition/questions.py, album/recognition/guided.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/checks.py, album/recognition/prepare_checks.py, album/recognition/nearcopy.py, album/recognition/evaluation.py, album/recognition/benchmark.py, album/recognition/trial.py, album/recognition/parity.py, album/recognition/standin.py, album/recognition/rebuild_check.py, album/hosting/shared_edits.py]
+verified: bdb664e
 ---
 
 # People recognition worker
 
-The recognition worker is optional. It can run as a separate background process for the service or as a standalone tool. It finds faces in the album's visible photos and builds a private index that lets the admin page suggest "this face looks like Anna". A suggestion needs an administrator’s confirmation. An administrator can separately [enable automatic names](../flows/people.md#turn-on-names-for-one-person) for a person who passes a blind check.
+The recognition worker finds faces in the album's visible photos (and finished, cleared unlabelled imports) and builds a private local index so the admin page can suggest "this face looks like Anna". Every suggestion needs an administrator's confirmation; an administrator can separately [enable automatic names](../flows/people.md#turn-on-names-for-one-person) for a person who passes a 100-sample blind check.
 
-The worker is off by default. A fresh album has no index, and the People tools stay hidden until a populated index exists.
+On a standard installation (`album/setup_readers.py` or `scripts/album-service.py install` on macOS, Linux and Windows with 64-bit CPython 3.12+), the worker is **provisioned and enabled automatically** in `~/.ourdays-readers`, refreshing face generations in the background while the album stays online (`hosting/people_live.py`). Installations configured with `--manual-readers` skip the download and keep recognition off unless an administrator runs the standalone offline indexer or supplies `OURDAYS_FACE_PYTHON` and `OURDAYS_FACE_MODELS`. A fresh empty album hides the People review queue until photos are indexed.
 
 ## What it does
 
@@ -35,8 +35,8 @@ The live reader also accepts finished, explicitly unlabelled imports once docume
 | Item | Detail |
 |---|---|
 | Reads | The "full" image file of each visible photo (`Admin.file_of(photo, "full")`), the family member list and aliases, the photo tags (`people`, `selections`), event numbers and years. Hidden photos and photos in removed events are skipped. |
-| Stores in the index (`<album database>.people.sqlite3`) | Per photo: a stamp (`<size>-<mtime_ns>`) and the number of faces found. Per face: box (`x`, `y`, `w`, `h` as fractions of the picture), a `strong` flag, the 128-number vector, a group number. Links between faces (`edge`, score at least 0.43) and library hints (`hint`). A random `generation` string that changes at every successful build. |
-| Stores in the album database | Only decisions and positions: `person_choice`, `person_exclusion`, `person_face`, `person_face_link`, `person_check`, `person_check_run`, `person_birthday`. No vectors and no images. See [data model](../reference/data-model.md). |
+| Stores in sidecar index files | Live background mode (`hosting/people_live.py`, `hosting/people_generation.py`): caches per-photo detections and 128-float vectors in `<album database>.readings-v2.sqlite3`, caches rankings (no vectors) in `<album database>.readings-v2.links.sqlite3`, and publishes immutable generation files `<album database>.people-v2-<32-hex>.sqlite3` tracked in `people_generation` (`active`, `previous`). Standalone manual mode (`recognition.build_index`): writes `<album database>.people.sqlite3`. Each index records per-photo stamps (`<size>-<mtime_ns>`), normalized face boxes (`x`, `y`, `w`, `h`), a `strong` flag, 128-float vectors, group numbers, similarity links (`edge`, score at least 0.43), library hints (`hint`), and a random `generation` token. |
+| Stores in the album database | Only decisions, positions, audit state and generation pointers (`person_choice`, `person_exclusion`, `person_face`, `person_face_link`, `people_generation`, `person_check`, `person_check_run`, `person_birthday`, `person_audit`, `person_sample`, `person_system`, `person_rejected`, `person_other`, `person_request`, `person_forgotten`, `forget_applied`, `forget_history`). No vectors and no images. A separate private Forget ledger lives in `recognition-history/forget-<sha256>.sqlite3`. See [data model](../reference/data-model.md). |
 | Never sent out | Vectors, crops and paths. The worker reads image bytes with the local OpenCV and writes numbers only. The service shows a face crop or a photo with a frame only to a signed-in administrator on the home network (`GET /api/admin/people/{face}/crop` and `.../picture`, header `Cache-Control: private, no-store`). |
 
 Keep the index outside the web root and outside cloud sync. It is a biometric index. It is not part of the built-in database backup. Decisions are, because they live in the album database.
@@ -58,8 +58,10 @@ The worker also needs Python 3.12 or later, NumPy and an OpenCV build with `Face
 2. **Link.** `recognition.indexer.link` runs after the scan.
    - A face is a reference when it is `strong`, is the only detection in its photo, and its photo has exactly one tagged member. Those faces get a library hint: the best member for every other face, kept only if the score is at least 0.30 and three references from three different events support it (`Gallery.rank`).
    - Faces are grouped into complete-link clusters of at most 12 faces, with at most one face per photo. Two faces in the same event need similarity at least 0.50, faces from different events at least 0.56 (`clusters`).
-3. **Replace.** `recognition.build_index.build` works on a temporary copy, checks the album did not change during the run (`Admin.fingerprint`), then replaces the old index in one step. Build only while the album is stopped.
-4. **Suggest.** The running service (`PeopleReview` in `album/hosting/shared_edits.py`) reads the index and the current decisions, and recomputes suggestions after every decision. See [People flow](../flows/people.md) for the exact rules.
+3. **Publish or replace.**
+   - **Live online mode (default with `setup_readers.py`):** `hosting/people_live.Live` and `hosting/people_worker.Reader` run through the background `processing_job` queue while the album stays online. New or changed photos are read into `.readings-v2.sqlite3`, `recognition.plan` computes deterministic cards and recurring groups using `.readings-v2.links.sqlite3`, and `people_generation.prepare` writes a fresh `.people-v2-<token>.sqlite3` sidecar and atomically advances `people_generation` (`active` and rollback `previous`). If an album edit changes the face-input snapshot mid-run, the stale pass is discarded and retried automatically after 60 seconds.
+   - **Standalone offline mode (`--manual-readers`):** `recognition.build_index.build` works on a temporary copy, checks the album did not change during the run (`Admin.fingerprint`), and atomically replaces `<db>.people.sqlite3`. Run standalone `build_index` only while the album is stopped.
+4. **Suggest.** The running service (`PeopleReview` in `album/hosting/shared_edits.py`) reads the active generation or standalone index and the current decisions, and recomputes suggestions after every decision. See [People flow](../flows/people.md) for the exact rules.
 
 ### The matching rule (`recognition.matcher.Gallery`)
 
@@ -141,16 +143,17 @@ Nothing here proves the service is accurate. Counts measure workload. The tools 
 
 - [Admin page](admin-page.md): shows the queue and sends decisions.
 - [Album service](album-service.md): `PeopleReview` reads the index; `Store.confirmed_names` overlays confirmed names; `Admin.members` and `Admin.add_relative` manage the family list.
-- [Import flow](../flows/import.md): imported photos are not in the index until the worker runs again. The page shows how many are waiting (`waitingIndex`).
+- [Import flow](../flows/import.md): with the live background reader enabled, new imports are queued automatically in `processing_job` (`faces` stage); on manual offline installations, imported photos wait until `recognition.build_index` runs again. The page shows how many visible imports are not yet in the active index (`waitingIndex`).
 - [Series flow](../flows/series.md): the compact pass can read face boxes (never vectors) from the index to compare framing.
 - [Privacy check](privacy-check.md): a separate optional worker for sensitive pictures. The two do not share files.
 
 ## Limits
 
-- Needs the album stopped while indexing. Do not run two workers on the same album directory.
-- A photo that cannot be read fails the whole run. The previous index stays in use.
-- Comparisons grow quadratically with the number of usable faces. A second copy of the index is held during a build.
-- A new photo needs an index update before it can appear in review.
+- Cross-platform on macOS, Linux and Windows (64-bit CPython 3.12+ with `numpy` and `opencv-python-headless`).
+- Live background indexing (`people_live.py`) runs online while the album serves requests; standalone manual `recognition.build_index` requires the album stopped so two writers never touch the same directory at once.
+- In standalone `build_index`, a photo that cannot be read fails the run and keeps the previous index; in the incremental reader (`recognition.read`), an unreadable image records an empty face list for that file stamp without discarding prior readings.
+- Comparisons grow quadratically with the number of usable faces. Active and rollback generation files stay on disk together until retired generations are swept.
+- A new photo appears in review once its background face job (or manual `build_index` run) publishes a new generation.
 - A detector can miss a tagged person. A single tag plus one detected face is a provisional label.
 - Discovery cards sample at most 12 faces, one per photo. Only "Other faces" requires two events for a new group.
 - The index is tied to one model version. A different model needs a new index file.

@@ -4,12 +4,15 @@ summary: Install a new home album at sign-in, verify it, update it safely, and r
 type: part
 audience: [family, developer, agent]
 sources: [scripts/album-service.py, scripts/home_service/erase.py, scripts/home_service/manager.py, scripts/home_service/recovery.py, scripts/home_service/metadata.py, scripts/home_service/maintenance.py, scripts/home_service/native.py, scripts/home_service/host.py, scripts/home_service/runner.py, scripts/test-album-service.py, album/setup_readers.py, album/readers.py]
-verified: 45e1ecd
+verified: bdb664e
 ---
 
 # Start Our Days automatically
 
-Preview for a **new album on one computer**. One installation per operating-system account. Start with a fictional family and an empty private folder. Keep an existing managed server on its own deployment procedure. This command refuses an existing data folder. It does not convert an older installation.
+Preview for a **new album on one computer**. One installation per operating-system account. Start with a fictional family and an empty private folder. Keep an existing managed server on its own deployment procedure.
+
+> [!IMPORTANT]
+> **Choose your launch mode at Step 1.** `scripts/album-service.py install` creates its own isolated Python environment, runs `album/setup_readers.py`, and **refuses an existing non-empty destination folder** (such as `~/OurDaysAlbum` created by an earlier manual `home_album.py` run). Do not run `home_album.py` first if you want this automatic background service; for a foreground terminal-only album instead, follow [`album/SETUP.md`](../album/SETUP.md). This installer does not convert an older manual installation.
 
 ## First install
 

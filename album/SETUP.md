@@ -2,7 +2,10 @@
 
 This starts a family album on a computer at home. Phones, computers and the TV on the same home network open it in a browser; the Our Days apps send photos to it. Nothing leaves your home.
 
-**Try it first.** For a temporary fictional album only, run `python3 scripts/try-demo.py --install` from the repository root (`py scripts\try-demo.py --install` on Windows). This installs the declared image packages temporarily. Stop with Ctrl+C. For a persistent family album follow the steps below.
+**Try it first.** For a temporary fictional album only, run `python3 scripts/try-demo.py --install` from the repository root (`py scripts\try-demo.py --install` on Windows). This installs the declared image packages temporarily. Stop with Ctrl+C. For a persistent family album, choose how it should start **before** creating any album folder:
+
+- **Automatic background service (starts at sign-in or boot):** Prepare `config/family.json` ([Step 2](#2-describe-your-family)), then go directly to [Start Our Days automatically](../docs/Home-service.md) and run `python3 scripts/album-service.py install` from the repository root. **Do not run `home_album.py` first** — `album-service.py install` provisions its own isolated runtime and readers and refuses an existing non-empty `OurDaysAlbum` folder.
+- **Foreground manual run (start and stop in a terminal):** Follow Steps 1–3 below (`setup_readers.py`, `config/family.json`, then `home_album.py`).
 
 **Before signing in**, use the loopback address on the album computer or a trusted HTTPS endpoint. The default uses unencrypted HTTP. [Built-in HTTPS](#built-in-https) is optional. A person on the network may see passwords or photos. Keep this on a trusted network, with no public port.
 
@@ -50,7 +53,7 @@ Each upgrade can leave an older environment under `~/.ourdays-readers`. Keep the
 | --- | --- | --- | --- |
 | [OpenCV YuNet](https://huggingface.co/opencv/face_detection_yunet) (`face_detection_yunet_2023mar.onnx`) | Local face detection | 233 kB | MIT |
 | [OpenCV SFace](https://huggingface.co/opencv/face_recognition_sface) (`face_recognition_sface_2021dec.onnx`) | Local face comparison | 38.7 MB | Apache-2.0 |
-| [Xenova CLIP ViT-B/32](https://huggingface.co/Xenova/clip-vit-base-patch32) (`text_model.onnx`, `vision_model.onnx`, `tokenizer.json`) | Local scene, document and screenshot cues | 608 MB | MIT (see [OpenAI CLIP](../THIRD-PARTY-NOTICES.md#people-and-screening-tools)) |
+| [Xenova CLIP ViT-B/32](https://huggingface.co/Xenova/clip-vit-base-patch32) (`text_model.onnx`, `vision_model.onnx`, `tokenizer.json`; setup can also precompute `clip/prompts.f32` alongside `vision_model.onnx`) | Local scene, document and screenshot cues | 608 MB | MIT (see [OpenAI CLIP](../THIRD-PARTY-NOTICES.md#people-and-screening-tools)) |
 | [NudeNet 3.4.2](https://pypi.org/project/nudenet/3.4.2/) (`320n.onnx`, in the publisher's PyPI wheel) | Local exposure region checks | 12.2 MB | Unclear (PyPI says MIT; repo says GNU AGPL-3 — see [notices](../THIRD-PARTY-NOTICES.md#screening-detector)) |
 | Pinned Python wheels (`workers.lock`, `scripts/home_service/requirements.lock`) | Pillow, pillow-heif, NumPy, OpenCV, ONNX Runtime, Tokenizers | Included in ~3 GB space | See [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) |
 | Tesseract OCR + English data (`eng`) | Local text checks on documents (system package below) | OS package | Apache-2.0 |
@@ -121,7 +124,7 @@ Open the printed address in a browser on any phone or computer at home. A new al
 
 ## 5. Add photos
 
-- **From Apple Photos, on a Mac:** the Our Days app. **From Google Photos Takeout or folders, on Windows:** the Our Days Windows preview. Both are on the [releases page](https://github.com/nixvvk/OurDays/releases). In the app, enter the album's address exactly as `home_album.py` printed it, with the numbers. The apps accept an `http://` address only in that form.
+- **From a Mac (Apple Photos, Google Photos Takeout or folders) or Windows (Google Photos Takeout or folders):** the Our Days native import apps on the [releases page](https://github.com/nixvvk/OurDays/releases). In the app, enter the album's address exactly as `home_album.py` printed it, with the numbers. The apps accept an `http://` address only in that form.
 - **A handful of photos from any device:** the "Add photos" page of the album.
 
 You choose who is in the photos; the album sorts them into trips and weeks at home by date and place. Sending can publish photos immediately. Try a short date range first. Check **Sort imports** for missing information, documents or exact duplicates. Use **Similar photos** to review stacks and their covers. Screening can miss sensitive content.

@@ -4,7 +4,7 @@ summary: Every route the album service answers, who may call it, what it takes a
 type: reference
 audience: [developer, agent]
 sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/local_album.py, album/home_album.py, album/IMPORT.md, album/hosting/README.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
-verified: ede4ff4
+verified: bdb664e
 ---
 
 # HTTP API of the album service
@@ -33,11 +33,11 @@ Every request, `GET` or `POST`, is checked first by `Handler.allowed`.
 - An `Origin` header, when the browser sends one, must use `http` or `https` and its host and port must equal the `Host` header. Otherwise `403 {"error": "Invalid request origin"}`. A request without `Origin` passes (scripts, import apps).
 - When the album serves HTTPS itself (`--https`), an `Origin` that is not `https` is refused with the same error.
 - `home_album.py` also refuses a caller whose address is not a home-network address (loopback, `10/8`, `172.16/12`, `192.168/16`, `169.254/16`, IPv6 loopback, `fc00::/7`, `fe80::/10`): `403 {"error": "The album answers on the home network only"}`.
-- Administrator routes check the caller address again (`Handler.from_lan`). If `X-Real-IP` or `X-Forwarded-For` is present and any address in them is not private, the answer is `403 {"error": "This page is available only from the home network"}`. When neither header is present the check passes.
+- Administrator routes check the caller address again (`Handler.from_lan`). If `X-Real-IP` or `X-Forwarded-For` is present and any address in them is not private, the answer is `403 {"error": "This page is available only from the home network"}`. In `home_album.py`, `--proxy-url` enforces single-hop loopback forwarding (`X-Forwarded-Proto: https`, one home `X-Forwarded-For`, matching `Host`), and without `--proxy-url` any `X-Forwarded-*` or `X-Real-IP` header is rejected with `403`.
 
 ### Methods and paths
 
-- Only `GET` and `POST` exist. Any other method (`HEAD`, `PUT`, `DELETE`) gets Python's standard `501` page, not JSON.
+- Only `GET` and `POST` exist on `/api/*` (`local_album.py` and `home_album.py` also answer `HEAD /tv.html` for the TV launcher). Any other method (`HEAD`, `PUT`, `DELETE`) gets Python's standard `501` page, not JSON.
 - The query string is ignored by routing, except where a route lists query parameters.
 - A path that matches no route gets `404 {"error": "Not found"}`. A trailing slash is a different path.
 - An unsigned request to any `/api/admin/*` path that is not one of the three sign-in routes gets `401`, even when the path does not exist.
@@ -53,16 +53,16 @@ Every request, `GET` or `POST`, is checked first by `Handler.allowed`.
 | Route | Largest body |
 |---|---|
 | `POST /api/favourites` | 1,024 |
-| `POST /api/download` | 131,072 |
-| `POST /api/events/<id>` | 131,072 |
+| `POST /api/download`, `POST /api/events/<id>` | 131,072 |
 | `POST /api/import/known` | 1,048,576 |
 | Other upload and import JSON routes | 262,144 |
 | `POST /api/uploads/batches/<batch>/files` | the file, 1 byte to 40 MB (41,943,040 bytes) |
-| `POST /api/admin/pets` | 32,768 |
+| `POST /api/admin/import/update/preview`, `/api/admin/import/update/apply` | 2,097,152 |
+| `POST /api/admin/turns` | 524,288 |
 | `POST /api/admin/held/add-many` | 196,608 |
 | `POST /api/admin/restore-many`, `/delete-many`, `/review/decide` | 131,072 |
-| `POST /api/admin/members`, `/held/decide` | 32,768 |
 | `POST /api/admin/homes/preview`, `/api/admin/homes/apply` | 524,288 |
+| `POST /api/admin/members`, `/api/admin/import/members`, `/api/admin/pets`, `/held/decide` | 32,768 |
 | Every other `POST /api/admin/*` | 4,096 |
 
 ### Responses and errors
@@ -118,7 +118,7 @@ A photo id in a path or body matches `[A-Za-z0-9_-]{1,160}` unless a route says 
 
 - Who: anyone.
 - Response: the album's name and members as the pages need them.
-  - `site`: `title`, `caption`, `uploadNote` (each `{language: text}`), `festive` (boolean), `design` (`light`, `dark` or `christmas`), `languages` (list), `sourceLanguage`.
+  - `site`: `title`, `caption`, `uploadNote`, `oldPhotosTitle` (each `{language: text}`), `festive` (boolean), `design` (`light`, `dark` or `christmas`), `languages` (list), `sourceLanguage`.
   - `members`: a list of `{"id", "name": {language: text}, "aliases": [...], "group"}`, plus `"kind": "pet"` for a pet.
 - Values changed on the admin page replace the values of the family settings file. Birthdays are never included.
 
@@ -240,7 +240,7 @@ These routes serve the upload page (`/upload.html`) and the helper `agent_upload
 ### GET /api/uploads/status
 
 - Who: anyone. Needs uploads.
-- Response: `{"enabled", "indexReady", "error", "maxFileBytes": 41943040, "maxBatch": 300, "formats": ["JPEG","PNG","HEIC","HEIF","WebP"], "tripRule": <true when homes are stored>, "keepsOriginals": true, "privacyGate": <true when the local privacy check is on>}`.
+- Response: `{"enabled", "indexReady", "documentCheck", "error", "maxFileBytes": 41943040, "maxBatch": 300, "formats": ["JPEG","PNG","HEIC","HEIF","WebP"], "tripRule": <true when homes are stored>, "keepsOriginals": true, "privacyGate": <true when the local privacy check is on>}`.
 - `documentCheck` is true when Tesseract runs and its last attempt has not failed. The standalone service can accept uploads with `enabled` true and `documentCheck` false. A demo callback does not count as OCR. `indexReady` is false while the service prepares the fingerprints of the archive. Files are not checked before then.
 
 ### POST /api/uploads/batches
@@ -361,11 +361,11 @@ On the original synchronous path an import app calls, in order: `GET /api/import
 ### GET /api/import/info
 
 - Who: anyone. Needs uploads.
-- Response: `{"contract": 2, "recordsSenders": true, "scans": true, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "group": "family" | "relatives" | "friends" | "pets", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
+- Response: `{"contract": 2, "albumId", "generation", "recordsSenders": true, "backgroundImport": <bool>, "processingProgress": <bool>, "scans": true, "petScanReview": true, "unlabelledImport": true, "faceReader": <bool>, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "group": "family" | "relatives" | "friends" | "pets", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
 
 Discovery includes `albumId` and `generation` over both transports. A new album has a new ID even at the same address. Starting a restored copy changes its generation. Always ask which photos the album has in this run.
 
-On HTTPS (including an explicitly trusted local proxy), discovery also returns `updateModes` (names and exact), `catalogRevision` and `pageSize`. A client checks for `update:1` separately before offering to save changes.
+On HTTPS (including an explicitly trusted local proxy), discovery also returns `createMembers: true`, `update: 1`, `updateModes` (`["names", "exact"]`), `catalogRevision` and `pageSize`. A client checks for `update: 1` separately before offering to save changes.
 
 ### POST /api/admin/import/members
 
@@ -461,10 +461,10 @@ Request `{"current", "password"}`. Changes the acting administrator's own passwo
 Request `{"name", "current"}`. The last administrator cannot be removed. Response `{"ok", "signedOut", ...accounts}`.
 
 #### GET /api/admin/settings
-Response `{"site": <as /api/settings>, "base": {"title", "caption", "uploadNote", "festive", "design"}}`. `base` holds the values of the family settings file.
+Response `{"site": <as /api/settings>, "base": {"title", "caption", "uploadNote", "oldPhotosTitle", "festive", "design"}}`. `base` holds the values of the family settings file.
 
 #### POST /api/admin/settings
-Request: any of `title`, `caption`, `uploadNote` (each `{language: text}`) and `design` (`light`, `dark` or `christmas`, with unknown values falling back to `light`). Older pages may send `festive` (boolean). An explicit design wins if both are sent. Limits are 60, 80 and 300 characters. The characters `< >` and control characters are refused. `title` and `caption` need the main language. Response `{"ok", "changed": [...], ...settings}`.
+Request: any of `title`, `caption`, `uploadNote`, `oldPhotosTitle` (each `{language: text}`) and `design` (`light`, `dark` or `christmas`, with unknown values falling back to `light`). Older pages may send `festive` (boolean). An explicit design wins if both are sent. Limits are 60, 80, 300 and 80 characters. The characters `< >` and control characters are refused. `title`, `caption` and a non-empty `oldPhotosTitle` need the main language. Response `{"ok", "changed": [...], ...settings}`.
 
 #### POST /api/admin/settings/reset
 Request `{}`. Clears the settings saved on the admin page, so the family settings file applies again. Response `{"ok", ...settings}`.
@@ -492,7 +492,7 @@ Requires an administrator session. Returns ten points in the order shown (`signI
 - An absent check is `off`. A failed or missing configured check reports `needs`. Privacy and faces report `done` once verified by setup or a live run, and `unknown` if configured manually without verification. Opening this page runs no recognition.
 
 #### GET /api/admin/processing
-Administrator only. Returns queue totals by state. When a job fails, `blocked` counts waiting jobs that depend on a failed stage, and `blockedModules` lists the affected modules. These jobs also count toward `queued`. A temporary worker error adds `retrying: true`. The response contains no photo IDs or exception details.
+Administrator only. Returns queue totals by state. When a job fails, `blocked` counts waiting jobs that depend on a failed stage, `blockedModules` lists the affected modules, and optional `failures` lists sanitized failure entries (`module`, `kind`, `code`, `errorType`, `at`, `cursor`, `total`, `attempts`) using fixed allowlisted codes. Blocked jobs also count toward `queued`. A temporary worker error adds `retrying: true`. The response contains no photo IDs, paths or raw exception text.
 
 #### POST /api/admin/processing/retry
 An administrator sends a numeric `revision` and a unique string `retry` of 1–128 letters, digits or `._:-`. Only failed background jobs supply this revision, in GET /api/admin/processing or the training dashboard's `jobs`. Retry resumes unfinished work at the saved position. Superseded or undone rules stay inactive. A successful response includes `ok` and `retried` (number resumed). Repeating the same request returns its saved reply. A 409 response includes `refresh: true`. Reload before making a new choice.
@@ -918,7 +918,7 @@ The service itself answers every other `GET` with `404 {"error": "Not found"}`. 
 
 - Any `GET` path outside `/api/` is looked up in the album's `web` folder. An empty path is `index.html`. The path is percent-decoded and resolved. A path that leaves the folder, a directory or a missing file gets `404 {"error": "Not found"}`.
 - A found file is sent with a content type from its name, `Cache-Control: no-store`, and the Host and Origin checks of "Rules for all routes".
-- `HEAD` is not served.
+- `HEAD` is served only on `/tv.html` (for the Samsung launcher probe; see below). All other non-`GET` static requests receive `501`.
 
 What the site build puts in `web` (all are readable by anyone on the home network):
 

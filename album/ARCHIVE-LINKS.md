@@ -1,6 +1,8 @@
 # Offline archive check
 
-**Proposed administrator tool for review.** This is separate from the [app import contract](IMPORT.md#contract-3-proposal-for-reconnecting-a-library). No command is available in this release. Ordinary imports work without it.
+> **Legacy design note.** For the active import contract and live HTTPS **Check for changes** comparison (`POST /api/admin/import/update/*`), read [`album/IMPORT.md`](IMPORT.md#checking-an-existing-album-without-sending-photos) and [`docs/flows/import-again.md`](../docs/flows/import-again.md).
+
+**Proposed administrator tool for review.** This is separate from the [app import contract](IMPORT.md#checking-an-existing-album-without-sending-photos). No command is available in this release. Ordinary imports work without it.
 
 Use this only for an older archive where neither a verified source link nor a digest of the submitted bytes exists. This tool cannot establish which archive a backup should restore. Verify the archive and its visibility independently first.
 

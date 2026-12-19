@@ -4,12 +4,27 @@ summary: What the Mac app "Our Days" reads from a local folder, Apple Photos or 
 type: part
 audience: [family, developer, agent]
 sources: [Package.swift, Sources/AlbumCore/BackgroundImport.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/Takeout.swift, Sources/AlbumCore/TakeoutLibrary.swift, Sources/AlbumCore/TakeoutFolder.swift, Sources/AlbumCore/TakeoutZip.swift, Sources/ImportChecks/TakeoutZipChecks.swift, Sources/ImportChecks/TakeoutRepeatChecks.swift, Sources/ImportChecks/TakeoutChecks.swift, Sources/ImportChecks/TakeoutBoundaryChecks.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
-verified: a408428
+verified: bdb664e
 ---
 
 # Mac import app
 
 The Mac app is a window with five steps. It can read an ordinary photo folder, People cards from the System Photo Library or names in a local Google Photos Takeout export. Choose whose photos to share, review the selection and send copies to your family album. It speaks import contract 2 (see [album/IMPORT.md](../../album/IMPORT.md)). The app runs only on macOS 14 or newer.
+
+## Build on another Mac
+
+On macOS 14 or newer with Apple’s Command Line Tools (Swift 5.9+ and the macOS SDK) installed, full Xcode and third-party packages are unnecessary. From a clean checkout at the repository root, run:
+
+```sh
+bash scripts/build-app.sh
+open "build/Our Days.app"
+```
+
+This creates a local development build in `build/Our Days.app` with an ad hoc signature and no notarization. If macOS says it cannot verify the developer or check the app for malicious software, first confirm that you built it from a trusted checkout, then open **System Settings → Privacy & Security → Open Anyway** and confirm **Open** for this app only (stop if macOS reports damage or malware; see [Apple’s guidance for opening apps safely](https://support.apple.com/en-us/102445)).
+
+- **Try the fictional demo first:** Click **Try the demo** on the first screen. No Photos permission is requested. Select the sample family, set Jo to **Keep out**, try the missing-person refresh with Taylor, and run a simulation without writing any photo files.
+- **Metadata-only count:** Run `bash scripts/library-check.sh` (or choose **Library check…**) to inspect counts without exporting pictures; see [Library check](../LibraryCheck.md).
+- **Before opening a real Apple Photos library:** Start with a small non-sensitive test library, keep your originals, and verify a backup on the home server first. Real-library compatibility and large iCloud libraries depend on Apple's internal Photos SQLite schema (which the app opens strictly read-only alongside PhotoKit).
 
 ## What it does
 

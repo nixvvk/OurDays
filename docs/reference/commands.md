@@ -3,8 +3,8 @@ title: Commands reference
 summary: Every command a person or agent can run in the repository, with purpose, options, whether it changes data, dry run, undo and exit codes.
 type: reference
 audience: [family, developer, agent]
-sources: [album/home_album.py, album/local_album.py, album/album_config.py, album/restore_check.py, album/hosting/shared_edits.py, album/hosting/agent_upload.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/build_locales.py, album/refresh_static_frontend.py, album/tv_preview.py, album/privacy_worker.py, album/recognition/build_index.py, album/recognition/models.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/prepare_checks.py, album/recognition/standin.py, album/recognition/rebuild_check.py, scripts/, demo/, windows/check_service.py, Package.swift]
-verified: f4e97d8
+sources: [album/setup_readers.py, album/readers.py, album/home_album.py, album/local_album.py, album/album_config.py, album/restore_check.py, album/hosting/shared_edits.py, album/hosting/agent_upload.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/build_locales.py, album/refresh_static_frontend.py, album/tv_preview.py, album/privacy_worker.py, album/recognition/build_index.py, album/recognition/models.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/prepare_checks.py, album/recognition/standin.py, album/recognition/rebuild_check.py, scripts/, demo/, windows/check_service.py, windows/check_ui.py, Package.swift]
+verified: bdb664e
 ---
 
 # Commands reference
@@ -22,16 +22,30 @@ This page lists every command line program of the repository. Each entry gives i
 
 | Group | Entries |
 |---|---|
-| Album launchers | `home_album.py`, `local_album.py`, `album_config.py`, `restore_check.py` |
+| Album launchers and setup | `setup_readers.py`, `home_album.py`, `local_album.py`, `album_config.py`, `restore_check.py` |
 | Server commands | `shared_edits.py` with 14 forms |
 | Regrouping scripts | `plan_regroup.py`, `apply_regroup.py`, `regroup_home_places.py`, `regroup_trip_home.py` |
 | Page builds and previews | `build_locales.py`, `refresh_static_frontend.py`, `tv_preview.py` |
 | Helpers | `agent_upload.py`, `privacy_worker.py`, recognition modules |
-| `scripts/` | 24 files |
+| `scripts/` | 27 files |
 | `demo/` | `weekend.mjs`, `test.mjs`, `test_reconnect.py`, `scans.mjs`, `test_scans.mjs`, `test_scans.py` |
-| Native apps | Swift and .NET commands |
+| Native apps | Swift and .NET commands (`ImportChecks`, `OurDays`, `windows/Checks`, `windows/check_service.py`, `windows/check_ui.py`) |
 
 ## Album launchers
+
+### album/setup_readers.py
+
+Provisions the base image dependencies (`scripts/home_service/requirements.lock`) into the active Python 3.12+ virtual environment and, unless `--manual-readers` is passed, downloads and SHA-256-verifies the pinned worker wheels (`album/workers.lock`) and four local ML models (~660 MB: OpenCV YuNet, OpenCV SFace, Xenova CLIP ViT-B/32, and NudeNet `320n.onnx`) into `~/.ourdays-readers`, runs offline synthetic self-tests for faces and privacy, and records the verified paths and Tesseract OCR executable in `<venv>/ourdays-readers.json`. Run inside a virtual environment (`64-bit CPython 3.12` recommended for prebuilt ONNX Runtime wheel coverage).
+
+| Option | Meaning |
+|---|---|
+| (none) | Install pinned image wheels in the active venv, download and hash-check models and worker wheels into `~/.ourdays-readers`, run offline self-tests, and write `<venv>/ourdays-readers.json`. Reuses verified downloads on retry. |
+| `--manual-readers` | Install only the pinned base image packages (`Pillow`, `pillow-heif`) in the active venv without downloading ML models or writing a reader activation path. |
+
+- Changes data: yes (installs wheels into the active venv and writes `~/.ourdays-readers` and `<venv>/ourdays-readers.json`).
+- Dry run: none.
+- Undo: delete `<venv>/ourdays-readers.json` (and any unused `~/.ourdays-readers` folder when no album service uses it; note an album whose `privacy_gate` was already activated still requires a working privacy reader).
+- Exit codes: 0 on success; 1 (`SystemExit` message) if run outside a Python 3.12+ virtual environment, on a network/space/hash/wheel error, or if an offline self-test fails; 2 for an unknown option.
 
 ### album/home_album.py
 
@@ -274,7 +288,7 @@ The helper an assistant runs on a family member's computer. Standard library onl
 
 ### album/privacy_worker.py
 
-`privacy_worker.py MODELS [--verify | --self-test]`. The optional local screening worker for uploads. `--verify` checks the pinned size and digest of four model files. `--self-test` also runs synthetic images. Without either option it reads length-prefixed images from standard input and prints one verdict per line. It needs no network. Changes data: no. Exit codes: 0; 2 `Screening unavailable...`. Setup is in `album/hosting/README.md`.
+`privacy_worker.py MODELS [--verify | --self-test | --scores-v1 | --precompute DEST]`. The local screening worker for uploads. `--verify` checks the pinned size and digest of the model files (`CLIP_FILES` or `vision_model.onnx` + `prompts.f32`, plus `320n.onnx`). `--self-test` also classifies a synthetic grey JPEG and rejects invalid bytes. `--scores-v1` runs the binary length + 16-byte request ID + JPEG pipe protocol returning nine numeric scores per image (used by the current service; omitting it uses the legacy one-word protocol). Where supported by setup, `--precompute DEST` encodes the fixed prompt vectors offline into `clip/prompts.f32`. Needs no network. Changes data: only `DEST` with `--precompute`. Exit codes: 0; 2 `Screening unavailable...`. Setup is in `album/SETUP.md` and `album/hosting/README.md`.
 
 ### Recognition modules
 
@@ -309,8 +323,8 @@ Run from the repository root unless noted. Each file is listed once. See [script
 | `library-check.sh` | Build the Mac app and open it with `--library-check` (see [LibraryCheck](../LibraryCheck.md)). | none | Writes `build/`; the app reads Photos metadata | none | 1 for a failed build |
 | `measure-speed.py` | Measure home-album speed on made-up libraries of 1,000, 10,000 and 50,000 photos (see [speed measurements](speed.md)). Needs the setup Python environment. | `--sizes N ...`, `--no-ocr`, `--json` | Temporary data | none | 0 pass; assertion error on failure |
 | `package-preview.sh TAG\|--rehearse` | Build the Mac and Windows packages from the committed HEAD, run both importer checks, make zip files and `SHA256SUMS.txt` in `build/<label>.<random>/assets`. Never tags, pushes or publishes. Needs an Apple Silicon Mac and .NET. | `v0.1.0-preview.N` tag or `--rehearse` | Writes `build/` | `--rehearse` uses no tag | 2 for wrong platform, argument or a checkout that is not the clean tag |
-| `album-service.py` | Manage a [new standalone album](../Home-service.md) from a reviewed checkout. | `install`, `start`, `stop`, `status`, `update`, `remove` | User startup job and private service directory. Removal keeps the album. | First install prompts for an administrator. [Family address options](../parts/album-service.md#choosing-the-family-address) include local proxy and direct HTTPS. Compatible version and release-note changes stay online after the first full upgrade. Use `update --full` for the full rollback procedure. For an existing loopback HTTP service behind a proxy, run `update --proxy-url https://pictures.example.org` with the actual origin. This keeps the folder, port and registration. A failed activation restores the prior listener. | 0 on success, 2 for a background processing warning from `status`, otherwise inspect the recovery guide |
-| `check-readers.py` | Verify a provisioned environment on loopback with generated inputs. | none | A temporary fictional album | Requires setup and Tesseract | 0 pass |
+| `album-service.py` | Manage a [new standalone background album](../Home-service.md) from a reviewed checkout (`launchd` on macOS, `systemd --user` on Linux, Task Scheduler on Windows). | `install`, `start`, `stop`, `status`, `update [--full] [--proxy-url URL]`, `remove`, `erase [--backup PATH]` (plus `install` options `--lan`, `--https`, `--address`, `--port`, `--family`, `--folder`, `--boot`, `--manual-readers`, `--cert-file`, `--key-file`, `--proxy-url`) | User startup job, `~/.ourdays-service`, `~/.ourdays-readers`, and the album folder (`remove` keeps data; `erase` permanently deletes the retired album after `remove` and an interactive `ERASE` confirmation, plus the named backup destination when `--backup` is given, while preserving `recognition-history/`). | First install refuses a non-empty album folder and prompts for an administrator. [Family address options](../parts/album-service.md#choosing-the-family-address) include local proxy and direct HTTPS. Version-only updates stay online; `update --full` runs the snapshot-and-rollback procedure. `erase` lists every path and count before asking for `ERASE`. | 0 on success, 2 for a background processing warning from `status`, 1 on refusal or failed check |
+| `check-readers.py` | End-to-end offline verification of a provisioned `~/.ourdays-readers` environment on loopback: starts a temporary `home_album.py` instance with `HF_HUB_OFFLINE=1`, checks `/api/admin/ready` (`documents`, `privacy`, `faces` all `done`), uploads synthetic images and an OCR invoice, and verifies live face generation indexing. | none | Temporary fictional album (removed on exit) | Requires completed `album/setup_readers.py` and Tesseract with `eng` | 0 pass; non-zero on failure |
 | `test-album-service.py` | Check the service supervisor and rollback with a fictional album. | none | Temporary folders, no native jobs | none | 0 pass |
 | `rehearse-install.py` | Follow the starter commands in an empty directory with the example family: demo, check, empty home album, administrator, restart, sign-in. Needs the setup environment. | none | Temporary data | none | 0 pass; non-zero on failure |
 | `rehearse-update.py` | Upgrade drill from the Preview 2 tag to this checkout and back, with generated data. Needs git history with the tag `v0.1.0-preview.2` at a fixed commit. | none | Temporary data | none | 0 pass; Python error on failure |
@@ -344,7 +358,8 @@ Name and purpose only; the apps have their own pages.
 | `swift run ImportChecks` | Mac importer checks: selection fixtures, SQLite compatibility, synthetic images. |
 | `swift run OurDays --verify-demo` (add `--render-sample`) | Debug-only wizard check without Photos access. |
 | `swift build --product ResumeChecks`, `WeekendChecks` | Test programs used by `check-resume.py` and `check-weekend.sh`. `ResumeChecks PORT FOLDER interrupt\|resume\|replay`; `WeekendChecks PORT FOLDER initial\|late\|replay`. |
-| `dotnet run --project windows/Checks` | Windows importer engine checks. |
+| `dotnet run --project windows/Checks` | Windows importer engine checks (and on Windows, automated WPF `OurDays.exe` UI self-checks). Set `TMPDIR=/private/tmp` on macOS. |
 | `python3 windows/check_service.py` | Run the .NET import engine against a temporary album on loopback. Needs Node, Tesseract and the album environment. |
+| `python windows/check_ui.py` | On Windows: build and drive the real WPF `OurDays.exe` desktop window end-to-end against a disposable real album service (all 5 steps, mid-import close, Resume import, and repeat run). |
 
 The built app also accepts `--library-check` and `--demo`.

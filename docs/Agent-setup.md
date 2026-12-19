@@ -22,7 +22,7 @@ You need a terminal on the owner's computer or a trusted host on their LAN. A ch
 1. Ask whether the family already has an album. If so, skip the demo unless requested. Check that specific origin using section 3 and the matching installed revision. An importer is a client. It cannot provide the album service.
 2. On a new machine check Git and Python 3.12+ with venv and pip. In a new workspace run `git clone https://github.com/nixvvk/OurDays.git`, then `cd OurDays`. Inspect the checkout and its instructions. Linux distributions may package venv separately. On Windows use `py` for `python3`.
 3. For a **demo only**, run `python3 scripts/try-demo.py --install`. It downloads the two declared dependencies into a temporary environment. Use `--port 8872` for an occupied port. Keep the terminal and temporary login with the owner. For an unattended test add `--check`. It starts the real demo, runs the nine installation probes and exits. This checks only this computer. Stop the interactive demo before continuing.
-4. For a **lasting album**, go straight to section 1 for a reusable environment. Skip the last demo command if you have already tried it. Follow section 2 and have the owner create an administrator locally. Verify the backup and a second device before a real import. Choose [built-in HTTPS](../album/SETUP.md#built-in-https) when the household wants a standalone encrypted service.
+4. For a **lasting album**, ask at Step 1 whether the household wants **automatic startup** at sign-in/boot ([`Home-service.md`](Home-service.md), `scripts/album-service.py install` on a fresh, uncreated album folder) or **foreground manual startup** ([section 2](#2-create-the-home-album), `setup_readers.py` + `home_album.py`). Never run `home_album.py` into the target folder before `album-service.py install`, because the service installer refuses a non-empty destination. Have the owner create an administrator locally, and verify the backup and a second device before a real import. Choose [built-in HTTPS](../album/SETUP.md#built-in-https) when the household wants a standalone encrypted service.
 5. For **TV only**, test the existing album's `/tv.html` first. The Samsung package is optional. Its signing profile and server address belong to the family.
 
 ## Before changing anything
@@ -61,12 +61,22 @@ Open the loopback address printed by the program. Try an event, switch between E
 
 ## 2. Create the home album
 
-For a new computer, ask whether the album should run in the foreground or start automatically. Automatic startup requires CPython 3.12 or later. After preparing the family settings below and before first launch, use [the service guide](Home-service.md). Keep the service's package versions and hash checks in place. Confirm the registration mode, local storage, dependency download and network scope with the owner. Use one launch method per album. Return to section 3 after installation.
+**Choose the launch mode first — before creating an album folder:**
 
-**Skip this section for an existing album.** Stay in `album/`. Use the platform-specific virtual environment Python from step 1 throughout. On Windows substitute `.\.venv\Scripts\python.exe` for `.venv/bin/python`.
+- **Automatic startup at sign-in or boot (`scripts/album-service.py install`):** Requires 64-bit CPython 3.12+ (CPython 3.12 recommended for ONNX Runtime wheels). Prepare `album/config/family.json` below, **do not run `home_album.py` first** (the service installer refuses an existing non-empty `OurDaysAlbum` directory), and follow [the automatic service guide](Home-service.md) from the repository root. Confirm the registration mode, local storage, reader downloads (`THIRD-PARTY-NOTICES.md`) and network scope with the owner, then return to section 3.
+- **Foreground manual launch (`home_album.py`):** Follow the steps below in `album/`. Use one launch method per album.
 
-- Pick an unsynced, access-restricted directory with room for originals, renditions, the database and growth. The default is `OurDaysAlbum` in the user's home directory. For a different location pass `--folder` with the same absolute path on every run. Do not put an album inside the web root.
-- Offer Tesseract for document screening. Verify `tesseract --version` and check the server's startup status. Without it, document screening is off. Even when enabled, the family should review sensitive content before sending.
+**Skip this section for an existing album.** Stay in `album/`. Use **64-bit CPython 3.12** where available for the widest ONNX Runtime wheel coverage. On Windows substitute `.\.venv\Scripts\python.exe` for `.venv/bin/python`.
+
+- Pick an unsynced, access-restricted directory with room for originals, renditions, the database and growth (plus ~3 GB free in the user's home folder for `~/.ourdays-readers`). The default album folder is `OurDaysAlbum` in the user's home directory. For a different location pass `--folder` with the same absolute path on every run. Do not put an album inside the web root.
+- Install Tesseract with English (`eng`) before provisioning readers (`brew install tesseract` on macOS, `sudo apt install tesseract-ocr tesseract-ocr-eng` on Ubuntu/Debian, or the official Windows installer on `PATH`). Verify `tesseract --version`. Without it, OCR text checks on documents are unavailable (visual and screenshot checks still run).
+- Review [the third-party notices](../THIRD-PARTY-NOTICES.md#screening-detector) with the owner (including the unclear MIT / AGPL-3 declarations on NudeNet 3.4.2), then provision the pinned base image packages and offline local ML readers (`~/.ourdays-readers`):
+
+```sh
+.venv/bin/python setup_readers.py
+```
+
+  (Append `--manual-readers` only if the owner declines the ~660 MB model downloads and wants base image packages alone. After installing Tesseract later, rerun `setup_readers.py` and restart the album.)
 - Create the private config **only if missing**. In a POSIX shell use `test -e config/family.json || cp config/family.example.json config/family.json`. In PowerShell use `if (!(Test-Path config/family.json)) { Copy-Item config/family.example.json config/family.json }`.
 - Help the owner complete [the configuration](../album/config/README.md) locally. Replace sample people, aliases and sample homes. Keep member IDs stable. Use English as the source language with optional Ukrainian labels. Home locations and dates affect event grouping. Keep these private. Prefer an unsynced config outside the checkout for ongoing use. If using the default ignored location, check `git check-ignore config/family.json` before using real data. The standard launcher builds the pages in the data directory. Never generate tracked pages from a household config.
 
@@ -106,7 +116,7 @@ Open the site from a second device on home Wi-Fi. Have the owner verify the disp
 
 Use the [release page](https://github.com/nixvvk/OurDays/releases) for available previews. Check the release notes, architecture and checksums. If building locally, work from a clean checkout of the intended revision. A preview may be unsigned or ad hoc signed. Keep platform protections enabled. A family can also start with **Add photos** in the browser.
 
-**Apple Photos on macOS** — Follow the [Mac build and privacy notes](../README.md#build-on-another-mac). On macOS 14+ with Apple Command Line Tools installed, run `bash scripts/build-app.sh` from the repository root. Open `build/Our Days.app` and choose **Try the demo**. For a real import have the owner check the suggested location, use **Browse…** if needed, choose **Use this library**, grant access and review People privately. Include the intended people and check duplicate cards, unnamed groups and **Keep out**. Avoid taking screenshots of the library.
+**Apple Photos, Google Takeout or folders on macOS** — Follow the [Mac build and privacy notes](parts/mac-app.md#build-on-another-mac). On macOS 14+ with Apple Command Line Tools installed, run `bash scripts/build-app.sh` from the repository root. Open `build/Our Days.app` and choose **Try the demo**. For a real import have the owner check the suggested location, use **Browse…** if needed, choose **Use this library**, grant access and review People privately. Include the intended people and check duplicate cards, unnamed groups and **Keep out**. Avoid taking screenshots of the library.
 
 **Google Takeout or folders on Windows** — Follow the [Windows guide](../windows/README.md). For a source build, use the .NET 10 SDK from the repository root.
 
@@ -122,7 +132,7 @@ Open `build/windows-x64/OurDays.exe` on Windows. Extract all Takeout parts and k
 1. Connect to the approved origin, without a path. Confirm destination and person mappings. Use a short date range or a few non-sensitive test pictures. Include a known duplicate if possible. Verify excluded people stay out even in group shots. Missing or mistaken library labels can defeat an exclusion.
 2. Pause at Preview for the owner to check the selected pictures. Explain that sending transfers originals including any embedded metadata, and completed batches may immediately become visible to the household. Send only when authorized.
 3. Check dates, people filters, event placement, held items and counts. A repeat of the same completed selection should recognize existing items. Resolve differences before widening the date range. Each contributor can keep separate private source libraries.
-4. **Optional recognition** — Check whether this exact revision contains `album/recognition/build_index.py` and its setup instructions. If missing, skip recognition. Do not fetch an experimental branch or model automatically. Where supported, get consent to persist biometric information, follow the version's `album/recognition/README.md` and leave identities to the family. Never use a suggestion to bypass exclusions.
+4. **Local readers and People review** — Standard setup (`setup_readers.py` or `scripts/album-service.py install`) already provisions offline privacy/document screening and the live background face reader (`~/.ourdays-readers`). Open **Admin → Is everything ready?** to confirm **Documents**, **Privacy** and **Faces** report `done`. Never use a face suggestion to bypass exclusions, and leave all person confirmations and optional per-person automatic naming checks to the family. If the server was installed with `--manual-readers`, follow [`album/recognition/README.md`](../album/recognition/README.md) only with the owner's consent to persist a local biometric index.
 
 ## 5. Set up the TV
 

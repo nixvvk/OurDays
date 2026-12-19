@@ -9,9 +9,11 @@ Look at the bottom of the admin page or the `version` and `schema` fields of `/a
 
 ## Running it on a home server
 
-**Starting an album for your family:** follow [`../SETUP.md`](../SETUP.md). It uses `home_album.py`, which runs this service and hands out the pages from one command, for devices on the home network, over plain HTTP.
+**Starting an album for your family:**
+- For an **automatic background service** at sign-in or boot on macOS, Linux (`systemd --user`) or Windows (Task Scheduler) — including built-in HTTPS, custom certificates or a local reverse proxy (`--proxy-url`) — follow [`../../docs/Home-service.md`](../../docs/Home-service.md) (`python3 scripts/album-service.py install` on a fresh destination folder).
+- For a **foreground manual run** from one terminal command, follow [`../SETUP.md`](../SETUP.md) (`album/setup_readers.py` + `home_album.py`).
 
-A lasting installation puts a web server with a certificate in front of the service. There is no install script for that yet. The layout the examples below assume is:
+For a **custom multi-directory Linux server** where an administrator manages nginx/caddy and a system-wide `systemd` unit by hand (`shared_edits.py` directly on `127.0.0.1:8767`), the examples below assume this layout:
 
 - code in `/opt/family-album` with its own Python environment in `/opt/family-album/venv`;
 - the built pages in `/srv/family-photos/current/`;
@@ -24,15 +26,17 @@ The web server, the service unit, the firewall and system packages belong to who
 
 ## Experimental features
 
-On a fresh album both sensitive-image screening and People suggestions are off. No models download automatically. Open **Album settings → Experimental tools** to see whether a face index is present and the screening worker files are installed. This is a configuration check. It cannot certify model quality or whether a worker can run. OCR and screenshot checks are separate.
+**Standard installations (`album/setup_readers.py` and `scripts/album-service.py install`)** provision both local upload screening and the live online background face reader (`hosting/people_live.py`) automatically across macOS, Linux and Windows (64-bit CPython 3.12+) into `~/.ourdays-readers`, verifying every SHA-256 hash once during setup and running 100% offline afterwards. Check **Admin → Is everything ready?** to confirm **Documents**, **Privacy** and **Faces** report `done`.
 
-Only set up [People](../recognition/README.md) at the household's request. The sidebar hides People tools until a populated index is available. To opt in to screening, follow the procedure below while the service is stopped. Creating the private worker directory activates protection at startup. Do not create an empty placeholder. Once activated, losing worker files holds uploads for review. Repair the worker before accepting imports.
+On a `--manual-readers` or custom `shared_edits.py` installation without `ourdays-readers.json`, both sensitive-image screening and People suggestions start off and no models download automatically. Open **Album settings → Experimental tools** to see whether a face index is present and the screening worker files are installed (a file-presence check, separate from OCR and screenshot checks). On those manual hosts, set up [People](../recognition/README.md) (`OURDAYS_FACE_PYTHON` + `OURDAYS_FACE_MODELS`, or offline `recognition.build_index`) only at the household's request, or follow the manual screening procedure below while the service is stopped. Creating a `<data>/privacy` directory (or activating `setup_readers.py`) permanently records enforcement in `privacy_gate`: once activated, missing worker files hold new uploads for review rather than failing open.
 
 ## Restore or install local upload screening
 
-This optional worker runs separately from the service. It applies to incoming photos, with possible private pictures held for a signed-in administrator. A model can miss content or flag an ordinary photo. See [the review rules](../IMPORT.md#optional-local-privacy-check). Installing it does not scan the existing album.
+On a standard `home_album.py` or `scripts/album-service.py` installation, simply rerun `.venv/bin/python setup_readers.py` (or `python3 scripts/album-service.py update`) to provision or repair the screening worker cross-platform (macOS, Linux or Windows, 64-bit CPython 3.12+); `setup_readers.py` can also precompute fixed prompt vectors into `clip/prompts.f32` alongside `clip/vision_model.onnx` so runtime workers do not load the 254 MB text encoder.
 
-**Before starting** ask the owner before obtaining packages or models. Review [NudeNet 3.4.2 on PyPI](https://pypi.org/project/nudenet/3.4.2/), the [CLIP export](https://huggingface.co/Xenova/clip-vit-base-patch32/tree/6b7c523703ae26e39be4b03774966f8571c7f523) and their licensing terms. The four runtime files occupy about 620 MB before dependencies. Use a Linux host with Python 3.12, venv and curl. Keep the environment and models outside the web root and inaccessible to uploaders.
+Use the manual procedure below **only** for a custom managed server (`shared_edits.py` without `setup_readers.py`) placing `<data>/privacy` beside `edits.sqlite3`. This worker runs separately from the service and holds incoming private pictures for a signed-in administrator. A model can miss content or flag an ordinary photo; see [the review rules](../IMPORT.md#optional-local-privacy-check). Installing it does not scan the existing album.
+
+**Before starting** ask the owner before obtaining packages or models. Review [NudeNet 3.4.2 on PyPI](https://pypi.org/project/nudenet/3.4.2/), the [CLIP export](https://huggingface.co/Xenova/clip-vit-base-patch32/tree/6b7c523703ae26e39be4b03774966f8571c7f523) and their licensing terms (`../../THIRD-PARTY-NOTICES.md`). The four downloaded runtime files occupy about 620 MB before dependencies (or `clip/vision_model.onnx` + precomputed `clip/prompts.f32` at runtime). Use 64-bit CPython 3.12+, venv and curl. Keep the environment and models outside the web root and inaccessible to uploaders.
 
 Pause imports and stop the album using the host's normal service controls. Make a separate restorable backup of the album and database. Record the service and worker revisions together. The album database remembers that screening was enabled. A restored database with no worker will keep new uploads waiting. Rebuild the worker separately, even if the website and service are already restored.
 

@@ -3,13 +3,13 @@ title: Set up a family album
 summary: How to go from nothing to a working family album, by hand or with a coding agent, and which steps only a person can do.
 type: flow
 audience: [family, developer, agent]
-sources: [album/SETUP.md, docs/Agent-setup.md, album/home_album.py, album/local_album.py, album/home_tls.py, album/album_config.py, album/config/family.example.json, album/hosting/shared_edits.py, album/hosting/requirements.txt, scripts/try-demo.py, scripts/check-install.py, scripts/rehearse-install.py, scripts/stage-tv.py, AGENTS.md]
-verified: a408428
+sources: [album/SETUP.md, docs/Home-service.md, docs/Agent-setup.md, album/setup_readers.py, album/readers.py, album/home_album.py, album/local_album.py, album/home_tls.py, album/album_config.py, album/config/family.example.json, album/hosting/shared_edits.py, album/hosting/requirements.txt, scripts/album-service.py, scripts/try-demo.py, scripts/check-install.py, scripts/rehearse-install.py, scripts/stage-tv.py, AGENTS.md]
+verified: bdb664e
 ---
 
 # Set up a family album
 
-A family album runs on one computer at home. You start with a disposable demo, then start the lasting album with `home_album.py`, create the first administrator, open the album from a phone and a TV, optionally turn on HTTPS, and check the installation with `check-install.py`. The step-by-step commands are in [`album/SETUP.md`](../../album/SETUP.md) and [`docs/Agent-setup.md`](../Agent-setup.md). This page says what happens at each step and who must do it.
+A family album runs on one computer at home. You can try a disposable demo first, then **choose at Step 1** between an automatic background service (`scripts/album-service.py install` on a fresh, uncreated destination folder — see [`docs/Home-service.md`](../Home-service.md)) or a foreground manual launch (`album/setup_readers.py` + `home_album.py` — see [`album/SETUP.md`](../../album/SETUP.md)), create the first administrator, open the album from a phone and a TV, turn on HTTPS, and check the installation with `check-install.py`. The step-by-step commands are in [`docs/Home-service.md`](../Home-service.md), [`album/SETUP.md`](../../album/SETUP.md) and [`docs/Agent-setup.md`](../Agent-setup.md). This page says what happens at each step and who must do it.
 
 ## Who and goal
 
@@ -18,11 +18,11 @@ A family album runs on one computer at home. You start with a disposable demo, t
 
 ## Before you start
 
-- A computer that stays on while the family uses the album (Mac, Linux or Windows).
-- Python 3.12 or newer and git. `home_album.py` and `try-demo.py` stop at once with a message when Python is older.
+- A computer that stays on while the family uses the album (Mac, Linux or Windows), with about 3 GB of free space for the pinned local reader models and runtime plus space for photos.
+- **64-bit CPython 3.12+** (CPython 3.12 recommended for prebuilt ONNX Runtime wheel coverage) and git. `home_album.py`, `setup_readers.py` and `try-demo.py` stop at once with a message when Python is older than 3.12.
 - The home network. The album answers devices on home-network addresses only.
-- Optional: the program `tesseract`, which lets the album hold back photos of documents. Without it the album works and holds nothing back.
-- For HTTPS: the `openssl` command-line tool.
+- Recommended: `tesseract` with English data (`eng`), which lets the album run OCR text checks on documents alongside the visual screening worker.
+- For built-in HTTPS: the `openssl` command-line tool.
 
 ## What only a person does
 
@@ -52,12 +52,17 @@ With a prepared environment, run `.venv/bin/python local_album.py` from `album/`
 
 For an unattended test use `try-demo.py --install --check`: it starts the demo on a spare port, runs the nine probes of `check-install.py` and exits.
 
-### 2. Install the lasting album
+### 2. Choose startup mode and provision the lasting album
+
+Choose **one** startup path before creating any album folder:
+
+- **Automatic background service (starts at sign-in or boot):** Prepare `album/config/family.json` below, **do not run `home_album.py` first** (because `scripts/album-service.py install` refuses an existing non-empty `OurDaysAlbum` folder), and run `python3 scripts/album-service.py install` from the repository root; see [`docs/Home-service.md`](../Home-service.md). The service installer stages committed files, installs the pinned image wheels, and runs `album/setup_readers.py` automatically.
+- **Foreground manual run (`home_album.py` in a terminal):**
 
 | Person does | System does |
 |---|---|
-| Clones the repository. In `album/` creates a virtual environment and installs `hosting/requirements.txt`. | Provides the Python packages the album needs. |
-| Optionally installs `tesseract`. | The album uses it at start to hold back photos that look like documents. |
+| Clones the repository. Installs `tesseract` with English (`eng`). | Makes local OCR available before reader setup records its path. |
+| In `album/`, creates a Python 3.12+ virtual environment (`.venv`) and runs `.venv/bin/python setup_readers.py` (after reviewing [`THIRD-PARTY-NOTICES.md`](../../THIRD-PARTY-NOTICES.md); or appends `--manual-readers` to install only base image wheels without model downloads). | Installs `Pillow` and `pillow-heif` from `scripts/home_service/requirements.lock`, downloads and SHA-256-verifies the four pinned local models (~660 MB) and worker wheels (`album/workers.lock`) into `~/.ourdays-readers`, runs offline self-tests for privacy/documents and faces, and writes `<venv>/ourdays-readers.json`. Offline afterwards. |
 | Copies `config/family.example.json` to `config/family.json` and replaces the made-up family with the real one. | Git ignores `config/family.json`. |
 | Runs `.venv/bin/python album_config.py config/family.json`. | Checks the file and prints the number of members, homes and languages, or names the wrong key. |
 
@@ -124,15 +129,18 @@ The nine routes: `/api/health`, `/api/import/info` (import contract 2 and a memb
 
 ```mermaid
 flowchart TD
-    A[Demo: try-demo.py] --> B[Install: venv and family.json]
-    B --> C[home_album.py]
-    C --> D[First administrator: person types password]
-    D --> E[Phone and TV open the address]
-    E --> F{Encrypt?}
-    F -- no --> G[check-install.py]
-    F -- yes --> H[--https and device trust: person decides]
+    A["Demo: try-demo.py --install"] --> M{"Choose launch mode first"}
+    M -- "Automatic service (fresh folder)" --> S["family.json + album-service.py install"]
+    M -- "Foreground terminal" --> B["setup_readers.py + family.json"]
+    B --> C["home_album.py (activates offline readers)"]
+    S --> D["First administrator: person types password"]
+    C --> D
+    D --> E["Phone and TV open the address"]
+    E --> F{"Encrypt?"}
+    F -- "no" --> G["check-install.py"]
+    F -- "yes" --> H["--https and device trust: person decides"]
     H --> G
-    G --> I[Backup folder and first backup]
+    G --> I["Backup folder and first backup"]
 ```
 
 ## What can go wrong
@@ -164,6 +172,8 @@ flowchart TD
 
 ## Code and routes involved
 
+- `album/setup_readers.py`, `album/readers.py`: `install`, `activate`, `probe`.
+- `scripts/album-service.py`: `install`, `status`, `update`, `start`, `stop`, `remove`, `erase`.
 - `album/home_album.py`: `main`, `build`, `family_for_home`, `home_handler`, `add_admin`, `home_address`.
 - `album/local_album.py`: `main`, `build`, `build_pages`, `starting_photos`.
 - `album/home_tls.py`: `host_for`, `generate`, `load`, `prepare`, `verify`.

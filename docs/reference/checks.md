@@ -3,13 +3,13 @@ title: Checks reference
 summary: Every test suite and GitHub workflow of the repository, what each covers, how to run it, what it needs, which jobs run on a pull request and on main, and what is run locally before a merge.
 type: reference
 audience: [developer, agent]
-sources: [.github/workflows/album.yml, .github/workflows/importers.yml, .github/workflows/installation.yml, .github/workflows/journey.yml, album/AGENTS.md, AGENTS.md, CONTRIBUTING.md, docs/Preview-3.md, docs/First-install.md, docs/Update-drill.md, docs/Package-preview.md, docs/TV-testing.md, album/recognition/README.md, scripts/, demo/, album/test_admin.py, album/test_config.py, album/test_home_album.py, album/test_https_client.py, album/test_import.py, album/test_local_album.py, album/test_shared_edits.py, album/test_uploads.py]
-verified: a408428
+sources: [.github/workflows/album.yml, .github/workflows/docs.yml, .github/workflows/home-service.yml, .github/workflows/importers.yml, .github/workflows/installation.yml, .github/workflows/journey.yml, .github/workflows/readers.yml, album/AGENTS.md, AGENTS.md, CONTRIBUTING.md, docs/Preview-3.md, docs/First-install.md, docs/Update-drill.md, docs/Package-preview.md, docs/TV-testing.md, album/recognition/README.md, scripts/, demo/, album/test_readers.py, album/test_restore_guide.py, album/test_admin.py, album/test_config.py, album/test_home_album.py, album/test_https_client.py, album/test_import.py, album/test_local_album.py, album/test_shared_edits.py, album/test_uploads.py]
+verified: bdb664e
 ---
 
 # Checks reference
 
-The repository has five GitHub workflows and a set of test suites that a person can run locally. The album suites run on every pull request that touches `album/`, on Linux and Windows. After a merge they run on Linux, macOS and Windows. A reviewer also runs the album suites on a Mac before a merge.
+The repository has seven GitHub workflows and a set of test suites that a person can run locally. The album suites run on every pull request that touches `album/`, on Linux and Windows. Documentation and restore-guide checks run on every pull request that touches Markdown files or `scripts/check-docs.py`. After a merge the full suites run on Linux, macOS and Windows. A reviewer also runs the album suites on a Mac before a merge.
 
 ## Local run expected before a merge
 
@@ -17,7 +17,8 @@ The repository has five GitHub workflows and a set of test suites that a person 
 
 ```sh
 node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.cjs
-python3 -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
+PYTHONDONTWRITEBYTECODE=1 PYTHONWARNDEFAULTENCODING=1 PYTHONWARNINGS=error::EncodingWarning \
+  python3 -B -m unittest test_readers test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
 ```
 
 Rules that go with it:
@@ -26,17 +27,18 @@ Rules that go with it:
 - Close a database before its file is moved or removed. Use `opened()` of `hosting/shared_edits.py`.
 - A test must not need tesseract, the font of one system or file permissions. It skips where they are missing.
 - Read each job on `main` and follow [rule 7](../../AGENTS.md#review-and-merging). For a merge only, a cancelled hosted Mac job on `main` can count as pending if it ran zero steps, GitHub reports “not acquired by Runner” and the same checks passed locally on that exact commit. All applicable pull request checks must pass. Before a tag every applicable job must run and pass on that commit.
-- A pull request that changes only Markdown has no scheduled checks.
+- A pull request that changes Markdown files runs the fast `docs.yml` workflow (`check-docs.py`, `test_check_docs.py` and `test_restore_guide`).
 
-To repeat the Linux documentation checks locally, use a checkout with full Git history. From the repository root run `python3 scripts/check-docs.py` and `python3 scripts/test_check_docs.py`. Then run `python3 -m unittest test_restore_guide` in `album/`. For a Markdown-only change, run these checks locally before review. The suites of other areas (Mac importer, Windows importer, journey, installation) run in GitHub on a pull request that changes their files; run them locally when you change those files.
+To repeat the Linux documentation checks locally, use a checkout with full Git history. From the repository root run `python3 -B scripts/check-docs.py` and `python3 -B scripts/test_check_docs.py`. Then run `python3 -B -m unittest test_restore_guide` in `album/`. The suites of other areas (Mac importer, Windows importer, journey, installation, home service) run in GitHub on a pull request that changes their files; run them locally when you change those files.
 
 ## Workflows
 
-All five workflows have read-only permissions (`contents: read`) and can be started by hand. Their pull request triggers use path filters that exclude Markdown files (`!**/*.md`). The table shows when each runs.
+All seven workflows have read-only permissions (`contents: read`). Code workflows exclude Markdown-only edits (`!**/*.md`), while `docs.yml` runs specifically when Markdown files or the documentation checker change. The table shows when each runs.
 
 | Workflow (file) | Jobs | Runs on a pull request when these paths change | Runs on a push to main | By hand |
 |---|---|---|---|---|
-| "Album tests" (`album.yml`) | `test`, `recognition` | `album/**`, `scripts/*support-report.py`, `scripts/*album-service.py`, `scripts/home_service/**`, `scripts/check-docs.py`, `scripts/test_check_docs.py`, `.github/workflows/album.yml` | always | yes |
+| "Album tests" (`album.yml`) | `test`, `recognition` | `album/**`, `scripts/*support-report.py`, `scripts/*album-service.py`, `scripts/home_service/**`, `scripts/check-docs.py`, `scripts/test_check_docs.py`, `.github/workflows/album.yml` (excluding `**/*.md`) | always | yes |
+| "Documentation checks" (`docs.yml`) | `docs` | `**/*.md`, `scripts/check-docs.py`, `scripts/test_check_docs.py`, `.github/workflows/docs.yml` | covered by `album.yml` | yes |
 | "Import apps" (`importers.yml`) | `mac`, `windows` | `Sources/**`, `Resources/**`, `Package.swift`, `windows/**`, `scripts/*app*`, `scripts/check-resume.py`, `scripts/package-preview.sh` | only when those paths or the workflow file changed | yes |
 | "Offline readers on Ubuntu" (`readers.yml`) | `readers` | none | weekly, with verified downloads cached by checksum | yes |
 | "Home service rehearsal" (`home-service.yml`) | `native` | `scripts/*album-service.py`, `scripts/home_service/**`, `.github/workflows/home-service.yml` | same paths | yes |
@@ -53,6 +55,7 @@ The matrix expressions test `github.event_name == 'pull_request'` and pick one o
 |---|---|---|
 | `test` (`album.yml`) | `ubuntu-latest` with Python 3.12 and 3.15; `windows-latest` with Python 3.15. (`windows-latest` with 3.12 is excluded.) 3 jobs. | `ubuntu-latest`, `macos-latest`, `windows-latest`, each with 3.12 and 3.15. 6 jobs. |
 | `recognition` (`album.yml`) | `ubuntu-latest`, `windows-latest`, Python 3.12. | Those two and `macos-latest`. |
+| `docs` (`docs.yml`) | `ubuntu-latest`, Python 3.12 (`timeout-minutes: 5`, full git history `fetch-depth: 0`). | by hand (`workflow_dispatch`) |
 | `native` (`home-service.yml`) | `macos-latest`, `ubuntu-latest`, Python 3.12. | same |
 | `setup` (`installation.yml`) | `ubuntu-latest`, Python 3.12. | `macos-latest` and `ubuntu-latest`, Python 3.12. |
 | `mac` (`importers.yml`) | `macos-latest`, Python 3.12 | same |
@@ -65,8 +68,9 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 
 | Job | Steps |
 |---|---|
+| `docs` | Fetch full Git history (`fetch-depth: 0`), install `album/hosting/requirements.txt`, and run `scripts/check-docs.py`, `scripts/test_check_docs.py` and `album/test_restore_guide.py`. |
 | `native` | With the example family on a fresh hosted machine, register the sign-in job, stop and reload it through the OS, check a rejected update returns to the original release, then remove the job. A full machine reboot and pre-login boot mode are separate device checks. |
-| `test` | Run `test-album-service.py` with temporary folders and no OS registration in addition to the album suite. Install `hosting/requirements.txt` (Pillow, pillow-heif). On Linux fetch full Git history, install `tesseract-ocr`, check the documentation, test the checker and rehearse the restore guide. Run `python ../scripts/test-support-report.py`. Run the four Node suites. Run the eight Python suites with `PYTHONWARNINGS=error::EncodingWarning`. Working directory `album/`. |
+| `test` | Run `test-album-service.py` with temporary folders and no OS registration in addition to the album suite. Install `hosting/requirements.txt` (Pillow, pillow-heif). On Linux fetch full Git history, install `tesseract-ocr`, check the documentation, test the checker and rehearse the restore guide. Run `python ../scripts/test-support-report.py`. Run the four Node suites. Run the nine Python suites (`test_readers` plus the eight service suites) with `PYTHONWARNINGS=error::EncodingWarning`. Working directory `album/`. |
 | `recognition` | Install the requirements plus `numpy` and `opencv-python-headless`. Run all tests under `recognition/` and fail if any is skipped. Needs no model file. |
 | `setup` | Create a virtual environment in `album/`, install the requirements, run `scripts/rehearse-install.py`, then run `scripts/try-demo.py --install --check` when that file exists. |
 | `mac` | Install the requirements. `swift run ImportChecks`. `bash scripts/build-app.sh`. `python3 scripts/check-resume.py`. |
@@ -77,6 +81,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 
 | Suite | Covers | Run with | Needs |
 |---|---|---|---|
+| `album/test_readers.py` | Local reader setup (`setup_readers.py`), `readers.activate()`, SHA-256 verification, offline probes, optional `clip/prompts.f32` precomputation and `Admin.optional_tools`. | `python3 -m unittest test_readers` in `album/` | Pillow packages |
 | `album/test_shared_edits.py` | Database versions and upgrade, shared edits, event naming. | `python3 -m unittest test_shared_edits` in `album/` | Pillow packages |
 | `album/test_admin.py` | The admin side: sign-in, held photos, hide, restore and delete, People review, series and stacks, event covers, inbox, backup and archive fold. The largest suite. | `python3 -m unittest test_admin` | Pillow packages |
 | `album/test_uploads.py` | Receiving, checking and publishing uploads: privacy and document checks, duplicates, trip rule, fingerprints and orientation. | `python3 -m unittest test_uploads` | Pillow packages; tesseract for the OCR test (skipped without) |
@@ -93,7 +98,9 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `album/test_theme_tokens.cjs`, `test_admin_tokens.cjs`, `test_dark_theme.cjs`, `test_christmas_theme.cjs`, `test_tv_themes.cjs` | CSS colour tokens, Dark/Christmas/TV themes, WCAG AA 4.5:1 contrast, Safari-safe SVG `var()` attributes, print-safe Light fallback. | `node --test test_*theme*.cjs test_admin_tokens.cjs` | Node |
 | `album/recognition/test_*.py` (16 files) | Optional recognition: indexer, matcher, planning, readers, parity, near copies, models, made-up trials. | `python -B -m unittest discover -s recognition -t .` in `album/` | `numpy`, `opencv-python-headless` (tests skip without them) |
 | `scripts/test-support-report.py` | `support-report.py` prints no user text and does not write. | `python3 scripts/test-support-report.py` | none |
-| `scripts/test_check_docs.py` | `check-docs.py` rules: route headings with method and path, existing `verified` git revisions, and front matter headers/exceptions. | `python3 scripts/test_check_docs.py` | git |
+| `scripts/test-album-service.py` | Standalone background service supervisor, staged updates, online version-only updates, rollback and `erase` safety without registering host OS jobs. | `python3 scripts/test-album-service.py` | album environment |
+| `scripts/check-readers.py` | Offline end-to-end verification of provisioned `~/.ourdays-readers` and Tesseract OCR against a loopback album (`readers.yml`). | `python3 scripts/check-readers.py` | `setup_readers.py` + `tesseract` |
+| `scripts/test_check_docs.py` | `check-docs.py` rules: route headings, `CREATE TABLE` coverage across `album/hosting/*.py`, `OURDAYS_*` env-var coverage, repo-wide Markdown links/anchors, `verified` revisions and front matter headers. | `python3 scripts/test_check_docs.py` | git |
 | `scripts/test-stage-album.py` | The isolated test album: refuses a used state folder, starts, passes `check-install.py`, leaves nothing. | `python3 scripts/test-stage-album.py` | album environment |
 | `scripts/test-tv-stage.py` | `stage-tv.py`: allowed origins, one origin for probe and navigation, only widget files. | `python3 scripts/test-tv-stage.py [SOURCE]` | none |
 | `scripts/test-tv-launch.cjs` | `tv/launch.js`: launch request, retry, failed HTTPS, Back. | `node --test scripts/test-tv-launch.cjs` | Node |

@@ -27,7 +27,11 @@ PLAIN_DOCS = {
     'TV-testing.md',
     'Update-drill.md',
 }
+SKIP_DIRS = {'.git', '.venv', 'venv', 'node_modules', 'build', 'deploy', 'data', '__pycache__'}
+MD_SUBTREES = ('docs', 'album', 'windows', 'tv', 'demo', '.github')
 ROUTE_HEADING = re.compile(r'^#{2,6}\s+(?:GET|POST|PUT|DELETE|PATCH|HEAD)\s+(/api/(?:[^\s<>]+|<[^>\n]+>)+)\s*$', flags=re.M)
+CREATE_TABLE = re.compile(r'\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s*\(', flags=re.I)
+OURDAYS_ENV = re.compile(r'\b(OURDAYS_[A-Z0-9_]+)\b')
 HEX_REV = re.compile(r'^[0-9a-f]{7,40}$')
 problems = []
 _rev_cache = {}
@@ -37,13 +41,13 @@ _full_history = True
 def has_full_history():
     inside = subprocess.run(
         ['git', '-C', str(ROOT), 'rev-parse', '--is-inside-work-tree'],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding='utf-8',
     )
     if inside.returncode != 0 or inside.stdout.strip() != 'true':
         return False
     shallow = subprocess.run(
         ['git', '-C', str(ROOT), 'rev-parse', '--is-shallow-repository'],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding='utf-8',
     )
     return shallow.returncode == 0 and shallow.stdout.strip() == 'false'
 
@@ -87,14 +91,23 @@ def revision_exists(rev):
     return _rev_cache[key]
 
 
+def strip_front_matter(text):
+    if text.startswith('---\n'):
+        end = text.find('\n---\n', 4)
+        if end >= 0:
+            return text[end + 5:]
+    return text
+
+
 def without_code(text):
-    return re.sub(r'`[^`\n]*`', '', re.sub(r'^```.*?^```', '', text, flags=re.S | re.M))
+    return re.sub(r'`[^`\n]*`', '', re.sub(r'^```.*?^```', '', strip_front_matter(text), flags=re.S | re.M))
 
 
 def anchors(path):
     """Heading anchors the way GitHub makes them."""
     found, seen = set(), {}
-    for line in re.sub(r'^```.*?^```', '', path.read_text(encoding='utf-8'), flags=re.S | re.M).splitlines():
+    body = re.sub(r'^```.*?^```', '', strip_front_matter(path.read_text(encoding='utf-8')), flags=re.S | re.M)
+    for line in body.splitlines():
         m = re.match(r'#{1,6}\s+(.*?)\s*#*$', line)
         if not m:
             continue
@@ -104,6 +117,31 @@ def anchors(path):
         seen[slug] = n + 1
         found.add(f'{slug}-{n}' if n else slug)
     return found
+
+
+def markdown_files():
+    """All repository Markdown files (root, docs/, album/, windows/, tv/, demo/, .github/, plus git-tracked .md)."""
+    found = {p for p in ROOT.glob('*.md') if p.is_file()}
+    for folder in MD_SUBTREES:
+        base = ROOT / folder
+        if not base.is_dir():
+            continue
+        for path in base.rglob('*.md'):
+            rel_parts = path.relative_to(ROOT).parts
+            if any(part in SKIP_DIRS or (part.startswith('.') and part != '.github') for part in rel_parts[:-1]):
+                continue
+            if path.is_file():
+                found.add(path)
+    tracked = subprocess.run(
+        ['git', '-C', str(ROOT), 'ls-files', '*.md'],
+        capture_output=True, text=True, encoding='utf-8',
+    )
+    if tracked.returncode == 0:
+        for line in tracked.stdout.splitlines():
+            candidate = ROOT / line
+            if candidate.is_file():
+                found.add(candidate)
+    return sorted(found)
 
 
 def check_links(path):
@@ -157,24 +195,58 @@ def check_covered(page, names, what):
             say(path, f'{what} is not described: {name}')
 
 
+def check_code_identifiers(page, names, what):
+    """Subset check (code_names - doc_backticked_names == empty) so pre-documented tables/vars pass cleanly."""
+    path = DOCS / page
+    if not path.exists():
+        return say(path, 'page is missing')
+    body = re.sub(r'^```.*?^```', '', path.read_text(encoding='utf-8'), flags=re.S | re.M)
+    documented = set(re.findall(r'`([A-Za-z_][A-Za-z0-9_.]*)`', body))
+    for name in sorted(set(names) - documented):
+        say(path, f'{what} is not described: {name}')
+
+
+def extract_hosting_tables(hosting_sources):
+    """Extract real SQLite table names across all album/hosting/*.py modules, ignoring attached schema.table aliases."""
+    tables = set()
+    for text in hosting_sources:
+        for raw in CREATE_TABLE.findall(text):
+            if '.' not in raw:
+                tables.add(raw)
+        if "'CREATE TABLE training_'" in text or '"CREATE TABLE training_"' in text:
+            for suffix in re.findall(r"['\"]([a-z_]+)\([a-z_]+\s", text):
+                tables.add(f'training_{suffix}')
+    return tables
+
+
 def coverage():
     """Everything a reader would look up must be on its reference page."""
+    hosting_dir = ROOT / 'album/hosting'
+    hosting_files = [p for p in sorted(hosting_dir.glob('*.py')) if p.is_file() and not p.name.startswith('test_')]
+    hosting_texts = [p.read_text(encoding='utf-8') for p in hosting_files]
     service = read('album/hosting/shared_edits.py') + read('album/hosting/uploads.py')
-    routes = {r.rstrip('/') for r in re.findall(r"'(/api/[a-z][a-z0-9/.-]*)'", service)}
+    routes = {r.rstrip('/') for r in re.findall(r"(?<![A-Za-z])'(/api/[a-z][a-z0-9/.-]*)'", '\n'.join(hosting_texts))}
     check_routes('reference/http-api.md', routes - {'/api/admin', '/api/import', '/api/uploads'})
-    tables = set(re.findall(r'CREATE TABLE IF NOT EXISTS (\w+)', service))
-    check_covered('reference/data-model.md', tables, 'table')
+    tables = extract_hosting_tables(hosting_texts)
+    check_code_identifiers('reference/data-model.md', tables, 'table')
     commands = {c for group in re.findall(r"sys\.argv\[1:2\]\s*(?:==|in)\s*(\([^\n]*?\)|\[[^\n]*?\]):", service)
                 for c in re.findall(r"'([a-z-]+)'", group)}
     check_covered('reference/commands.md', commands, 'server command')
     settings = json.loads(read('album/config/family.example.json'))
     nested = {f'{k}.{n}' for k, v in settings.items() if isinstance(v, dict) for n in v}
     check_covered('reference/settings.md', set(settings) | nested, 'settings key')
+    album_files = [p for p in sorted((ROOT / 'album').glob('*.py')) if p.is_file() and not p.name.startswith('test_')]
+    env_vars = {
+        var
+        for path in (*album_files, *hosting_files)
+        for var in OURDAYS_ENV.findall(path.read_text(encoding='utf-8'))
+    }
+    check_code_identifiers('reference/settings.md', env_vars, 'environment variable')
     tools = set(re.findall(r'data-tool="([a-z-]+)"', read('album/dist/admin.html')))
     check_covered('parts/admin-page.md', {{'people': '?people=1', 'discover': '?people=discover'}.get(t, f'#admin-{t}') for t in tools}, 'admin section')
     scripts = {p.name for p in (ROOT / 'scripts').iterdir() if p.is_file()}
     check_covered('reference/commands.md', scripts, 'script')
-    workflows = {p.name for p in (ROOT / '.github/workflows').iterdir()}
+    workflows = {p.name for p in (ROOT / '.github/workflows').iterdir() if p.is_file()}
     check_covered('reference/checks.md', workflows, 'workflow')
 
 
@@ -192,7 +264,7 @@ def llms(pages):
 
 def check_repo(root=ROOT, write=False):
     global ROOT, DOCS, _full_history
-    ROOT = Path(root)
+    ROOT = Path(root).resolve()
     DOCS = ROOT / 'docs'
     problems.clear()
     _rev_cache.clear()
@@ -204,7 +276,6 @@ def check_repo(root=ROOT, write=False):
         index_file.touch()  # the index page links to it
     pages = []
     for path in sorted(DOCS.rglob('*.md')):
-        check_links(path)
         rel = path.relative_to(DOCS).as_posix()
         meta = front(path)
         if meta is None:
@@ -216,7 +287,7 @@ def check_repo(root=ROOT, write=False):
             if meta:
                 check_page(path, meta)
                 pages.append((path, meta))
-    for path in (ROOT / 'README.md', ROOT / 'AGENTS.md', ROOT / 'CONTRIBUTING.md'):
+    for path in markdown_files():
         check_links(path)
     index = (DOCS / 'README.md').read_text(encoding='utf-8')
     for path in sorted(DOCS.rglob('*.md')):

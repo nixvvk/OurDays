@@ -1,5 +1,7 @@
 # Selective import
 
+> **Legacy design note.** For the canonical current documentation on importing photos, re-importing and **Check for changes**, and the v2 import contract, read [`docs/flows/import.md`](flows/import.md), [`docs/flows/import-again.md`](flows/import-again.md), [`docs/parts/mac-app.md`](parts/mac-app.md), [`docs/parts/windows-app.md`](parts/windows-app.md) and [`album/IMPORT.md`](../album/IMPORT.md). This page is kept for early design context and pet/position notes.
+
 A contributor chooses what to share from their own library. They should never have to export the same group picture once for every person in it. The long-term destination is a privately hosted family album, with each contributor controlling their own exclusions.
 
 ## Current implementation
