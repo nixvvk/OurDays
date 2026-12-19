@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-19 — Results for People and Pets: counts, photo lists and an undoable "Not X"
+- **What:** The server now gives People and Pets a Results view, separate from teaching. Each person or pet has counts: photos you confirmed, photos the album found itself, photos waiting for an accuracy check, and library names. It also shows whether the check of all photos has finished, with the not-family and later groups folded away. Each count opens its photos, newest first, with date, place and full size. "Not this person" removes a name from one photo: a confirmed face goes back to Later and the album keeps the refusal, and a found name pauses that person's automatic names until a new check. Undo restores exactly what changed, or says it can no longer be undone. Hidden and privacy-held photos are left out. Names without a face show where to change them.
+- **Why:** The maintainer asked to see what recognition has learned and found per person and pet, and to correct it, instead of only answering rounds.
+- **Checked:** 718 album tests, all interface suites, the documentation check, and tests for counts, paging, hidden photos, stale pages, undo after a later change, Forget and photo purge, and the pet check states. No real photos.
+- **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-19 — Count confirmed and found photos on the Family page
 - **What:** Each person's card on the Family page counts three kinds of photos: library names, faces confirmed in People, and photos where the album found the person itself. "Remove" shows only while none of these exist. The server refuses to remove a member, or turn a person into a pet or back, while confirmed faces, names the album found, pet labels or approved name updates still point to them. It checks again under the write lock. Rows left behind for someone already removed no longer block other edits.
 - **Why:** The maintainer saw "No photos with this person yet" and a Remove button for a grandmother whose faces he had confirmed in People.
