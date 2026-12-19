@@ -34,6 +34,7 @@ function showLogin(message=''){
  for(const id of ['cover-candidates','cover-progress','held-tabs','held-unsure','held-groups','held-drafts-list','admin-years','admin-review-list','series-current','stacks-list','care-tasks','care-ready-list','admin-removed-list','admin-imports-list','admin-log','homes-list','dates-photos','members-list','accounts-list','settings-languages','settings-designs','training-cards','training-stage','training-choices','training-runs'])$('#'+id)?.replaceChildren();
  const trainingSummary=$('#training-summary');if(trainingSummary)trainingSummary.hidden=true;
  const trainingJobsRetry=$('#training-jobs-retry');if(trainingJobsRetry)trainingJobsRetry.hidden=true;
+ const resultBox=$('#training-result');if(resultBox){resultBox.hidden=true;resultBox.replaceChildren()}
  const trainingRoundBox=$('#training-round');if(trainingRoundBox)trainingRoundBox.hidden=true;
  const trainingRunsBox=$('#training-runs');if(trainingRunsBox)trainingRunsBox.hidden=true;
  resetTrainingHidden();
@@ -1264,6 +1265,13 @@ function renderHeld(){
  const sortingPrints=heldKind==='prints'||heldKind==='undated';
  if(held.totals?.prints||heldKind==='prints')categories.prints='Старі фото';
  if(held.totals?.undated||heldKind==='undated')categories.undated='Інші фото без дати';
+ const guide=$('#held-guidance');
+ if(guide){
+  guide.hidden=heldKind!=='document'&&!privateTab(heldKind);
+  guide.innerHTML=guide.hidden?'':heldKind==='document'?
+   'Вирішіть, які відкладені знімки додати до альбому. <a href="?sort=sensitive#admin-held">Далі · Приватна перевірка</a>':
+   'Позначка є підказкою. Незавершена перевірка означає, що альбом не зміг перевірити цей знімок. <a href="#admin-review">Перевірити приватність фото</a>';
+ }
  $('#held-tabs').hidden=!c.unsure;
  $('#held-tabs').innerHTML=Object.entries(categories).map(([id,label])=>
   `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${id==='all'?c.unsure:held.totals[id]}</button>`).join('');
@@ -1461,7 +1469,15 @@ async function loadHeld(){
  const loadDrafts=async()=>{try{const r=await api('/api/admin/uploads/batches');return Array.isArray(r?.batches)?r.batches:[]}catch(err){if(err.status===404)return [];return []}};
  let result;
  try{result=await Promise.all([api('/api/admin/held?offset='+heldOffset+'&limit='+heldLimit+'&category='+kind,undefined,request?.signal),loadDrafts()])}
- catch(err){if(request?.signal.aborted)return;if(err.status!==404)throw err;result=[{available:false},await loadDrafts()]}
+ catch(err){
+  if(request?.signal.aborted||version!==navigation||kind!==heldKind||request!==heldRequest)return;
+  // Albums without upload screening have no private intake queue.
+  if(err.status===400&&kind==='sensitive'&&reviewParams.get('sort')==='sensitive'){
+   location.replace(location.pathname+'#admin-review');return;
+  }
+  if(err.status!==404)throw err;
+  result=[{available:false},await loadDrafts()];
+ }
  if(version!==navigation||kind!==heldKind||request!==heldRequest)return;
  [held,heldDrafts]=result;
  heldOffset=held.offset||0;
@@ -1641,6 +1657,7 @@ $('#admin-review-list').addEventListener('click',ev=>{
 // "Similar frames": one series at a time. The administrator chooses the frames to keep; the rest are hidden on confirm.
 let seriesContinue=0,series=null,seriesShown='';const seriesKeep=new Set();
 const reviewParams = new URLSearchParams(location.search);
+if(location.hash==='#admin-held'&&['document','sensitive'].includes(reviewParams.get('sort')))heldKind=reviewParams.get('sort');
 const eventReview = reviewParams.has('event');
 // People review is a focused part of the signed-in admin page.
 const peopleMode = !eventReview && reviewParams.has('people');
@@ -1911,6 +1928,8 @@ function updateMessage(state){
 }
 function drawRound(state){
  const guided=['guided','focus','checks'].includes(state.view);
+ const docs=$('#round-documents');
+ if(docs)docs.hidden=!guided||!!state.card||!!state.refreshing;
  const g=state.guided;
  $('#people-round').hidden=!guided;
  $('#round-verify').hidden=!state.canVerify;
@@ -2812,9 +2831,9 @@ function carePlan(library, inbox, groups, copy, checked=false){
  if(!groups?.available)stack.label='Недоступно';
  const rows=[];
  if(empty){if(checked){setup.done=true;setup.label='Перевірено'}rows.push(setup,add)}
+ if(!empty && inbox?.people!=null)rows.push(people);
  if(uploads||!empty||!inbox)rows.push(heldTask);
  if(privacy||!inbox)rows.push(review);
- if(!empty && inbox?.people!=null)rows.push(people);
  if(!empty && groups?.available!==false)rows.push(stack);
  if(!empty)rows.push(covers);
  if(!empty&&inbox?.people!=null)rows.push(discover);
@@ -2822,7 +2841,8 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const viewAlbum={key:'album',title:'Час переглянути альбом',description:'Нових фото й перевірок приватності немає. До впорядкування можна повернутися будь-коли.',action:'Відкрити альбом'};
  const missing={key:'refresh',title:'Не всі дані доступні',description:'Перевірте з’єднання з альбомом і спробуйте ще раз.',action:'Спробувати ще раз'};
  let next=viewAlbum;
- if(uploads>0)next=heldTask;
+ if(library&&!empty&&inbox?.people>0&&inbox.peopleReady===false)next=people;
+ else if(uploads>0)next=heldTask;
  else if(privacy>0)next=review;
  else if(!inbox||!library)next=missing;
  else if(empty)next=checked?add:setup;
@@ -2998,7 +3018,7 @@ function drawReady(payload){
  }
  section.hidden=false;
 }
-const TRAINING_MODULES=['documents','nudity','series','faces','covers'];
+const TRAINING_MODULES=['faces','documents','nudity','series','covers'];
 const TRAINING_LABELS={
  documents:'Документи й знімки екрана',
  nudity:'Приватний вміст',
@@ -3349,7 +3369,29 @@ function canStepBackTraining(r){
  const lastStack=trainingLastQuestions.get(r.module);
  return !!(r.lastQuestion||(Array.isArray(lastStack)&&lastStack.length>0));
 }
+function trainingNext(mod){
+ if(mod==='faces')return '<a href="?sort=document#admin-held">Далі · Перевірити документи</a>';
+ if(mod==='documents')return '<a href="?sort=sensitive#admin-held">Далі · Приватна перевірка</a>';
+ if(mod==='nudity')return '<a href="#admin-review">Перевірити приватність фото</a>';
+ return '<a href="#admin-overview">До панелі керування</a>';
+}
+function showTrainingResult(module,message,waiting=false){
+ const result=$('#training-result');
+ if(!result)return;
+ result.hidden=false;
+ result.dataset.waiting=waiting?module:'';
+ result.innerHTML='<strong>'+esc(TRAINING_LABELS[module]||module)+'</strong><p>'+esc(message)+'</p>'+trainingNext(module);
+}
+function pauseTrainingRound(){
+ if(!trainingRound)return;
+ const module=trainingRound.module;
+ trainingRound=null;drawTrainingRound();
+ showTrainingResult(module,'Збережено. Можна продовжити будь-коли.');
+ if($('#training-result'))focusTrainingPanel($('#training-result'));
+}
 function drawTrainingRound(conflictNote=''){
+ const previous=$('#training-result');
+ if(previous)previous.hidden=true;
  const box=$('#training-round'),stage=$('#training-stage'),choicesBox=$('#training-choices'),conflict=$('#training-conflict');
  if(!box||!stage||!choicesBox)return;
  if(!trainingRound){
@@ -3367,7 +3409,7 @@ function drawTrainingRound(conflictNote=''){
    const backBtn=$('#training-round-back');
    if(backBtn)backBtn.hidden=!canStepBackTraining(r);
    if(conflict){conflict.textContent=conflictNote;conflict.hidden=!conflictNote}
-   stage.innerHTML='<p class="muted">Раунд завершено. Можна повернутися до останньої відповіді або почати ще один раунд.</p>';
+   stage.innerHTML='<div><p>'+'Збережено відповідей · '+esc(r.answered)+'</p><p class="muted">Раунд завершено. Можна повернутися до останньої відповіді або почати ще один раунд.</p>'+trainingNext(r.module)+'</div>';
    choicesBox.innerHTML=r.module==='faces'?
     '<a class="primary" href="?people=guided">Швидке налаштування</a>':
     `<button type="button" class="primary" data-training-more="${esc(r.module)}">Ще раунд</button>`;
@@ -3450,6 +3492,17 @@ async function loadTraining(fromOpenTool=false){
   if(version!==navigation)return;
   drawTrainingSummary(trainingState);
   drawTrainingCards();
+  const first=$('#guide-people');
+  if(first?.parentElement)first.parentElement.hidden=!indexReadyForReview;
+  const notice=$('#training-result');
+  if(notice&&!notice.hidden&&notice.dataset?.waiting){
+   const item=trainingState.modules?.find(m=>m.module===notice.dataset.waiting);
+   if(item&&!item.running){
+    showTrainingResult(item.module,item.pending>0?questionsWaiting(item.pending):'Зараз у цьому раунді немає відкритих запитань.');
+    if(item.pending>0)notice.insertAdjacentHTML('beforeend',' <button type="button" class="primary">Почати раунд</button>');
+    if(item.pending>0)notice.querySelector('button').onclick=()=>openTrainingPanel({dataset:{trainingAct:'round',module:item.module}});
+   }
+  }
   $('#admin-training').hidden=false;
   // Redraw any open card closed when returning to the Training tab.
   if(fromOpenTool&&trainingRound)drawTrainingRound();
@@ -3491,7 +3544,7 @@ async function openTrainingRound(module,createMore=false){
    clearTrainingRetry(slot);
    if(moreRes&&moreRes.running===true&&!moreRes.round){
     trainingRound=null;drawTrainingRound();
-    toast('Оцінювання у фоні…');
+    showTrainingResult(module,'Оцінювання у фоні…',true);
     await loadTraining();
     scheduleTrainingPoll(navigation);
     return;
@@ -3505,7 +3558,7 @@ async function openTrainingRound(module,createMore=false){
   trainingRound=data;
   if(!data.question){
    drawTrainingRound();
-   if(!(data.answered>0))toast('Зараз у цьому раунді немає відкритих запитань.');
+   if(!(data.answered>0))showTrainingResult(module,'Зараз у цьому раунді немає відкритих запитань.');
   }else{
    drawTrainingRound();
   }
@@ -3522,6 +3575,8 @@ async function openTrainingRound(module,createMore=false){
 async function submitTrainingAnswer(answer){
  if(trainingBusy||!trainingRound||!trainingRound.question)return;
  const mod=trainingRound.module,q=trainingRound.question;
+ const answered=(trainingRound.answered||0)+1;
+ const version=navigation;
  const isPrivate=q.private===true||mod==='documents'||mod==='nudity';
  if(isPrivate&&answer!=='unsure'&&$('#training-stage')?.querySelector('[data-training-reveal]'))return;
  trainingBusy=true;$('#training-error').textContent='';
@@ -3540,9 +3595,16 @@ async function submitTrainingAnswer(answer){
   if(!stack.length||stack[stack.length-1]!==q.id)stack.push(q.id);
   trainingLastQuestions.set(mod,stack);
   const next=await api(`/api/admin/training/${encodeURIComponent(mod)}/round`);
+  if(version!==navigation)return;
   if(!next||!(next.answered>0))trainingLastQuestions.delete(mod);
-  trainingRound=next;
+  // A closed round can already have disappeared from the active-round endpoint.
+  const closed=!next?.question&&!(next?.answered>0);
+  trainingRound=closed?null:next;
   drawTrainingRound();
+  if(closed){
+   showTrainingResult(mod,'Раунд завершено'+' · '+'Збережено відповідей · '+answered);
+   if($('#training-result'))focusTrainingPanel($('#training-result'));
+  }
   await loadTraining();
  }catch(err){
   if(!isNetworkError(err))clearTrainingRetry(slot);
@@ -4181,7 +4243,8 @@ async function openTrainingPanel(button){
  }
  if(epoch!==navigation)return;
  const error=$('#training-error');
- const target=error.textContent?error:panel?$('#training-'+panel):null;
+ const notice=$('#training-result');
+ const target=error.textContent?error:panel==='round'&&notice&&!notice.hidden&&$('#training-round').hidden?notice:panel?$('#training-'+panel):null;
  if(!target)return;
  if(target.hidden){
   if(panel!=='round')toast('Навчання недоступне в цій версії сервісу.');
@@ -4348,13 +4411,13 @@ $('#training-stage')?.addEventListener('click',ev=>{
 });
 $('#training-choices')?.addEventListener('click',ev=>{
  const more=ev.target.closest('[data-training-more]');
- if(more&&!more.disabled){openTrainingRound(more.dataset.trainingMore,true);return}
+ if(more&&!more.disabled){openTrainingPanel({dataset:{trainingAct:'more',module:more.dataset.trainingMore}});return}
  const b=ev.target.closest('[data-training-answer]');
  if(b&&!b.disabled)submitTrainingAnswer(b.dataset.trainingAnswer);
 });
 $('#training-round-back')?.addEventListener('click',undoTrainingBack);
-$('#training-round-later')?.addEventListener('click',()=>{trainingRound=null;drawTrainingRound()});
-$('#training-round-done')?.addEventListener('click',()=>{trainingRound=null;drawTrainingRound();toast('Збережено. Можна продовжити будь-коли.')});
+$('#training-round-later')?.addEventListener('click',pauseTrainingRound);
+$('#training-round-done')?.addEventListener('click',pauseTrainingRound);
 // What an undo restored, and why anything was left as it is.
 function trainingUndoText(r){
  const skipped=Array.isArray(r?.skipped)?r.skipped:[];
@@ -4811,7 +4874,11 @@ async function openTool(move=false){
   if(version!==navigation)return;
   const empty=emptyMessages[key] && panel.hidden;
   $('#care-empty').hidden=!empty;
-  if(empty)$('#care-empty p').textContent=emptyMessages[key];
+  if(empty){
+   const note=$('#care-empty p');
+   note.textContent=emptyMessages[key];
+   if(key==='held'&&(heldKind==='document'||privateTab(heldKind)))note.insertAdjacentHTML('beforeend',' '+trainingNext(heldKind==='document'?'documents':'nudity'));
+  }
   panel.hidden=false;
   panel.classList.toggle('empty-panel',!!empty);
   view.hidden=false;

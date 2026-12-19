@@ -173,6 +173,9 @@ for(const lang of ['en','uk']){
   const copy={folder:'test',sameDisk:false,last:{ok:true},running:false};
   const plan=()=>carePlan(library,inbox,groups,copy);
   assert.equal(plan().next.key,'held');
+  inbox.peopleReady=false;
+  assert.equal(plan().next.key,'people');
+  delete inbox.peopleReady;
   inbox.held={copy:0,frame:0,unsure:0};
   assert.equal(plan().next.key,'review');
   inbox.held={copy:0,frame:1,unsure:2};
@@ -425,7 +428,7 @@ for(const lang of ['en','uk']){
   const inbox={review:0,held:{copy:0,frame:0,unsure:2},people:10};
   const groups={available:true,compact:{rounds:1,newAnswers:7},open:1200};
   const plan=()=>ctx.carePlan({totalPhotos:20},inbox,groups,{folder:'test',sameDisk:false,last:{ok:true}});
-  assert.deepEqual(Array.from(plan().rows,r=>r.key).slice(0,5),['held','people','series','covers','discover']);
+  assert.deepEqual(Array.from(plan().rows,r=>r.key).slice(0,5),['people','held','series','covers','discover']);
   assert.equal(links.find(a=>a.dataset.tool==='discover').href,'?people=discover');
   assert.match(html,/id="relative-grid"/);
   assert.match(html,/id="held-tabs"/);
@@ -1692,6 +1695,28 @@ for(const lang of ['en','uk']){
   assert.ok(petOut.includes(expectedText),`missing pet link in ${petOut}`);
  });
 
+ test(lang+' the last saved answer remains visible when the active round is already closed',async()=>{
+  const {ctx}=adminPage(lang),nodes={},focused=[];
+  ctx.document.querySelector=s=>nodes[s]??={hidden:false,textContent:'',dataset:{},replaceChildren(){},
+   querySelector(){return null},focus(){focused.push(s)},scrollIntoView(){}};
+  const calls=[];
+  ctx.loadTraining=async()=>{};
+  ctx.api=async url=>{
+   calls.push(url);
+   if(url.endsWith('/answer'))return {ok:true,revision:8};
+   return {module:'documents',revision:8,question:null,answered:0,round:null};
+  };
+  vm.runInContext("trainingRound={module:'documents',revision:7,answered:9,question:{id:99,position:10}}",ctx);
+  await ctx.submitTrainingAnswer('ordinary');
+  assert.equal(calls.length,2);
+  assert.equal(nodes['#training-round'].hidden,true);
+  assert.equal(nodes['#training-result'].hidden,false);
+  assert.ok(nodes['#training-result'].innerHTML.includes(lang==='uk'?'Раунд завершено':'Round finished'));
+  assert.match(nodes['#training-result'].innerHTML,/10.*sort=sensitive/);
+  assert.equal(focused.at(-1),'#training-result');
+  assert.equal(vm.runInContext('trainingRound',ctx),null);
+ });
+
  test(lang+' training cards focus the requested panel and do not request two rounds at once',async()=>{
   const {ctx}=adminPage(lang),nodes={},focused=[],scrolled=[];
   ctx.document.querySelector=s=>nodes[s]??={hidden:false,textContent:'',setAttribute(){},removeAttribute(){},
@@ -1710,6 +1735,11 @@ for(const lang of ['en','uk']){
   for(const act of ['round','more','hidden','other-faces','runs'])await open(act);
   assert.deepEqual(scrolled,['#training-round','#training-round','#training-hidden','#training-other-faces','#training-runs']);
   assert.deepEqual(scrolled,focused);
+  nodes['#training-result']={hidden:true,dataset:{},focus(){focused.push('result')},scrollIntoView(){}};
+  ctx.showTrainingResult('documents','done');
+  assert.match(nodes['#training-result'].innerHTML,/sort=sensitive/);
+  assert.match(ctx.trainingNext('faces'),/sort=document/);
+  assert.match(ctx.trainingNext('nudity'),/admin-review/);
   ctx.openTrainingRuns=async()=>{nodes['#training-error'].textContent='offline'};
   await open('runs');
   assert.equal(focused.at(-1),'#training-error');
