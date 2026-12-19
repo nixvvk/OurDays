@@ -6,6 +6,11 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using OurDays.Import;
 
 namespace OurDays.Desktop;
@@ -59,6 +64,21 @@ internal static class UiSelfCheck
             window.Show();
             await WaitUntil(() => window.IsLoaded && window.CurrentStep == 0, "MainWindow Step 0 loaded");
             steps.Add("opened-step-0");
+
+            if (mode == "high-contrast")
+            {
+                var res = Application.Current.Resources;
+                CheckHighContrastResources(res);
+                steps.Add("hc-startup-verified");
+                Theme.Sync(res, forceHighContrast: false);
+                Check(res.Contains(SystemColors.WindowBrushKey), "Expected SystemColors override restored after leaving High Contrast");
+                Theme.Sync(res, forceHighContrast: true);
+                CheckHighContrastResources(res);
+                steps.Add("hc-runtime-toggle-verified");
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], "High Contrast startup and runtime toggle verified", null));
+                return 0;
+            }
 
             if (ukrainian)
                 Check(window.Heading.Text.Contains("Де ваші фото"), $"Expected Ukrainian heading on Step 0, got '{window.Heading.Text}'");
@@ -118,9 +138,22 @@ internal static class UiSelfCheck
             }
 
             // Step 2: map Takeout labels via real ComboBox controls (first run / full run).
-            if (mode is "interrupt-after-1" or "full" or "empty-members")
+            if (mode is "interrupt-after-1" or "full" or "empty-members" or "dark-theme")
             {
                 ConfigurePeopleRules(window, keepOutLabel);
+            }
+            if (mode == "dark-theme")
+            {
+                window.CreateMemberPanel.Visibility = Visibility.Visible;
+                window.CreateMemberExpander.IsExpanded = true;
+                await FlushRenderAsync(window);
+                VerifyDarkComboBoxRenderedFace(window.SenderPicker, "SenderPicker");
+                VerifyDarkComboBoxRenderedFace(window.NewMemberGroupPicker, "NewMemberGroupPicker");
+                var ruleBox = window.Labels.Children.OfType<DockPanel>()
+                    .SelectMany(d => d.Children.OfType<ComboBox>()).FirstOrDefault();
+                Check(ruleBox != null, "Expected at least one Takeout rule ComboBox on Step 2");
+                VerifyDarkComboBoxRenderedFace(ruleBox!, "TakeoutRuleComboBox");
+                steps.Add("step-2-dark-comboboxes-verified");
             }
             if (mode == "background-unlabelled")
             {
@@ -135,6 +168,31 @@ internal static class UiSelfCheck
             await WaitUntil(() => window.CurrentStep == 3 && !window.IsBusy, "Step 3 review visible");
             Check(window.Cards.Children.Count > 0, "Expected photo cards on Step 3");
             steps.Add($"step-3-cards-{window.Cards.Children.Count}");
+
+            if (mode == "dark-theme")
+            {
+                window.ZoneTools.Visibility = Visibility.Visible;
+                window.ZoneTools.IsExpanded = true;
+                await FlushRenderAsync(window);
+                VerifyDarkComboBoxRenderedFace(window.Filter, "Filter");
+                VerifyDarkComboBoxRenderedFace(window.ZonePicker, "ZonePicker");
+                VerifyDatePickerWatermark(window.Date);
+                steps.Add("step-3-dark-comboboxes-verified");
+
+                // Also verify entering and leaving High Contrast live while Step 3 has selected cards, active step & ComboBox items.
+                var res = Application.Current.Resources;
+                Theme.Sync(res, forceHighContrast: true);
+                await FlushRenderAsync(window);
+                CheckHighContrastResources(res);
+                await VerifyLiveHighContrastControlsAsync(window);
+                Theme.Sync(res, forceHighContrast: false);
+                await FlushRenderAsync(window);
+                VerifyDarkComboBoxRenderedFace(window.Filter, "FilterAfterHcToggle");
+                steps.Add("dark-hc-roundtrip-verified");
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], "Dark ComboBox rendered faces, DatePicker watermark and High Contrast contrast verified", null));
+                return 0;
+            }
 
             if (mode == "empty-members")
             {
@@ -356,6 +414,189 @@ internal static class UiSelfCheck
         opts.TryGetValue(key, out var val) && !string.IsNullOrWhiteSpace(val)
             ? val
             : throw new ArgumentException($"Missing required option --{key}");
+
+    private static async Task FlushRenderAsync(Window window)
+    {
+        window.UpdateLayout();
+        await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
+        window.UpdateLayout();
+    }
+
+    private static double ContrastRatio(Color a, Color b)
+    {
+        static double Lum(Color c)
+        {
+            static double Chan(byte v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+            return 0.2126 * Chan(c.R) + 0.7152 * Chan(c.G) + 0.0722 * Chan(c.B);
+        }
+        double l1 = Lum(a), l2 = Lum(b);
+        return (Math.Max(l1, l2) + 0.05) / (Math.Min(l1, l2) + 0.05);
+    }
+
+    private static void CheckHighContrastResources(ResourceDictionary res)
+    {
+        Check(!res.Contains(SystemColors.WindowBrushKey)
+            && !res.Contains(SystemColors.WindowTextBrushKey)
+            && !res.Contains(SystemColors.ControlBrushKey)
+            && !res.Contains(SystemColors.ControlTextBrushKey)
+            && !res.Contains(SystemColors.HighlightBrushKey)
+            && !res.Contains(SystemColors.HighlightTextBrushKey)
+            && !res.Contains(SystemColors.InactiveSelectionHighlightBrushKey)
+            && !res.Contains(SystemColors.InactiveSelectionHighlightTextBrushKey),
+            "High Contrast must not override any SystemColors brush keys");
+        Check(ReferenceEquals(res["PageBg"], SystemColors.WindowBrush)
+            && ReferenceEquals(res["InputBg"], SystemColors.WindowBrush)
+            && ReferenceEquals(res["Pine"], SystemColors.WindowTextBrush)
+            && ReferenceEquals(res["ButtonBg"], SystemColors.ControlBrush)
+            && ReferenceEquals(res["ButtonFg"], SystemColors.ControlTextBrush)
+            && ReferenceEquals(res["Teal"], SystemColors.HighlightBrush)
+            && ReferenceEquals(res["PrimaryFg"], SystemColors.HighlightTextBrush)
+            && ReferenceEquals(res["SidebarActiveBg"], SystemColors.HighlightBrush)
+            && ReferenceEquals(res["SidebarActiveFg"], SystemColors.HighlightTextBrush)
+            && ReferenceEquals(res["PhotoCardSelectedBg"], SystemColors.HighlightBrush)
+            && ReferenceEquals(res["PhotoCardSelectedFg"], SystemColors.HighlightTextBrush),
+            "High Contrast must bind semantic app tokens (including HighlightText pairs) to live SystemColors brushes");
+
+        (string FgKey, string BgKey)[] hcPairs =
+        [
+            ("Pine", "PageBg"),
+            ("Pine", "InputBg"),
+            ("Pine", "PhotoCardBg"),
+            ("ButtonFg", "ButtonBg"),
+            ("SidebarFg", "SidebarBg"),
+            ("SidebarActiveFg", "SidebarActiveBg"),
+            ("PhotoCardSelectedFg", "PhotoCardSelectedBg"),
+            ("PrimaryFg", "Teal"),
+        ];
+        foreach (var (fgKey, bgKey) in hcPairs)
+        {
+            var fg = ((SolidColorBrush)res[fgKey]).Color;
+            var bg = ((SolidColorBrush)res[bgKey]).Color;
+            double ratio = ContrastRatio(fg, bg);
+            Check(ratio >= 4.5, $"High Contrast token pair ({fgKey} on {bgKey}) contrast {ratio:F2}:1 < 4.5:1");
+        }
+    }
+
+    private static async Task VerifyLiveHighContrastControlsAsync(MainWindow window)
+    {
+        // Also test a High Contrast Black cyan-highlight scheme (#1AEBFF highlight, #000000 highlight text, #FFFFFF window text)
+        // where white WindowText on cyan Highlight would fail at 1.44:1 unless HighlightText is used on all 3 surfaces!
+        var res = Application.Current.Resources;
+        var hcCyan = new SolidColorBrush(Color.FromRgb(0x1A, 0xEB, 0xFF)); hcCyan.Freeze();
+        var hcBlack = new SolidColorBrush(Colors.Black); hcBlack.Freeze();
+        var hcWhite = new SolidColorBrush(Colors.White); hcWhite.Freeze();
+        res["PageBg"] = res["SidebarBg"] = res["PhotoCardBg"] = res["InputBg"] = hcBlack;
+        res["Pine"] = res["SidebarFg"] = hcWhite;
+        res["SidebarActiveBg"] = res["PhotoCardSelectedBg"] = hcCyan;
+        res["SidebarActiveFg"] = res["PhotoCardSelectedFg"] = hcBlack;
+        await FlushRenderAsync(window);
+
+        // 1. Active sidebar step Border & TextBlock contrast.
+        var activeStep = window.Steps.Children.OfType<Border>().ElementAt(window.CurrentStep);
+        var activeStepText = (TextBlock)activeStep.Child;
+        double stepRatio = ContrastRatio(((SolidColorBrush)activeStepText.Foreground).Color, ((SolidColorBrush)activeStep.Background).Color);
+        Check(stepRatio >= 4.5, $"High Contrast active sidebar step contrast {stepRatio:F2}:1 < 4.5:1");
+
+        // 2. Selected photo card Border, TextElement.Foreground, and CheckBox.Foreground contrast.
+        var selectedCard = window.Cards.Children.OfType<Border>()
+            .FirstOrDefault(b => ReferenceEquals(b.Background, hcCyan));
+        Check(selectedCard != null, "Expected at least one selected photo card on Step 3");
+        var cardBg = ((SolidColorBrush)selectedCard!.Background).Color;
+        var cardTextFg = ((SolidColorBrush)TextElement.GetForeground(selectedCard)).Color;
+        var cardCheck = ((StackPanel)selectedCard.Child).Children.OfType<CheckBox>().First();
+        var cardCheckFg = ((SolidColorBrush)cardCheck.Foreground).Color;
+        Check(ContrastRatio(cardTextFg, cardBg) >= 4.5 && ContrastRatio(cardCheckFg, cardBg) >= 4.5,
+            $"High Contrast selected photo card text/checkbox contrast < 4.5:1 (text={ContrastRatio(cardTextFg, cardBg):F2}, check={ContrastRatio(cardCheckFg, cardBg):F2})");
+
+        // 3. Selected ComboBoxItem inside Filter dropdown.
+        window.Filter.IsDropDownOpen = true;
+        await FlushRenderAsync(window);
+        var selectedItem = window.Filter.ItemContainerGenerator.ContainerFromIndex(window.Filter.SelectedIndex) as ComboBoxItem;
+        Check(selectedItem != null && selectedItem.IsSelected, "Expected selected ComboBoxItem in Filter");
+        var itemBd = FindDescendant<Border>(selectedItem!);
+        Check(itemBd != null, "Expected Border inside ComboBoxItem template");
+        double itemRatio = ContrastRatio(((SolidColorBrush)selectedItem!.Foreground).Color, ((SolidColorBrush)itemBd!.Background).Color);
+        window.Filter.IsDropDownOpen = false;
+        Check(itemRatio >= 4.5, $"High Contrast selected ComboBoxItem contrast {itemRatio:F2}:1 < 4.5:1");
+
+        // Restore real system High Contrast bindings after the cyan simulation.
+        Theme.Sync(res, forceHighContrast: true);
+        await FlushRenderAsync(window);
+    }
+
+    private static void VerifyDatePickerWatermark(DatePicker picker)
+    {
+        picker.ApplyTemplate();
+        picker.UpdateLayout();
+        var tb = FindDescendant<DatePickerTextBox>(picker);
+        Check(tb != null, "Expected DatePickerTextBox inside DatePicker");
+        tb!.ApplyTemplate();
+        var watermark = tb.Template?.FindName("PART_Watermark", tb) as ContentControl;
+        Check(watermark != null && !string.IsNullOrWhiteSpace(watermark.Content?.ToString()),
+            $"Expected non-empty PART_Watermark inside DatePickerTextBox, got '{watermark?.Content}'");
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        int n = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < n; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) return match;
+            if (FindDescendant<T>(child) is { } nested) return nested;
+        }
+        return null;
+    }
+
+    private static void VerifyDarkComboBoxRenderedFace(ComboBox box, string label)
+    {
+        box.UpdateLayout();
+        int w = (int)Math.Ceiling(box.ActualWidth);
+        int h = (int)Math.Ceiling(box.ActualHeight);
+        Check(box.IsVisible && w >= 40 && h >= 20, $"Expected '{label}' visible with non-zero bounds, got {w}x{h}");
+
+        // Draw via VisualBrush at (0,0) so non-zero parent panel offsets (e.g. WrapPanel / DockPanel) never clip outside the bitmap!
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            dc.DrawRectangle(new VisualBrush(box) { Stretch = Stretch.Fill }, null, new Rect(0, 0, w, h));
+        }
+        var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(dv);
+        byte[] pixels = new byte[w * h * 4];
+        rtb.CopyPixels(pixels, w * 4, 0);
+
+        // Find the dominant (modal) face colour across the closed ComboBox interior, excluding border & right chevron.
+        var counts = new Dictionary<uint, int>();
+        int xStart = 4, xEnd = Math.Max(xStart + 4, w - 30);
+        int yStart = 4, yEnd = Math.Max(yStart + 4, h - 4);
+        for (int y = yStart; y < yEnd; y++)
+        {
+            for (int x = xStart; x < xEnd; x++)
+            {
+                int idx = (y * w + x) * 4;
+                byte b = pixels[idx], g = pixels[idx + 1], r = pixels[idx + 2], a = pixels[idx + 3];
+                if (a < 240) continue;
+                uint packed = ((uint)r << 16) | ((uint)g << 8) | b;
+                counts[packed] = counts.GetValueOrDefault(packed) + 1;
+            }
+        }
+        Check(counts.Count > 0, $"Rendered '{label}' had no opaque interior pixels");
+        uint modal = counts.OrderByDescending(kv => kv.Value).First().Key;
+        var faceColor = Color.FromRgb((byte)(modal >> 16), (byte)(modal >> 8), (byte)modal);
+        var fgColor = (box.Foreground as SolidColorBrush)?.Color
+            ?? throw new InvalidOperationException($"Expected SolidColorBrush Foreground on '{label}'");
+
+        static double Lum(Color c)
+        {
+            static double Chan(byte v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+            return 0.2126 * Chan(c.R) + 0.7152 * Chan(c.G) + 0.0722 * Chan(c.B);
+        }
+        double faceLum = Lum(faceColor);
+        double contrast = ContrastRatio(faceColor, fgColor);
+        Check(faceLum < 0.08 && contrast >= 4.5,
+            $"Closed ComboBox '{label}' in Dark mode rendered face #{faceColor.R:X2}{faceColor.G:X2}{faceColor.B:X2} (lum={faceLum:F3}) against fg #{fgColor.R:X2}{fgColor.G:X2}{fgColor.B:X2} (contrast={contrast:F2}:1)");
+    }
 
     private static void WriteResult(string? path, CheckResult result)
     {

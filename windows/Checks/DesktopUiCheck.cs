@@ -152,6 +152,28 @@ internal static class DesktopUiCheck
             Assert(bgServer.QueuedBatches == 1 && bgServer.QueuedRecognizeCount == 3,
                 $"Expected 1 queued batch with 3 recognize:true photos, got batches={bgServer.QueuedBatches}, recognize={bgServer.QueuedRecognizeCount}");
         }
+
+        // 7. Dark appearance rendered closed-ComboBox face pixel check + High Contrast startup & runtime toggle check.
+        string darkStateDir = Path.Combine(parentRoot, "p4-state-dark");
+        await using (var darkServer = new LoopbackAlbumServer { RecordsSenders = true, CreateMembers = true })
+        {
+            var r7 = RunDesktop(exePath,
+                ["--verify-ui", "--url", darkServer.Url, "--folder", photoFolder, "--state-dir", darkStateDir, "--mode", "dark-theme"],
+                Path.Combine(parentRoot, "p4-result-7.json"),
+                new Dictionary<string, string> { ["OURDAYS_WINDOWS_THEME"] = "dark" });
+            Assert(r7.Ok, $"P4 run 7 (dark-theme ComboBox face pixels) failed: {r7.Error}");
+            Assert(r7.Steps.Contains("step-2-dark-comboboxes-verified")
+                && r7.Steps.Contains("step-3-dark-comboboxes-verified")
+                && r7.Steps.Contains("dark-hc-roundtrip-verified"),
+                "Expected Step 2 & Step 3 Dark ComboBox rendered-face and High Contrast round-trip steps");
+
+            var r8 = RunDesktop(exePath,
+                ["--verify-ui", "--url", darkServer.Url, "--folder", photoFolder, "--state-dir", Path.Combine(parentRoot, "p4-state-hc"), "--mode", "high-contrast"],
+                Path.Combine(parentRoot, "p4-result-8.json"),
+                new Dictionary<string, string> { ["OURDAYS_WINDOWS_THEME"] = "high-contrast" });
+            Assert(r8.Ok && r8.Steps.Contains("hc-startup-verified") && r8.Steps.Contains("hc-runtime-toggle-verified"),
+                $"P4 run 8 (high-contrast startup) failed: {r8.Error}");
+        }
     }
 
     private static string FindDesktopProject()
@@ -189,10 +211,10 @@ internal static class DesktopUiCheck
         return exe;
     }
 
-    private static UiResult RunDesktop(string exePath, string[] args, string resultFile) =>
-        RunDesktopWithExit(exePath, args, resultFile).Result;
+    private static UiResult RunDesktop(string exePath, string[] args, string resultFile, Dictionary<string, string>? env = null) =>
+        RunDesktopWithExit(exePath, args, resultFile, env).Result;
 
-    private static (int ExitCode, UiResult Result) RunDesktopWithExit(string exePath, string[] args, string resultFile)
+    private static (int ExitCode, UiResult Result) RunDesktopWithExit(string exePath, string[] args, string resultFile, Dictionary<string, string>? env = null)
     {
         var psi = new ProcessStartInfo(exePath)
         {
@@ -200,6 +222,11 @@ internal static class DesktopUiCheck
             RedirectStandardError = true,
             UseShellExecute = false
         };
+        if (env != null)
+        {
+            foreach (var (k, v) in env)
+                psi.Environment[k] = v;
+        }
         foreach (string a in args) psi.ArgumentList.Add(a);
         psi.ArgumentList.Add("--result-file");
         psi.ArgumentList.Add(resultFile);
@@ -252,6 +279,8 @@ internal static class DesktopUiCheck
         public bool HoldSecondUpload { get; set; }
         public bool SupportsScans { get; set; }
         public bool EmptyMembers { get; set; }
+        public bool RecordsSenders { get; set; }
+        public bool CreateMembers { get; set; }
         public bool BackgroundImport { get; set; }
         public bool ProcessingProgress { get; set; }
         public bool UnlabelledImport { get; set; }
@@ -335,6 +364,8 @@ internal static class DesktopUiCheck
                     ["members"] = members
                 };
                 if (SupportsScans) info["scans"] = true;
+                if (RecordsSenders) info["recordsSenders"] = true;
+                if (CreateMembers) info["createMembers"] = true;
                 if (BackgroundImport) info["backgroundImport"] = true;
                 if (ProcessingProgress) info["processingProgress"] = true;
                 if (UnlabelledImport) info["unlabelledImport"] = true;

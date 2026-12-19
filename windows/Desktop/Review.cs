@@ -92,14 +92,15 @@ public partial class MainWindow
             if (multiGroup && member.EffectiveGroup != lastGroup)
             {
                 lastGroup = member.EffectiveGroup;
-                MemberRulesList.Children.Add(new TextBlock
+                var groupHeader = new TextBlock
                 {
                     Text = GroupDisplayName(lastGroup) + ":",
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = Brushes.DarkSlateGray,
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0, 4, 8, 6)
-                });
+                };
+                groupHeader.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                MemberRulesList.Children.Add(groupHeader);
             }
             var box = new CheckBox
             {
@@ -207,7 +208,7 @@ public partial class MainWindow
         ApplyUnlabelledButton.Visibility = supportsUnlabelled ? Visibility.Visible : Visibility.Collapsed;
         if (members.Length == 0)
         {
-            Tags.Children.Add(new TextBlock
+            var emptyHint = new TextBlock
             {
                 Text = supportsUnlabelled
                     ? Strings.T(
@@ -216,10 +217,11 @@ public partial class MainWindow
                     : Strings.T(
                         "No family members or pets in this album yet. Add them in the album settings and reconnect before tagging photos.",
                         "У цьому альбомі ще немає членів сім’ї чи улюбленців. Додайте їх у налаштуваннях альбому й під’єднайтеся знову, перш ніж позначати фото."),
-                Foreground = Brushes.DarkSlateGray,
                 Margin = new Thickness(0, 4, 0, 6),
                 TextWrapping = TextWrapping.Wrap
-            });
+            };
+            emptyHint.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            Tags.Children.Add(emptyHint);
             UpdateTagsAloneWarning();
             return;
         }
@@ -230,14 +232,15 @@ public partial class MainWindow
             if (multiGroup && member.EffectiveGroup != lastGroup)
             {
                 lastGroup = member.EffectiveGroup;
-                Tags.Children.Add(new TextBlock
+                var tagGroupHeader = new TextBlock
                 {
                     Text = GroupDisplayName(lastGroup) + ":",
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = Brushes.DarkSlateGray,
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0, 4, 8, 6)
-                });
+                };
+                tagGroupHeader.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                Tags.Children.Add(tagGroupHeader);
             }
             var box = new CheckBox { Content = member, Margin = new Thickness(0, 4, 15, 6), VerticalContentAlignment = VerticalAlignment.Center };
             box.Checked += (_, _) => UpdateTagsAloneWarning();
@@ -292,11 +295,13 @@ public partial class MainWindow
                 if (e.ClickCount == 2) Preview(p);
             };
             card.Children.Add(thumbnail);
+            string cardFgKey = choice == null ? "Pine" : "PhotoCardSelectedFg";
             var box = new CheckBox
             {
                 Content = new TextBlock { Text = System.IO.Path.GetFileName(p.Relative), Width = 126, TextWrapping = TextWrapping.NoWrap,
                     TextTrimming = TextTrimming.CharacterEllipsis }, ToolTip = p.Relative, Margin = new Thickness(4)
             };
+            box.SetResourceReference(Control.ForegroundProperty, cardFgKey);
             marked.Add(p, box);
             card.Children.Add(box);
             var names = choice == null
@@ -312,8 +317,15 @@ public partial class MainWindow
                 dateLabels.Add(p, label);
                 card.Children.Add(label);
             }
-            Cards.Children.Add(new Border { Background = choice == null ? Brushes.White : new SolidColorBrush(Color.FromRgb(218, 237, 228)),
-                CornerRadius = new CornerRadius(7), Child = card, Margin = new Thickness(0, 0, 10, 10) });
+            var cardBorder = new Border
+            {
+                CornerRadius = new CornerRadius(7),
+                Child = card,
+                Margin = new Thickness(0, 0, 10, 10)
+            };
+            cardBorder.SetResourceReference(Border.BackgroundProperty, choice == null ? "PhotoCardBg" : "PhotoCardSelectedBg");
+            cardBorder.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, cardFgKey);
+            Cards.Children.Add(cardBorder);
         }
     }
 
@@ -401,6 +413,8 @@ public partial class MainWindow
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
         };
+        view.SetResourceReference(Window.BackgroundProperty, "PageBg");
+        view.SetResourceReference(Window.ForegroundProperty, "Pine");
         view.ShowDialog();
     }
 
@@ -447,9 +461,11 @@ public partial class MainWindow
 
     private Grid Thumbnail(Photo photo, double size)
     {
-        var grid = new Grid { Width = size, Height = size * .78, Background = Brushes.WhiteSmoke };
+        var grid = new Grid { Width = size, Height = size * .78 };
+        grid.SetResourceReference(Grid.BackgroundProperty, "ThumbBg");
         var placeholder = new TextBlock { Text = Strings.T("Loading…", "Завантаження…"), FontSize = 13, Margin = new Thickness(6),
-            Foreground = Brushes.DarkSlateGray, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center };
+            VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center };
+        placeholder.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         grid.Children.Add(placeholder);
         var stop = thumbnails.Token;
         grid.Loaded += async (_, _) =>

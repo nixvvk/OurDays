@@ -191,14 +191,24 @@ public partial class MainWindow : Window
         for (int i = 0; i < titles.Length; i++)
         {
             Pages.Children[i].Visibility = i == step ? Visibility.Visible : Visibility.Collapsed;
-            Steps.Children.Add(new Border
+            var stepText = new TextBlock
+            {
+                Text = $"{(i < step || finished ? "✓" : (i + 1).ToString())}    {titles[i]}",
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 17
+            };
+            stepText.SetResourceReference(TextBlock.ForegroundProperty, i == step ? "SidebarActiveFg" : "SidebarFg");
+            var stepBorder = new Border
             {
                 CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 11, 0, 11),
                 Margin = new Thickness(10, 4, 10, 4),
-                Background = i == step ? new SolidColorBrush(Color.FromRgb(54, 86, 79)) : Brushes.Transparent,
-                Child = new TextBlock { Text = $"{(i < step || finished ? "✓" : (i + 1).ToString())}    {titles[i]}",
-                    FontWeight = FontWeights.SemiBold, FontSize = 17, Foreground = Brushes.White }
-            });
+                Child = stepText
+            };
+            if (i == step)
+                stepBorder.SetResourceReference(Border.BackgroundProperty, "SidebarActiveBg");
+            else
+                stepBorder.Background = Brushes.Transparent;
+            Steps.Children.Add(stepBorder);
         }
         StepNumber.Text = Strings.T($"STEP {number + 1} OF 5", $"КРОК {number + 1} ІЗ 5");
         Back.Visibility = Restart.Visibility = step == 0 || finished ? Visibility.Collapsed : Visibility.Visible;
@@ -700,7 +710,12 @@ public partial class MainWindow : Window
                 string disputedNote = disputedCount > 0
                     ? Strings.T($"\n{disputedCount:N0} need separate review on the album", $"\nПотребують окремої перевірки в альбомі: {disputedCount:N0}")
                     : "";
-                Details.Text = FormatSendDetails(result, disputedNote, resumeNote, skippedNote);
+                string earlierNote = outcome.EarlierRun is { } prevRun
+                    ? Strings.T(
+                        $"\nEarlier background import finished: {prevRun.Added:N0} added · {prevRun.AlreadyInAlbum:N0} already here · {prevRun.Waiting:N0} waiting · {prevRun.Failed:N0} failed",
+                        $"\nПопередній фоновий імпорт завершено: додано {prevRun.Added:N0} · уже в альбомі {prevRun.AlreadyInAlbum:N0} · очікує {prevRun.Waiting:N0} · помилок {prevRun.Failed:N0}")
+                    : "";
+                Details.Text = FormatSendDetails(result, disputedNote + earlierNote, resumeNote, skippedNote);
                 if (!string.IsNullOrEmpty(outcome.Warning))
                 {
                     string translatedWarning = Strings.TranslateProblem(outcome.Warning);
@@ -812,11 +827,12 @@ public partial class MainWindow : Window
             };
             DockPanel.SetDock(countText, Dock.Right);
             row.Children.Add(countText);
-            row.Children.Add(new TextBlock
+            var stageLabel = new TextBlock
             {
-                Text = $"{icon}  {stage.Label(IsUkrainian)}",
-                Foreground = stage.Failed ? Brushes.DarkRed : Brushes.DarkSlateGray
-            });
+                Text = $"{icon}  {stage.Label(IsUkrainian)}"
+            };
+            stageLabel.SetResourceReference(TextBlock.ForegroundProperty, stage.Failed ? "DangerStageFg" : "Muted");
+            row.Children.Add(stageLabel);
             ProcessingStagesPanel.Children.Add(row);
             ProcessingStagesPanel.Children.Add(new ProgressBar
             {

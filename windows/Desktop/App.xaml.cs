@@ -1,4 +1,5 @@
 using System.Windows;
+using Microsoft.Win32;
 
 namespace OurDays.Desktop;
 
@@ -7,6 +8,8 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        Theme.Sync(Resources);
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
         if (e.Args.Length > 0 && string.Equals(e.Args[0], "--verify-ui", StringComparison.Ordinal))
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -15,5 +18,18 @@ public partial class App : Application
             return;
         }
         new MainWindow().Show();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        base.OnExit(e);
+    }
+
+    private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color
+            or UserPreferenceCategory.VisualStyle or UserPreferenceCategory.Accessibility)
+            Dispatcher.InvokeAsync(() => Theme.Sync(Resources));
     }
 }
