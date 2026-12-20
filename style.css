@@ -50,6 +50,10 @@ details p {margin: -.3rem 1rem 1.35rem 0}
 footer {padding: 1.7rem 0; border-top: 1px solid var(--rule); gap: 1.65rem; font-size: .9rem}
 footer .brand {font-size: 1.5rem; margin-right: auto}
 footer span {color: var(--text); font-size: .8rem}
+footer .follow {display: flex; align-items: center; gap: .6rem}
+footer .follow span {font-size: .9rem; color: inherit}
+footer .follow a {display: inline-flex; padding: .2rem}
+footer .follow svg {width: 1.15rem; height: 1.15rem}
 [hidden]{display:none!important}
 :focus-visible {outline:3px solid var(--accent);outline-offset:4px}
 button{color:inherit;font:inherit;background:none;border:0;padding:0;cursor:pointer}
@@ -262,7 +266,7 @@ h3+p{margin-top:.75rem}
  .halves{gap:3rem}
  .example{padding-top:2.6rem}
  footer{flex-wrap:wrap;gap:.9rem}
- footer span{order:1;width:100%}
+ footer > span{order:1;width:100%}
  footer .brand{font-size:1.32rem}
 }
 @media(max-width:630px){
