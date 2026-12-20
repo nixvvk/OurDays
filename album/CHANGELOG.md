@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — Documents: show selected photos again, and plain words in Training
+- **What:** In Organize → Documents, "Show selected in the album" now shows the photos again. It sends them in parts of 96 with a retry key, shows any refusal above the list, and has "Select all shown" and "Clear selection". Training filter cards say what "suggestions only" means: the album hides nothing by itself until its accuracy is checked and auto-hide is turned on.
+- **Why:** The button asked for confirmation and then did nothing: the service refused the request without a retry key, and the error line was at the bottom of a long list. The line "Not checked yet — suggestions only" was unclear.
+- **Checked:** Page tests in English and Ukrainian with made-up photos: one photo, 130 selected photos in two requests with their own keys and one confirmation, and a refusal that stays visible after the list reloads.
+- **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-20 — Highlights in the local TV preview and Samsung screen saver control
 - **What:** The read-only desktop preview now passes Trips, Old photos and approved highlights with their music and videos. On Samsung TVs with the app API, leaving a highlight turns the system screen saver back on.
 - **Why:** A family can try the same shows on a computer and a TV. A repeating show should keep playing on the TV.

@@ -133,7 +133,7 @@ function askAdmin(tool,title,action,text,{danger=false,preview='',password=false
     busy(false);
     error.textContent=err.message;
     if(password){input.value='';input.focus()}else ok.focus();
-    error.scrollIntoView({block:'nearest'});
+    error.scrollIntoView?.({block:'nearest'});
    }
   };
   dialog.showModal();
@@ -4129,18 +4129,18 @@ function canStartTrainingAudit(audit){
 function trainingAuditLine(audit){
  const min=Number.isInteger(audit?.minimum)&&audit.minimum>0?audit.minimum:0;
  if(!audit||audit.state==='none'){
-  if(min>0&&(audit?.candidates||0)<min)return `Замало фото для перевірки (${audit?.candidates||0} з ${min}) — лише підказки.`;
-  return 'Ще не перевірено — лише підказки.';
+  if(min>0&&(audit?.candidates||0)<min)return `Замало фото для перевірки (${audit?.candidates||0} з ${min}). Доти альбом лише підказує й нічого не приховує сам.`;
+  return 'Лише підказки: альбом нічого не приховує сам. Перевірте точність, щоб увімкнути автоприховування.';
  }
  const total=audit.planned??audit.candidates??0;
  if(min>0&&audit.state!=='running'&&audit.state!=='paused'&&total<min){
   const errSuffix=(audit.errors||0)>0?`, помилок: ${audit.errors}`:'';
-  return `Замало фото для перевірки (${audit.checked||0} з ${min}${errSuffix}) — лише підказки.`;
+  return `Замало фото для перевірки (${audit.checked||0} з ${min}${errSuffix}). Доти альбом лише підказує й нічого не приховує сам.`;
  }
  // A drawn sample is spent until a learning round changes the rule; with nothing drawn and nothing fresh, only new photos help.
  const exhausted=!['insufficient','paused'].includes(audit.state)||canStartTrainingAudit(audit)?'':(audit.planned||0)>0?' Перед новою перевіркою потрібен ще один навчальний раунд.':min>0&&(audit.candidates||0)<min?` Замало фото для перевірки (${audit.candidates||0} з ${min}).`:' Нових фото для перевірки поки немає.';
  if(audit.state==='running'||audit.state==='insufficient')return `Перевірено ${audit.checked||0} з ${total} — даних ще недостатньо.`+exhausted;
- if(audit.state==='paused')return ((audit.errors||0)>0?`Призупинено після підтвердженої помилки (${audit.errors}) — лише підказки.`:'Перевірку призупинено — лише підказки до нової перевірки.')+exhausted;
+ if(audit.state==='paused')return ((audit.errors||0)>0?`Призупинено після підтвердженої помилки (${audit.errors}). Альбом лише підказує й нічого не приховує сам.`:'Перевірку призупинено. Альбом лише підказує й нічого не приховує сам до нової перевірки.')+exhausted;
  const pct=v=>Number.isFinite(v)?`${(v<=1?v*100:v).toFixed(1)}%`:'—';
  const errPart=(audit.errors||0)===0?'без помилок':`помилок: ${audit.errors}`;
  return `Перевірено ${audit.checked||0} з ${total}, ${errPart} · верхня межа ${pct(audit.bound)} (ціль ${pct(audit.target)}).`+exhausted;
@@ -5053,7 +5053,7 @@ function autoNameAuditText(person){
  const result=finished?`${progress}, ${(a.errors||0)===0?'без помилок':`помилок: ${a.errors}`}, верхня межа ${pct(a.bound)} (ціль ${pct(a.target)})`:'';
  const fresh=a&&Number.isInteger(a.remaining)?` Облич, ще не використаних у жодній перевірці: ${a.remaining}.`:'';
  if(person.paused||a?.state==='paused')return `${name}: призупинено після підтвердженої помилки — нові автоімена вимкнено.`+(finished?` ${result}.`:'')+fresh+(fresh&&a.remaining>=100?' Нова перевірка може знову увімкнути автоназивання.':'');
- if(!a||a.state==='none')return `${name}: ще не перевірено — лише підказки.`+(a?.planned&&a.remaining>=100?' '+progress:'');
+ if(!a||a.state==='none')return `${name}: лише підказки, поки нічого не приховано автоматично.`+(a?.planned&&a.remaining>=100?' '+progress:'');
  if(a.state==='insufficient'&&a.remaining<100&&!finished)return `${name} · `+'Незалежні збіги для нової перевірки · '+a.remaining+' / 100';
  if(!finished)return `${name}: ${progress} — даних ще недостатньо.`+(a.state==='insufficient'?' Автоназивання лишається вимкненим.':'')+fresh;
  if(a.state==='passed')return `${name}: ${result}. Перевірку пройдено.`+fresh;
@@ -6446,7 +6446,7 @@ function drawDocuments(){
  $('#documents-hidden-status').textContent=!documentsHidden?'Перевірка документів недоступна в цій версії сервера.':
   items.length?`Приховано як документи (${documentsHidden.total||items.length}). Коли ви показуєте фото в альбомі, перевірка теж навчається.`:
   'Немає фото, прихованих як документи.';
- $('#documents-return-many').hidden=!documentsPicked.size;
+ documentsSelection(items.length);
  list.innerHTML=items.map(it=>{
   const on=documentsPicked.has(it.photo);
   return `<article class="admin-photo${on?' picked':''}" data-document-photo="${esc(it.photo)}">
@@ -6458,6 +6458,13 @@ function drawDocuments(){
   </article>`;
  }).join('');
  $('#documents-hidden-more').hidden=!(items.length<(documentsHidden?.total||0));
+}
+// Select all and Clear are shown only when there is something to pick; the count follows the ticks.
+function documentsSelection(shown=documentsHidden?.items?.length||0){
+ const n=documentsPicked.size,many=$('#documents-return-many');
+ many.hidden=!n;many.textContent=n?`Показати вибрані в альбомі (${n})`:'Показати вибрані в альбомі';
+ $('#documents-select-all').hidden=shown<2||n===shown;
+ $('#documents-clear').hidden=!n;
 }
 const documentScanApi='/api/admin/document-scan';
 let documentScanTimer,documentScanQuery=0;
@@ -6506,27 +6513,44 @@ $('#documents-scan-start')?.addEventListener('click',async()=>{
  if(ok)await refreshDocumentScan({action:'start',confirmed:true});
 });
 $('#documents-scan-stop')?.addEventListener('click',()=>refreshDocumentScan({action:'stop'}));
+// The service takes at most 96 photos per request and needs a retry key, so a lost reply can be sent again safely.
 async function returnDocuments(photos){
  const version=navigation;
  if(!photos.length)return;
  if(photos.length>1&&!await askAdmin('hidden',`Показати вибрані фото в альбомі (${photos.length})?`,'Показати в альбомі',
   'Вони повернуться до своїх подій, а перевірка документів запам’ятає, що це звичайні фото. Фото, приховані з іншої причини, залишаться прихованими.'))return;
- try{
-  const r=await api('/api/admin/training/hidden/return',{module:'documents',photos,revision:documentsHidden?.revision??0});
-  if(version!==navigation)return;
-  for(const id of photos)documentsPicked.delete(id);
-  toast(hiddenReturnToast(r.returned??photos.length,r.stillHidden||0));
- }catch(err){
-  if(version!==navigation)return;
-  if(err.status!==409){$('#documents-error').textContent=err.message;return}
-  toast(err.message||'Альбом змінився. Показано актуальний список.');
+ if(version!==navigation)return;
+ const error=$('#documents-error');error.textContent='';
+ let returned=0,still=0,problem=null;
+ for(let i=0;i<photos.length;i+=96){
+  const part=photos.slice(i,i+96),slot=`return:documents:${part.join(',')}`,retry=trainingRetryFor(slot);
+  try{
+   const r=await api('/api/admin/training/hidden/return',{module:'documents',photos:part,revision:documentsHidden?.revision??0,retry});
+   clearTrainingRetry(slot);
+   if(version!==navigation)return;
+   returned+=r.returned??part.length;still+=r.stillHidden||0;
+   for(const id of part)documentsPicked.delete(id);
+   if(documentsHidden&&typeof r.revision==='number')documentsHidden.revision=r.revision;
+  }catch(err){
+   if(!isNetworkError(err))clearTrainingRetry(slot);
+   if(version!==navigation)return;
+   problem=err;break;
+  }
  }
+ if(returned||still)toast(hiddenReturnToast(returned,still));
+ // Reload first: loading the list clears the error line.
  await loadDocuments(version);
+ if(problem&&version===navigation){
+  error.textContent=problem.status===409?(returned?'Альбом змінився. Частину фото показано, перевірте решту ще раз.':'Альбом змінився. Показано актуальний список. Виберіть фото ще раз.'):problem.message;
+  error.scrollIntoView?.({block:'nearest'});
+ }
 }
 $('#admin-documents')?.addEventListener('click',ev=>{
  const card=ev.target.closest('[data-document-photo]');
  if(ev.target.closest('[data-document-return]'))return returnDocuments([card.dataset.documentPhoto]);
  if(ev.target.closest('#documents-return-many'))return returnDocuments([...documentsPicked]);
+ if(ev.target.closest('#documents-select-all')){for(const it of documentsHidden?.items||[])documentsPicked.add(it.photo);return drawDocuments()}
+ if(ev.target.closest('#documents-clear')){documentsPicked.clear();return drawDocuments()}
  if(ev.target.closest('#documents-hidden-more'))return loadDocuments(navigation,documentsHidden?.items?.length||0);
  if(ev.target.closest('#documents-waiting-open')){heldKind='document';heldOffset=0;heldSelected.clear();location.hash='#admin-held';return}
 });
@@ -6535,5 +6559,5 @@ $('#admin-documents')?.addEventListener('change',ev=>{
  const id=box.closest('[data-document-photo]').dataset.documentPhoto;
  if(box.checked)documentsPicked.add(id);else documentsPicked.delete(id);
  box.closest('article').classList.toggle('picked',box.checked);
- $('#documents-return-many').hidden=!documentsPicked.size;
+ documentsSelection();
 });
