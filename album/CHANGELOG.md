@@ -9,6 +9,13 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
 - **Deployed:** not yet.
 
+## 2026-12-20 — Highlights: a private music library for shows
+- **What:** Administrators can upload music for highlights, rename tracks and delete them. Each track is checked and remuxed without tags or artwork, so no names, dates or pictures from the file reach the album. Tracks are kept in the backup. Family members hear a track only within an approved highlight that uses it.
+- **Why:** The maintainer asked for highlights of a person or a holiday, for example New Year or a birthday, with music, shown on the TV and as a video file.
+- **Checked:** Album tests for upload, rename, delete, a track still used by an approved highlight, refused files, tag and artwork removal, backup and restore, and family access only through an approved highlight; interface tests in English and Ukrainian. No real music or photos.
+- **Requested by:** maintainer. **Done by:** Astra; reviewed by Claude.
+- **Deployed:** not yet.
+
 ## 2026-12-20 — Highlights: choose the best photos of a person or a holiday (server)
 - **What:** The album server can build a highlight: the best photos of chosen people over a period or an occasion (New Year, Christmas, both, birthdays, trips or chosen events), fitted to a length and a time per photo. Photos are spread over the years, one per series, with the strongest from each event. The administrator can rebuild, pin, remove, replace with one of the suggested alternatives, reorder and pick the cover, then approve. Family members see only the approved version, and photos hidden later leave it at once.
 - **Why:** The maintainer asked for highlights of a person or a holiday, for example New Year or a birthday, to show on the TV and as a video file.

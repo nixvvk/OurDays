@@ -12156,7 +12156,8 @@ class HighlightVideoTests(AdminBase):
   for quality,size in (('1080p','1920x1080'),('4k','3840x2160')):
    cmd=v.chunk_command('ffmpeg',frames,[3,2],[3.8,2],v.SIZES[quality],'/w/p.mp4')
    graph=cmd[cmd.index('-filter_complex')+1]
-   self.assertIn(f's={size}',graph);self.assertIn(f"scale={size.replace('x',':')}",graph)
+   self.assertIn(f's={size}',graph);self.assertIn(f"scale=w={size.replace('x',':h=')}:in_range=full:out_range=tv",graph)
+   self.assertEqual(cmd[cmd.index('-color_range')+1],'tv');self.assertEqual(cmd[cmd.index('-colorspace')+1],'bt709')
    self.assertIn('xfade=transition=fade:duration=0.8:offset=3.000',graph)
    self.assertEqual(cmd[cmd.index('-t')+1],'3.800')
   p=dict(seconds=20,musicSeconds=12,musicEnd='loop')
@@ -12166,7 +12167,7 @@ class HighlightVideoTests(AdminBase):
   once=v.final_command('ffmpeg',['/w/p.mp4'],[20],[20],'/w/m.m4a',dict(p,musicEnd='once'),'/w/out.mp4')
   self.assertNotIn('-stream_loop',once);self.assertIn('afade=t=out:st=10.000:d=2',once[once.index('-filter_complex')+1])
   for cmd in (loop,once):
-   for flag in ('-map_metadata','-map_chapters','+faststart','libx264','yuv420p','aac'):self.assertIn(flag,cmd)
+   for flag in ('-map_metadata','-map_chapters','+faststart','libx264','yuv420p','aac','-color_range','bt709'):self.assertIn(flag,cmd)
    self.assertEqual(cmd[cmd.index('-map_metadata')+1],'-1')
   two=v.final_command('ffmpeg',['/w/a.mp4','/w/b.mp4'],[10,10],[10.8,10],None,dict(p,seconds=20),'/w/out.mp4')
   self.assertIn('[p0][p1]xfade=transition=fade:duration=0.8:offset=10.000[v]',two[two.index('-filter_complex')+1])
@@ -12186,6 +12187,7 @@ class HighlightVideoTests(AdminBase):
   info=json.loads(subprocess.run(['ffprobe','-v','error','-show_format','-show_streams','-of','json',str(path)],capture_output=True,check=True).stdout)
   video=next(s for s in info['streams'] if s['codec_type']=='video');audio=next(s for s in info['streams'] if s['codec_type']=='audio')
   self.assertEqual((video['codec_name'],video['width'],video['height'],video['pix_fmt']),('h264',1920,1080,'yuv420p'))
+  self.assertEqual((video.get('color_range'),video.get('color_space')),('tv','bt709'))
   self.assertEqual(audio['codec_name'],'aac')
   # Title 3 s, three photos of 2 s, end 3 s.
   self.assertAlmostEqual(float(info['format']['duration']),12,delta=0.3)

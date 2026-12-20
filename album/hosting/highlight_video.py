@@ -25,6 +25,10 @@ except ImportError:
 
 SIZES = {'1080p': (1920, 1080), '4k': (3840, 2160)}
 FPS = 30
+# Frames are JPEGs, which decode as full-range BT.601. Videos are limited-range BT.709 yuv420p, tagged as such,
+# so every player shows the same colours.
+TAGS = ['-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709',
+        '-color_trc', 'bt709']
 CHUNK = 30           # segments per first-pass part; the parts are joined with the same crossfade
 FADE = highlights.TIMING['crossfade']
 MUSIC_FADE = 2
@@ -320,12 +324,13 @@ def chunk_command(ffmpeg, frames, nominal, lengths, size, out):
             count = max(1, round(length * FPS))
             step = f'zoompan=z=\'1+{ZOOM}*on/{count}\':x=\'iw/2-(iw/zoom/2)\':y=\'ih/2-(ih/zoom/2)\':d=1:s={w}x{h}:fps={FPS}'
         else:
-            step = f'scale={w}:{h},fps={FPS}'
-        filters.append(f'[{n}:v]{step},setsar=1,format=yuv420p[v{n}]')
+            step = f'fps={FPS}'
+        filters.append(f'[{n}:v]{step},scale=w={w}:h={h}:in_range=full:out_range=tv:in_color_matrix=bt601:'
+                       f'out_color_matrix=bt709,setsar=1,format=yuv420p[v{n}]')
         labels.append(f'[v{n}]')
     filters.append(_xfade(labels, nominal, '[out]'))
     cmd += ['-filter_complex', ';'.join(filters), '-map', '[out]', '-an', '-c:v', 'libx264', '-preset', 'veryfast',
-            '-crf', '14', '-pix_fmt', 'yuv420p', '-r', str(FPS), '-map_metadata', '-1', out]
+            '-crf', '14', *TAGS, '-r', str(FPS), '-map_metadata', '-1', out]
     return cmd
 
 
@@ -347,7 +352,7 @@ def final_command(ffmpeg, parts, nominal, lengths, music, p, out):
     for part in parts:
         cmd += ['-i', part]
     # The parts share one frame rate and time base, as the crossfade needs.
-    filters = [f'[{n}:v]fps={FPS},settb=1/{FPS}[p{n}]' for n in range(len(parts))]
+    filters = [f'[{n}:v]fps={FPS},settb=1/{FPS},format=yuv420p[p{n}]' for n in range(len(parts))]
     filters.append(_xfade([f'[p{n}]' for n in range(len(parts))], nominal, '[v]'))
     a = len(parts)
     if music:
@@ -362,7 +367,7 @@ def final_command(ffmpeg, parts, nominal, lengths, music, p, out):
         cmd += ['-f', 'lavfi', '-t', f'{total:.3f}', '-i', 'anullsrc=r=48000:cl=stereo']
         filters.append(f'[{a}:a]atrim=0:{total:.3f}[a]')
     cmd += ['-filter_complex', ';'.join(filters), '-map', '[v]', '-map', '[a]', '-t', f'{total:.3f}',
-            '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-r', str(FPS),
+            '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', *TAGS, '-r', str(FPS),
             '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
             '-map_metadata', '-1', '-map_chapters', '-1', '-fflags', '+bitexact', '-flags:v', '+bitexact',
             '-flags:a', '+bitexact', '-movflags', '+faststart', '-f', 'mp4', out]
