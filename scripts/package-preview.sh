@@ -9,14 +9,14 @@ fi
 rev=$(git rev-parse --verify HEAD)
 if [[ "$1" == --rehearse ]]; then
     label="rehearsal"
-elif [[ "$1" =~ ^v0\.1\.0-preview\.([1-9][0-9]*)(\.[1-9][0-9]*)?$ ]]; then
+elif [[ "$1" =~ ^v0\.1\.0-preview\.([1-9][0-9]*)(\.[1-9][0-9]*){0,2}$ ]]; then
     label="$1"
     if [[ $(git rev-parse --verify "refs/tags/$label^{commit}") != "$rev" ]] || [[ -n $(git status --porcelain) ]]; then
         echo "Check out the exact reviewed tag in a clean checkout." >&2
         exit 2
     fi
 else
-    echo "Expected v0.1.0-preview.N, v0.1.0-preview.N.M or --rehearse." >&2
+    echo "Expected v0.1.0-preview.N, v0.1.0-preview.N.M, v0.1.0-preview.N.M.P or --rehearse." >&2
     exit 2
 fi
 mkdir -p build
