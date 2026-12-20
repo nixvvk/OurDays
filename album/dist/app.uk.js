@@ -495,15 +495,20 @@ window.addEventListener('focus',()=>{refreshSharedEdits(true);loadFavourites(tru
 }catch(err){$('#timeline').innerHTML=`<div class="empty"><h2>Альбом недоступний</h2><p>${esc(err.message)}</p><p>Перевірте з’єднання та оновіть сторінку.</p></div>`}})();
 // The family view never reads the admin library. Reload a show when it is opened.
 const familyHighlights=$('#family-highlights');
-let highlightsRequest=0,highlightOpen=0,lastHighlights='';
+let highlightsRequest=0,highlightOpen=0,lastHighlights='',playingHighlight='';
 async function loadFamilyHighlights(){
  if(!familyHighlights)return;
  const request=++highlightsRequest;
  try{
-  const result=await fetch('/api/highlights',{cache:'no-store'});
+  const result=await fetch('/api/highlights?watch=1',{cache:'no-store'});
   if(!result.ok)throw Error();
-  const {highlights}=await result.json();
+  const {highlights,watch}=await result.json();
   if(request!==highlightsRequest)return;
+  window.HighlightPlayer?.watch?.(watch,loadFamilyHighlights);
+  if(playingHighlight&&!highlights.some(h=>h.id===playingHighlight&&h.itemCount)){
+   highlightOpen++;playingHighlight='';$('#family-show-status').textContent='';
+   HighlightPlayer.close();
+  }
   const cards=highlights.filter(h=>h.itemCount).map(h=>{
    const title=(Locale.lang==='uk'&&h.titleUk)||h.title||h.titleUk||'Добірки';
    const seconds=Math.round(h.seconds);
@@ -528,7 +533,7 @@ if(familyHighlights){
  familyHighlights.addEventListener('click',async event=>{
   const button=event.target.closest('[data-watch]');
   if(!button)return;
-  const session=++highlightOpen;
+  const session=++highlightOpen;playingHighlight=button.dataset.watch;
   $('#family-show-status').textContent='Відкриваємо добірку…';
   try{
    const response=await fetch('/api/highlights/'+encodeURIComponent(button.dataset.watch),{cache:'no-store'});
@@ -538,7 +543,7 @@ if(familyHighlights){
    if(document.hidden){$('#family-show-status').textContent='';return}
    if(!show.items?.length)throw Error();
    $('#family-show-status').textContent='';
-   HighlightPlayer.open(show,{onClose:loadFamilyHighlights});
+   HighlightPlayer.open(show,{onClose:()=>{playingHighlight='';loadFamilyHighlights()}});
   }catch{
    if(session===highlightOpen){
     $('#family-show-status').textContent='Добірка недоступна. Спробуйте пізніше.';

@@ -8,7 +8,14 @@ const HighlightEditor=(()=>{
  const audioLabel=t=>[t.title,t.artist,trackTime(t.seconds)].filter(Boolean).join(' · ');
  const labels={draft:'Draft',approved:'Approved',pending:'Unpublished changes',queued:'Video queued',running:'Making video',
   done:'Video ready',failed:'Video failed',stale:'Video out of date'};
- const tag=h=>[labels[h.state],h.pending&&labels.pending,labels[h.render?.state]].filter(Boolean).join(' · ');
+ const tag=h=>[h.pending?labels.pending:labels[h.state],labels[h.render?.state]].filter(Boolean).join(' · ');
+ const audience=h=>h?.pending?'The family and TV still show the last approved version.':
+  h?.state==='approved'?'The family sees this highlight in the album and on TV.':
+  'Only administrators see this draft. It is not in the album or on TV.';
+ const previous={settings:'settings changed',build:'selection refreshed',remove:'photo removed',replace:'photo replaced',
+  pin:'photo pinned',unpin:'photo unpinned',cover:'cover changed',move:'photo moved',restore:'photo allowed again',
+  approve:'highlight approved',reapprove:'new version approved',discard:'edits discarded',unpublish:'hidden from the family'};
+ const undoLabel=h=>['Undo last change',previous[h.undo]].filter(Boolean).join(' · ');
  const field=(name,label,value,extra='')=>`<label>${label}<input name="${name}" value="${esc(value)}" ${extra}></label>`;
  const option=(value,label,current)=>`<option value="${esc(value)}"${value===current?' selected':''}>${esc(label)}</option>`;
  const tick=(name,label,on,value='1')=>`<label class="hl-check"><input type="checkbox" name="${name}" value="${esc(value)}"${on?' checked':''}>${esc(label)}</label>`;
@@ -22,12 +29,14 @@ const HighlightEditor=(()=>{
   if(problem)notice.scrollIntoView({block:'nearest'});
  }
  function reset(){
+  clearUndoToast();
   visit++;clearTimeout(timer);working=false;current=preview=options=drag=null;library=[];playlist=[];eventIds.clear();
   screen.replaceChildren();screen.removeAttribute('inert');screen.removeAttribute('aria-busy');message();
   window.HighlightPlayer?.close();
  }
  async function run(fn){
   if(working||activeTool!=='highlights')return;
+  clearUndoToast();
   const session=visit;
   working=true;screen.setAttribute('aria-busy','true');screen.setAttribute('inert','');
   message();
@@ -59,7 +68,7 @@ const HighlightEditor=(()=>{
   screen.innerHTML=`<div class="hl-bar">${button('new','New highlight',true)}<a href="#admin-music">Music</a></div>
    <div class="hl-list">${shows.map(h=>`<article class="hl-box">
     ${h.coverThumb?`<img class="hl-cover" src="${esc(h.coverThumb)}" loading="lazy" alt="">`:''}
-    ${heading(title(h))}<p>${esc(tag(h))}</p>
+    ${heading(title(h))}<p>${esc(tag(h))}</p><p>${esc(audience(h))}</p>
     <p class="muted">${photoWord(h.itemCount)} · ${trackTime(h.summary?.seconds||0)}</p>
     <p class="muted">${esc(h.tracks.map(id=>library.find(t=>t.id===id)?.title).filter(Boolean).join(' · ')||'No music')}</p>
     ${button('open','Open highlight',false,'data-id="'+esc(h.id)+'"')}</article>`).join('')}</div>
@@ -98,6 +107,7 @@ const HighlightEditor=(()=>{
   eventIds=new Set(x.events.filter(id=>options.events.some(e=>e.id===id)));
   playlist=x.tracks.filter(id=>library.some(t=>t.id===id));
   screen.innerHTML=`<div class="hl-bar">${heading(h?'Edit highlight':'New highlight')}${button('cancel-edit','Cancel')}</div>
+   <p class="hl-audience">${esc(audience(h))}</p>
    <form id="hl-form">
     <fieldset class="hl-box"><legend>People and pets</legend>
      <div class="hl-choices">${options.people.map(m=>tick('person',m.name,x.people.includes(m.id),m.id)).join('')}</div>
@@ -199,7 +209,7 @@ const HighlightEditor=(()=>{
      `<label>Resolution<select id="hl-resolution">${option('1080p','1080p',render.quality)}${option('4k','4K',render.quality)}</select></label>
      ${button('render','Make video',false,eligible?'':'disabled')}
      ${render.download?`<a href="${base}/${encodeURIComponent(h.id)}/video" download>Download video</a>`:''}
-     ${render.state==='done'&&render.download?'<p class="muted hl-ready">The video is ready: download it, or watch the highlight on the TV.</p>':''}
+     ${render.state==='done'&&render.download&&h.state==='approved'?'<p class="muted hl-ready">The video is ready: download it, or watch the highlight on the TV.</p>':''}
      ${render.bytes||render.state==='done'||render.state==='stale'?button('delete-video','Delete video'):''}`}
    </div></section>`;
  }
@@ -238,12 +248,20 @@ const HighlightEditor=(()=>{
   current=h;preview=null;
   const cover=h.items.some(p=>p.photo===h.cover)?h.cover:h.items[0]?.photo;
   screen.innerHTML=`<div class="hl-bar">${back()}${button('edit','Edit highlight')}${button('delete','Delete highlight')}</div>
-    ${heading(title(h))}<p class="muted" id="hl-status" role="status">${tag(h)}</p>
-    ${h.pending?'<p>The family still sees the last approved version.</p>':''}
+    ${heading(title(h))}
+    <div class="hl-visibility">
+     <p id="hl-status" role="status">${tag(h)}</p>
+     <p class="hl-audience">${esc(audience(h))}</p>
+     <div class="hl-bar">
+      ${h.state==='draft'||h.pending?button('approve','Approve for the album and TV',true,h.rebuild||!h.items.length?'disabled':''):''}
+      ${h.state==='approved'?button('unpublish','Hide from the family'):''}
+      ${button('undo',undoLabel(h),false,h.undo?'':'disabled')}
+     </div>
+     ${h.undo?'':'<p class="muted">You can undo the next edit to this highlight.</p>'}
+    </div>
     ${h.rebuild?'<p>Settings changed. Refresh the selection before approving.</p>':summary(h)}
     <div class="hl-bar">
      ${button('play','Watch',false,h.items.length?'':'disabled')}${button('refresh','Refresh selection',h.rebuild)}
-     ${h.state==='draft'||h.pending?button('approve','Approve',true,h.rebuild||!h.items.length?'disabled':''):''}
      ${h.pending?button('discard','Discard changes'):''}
     </div>
     <div id="hl-proposal"></div>
@@ -273,8 +291,20 @@ const HighlightEditor=(()=>{
   const next=reply.id?reply:await get('/'+h.id);
   if(visit!==id||h!==current)return;
   show(next);
-  toast(tail==='/render'?'Video started':'Changes saved');
+  if(tail==='/undo')toast('Change undone');
+  else if(tail.startsWith('/render'))toast(tail==='/render'?'Video started':'Changes saved');
+  else if(next.undo&&next.revision!==h.revision)toast(tail==='/unpublish'?'Hidden from the family':'Changes saved',undoLabel(next),()=>{
+   if(visit===id&&current===next&&!$('#hl-form'))run(session=>undo(session,next));
+  });
+  else toast('Changes saved');
   if(!keepPosition)top();
+ }
+ async function undo(id,h){
+  const hint={unpublish:'The last approved version will be visible to the family in the album and on TV again.',
+   approve:'The highlight will become a private draft and leave the album and TV.',
+   reapprove:'The album and TV will show the previous approved version.'}[h.undo];
+  if(hint&&!await askAdmin('highlights',title(h),undoLabel(h),hint))return;
+  if(id===visit&&current===h)return write(id,'/undo');
  }
  async function act(id,b){
   const action=b.dataset.hl;
@@ -310,6 +340,12 @@ const HighlightEditor=(()=>{
   if(action==='cancel-preview'){preview=null;$('#hl-proposal').replaceChildren();return}
   if(action==='apply')return write(id,'/build',{ticket:preview.ticket});
   if(action==='approve')return write(id,'/approve');
+  if(action==='undo')return undo(id,h);
+  if(action==='unpublish'){
+   const hint='This highlight will leave the album and TV immediately. A finished video stays available to administrators.';
+   if(await askAdmin('highlights',title(h),b.textContent,hint)&&id===visit&&current===h)return write(id,'/unpublish');
+   return;
+  }
   if(action==='render'){b.disabled=true;b.textContent='Starting…';pace=null;return write(id,'/render',{quality:$('#hl-resolution').value},true)}
   if(action==='stop')return write(id,'/render/stop',{},true);
   if(action==='delete'||action==='discard'||action==='delete-video'){

@@ -329,7 +329,11 @@ Set minutes and seconds per photo. Add tracks in the order you want them played.
 
 **Build highlight** saves a draft. The result shows how many photos were found, how many were selected and how long the show lasts. **Watch** plays the working copy. Select a thumbnail to start there. Replace a photo with a suggested alternative, pin it to keep it during a refresh, set a cover or remove it from this highlight. Drag or use arrows to change the order.
 
-**Approve** makes the show available to family members. Further edits stay private until you approve again. **Discard changes** goes back to the last approved version. **Refresh selection** shows the proposed photos, additions and removals. **Apply selection** accepts this working copy. Check the order again before approving.
+**Approve for the album and TV** shows the selection to the family. Further edits stay private until you approve again. **Discard changes** goes back to the last approved version. **Hide from the family** removes the show from the album and TV and keeps your working copy as an administrator-only draft. A finished video that still matches the selection remains available to administrators.
+
+**Undo last change** names the last edit to this highlight. It is also available in the confirmation message after a change. You can undo that edit once, even after reopening the highlight. Undoing the first approval makes it private again. Undoing a hide brings the last approved version back for the family after confirmation. Deleting a highlight or a video cannot be undone. Deleting a music track also clears any undo step that depended on it.
+
+**Refresh selection** shows the proposed photos, additions and removals. **Apply selection** accepts this working copy. Check the order again before approving.
 
 Video export needs the rendering service. Choose 1080p or 4K. You can stop an export or delete the video separately. Deleting the highlight also removes its video. Neither operation deletes album photos or music.
 

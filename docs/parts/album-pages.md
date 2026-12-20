@@ -54,7 +54,7 @@ Photos load only when they come near the screen. Each image picks a thumbnail, p
 
 An approved show with visible photos appears in **Highlights** above the years. Scroll the row for more shows. These saved selections stay independent of the current timeline filters. Select **Watch** to open the latest approved version and start its music. Use the progress bar, pause, previous, next, restart or mute. Close returns to the album. An available video has a download link.
 
-Only the family endpoints are used here. If the server has no highlights, the timeline still works. Changes in the editor appear after approval.
+Only the family endpoints are used here. If the server has no highlights, the timeline still works. Changes in the editor appear after approval. An open album watches for publication changes. Hiding a highlight removes it from the list and stops it if it is playing. The album cannot recall a copy someone already downloaded.
 
 ### Timeline, years and months
 

@@ -23,6 +23,8 @@ class Preview(SimpleHTTPRequestHandler):
    body=(ROOT/'dist'/path[1:]).read_text(encoding='utf-8').replace('<html lang=','<html data-read-only="true" lang=',1).encode()
    self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body);return
   if not PASS.fullmatch(path):return super().do_GET()
+  if path=='/api/highlights' and re.fullmatch(r'/api/highlights[?](?:watch=1|after=[a-f0-9]{24})',self.path):
+   path=self.path
   request=urllib.request.Request(self.server.album_url+path)
   # Forward only a media range. The album decides what the family can still see on every read.
   if '/audio/' in path and self.headers.get('Range'):

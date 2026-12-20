@@ -2372,9 +2372,29 @@ class PeopleReview:
   return out.getvalue()
 
 
+class HighlightChanges:
+ """Wake visible album and TV pages on a publication change. Never hold a database connection while waiting."""
+ def __init__(self):
+  self.condition=threading.Condition()
+  self.token=secrets.token_hex(12)
+  self.slots=threading.BoundedSemaphore(32)
+ def publish(self):
+  with self.condition:
+   self.token=secrets.token_hex(12)
+   self.condition.notify_all()
+ def wait(self,after):
+  if not self.slots.acquire(False):return None
+  try:
+   with self.condition:
+    self.condition.wait_for(lambda:self.token!=after,timeout=15)
+    return self.token
+  finally:self.slots.release()
+
+
 class Admin:
  """Password-protected review of hidden photos: restore, or delete for good. Records IDs and actions only."""
  def __init__(self,store,password_file=None):
+  self.highlight_changes=HighlightChanges()
   self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self._hidden_lock=threading.RLock();self.cache_key=None;self.cache=frozenset();self.live_photos=frozenset();self.actor=threading.local()
   self._projection_lock=threading.RLock();self._projection_stamp=None;self._projection_bytes={}
   self.people=PeopleReview(self)
@@ -5110,7 +5130,17 @@ class Handler(BaseHTTPRequestHandler):
      try:from . import music
      except ImportError:import music
      return music.stream(self,audio[2],audio[1])
-    if not rest:return self.reply(200,highlights.family_list(self.server.admin))
+    if not rest:
+     admin=self.server.admin
+     query=parse_qs(urlsplit(self.path).query)
+     if 'after' in query:
+      token=admin.highlight_changes.wait(query['after'][0])
+      return self.reply(200,{'watch':token})
+     # Read the generation first. A concurrent change will wake the next request immediately.
+     token=admin.highlight_changes.token
+     result=highlights.family_list(admin)
+     if 'watch' in query:result['watch']=token
+     return self.reply(200,result)
     if re.fullmatch('[a-f0-9]{16}',rest):return self.reply(200,highlights.family_one(self.server.admin,rest))
     if re.fullmatch('[a-f0-9]{16}/video',rest):
      # Only the video of the approved version, and only while it matches the photos family members see now.

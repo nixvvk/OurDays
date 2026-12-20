@@ -1104,12 +1104,21 @@ img[data-full]{cursor:zoom-in}
 #hl-tracks{padding:0}
 #admin-highlights #hl-tracks li{border-bottom:1px solid var(--line);font-size:14px}
 #admin-highlights .hl-result{background:var(--tint)}
-#admin-highlights .hl-film{grid-template-columns:repeat(auto-fill,minmax(min(100%,206px),1fr))}
+#admin-highlights .hl-film{grid-template-columns:repeat(auto-fill,minmax(min(100%,234px),1fr))}
 #admin-highlights .hl-item{padding:10px;cursor:grab}
 #admin-highlights .hl-image{background:var(--paper);display:block;width:100%;padding:0;overflow:hidden;border-radius:8px}
 #admin-highlights .hl-image img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain}
-#admin-highlights .hl-controls{gap:4px}
-#admin-highlights .hl-controls button{flex:1;padding:6px;min-height:36px;font-size:13px;border:1px solid var(--line);border-radius:7px}
+#admin-highlights .hl-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#admin-highlights .hl-controls+.hl-controls{margin-top:6px}
+#admin-highlights .hl-controls button{padding:6px 3px;min-height:38px;font-size:13px;overflow-wrap:normal;word-break:normal;hyphens:none;border:1px solid var(--line);border-radius:7px}
+#admin-highlights .hl-visibility{padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+#admin-highlights .hl-visibility #hl-status{display:inline-block;font-size:13px;margin:0 0 6px;padding:4px 8px}
+#admin-highlights .hl-visibility .hl-bar{margin:8px 0 0;gap:8px}
+#admin-highlights .hl-audience{margin:0;font-size:15px;font-weight:600}
+#admin-highlights .hl-visibility .text-button{border:1px solid var(--line);padding:8px 12px;border-radius:8px}
+#toast.show:has(button){display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 12px;max-width:min(600px,calc(100% - 24px));pointer-events:auto}
+#toast button{color:inherit;background:transparent;font:inherit;font-weight:600;text-decoration:underline;min-height:40px;padding:4px 6px;pointer-events:auto}
+#toast:not(.show) button{display:none}
 #admin-highlights .hl-other:not([hidden]),#admin-highlights .hl-picks{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 #admin-highlights .hl-other button{padding:2px;max-width:46%;font-size:12px;background:var(--paper);color:var(--ink)}
 #admin-highlights .hl-other img,#admin-highlights .hl-picks img{display:block;max-width:100%;width:92px;height:92px;object-fit:contain}

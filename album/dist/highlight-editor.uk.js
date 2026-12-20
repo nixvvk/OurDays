@@ -8,7 +8,14 @@ const HighlightEditor=(()=>{
  const audioLabel=t=>[t.title,t.artist,trackTime(t.seconds)].filter(Boolean).join(' · ');
  const labels={draft:'Чернетка',approved:'Затверджено',pending:'Неопубліковані зміни',queued:'Відео в черзі',running:'Створюємо відео',
   done:'Відео готове',failed:'Створити відео не вдалося',stale:'Відео застаріло'};
- const tag=h=>[labels[h.state],h.pending&&labels.pending,labels[h.render?.state]].filter(Boolean).join(' · ');
+ const tag=h=>[h.pending?labels.pending:labels[h.state],labels[h.render?.state]].filter(Boolean).join(' · ');
+ const audience=h=>h?.pending?'В альбомі й на телевізорі родина поки що бачить останню затверджену версію.':
+  h?.state==='approved'?'Родина бачить цю добірку в альбомі й на телевізорі.':
+  'Цю чернетку бачать лише адміністратори. Її немає в альбомі й на телевізорі.';
+ const previous={settings:'змінено налаштування',build:'оновлено добірку',remove:'вилучено фото',replace:'замінено фото',
+  pin:'закріплено фото',unpin:'відкріплено фото',cover:'змінено обкладинку',move:'переміщено фото',restore:'фото знову дозволено',
+  approve:'затверджено добірку',reapprove:'затверджено нову версію',discard:'відкинуто зміни',unpublish:'приховано від родини'};
+ const undoLabel=h=>['Скасувати останню зміну',previous[h.undo]].filter(Boolean).join(' · ');
  const field=(name,label,value,extra='')=>`<label>${label}<input name="${name}" value="${esc(value)}" ${extra}></label>`;
  const option=(value,label,current)=>`<option value="${esc(value)}"${value===current?' selected':''}>${esc(label)}</option>`;
  const tick=(name,label,on,value='1')=>`<label class="hl-check"><input type="checkbox" name="${name}" value="${esc(value)}"${on?' checked':''}>${esc(label)}</label>`;
@@ -22,12 +29,14 @@ const HighlightEditor=(()=>{
   if(problem)notice.scrollIntoView({block:'nearest'});
  }
  function reset(){
+  clearUndoToast();
   visit++;clearTimeout(timer);working=false;current=preview=options=drag=null;library=[];playlist=[];eventIds.clear();
   screen.replaceChildren();screen.removeAttribute('inert');screen.removeAttribute('aria-busy');message();
   window.HighlightPlayer?.close();
  }
  async function run(fn){
   if(working||activeTool!=='highlights')return;
+  clearUndoToast();
   const session=visit;
   working=true;screen.setAttribute('aria-busy','true');screen.setAttribute('inert','');
   message();
@@ -59,7 +68,7 @@ const HighlightEditor=(()=>{
   screen.innerHTML=`<div class="hl-bar">${button('new','Нова добірка',true)}<a href="#admin-music">Музика</a></div>
    <div class="hl-list">${shows.map(h=>`<article class="hl-box">
     ${h.coverThumb?`<img class="hl-cover" src="${esc(h.coverThumb)}" loading="lazy" alt="">`:''}
-    ${heading(title(h))}<p>${esc(tag(h))}</p>
+    ${heading(title(h))}<p>${esc(tag(h))}</p><p>${esc(audience(h))}</p>
     <p class="muted">${photoWord(h.itemCount)} · ${trackTime(h.summary?.seconds||0)}</p>
     <p class="muted">${esc(h.tracks.map(id=>library.find(t=>t.id===id)?.title).filter(Boolean).join(' · ')||'Без музики')}</p>
     ${button('open','Відкрити добірку',false,'data-id="'+esc(h.id)+'"')}</article>`).join('')}</div>
@@ -98,6 +107,7 @@ const HighlightEditor=(()=>{
   eventIds=new Set(x.events.filter(id=>options.events.some(e=>e.id===id)));
   playlist=x.tracks.filter(id=>library.some(t=>t.id===id));
   screen.innerHTML=`<div class="hl-bar">${heading(h?'Редагувати добірку':'Нова добірка')}${button('cancel-edit','Скасувати')}</div>
+   <p class="hl-audience">${esc(audience(h))}</p>
    <form id="hl-form">
     <fieldset class="hl-box"><legend>Люди й тварини</legend>
      <div class="hl-choices">${options.people.map(m=>tick('person',m.name,x.people.includes(m.id),m.id)).join('')}</div>
@@ -199,7 +209,7 @@ const HighlightEditor=(()=>{
      `<label>Роздільна здатність<select id="hl-resolution">${option('1080p','1080p',render.quality)}${option('4k','4K',render.quality)}</select></label>
      ${button('render','Створити відео',false,eligible?'':'disabled')}
      ${render.download?`<a href="${base}/${encodeURIComponent(h.id)}/video" download>Завантажити відео</a>`:''}
-     ${render.state==='done'&&render.download?'<p class="muted hl-ready">Відео готове: завантажте його або перегляньте добірку на телевізорі.</p>':''}
+     ${render.state==='done'&&render.download&&h.state==='approved'?'<p class="muted hl-ready">Відео готове: завантажте його або перегляньте добірку на телевізорі.</p>':''}
      ${render.bytes||render.state==='done'||render.state==='stale'?button('delete-video','Видалити відео'):''}`}
    </div></section>`;
  }
@@ -238,12 +248,20 @@ const HighlightEditor=(()=>{
   current=h;preview=null;
   const cover=h.items.some(p=>p.photo===h.cover)?h.cover:h.items[0]?.photo;
   screen.innerHTML=`<div class="hl-bar">${back()}${button('edit','Редагувати добірку')}${button('delete','Видалити добірку')}</div>
-    ${heading(title(h))}<p class="muted" id="hl-status" role="status">${tag(h)}</p>
-    ${h.pending?'<p>Родина досі бачить останню затверджену версію.</p>':''}
+    ${heading(title(h))}
+    <div class="hl-visibility">
+     <p id="hl-status" role="status">${tag(h)}</p>
+     <p class="hl-audience">${esc(audience(h))}</p>
+     <div class="hl-bar">
+      ${h.state==='draft'||h.pending?button('approve','Затвердити для альбому й телевізора',true,h.rebuild||!h.items.length?'disabled':''):''}
+      ${h.state==='approved'?button('unpublish','Приховати від родини'):''}
+      ${button('undo',undoLabel(h),false,h.undo?'':'disabled')}
+     </div>
+     ${h.undo?'':'<p class="muted">Ви зможете скасувати наступну зміну цієї добірки.</p>'}
+    </div>
     ${h.rebuild?'<p>Налаштування змінилися. Оновіть добірку перед затвердженням.</p>':summary(h)}
     <div class="hl-bar">
      ${button('play','Дивитися',false,h.items.length?'':'disabled')}${button('refresh','Оновити добірку',h.rebuild)}
-     ${h.state==='draft'||h.pending?button('approve','Затвердити',true,h.rebuild||!h.items.length?'disabled':''):''}
      ${h.pending?button('discard','Відкинути зміни'):''}
     </div>
     <div id="hl-proposal"></div>
@@ -273,8 +291,20 @@ const HighlightEditor=(()=>{
   const next=reply.id?reply:await get('/'+h.id);
   if(visit!==id||h!==current)return;
   show(next);
-  toast(tail==='/render'?'Відео створюється':'Зміни збережено');
+  if(tail==='/undo')toast('Зміну скасовано');
+  else if(tail.startsWith('/render'))toast(tail==='/render'?'Відео створюється':'Зміни збережено');
+  else if(next.undo&&next.revision!==h.revision)toast(tail==='/unpublish'?'Приховано від родини':'Зміни збережено',undoLabel(next),()=>{
+   if(visit===id&&current===next&&!$('#hl-form'))run(session=>undo(session,next));
+  });
+  else toast('Зміни збережено');
   if(!keepPosition)top();
+ }
+ async function undo(id,h){
+  const hint={unpublish:'Родина знову побачить останню затверджену версію в альбомі й на телевізорі.',
+   approve:'Добірка стане приватною чернеткою й зникне з альбому та телевізора.',
+   reapprove:'В альбомі й на телевізорі з’явиться попередня затверджена версія.'}[h.undo];
+  if(hint&&!await askAdmin('highlights',title(h),undoLabel(h),hint))return;
+  if(id===visit&&current===h)return write(id,'/undo');
  }
  async function act(id,b){
   const action=b.dataset.hl;
@@ -310,6 +340,12 @@ const HighlightEditor=(()=>{
   if(action==='cancel-preview'){preview=null;$('#hl-proposal').replaceChildren();return}
   if(action==='apply')return write(id,'/build',{ticket:preview.ticket});
   if(action==='approve')return write(id,'/approve');
+  if(action==='undo')return undo(id,h);
+  if(action==='unpublish'){
+   const hint='Добірка одразу зникне з альбому й телевізора. Готове відео залишиться доступним адміністраторам.';
+   if(await askAdmin('highlights',title(h),b.textContent,hint)&&id===visit&&current===h)return write(id,'/unpublish');
+   return;
+  }
   if(action==='render'){b.disabled=true;b.textContent='Починаємо…';pace=null;return write(id,'/render',{quality:$('#hl-resolution').value},true)}
   if(action==='stop')return write(id,'/render/stop',{},true);
   if(action==='delete'||action==='discard'||action==='delete-video'){
