@@ -3299,6 +3299,7 @@ function memberBlock(m,isNew){
  <div class="member-top-row">${groupField}<div class="member-order-controls"><button type="button" class="text-button" data-member-move="-1" aria-label="Move up">↑</button><button type="button" class="text-button" data-member-move="1" aria-label="Move down">↓</button></div></div>
  ${names}
  <label class="care-alias">Names in the photo library, separated by commas<input name="aliases" maxlength="900" value="${esc(m.aliases.join(', '))}"></label>
+ ${isPet?'':`<label class="member-album-field"${group==='family'?' hidden':''}><input type="checkbox" name="album"${m.album===false?'':' checked'}> Show in the album and on TV</label><p class="muted member-album-hint"${group==='family'?' hidden':''}>Off: the album still recognises this person and you can use them in highlights, but they are not in the album’s people filter or on TV.</p>`}
  ${isPet?'':`<label class="birth-field">Birthday · optional<input name="birthday" autocomplete="off" placeholder="YYYY or YYYY-MM-DD" maxlength="10" pattern="[0-9]{4}(-[0-9]{2}-[0-9]{2})?" value="${esc(m.birthday||'')}"></label>`}
  <details><summary>Advanced options</summary>
  <label>Person’s code<input name="id" maxlength="31" value="${esc(m.id)}" ${isNew?'':'readonly'}></label>
@@ -3629,6 +3630,7 @@ $('#members-list').addEventListener('change',ev=>{
  if(!card||card.dataset.memberKind==='pet')return;
  const nextGroup=['family','relatives','friends'].includes(ev.target.value)?ev.target.value:'family';
  card.dataset.memberGroup=nextGroup;
+ for(const el of card.querySelectorAll('.member-album-field,.member-album-hint'))el.hidden=nextGroup==='family';
  const dest=$(`#members-list .member-group[data-group="${nextGroup}"] .member-group-items`);
  if(dest&&card.parentElement!==dest)dest.append(card);
  syncMemberGroups();
@@ -3661,7 +3663,7 @@ $('#members-form').onsubmit=async ev=>{
    name:Object.fromEntries(family.languages.map(l=>[l,f.querySelector(`[name="name.${l}"]`).value])),
    aliases:f.querySelector('[name=aliases]').value.split(',').map(s=>s.trim()).filter(Boolean),
    group,
-   ...(isPet?{kind:'pet'}:{}),
+   ...(isPet?{kind:'pet'}:{album:f.querySelector('[name=album]')?.checked!==false}),
    ...(birth&&birth.value!==birth.defaultValue?{birthday:birth.value.trim()}:{})};
  });
  try{const r=await api('/api/admin/members',{members,revision:family.revision});toast(r.changed.length?'Family saved':'Nothing changed');if(window.AlbumSettings)window.AlbumSettings.members=r.members.map(({use,birthday,...m})=>m);familyChecked=true;await load();if(activeTool==='members'){$('#care-saved').hidden=false;$('#care-saved').scrollIntoView({block:'nearest'})}}catch(err){$('#members-error').textContent=err.status===409?'Family or photo tags changed. Reload and check again.':err.message}

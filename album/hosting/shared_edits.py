@@ -477,7 +477,7 @@ class Store:
   for key in ('title','caption','uploadNote','oldPhotosTitle'):
    if 'site.'+key in changed:site[key]=changed['site.'+key]
   members=changed.get('members',members)
-  return {'site':{k:site[k] for k in ('title','caption','uploadNote','oldPhotosTitle','festive','design','languages','sourceLanguage')},'members':[{'id':m['id'],'group':member_group(m),'name':m['name'],'aliases':m['aliases'],**({'kind':'pet'} if m.get('kind')=='pet' else {})} for m in members]}
+  return {'site':{k:site[k] for k in ('title','caption','uploadNote','oldPhotosTitle','festive','design','languages','sourceLanguage')},'members':[{'id':m['id'],'group':member_group(m),'name':m['name'],'aliases':m['aliases'],**({'kind':'pet'} if m.get('kind')=='pet' else {}),**({'album':False} if m.get('album') is False and m.get('kind')!='pet' and member_group(m)!='family' else {})} for m in members]}
  @staticmethod
  def approved_names(db):
   if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='import_operations'").fetchone():return set()
@@ -2643,7 +2643,12 @@ class Admin:
     born=birth_date(m.get('birthday',prior.get(m['id'],'')))
     if born:birthdays[m['id']]=born
    group=member_group(dict(m,kind=kind),old.get(m['id']))
-   members.append({'id':m['id'],'name':name,'group':group,'aliases':aliases,**({'kind':'pet'} if kind=='pet' else {})})
+   # Relatives and friends can stay out of the album's filters and the TV and still be recognised. Flows that
+   # omit the field keep the stored choice; family and pets are always shown.
+   album=m.get('album',old.get(m['id'],{}).get('album',True))
+   if not isinstance(album,bool):raise ValueError('Invalid album choice')
+   hidden=album is False and kind=='person' and group!='family'
+   members.append({'id':m['id'],'name':name,'group':group,'aliases':aliases,**({'kind':'pet'} if kind=='pet' else {}),**({'album':False} if hidden else {})})
   # A name that photos carry cannot be dropped: those photos would silently lose the person.
   use=self.name_use()
   for m in old.values():

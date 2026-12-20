@@ -98,7 +98,9 @@ class Config:
                 group = member_group(m)
             except ValueError as error:
                 raise ConfigError(f'{where}.group: expected pets for a pet or family, relatives or friends for a person') from error
-            self.members.append({'group': group, 'id': m['id'], 'name': name, 'aliases': list(names), 'born': _date(m.get('born'), f'{where}.born'), 'kind': kind})
+            shown = m.get('album', True); _need(isinstance(shown, bool), f'{where}.album: expected true or false')
+            self.members.append({'group': group, 'id': m['id'], 'name': name, 'aliases': list(names), 'born': _date(m.get('born'), f'{where}.born'), 'kind': kind,
+                                 'album': not (shown is False and kind == 'person' and group != 'family')})
         self._aliases = aliases
 
         homes = data.get('homes', []); _need(isinstance(homes, list), 'homes: expected a list')
@@ -139,7 +141,7 @@ class Config:
     def public(self):
         """What the pages need. No homes and no server address: those stay out of anything a browser downloads."""
         return {'site': {'title': self.title, 'caption': self.caption, 'uploadNote': self.upload_note, 'oldPhotosTitle': self.old_photos, 'sourceLanguage': self.source_language, 'languages': self.languages, 'festive': self.festive, 'design': self.design},
-                'members': [{'id': m['id'], 'group': m['group'], 'name': m['name'], 'aliases': m['aliases'], **({'kind': 'pet'} if m['kind'] == 'pet' else {})} for m in self.members]}
+                'members': [{'id': m['id'], 'group': m['group'], 'name': m['name'], 'aliases': m['aliases'], **({'kind': 'pet'} if m['kind'] == 'pet' else {}), **({} if m['album'] else {'album': False})} for m in self.members]}
     def service(self):
         """What the album service on the server needs. The site build writes it into the web root as family-settings.json,
         so it is downloadable on the home network: no homes. `hosts` are the names the server answers to, which

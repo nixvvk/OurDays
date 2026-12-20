@@ -3784,6 +3784,27 @@ class AdminAlbumTests(AdminBase):
   log=self.request('/api/admin/hidden')[1]['log'][0];self.assertEqual((log['action'],log['photo']),('members','added: nora; changed: '+first['id']));self.assertNotIn('Нора',json.dumps(log,ensure_ascii=False))
   # a member nobody is tagged as can be removed again
   status,r=self.request('/api/admin/members',{'members':[renamed,*members[1:]]});self.assertEqual(status,200,r);self.assertEqual(r['changed'],['removed: nora'])
+ def test_relatives_and_friends_can_be_kept_out_of_the_album_but_family_cannot(self):
+  # Highlights need many recognised people; the album and the TV only need the close family.
+  self.login();d=self.request('/api/admin/members')[1];source=d['sourceLanguage']
+  members=[{k:m[k] for k in ('id','name','aliases')} for m in d['members']]
+  friend={'id':'kim','name':{source:'Kim'},'aliases':[],'group':'friends','album':False}
+  close={'id':'ola','name':{source:'Ola'},'aliases':[],'group':'family','album':False}
+  status,r=self.request('/api/admin/members',{'members':[*members,friend,close]});self.assertEqual(status,200,r)
+  saved={m['id']:m for m in r['members']}
+  self.assertIs(saved['kim']['album'],False);self.assertNotIn('album',saved['ola'])
+  with urllib.request.urlopen(self.url+'/api/settings.js') as page:script=page.read().decode()
+  live={m['id']:m for m in json.loads(script.split('=',1)[1].rstrip().rstrip(';'))['members']}
+  self.assertIs(live['kim']['album'],False);self.assertNotIn('album',live['ola'])
+  # The add-relative flow and older editors send no choice: the stored one stays.
+  status,r=self.request('/api/admin/members',{'members':[*members,{k:v for k,v in friend.items() if k!='album'},close]});self.assertEqual(status,200,r)
+  self.assertIs({m['id']:m for m in r['members']}['kim']['album'],False)
+  # Moved into the family, the person is always shown; back on, the mark is gone.
+  status,r=self.request('/api/admin/members',{'members':[*members,dict(friend,group='family'),close]});self.assertEqual(status,200,r)
+  self.assertNotIn('album',{m['id']:m for m in r['members']}['kim'])
+  status,r=self.request('/api/admin/members',{'members':[*members,dict(friend,album=True),close]});self.assertEqual(status,200,r)
+  self.assertNotIn('album',{m['id']:m for m in r['members']}['kim'])
+  self.assertEqual(self.request('/api/admin/members',{'members':[*members,dict(friend,album='no')]})[0],400)
  def test_family_counts_confirmed_faces_and_found_photos_not_only_library_names(self):
   self.login();d=self.request('/api/admin/members')[1];source=d['sourceLanguage']
   members=[{k:m[k] for k in ('id','name','aliases')} for m in d['members']]

@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — People: recognise relatives and friends without showing them in the album
+- **What:** On the Family page, Relatives and Friends have "Show in the album and on TV". Off keeps the person recognised and available for highlights, but out of the album's people filter and the TV. Family and pets are always shown. Flows that do not send the choice keep the stored one.
+- **Why:** Highlights need many recognised people, but children and grandparents only need the close family in the album and on TV.
+- **Checked:** Tests with made-up people: the choice is saved for a friend and ignored for family and pets, survives a save without the field, is cleared when the person moves into the family, and leaves the album filter and the TV filter in English and Ukrainian.
+- **Requested by:** maintainer. **Done by:** Claude.
+- **Deployed:** not yet.
+
 ## 2026-12-20 — Trips: answers go through while the album works in the background
 - **What:** "Add all to suggested trips" and "Apply choice" in Photos to decide work again on a busy album. If anything changed since the list was shown, the answer is calculated once more under the write lock. It is applied only if the events to write are the same, so an edit to an affected event, or a choice that no longer fits, still refuses it and nothing moves. The list also loads on a busy album, and each refusal is written to the service journal with its reason.
 - **Why:** After an update, background passes (covers, privacy and document checks) change the album every few seconds. Every answer was refused as "The album changed" and the same photos stayed in the list.
