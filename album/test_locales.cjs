@@ -67,7 +67,7 @@ test('the admin count breakdown separates adjustments and visible totals in both
 function adminPage(lang,search=''){
  const html=fs.readFileSync(lang==='uk'?'dist/admin-uk.html':'dist/admin.html','utf8');
  const links=Array.from(html.matchAll(/href="([^"]+)" data-tool="([^"]+)"/g),
-  ([,href,tool])=>({dataset:{tool},href}));
+  ([,href,tool])=>({dataset:{tool},href,closest(){return null}}));
  const docListeners={};
  const document={
   addEventListener(type,fn){(docListeners[type] ||= []).push(fn)},querySelector(){return {addEventListener(){}}},
@@ -4633,3 +4633,34 @@ for(const lang of ['en','uk'])test(lang+' highlight video progress names the sta
  ctx.now=80000;assert.equal(ctx.timeLeft({...r,started:200,progress:.01}),'');
  assert.match(ctx.exportProgress({state:'running',stage:'photos',step:1,steps:2,progress:.125}),/<progress max="1" value="0.125"><\/progress>[\s\S]*13%/);
 });
+
+for(const lang of ['en','uk']){
+ test(lang+' the seven admin destinations keep direct links and contextual tools',()=>{
+  const {ctx,html,links}=adminPage(lang);
+  assert.deepEqual(Array.from(html.matchAll(/data-area="(\w+)"/g),m=>m[1]),
+   ['review','people','events','shows','hidden','more','history']);
+  assert.match(html,/data-area="hidden"/);
+  assert.equal(links.length,23);
+  assert.equal(new Set(links.map(l=>l.dataset.tool)).size,23);
+  for(const {dataset,href} of links){
+   const url=new URL(href,'https://example.invalid/admin.html');
+   ctx.location.hash=url.hash;
+   vm.runInContext('reviewParams=new URLSearchParams('+JSON.stringify(url.search)+')',ctx);
+   assert.equal(ctx.destination(),dataset.tool==='discover'?'people':dataset.tool);
+  }
+  for(const [hash,tool] of Object.entries({'#admin-old-photos':'dates','#admin-places':'homes','#admin-log':'history','#admin-years':'hidden','#admin-tools':'tools','#unknown':'overview','#admin-pets':'pets'})){
+   ctx.location.hash=hash;
+   assert.equal(ctx.destination(),tool);
+  }
+  assert.equal(adminPage(lang,'?stack=s1').ctx.destination(),'stacks');
+  assert.equal(adminPage(lang,'?people=guided').ctx.destination(),'people');
+ });
+ test(lang+' a saved face choice belongs to the exact group, filter and page',()=>{
+  const {ctx}=adminPage(lang);
+  const state={view:'focus',person:'anna',offset:1,card:{faces:[{id:'a'},{id:'b'}]}};
+  assert.ok(ctx.resumeCard(state,JSON.parse(JSON.stringify(state))));
+  for(const change of [{view:'later'},{offset:0},{person:'ben'},{card:{faces:[{id:'b'}]}},{card:null}]){
+   assert.equal(ctx.resumeCard(state,{...state,...change}),false);
+  }
+ });
+}
