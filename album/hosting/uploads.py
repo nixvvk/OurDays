@@ -974,6 +974,7 @@ class UploadStore:
    if _se is not None:_se.check_compatible(self.db)
   for part in ('raw','images','originals'): (self.root/part).mkdir(parents=True,exist_ok=True)
   self.lock=threading.RLock();self.wake=threading.Event();self.stop=threading.Event()
+  self._world_lock=threading.Lock()
   self.match_hashes=None;self._removed_cache=None;self._events_cache=None;self._events_cache_lock=threading.RLock()
   self.index_ready=False;self.index_error='';self.base_key=None;self.base=[];self.manifest={};self._base_state=None
   self.reader_version='';self.reader_failed=False
@@ -2205,12 +2206,15 @@ class UploadStore:
    if score is not None and score<REMOVED_SIMILARITY:return ident
   return None
  def load_world(self):
-  """The map of countries from the site folder; read again when a deploy replaces the file."""
+  """The map of countries from the site folder; read again when a deploy replaces the file.
+  Builds everything first and publishes the stamp last, so a thread that sees the new stamp also sees its shapes."""
   path=self.webroot/'world.json';stamp=path.stat().st_mtime_ns if path.exists() else 0
-  if getattr(self,'world_stamp',None)!=stamp:
-   self.world=json.loads(path.read_text(encoding='utf-8')).get('features',[]) if stamp else [];self.world_stamp=stamp;self.world_names={f['properties']['name'] for f in self.world}
+  if getattr(self,'world_stamp',None)==stamp:return self.world
+  with self._world_lock:
+   if getattr(self,'world_stamp',None)==stamp:return self.world
+   world=json.loads(path.read_text(encoding='utf-8')).get('features',[]) if stamp else []
    shapes=[]
-   for feature in self.world:
+   for feature in world:
     name=feature['properties']['name']
     g=feature['geometry'];parts=[g['coordinates']] if g['type']=='Polygon' else g['coordinates']
     for rings in parts:
@@ -2223,8 +2227,9 @@ class UploadStore:
       hx=[pt[0] for pt in h];hy=[pt[1] for pt in h]
       holes.append(((min(hx),min(hy),max(hx),max(hy)),h))
      shapes.append((name,(min(ox),min(oy),max(ox),max(oy)),outer,holes))
-   self.world_shapes=shapes
-  return self.world
+   self.world_shapes=shapes;self.world_names={f['properties']['name'] for f in world};self.world=world
+   self.world_stamp=stamp
+  return world
  def country(self,photo):
   if 'lat' not in photo:return ''
   self.load_world()

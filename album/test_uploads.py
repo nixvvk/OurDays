@@ -990,6 +990,28 @@ class CoastalCountryTests(unittest.TestCase):
   self.assertEqual(c(.5,.5),'Аland');self.assertEqual(c(.5,-.05),'Аland')
   self.assertEqual(c(.5,1.15),'Bland');self.assertEqual(c(.5,1.04),'Аland')
   self.assertEqual(c(.5,-1),'');self.assertEqual(c(3,.5),'');self.assertEqual(self.store.country({}),'')
+ def test_the_stamp_is_published_after_the_shapes(self):
+  # A second thread trusts the stamp. When it sees the new one, the shapes and names must already be there.
+  seen=[]
+  store=self.store
+  class Watch(type(store)):
+   def __setattr__(self,key,value):
+    if key=='world_stamp':seen.append((hasattr(self,'world_shapes'),hasattr(self,'world_names'),hasattr(self,'world')))
+    super().__setattr__(key,value)
+  store.__class__=Watch
+  try:self.assertEqual(store.country({'lat':.5,'lon':.5}),'Аland')
+  finally:store.__class__=Watch.__mro__[1]
+  self.assertEqual(seen,[(True,True,True)])
+ def test_threads_loading_the_map_at_once_all_find_the_country(self):
+  import threading
+  barrier=threading.Barrier(8);found=[];errors=[]
+  def look():
+   try:barrier.wait();found.append(self.store.country({'lat':.5,'lon':.5}))
+   except Exception as e:errors.append(e)
+  threads=[threading.Thread(target=look) for _ in range(8)]
+  for th in threads:th.start()
+  for th in threads:th.join()
+  self.assertEqual(errors,[]);self.assertEqual(found,['Аland']*8)
 
 class SeveralModelTests(unittest.TestCase):
  """The "would the family keep more than one frame of this group?" model behind automatic stacks."""
