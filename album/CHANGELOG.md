@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — Photos to decide: Add all places what still fits, and answers go through on a busy album
+- **What:** Add all to suggested trips places every photo whose suggestion still fits and leaves only the others open, with a count of them, instead of refusing the whole answer when one suggested trip is no longer offered. When the album changed between the calculation and the write lock, the answer now uses the fresh calculation under the lock, with the same checks (each choice still open, only the chosen photos move); before, any difference in the events to write refused it. The admin page's counter no longer gives the trip list a new version when the list itself is unchanged. A refused answer is tried once more on the fresh list if the same choice is still offered. Each refusal names its reason in the service journal.
+- **Why:** The maintainer found on Preview 4.3 that Add all never did anything and single answers were refused while background passes ran; the page only said the album changed and showed the same photos.
+- **Checked:** Three new tests on fictional data that fail on the 4.3 code and pass now (one stale suggestion among four, a destination renamed between calculation and lock, the counter between the list and the answer), the existing trip question tests, the album tests and the privacy scan. Not checked on the family album.
+- **Requested by:** maintainer. **Done by:** Claude.
+- **Deployed:** not yet.
+
 ## 2026-12-20 — Prepare Preview 4.3 for the album and both import apps
 - **What:** The album, the Windows app and the Mac build now report Preview 4.3. The known limits, in English and Ukrainian, use the new Events & trips names and add Highlights: drafts are private, Approve for the album and TV shows a highlight to the family and the TV, Hide from the family takes it back, Undo last change reverses one step, and videos need FFmpeg.
 - **Why:** Preview 4.3 brings highlights with music and video, the reorganised admin area and the maintainer's requests from testing 4.2: Photos to decide, Documents select all and Show selected, plain Training texts, events editable only by administrators, relatives and friends kept out of album filters, places by name, merging events, reasons for hidden photos and video progress.

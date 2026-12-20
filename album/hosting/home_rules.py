@@ -298,13 +298,17 @@ def regroup(db, uploads, group, homes, hidden, choices=None):
     review,inferred = {},set()
     groups = uploads.auto_groups(list(photos.values()),digest(sorted(photos)),rules=rules,
         data=observations,review=review,choices=choices,inferred=inferred,reserved=reserved)
-    if set(choices)!=review.pop('used') | confirmed:
-        raise FileExistsError
+    used = review.pop('used') | confirmed
+    if set(choices) - used:
+        raise Stale(set(choices) - used, 'a chosen photo is no longer an open trip question')
+    if used - set(choices):
+        raise FileExistsError('the grouping used a choice that was not given')
     offers = _offer_kept_trips(review, groups, photos, standing, group, hidden, located, distance, family, overlay)
+    stale = {pid for pid, pick in joins.items() if pick not in offers.get(pid, ())}
+    if stale:
+        raise Stale(stale, 'a kept trip is no longer offered for a chosen photo')
     joined = set()
     for pid, pick in joins.items():
-        if pick not in offers.get(pid, ()):
-            raise FileExistsError
         key = pick[len(KEPT_PREFIX):]
         raw, e = standing[key]
         p = photos.pop(pid)
@@ -340,7 +344,7 @@ def regroup(db, uploads, group, homes, hidden, choices=None):
         if not same and (not key or key in taken):
             key = 'uploaded-event-'+digest(sorted(p['id'] for p in rows))[:32]
         if key in result or (key in taken and key not in original) or key in locked:
-            raise FileExistsError
+            raise FileExistsError('a regrouped event would replace a protected or existing event')
         moved += sum(owner[p['id']]!=key and p['id'] not in hidden for p in rows)
         short = g['kind']=='trip' and len(rows)==1 and not rows[0].get('onTrip')
         same_payload = same and rows==sorted(old['photos'],key=lambda p:(p['date'],p['id']))
@@ -356,7 +360,7 @@ def regroup(db, uploads, group, homes, hidden, choices=None):
             notes='', start=rows[0]['date'][:10], end=rows[-1]['date'][:10], photos=rows,
             cover=old['cover'] if same else rows[0]['id'], hiddenPhotos=[],**({'shortTrip':True} if short else {}), **named))
     if sorted('upload-'+i for g in groups for i in g['photoIds'])!=sorted(photos):
-        raise FileExistsError
+        raise FileExistsError('the regrouped events do not hold every photo exactly once')
     for key,(old,new) in retained.items():
         original[key],result[key] = old,new
     # Match the library's visible events. A day can become a trip without changing ID.
@@ -386,6 +390,14 @@ def regroup(db, uploads, group, homes, hidden, choices=None):
 
 class NotOpen(ValueError):
     """A chosen photo is no longer an open trip question."""
+
+
+class Stale(FileExistsError):
+    """Some chosen photos are no longer open trip questions under the current album, or the kept trip chosen for
+    them is no longer offered. Names only those photos, so the other choices of the same answer can still go."""
+    def __init__(self, ids, why):
+        super().__init__(why)
+        self.ids = frozenset(ids)
 
 
 def inputs(db):
@@ -451,21 +463,36 @@ def change(admin, db, action, body, stamp, *, retry=3, still=None):
                 choices=body.get('choices',{})
             if not isinstance(choices,dict) or not all(isinstance(v,str) for v in choices.values()):
                 raise ValueError('Invalid request')
-            try:
-                counts, remove, write = regroup(db,uploads,new['grouping'],clean,admin.hidden_ids(),choices)
-            except FileExistsError:
+            skipped = set()
+            while True:
+                try:
+                    counts, remove, write = regroup(db,uploads,new['grouping'],clean,admin.hidden_ids(),choices)
+                    break
+                except Stale as e:
+                    gone = e.ids & choices.keys()
+                    # "Add all" answers many questions at once. Placing some photos can close or change the question
+                    # of another one, for example when its nearby trip is no longer offered. Leave only those open
+                    # and place the rest; a skipped photo stays where it is, and the check below makes sure of that.
+                    if action=='place' and gone and len(gone)<len(choices):
+                        skipped |= gone
+                        choices = {k: v for k, v in choices.items() if k not in gone}
+                        continue
+                    error = e
+                except FileExistsError as e:
+                    error = e
                 if action!='place':
-                    raise
+                    raise error
                 open_now = {r['photo'] for r in regroup(db,uploads,new['grouping'],clean,admin.hidden_ids())[0]['pending']}
                 stuck = sorted(set(choices)-open_now)
                 if stuck:
                     raise NotOpen('This photo is no longer an open trip question: its event was changed by hand, or the '
                                      'photo was placed already. Move it from its event instead.') from None
-                raise
+                raise error
             if action=='place' and not placed_only(remove, write, set(choices)):
                 raise ValueError('Other photos would move too. Open Homes and trips and preview the changes first.')
             if action=='place':
                 remove, write = placed_part(remove, write, set(choices))
+                counts = dict(counts, placed=sorted(choices), skipped=len(skipped))
             return new, clean, choices, counts, remove, write
         new, clean, choices, counts, remove, write = plan()
         prior = db.execute("SELECT * FROM settings WHERE key LIKE 'grouping.%' ORDER BY key").fetchall()
@@ -478,19 +505,20 @@ def change(admin, db, action, body, stamp, *, retry=3, still=None):
         db.execute('BEGIN IMMEDIATE')
         if inputs(db)!=version:
             if action=='place':
-                # On a busy album background passes (covers, privacy and document checks) change these inputs all
-                # the time, so a recalculation outside the lock could never catch up. Recalculate once under the
-                # write lock, where nothing else can change, and apply only if the events to write are exactly
-                # the ones calculated before. Those passes do not touch the stored events; an edit to an affected
-                # event, or a choice that no longer fits, still refuses the answer and nothing moves.
+                # On a busy album background passes (covers, privacy and document checks, new uploads) change these
+                # inputs all the time, so a recalculation outside the lock could never catch up. Recalculate once
+                # under the write lock, where nothing else can change, and apply that result. It is checked the same
+                # way as the first one: each choice must still be an open question, only the chosen photos may move,
+                # and an edit to an affected event or a choice that no longer fits leaves that photo where it is.
+                # Requiring the very same events as before refused every answer while such a pass ran.
                 try:
                     again = plan()
-                except ValueError:
-                    raise FileExistsError from None
-                if (again[4:]!=(remove, write) or generation!=db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()
+                except ValueError as e:
+                    raise FileExistsError(f'recalculated under the lock: {e}'[:160]) from None
+                if (generation!=db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()
                         or prior!=db.execute("SELECT * FROM settings WHERE key LIKE 'grouping.%' ORDER BY key").fetchall()):
-                    raise FileExistsError
-                counts = again[3]
+                    raise FileExistsError('the grouping rules changed meanwhile')
+                new, clean, choices, counts, remove, write = again
             else:
                 # Recalculate outside the transaction. Every attempt still needs the original ticket.
                 db.rollback()
@@ -500,7 +528,7 @@ def change(admin, db, action, body, stamp, *, retry=3, still=None):
         # The caller's own snapshot (the trip questions list) must still hold under the lock, so nothing
         # written between its last check and this calculation slips through.
         if still is not None and not still(db):
-            raise FileExistsError
+            raise FileExistsError('the trip questions list was answered or rebuilt meanwhile')
         if action!='place' and ticket!=body.get('ticket'):
             raise FileExistsError
         token = secrets.token_urlsafe(24)

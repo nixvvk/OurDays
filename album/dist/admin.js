@@ -926,7 +926,15 @@ async function loadTripQueue(offset=0,focus=false){
   box.innerHTML='<p role="alert">'+esc(err.message)+'</p><button class="text-button" type="button" data-queue-offset="0">Try again</button>';
  }
 }
-async function answerTrip(body,undo=false){
+function tripStillOpen(body){
+ // After a refused answer the list is fresh. Try once more only if the same choice is still offered there.
+ const list=tripQueue;
+ if(!list)return false;
+ if(body.all)return list.suggestedCount>0;
+ const row=list.rows.find(r=>r.photo===body.photo);
+ return !!row&&!row.protected&&(body.choice==='own'||(body.choice==='home'&&row.home)||row.options.some(o=>o.key===body.choice));
+}
+async function answerTrip(body,undo=false,again=false){
  const version=navigation,box=$('#trip-decisions'),list=tripQueue;
  if(!list||box.inert)return;
  box.inert=true;
@@ -942,13 +950,18 @@ async function answerTrip(body,undo=false){
    $('#homes-undo').hidden=true;
   }
   if($('#event-index').open)$('#event-refresh').click();
-  toast(undo?'Trip choice undone.':body.choice==='later'?'Saved for later.':'Photos placed · '+result.changed);
+  toast(undo?'Trip choice undone.':body.choice==='later'?'Saved for later.':
+   'Photos placed · '+result.changed+(result.skipped?' · Still to decide · '+result.skipped:''));
   await loadTripQueue(list.offset);
  }catch(err){
   if(version!==navigation||id!==tripLoading)return;
   if(err.status===409){
-   toast('The album changed. Showing the latest list.');
    await loadTripQueue(list.offset);
+   if(!undo&&!again&&body.choice!=='later'&&version===navigation&&tripStillOpen(body)){
+    box.inert=false;
+    return answerTrip(body,false,true);
+   }
+   toast('The album changed. Showing the latest list.');
   }else{
    status.textContent=err.body?.error?.startsWith('Other photos would move too')?
     'Other photos would move too. Preview the grouping changes first.':err.message;
