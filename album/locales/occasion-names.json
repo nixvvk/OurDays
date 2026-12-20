@@ -1,0 +1,6 @@
+{
+  "about": "Words that name an occasion in an event title, English and Ukrainian, lower case. Highlights for New Year, Christmas and birthdays also take whole events whose title or Ukrainian title contains one of them, even outside the dates.",
+  "newyear": ["new year", "новий рік", "нового року", "новорічн"],
+  "christmas": ["christmas", "різдво", "різдва", "різдвян"],
+  "birthday": ["birthday", "день народження", "дня народження", "днем народження", "дні народження"]
+}

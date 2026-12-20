@@ -26,6 +26,9 @@ DEFAULTS = dict(title='', titleUk='', people=[], together=False, **{'from': '', 
                 minutes=3, secondsPerPhoto=5, fitMusic=False, musicEnd='loop', tracks=[], ageCaptions=True,
                 zoom=True, yearCards=True)
 REQUEST_BYTES = 65536
+# Settings that decide which photos are eligible. Changing one requires choosing the photos again before approval.
+SELECTION = ('people', 'together', 'from', 'to', 'occasion', 'events')
+NAMES = Path(__file__).resolve().parents[1] / 'locales' / 'occasion-names.json'
 lock = threading.Lock()
 
 
@@ -209,22 +212,43 @@ def _when(photo):
     return d[:10], hour
 
 
-def _near_birthday(day, born, span=2):
-    y = int(day[:4])
+def _anniversary(born, year):
     try:
-        mark = datetime.date(y, int(born[5:7]), int(born[8:10]))
-    except ValueError:      # 29 February in a year without it
-        mark = datetime.date(y, 2, 28)
+        return datetime.date(year, int(born[5:7]), int(born[8:10]))
+    except ValueError:      # 29 February in a year without it is kept on 28 February
+        return datetime.date(year, 2, 28)
+
+
+def _near_birthday(day, born, span=2):
+    """Within `span` days of a birthday, counting real days, also across the turn of the year."""
     d = datetime.date.fromisoformat(day)
-    return day >= born and min(abs((d - mark).days), 365 - abs((d - mark).days)) <= span
+    return day >= born and any(abs((d - _anniversary(born, y)).days) <= span for y in (d.year - 1, d.year, d.year + 1))
 
 
-def in_occasion(s, event, photo, births):
+def occasion_words():
+    try:
+        data = json.loads(NAMES.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return {k: [w.casefold() for w in v] for k, v in data.items() if isinstance(v, list)}
+
+
+def named(event, occasion, words):
+    """An event whose title names the occasion, in English or Ukrainian."""
+    keys = {'newyear': ('newyear',), 'christmas': ('christmas',), 'holidays': ('newyear', 'christmas'),
+            'birthday': ('birthday',)}.get(occasion, ())
+    text = ' '.join(str(event.get(k) or '') for k in ('title', 'titleUk', 'editTitle')).casefold()
+    return any(w in text for k in keys for w in words.get(k, ()))
+
+
+def in_occasion(s, event, photo, births, words=None):
     occasion = s['occasion']
     if occasion in ('', 'events'):
         return occasion == ''
     if occasion == 'trips':
         return event.get('kind') == 'trip'
+    if named(event, occasion, occasion_words() if words is None else words):
+        return True
     day, hour = _when(photo)
     if not day:
         return False
@@ -274,9 +298,14 @@ def context(admin):
     live = admin.store.site_settings()
     events = admin.store.events()
     admin.store.confirmed_names(events)
+    edits = admin.store.all()
     with closing(admin.store.connect()) as db:
         migrate(db)
         index = visible_index(admin, db)
+        for e, p in index.values():
+            title = edits.get(e['id'], {}).get('title')
+            if title and e.get('editTitle') != title:
+                e['editTitle'] = title
         births = admin.store.birthdays(db)
         stacks = admin.active_stacks(db)
         votes = db.execute('SELECT id,event,photo,delta,actor FROM event_cover_vote ORDER BY id').fetchall()
@@ -291,7 +320,7 @@ def context(admin):
                 covered[o] = shown
     scores = {k: sum(w * x for w, x in zip(weights, v)) for k, v in values.items()}
     return dict(live=live, index=index, births=births, covered=covered, scores=scores, people=_people(admin, live),
-                tracks=tracks)
+                tracks=tracks, words=occasion_words())
 
 
 def candidates(ctx, s):
@@ -309,7 +338,7 @@ def candidates(ctx, s):
             continue
         if s['to'] and (not day or day > s['to']):
             continue
-        if not (in_occasion(s, event, photo, births) or event['id'] in added):
+        if not (in_occasion(s, event, photo, births, ctx['words']) or event['id'] in added):
             continue
         share = len(chosen & on) / len(chosen)
         out.append(dict(photo=k, event=event['id'], date=str(photo.get('date') or ''), year=day[:4] or 'unknown',
@@ -399,21 +428,29 @@ def propose(ctx, s, keep, excluded):
     pool = [c for c in candidates(ctx, s) if c['photo'] not in excluded]
     pinned = {p for p in keep if any(c['photo'] == p for c in pool)}
     target, _ = target_seconds(s, ctx['tracks'])
-    n = slots(s, target, len({c['year'] for c in pool}))
+    # The most photos that fit with their title, year and end cards: fewer photos can also mean fewer year cards.
+    n = slots(s, target, 0)
     chosen = pick(pool, n, pinned, s, ctx['births'])
-    n2 = slots(s, target, len({c['year'] for c in chosen}))
-    if n2 != n:
-        chosen = pick(pool, n2, pinned, s, ctx['births'])
+    while n > len(pinned) and length(s, chosen) > target:
+        n = min(n - 1, len(chosen) - 1)
+        chosen = pick(pool, n, pinned, s, ctx['births'])
     return [dict(photo=c['photo'], pinned=c['photo'] in pinned) for c in chosen], pool
+
+
+def length(s, chosen):
+    years = {c['year'] for c in chosen}
+    return TIMING['title'] + TIMING['end'] + (TIMING['year'] * len(years) if s['yearCards'] else 0) + len(chosen) * s['secondsPerPhoto']
 
 
 def summary(ctx, s, items, pool):
     target, music = target_seconds(s, ctx['tracks'])
     years = {ctx['index'][i['photo']][1].get('date', '')[:4] or 'unknown' for i in items if i['photo'] in ctx['index']}
-    needed = slots(s, target, len(years))
+    needed = slots(s, target, len(years) if s['yearCards'] else 0)
     used = len(items)
     seconds = TIMING['title'] + TIMING['end'] + (TIMING['year'] * len(years) if s['yearCards'] else 0) + used * s['secondsPerPhoto']
-    verdict = 'none' if not pool else 'few' if used < needed else 'many' if len(pool) > 2 * needed else 'ok'
+    # "few": not enough eligible photos to fill the length. One photo short because another would need a new year card is not "few".
+    few = len(pool) < needed or (used < needed and len(pool) <= used)
+    verdict = 'none' if not pool else 'few' if few else 'many' if len(pool) > 2 * needed else 'ok'
     return dict(needed=needed, found=len(pool), used=used, seconds=seconds, musicSeconds=music, verdict=verdict)
 
 
@@ -543,6 +580,8 @@ def create(admin, body):
              approved=None)
     with lock, closing(admin.store.connect()) as db, db:
         migrate(db)
+        db.execute('BEGIN IMMEDIATE')
+        tracks_exist(db, s)
         _save(db, h)
     return view(ctx, h)
 
@@ -562,12 +601,31 @@ def one(admin, ident):
         return view(ctx, _row(db, ident))
 
 
+def tracks_exist(db, s):
+    """Checked again inside the write transaction: music.py may have deleted a track since the request was read."""
+    known = {t for t, in db.execute('SELECT id FROM music_track')}
+    if any(t not in known for t in s['tracks']):
+        raise ValueError('Choose up to 10 music tracks from the music list')
+
+
+def needs_rebuild(ctx, old, new, items):
+    """Choosing photos again is needed when the eligible photos change, or when the show now holds a different
+    number of photos. Titles, captions, zoom and music that does not set the length do not need it."""
+    if any(old[k] != new[k] for k in SELECTION):
+        return True
+    years = {ctx['index'][i['photo']][1].get('date', '')[:4] or 'unknown' for i in items if i['photo'] in ctx['index']}
+    count = lambda s: slots(s, target_seconds(s, ctx['tracks'])[0], len(years) if s['yearCards'] else 0)
+    return count(old) != count(new)
+
+
 def change_settings(admin, ident, body):
     def apply(db, h, ctx):
         s = settings_from({k: v for k, v in body.items() if k != 'revision'}, h['settings'], ctx['live'], ctx['tracks'], ctx['births'])
+        tracks_exist(db, s)
         if s != h['settings']:
+            if needs_rebuild(ctx, h['settings'], s, h['items']):
+                h['rebuild'] = True
             h['settings'] = s
-            h['rebuild'] = True
             h['render'] = no_render()
             h['pending'] = h['state'] == 'approved'
     return _write(admin, ident, body, apply)
@@ -644,9 +702,8 @@ def items_change(admin, ident, body):
             h['items'].pop(at)
             h['excluded'].append(photo)
             spare = [c for c in candidates(ctx, h['settings']) if c['photo'] not in used and c['photo'] not in h['excluded']]
-            if spare:
-                h['items'].append(dict(photo=spare[0]['photo'], pinned=False))
-                h['items'].sort(key=lambda i: (str(ctx['index'][i['photo']][1].get('date') or '') if i['photo'] in ctx['index'] else '', i['photo']))
+            if spare:     # the next best photo takes the free place; the order the administrator set stays
+                h['items'].insert(at, dict(photo=spare[0]['photo'], pinned=False))
         elif action in ('pin', 'unpin'):
             h['items'][at]['pinned'] = action == 'pin'
         elif action == 'move':
@@ -666,12 +723,16 @@ def items_change(admin, ident, body):
 
 def approve(admin, ident, body):
     def apply(db, h, ctx):
-        if not h['built'] or not h['items']:
+        if h['rebuild']:
+            raise ValueError('Choose the photos again before approving: the people, dates, occasion or length changed')
+        if not h['built'] or not any(i['photo'] in ctx['index'] for i in h['items']):
             raise ValueError('Add photos before approving')
+        tracks_exist(db, h['settings'])
         h['state'] = 'approved'
         h['pending'] = False
         h['approved'] = time.time()
-        h['published'] = dict(settings=h['settings'], items=h['items'], cover=h['cover'], approved=h['approved'])
+        h['published'] = dict(settings=h['settings'], items=h['items'], cover=h['cover'], excluded=h['excluded'],
+                              approved=h['approved'])
     return _write(admin, ident, body, apply)
 
 
@@ -679,9 +740,12 @@ def discard(admin, ident, body):
     def apply(db, h, ctx):
         if not h['published']:
             raise ValueError('There is no approved version to go back to')
-        h['settings'], h['items'], h['cover'] = h['published']['settings'], h['published']['items'], h['published']['cover']
+        pub = h['published']
+        h['settings'], h['items'], h['cover'] = pub['settings'], pub['items'], pub['cover']
+        h['excluded'] = list(pub.get('excluded', []))
         h['pending'] = False
         h['rebuild'] = False
+        h['render'] = no_render()
     return _write(admin, ident, body, apply)
 
 

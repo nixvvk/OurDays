@@ -486,13 +486,13 @@ Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "group"
 Highlights (Preview 4.3), newest first: `{"highlights": [...]}`. Each entry is the highlight below without `items`, with `itemCount` and `coverThumb`. Only administrators create and change highlights; every write is a POST with the `revision` it read and answers `409` `{"error", "highlight"}` with the current state when that revision is old. Request bodies up to 64 KB.
 
 A highlight is `{"id", "revision", "state" ("draft" or "approved"), "title", "titleUk", "people", "together", "from", "to", "occasion", "events", "minutes", "secondsPerPhoto", "fitMusic", "musicEnd", "tracks", "ageCaptions", "zoom", "yearCards", "cover", "excluded", "pending", "rebuild", "render", "summary", "timing", "items", "created", "updated", "approved"}`.
-- `occasion`: `""` (any day), `newyear` (31 December 18:00 to 1 January 12:00), `christmas` (24 and 25 December), `holidays` (both), `birthday` (two days either side of the birthday of the one chosen person, from the Family page), `trips` (events of kind trip) or `events` (only the chosen `events`). `events` adds whole events to any occasion.
+- `occasion`: `""` (any day), `newyear` (31 December 18:00 to 1 January 12:00), `christmas` (24 and 25 December), `holidays` (both), `birthday` (two days either side of the birthday of the one chosen person, from the Family page, counted in real days across the turn of the year; a 29 February birthday falls on 28 February in other years), `trips` (events of kind trip) or `events` (only the chosen `events`). `events` adds whole events to any occasion. New Year, Christmas and birthday also take whole events whose title names the occasion in English or Ukrainian (`locales/occasion-names.json`), whatever their dates.
 - `together`: all chosen people on a photo; otherwise any of them.
 - Limits: `minutes` 0.5 to 60, `secondsPerPhoto` a whole number 2 to 20, titles up to 120 characters, 1 to 12 `people`, up to 200 `events`, up to 10 `tracks`, `from` and `to` as `YYYY-MM-DD` or `""`.
 - `fitMusic`: the show lasts as long as its music, so the number of photos changes. `musicEnd` `loop` repeats the music when the show is longer, `once` plays it once.
 - `items`: `[{"photo", "pinned", "year", "event", "date", "place", "thumb", "full", "caption"?}]`, only photos family members can see now. `excluded` lists photos removed or replaced, which never come back on a rebuild until restored.
-- `summary`: `{"needed", "found", "used", "seconds", "musicSeconds", "verdict"}`. `needed` is how many photos fit after the title, year and end cards; `verdict` is `none`, `few` (fewer photos than needed), `many` (more than twice as many as needed, so the best were chosen) or `ok`.
-- `pending`: an approved highlight has edits family members do not see until it is approved again. `rebuild`: settings changed since the photos were chosen.
+- `summary`: `{"needed", "found", "used", "seconds", "musicSeconds", "verdict"}`. `needed` is how many photos fit after the title, year and end cards; the album chooses at most as many photos as keep `seconds` within the length. `verdict` is `none`, `few` (not enough eligible photos to fill the length), `many` (more than twice as many as needed, so the best were chosen) or `ok`.
+- `pending`: an approved highlight has edits family members do not see until it is approved again. `rebuild`: the photos must be chosen again before approval, because a selection setting changed (`people`, `together`, `from`, `to`, `occasion`, `events`) or the show now holds a different number of photos (`minutes`, `secondsPerPhoto`, `fitMusic`, or `tracks` with `fitMusic`). Titles, captions, zoom, year cards, `musicEnd` and music that does not set the length are approvable as they are.
 - `render`: `{"state", "quality", "progress", "bytes", "revision"}`; video export comes in a later step and `state` is `none`.
 - Selection: visible photos only, one per stack or series and one per minute of an event, scored like event covers with the share of chosen people present, spread over the years (every year of age for a birthday), with at most 15% of the photos from one event when they come from seven or more events, then in date order.
 
@@ -515,13 +515,13 @@ Request `{"revision"}` chooses photos again and saves them; pinned photos stay, 
 Query `photo`, `limit` (1 to 10, default 5). Response `{"alternatives": [{"photo", "thumb", "full", "date", "place", "score"}]}`: unused photos of the same event first, then of the same year, best first.
 
 #### POST /api/admin/highlights/<id>/items
-Request `{"revision", "action", "photo", "with"?, "to"?}`. `replace` puts `with` (one of the alternatives) in place of `photo` and pins it; `remove` leaves `photo` out and fills its place with the next best photo; `pin` and `unpin` keep a photo through rebuilds or not; `move` puts it at index `to` (from 0); `cover` makes it the cover; `restore` takes it off the excluded list.
+Request `{"revision", "action", "photo", "with"?, "to"?}`. `replace` puts `with` (one of the alternatives) in place of `photo` and pins it; `remove` leaves `photo` out and puts the next best photo in its place, keeping the order; `pin` and `unpin` keep a photo through rebuilds or not; `move` puts it at index `to` (from 0); `cover` makes it the cover; `restore` takes it off the excluded list.
 
 #### POST /api/admin/highlights/<id>/approve
-Request `{"revision"}`. Publishes the current settings and photos to family members.
+Request `{"revision"}`. Publishes the current settings and photos to family members. Refused while `rebuild` is true or no photo of the highlight is visible.
 
 #### POST /api/admin/highlights/<id>/discard
-Request `{"revision"}`. Drops pending edits and returns to the approved version.
+Request `{"revision"}`. Drops pending edits and returns to the approved version, its photos, order, cover and left-out photos.
 
 #### POST /api/admin/highlights/<id>/delete
 Request `{"revision"}`. Deletes the highlight. Photos are never touched. Response `{"ok": true}`.

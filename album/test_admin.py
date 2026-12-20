@@ -11582,6 +11582,10 @@ class HighlightsTests(AdminBase):
   for e in range(10):
    out.append({'id':f'zoe{e}','title':'Day','place':'Seaside','start':f'2021-0{e%9+1}-1{e%9}','end':f'2021-0{e%9+1}-1{e%9}',
                'photos':[ph(f'z{e}-{n}',f'2021-0{e%9+1}-1{e%9}T1{n}:00:00',['Zoe']) for n in range(6)]})
+  # Events that name an occasion, far from its dates.
+  out.append({'id':'named-ny','title':'New Year party','place':'Seaside','start':'2019-06-01','end':'2019-06-01','photos':[ph('nm-ny','2019-06-01T12:00:00',['Leo'])]})
+  out.append({'id':'named-xm','title':'Lunch','titleUk':'Різдво в саду','place':'Seaside','start':'2019-07-01','end':'2019-07-01','photos':[ph('nm-xm','2019-07-01T12:00:00',['Leo'])]})
+  out.append({'id':'named-bd','title':'Garden','titleUk':'День народження','place':'Seaside','start':'2019-08-01','end':'2019-08-01','photos':[ph('nm-bd','2019-08-01T12:00:00',['Leo'])]})
   out.append({'id':'pair','title':'Walk','place':'Seaside','start':'2017-05-01','end':'2017-05-01',
               'photos':[ph('pr-both','2017-05-01T10:00:00',['Anna','Ben']),ph('pr-anna','2017-05-01T11:00:00',['Anna'])]})
   return out
@@ -11616,6 +11620,9 @@ class HighlightsTests(AdminBase):
   self.assertEqual(self.photos(self.make(occasion='christmas')),{'xm-1','xm-2'})
   self.assertEqual(self.photos(self.make(occasion='holidays',minutes=60,secondsPerPhoto=2)),evening|{'xm-1','xm-2'})
   self.assertEqual(self.photos(self.make(people=['leo'],occasion='trips')),{'tr-0','tr-1','tr-2'})
+  self.assertEqual(self.photos(self.make(people=['leo'],occasion='newyear')),{'nm-ny'})
+  self.assertEqual(self.photos(self.make(people=['leo'],occasion='christmas')),{'nm-xm'})
+  self.assertEqual(self.photos(self.make(people=['leo'],occasion='holidays')),{'nm-ny','nm-xm'})
   self.assertEqual(self.photos(self.make(people=['leo'],occasion='events',events=['home'])),{'home-1'})
   self.assertEqual(self.photos(self.make(people=['anna','ben'],together=True)),{'pr-both'})
   self.assertEqual(self.photos(self.make(people=['anna','ben'])),{'pr-both','pr-anna'})
@@ -11707,6 +11714,60 @@ class HighlightsTests(AdminBase):
   code,_=self.request('/api/events/ny2017',{'hiddenPhotos':['ny2017-1'],'revision':0});self.assertEqual(code,200,_)
   one=self.request(f"/api/highlights/{h['id']}")[1]
   self.assertNotIn('ny2017-1',{i['photo'] for i in one['items']});self.assertEqual(one['itemCount'],28)
+ def test_review_fixes(self):
+  from hosting import highlights as H
+  self.login()
+  def write(h,route,**body):
+   code,a=self.request(f"{self.api}/{h['id']}{route}",dict(body,revision=h['revision']));return code,a
+  # Discard brings back the approved version whole, its left-out list too, so a rebuild loses nothing.
+  h=self.make(people=['leo'],occasion='trips');code,h=write(h,'/approve');self.assertEqual(code,200,h)
+  before=self.photos(h)
+  code,e=write(h,'/items',action='remove',photo=h['items'][0]['photo']);self.assertEqual(len(e['excluded']),1)
+  code,back=write(e,'/discard');self.assertEqual((self.photos(back),back['excluded']),(before,[]))
+  code,p=write(back,'/build',preview=True);self.assertEqual(p['diff'],{'added':[],'removed':[]})
+  # Changing who or when is on the photos needs a rebuild before approval; a title does not.
+  code,s=write(back,'',people=['zoe'],occasion='');self.assertTrue(s['rebuild'])
+  code,a=write(s,'/approve');self.assertEqual(code,400,a);self.assertIn('Choose the photos again',a['error'])
+  code,s=write(s,'/build');self.assertFalse(s['rebuild'])
+  code,s=write(s,'/approve');self.assertEqual(code,200,s)
+  code,s=write(s,'',title='Zoe days');self.assertFalse(s['rebuild'])
+  code,s=write(s,'/approve');self.assertEqual(code,200,s)
+  code,s=write(s,'',secondsPerPhoto=20);self.assertTrue(s['rebuild'])
+  # No approval when no photo of the highlight is visible.
+  h=self.make(people=['leo'],occasion='events',events=['home'])
+  self.assertEqual(self.request('/api/events/home',{'hiddenPhotos':['home-1'],'revision':0})[0],200)
+  self.assertEqual(write(h,'/approve')[0],400)
+  # Remove keeps the order the administrator set; the next best photo takes the free place.
+  z=self.make(people=['zoe'],minutes=0.8,secondsPerPhoto=2)
+  first,last=z['items'][0]['photo'],z['items'][-1]['photo']
+  code,z=write(z,'/items',action='move',photo=last,to=0)
+  order=[i['photo'] for i in z['items']]
+  code,z=write(z,'/items',action='remove',photo=first)
+  after=[i['photo'] for i in z['items']]
+  self.assertEqual(after[0],last);self.assertEqual(after[:1]+after[2:],order[:1]+order[2:]);self.assertNotIn(after[1],order)
+  # The show never runs past its length because of year cards.
+  y=self.make(minutes=0.5,secondsPerPhoto=5)
+  self.assertLessEqual(y['summary']['seconds'],30);self.assertGreater(y['summary']['used'],0)
+  exact=self.make(people=['zoe'],minutes=0.5,secondsPerPhoto=2)
+  self.assertEqual((exact['summary']['used'],exact['summary']['seconds'],exact['summary']['verdict']),(11,30,'many'))
+  # Birthdays two real days either side, across the turn of the year and on 29 February.
+  for day,born,near in [('2020-12-29','2000-01-01',False),('2020-12-30','2000-01-01',True),('2021-01-02','2000-12-31',True),
+                        ('2021-01-03','2000-12-31',False),('2020-03-02','2000-02-29',True),('2020-02-26','2000-02-29',False),
+                        ('2021-03-02','2000-02-29',True),('2021-03-03','2000-02-29',False),('2021-02-26','2000-02-29',True),
+                        ('1999-01-01','2000-01-01',False)]:
+   self.assertEqual(H._near_birthday(day,born),near,(day,born))
+  members=self.request('/api/admin/members')[1]['members']
+  next(m for m in members if m['id']=='leo')['birthday']='2015-02-01'
+  self.assertEqual(self.request('/api/admin/members',{'members':members})[0],200)
+  self.assertEqual(self.photos(self.make(people=['leo'],occasion='birthday')),{'nm-bd'})
+  # A track deleted by the music page while the request was being read is refused inside the write.
+  real=H.context
+  def stale():
+   ctx=real(self.server.admin);ctx['tracks']['gone']=30.0;return ctx
+  with patch.object(H,'context',lambda admin:stale()):
+   self.assertEqual(self.request(self.api,{'people':['mia'],'tracks':['gone']})[0],400)
+   self.assertEqual(write(z,'',tracks=['gone'])[0],400)
+  self.assertFalse([x['id'] for x in self.request(self.api)[1]['highlights'] if x['tracks']])
  def test_music_detach_and_published_tracks(self):
   from hosting import highlights
   self.login()
