@@ -247,3 +247,5 @@ Nothing to separate: this event was not merged here.	Нічого розділя
 The merged event has changed since, so it cannot be separated automatically.	Об’єднану подію відтоді змінено, тож автоматично розділити її не можна.
 Method not allowed	Метод не дозволено
 None of the photos in this highlight could be read.	Жодне фото цієї добірки не вдалося прочитати.
+This highlight is already private	Цю добірку вже бачать лише адміністратори
+There is no change left to undo for this highlight	У цій добірці вже немає змін, які можна скасувати

@@ -4766,3 +4766,17 @@ for(const lang of ['en','uk'])test(lang+' leaving an edited form protects only u
  vm.runInContext("activeTool='history'",ctx);
  assert.equal(ctx.formDraft(),false);
 });
+
+for(const lang of ['en','uk'])test(lang+' highlight visibility and single undo explain who can see the edit',()=>{
+ const {ctx}=adminPage(lang),uk=lang==='uk';
+ const src=fs.readFileSync('dist/'+(uk?'highlight-editor.uk.js':'highlight-editor.js'),'utf8');
+ const block=src.slice(src.indexOf(' const audience='),src.indexOf(' const field='));
+ vm.runInNewContext(block+';this.audience=audience;this.undoLabel=undoLabel',ctx);
+ assert.match(ctx.audience(null),uk?/лише адміністратори/:/Only administrators/);
+ assert.match(ctx.audience({state:'approved'}),uk?/Родина бачить/:/family sees/);
+ assert.match(ctx.audience({state:'approved',pending:true}),uk?/останню затверджену/:/last approved/);
+ assert.match(ctx.undoLabel({undo:'remove'}),uk?/вилучено фото/:/photo removed/);
+ assert.match(ctx.undoLabel({undo:'unpublish'}),uk?/приховано від родини/:/hidden from the family/);
+ assert.ok(src.includes(uk?'Приховати від родини':'Hide from the family'));
+ assert.ok(src.includes(uk?'Затвердити для альбому й телевізора':'Approve for the album and TV'));
+});

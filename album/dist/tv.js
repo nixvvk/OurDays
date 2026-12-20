@@ -339,7 +339,7 @@
  function yearAt(i){return i===1?ALL:state.years[i-2].year}
  function yearTitle(year){return album.yearLabel(year,state.settings,document.documentElement.lang||'en')}
  // Approved shows are independent of year, trip and person filters.
- let showGeneration=0,openGeneration=0;
+ let showGeneration=0,openGeneration=0,playingHighlight='';
  function renderHighlights(){
   const row=$('highlights');
   row.hidden=!state.shows.length;
@@ -355,23 +355,35 @@
  async function loadHighlights(){
   const generation=++showGeneration;
   let shows=[];
-  try{shows=(await getJSON('/api/highlights')).highlights.filter(h=>h.itemCount)}catch{}
+  try{
+   const result=await getJSON('/api/highlights?watch=1');
+   if(generation!==showGeneration)return;
+   shows=result.highlights.filter(h=>h.itemCount);
+   root.HighlightPlayer?.watch?.(result.watch,loadHighlights);
+  }catch{}
   if(generation!==showGeneration)return;
-  state.shows=shows;state.showIndex=0;
+  const selected=state.shows[state.showIndex]?.id;
+  state.shows=shows;
+  state.showIndex=Math.max(0,shows.findIndex(h=>h.id===selected));
+  if(!shows.length&&state.zone==='highlights')state.zone='years';
   renderHighlights();
+  if(playingHighlight&&!shows.some(h=>h.id===playingHighlight)){
+   openGeneration++;playingHighlight='';root.HighlightPlayer?.close();
+  }
+  if(!state.loading&&!player.open&&!root.HighlightPlayer?.isOpen())paintFocus();
  }
  async function watchHighlight(index,loop=false){
   const summary=state.shows[index];
   if(!summary)return;
   const generation=++openGeneration;
-  state.zone='highlights';state.showIndex=index;paintFocus();
+  state.zone='highlights';state.showIndex=index;playingHighlight=summary.id;paintFocus();
   $('guide').textContent=t('Opening highlight…','Відкриваємо добірку…');
   try{
    const show=await getJSON('/api/highlights/'+encodeURIComponent(summary.id));
    if(generation!==openGeneration||state.zone!=='highlights'||document.hidden)return;
    if(!show.items?.length)throw Error();
    root.HighlightPlayer.open(show,{tv:true,loop,member:id=>family.members.find(m=>m.id===id)?.label||'',
-    onClose:()=>{keepAwake(false);paintFocus()}});
+    onClose:()=>{playingHighlight='';keepAwake(false);paintFocus()}});
    keepAwake(true);
   }catch{
    if(generation===openGeneration)$('guide').textContent=t('Show unavailable. Press Back to return.','Добірка недоступна. Натисніть Back для повернення.');

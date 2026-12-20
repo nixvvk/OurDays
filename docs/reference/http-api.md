@@ -214,6 +214,8 @@ Plays one track from the approved version. Each request checks that the highligh
 ### GET /api/highlights
 Highlights an administrator approved, newest first: `{"highlights": [{"id", "title", "titleUk", "cover", "coverThumb", "seconds", "itemCount", "tracks": [{"id", "seconds"}], "musicEnd", "ageCaptions", "zoom", "yearCards", "timing"}]}`. Only the approved version is shown, never pending edits. Photos hidden, removed or waiting in the privacy or document check since approval are left out at every read. `timing` is `{"title": 3, "year": 2, "end": 3, "crossfade": 0.8, "photo"}` in seconds; the crossfade is part of each photo's time, and `seconds` is the real total.
 
+Add `?watch=1` for a `watch` token alongside the list. A visible album or TV may request `?after=<token>` to wait up to 15 seconds for a publication change. This returns only `{"watch": ...}`. Refresh the list if the token changed. Retry later if the waiter limit returned null. A private edit does not signal a publication change.
+
 ### GET /api/highlights/<id>
 The same fields as one list entry, plus `items`: `[{"photo", "full", "thumb", "date", "year", "caption"?}]` in show order. `caption` is `{"person", "years"}` (a member id and an age in whole years), for highlights of one person with a known birthday; the page formats it. `404` for an unknown or unapproved highlight.
 
@@ -546,7 +548,8 @@ A highlight is `{"id", "revision", "state" ("draft" or "approved"), "title", "ti
 - `items`: `[{"photo", "pinned", "year", "event", "date", "place", "thumb", "full", "caption"?}]`, only photos family members can see now. `excluded` lists photos removed or replaced, which never come back on a rebuild until restored.
 - `summary`: `{"needed", "found", "used", "seconds", "musicSeconds", "verdict"}`. `needed` is how many photos fit after the title, year and end cards; the album chooses at most as many photos as keep `seconds` within the length. `verdict` is `none`, `few` (not enough eligible photos to fill the length), `many` (more than twice as many as needed, so the best were chosen) or `ok`.
 - `pending`: an approved highlight has edits family members do not see until it is approved again. `rebuild`: the photos must be chosen again before approval, because a selection setting changed (`people`, `together`, `from`, `to`, `occasion`, `events`) or the show now holds a different number of photos (`minutes`, `secondsPerPhoto`, `fitMusic`, or `tracks` with `fitMusic`). Titles, captions, zoom, year cards, `musicEnd` and music that does not set the length are approvable as they are.
-- `render`: `{"state", "quality", "progress", "bytes", "revision"}`; video export comes in a later step and `state` is `none`.
+- `undo` identifies the most recent reversible change, or an empty string if none is available. The snapshot itself stays on the server.
+- `render` includes `state`, `quality`, `progress`, `bytes` and the file revision. See the render route below.
 - Selection: visible photos only, one per stack or series and one per minute of an event, scored like event covers with the share of chosen people present, spread over the years (every year of age for a birthday), with at most 15% of the photos from one event when they come from seven or more events, then in date order.
 
 #### POST /api/admin/highlights
@@ -573,6 +576,12 @@ Request `{"revision", "action", "photo", "with"?, "to"?}`. `replace` puts `with`
 #### POST /api/admin/highlights/<id>/approve
 Request `{"revision"}`. Publishes the current settings and photos to family members. Refused while `rebuild` is true or no photo of the highlight is visible.
 
+#### POST /api/admin/highlights/<id>/unpublish
+Send `{"revision"}` to withdraw the published version and keep the working selection as a private draft. This also withdraws the family's video and audio links. The response is the updated highlight. An already private draft returns 400.
+
+#### POST /api/admin/highlights/<id>/undo
+Send `{"revision"}` to restore the previous settings, order, choices and visibility of this highlight once. Returns the restored highlight with a new revision. A stale revision returns 409. A second undo at the current revision returns 400. Previews, downloads and video operations do not replace the saved step. Undo never recreates a deleted video or makes a hidden photo visible.
+
 #### POST /api/admin/highlights/<id>/discard
 Request `{"revision"}`. Drops pending edits and returns to the approved version, its photos, order, cover and left-out photos.
 
@@ -589,7 +598,7 @@ While a video is made, `stage` says what the album computer is doing: `photos` (
 The video: H.264 (yuv420p) with AAC in MP4, `+faststart`, 1920×1080 or 3840×2160, photos fitted on black. A title card of 3 s, a year card of 2 s before each new year when `yearCards` is on, each photo for `secondsPerPhoto` with a 0.8 s crossfade inside that time, a slow zoom when `zoom` is on, age captions when `ageCaptions` is on, and an end card of 3 s. The music is the approved version's tracks one after another: `musicEnd` `loop` repeats them, `once` plays them once and then silence; the music fades out over the last 2 s. Without tracks the sound is silent. Frames are drawn again from the album's web copies (never the originals) and saved without metadata; the file carries no date, place or camera tags.
 
 #### GET /api/admin/highlights/<id>/video
-The MP4 as a download, on the same terms as the family address: `404` unless the video still matches the highlight and the photos family members see now.
+Download a matching MP4. Administrators retain access to a finished video when withdrawing the highlight. A missing file, an obsolete selection or a change to photo visibility returns `404`.
 
 #### GET /api/admin/recognition/results
 Query `kind` (`people` or `pets`, default `people`). Response `{"revision", "scan", "members", "folds"}`.

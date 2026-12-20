@@ -240,5 +240,35 @@
   draw(true);reveal();wake();
   request=requestAnimationFrame(tick);
  }
- root.HighlightPlayer={open,close:()=>active?.(),isOpen:()=>!!active};
+ // One outstanding request per page, without reading the full album on a timer.
+ // A new server generation also refreshes old tabs after an album restart.
+ let version='',refresh,waiting=false,retry;
+ function watch(token,onChange){
+  if(!token)return; // A static preview or an older album.
+  version=token;refresh=onChange;
+  if(!waiting)check();
+ }
+ async function check(){
+  clearTimeout(retry);
+  if(!version||document.hidden||waiting)return;
+  waiting=true;
+  const before=version,controller=typeof AbortController==='function'?new AbortController():null;
+  const timeout=setTimeout(()=>controller?.abort(),30000);
+  let delay=0,changed=false;
+  try{
+   const r=await fetch('/api/highlights?after='+encodeURIComponent(before),{cache:'no-store',signal:controller?.signal});
+   if(!r.ok)throw Error();
+   const data=await r.json();
+   if(!data.watch)delay=5000;
+   else changed=before!==data.watch&&before===version;
+  }catch{delay=3000}
+  finally{clearTimeout(timeout)}
+  if(changed){
+   try{await refresh()}catch{delay=3000}
+   if(before===version)delay=3000
+  }
+  waiting=false;retry=setTimeout(check,delay);
+ }
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()});
+ root.HighlightPlayer={open,close:()=>active?.(),isOpen:()=>!!active,watch};
 })(typeof window==='object'?window:this);

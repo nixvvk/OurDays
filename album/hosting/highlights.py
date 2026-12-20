@@ -44,6 +44,8 @@ def migrate(db):
                   settings TEXT NOT NULL,items TEXT NOT NULL,excluded TEXT NOT NULL,cover TEXT NOT NULL,
                   built INTEGER NOT NULL,rebuild INTEGER NOT NULL,published TEXT,pending INTEGER NOT NULL,render TEXT NOT NULL,
                   created REAL NOT NULL,updated REAL NOT NULL,approved REAL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS highlight_undo(highlight TEXT PRIMARY KEY,revision INTEGER NOT NULL,
+                  action TEXT NOT NULL,snapshot TEXT NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS highlight_ticket(ticket TEXT PRIMARY KEY,highlight TEXT NOT NULL,
                   revision INTEGER NOT NULL,proposal TEXT NOT NULL,at REAL NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS music_track(id TEXT PRIMARY KEY,title TEXT NOT NULL,artist TEXT NOT NULL,
@@ -76,6 +78,8 @@ def _row(db, ident):
     for k in ('settings', 'items', 'excluded', 'render'):
         h[k] = json.loads(h[k])
     h['published'] = json.loads(h['published']) if h['published'] else None
+    undo = db.execute('SELECT action FROM highlight_undo WHERE highlight=? AND revision=?', (ident, h['revision'])).fetchone()
+    h['undo'] = undo[0] if undo else ''
     return h
 
 
@@ -90,6 +94,10 @@ def _save(db, h, bump=True):
                 json.dumps(h['render']), h['created'], h['updated'], h['approved']))
 
 
+def _tracks(h):
+    return set(h['settings']['tracks']) | set((h['published'] or {}).get('settings', {}).get('tracks', []))
+
+
 def detach_music(db, track_id):
     """For music.py, inside its own write transaction, before it deletes a track.
     Returns the ids of approved highlights that use the track (also in pending edits or a running render) and
@@ -99,13 +107,18 @@ def detach_music(db, track_id):
     using = []
     for ident, in db.execute('SELECT id FROM highlight ORDER BY id').fetchall():
         h = _row(db, ident)
-        tracks = set(h['settings']['tracks']) | set((h['published'] or {}).get('settings', {}).get('tracks', []))
+        tracks = _tracks(h)
         if track_id in tracks:
             using.append(h)
     busy = [h['id'] for h in using if h['state'] == 'approved' or h['render']['state'] in ('queued', 'running')]
     if busy:
         return busy
+    # A track may exist only in the previous version. Never restore a reference to deleted music.
+    for ident, raw in db.execute('SELECT highlight,snapshot FROM highlight_undo').fetchall():
+        if track_id in _tracks(json.loads(raw)):
+            db.execute('DELETE FROM highlight_undo WHERE highlight=?', (ident,))
     for h in using:
+        db.execute('DELETE FROM highlight_undo WHERE highlight=?', (h['id'],))
         h['settings']['tracks'] = [t for t in h['settings']['tracks'] if t != track_id]
         if not h['settings']['tracks']:
             h['settings']['fitMusic'] = False
@@ -501,7 +514,7 @@ def view(ctx, h, with_items=True):
     items = [i for i in h['items'] if i['photo'] in ctx['index']]
     pool = [c for c in candidates(ctx, s) if c['photo'] not in h['excluded']]
     out = dict(id=h['id'], revision=h['revision'], state=h['state'], **s, cover=h['cover'], excluded=h['excluded'],
-               pending=bool(h['pending']), rebuild=bool(h['rebuild']),
+               pending=bool(h['pending']), rebuild=bool(h['rebuild']), undo=h.get('undo', ''),
                render=_video().describe(ctx.get('renderer'), h, ctx['index']),
                summary=summary(ctx, s, items, pool) if h['built'] else None, timing=dict(TIMING, photo=s['secondsPerPhoto']),
                created=h['created'], updated=h['updated'], approved=h['approved'])
@@ -517,11 +530,19 @@ def view(ctx, h, with_items=True):
 # ---------------------------------------------------------------- requests
 
 def _check(body, h, ctx):
-    if not isinstance(body, dict) or body.get('revision') != h['revision']:
+    if not isinstance(body, dict) or type(body.get('revision')) is not int or body.get('revision') != h['revision']:
         raise Stale(view(ctx, h))
 
 
-def _write(admin, ident, body, change):
+# Only editable fields. Never rewind the revision, restore a deleted export or replay a render job.
+EDIT_FIELDS = ('settings', 'items', 'cover', 'excluded', 'built', 'rebuild', 'state', 'pending', 'published', 'approved')
+
+
+def _snapshot(h):
+    return json.dumps({k: h[k] for k in EDIT_FIELDS})
+
+
+def _write(admin, ident, body, change, action):
     """Read the context outside the transaction, then apply `change(h, ctx)` with the revision checked inside it."""
     ctx = context(admin)
     with lock, closing(admin.store.connect()) as db, db:
@@ -529,9 +550,26 @@ def _write(admin, ident, body, change):
         db.execute('BEGIN IMMEDIATE')
         h = _row(db, ident)
         _check(body, h, ctx)
+        if action in ('undo', 'unpublish') and set(body) != {'revision'}:
+            raise ValueError('Invalid request')
+        before = _snapshot(h)
+        was_public = h['published']
         result = change(db, h, ctx)
+        if action != 'undo' and before != _snapshot(h):
+            h['undo'] = 'reapprove' if action == 'approve' and was_public else action
+            db.execute('INSERT OR REPLACE INTO highlight_undo VALUES (?,?,?,?)',
+                       (ident, h['revision'] + 1, h['undo'], before))
+        elif action != 'undo':
+            # No-op saves leave the undo slot and any finished video intact.
+            return dict(view(ctx, h), **(result or {}))
+        if action in ('unpublish', 'undo', 'approve'):
+            db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
+                       (datetime.datetime.now(datetime.timezone.utc).isoformat(), 'highlight-' + action,
+                        '', '', ident, getattr(admin.actor, 'name', '') or ''))
         _save(db, h)
         out = view(ctx, h)
+    if was_public != h['published']:
+        admin.highlight_changes.publish()
     if result:
         out.update(result)
     return out
@@ -636,7 +674,7 @@ def change_settings(admin, ident, body):
                 h['rebuild'] = True
             h['settings'] = s
             h['pending'] = h['state'] == 'approved'
-    return _write(admin, ident, body, apply)
+    return _write(admin, ident, body, apply, 'settings')
 
 
 def build(admin, ident, body):
@@ -679,7 +717,7 @@ def build(admin, ident, body):
             h['cover'] = ''
         h['pending'] = h['state'] == 'approved'
         return dict(diff=diff)
-    return _write(admin, ident, body, apply)
+    return _write(admin, ident, body, apply, 'build')
 
 
 def items_change(admin, ident, body):
@@ -724,7 +762,7 @@ def items_change(admin, ident, body):
             h['cover'] = ''
         h['pending'] = h['state'] == 'approved'
         return None
-    return _write(admin, ident, body, apply)
+    return _write(admin, ident, body, apply, action)
 
 
 def approve(admin, ident, body):
@@ -739,7 +777,7 @@ def approve(admin, ident, body):
         h['approved'] = time.time()
         h['published'] = dict(settings=h['settings'], items=h['items'], cover=h['cover'], excluded=h['excluded'],
                               approved=h['approved'])
-    return _write(admin, ident, body, apply)
+    return _write(admin, ident, body, apply, 'approve')
 
 
 def discard(admin, ident, body):
@@ -751,7 +789,40 @@ def discard(admin, ident, body):
         h['excluded'] = list(pub.get('excluded', []))
         h['pending'] = False
         h['rebuild'] = False
-    return _write(admin, ident, body, apply)
+    return _write(admin, ident, body, apply, 'discard')
+
+
+def unpublish(admin, ident, body):
+    def apply(db, h, ctx):
+        if not h['published']:
+            raise ValueError('This highlight is already private')
+        # A finished, current file keeps its original path. It is now admin-only.
+        if _video().valid(h, ctx['index']):
+            h['render']['matches'] = h['revision'] + 1
+        h.update(state='draft', published=None, approved=None, pending=False)
+    return _write(admin, ident, body, apply, 'unpublish')
+
+
+def undo(admin, ident, body):
+    def apply(db, h, ctx):
+        row = db.execute('SELECT snapshot FROM highlight_undo WHERE highlight=? AND revision=?',
+                         (ident, h['revision'])).fetchone()
+        if not row:
+            raise ValueError('There is no change left to undo for this highlight')
+        previous = json.loads(row[0])
+        tracks_exist(db, previous['settings'])
+        if previous['published']:
+            tracks_exist(db, previous['published']['settings'])
+        # Only a matching file from before the last change may be reused.
+        render = h['render']
+        matched = render.get('matches', render.get('revision'))
+        same_selection = h['undo'] in ('approve', 'unpublish') and matched == h['revision']
+        if render.get('state') == 'done' and (matched == h['revision'] - 1 or same_selection):
+            render['matches'] = h['revision'] + 1
+        h.update(previous)
+        h['undo'] = ''
+        db.execute('DELETE FROM highlight_undo WHERE highlight=?', (ident,))
+    return _write(admin, ident, body, apply, 'undo')
 
 
 def delete(admin, ident, body):
@@ -762,7 +833,10 @@ def delete(admin, ident, body):
         h = _row(db, ident)
         _check(body, h, ctx)
         db.execute('DELETE FROM highlight WHERE id=?', (ident,))
+        db.execute('DELETE FROM highlight_undo WHERE highlight=?', (ident,))
         db.execute('DELETE FROM highlight_ticket WHERE highlight=?', (ident,))
+    if h['published']:
+        admin.highlight_changes.publish()
     ctx['renderer'].forget(ident)
     return {'ok': True}
 
@@ -811,6 +885,10 @@ def request(admin, method, rest, body, query):
         return items_change(admin, ident, body)
     if tail == ['approve']:
         return approve(admin, ident, body)
+    if tail == ['unpublish']:
+        return unpublish(admin, ident, body)
+    if tail == ['undo']:
+        return undo(admin, ident, body)
     if tail == ['discard']:
         return discard(admin, ident, body)
     if tail == ['delete']:

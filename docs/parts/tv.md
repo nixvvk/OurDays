@@ -44,7 +44,7 @@ The page reads data and media from the album origin. JSON requests use `cache: '
 | each year's address (`/api/library/year/YYYY` or `/api/library/year/unknown`) | The events of a year. Up to three years load at the same time. |
 | `/api/album-edits` | The latest edits: titles, hidden photos, removed events. One snapshot is applied to every year. |
 | `/api/settings` | The album name, family members and their library names, so a settings change shows after "Refresh". |
-| `/api/highlights` and `/api/highlights/<id>` | The approved list and the current family version of the chosen show. |
+| `/api/highlights` and `/api/highlights/<id>` | The approved list and the current family version of the chosen show. An open TV watches for changes and stops a show withdrawn by an administrator. |
 | `/api/highlights/<id>/audio/<track>` | Music for that show. A player can request part of a track. |
 | photo addresses in the data | Covers use the preview, then the thumbnail, then the full image; slides use the full image. |
 

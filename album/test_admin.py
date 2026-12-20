@@ -11773,6 +11773,12 @@ class MusicTests(AdminBase):
     self.assertEqual((code,data,headers['Content-Range']),(416,b'','bytes */10'))
     for path in (admin,self.api+'/'+track+'/audio',family+'/other'):
      self.assertEqual(get(path)[0],404)
+    watch=json.loads(get('/api/highlights?watch=1')[1])['watch']
+    code,h=self.request(admin+'/unpublish',{'revision':h['revision']});self.assertEqual(code,200,h)
+    self.assertNotEqual(json.loads(get('/api/highlights?after='+watch)[1])['watch'],watch)
+    self.assertEqual(json.loads(get('/api/highlights')[1]),{'highlights':[]})
+    self.assertEqual(get(family)[0],404)
+    self.assertEqual(get(audio)[0],404)
     self.assertEqual(self.request(admin+'/delete',{'revision':h['revision']})[0],200)
     self.assertEqual(get(audio)[0],404)
    finally:preview.shutdown();thread.join()
@@ -12041,6 +12047,97 @@ class HighlightsTests(AdminBase):
    self.assertEqual(self.request(self.api,{'people':['mia'],'tracks':['gone']})[0],400)
    self.assertEqual(write(z,'',tracks=['gone'])[0],400)
   self.assertFalse([x['id'] for x in self.request(self.api)[1]['highlights'] if x['tracks']])
+ def test_unpublish_pending_and_undo_preserve_two_distinct_versions(self):
+  self.login()
+  h=self.make(title='Early')
+  url=f"{self.api}/{h['id']}";family='/api/highlights'
+  def write(h,path,**args):
+   code,out=self.request(url+path,dict(revision=h['revision'],**args))
+   self.assertEqual(code,200,out)
+   return out
+  self.assertFalse(h['undo'])
+  self.assertEqual(self.request(url+'/unpublish',{'revision':h['revision']})[0],400)
+  approved=write(h,'/approve')
+  before=self.request(family+'?watch=1')[1]
+  self.assertNotIn('undo',before['highlights'][0])
+  self.assertEqual(before['highlights'][0]['title'],'Early')
+  pending=write(approved,'',title='Later')
+  self.assertTrue(pending['pending'])
+  self.assertEqual(self.request(family+'?watch=1')[1],before)
+  self.assertEqual(self.request(url+'/unpublish',{'revision':approved['revision']})[0],409)
+  private=write(pending,'/unpublish')
+  self.assertEqual((private['state'],private['pending'],private['title'],private['approved']),('draft',False,'Later',None))
+  self.assertEqual(private['undo'],'unpublish')
+  self.assertEqual(self.request(family)[1],{'highlights':[]})
+  self.assertEqual(self.request(family+'/'+h['id'])[0],404)
+  self.assertNotEqual(self.request(family+'?after='+before['watch'])[1]['watch'],before['watch'])
+  with opened(self.server.store.db) as db:
+   self.assertEqual(db.execute('SELECT published FROM highlight WHERE id=?',(h['id'],)).fetchone()[0],None)
+   self.assertEqual(db.execute("SELECT kind FROM admin_log WHERE action='highlight-unpublish'").fetchone()[0],h['id'])
+  back=write(private,'/undo')
+  self.assertTrue(back['pending']);self.assertEqual(back['title'],'Later')
+  self.assertEqual(self.request(family)[1]['highlights'],before['highlights'])
+  self.assertEqual(self.request(url+'/undo',{'revision':private['revision']})[0],409)
+  code,error=self.request(url+'/undo',{'revision':back['revision']})
+  self.assertEqual(code,400);self.assertIn('no change left',error['error'])
+  after=write(back,'/approve')
+  self.assertEqual(after['undo'],'reapprove')
+  self.assertEqual(self.request(family)[1]['highlights'][0]['title'],'Later')
+  back=write(after,'/undo')
+  self.assertEqual(self.request(family)[1]['highlights'],before['highlights'])
+  original=write(back,'/discard')
+  self.assertEqual(original['title'],'Early')
+  self.assertEqual(write(original,'/undo')['title'],'Later')
+ def test_undo_approval_to_draft_and_no_snapshot_after_delete(self):
+  self.login()
+  h=self.make();url=f"{self.api}/{h['id']}"
+  code,a=self.request(url+'/approve',{'revision':h['revision']});self.assertEqual(code,200,a)
+  self.assertEqual(a['undo'],'approve')
+  code,u=self.request(url+'/undo',{'revision':a['revision']});self.assertEqual(code,200,u)
+  self.assertEqual((u['state'],u['pending'],u['items'],u['undo']),('draft',False,h['items'],''))
+  self.assertFalse(self.request('/api/highlights')[1]['highlights'])
+  code,a=self.request(url+'/approve',{'revision':u['revision']});self.assertEqual(code,200,a)
+  self.assertEqual(self.request(url+'/delete',{'revision':a['revision']})[0],200)
+  with opened(self.server.store.db) as db:
+   self.assertFalse(db.execute('SELECT 1 FROM highlight_undo WHERE highlight=?',(h['id'],)).fetchall())
+ def test_one_step_undo_restores_exact_selection_and_never_rewinds_revision(self):
+  self.login()
+  h=self.make(people=['zoe'],minutes=0.8,secondsPerPhoto=2)
+  url=f"{self.api}/{h['id']}"
+  def write(h,path,**args):
+   code,out=self.request(url+path,dict(revision=h['revision'],**args))
+   self.assertEqual(code,200,out);return out
+  def stable(row):return {k:v for k,v in row.items() if k not in ('revision','updated','undo','diff')}
+  photo=h['items'][1]['photo']
+  spare=self.request(url+'/alternatives?photo='+photo)[1]['alternatives'][0]['photo']
+  for action,data in [('remove',{}),('cover',{}),('move',{'to':4}),('replace',{'with':spare}),('pin',{})]:
+   with self.subTest(action=action):
+    edit=write(h,'/items',photo=photo,action=action,**data)
+    self.assertEqual(edit['undo'],action)
+    self.assertIn(self.request(url+'/items',{'action':'move','photo':photo,'to':-1,'revision':edit['revision']})[0],(400,404))
+    self.assertEqual(self.request(url)[1]['undo'],action)
+    restored=write(edit,'/undo')
+    self.assertGreater(restored['revision'],edit['revision'])
+    self.assertEqual(stable(restored),stable(h));h=restored
+  settings=write(h,'',minutes=1.5)
+  ticket=write(settings,'/build',preview=True)['ticket']
+  self.assertEqual(self.request(url)[1]['undo'],'settings')
+  built=write(settings,'/build',ticket=ticket)
+  self.assertEqual(built['undo'],'build')
+  self.assertEqual(stable(write(built,'/undo')),stable(settings))
+ def test_a_removed_track_cannot_return_through_undo(self):
+  from hosting import highlights
+  self.login()
+  with opened(self.server.store.db) as db:
+   highlights.migrate(db)
+   db.execute('INSERT INTO music_track VALUES(?,?,?,?,?,?,?)',('t1','Tune','Band',60.,1000,'mp3',0))
+  h=self.make(tracks=['t1']);url=f"{self.api}/{h['id']}"
+  code,e=self.request(url,{'revision':h['revision'],'tracks':[]});self.assertEqual(code,200,e)
+  with opened(self.server.store.db) as db:
+   self.assertEqual(highlights.detach_music(db,'t1'),[])
+   db.execute("DELETE FROM music_track WHERE id='t1'")
+  self.assertFalse(self.request(url)[1]['undo'])
+  self.assertEqual(self.request(url+'/undo',{'revision':e['revision']})[0],400)
  def test_music_detach_and_published_tracks(self):
   from hosting import highlights
   self.login()
@@ -12199,6 +12296,24 @@ class HighlightVideoTests(AdminBase):
   after=self.get(h);self.assertEqual(after['revision'],h['revision'])
   self.assertEqual(after['render']['state'],'stale');self.assertNotIn('download',after['render'])
   self.assertEqual(list((self.root/'uploads/highlights').glob('*.mp4')),[])
+ def test_private_export_survives_unpublish_and_restart_but_never_a_photo_hide(self):
+  from hosting import highlight_video
+  self.login();r=self.fake();h=self.approved()
+  url=f"{self.api}/{h['id']}";family=f"/api/highlights/{h['id']}/video"
+  self.assertEqual(self.render(h)[0],200);self.wait(r)
+  code,d=self.request(url+'/unpublish',{'revision':h['revision']});self.assertEqual(code,200,d)
+  self.assertEqual(d['render']['download'],url+'/video')
+  self.assertEqual(self.request(family,raw=True)[0],404)
+  highlight_video.Renderer(self.server.admin,ffmpeg='/fake/ffmpeg')
+  self.assertEqual(self.request(url+'/video',raw=True)[0],200)
+  code,a=self.request(url+'/undo',{'revision':d['revision']});self.assertEqual(code,200,a)
+  self.assertEqual(self.request(family,raw=True)[0],200)
+  code,d=self.request(url+'/unpublish',{'revision':a['revision']});self.assertEqual(code,200,d)
+  self.assertEqual(self.request('/api/admin/events/v1',{'hiddenPhotos':['v1-1'],'revision':0})[0],200)
+  self.assertEqual(self.request(url+'/video',raw=True)[0],404)
+  code,a=self.request(url+'/undo',{'revision':d['revision']});self.assertEqual(code,200,a)
+  self.assertNotIn('download',a['render'])
+  self.assertEqual(self.request(family,raw=True)[0],404)
  def test_download_refused_after_a_hide_and_delete_removes_the_video(self):
   self.login();r=self.fake()
   h=self.approved()

@@ -87,13 +87,15 @@ def mark(photos):
 
 def digest(h, index):
     """The visible photos of the published version, in order. A video belongs to exactly this list."""
-    items = (h.get('published') or {}).get('items', [])
+    items = (h.get('published') or h).get('items', [])
     return mark(i['photo'] for i in items if i['photo'] in index)
 
 
-def valid(h, index):
+def valid(h, index, family=False):
     r = h['render']
-    return (r.get('state') == 'done' and r.get('revision') == h['revision'] and h['state'] == 'approved'
+    approved = h['state'] == 'approved' and h['published'] is not None
+    private = not family and h['state'] == 'draft' and r.get('matches') == h['revision']
+    return (r.get('state') == 'done' and r.get('matches', r.get('revision')) == h['revision'] and (approved or private)
             and not h['pending'] and r.get('digest') == digest(h, index))
 
 
@@ -107,11 +109,12 @@ def describe(renderer, h, index, family=False):
         admin = renderer.admin if renderer else None
         if admin and not video_path(admin, h['id'], r.get('revision'), r.get('quality')).is_file():
             r.update(state='none', bytes=0)
-        elif valid(h, index):
+        elif valid(h, index, family):
             r['download'] = f"/api/highlights/{h['id']}/video" if family else f"/api/admin/highlights/{h['id']}/video"
         else:
             r.update(state='stale', bytes=0)
     r.pop('digest', None)
+    r.pop('matches', None)
     return r
 
 
@@ -131,10 +134,10 @@ def video_file(admin, ident, family):
         index = highlights.visible_index(admin, db)
     r = h['render']
     path = video_path(admin, ident, r.get('revision'), r.get('quality'))
-    if not valid(h, index) or not path.is_file():
+    if not valid(h, index, family) or not path.is_file():
         raise LookupError('There is no video for this highlight yet')
     live = admin.store.site_settings()
-    s = h['published']['settings']
+    s = (h['published'] or h)['settings']
     title = s['titleUk'] if live['site'].get('sourceLanguage') == 'uk' and s['titleUk'] else s['title']
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', ' ', title).strip() or 'Highlight'
     return path, name[:80] + '.mp4'
@@ -443,8 +446,8 @@ class Renderer:
                 if r.get('state') in ('queued', 'running'):
                     r.update(state='failed', progress=0, error='The album restarted while the video was being made.')
                     db.execute('UPDATE highlight SET render=? WHERE id=?', (json.dumps(r), ident))
-                elif r.get('state') == 'done' and r.get('revision') == revision:
-                    keep.add(f"{ident}-{revision}-{r.get('quality')}.mp4")
+                elif r.get('state') == 'done' and r.get('matches', r.get('revision')) == revision:
+                    keep.add(f"{ident}-{r['revision']}-{r.get('quality')}.mp4")
         if root.is_dir():
             for path in root.iterdir():
                 if path.name.startswith('.work-') or path.name.endswith('.part.mp4'):

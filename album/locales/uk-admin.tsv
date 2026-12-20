@@ -1553,11 +1553,9 @@ Download video	Завантажити відео
 Delete video	Видалити відео
 This highlight changed. Open it again to see the latest version.	Добірка змінилася. Відкрийте її знову, щоб побачити останню версію.
 Delete highlight	Видалити добірку
-The family still sees the last approved version.	Родина досі бачить останню затверджену версію.
 Settings changed. Refresh the selection before approving.	Налаштування змінилися. Оновіть добірку перед затвердженням.
 Watch	Дивитися
 Refresh selection	Оновити добірку
-Approve	Затвердити
 Drag photos or use the arrows to reorder. Pin a photo to keep it on refresh.	Перетягуйте фото або змінюйте порядок стрілками. Закріпіть фото, щоб зберегти його під час оновлення.
 Left out	Вилучено
 Allow the last removed photo on refresh	Дозволити останнє вилучене фото під час оновлення
@@ -1659,3 +1657,32 @@ Discard unsaved changes?	Відкинути незбережені зміни?
 Leaving clears the selected audio file and unsaved track details.	Після виходу потрібно буде знову вибрати аудіофайл і ввести незбережені дані про композицію.
 Leaving discards changes to home places and grouping rules. Only applied changes are saved.	Ви втратите незбережені зміни місць проживання та правил групування. Збережуться лише застосовані зміни.
 Leaving discards unsaved album text and theme changes.	Ви втратите незбережені зміни тексту й оформлення альбому.
+Only administrators see this draft. It is not in the album or on TV.	Цю чернетку бачать лише адміністратори. Її немає в альбомі й на телевізорі.
+The family sees this highlight in the album and on TV.	Родина бачить цю добірку в альбомі й на телевізорі.
+The family and TV still show the last approved version.	В альбомі й на телевізорі родина поки що бачить останню затверджену версію.
+Hide from the family	Приховати від родини
+Approve for the album and TV	Затвердити для альбому й телевізора
+This highlight will leave the album and TV immediately. A finished video stays available to administrators.	Добірка одразу зникне з альбому й телевізора. Готове відео залишиться доступним адміністраторам.
+Undo last change	Скасувати останню зміну
+settings changed	змінено налаштування
+selection refreshed	оновлено добірку
+photo removed	вилучено фото
+photo replaced	замінено фото
+photo pinned	закріплено фото
+photo unpinned	відкріплено фото
+cover changed	змінено обкладинку
+photo moved	переміщено фото
+photo allowed again	фото знову дозволено
+highlight approved	затверджено добірку
+new version approved	затверджено нову версію
+edits discarded	відкинуто зміни
+hidden from the family	приховано від родини
+Change undone	Зміну скасовано
+Hidden from the family	Приховано від родини
+You can undo the next edit to this highlight.	Ви зможете скасувати наступну зміну цієї добірки.
+The last approved version will be visible to the family in the album and on TV again.	Родина знову побачить останню затверджену версію в альбомі й на телевізорі.
+The highlight will become a private draft and leave the album and TV.	Добірка стане приватною чернеткою й зникне з альбому та телевізора.
+The album and TV will show the previous approved version.	В альбомі й на телевізорі з’явиться попередня затверджена версія.
+Hid a highlight from the family	Приховано добірку від родини
+Undid a highlight change	Скасовано зміну добірки
+Approved a highlight for the family	Затверджено добірку для родини
