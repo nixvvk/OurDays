@@ -371,7 +371,8 @@
    if(generation!==openGeneration||state.zone!=='highlights'||document.hidden)return;
    if(!show.items?.length)throw Error();
    root.HighlightPlayer.open(show,{tv:true,loop,member:id=>family.members.find(m=>m.id===id)?.label||'',
-    onClose:()=>paintFocus()});
+    onClose:()=>{keepAwake(false);paintFocus()}});
+   keepAwake(true);
   }catch{
    if(generation===openGeneration)$('guide').textContent=t('Show unavailable. Press Back to return.','Добірка недоступна. Натисніть Back для повернення.');
   }

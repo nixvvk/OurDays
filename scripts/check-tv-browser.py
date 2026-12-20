@@ -98,6 +98,11 @@ async function check() {
   await waitFor(() => titles() === 'New day');
   document.dispatchEvent(new Event('visibilitychange'));
   await waitFor(() => titles() === 'Updated day' && document.querySelector('[data-show]'));
+  const screenSaver = [];
+  window.webapis = {appcommon:{
+    AppCommonScreenSaverState:{SCREEN_SAVER_OFF:'off',SCREEN_SAVER_ON:'on'},
+    setScreenSaver:state => screenSaver.push(state)
+  }};
   key('ArrowUp');
   if (!document.querySelector('[data-show].focus')) return;
   key('Enter');
@@ -114,10 +119,12 @@ async function check() {
   if (document.querySelector('.hl-frame:last-child img')) return;
   key('XF86Back');
   if (document.querySelector('.highlight-player') || !document.querySelector('[data-show].focus')) return;
+  if (screenSaver.join() !== 'off,on') return;
   key('MediaPlayPause');
   await waitFor(() => document.querySelector('[data-play="loop"][aria-pressed="true"]'));
   key('XF86Back'); key('ArrowDown');
   if (!document.querySelector('.event.focus')) return;
+  if (screenSaver.join() !== 'off,on,off,on') return;
   key('XF86Back'); key('ArrowUp'); key('ArrowDown');
   if (document.querySelectorAll('.person[aria-pressed=true]').length !== 1) return;
   document.body.dataset.test = 'tv-pass';

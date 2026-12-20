@@ -270,7 +270,7 @@ Builds the pages into a tree. `home_album.py` and `local_album.py` call its `fro
 
 ### album/tv_preview.py
 
-`PORT=N HOST=ADDR ALBUM_SITE=URL tv_preview.py`. Serves `dist/` and passes read requests for album data and photos to the album at `ALBUM_SITE` (default `server.url`). Defaults `127.0.0.1:8769`. Open `/tv.html`, `/index.html` or `/uk.html`. Read-only. Stop with Ctrl+C. Exit codes: none set.
+`PORT=N HOST=ADDR ALBUM_SITE=URL tv_preview.py`. Serves `dist/` and passes read requests for album data, photos, approved highlights and their music and videos to the album at `ALBUM_SITE` (default `server.url`). Defaults `127.0.0.1:8769`. Open `/tv.html`, `/index.html` or `/uk.html`. Read-only. Stop with Ctrl+C. Exit codes: none set.
 
 ## Helpers
 

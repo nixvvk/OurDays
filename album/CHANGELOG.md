@@ -2,6 +2,27 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — Highlights in the local TV preview and Samsung screen saver control
+- **What:** The read-only desktop preview now passes Trips, Old photos and approved highlights with their music and videos. On Samsung TVs with the app API, leaving a highlight turns the system screen saver back on.
+- **Why:** A family can try the same shows on a computer and a TV. A repeating show should keep playing on the TV.
+- **Checked:** A generated album reproduced missing data in the preview. The corrected preview passed audio range requests, MP4 download and withdrawal after hiding a photo. Chrome checked the Samsung calls with a simulated remote. No physical TV test.
+- **Requested by:** maintainer. **Done by:** Astra; reviewed by Claude.
+- **Deployed:** not yet.
+
+## 2026-12-20 — Highlights: watch approved shows in the album and on TV
+- **What:** Approved highlights with visible photos appear in the album and between years and events on TV. Choose a show to play it with music. On TV, press Play to repeat and Back to return to the row.
+- **Why:** The family can watch a finished show while an administrator works on the next version.
+- **Checked:** Chrome playback in English and Ukrainian at desktop and phone widths, sound recovery, draft visibility, TV navigation, repeat, resume and Back. The tests used made-up data and a simulated remote.
+- **Requested by:** maintainer. **Done by:** Astra; reviewed by Claude.
+- **Deployed:** not yet.
+
+## 2026-12-20 — Highlights: the editor and a shared player
+- **What:** Administrators can build a show, fit the photos to music, preview it, choose a cover, pin, replace or reorder photos and approve the result. Refresh shows the proposed additions and removals. The editor uses the same player as the family album.
+- **Why:** Families can check the order, music and timing before sharing a selection at home.
+- **Checked:** Album and translation tests, installed pages in Chrome in both languages and themes, desktop and phone widths, edit and discard, refresh and approval, audio timing and a real video export on generated media. No physical phone test.
+- **Requested by:** maintainer. **Done by:** Astra; reviewed by Claude.
+- **Deployed:** not yet.
+
 ## 2026-12-20 — Highlights: export a show as a video file
 - **What:** An approved highlight can be saved as an MP4 video in 1080p or 4K, to download and play anywhere. The video has the title card, a year card for each year, the photos with crossfades, the optional slow zoom and age captions, the end card and the highlight's music, looped or played once. Frames are drawn again from the album's web copies, never the originals, and the file carries no date, place or camera data. One video is made at a time, with progress, Stop and Delete. A video is offered only while it still shows exactly the approved photos: a later change, or a photo hidden since, withdraws it. Videos are kept outside the backup and deleted with their highlight. ffmpeg is optional: setup checks for it and explains how to install it.
 - **Why:** The maintainer asked for highlights of a person or a holiday, for example New Year or a birthday, shown on the TV and also as a video file for places without the album or Wi-Fi.
