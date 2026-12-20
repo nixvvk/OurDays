@@ -117,3 +117,18 @@ body{margin:0;height:100vh;overflow:hidden}
  .events,.years,.filters{scroll-behavior:auto}
  .event,.year,.frame,.title-card,.caption{transition:none}
 }
+
+/* Remote focus moves through this row only when the album has a published show. */
+#tv-highlights{flex:none;display:flex;gap:1.2rem;align-items:center;min-width:0;padding:0 .4rem}
+#tv-highlights h2{flex:none;margin:0;font:600 1.24rem/1.3 system-ui,sans-serif}
+#highlights{flex:1;min-width:0;display:flex;overflow:hidden;gap:.9rem;padding:.45rem;scroll-behavior:smooth}
+#highlights button{display:flex;align-items:center;flex:none;width:17rem;gap:.8rem;border:.15rem solid var(--line);border-radius:.7rem;
+ padding:.35rem;background:var(--panel);color:var(--text);font:500 1.12rem/1.25 system-ui,sans-serif;text-align:left}
+#highlights button.focus{outline:.2rem solid var(--focus);outline-offset:.1rem;background:var(--year-focus-bg)}
+#highlights img{width:5.5rem;height:3.6rem;object-fit:cover;border-radius:.35rem}
+#highlights span{display:grid;min-width:0;gap:.2rem}
+#highlights b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#highlights small{font-size:1rem;color:var(--muted)}
+#tv-highlights[hidden]{display:none}
+body .highlight-player .hl-transport{font-size:1.2rem}
+body .highlight-player .hl-transport button{padding:.5rem .85rem}

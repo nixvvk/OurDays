@@ -182,7 +182,7 @@
  function safeStorage(){try{return root.localStorage||null}catch{return null}}
 
  const ALL='*';
- const state={years:[],strip:0,year:null,events:[],eventIndex:0,zone:'years',cache:new Map(),loadedAt:0,loadToken:0,
+ const state={shows:[],showIndex:0,years:[],strip:0,year:null,events:[],eventIndex:0,zone:'years',cache:new Map(),loadedAt:0,loadToken:0,
               trips:false,prefs:null,people:[],mode:'groups',openGroup:null,memberIndex:0,tool:1,loading:false,error:false,previousYear:null,settings:null};
  const player={open:false,events:[],e:0,p:0,paused:false,timer:0,front:'a',token:0};
 
@@ -291,7 +291,7 @@
     const url=new URL(location.href);url.searchParams.set('lang',preferred);
     try{history.replaceState(null,'',url.href)}catch{}
    }
-   applyLanguage(state.settings);
+   applyLanguage(state.settings);renderHighlights();
    renderFilters();renderYears();
    if(!state.years.length)$('status').textContent=t('The album is empty.','Альбом порожній.');
    else if(!state.loading&&!state.error)renderEvents();
@@ -338,6 +338,44 @@
  function stripFor(year){return year===ALL?1:state.years.findIndex(y=>y.year===year)+2}
  function yearAt(i){return i===1?ALL:state.years[i-2].year}
  function yearTitle(year){return album.yearLabel(year,state.settings,document.documentElement.lang||'en')}
+ // Approved shows are independent of year, trip and person filters.
+ let showGeneration=0,openGeneration=0;
+ function renderHighlights(){
+  const row=$('highlights');
+  row.hidden=!state.shows.length;
+  row.innerHTML=state.shows.map((h,i)=>{
+   const seconds=Math.round(h.seconds);
+   const name=(uk&&h.titleUk)||h.title||h.titleUk||t('Highlights','Добірки');
+   return `<button data-show="${i}" type="button">${h.coverThumb?`<img src="${esc(h.coverThumb)}" loading="lazy" alt="">`:''}
+    <span><b>${esc(name)}</b><small>${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}</small></span></button>`;
+  }).join('');
+  $('tv-highlights').hidden=row.hidden;
+  $('tv-shows-label').textContent=t('Highlights','Добірки');
+ }
+ async function loadHighlights(){
+  const generation=++showGeneration;
+  let shows=[];
+  try{shows=(await getJSON('/api/highlights')).highlights.filter(h=>h.itemCount)}catch{}
+  if(generation!==showGeneration)return;
+  state.shows=shows;state.showIndex=0;
+  renderHighlights();
+ }
+ async function watchHighlight(index,loop=false){
+  const summary=state.shows[index];
+  if(!summary)return;
+  const generation=++openGeneration;
+  state.zone='highlights';state.showIndex=index;paintFocus();
+  $('guide').textContent=t('Opening highlight…','Відкриваємо добірку…');
+  try{
+   const show=await getJSON('/api/highlights/'+encodeURIComponent(summary.id));
+   if(generation!==openGeneration||state.zone!=='highlights'||document.hidden)return;
+   if(!show.items?.length)throw Error();
+   root.HighlightPlayer.open(show,{tv:true,loop,member:id=>family.members.find(m=>m.id===id)?.label||'',
+    onClose:()=>paintFocus()});
+  }catch{
+   if(generation===openGeneration)$('guide').textContent=t('Show unavailable. Press Back to return.','Добірка недоступна. Натисніть Back для повернення.');
+  }
+ }
  function renderYears(){
   $('years').innerHTML='<button class="year surprise" data-strip="0">★ '+t('Surprise me','Здивуй мене')+'</button>'+
    '<button class="year" role="tab" data-strip="1">'+t('All years','Усі роки')+'</button>'+
@@ -412,9 +450,10 @@
     state.mode==='groups'?t('OK to change filter · ▼ Years','OK змінити фільтр · ▼ Роки'):
     state.mode==='all'?t('Only these people together, no other tagged family members','Лише вибрані разом, без інших позначених людей'):t('Match any selected person · Everyone clears the filter','Будь-хто з вибраних · «Усі» знімає фільтр')):
     state.zone==='years'?t(`▲ Trips & people (${family.nonEmptyGroups().length} groups)`,`▲ Поїздки й люди · групи (${family.nonEmptyGroups().length})`):t('▲ Years & filters','▲ Роки та фільтри');
+  if(state.zone==='highlights')$('guide').textContent=t('OK Watch · Play Screensaver · ▲ Years','OK Дивитися · Play Заставка · ▲ Роки');
   const active=inMembers?$('group-members').querySelector(`[data-member-index="${state.memberIndex}"]`):
-   $(state.zone).children[tool?state.tool+1:state.zone==='years'?state.strip:state.eventIndex];
-  if(active&&!player.open){
+   $(state.zone).children[tool?state.tool+1:state.zone==='years'?state.strip:state.zone==='highlights'?state.showIndex:state.eventIndex];
+  if(active&&!player.open&&!root.HighlightPlayer?.isOpen()){
    active.classList.add('focus');
    if(document.activeElement!==active){
     active.focus({preventScroll:true});
@@ -449,6 +488,14 @@
  function columns(){return getComputedStyle($('events')).gridTemplateColumns.split(' ').length||4}
 
  function browseKey(key){
+  openGeneration++;
+  if(state.zone==='highlights'){
+   if(key==='ok'||key==='playpause'){watchHighlight(state.showIndex,key==='playpause');return}
+   if(key==='left'||key==='right')state.showIndex=Math.max(0,Math.min(state.shows.length-1,state.showIndex+(key==='right'?1:-1)));
+   if(key==='up'||key==='back')state.zone='years';
+   if(key==='down'&&state.events.length)state.zone='events';
+   paintFocus();return;
+  }
   if(!state.years.length){
    // A loaded empty album still offers the language switch and refresh.
    if(!state.loading&&state.settings&&['right','left'].includes(key)){
@@ -475,6 +522,7 @@
    if(key==='left'&&state.strip>0)state.strip--;
    else if(key==='right'&&state.strip<state.years.length+1)state.strip++;
    else if(key==='up')state.zone='filters';
+   else if(key==='down'&&state.shows.length)state.zone='highlights';
    else if(key==='down'&&state.events.length)state.zone='events';
    else if(key==='ok'){
     if(state.strip===0){surprise();return}
@@ -488,7 +536,7 @@
    if(key==='back')state.zone='years';
    else{
     const next=moveInGrid(state.eventIndex,state.events.length,columns(),key);
-    if(next==='up')state.zone='years';else state.eventIndex=next;
+    if(next==='up')state.zone=state.shows.length?'highlights':'years';else state.eventIndex=next;
    }
    if(state.zone==='years')state.strip=stripFor(state.year);
   }
@@ -590,6 +638,7 @@
   if(data.tool!==undefined){state.zone='filters';state.tool=+data.tool}
   else if(data.memberIndex!==undefined){state.zone='members';state.memberIndex=+data.memberIndex}
   else if(data.strip!==undefined){state.zone='years';state.strip=+data.strip}
+  else if(data.show!==undefined){state.zone='highlights';state.showIndex=+data.show}
   else if(data.event!==undefined){state.zone='events';state.eventIndex=+data.event}
   else return;
   paintFocus();
@@ -612,6 +661,9 @@
   if(state.strip===0){paintFocus();surprise();return}
   selectYear(yearAt(state.strip),true);paintFocus();
  });
+ $('highlights').addEventListener('click',event=>{
+  const b=event.target.closest('[data-show]');if(b)watchHighlight(+b.dataset.show);
+ });
  $('events').addEventListener('click',event=>{
   const b=event.target.closest('[data-event]');if(!b)return;
   state.zone='events';state.eventIndex=+b.dataset.event;paintFocus();play(state.events,state.eventIndex,0);
@@ -622,6 +674,7 @@
  // Reload the public snapshot after the TV wakes or a viewer chooses Refresh.
  // Invalidate in-flight year requests before clearing anything on screen.
  async function start(){
+  openGeneration++;showGeneration++;state.shows=[];renderHighlights();
   const token=++state.loadToken;
   state.loading=true;state.years=[];state.events=[];state.cache.clear();
   for(const id of ['events','years','filters','group-members'])$(id)?.replaceChildren();
@@ -633,6 +686,7 @@
    await loadYears(token);
    if(token!==state.loadToken)return;
    renderYears();renderFilters();
+   loadHighlights();
    if(!state.years.length){state.loading=false;state.zone='filters';state.tool=-1;paintFocus();$('status').textContent=t('The album is empty.','Альбом порожній.');return}
    const valid=y=>y===ALL||state.years.some(row=>row.year===y);
    const year=valid(state.year)?state.year:state.years[0].year;
@@ -642,6 +696,7 @@
   }catch(err){if(token===state.loadToken)$('status').textContent=t('Could not reach the album. Check that the home server is on, then press OK.','Альбом недоступний. Перевірте, чи ввімкнено сервер, і натисніть OK.')}
  }
  function resume(){
+  root.HighlightPlayer?.close();
   if(player.open)stop();
   start();
  }

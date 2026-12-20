@@ -97,7 +97,20 @@ async function check() {
   document.querySelectorAll('.person')[6].click();
   await waitFor(() => titles() === 'New day');
   document.dispatchEvent(new Event('visibilitychange'));
-  await waitFor(() => titles() === 'Updated day');
+  await waitFor(() => titles() === 'Updated day' && document.querySelector('[data-show]'));
+  key('ArrowUp');
+  if (!document.querySelector('[data-show].focus')) return;
+  key('Enter');
+  await waitFor(() => document.querySelector('.highlight-player[open]'));
+  key('Enter'); key('ArrowRight');
+  if (!document.querySelector('.hl-frame:last-child img')?.src.endsWith('/pair.png')) return;
+  if (document.querySelector('[data-play="toggle"]').textContent !== 'Play') return;
+  key('XF86Back');
+  if (document.querySelector('.highlight-player') || !document.querySelector('[data-show].focus')) return;
+  key('MediaPlayPause');
+  await waitFor(() => document.querySelector('[data-play="loop"][aria-pressed="true"]'));
+  key('XF86Back'); key('ArrowDown');
+  if (!document.querySelector('.event.focus')) return;
   key('XF86Back'); key('ArrowUp'); key('ArrowDown');
   if (document.querySelectorAll('.person[aria-pressed=true]').length !== 1) return;
   document.body.dataset.test = 'tv-pass';
@@ -150,7 +163,15 @@ class Album(BaseHTTPRequestHandler):
                         photos=[picture('art', [a, b, c]), picture('pair', [a, b])])
             old = dict(id='past', kind='trip', title='Old Bay', start='2025-05-10', photos=[picture('art', [b])])
             send_json(self, {'events': [home, trip] if self.path == '/year' else [old]})
-        elif self.path in ['/tv.css', '/tv.js', '/site-settings.js', '/locale-data.js', '/family-filter.js', '/album-core.js']:
+        elif self.path == '/api/highlights':
+            shows = [dict(id='paper', title='Our show', titleUk='Наша добірка', coverThumb='/art.png',
+                          seconds=13, itemCount=1, tracks=[])] if Album.revision >= 3 else []
+            send_json(self, dict(highlights=shows))
+        elif self.path == '/api/highlights/paper':
+            send_json(self, dict(id='paper', title='Our show', tracks=[], yearCards=True, zoom=True,
+                                 items=[dict(photo='one', year='2021', full='/pair.png')],
+                                 timing=dict(title=3, year=2, end=3, photo=5, crossfade=0.8)))
+        elif self.path in ['/highlight-player.js', '/highlight-player.css', '/tv.css', '/tv.js', '/site-settings.js', '/locale-data.js', '/family-filter.js', '/album-core.js']:
             mime = 'text/css' if self.path.endswith('.css') else 'application/javascript'
             respond(self, (view / self.path[1:]).read_bytes(), mime)
         elif self.path == '/api/settings.js':
@@ -207,7 +228,7 @@ with tempfile.TemporaryDirectory() as work, listen(Album) as album, listen(Widge
         page = render('index.html')
         if results != ['probe', 'page'] or b'data-test="tv-pass"' not in page:
             raise RuntimeError('TV launch or remote test failed after %d requests' % len(results))
-        print('TV navigation, Trips, people, exact matches, playback, Surprise, reset, Refresh and resume passed.')
+        print('TV navigation, Trips, people, exact matches, playback, highlights, looping, Surprise, reset, Refresh and resume passed.')
     finally:
         widget.shutdown()
         album.shutdown()
