@@ -646,6 +646,20 @@ class TrainingTests(AdminBase):
    gate.set()
    self.assertEqual(wait()['state'],'stopped')
    self.assertNotIn('photo-a',admin.hidden_ids())
+   # A Stop while the last photo is read still ends as stopped, not done.
+   total=state['total'];gate.clear();del seen[:]
+   def last(photo,entry):
+    seen.append(photo)
+    if len(seen)==total:gate.wait(5)
+    return score(photo,entry)
+   worker.score=last
+   self.assertEqual(self.request(route,dict(action='start',confirmed=True))[0],200)
+   for _ in range(250):
+    if len(seen)==total:break
+    time.sleep(.02)
+   self.assertEqual(self.request(route,dict(action='stop'))[1]['state'],'stopping')
+   gate.set()
+   self.assertEqual(wait()['state'],'stopped')
  def test_small_verification_applies_hides_without_a_pass_and_binds_restored_rules(self):
   from hosting import document_rounds,filter_audit,processing_backup,training_journal
   self.login()

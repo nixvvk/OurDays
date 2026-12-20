@@ -103,7 +103,8 @@ class Scan:
                         failures += 1
                     if failures >= 5:
                         return
-                final = 'done'
+                # A Stop that arrives while the last photo is read still ends as stopped.
+                final = 'stopped' if self.stopping(worker) else 'done'
         except ERRORS:
             pass
         finally:

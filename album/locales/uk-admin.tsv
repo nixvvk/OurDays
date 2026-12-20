@@ -1454,3 +1454,5 @@ The local document reader is unavailable.	Локальна перевірка д
 Some photos could not be checked. They stay in the album. Check the reader and run again.	Деякі фото не вдалося перевірити. Вони залишаються в альбомі. Перевірте читач і запустіть знову.
 Check all photos	Перевірити всі фото
 Each photo that looks like a document or screenshot is hidden from the album and TV until you look at it here. Photos you already kept or showed in the album stay as they are.	Кожне фото, схоже на документ або знімок екрана, приховується з альбому й телевізора, доки ви не переглянете його тут. Фото, які ви вже залишили або показали в альбомі, не змінюються.
+Another check is already running. Showing its progress.	Інша перевірка вже триває. Показуємо її хід.
+Could not read the check status. Open Documents again to refresh.	Не вдалося отримати стан перевірки. Відкрийте «Документи» ще раз, щоб оновити.

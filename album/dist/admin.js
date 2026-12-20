@@ -6321,7 +6321,7 @@ function renderDocumentScan(result){
   (result.errors||result.state==='failed'?'Some photos could not be checked. They stay in the album. Check the reader and run again.':'');
  return busy;
 }
-async function refreshDocumentScan(body,first=false){
+async function refreshDocumentScan(body,first=false,tries=0){
  const version=navigation,query=++documentScanQuery;
  const current=()=>navigation===version&&activeTool==='documents'&&query===documentScanQuery;
  clearTimeout(documentScanTimer);
@@ -6335,7 +6335,11 @@ async function refreshDocumentScan(body,first=false){
  }catch(err){
   if(isAbortError(err)||!current())return;
   if(err.status===404){$('#documents-scan-panel').hidden=true;return}
-  $('#documents-scan-error').textContent=err.message;
+  $('#documents-scan-error').textContent=err.status===409?'Another check is already running. Showing its progress.':err.message;
+  // Never replay a start or stop. Read the current state again, with a short backoff, so the page cannot stay stuck.
+  if(body!==undefined&&err.status!==409&&err.status<500){$('#documents-scan-start').disabled=false;return}
+  if(tries<5)documentScanTimer=setTimeout(()=>refreshDocumentScan(undefined,false,tries+1),err.status===409?0:Math.min(30000,2000*2**tries));
+  else{$('#documents-scan-start').disabled=false;$('#documents-scan-error').textContent='Could not read the check status. Open Documents again to refresh.'}
  }
 }
 $('#documents-scan-start')?.addEventListener('click',async()=>{

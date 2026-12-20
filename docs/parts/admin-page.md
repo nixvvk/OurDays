@@ -155,7 +155,7 @@ Always in the menu, even when nothing waits. "Waiting for a decision" counts doc
 
 | Control | What happens | Undo |
 |---|---|---|
-| "Check all photos again" / "Stop checking" | Asks first, then checks every visible photo again for documents and screenshots with what the check has learned (`POST /api/admin/document-scan`). Matches are hidden as documents and appear under "Hidden as documents". Photos someone already kept, showed in the album or answered in a round are left alone. Progress, found, unsure, skipped and errors show while it runs. | "Show in the album" for each photo it hid. |
+| "Check all photos again" / "Stop checking" | Asks first, then checks every visible photo again for documents and screenshots with what the check has learned (`POST /api/admin/document-scan`). Matches are hidden as documents and appear under "Hidden as documents". Photos someone already kept, showed in the album or answered in a round are left alone. Progress, found, unsure, skipped and errors show while it runs. If another administrator already started a check, the page shows that check's progress; after a network error it reads the status again with a short backoff and never repeats a start or stop. | "Show in the album" for each photo it hid. |
 | "Show in the album" / "Show selected in the album" | Removes the document hold (`POST /api/admin/training/hidden/return` with `module: "documents"`). The photo goes back to its event, and the check learns that it is an ordinary photo. Asks first when several are selected. A photo hidden for another reason stays hidden. | Hide it again on Privacy check or in its event. |
 
 #### Privacy check (`#admin-review`)

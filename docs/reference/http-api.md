@@ -570,7 +570,7 @@ Administrator only. Returns `{"state", "total", "checked", "found", "unsure", "s
 
 #### POST /api/admin/document-scan
 
-Administrator only. Send `{"action":"start","confirmed":true}` to check every visible photo again with the document reader, cache and rule that new photos use, or `{"action":"stop"}` to stop after the current photo. A second start while running returns 409. A document or screenshot is hidden as a document, under the write lock, only if the album did not change and nobody decided on that photo before (kept, shown in the album again, or answered in a round). Hidden photos are listed under "Hidden as documents", where "Show in the album" returns them and teaches the check. `400` when the reader is unavailable or the request is malformed.
+Administrator only. Send `{"action":"start","confirmed":true}` to check every visible photo again with the document reader, cache and rule that new photos use, or `{"action":"stop"}` to stop after the current photo (a Stop during the last photo still ends as `stopped`). A second start while running returns 409. A document or screenshot is hidden as a document, under the write lock, only if the album did not change and nobody decided on that photo before (kept, shown in the album again, or answered in a round). Hidden photos are listed under "Hidden as documents", where "Show in the album" returns them and teaches the check. `400` when the reader is unavailable or the request is malformed.
 
 #### GET /api/admin/review
 
