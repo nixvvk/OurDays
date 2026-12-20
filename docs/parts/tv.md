@@ -3,7 +3,7 @@ title: TV page and Samsung launcher
 summary: What the read-only TV page shows, how the remote works, what never appears there, and how the Samsung launcher connects a TV to the home album.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/tv.html, album/dist/tv.js, album/dist/tv.css, album/dist/theme-tv.css, album/tv_preview.py, tv/index.html, tv/launch.js, tv/launch.css, tv/config.xml, tv/README.md, scripts/stage-tv.py, scripts/test-tv-stage.py, scripts/test-tv-launch.cjs, scripts/check-tv-browser.py, album/test_tv.cjs, album/test_theme_tokens.cjs, album/test_tv_themes.cjs, docs/TV-platforms.md, docs/TV-testing.md, docs/guides/build-a-tv-app.md]
+sources: [album/dist/tv.html, album/dist/tv.js, album/dist/highlight-player.js, album/dist/highlight-player.css, album/dist/tv.css, album/dist/theme-tv.css, album/tv_preview.py, tv/index.html, tv/launch.js, tv/launch.css, tv/config.xml, tv/README.md, scripts/stage-tv.py, scripts/test-tv-stage.py, scripts/test-tv-launch.cjs, scripts/check-tv-browser.py, album/test_tv.cjs, album/test_theme_tokens.cjs, album/test_tv_themes.cjs, docs/TV-platforms.md, docs/TV-testing.md, docs/guides/build-a-tv-app.md]
 verified: cff8d0b
 ---
 
@@ -64,12 +64,17 @@ Photos behind a series' shown photo are not played. The slideshow shows one phot
 
 ### Screens
 
-The page has two screens. The browse screen has three zones, from top to bottom: the filter row, the year row, and the event grid. The slideshow screen covers everything.
+The page has two screens. The browse screen has the filter row, the year row, an optional Highlights row and the event grid. The slideshow screen covers everything.
 
 - Filter row: "↻ Refresh", "All events", "Trips", "Everyone", one button per non-empty people group, the mode button and the language button. Down on a group shows a row with its people; Up or Back returns to the groups, and Down goes on to the years.
 - Year row: "★ Surprise me", "All years", then one button per year, with the unknown-year section (`unknown`, labelled from `site.oldPhotosTitle` or "Old photos") always last. Events with only a year show the year alone without a day, and events with no date omit the date from cards, captions and title cards.
+- Highlights shows approved selections with visible photos. Each keeps its own people and dates when you change the event filters.
 - A status line says what is shown, for example the period, the number of events and photos, and the people selected. An empty result says "No matching events. Try another year or choose Everyone."
 - A hint bar shows the keys that work in the current zone.
+
+### Highlights
+
+Press Up from the top of the event grid to reach Highlights. Move left or right to choose a show. OK starts playback. The media Play key starts a repeating screensaver. During a show, OK pauses or continues, Left and Right change the photo, Up toggles repeat, Down restarts and Back returns to the row. The player requests a screen wake lock during repeat if the TV browser supports it. TV power settings can still interrupt the show.
 
 ### Remote keys
 
@@ -80,7 +85,7 @@ The page has two screens. The browse screen has three zones, from top to bottom:
 | Down | In the grid, down one row (the last row's key goes to the last card). From the filter row to the year row; from the year row to the grid. | Nothing |
 | OK (Enter, Space) | Filter row: apply the filter. Year row: open the grid, or on "★ Surprise me" start one; on a failed load, retry. Grid: play from that event. | Pause or continue |
 | Back | Grid to year row; filter row to year row; year row exits the app on a Samsung TV | Stop and return to the grid |
-| Play/Pause key | Nothing | Pause or continue |
+| Play/Pause key | Start a repeating show in Highlights | Pause or continue |
 
 The Back key is recognised as the Samsung back key (`10009`), `XF86Back`, Escape, Backspace and key code `461`. The play/pause key is recognised as `10252`, `415`, `19` and `MediaPlayPause`; the page registers these media keys with the TV. A mouse or touch also works: clicking a filter, year or card does what OK does, and in the slideshow the left quarter of the screen goes back, the right quarter forward and the middle pauses.
 

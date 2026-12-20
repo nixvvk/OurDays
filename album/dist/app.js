@@ -459,6 +459,63 @@ window.addEventListener('focus',()=>{refreshSharedEdits(true);loadFavourites(tru
  if(!state.years.length){document.documentElement.classList.add('album-empty');$('#year-stats').textContent='No photos yet';$('#timeline').innerHTML=`<div class="empty"><h2>The album is empty</h2><p class="muted">Add the first photos with the Our Days app on a computer, or on the Add photos page.</p><p><a class="primary first-photos" href="${esc(document.querySelector('header a[href*="upload"]')?.getAttribute('href')||'/upload.html')}">Add photos</a></p></div>`;return}
  $('#year').innerHTML=state.years.map(y=>`<option value="${esc(y.year)}">${esc(yearLabel(y.year))}</option>`).join('');$('#selection-info').textContent=Locale.lang==='uk'?'Сімейні спогади. Позначки людей походять із медіатеки.':'Family memories. People tags come from the photo library.';state.prefs=FamilyFilter.readPrefs(storageRef);Object.assign(state,AlbumCore.urlState(location.search,state.years,state.prefs));applyEventRedirect();$('#search').value=state.query;updateKindButtons();await changeYear(state.year,false);const id=location.hash.startsWith('#event=')?decodeURIComponent(location.hash.slice(7)):null;if(id)openEvent(id,false);
 }catch(err){$('#timeline').innerHTML=`<div class="empty"><h2>Album unavailable</h2><p>${esc(err.message)}</p><p>Check your connection and refresh the page.</p></div>`}})();
+// The family view never reads the admin library. Reload a show when it is opened.
+const familyHighlights=$('#family-highlights');
+let highlightsRequest=0,highlightOpen=0,lastHighlights='';
+async function loadFamilyHighlights(){
+ if(!familyHighlights)return;
+ const request=++highlightsRequest;
+ try{
+  const result=await fetch('/api/highlights',{cache:'no-store'});
+  if(!result.ok)throw Error();
+  const {highlights}=await result.json();
+  if(request!==highlightsRequest)return;
+  const cards=highlights.filter(h=>h.itemCount).map(h=>{
+   const title=(Locale.lang==='uk'&&h.titleUk)||h.title||h.titleUk||'Highlights';
+   const seconds=Math.round(h.seconds);
+   return `<article>
+    <button type="button" class="family-show" data-watch="${esc(h.id)}">
+     ${h.coverThumb?`<img loading="lazy" src="${esc(h.coverThumb)}" alt="">`:''}
+     <span><strong>${esc(title)}</strong>
+     <small>${photoCount(h.itemCount)} · ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}</small>
+     <b>Watch</b></span>
+    </button>
+    ${h.video?`<a href="/api/highlights/${encodeURIComponent(h.id)}/video" download>Download video</a>`:''}</article>`;
+  }).join('');
+  if(cards!==lastHighlights){
+   $('#family-shows').innerHTML=cards;lastHighlights=cards;
+  }
+  familyHighlights.hidden=!cards;
+ }catch{
+  if(request===highlightsRequest){familyHighlights.hidden=true;lastHighlights='';$('#family-shows').innerHTML=''}
+ }
+}
+if(familyHighlights){
+ familyHighlights.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-watch]');
+  if(!button)return;
+  const session=++highlightOpen;
+  $('#family-show-status').textContent='Opening highlight…';
+  try{
+   const response=await fetch('/api/highlights/'+encodeURIComponent(button.dataset.watch),{cache:'no-store'});
+   if(!response.ok)throw Error();
+   const show=await response.json();
+   if(session!==highlightOpen)return;
+   if(document.hidden){$('#family-show-status').textContent='';return}
+   if(!show.items?.length)throw Error();
+   $('#family-show-status').textContent='';
+   HighlightPlayer.open(show,{onClose:loadFamilyHighlights});
+  }catch{
+   if(session===highlightOpen){
+    $('#family-show-status').textContent='This highlight is unavailable. Try again later.';
+    loadFamilyHighlights();
+   }
+  }
+ });
+ window.addEventListener('pageshow',e=>{if(e.persisted)loadFamilyHighlights()});
+ window.addEventListener('focus',loadFamilyHighlights);
+ loadFamilyHighlights();
+}
 // A signed-in administrator sees on the admin link how much waits there. Everyone else gets no mark.
 fetch('/api/admin/session',{cache:'no-store',credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(s=>{
  const link=document.querySelector('.private');if(!s||!s.authenticated||!s.waiting||!link)return;

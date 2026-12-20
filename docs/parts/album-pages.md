@@ -3,7 +3,7 @@ title: Album pages
 summary: What the family sees and can do on the album website (timeline, filters, places, event window, viewer, favourites, downloads, series, languages) and how those pages are built and translated.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/dist/theme-dark.css, album/dist/theme-christmas.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_theme_tokens.cjs, album/test_dark_theme.cjs, album/test_christmas_theme.cjs]
+sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/highlight-player.js, album/dist/highlight-player.css, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/dist/theme-dark.css, album/dist/theme-christmas.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_theme_tokens.cjs, album/test_dark_theme.cjs, album/test_christmas_theme.cjs]
 verified: 6aa58bb
 ---
 
@@ -49,6 +49,12 @@ After the first load the page asks the service again for `/api/album-edits` and 
 The address always carries the state, so a link can be shared: `year`, `people` (member ids, left out when everyone is selected), `match=all`, `place`, `q` (search text), `kind` (`trip` or `day`), `view=places`, `fav=1`, and `#event=<event id>` for an open event. An unknown year falls back to the newest one. An old event id is redirected through `eventRedirects` from the library answer.
 
 Photos load only when they come near the screen. Each image picks a thumbnail, preview or full size by the width of its box. Covers and tiles are cropped to fit; the crop keeps the middle of the faces in view when the service knows it (`focus`) and leans to the upper part of a portrait photo when it does not.
+
+### Highlights
+
+An approved show with visible photos appears in **Highlights** above the years. Scroll the row for more shows. These saved selections stay independent of the current timeline filters. Select **Watch** to open the latest approved version and start its music. Use the progress bar, pause, previous, next, restart or mute. Close returns to the album. An available video has a download link.
+
+Only the family endpoints are used here. If the server has no highlights, the timeline still works. Changes in the editor appear after approval.
 
 ### Timeline, years and months
 
