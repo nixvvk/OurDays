@@ -252,8 +252,10 @@ def rename(admin, db, action, body, stamp):
             raise FileExistsError
         for k, v in saved.items():
             e = json.loads(current[k])
+            # Keep the key order of the regroup's payload, or a later regroup undo sees a different digest.
             for field in NAME_FIELDS:
-                e.pop(field, None)
+                if field not in v['before']:
+                    e.pop(field, None)
             e.update(v['before'])
             db.execute('UPDATE upload_events SET payload=? WHERE id=?', (json.dumps(e), k))
         db.execute('DELETE FROM trip_name_undo')

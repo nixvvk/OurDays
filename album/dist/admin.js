@@ -998,7 +998,8 @@ async function undoTripNames(){
   tripNamesUndo=null;resetTripNames();btn.hidden=true;toast('Trip names restored.');
  }catch(err){
   if(version!==navigation)return;
-  tripNamesUndo=null;btn.hidden=true;
+  // Keep the token for another try unless the server says the rename can no longer be undone.
+  if(err.status===409){tripNamesUndo=null;btn.hidden=true}
   $('#trip-names-error').textContent=err.status===409?'These trips changed since the rename, so it can no longer be undone.':err.message;
  }finally{btn.disabled=false}
 }

@@ -8676,6 +8676,13 @@ class HeldInboxTests(AdminBase):
    p=self.request(api+'/names/preview',{})[1];r=self.request(api+'/names/apply',{'ticket':p['ticket']})[1]
    with opened(u.db) as db:db.execute('UPDATE trip_name_undo SET at=at-31*86400')
    self.assertEqual(self.request(api+'/names/undo',{'undo':r['undo']})[0],409)
+   # Regroup with country names, rename, undo the rename: the regroup can still be undone.
+   with patch.object(trip_places,'gazetteer',lambda path=None:None):regroup()
+   p=self.request(api+'/names/preview',{})[1];self.assertGreater(p['renamed'],0)
+   r=self.request(api+'/names/apply',{'ticket':p['ticket']})[1]
+   self.assertEqual(self.request(api+'/names/undo',{'undo':r['undo']})[0],200)
+   code,h=self.request(api);self.assertEqual(code,200,h)
+   code,back=self.request(api+'/undo',{'undo':h['undo']});self.assertEqual(code,200,back)
    # A new import names its trip the same way.
    self.finished_import([photo_at(21,'2020-07-10T08:00:00',(13.6,-34.4)),photo_at(23,'2020-07-11T08:00:00',(14.4,-33.6))])
    self.assertIn(('2020-07-10','Fern Isle · 10–11 July 2020','Острів Папороті · 10–11 липня 2020'),trips())
