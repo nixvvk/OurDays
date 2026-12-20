@@ -5914,7 +5914,7 @@ async function openTool(move=false){
    case 'overview':await overview(version);break;
    case 'training':await loadTraining(true);break;
    case 'review':await loadReview();break;
-   case 'documents':await loadDocuments(version);break;
+   case 'documents':await Promise.all([loadDocuments(version),refreshDocumentScan(undefined,true)]);break;
    case 'held':await loadHeld();break;
    case 'covers':await loadCovers();break;
    case 'turns':await loadTurns();break;
@@ -6301,6 +6301,53 @@ function drawDocuments(){
  }).join('');
  $('#documents-hidden-more').hidden=!(items.length<(documentsHidden?.total||0));
 }
+const documentScanApi='/api/admin/document-scan';
+let documentScanTimer,documentScanQuery=0;
+function renderDocumentScan(result){
+ const busy=['running','stopping'].includes(result.state);
+ const start=$('#documents-scan-start'),stop=$('#documents-scan-stop');
+ start.hidden=busy;start.disabled=!result.available;
+ stop.hidden=!busy;stop.disabled=result.state==='stopping';
+ const labels={idle:'Можна починати перевірку',running:'Перевіряємо фото',stopping:'Завершуємо перевірку фото',stopped:'Перевірку зупинено',failed:'Не вдалося завершити перевірку',done:'Перевірку завершено'};
+ const tried=result.checked+result.errors;
+ const progress=$('#documents-scan-progress');
+ progress.hidden=!busy||!result.total;progress.max=result.total||1;progress.value=tried;
+ const label=result.state==='done'&&(result.errors||result.skipped)?'Перевірку завершено з пропусками':labels[result.state];
+ $('#documents-scan-status').textContent=label+(result.state==='idle'?'':' · '+tried+' / '+result.total);
+ $('#documents-scan-detail').textContent=result.state==='idle'?'':[
+  'Приховано як документи під час цієї перевірки ·'+' '+result.found,'Немає впевненості, залишено в альбомі ·'+' '+result.unsure,
+  'Пропущено після змін ·'+' '+result.skipped,'Не вдалося перевірити ·'+' '+result.errors].join('  ·  ');
+ $('#documents-scan-error').textContent=!result.available?'Локальна перевірка документів недоступна.':
+  (result.errors||result.state==='failed'?'Деякі фото не вдалося перевірити. Вони залишаються в альбомі. Перевірте читач і запустіть знову.':'');
+ return busy;
+}
+async function refreshDocumentScan(body,first=false,tries=0){
+ const version=navigation,query=++documentScanQuery;
+ const current=()=>navigation===version&&activeTool==='documents'&&query===documentScanQuery;
+ clearTimeout(documentScanTimer);
+ $('#documents-scan-start').disabled=$('#documents-scan-stop').disabled=true;
+ try{
+  const result=await api(documentScanApi,body,body===undefined?tabSignal():undefined);
+  if(!current())return;
+  const busy=renderDocumentScan(result);
+  if(busy)documentScanTimer=setTimeout(()=>refreshDocumentScan(),3000);
+  else if(!first)await loadDocuments(version);
+ }catch(err){
+  if(isAbortError(err)||!current())return;
+  if(err.status===404){$('#documents-scan-panel').hidden=true;return}
+  $('#documents-scan-error').textContent=err.status===409?'Інша перевірка вже триває. Показуємо її хід.':err.message;
+  // Never replay a start or stop. Read the current state again, with a short backoff, so the page cannot stay stuck.
+  if(body!==undefined&&err.status!==409&&err.status<500){$('#documents-scan-start').disabled=false;return}
+  if(tries<5)documentScanTimer=setTimeout(()=>refreshDocumentScan(undefined,false,tries+1),err.status===409?0:Math.min(30000,2000*2**tries));
+  else{const start=$('#documents-scan-start');start.hidden=start.disabled=false;$('#documents-scan-stop').hidden=true;$('#documents-scan-progress').hidden=true;$('#documents-scan-status').textContent=$('#documents-scan-detail').textContent='';$('#documents-scan-error').textContent='Не вдалося отримати стан перевірки. Відкрийте «Документи» ще раз, щоб оновити.'}
+ }
+}
+$('#documents-scan-start')?.addEventListener('click',async()=>{
+ const ok=await askAdmin('documents','Перевірити всі фото знову?','Перевірити всі фото',
+  'Кожне фото, схоже на документ або знімок екрана, приховується з альбому й телевізора, доки ви не переглянете його тут. Фото, які ви вже залишили або показали в альбомі, не змінюються.',{danger:true});
+ if(ok)await refreshDocumentScan({action:'start',confirmed:true});
+});
+$('#documents-scan-stop')?.addEventListener('click',()=>refreshDocumentScan({action:'stop'}));
 async function returnDocuments(photos){
  const version=navigation;
  if(!photos.length)return;
