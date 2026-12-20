@@ -462,7 +462,6 @@ Use as cover	Зробити обкладинкою
 Keep all	Залишити всі
 Confirm	Підтвердити
 Someone else	Це інша людина
-Not checked yet — suggestions only.	Ще не перевірено — лише підказки.
 Not configured yet	Не налаштовано
 Another round	Ще раунд
 Run history	Історія прогонів
@@ -502,7 +501,6 @@ not enough data yet.	даних ще недостатньо.
 no errors	без помилок
 errors:	помилок:
 Paused after a confirmed error	Призупинено після підтвердженої помилки
-suggestions only.	лише підказки.
 upper bound	верхня межа
 target	ціль
 Already answered by	Уже відповів(ла)
@@ -524,7 +522,6 @@ All	Усі
 Select this photo	Вибрати це фото
 Likely ordinary photos	Імовірно звичайні фото
 Start verification	Почати перевірку
-Verification paused — suggestions only until verified again.	Перевірку призупинено — лише підказки до нової перевірки.
 Private screening is turned off on this computer.	Перевірка приватних фото вимкнена на цьому комп’ютері.
 No face reader set up.	Зчитувач облич не налаштовано.
 Scoring in the background (	Оцінювання у фоні (
@@ -602,7 +599,6 @@ Save batch	Зберегти набір
 No verification faces waiting right now.	Зараз немає облич для перевірки.
 Recognition data removed for this person.	Дані розпізнавання для цієї людини видалено.
 paused after a confirmed error — new automatic names are off.	призупинено після підтвердженої помилки — нові автоімена вимкнено.
-not checked yet — suggestions only.	ще не перевірено — лише підказки.
 checked 	перевірено 
 Saved	Збережено
 No face is ticked for you: tick only the faces you have looked at. Only ticked faces are named; the rest go to short rounds.	Жодне обличчя не позначено заздалегідь: позначте лише ті обличчя, які ви переглянули. Ім’я отримують лише позначені обличчя; решта переходять у короткі раунди.
@@ -1581,3 +1577,11 @@ No alternatives in this event or year.	Інших варіантів у цій �
 Music is too short for the first photo	Музика закоротка навіть для першого фото
 Add a longer track or turn off Fit to music in the editor.	Додайте довшу композицію або вимкніть припасування до музики в редакторі.
 Approve the current selection to make a video.	Щоб створити відео, затвердьте поточну добірку.
+Show selected in the album (	Показати вибрані в альбомі (
+The album changed. Some photos were shown; check the rest again.	Альбом змінився. Частину фото показано, перевірте решту ще раз.
+The album changed. Showing the latest list. Select the photos again.	Альбом змінився. Показано актуальний список. Виберіть фото ще раз.
+Suggestions only: the album hides nothing by itself. Check its accuracy to turn on auto-hide.	Лише підказки: альбом нічого не приховує сам. Перевірте точність, щоб увімкнути автоприховування.
+). Until then the album only suggests and hides nothing by itself.	). Доти альбом лише підказує й нічого не приховує сам.
+). The album only suggests and hides nothing by itself.	). Альбом лише підказує й нічого не приховує сам.
+Verification paused. The album only suggests and hides nothing by itself until it is checked again.	Перевірку призупинено. Альбом лише підказує й нічого не приховує сам до нової перевірки.
+: suggestions only, nothing is hidden by itself yet.	: лише підказки, поки нічого не приховано автоматично.

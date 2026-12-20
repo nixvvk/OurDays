@@ -2096,7 +2096,8 @@ for(const lang of ['en','uk']){
   assert.equal(ctx.questionsWaiting(11),lang==='uk'?'11 запитань чекають':'11 questions waiting');
 
   // 2. Honest audit lines across all states.
-  assert.match(ctx.trainingAuditLine({state:'none'}),lang==='uk'?/лише підказки/:/suggestions only/);
+  // The owner could not tell what "suggestions only" meant: say that nothing is hidden and how to turn auto-hide on.
+  assert.match(ctx.trainingAuditLine({state:'none'}),lang==='uk'?/нічого не приховує сам.*автоприховування/:/hides nothing by itself.*turn on auto-hide/);
   assert.match(ctx.trainingAuditLine({state:'insufficient',checked:12,candidates:100}),/12.*100/);
   assert.match(ctx.trainingAuditLine({state:'passed',checked:100,candidates:1000,errors:0,bound:2.8,target:3.0}),/100.*1000.*2\.8%.*3\.0%/);
   assert.match(ctx.trainingAuditLine({state:'paused',errors:1}),lang==='uk'?/Призупинено/:/Paused/);
@@ -4459,7 +4460,40 @@ for(const lang of ['en','uk']){
   assert.match(node('#documents-hidden-list').innerHTML,/data-full="\/api\/admin\/media\/upload-d1\/full"/);
   assert.match(node('#documents-hidden-list').innerHTML,lang==='uk'?/Показати в альбомі/:/Show in the album/);
   await ctx.returnDocuments(['upload-d1']);
-  assert.deepEqual(calls.find(c=>c.url==='/api/admin/training/hidden/return').body,{module:'documents',photos:['upload-d1'],revision:4});
+  // The service refuses a return without a retry key (400 Invalid request), so the page must always send one.
+  const one=calls.find(c=>c.url==='/api/admin/training/hidden/return').body;
+  assert.deepEqual({...one,retry:undefined},{module:'documents',photos:['upload-d1'],revision:4,retry:undefined});
+  assert.match(one.retry,/^[a-zA-Z0-9._:-]{1,128}$/);
+  // Select all, then show 130 photos: two requests of at most 96, each with its own key, and one confirmation.
+  const many=Array.from({length:130},(_,i)=>({module:'documents',photo:'upload-m'+i,kind:'document',date:'2019-05-01'}));
+  calls.length=0;
+  ctx.fetch=async(url,opts={})=>{
+   const body=opts.body?JSON.parse(opts.body):null;calls.push({url,body});
+   if(url.startsWith('/api/admin/held'))return {ok:true,status:200,json:async()=>({totals:{document:0}})};
+   if(url.startsWith('/api/admin/training/hidden?'))return {ok:true,status:200,json:async()=>({items:many,total:130,revision:7})};
+   if(url==='/api/admin/training/hidden/return')return {ok:true,status:200,json:async()=>({returned:body.photos.length,stillHidden:0,revision:8})};
+   return {ok:true,status:200,json:async()=>({})};
+  };
+  await ctx.loadDocuments();
+  assert.equal(node('#documents-select-all').hidden,false);
+  assert.equal(node('#documents-clear').hidden,true);
+  // The page's click handler adds every shown photo and redraws; do the same here.
+  vm.runInContext("for(const it of documentsHidden.items)documentsPicked.add(it.photo);drawDocuments()",ctx);
+  assert.equal(node('#documents-clear').hidden,false);
+  assert.equal(node('#documents-select-all').hidden,true);
+  assert.match(node('#documents-return-many').textContent,/\(130\)/);
+  let asked=0;ctx.askAdmin=async()=>{asked++;return true};
+  await ctx.returnDocuments(vm.runInContext('[...documentsPicked]',ctx));
+  const sent=calls.filter(c=>c.url==='/api/admin/training/hidden/return').map(c=>c.body);
+  assert.equal(asked,1);
+  assert.deepEqual(sent.map(b=>b.photos.length),[96,34]);
+  assert.deepEqual(sent.map(b=>b.revision),[7,8]);
+  assert.notEqual(sent[0].retry,sent[1].retry);
+  // A refusal is shown above the list, not lost at the bottom of a long page.
+  ctx.fetch=async(url,opts={})=>url==='/api/admin/training/hidden/return'?{ok:false,status:400,json:async()=>({error:'Invalid request'})}:
+   url.startsWith('/api/admin/training/hidden?')?{ok:true,status:200,json:async()=>({items:many,total:130,revision:8})}:{ok:true,status:200,json:async()=>({totals:{document:0}})};
+  await ctx.returnDocuments(['upload-m1']);
+  assert.notEqual(node('#documents-error').textContent,'');
  });
 }
 

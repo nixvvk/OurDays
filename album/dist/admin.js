@@ -133,7 +133,7 @@ function askAdmin(tool,title,action,text,{danger=false,preview='',password=false
     busy(false);
     error.textContent=err.message;
     if(password){input.value='';input.focus()}else ok.focus();
-    error.scrollIntoView({block:'nearest'});
+    error.scrollIntoView?.({block:'nearest'});
    }
   };
   dialog.showModal();
@@ -4129,18 +4129,18 @@ function canStartTrainingAudit(audit){
 function trainingAuditLine(audit){
  const min=Number.isInteger(audit?.minimum)&&audit.minimum>0?audit.minimum:0;
  if(!audit||audit.state==='none'){
-  if(min>0&&(audit?.candidates||0)<min)return `Too few photos to check yet (${audit?.candidates||0} of ${min}) — suggestions only.`;
-  return 'Not checked yet — suggestions only.';
+  if(min>0&&(audit?.candidates||0)<min)return `Too few photos to check yet (${audit?.candidates||0} of ${min}). Until then the album only suggests and hides nothing by itself.`;
+  return 'Suggestions only: the album hides nothing by itself. Check its accuracy to turn on auto-hide.';
  }
  const total=audit.planned??audit.candidates??0;
  if(min>0&&audit.state!=='running'&&audit.state!=='paused'&&total<min){
   const errSuffix=(audit.errors||0)>0?`, errors: ${audit.errors}`:'';
-  return `Too few photos to check yet (${audit.checked||0} of ${min}${errSuffix}) — suggestions only.`;
+  return `Too few photos to check yet (${audit.checked||0} of ${min}${errSuffix}). Until then the album only suggests and hides nothing by itself.`;
  }
  // A drawn sample is spent until a learning round changes the rule; with nothing drawn and nothing fresh, only new photos help.
  const exhausted=!['insufficient','paused'].includes(audit.state)||canStartTrainingAudit(audit)?'':(audit.planned||0)>0?' Another learning round is needed before a new check.':min>0&&(audit.candidates||0)<min?` Too few photos to check yet (${audit.candidates||0} of ${min}).`:' No new photos to check yet.';
  if(audit.state==='running'||audit.state==='insufficient')return `Checked ${audit.checked||0} of ${total} — not enough data yet.`+exhausted;
- if(audit.state==='paused')return ((audit.errors||0)>0?`Paused after a confirmed error (${audit.errors}) — suggestions only.`:'Verification paused — suggestions only until verified again.')+exhausted;
+ if(audit.state==='paused')return ((audit.errors||0)>0?`Paused after a confirmed error (${audit.errors}). The album only suggests and hides nothing by itself.`:'Verification paused. The album only suggests and hides nothing by itself until it is checked again.')+exhausted;
  const pct=v=>Number.isFinite(v)?`${(v<=1?v*100:v).toFixed(1)}%`:'—';
  const errPart=(audit.errors||0)===0?'no errors':`errors: ${audit.errors}`;
  return `Checked ${audit.checked||0} of ${total}, ${errPart} · upper bound ${pct(audit.bound)} (target ${pct(audit.target)}).`+exhausted;
@@ -5053,7 +5053,7 @@ function autoNameAuditText(person){
  const result=finished?`${progress}, ${(a.errors||0)===0?'no errors':`errors: ${a.errors}`}, upper bound ${pct(a.bound)} (target ${pct(a.target)})`:'';
  const fresh=a&&Number.isInteger(a.remaining)?` Faces not used in any check yet: ${a.remaining}.`:'';
  if(person.paused||a?.state==='paused')return `${name}: paused after a confirmed error — new automatic names are off.`+(finished?` ${result}.`:'')+fresh+(fresh&&a.remaining>=100?' A new check can turn it on again.':'');
- if(!a||a.state==='none')return `${name}: not checked yet — suggestions only.`+(a?.planned&&a.remaining>=100?' '+progress:'');
+ if(!a||a.state==='none')return `${name}: suggestions only, nothing is hidden by itself yet.`+(a?.planned&&a.remaining>=100?' '+progress:'');
  if(a.state==='insufficient'&&a.remaining<100&&!finished)return `${name} · `+'Independent matches needed for a new check · '+a.remaining+' / 100';
  if(!finished)return `${name}: ${progress} — not enough data yet.`+(a.state==='insufficient'?' Automatic naming stays off.':'')+fresh;
  if(a.state==='passed')return `${name}: ${result}. The check passed.`+fresh;
@@ -6446,7 +6446,7 @@ function drawDocuments(){
  $('#documents-hidden-status').textContent=!documentsHidden?'Document checks are unavailable on this server version.':
   items.length?`Hidden as documents (${documentsHidden.total||items.length}). Showing one in the album also teaches the check.`:
   'No photos are hidden as documents.';
- $('#documents-return-many').hidden=!documentsPicked.size;
+ documentsSelection(items.length);
  list.innerHTML=items.map(it=>{
   const on=documentsPicked.has(it.photo);
   return `<article class="admin-photo${on?' picked':''}" data-document-photo="${esc(it.photo)}">
@@ -6458,6 +6458,13 @@ function drawDocuments(){
   </article>`;
  }).join('');
  $('#documents-hidden-more').hidden=!(items.length<(documentsHidden?.total||0));
+}
+// Select all and Clear are shown only when there is something to pick; the count follows the ticks.
+function documentsSelection(shown=documentsHidden?.items?.length||0){
+ const n=documentsPicked.size,many=$('#documents-return-many');
+ many.hidden=!n;many.textContent=n?`Show selected in the album (${n})`:'Show selected in the album';
+ $('#documents-select-all').hidden=shown<2||n===shown;
+ $('#documents-clear').hidden=!n;
 }
 const documentScanApi='/api/admin/document-scan';
 let documentScanTimer,documentScanQuery=0;
@@ -6506,27 +6513,44 @@ $('#documents-scan-start')?.addEventListener('click',async()=>{
  if(ok)await refreshDocumentScan({action:'start',confirmed:true});
 });
 $('#documents-scan-stop')?.addEventListener('click',()=>refreshDocumentScan({action:'stop'}));
+// The service takes at most 96 photos per request and needs a retry key, so a lost reply can be sent again safely.
 async function returnDocuments(photos){
  const version=navigation;
  if(!photos.length)return;
  if(photos.length>1&&!await askAdmin('hidden',`Show selected photos in the album (${photos.length})?`,'Show in the album',
   'They join their events again, and the document check learns that they are ordinary photos. Photos hidden for another reason stay hidden.'))return;
- try{
-  const r=await api('/api/admin/training/hidden/return',{module:'documents',photos,revision:documentsHidden?.revision??0});
-  if(version!==navigation)return;
-  for(const id of photos)documentsPicked.delete(id);
-  toast(hiddenReturnToast(r.returned??photos.length,r.stillHidden||0));
- }catch(err){
-  if(version!==navigation)return;
-  if(err.status!==409){$('#documents-error').textContent=err.message;return}
-  toast(err.message||'The album changed. Showing the latest list.');
+ if(version!==navigation)return;
+ const error=$('#documents-error');error.textContent='';
+ let returned=0,still=0,problem=null;
+ for(let i=0;i<photos.length;i+=96){
+  const part=photos.slice(i,i+96),slot=`return:documents:${part.join(',')}`,retry=trainingRetryFor(slot);
+  try{
+   const r=await api('/api/admin/training/hidden/return',{module:'documents',photos:part,revision:documentsHidden?.revision??0,retry});
+   clearTrainingRetry(slot);
+   if(version!==navigation)return;
+   returned+=r.returned??part.length;still+=r.stillHidden||0;
+   for(const id of part)documentsPicked.delete(id);
+   if(documentsHidden&&typeof r.revision==='number')documentsHidden.revision=r.revision;
+  }catch(err){
+   if(!isNetworkError(err))clearTrainingRetry(slot);
+   if(version!==navigation)return;
+   problem=err;break;
+  }
  }
+ if(returned||still)toast(hiddenReturnToast(returned,still));
+ // Reload first: loading the list clears the error line.
  await loadDocuments(version);
+ if(problem&&version===navigation){
+  error.textContent=problem.status===409?(returned?'The album changed. Some photos were shown; check the rest again.':'The album changed. Showing the latest list. Select the photos again.'):problem.message;
+  error.scrollIntoView?.({block:'nearest'});
+ }
 }
 $('#admin-documents')?.addEventListener('click',ev=>{
  const card=ev.target.closest('[data-document-photo]');
  if(ev.target.closest('[data-document-return]'))return returnDocuments([card.dataset.documentPhoto]);
  if(ev.target.closest('#documents-return-many'))return returnDocuments([...documentsPicked]);
+ if(ev.target.closest('#documents-select-all')){for(const it of documentsHidden?.items||[])documentsPicked.add(it.photo);return drawDocuments()}
+ if(ev.target.closest('#documents-clear')){documentsPicked.clear();return drawDocuments()}
  if(ev.target.closest('#documents-hidden-more'))return loadDocuments(navigation,documentsHidden?.items?.length||0);
  if(ev.target.closest('#documents-waiting-open')){heldKind='document';heldOffset=0;heldSelected.clear();location.hash='#admin-held';return}
 });
@@ -6535,5 +6559,5 @@ $('#admin-documents')?.addEventListener('change',ev=>{
  const id=box.closest('[data-document-photo]').dataset.documentPhoto;
  if(box.checked)documentsPicked.add(id);else documentsPicked.delete(id);
  box.closest('article').classList.toggle('picked',box.checked);
- $('#documents-return-many').hidden=!documentsPicked.size;
+ documentsSelection();
 });
