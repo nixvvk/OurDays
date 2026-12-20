@@ -11,6 +11,17 @@ verified: cc7e665
 
 The admin page (`/admin.html`, Ukrainian `/admin-uk.html`) is where an administrator sorts photos that wait for a decision, restores what was hidden, deletes for good, fixes photo dates, edits private home places and grouping rules, reviews who sent each import, and manages the family list, album settings, design template, backup and administrator accounts. Everything on it needs a sign-in.
 
+## Finding a tool
+
+The menu stays in place on a computer. On a phone, open **All tools**. Choose a section, then use the links above its heading. Browser Back and Forward revisit a screen without submitting an answer.
+
+- **To review** opens Overview, Sort imports, Privacy check and Documents.
+- **People & pets** keeps People, Pets and All profiles together. Return to People in the same tab to resume a group. If the faces have changed, check them again. Signing out clears the selection. Links to Quick setup or All groups still open that particular view.
+- **Events & trips** opens Homes and trips, Similar photos (including stacks) and Event covers.
+- **Highlights** also gives access to Music.
+- **Hidden photos** and **Change history** have their own entries.
+- **Other tools** groups Training, Rotate photos, Fix dates, settings, administrators, removed events, backup and preview limits.
+
 ## Following an import
 
 Open **Overview** for file checks and album-wide organization. If the server briefly goes offline during an update, progress polling waits and retries. The page never resubmits an edit. Each bar counts distinct photos in unfinished batches for that stage. A photo in two open batches for the same stage counts once and is finished when both checks have passed it. The numbers can fall as batches close. Checking photos for covers counts candidate pictures. It does not count events or selected covers. When processing finishes, the bars disappear. Album totals count visible pictures and events. Sort imports and file errors show the current queues across imports. Time estimates need recent samples for all unfinished stages. Pauses, restarts or new work can change the estimate. A sender who closed the app before upload finished may need to resume. After a failure, check Training or Import history.

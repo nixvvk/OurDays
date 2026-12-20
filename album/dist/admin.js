@@ -44,7 +44,7 @@ function showLogin(message=''){
  }
  clearTimeout(importPoll);importSession++;processingFailures=[];renderRunProgress([]);renderProcessing(null);
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);clearTimeout(overviewScanTimer);
- resetPeople();heldChecked.clear();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();
+ peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();
  resetCoversTraining();
  heldOffset=0;heldKind='all';coverState=null;coverOpen=0;seriesContinue=0;seriesShown='';seriesKeep.clear();held=null;review=null;data=null;
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
@@ -2437,11 +2437,11 @@ async function recognitionClick(r,action){
  }
 }
 
-const reviewParams = new URLSearchParams(location.search);
+let reviewParams = new URLSearchParams(location.search);
 if(location.hash==='#admin-held'&&['document','sensitive'].includes(reviewParams.get('sort')))heldKind=reviewParams.get('sort');
 const eventReview = reviewParams.has('event');
 // People review is a focused part of the signed-in admin page.
-const peopleMode = !eventReview && reviewParams.has('people');
+let peopleMode=false,peopleResume=null;
 const peopleWork = $('#people-work');
 const peoplePath = '/api/admin/people';
 let peopleState = null, peopleBusy = false, peopleSession = 0;
@@ -2477,14 +2477,64 @@ function resetPeople(){
  $('#people-note').textContent='';
 }
 
-if(peopleMode){
- document.body.classList.add('people-mode');
- // Reuse the same verification panel and audited write path in personal rounds.
- peopleWork.append($('#training-error'),$('#training-autoname'),$('#training-other-faces'));
- $('.admin-main h1').textContent='People';
- const back=$('header a.private');
- back.textContent='Back to admin';
- back.href=location.pathname;
+// Move the three shared panels, preserving their listeners and their exact Training positions.
+const panelSlots=new Map();
+function seatPeople(open){
+ if(open===peopleMode)return;
+ peopleMode=open;
+ resetFacesTraining();
+ $('#training-error').textContent='';
+ if(open){
+  for(const id of ['training-error','training-autoname','training-other-faces']){
+   const panel=$('#'+id),slot=document.createComment(id);
+   panel.before(slot);panelSlots.set(panel,slot);peopleWork.append(panel);
+  }
+ }else{
+  for(const [panel,slot] of panelSlots)slot.replaceWith(panel);
+  panelSlots.clear();
+ }
+}
+function rememberPeople(){
+ const state=peopleState;
+ if(state&&!peopleBusy){
+  const {view,person,offset,card}=state;
+  peopleResume={view,person,offset,card,scroll:window.scrollY,results:!!recognition?.results,
+   name:$('#people-name').value,choice:[...document.querySelectorAll('#people-grid input:checked')].map(b=>b.value)};
+ }else peopleResume=null;
+ resetRecognition();resetPeople();seatPeople(false);
+}
+function resumeCard(saved,state){
+ return saved.view===state.view&&saved.person===state.person&&saved.offset===state.offset&&
+  JSON.stringify(saved.card)===JSON.stringify(state.card);
+}
+async function openPeople(version){
+ const request=reviewParams.get('people')||'1';
+ const saved=request==='1'?peopleResume:null;
+ const unavailable=$('#people-unavailable');
+ unavailable.hidden=true;
+ seatPeople(true);
+ if(indexReadyForReview){
+  const initial=request==='discover'?'people':['checks','guided'].includes(request)?request:'start';
+  await loadPeople(saved?.view||initial,saved?.person||'',saved?.offset||0);
+ }
+ if(version!==navigation)return;
+ const state=peopleState;
+ if(!state){
+  unavailable.querySelector('span').textContent=$('#admin-status').textContent||
+   'Check face recognition in Album settings. You can still review pets and edit profiles.';
+  unavailable.hidden=false;
+  return;
+ }
+ const same=saved&&resumeCard(saved,state);
+ if(saved&&state.card&&state.view!=='checks'){
+  for(const box of document.querySelectorAll('#people-grid input'))box.checked=same&&saved.choice.includes(box.value);
+  if(same)$('#people-name').value=saved.name;
+  else $('#people-retry').textContent='The group changed. Check the faces before confirming.';
+  updatePeopleSelection();
+ }
+ const ready=state.guided?.ready&&!state.refreshing&&state.view==='guided';
+ startRecognition('people',saved?saved.results:request==='results'||(request==='1'&&ready));
+ if(same)return saved.scroll;
 }
 
 const relativeNames=new Map();
@@ -3823,6 +3873,8 @@ const workspace = $('#admin-workspace'), view = $('#care-view'), menu = $('#care
 let activeTool = '', navigation = 0, refreshTimer, familyChecked=false;
 function destination(){
  const key = location.hash.slice(1).replace(/^admin-/,'');
+ if(key==='tools')return key;
+ if(!key&&reviewParams.has('people'))return 'people';
  if(tools.has(key) && key!=='people' && key!=='discover')return key;
  if(key==='old-photos')return 'dates';
  if(key==='places')return 'homes';
@@ -3835,14 +3887,52 @@ function toggleTools(open){
  $('#care-rail').classList.toggle('expanded',open);
 }
 menu.onclick=()=>toggleTools(menu.getAttribute('aria-expanded')!=='true');
-$('#care-tools').addEventListener('click',ev=>{
- const a=ev.target.closest('a');
- if(!a)return;
- toggleTools(false);
- if(a.hash===location.hash && a.hash) {
-  ev.preventDefault();
-  focusTool();
+function updateMenus(key){
+ const section=key==='stacks'?'series':key;
+ const group=tools.get(section)?.closest('[data-topics]')?.dataset.topics||'more';
+ for(const link of document.querySelectorAll('#care-tools [data-area]')){
+  if(link.dataset.area===group)link.setAttribute('aria-current','page');
+  else link.removeAttribute('aria-current');
  }
+ for(const nav of document.querySelectorAll('[data-topics]')){
+  nav.hidden=nav.dataset.topics!==group||['tools','hidden','history'].includes(key);
+ }
+}
+function directory(){
+ const list=$('#tool-directory');
+ list.replaceChildren();
+ for(const [label,keys] of [
+  ['Check and correct',['training','turns','dates']],
+  ['Manage the album',['settings','accounts','limits']],
+  ['Restore and protect',['removed','backup']]
+ ]){
+  const group=document.createElement('section'),title=document.createElement('h3');
+  title.textContent=label;group.append(title);
+  for(const key of keys){
+   const link=(tools.get(key)||$('[href="/known-limits.txt"]')).cloneNode(true);
+   link.removeAttribute('data-tool');link.removeAttribute('aria-current');group.append(link);
+  }
+  list.append(group);
+ }
+}
+// Handle only ordinary clicks inside this admin document. Leave modifiers, downloads,
+// language changes, the album and the event-specific review to the browser.
+let displayedAddress='';
+function followAddress(){
+ if(workspace.hidden||eventReview||displayedAddress===location.href)return;
+ openTool(true);
+}
+workspace.addEventListener('click',ev=>{
+ if(eventReview||ev.defaultPrevented||ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;
+ const a=ev.target.closest('a[href]');
+ if(!a||a.target||a.hasAttribute('download'))return;
+ const url=new URL(a.getAttribute('href'),location.origin+location.pathname);
+ if(url.origin!==location.origin||url.pathname!==location.pathname||url.searchParams.has('event'))return;
+ if(!url.hash.startsWith('#admin-')&&!url.searchParams.has('people'))return;
+ ev.preventDefault();toggleTools(false);
+ if(url.href===location.href){focusTool();return}
+ history.pushState(null,'',url.href);
+ followAddress();
 });
 document.addEventListener('keydown',ev=>{
  if(ev.key==='Escape' && !document.querySelector('dialog[open]') && menu.getAttribute('aria-expanded')==='true'){
@@ -3871,9 +3961,8 @@ function message(text,retry=false){
 }
 $('#care-state button').onclick=()=>openTool(true);
 $('#care-refresh').onclick=()=>openTool(true);
-window.addEventListener('hashchange',()=>{
- if(!workspace.hidden&&!eventReview&&!peopleMode)openTool(true);
-});
+window.addEventListener('popstate',followAddress);
+window.addEventListener('hashchange',followAddress);
 
 // Decide the next useful step from the server's actual state. The People
 // queue is optional. A large recognition backlog never blocks the album.
@@ -4010,7 +4099,7 @@ function drawOverview(library,inbox,groups,copy){
  $('#care-explain').textContent=next.key==='held'?'These photos are still private. Add the ones you want everyone to see, or set them aside.':next.key==='review'?'Some photos may be private. Check which ones your family can see.':next.description;
  const go=$('#care-go');go.href=careLink(next.key);go.querySelector('span').textContent=next.action;
  go.onclick=next.key==='refresh'?ev=>{ev.preventDefault();openTool(true)}:null;
- tools.get('people').hidden=!indexReadyForReview || inbox?.people==null;
+ tools.get('people').hidden=!indexReadyForReview;
  const list=$('#care-tasks');
  list.replaceChildren();
  for(const task of rows){
@@ -6083,7 +6172,14 @@ async function openTool(move=false){
  tabRequest?.abort();
  tabRequest=typeof AbortController==='function'?new AbortController():null;
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);clearTimeout(overviewScanTimer);
+ displayedAddress=location.href;
+ reviewParams=new URLSearchParams(location.search);
  const key=destination(),panel=$('#admin-'+key);
+ if(activeTool==='people')rememberPeople();
+ let scroll;
+ if(key==='held'&&['document','sensitive'].includes(reviewParams.get('sort'))){
+  heldKind=reviewParams.get('sort');heldOffset=0;heldChecked.clear();heldSelected.clear();
+ }
  const changed=key!==activeTool;
  if(changed)heldRequest?.abort();
  if(changed&&activeTool==='held'&&privateTab(heldKind)){
@@ -6097,7 +6193,7 @@ async function openTool(move=false){
  if(changed&&activeTool==='settings')restoreSavedDesign();
  $('#care-saved').hidden=true;
  activeTool=key;
- toggleTools(false);
+ toggleTools(false);updateMenus(key);
  for(const [id,link] of tools){
   if(id===key||(id==='series'&&key==='stacks'))link.setAttribute('aria-current','page');
   else link.removeAttribute('aria-current');
@@ -6112,6 +6208,8 @@ async function openTool(move=false){
  if(changed)window.scrollTo({top:0,behavior:'instant'});
  try{
   switch(key){
+   case 'tools':directory();break;
+   case 'people':scroll=await openPeople(version);break;
    case 'overview':await overview(version);break;
    case 'training':await loadTraining(true);break;
    case 'review':await loadReview();break;
@@ -6152,6 +6250,7 @@ async function openTool(move=false){
   view.hidden=false;
   message('');
   if(changed||move)focusTool();
+  if(scroll)window.scrollTo({top:scroll,behavior:'instant'});
  }catch(err){
   if(isAbortError(err)||version!==navigation)return;
   view.hidden=true;
@@ -6175,24 +6274,6 @@ async function load(){
  await optionalTools();
  if(entering!==navigation)return;
  document.body.classList.add('signed-in');
- if(peopleMode){
-  $('#sign-in-hint').hidden=true;
-  $('#admin-login').hidden=true;
-  $('#admin-workspace').hidden=false;
-  $('#admin-logout').hidden=false;
-  $('#admin-status').textContent='';
-  const view=reviewParams.get('people');
-  if(!indexReadyForReview){
-   location.replace(location.pathname+'#admin-settings');
-   return;
-  }
-  await loadPeople(view==='discover'?'people':['checks','guided'].includes(view)?view:'start');
-  if(entering===navigation&&peopleState){
-   const ready=peopleState.guided?.ready&&!peopleState.refreshing&&peopleState.view==='guided';
-   startRecognition('people',view==='results'||(view==='1'&&ready));
-  }
-  return;
- }
  if (eventReview) {
   const focus=reviewParams.get('focus')||'';
   await loadSeries(focus);
@@ -6215,7 +6296,7 @@ async function load(){
  await openTool();
 }
 // "Stacks of similar photos": the album shows one photo of a stack. A click on another photo shows that one instead.
-let stacks=null;const stackFocus=new URLSearchParams(location.search).get('stack')||'';
+let stacks=null;
 const stackMark='<strong>Shown in the album</strong>';
 function stackCard(s){return `<div class="stack-row" data-stack="${esc(s.id)}"><p class="muted">${esc(fmt(s.date))} · ${esc(Locale.content(s.eventTitle)||'Untitled')}</p><div class="stack-frames">${s.photos.map(p=>`<button type="button" class="stack-frame${p.shown?' shown':''}" data-photo="${esc(p.id)}"><img loading="lazy" decoding="async" src="${esc(p.preview)}" alt="">${p.shown?stackMark:''}</button>`).join('')}</div><div class="stack-acts"><button type="button" class="text-button" data-stack-act="separate">Show all separately</button><button type="button" class="text-button" data-stack-act="hide">Hide the others</button></div></div>`}
 function renderStacks(append){
@@ -6227,6 +6308,7 @@ function renderStacks(append){
 async function loadStacks(offset=0){
  const version=navigation;
  let next;
+ const stackFocus=reviewParams.get('stack')||'';
  try{next=await api('/api/admin/stacks?offset='+offset+(stackFocus?'&focus='+encodeURIComponent(stackFocus):''),undefined,tabSignal())}
  catch(err){if(isAbortError(err)||version!==navigation)return;if(err.status!==404)throw err;next={available:false,total:0,tucked:0,offset:0,stacks:[]}}
  if(version!==navigation)return;
