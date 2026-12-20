@@ -65,6 +65,11 @@ const HighlightEditor=(()=>{
     ${button('open','Відкрити добірку',false,'data-id="'+esc(h.id)+'"')}</article>`).join('')}</div>
     ${shows.length?'':'<p>Виберіть людей або тварин, дати й музику. В альбомі та на телевізорі видно лише затверджені добірки.</p>'}`;
  }
+ function fitLength(form){
+  const {minutes,fitMusic}=form.elements;
+  if(fitMusic.checked&&!minutes.validity.valid)minutes.value=minutes.defaultValue;
+  minutes.disabled=fitMusic.checked;
+ }
  function trackSelection(){
   const box=$('#hl-tracks');
   box.innerHTML=playlist.map((id,i)=>`<li><span>${esc(audioLabel(library.find(t=>t.id===id)))}</span>
@@ -74,6 +79,7 @@ const HighlightEditor=(()=>{
   const input=$('#hl-form').elements.fitMusic;
   if(!playlist.length)input.checked=false;
   input.disabled=!playlist.length;
+  fitLength(input.form);
   $('#hl-total').textContent=playlist.length?'Тривалість музики'+' · '+trackTime(playlist.reduce((a,id)=>a+library.find(t=>t.id===id).seconds,0)):'';
   if(library.length)$('#hl-add-track').disabled=playlist.length>=10;
  }
@@ -132,6 +138,12 @@ const HighlightEditor=(()=>{
 
  function summary(h){
   const s=h.summary;
+  if(h.fitMusic&&s.found&&!s.used&&s.musicSeconds<h.timing.title+h.timing.end+(h.yearCards?h.timing.year:0)+h.timing.photo){
+   return `<div class="hl-box hl-result">
+    <strong>Музика закоротка навіть для першого фото</strong>
+    <p>Тривалість музики · ${trackTime(s.musicSeconds)}</p>
+    <p>Додайте довшу композицію або вимкніть припасування до музики в редакторі.</p></div>`;
+  }
   const verdict={none:'Відповідних фото немає',few:'Фото менше, ніж заплановано',many:'Вибрано найкращі фото',ok:'Фото достатньо'};
   return `<div class="hl-box hl-result">
    <strong>${verdict[s.verdict]}</strong>
@@ -295,6 +307,7 @@ const HighlightEditor=(()=>{
  });
  screen.addEventListener('input',e=>{
   const f=e.target;
+  if(f.name==='fitMusic')fitLength(f.form);
   if(f.name==='occasion'&&f.value==='events')$('#hl-include').open=true;
   if(['from','to','search'].includes(f.name))events();
   if(f.name==='event'){
