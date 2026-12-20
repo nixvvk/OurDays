@@ -1,6 +1,7 @@
 """Private, persistent upload staging and album overlay; no cloud image services."""
 import copy, datetime as dt, hashlib, io, json, math, os, re, shutil, sqlite3
 import subprocess, threading, time, unicodedata, uuid, warnings
+from collections import namedtuple
 from contextlib import closing, nullcontext, suppress
 from pathlib import Path
 from PIL import Image, ImageFilter, ImageOps, ImageStat, IptcImagePlugin
@@ -947,6 +948,8 @@ class PrivacyGate:
    except (OSError,ValueError,RecursionError,subprocess.SubprocessError):pass
    self.close()
    return 'unavailable'
+
+_CountryMap=namedtuple('_CountryMap','stamp features names shapes')
 
 class UploadStore:
  screening=None
@@ -2204,13 +2207,17 @@ class UploadStore:
    score=similarity(fp,other)
    if score is not None and score<REMOVED_SIMILARITY:return ident
   return None
- def load_world(self):
-  """The map of countries from the site folder; read again when a deploy replaces the file."""
-  path=self.webroot/'world.json';stamp=path.stat().st_mtime_ns if path.exists() else 0
-  if getattr(self,'world_stamp',None)!=stamp:
-   self.world=json.loads(path.read_text(encoding='utf-8')).get('features',[]) if stamp else [];self.world_stamp=stamp;self.world_names={f['properties']['name'] for f in self.world}
+ def _country_map(self):
+  """Share only complete maps. An import may read while another request builds the outlines."""
+  path=self.webroot/'world.json'
+  try:stamp=path.stat().st_mtime_ns
+  except FileNotFoundError:stamp=None
+  world=getattr(self,'_world',None)
+  if world is None or world.stamp!=stamp:
+   features=json.loads(path.read_text(encoding='utf-8')).get('features',[]) if stamp is not None else []
+   names={f['properties']['name'] for f in features}
    shapes=[]
-   for feature in self.world:
+   for feature in features:
     name=feature['properties']['name']
     g=feature['geometry'];parts=[g['coordinates']] if g['type']=='Polygon' else g['coordinates']
     for rings in parts:
@@ -2223,18 +2230,21 @@ class UploadStore:
       hx=[pt[0] for pt in h];hy=[pt[1] for pt in h]
       holes.append(((min(hx),min(hy),max(hx),max(hy)),h))
      shapes.append((name,(min(ox),min(oy),max(ox),max(oy)),outer,holes))
-   self.world_shapes=shapes
-  return self.world
+   world=_CountryMap(stamp,features,names,shapes)
+   self._world=world
+  return world
+ def load_world(self):
+  return self._country_map().features
  def country(self,photo):
   if 'lat' not in photo:return ''
-  self.load_world()
+  shapes=self._country_map().shapes
   x,y=photo['lon'],photo['lat']
-  for name,(x0,y0,x1,y1),outer,holes in self.world_shapes:
+  for name,(x0,y0,x1,y1),outer,holes in shapes:
    if not (x0<=x<=x1 and y0<=y<=y1):continue
    if point_inside(x,y,outer) and not any(hx0<=x<=hx1 and hy0<=y<=hy1 and point_inside(x,y,h) for (hx0,hy0,hx1,hy1),h in holes):return name
   # The outlines are coarse and cut off points on the coast (much of a seaside city): take the nearest outline within COAST_KM.
   best=(COAST_KM,'');kx=111.32*math.cos(math.radians(y));reach=COAST_KM/111.32+.01
-  for name,(x0,y0,x1,y1),ring,_ in self.world_shapes:
+  for name,(x0,y0,x1,y1),ring,_ in shapes:
    if y0-reach>y or y1+reach<y:continue
    if not (x0<=x<=x1) and abs(x0-x)>5 and abs(x1-x)>5:continue
    for i in range(len(ring)-1):
@@ -2246,7 +2256,7 @@ class UploadStore:
     if d<best[0]:best=(d,name)
   return best[1]
  def country_names(self):
-  self.load_world();return self.world_names
+  return self._country_map().names
  def country_from_place(self,place):
   last=(place or '').rsplit(',',1)[-1].strip()
   return last if last in self.country_names() else ''
@@ -3007,13 +3017,13 @@ class UploadStore:
   if bkey!=self.base_key or self._base_state is None or self._base_state[0]!=bkey:
    self._base_events()
    bkey=self.base_key
-  self.load_world()
+  world_stamp=self._country_map().stamp
   if revs is None or 'revision.uploads' not in revs or 'revision.grouping' not in revs:
    return None
   store=getattr(self,'edits_store',None)
   if store is not None and ('revision.edits' not in revs or 'revision.holds' not in revs):
    return None
-  return (bkey,self.world_stamp,revs.get('generation'),revs['revision.uploads'],revs['revision.grouping'],
+  return (bkey,world_stamp,revs.get('generation'),revs['revision.uploads'],revs['revision.grouping'],
           revs.get('revision.edits') if store is not None else None,
           revs.get('revision.holds') if store is not None else None)
  def _build_events_on(self,db):

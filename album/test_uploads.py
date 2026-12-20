@@ -985,6 +985,48 @@ class CoastalCountryTests(unittest.TestCase):
   (web/'world.json').write_text(json.dumps({'features':[{'properties':{'name':'Аland'},'geometry':{'type':'Polygon','coordinates':square(0,0)}},{'properties':{'name':'Bland'},'geometry':{'type':'Polygon','coordinates':square(1.2,0)}}]}),encoding='utf-8')
   self.store=UploadStore(web,root/'db.sqlite3',lambda p:{'suspected':False,'reason':''},False)
  def tearDown(self):self.store.close();self.tmp.cleanup()
+ def test_country_during_first_map_load(self):
+  from concurrent.futures import ThreadPoolExecutor
+  from unittest.mock import patch
+  started,release=threading.Event(),threading.Event()
+  class PausedFeature(dict):
+   def __getitem__(self,key):
+    if key=='geometry':
+     started.set()
+     if not release.wait(5):raise TimeoutError('First map read was not released')
+    return super().__getitem__(key)
+  text=(self.store.webroot/'world.json').read_text(encoding='utf-8')
+  first=json.loads(text)
+  first['features'][0]=PausedFeature(first['features'][0])
+  with patch('hosting.uploads.json.loads',side_effect=[first,json.loads(text)]),ThreadPoolExecutor(1) as pool:
+   names=pool.submit(self.store.country_names)
+   try:
+    self.assertTrue(started.wait(5))
+    self.assertEqual(self.store.country({'lat':.5,'lon':1.5}),'Bland')
+   finally:release.set()
+   self.assertIn('Bland',names.result())
+ def test_failed_map_build_can_retry_the_same_file(self):
+  from unittest.mock import patch
+  broken={'features':[{'properties':{'name':'Incomplete'}}]}
+  with patch('hosting.uploads.json.loads',return_value=broken),self.assertRaises(KeyError):
+   self.store.country_names()
+  self.assertEqual(self.store.country({'lat':.5,'lon':1.5}),'Bland')
+  self.assertNotIn('Incomplete',self.store.country_names())
+ def test_country_and_names_follow_replaced_and_missing_map(self):
+  import os
+  path=self.store.webroot/'world.json'
+  photo={'lat':.5,'lon':1.5}
+  self.assertEqual(self.store.country(photo),'Bland')
+  stamp=path.stat().st_mtime_ns+2_000_000_000
+  path.write_text(path.read_text(encoding='utf-8').replace('Bland','Newland'),encoding='utf-8')
+  os.utime(path,ns=(stamp,stamp))
+  self.assertEqual(self.store.country(photo),'Newland')
+  self.assertIn('Newland',self.store.country_names())
+  self.assertNotIn('Bland',self.store.country_names())
+  path.unlink()
+  self.assertEqual(self.store.country_names(),set())
+  self.assertEqual(self.store.country(photo),'')
+  self.assertEqual(self.store.load_world(),[])
  def test_inside_just_outside_and_far(self):
   c=lambda lat,lon:self.store.country({'lat':lat,'lon':lon})
   self.assertEqual(c(.5,.5),'Аland');self.assertEqual(c(.5,-.05),'Аland')

@@ -314,7 +314,7 @@ The service has no `quarantine` folder. A file that is held, set aside or refuse
 | `assets/` | Page scripts and styles, and the first archive's JSON files. |
 | `media/` | The photos of the first archive. |
 | `family-settings.json` | The family settings without homes. |
-| `world.json` | Country outlines, read by the service to name countries. |
+| `world.json` | Country outlines used to name countries. Imports and album views read a complete set of names and outlines together, including after the map file changes. |
 
 The service reads this folder and never writes to it. "Delete for good" of an archive photo leaves its files here.
 
