@@ -8790,6 +8790,48 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.request(api)[1]['homes'],rule['homes'])
   self.assertEqual(self.request(api+'/undo',{'undo':r['undo']})[0],200)
   self.assertEqual(trips(),prior)
+ def test_trip_names_rename_album_named_trips_with_covers_stacks_or_other_edits(self):
+  # On a real album almost every trip had a cover vote, a series, stacked shots or a saved edit, and Update trip
+  # names counted all of them as titles the family had changed. Only a title a person gave is kept now.
+  from hosting import trip_places
+  from hosting.uploads import save_homes
+  from test_uploads import photo_at
+  u=self.server.uploads
+  u.processing_handlers.clear()
+  save_homes(u.db,{'homes':[]})
+  for day,seed,place in [(1,3,(10.0,-30.0)),(2,9,(10.02,-30.01)),(8,14,(12.0,-32.0)),(20,15,(12.01,-32.0))]:
+   self.finished_import([photo_at(seed,f'2020-06-{day:02d}T08:00:00',place)])
+  self.login()
+  api='/api/admin/homes'
+  rule={'homes':[{'name':'Nest','id':'sample','place':'','lat':30.0,'lon':-30.0}],
+        'grouping':{'weeklyHomeGroups':True,'awayKm':100,'bridgeKm':300}}
+  fixture=trip_places.Gazetteer(TRIP_PLACES)
+  with patch.object(trip_places,'gazetteer',lambda path=None:None):
+   code,p=self.request(api+'/preview',rule);self.assertEqual(code,200,p)
+   self.assertEqual(self.request(api+'/apply',dict(rule,ticket=p['ticket']))[0],200)
+  trips={e['start']:e for e in u.events() if e.get('kind')=='trip' and not e.get('deleted')}
+  self.assertEqual(sorted(trips),['2020-06-01','2020-06-08','2020-06-20'])
+  seaside,hill,late=trips['2020-06-01'],trips['2020-06-08'],trips['2020-06-20']
+  with opened(self.server.store.db) as db:
+   db.execute("INSERT INTO event_cover_vote(event,photo,delta,actor) VALUES(?,?,'{}','Lia')",(seaside['id'],seaside['photos'][0]['id']))
+   db.execute("INSERT INTO photo_stacks(id,event,cover,alternate,batch) VALUES('s1',?,?,?,'b1')",(seaside['id'],seaside['photos'][0]['id'],seaside['photos'][-1]['id']))
+  # A saved edit without a title (here a note) keeps the photos, not the name; a title a person wrote is kept.
+  self.server.store.save(hill['id'],{'revision':0,'notes':'Picnic'})
+  self.server.store.save(late['id'],{'revision':0,'title':'Our walk'})
+  with patch.object(trip_places,'gazetteer',lambda path=None:fixture):
+   code,p=self.request(api+'/names/preview',{});self.assertEqual(code,200,p)
+   self.assertEqual((p['renamed'],p['manual']),(2,1))
+   self.assertEqual(sorted(c['id'] for c in p['changes']),sorted([seaside['id'],hill['id']]))
+   # A background pass between the preview and Apply does not refuse it when the same renames are due.
+   with opened(u.db) as db:db.execute("INSERT INTO settings VALUES('revision.covers','5','') ON CONFLICT(key) DO UPDATE SET value=value+1")
+   code,r=self.request(api+'/names/apply',{'ticket':p['ticket']});self.assertEqual(code,200,r)
+  shown={e['id']:e['title'] for e in u.events()}
+  self.assertEqual(shown[seaside['id']],'Seaside · 1–2 June 2020')
+  self.assertTrue(shown[hill['id']].startswith('Hillview · '))
+  self.assertEqual(shown[late['id']],'Our walk')
+  public={e['id']:e['title'] for e in self.request('/api/library/year/2020')[1]['events']}
+  self.assertEqual(public[hill['id']],shown[hill['id']])
+  self.assertEqual(public[late['id']],'Our walk')
  def test_trip_names_by_city_with_preview_apply_undo_and_later_regroup(self):
   from hosting import trip_places
   from hosting.uploads import save_homes
