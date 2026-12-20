@@ -180,21 +180,6 @@
  </section>
  <section id="admin-overview" hidden>
   <div class="care-title"><div><h2>Огляд альбому</h2><p id="care-totals"></p></div><a class="care-add" href="/upload-uk.html"><span aria-hidden="true">+</span> Додати фото</a></div>
-  <div id="care-scans" class="scan-summary" role="status" hidden></div>
-  <details id="photo-counts">
-   <summary>Як підраховано фото</summary>
-   <div role="status" id="photo-count-status"></div>
-   <dl id="photo-count-list" hidden></dl>
-   <p class="muted">Кожен видимий знімок у серії враховано. Серед опублікованих завантажень можуть бути приховані фото та фото з видалених подій.</p>
-  </details>
-  <section id="album-processing" class="training-summary" hidden aria-labelledby="processing-title">
-   <div role="status"><h3 id="processing-title" class="training-summary-lead"></h3><p id="processing-note" class="muted"></p></div>
-   <p id="processing-scope" class="muted" hidden>Перевірено фото в незавершених пакетах. На кожному етапі знімок враховується лише раз. Готові пакети зникають зі списку.</p>
-   <div id="processing-stages"></div>
-   <div class="task-links" id="processing-outcome" hidden></div>
-   <button id="processing-notify" type="button" class="text-button" hidden></button>
-  </section>
-  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="/uk.html">Відкрити альбом</a><button type="button" class="text-button" id="training-summary-review" hidden></button><button type="button" class="text-button" id="training-summary-retry" hidden>Повторити невдалі завдання</button></div></div>
   <div class="care-feature">
    <svg class="care-coast" viewBox="0 0 460 244" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
  <defs>
@@ -240,6 +225,21 @@
 
    <div class="care-suggestion"><p class="eyebrow" id="care-kicker"></p><h3 id="care-action"></h3><p id="care-explain"></p><a id="care-go" class="primary"><span></span><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a></div>
   </div>
+  <div id="care-scans" class="scan-summary" role="status" hidden></div>
+  <details id="photo-counts">
+   <summary>Як підраховано фото</summary>
+   <div role="status" id="photo-count-status"></div>
+   <dl id="photo-count-list" hidden></dl>
+   <p class="muted">Кожен видимий знімок у серії враховано. Серед опублікованих завантажень можуть бути приховані фото та фото з видалених подій.</p>
+  </details>
+  <section id="album-processing" class="training-summary" hidden aria-labelledby="processing-title">
+   <div role="status"><h3 id="processing-title" class="training-summary-lead"></h3><p id="processing-note" class="muted"></p></div>
+   <p id="processing-scope" class="muted" hidden>Перевірено фото в незавершених пакетах. На кожному етапі знімок враховується лише раз. Готові пакети зникають зі списку.</p>
+   <div id="processing-stages"></div>
+   <div class="task-links" id="processing-outcome" hidden></div>
+   <button id="processing-notify" type="button" class="text-button" hidden></button>
+  </section>
+  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="/uk.html">Відкрити альбом</a><button type="button" class="text-button" id="training-summary-review" hidden></button><button type="button" class="text-button" id="training-summary-retry" hidden>Повторити невдалі завдання</button></div></div>
   <div class="care-list-head"><h3>Упорядкуйте альбом</h3><button class="text-button" type="button" id="care-refresh">Оновити</button></div>
   <div id="care-tasks"></div><template id="care-upload-icon"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 15v4q0 2 2 2h14q2 0 2-2v-4M12 16V3M7 8l5-5 5 5"/></svg></template>
   <p id="care-optional">Альбом можна переглядати, навіть якщо залишилися справи.</p>
@@ -290,15 +290,16 @@
  </section>
 <section id="admin-documents" hidden><h2>Документи й знімки екрана</h2>
 <p class="muted">Фото, схожі на документи чи знімки екрана, не потрапляють до альбому, доки ви не вирішите. Тут нічого не видаляється, і будь-яке з них можна знову показати в альбомі.</p>
+<div class="documents-block"><h3>Чекають на рішення</h3><p id="documents-waiting-text" class="muted" role="status"></p><button type="button" class="primary" id="documents-waiting-open" hidden>Переглянути документи, що чекають</button></div>
 <div class="documents-block" id="documents-scan-panel"><h3>Перевірити всі фото знову</h3>
 <p class="muted" id="documents-scan-help">Ще раз перевірити всі фото в альбомі на документи й знімки екрана з урахуванням того, чого перевірка вже навчилася. Знайдене приховується як документи, доки ви не переглянете його нижче. Фото, щодо яких ви вже вирішили, не змінюються.</p>
 <div class="settings-actions"><button type="button" class="primary" id="documents-scan-start" disabled>Перевірити всі фото знову</button><button type="button" class="text-button" id="documents-scan-stop" hidden>Зупинити перевірку</button></div>
 <p id="documents-scan-status" role="status"></p><progress id="documents-scan-progress" hidden aria-labelledby="documents-scan-status"></progress>
 <p id="documents-scan-detail" class="muted"></p><p id="documents-scan-error" role="alert"></p></div>
-<div class="documents-block"><h3>Чекають на рішення</h3><p id="documents-waiting-text" class="muted" role="status"></p><button type="button" class="primary" id="documents-waiting-open" hidden>Переглянути документи, що чекають</button></div>
 <div class="documents-block"><h3>Приховані як документи</h3><p id="documents-hidden-status" class="muted" role="status"></p><div class="admin-event-head"><button type="button" class="text-button" id="documents-select-all" hidden>Вибрати всі показані</button><button type="button" class="text-button" id="documents-clear" hidden>Зняти вибір</button><button type="button" class="admin-restore" id="documents-return-many" hidden>Показати вибрані в альбомі</button></div><p id="documents-error" class="error" role="alert"></p><div id="documents-hidden-list" class="admin-grid"></div><button type="button" class="text-button" id="documents-hidden-more" hidden>Показати ще</button></div>
 </section>
 <section class="admin-review" id="admin-review" hidden><h2>Перевірка приватності</h2>
+<div class="task-links"><a href="?sort=sensitive#admin-held">Переглянути приватні імпортовані фото</a><a href="#admin-hidden">Усі приховані фото</a></div>
 <div class="held-group" id="exposure-panel">
 <div><strong>Перевірити весь альбом</strong>
 <p class="muted" id="exposure-help">Повторно перевірте всі видимі фото, зокрема вже переглянуті та додані після відновлення імпорту. Підозрілі фото одразу приховуються до вашого рішення. Нижчий поріг виявляє слабші сигнали й може приховати більше звичайних фото. Перевірка все одно може пропустити оголеність.</p>
@@ -315,6 +316,8 @@
 <p class="muted" id="review-empty" hidden>Немає фото для перевірки приватності.</p>
 <p class="muted">Перевірте позначку видимості. «Залишити за цією перевіркою» повертає фото до альбому, лише якщо немає інших причин його приховувати.</p><div id="admin-review-list"></div></section>
 <section class="admin-review" id="admin-held" hidden><h2>Розібрати імпорт</h2><p class="muted">Відкрийте й перевірте кожне приватне фото. Підтверджені фото можна додати разом. Відкладені фото не потраплять в альбом.</p>
+<details class="task-help"><summary>Де шукати фото?</summary>
+<p>Тут ви сортуєте нові фото. Щоб побачити позначені знімки, відкрийте приватний перегляд. Для вже перевірених фото з альбому відкрийте розділ <a href="#admin-hidden">Приховані фото</a>.</p></details>
 <div class="task-links"><a href="#admin-members">Зіставити імена з фототеки</a><a href="#admin-review">Перевірити приватність в альбомі</a><a href="/upload-uk.html">Додати відсутні дати</a><a id="name-old-photos" hidden href="#admin-old-photos">Імена й дати для старих фото</a></div>
 <a id="held-trips" href="#admin-homes" hidden></a>
 <p id="held-guidance" class="muted" hidden></p>
@@ -330,6 +333,10 @@
 <div class="admin-event-head"><p id="series-status" role="status"></p><button type="button" id="series-scan" class="text-button">Оновити групи</button><a id="series-switch-mode" hidden></a></div><button type="button" class="text-button" id="series-undo" hidden>Скасувати останнє рішення</button><button id="series-continue" class="primary" type="button" hidden>Продовжити</button><div id="series-current"></div></section>
 <section id="admin-hidden" hidden><h2>Приховані фото</h2><p class="muted">Ці фото бачать лише адміністратори. Виберіть фото, щоб повернути їх до альбому або вилучити назавжди.</p><div class="admin-toolbar"><p id="admin-summary" role="status"></p></div>
 <p id="admin-pending" class="admin-pending" hidden></p>
+<div id="hidden-filters" class="people-tabs" role="group" aria-label="Чому фото приховано"></div>
+<p class="notice-line" id="hidden-scope">Повернення фото тут скасує всі причини приховування. Його знову побачать усі, хто має доступ до альбому.</p>
+<details class="task-help"><summary>Як зняти лише одне обмеження?</summary>
+<p>Щоб залишити інші обмеження, відкрийте потрібний розділ перевірки. <a href="#admin-documents">Документи й знімки екрана</a> · <a href="#admin-review">Перевірка приватності</a></p></details>
 <div id="admin-years"></div></section>
 <section class="admin-review" id="admin-covers">
  <h2>Обкладинки подій</h2>

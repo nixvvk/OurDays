@@ -13,6 +13,11 @@ The admin page (`/admin.html`, Ukrainian `/admin-uk.html`) is where an administr
 
 ## Finding a tool
 
+Overview shows one suggested action above the remaining tasks. The totals and readiness checks are still available below. Sort imports covers photos waiting to enter the album. Privacy check and Documents can review photos again after import.
+
+In **Hidden photos**, choose a reason to narrow the list. A photo with two reasons appears under each but counts once in All. Older records can show **Reason not recorded**. Switching reasons clears the selection. Only All offers a whole-event return. Returning a photo from Hidden photos clears **every** reason for hiding it. To change one check, open its own review instead.
+
+
 The menu stays in place on a computer. On a phone, open **All tools**. Choose a section, then use the links above its heading. Browser Back and Forward revisit a screen without submitting an answer.
 
 - **To review** opens Overview, Sort imports, Privacy check and Documents.
@@ -73,9 +78,9 @@ The page is not indexed by search engines. The album page shows a number on its 
 
 ### Structure
 
-A rail lists the tools in three groups ("Organize", "Restore", "Manage"). The address hash (`#admin-held`, `#admin-hidden`, …) chooses the tool. Only the tool that is open is loaded, so a private thumbnail is not sent until its tool opens. A confirmation dialog (`askAdmin`) guards the actions marked "asks first" below. It is cancelled by closing it, by navigation or by an expired session, and only an explicit press of its button runs the action.
+The rail groups tools by task. Open All tools for the directory. The address hash (`#admin-held`, `#admin-hidden`, …) chooses the tool. Only the tool that is open is loaded, so a private thumbnail is not sent until its tool opens. A confirmation dialog (`askAdmin`) guards the actions marked "asks first" below. It is cancelled by closing it, by navigation or by an expired session, and only an explicit press of its button runs the action.
 
-Other ways in: `?people=1`, `?people=discover` and `?people=checks` open the people review on its own; `?event=<id>&year=<year>` opens the series review of one event (the link "Review similar photos" in an event window); `?stack=<id>` opens "Groups and covers" at one stack.
+Other ways in: `?people=1`, `?people=discover` and `?people=checks` open the people review in the workspace; `?event=<id>&year=<year>` opens the series review of one event (the link "Review similar photos" in an event window); `?stack=<id>` opens "Groups and covers" at one stack.
 
 ### Sections and buttons
 
