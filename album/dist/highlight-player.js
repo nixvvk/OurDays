@@ -56,12 +56,15 @@
   const audio=new Audio(),readout=q('.hl-transport span');
   const songs=show.tracks.map(track=>typeof track==='string'?options.tracks?.find(t=>t.id===track):track).filter(Boolean);
   const music={tracks:songs,musicEnd:show.musicEnd};
-  let looping=!!options.loop,lock=null,closed=false,paused=false,muted=false,ending=false,track=-1,job=0,request=0,playId=0,hideTimer;
+  let looping=!!options.loop,lock=null,closed=false,paused=false,muted=false,blocked=false,ending=false,track=-1,job=0,request=0,playId=0,hideTimer;
   let index=-1,frame=null,preload=null,position=frames.find(f=>f.kind==='photo'&&f.item.photo===options.start)?.start||0;
   let last=performance.now(),lastSync=-1;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
   sound.hidden=!songs.length;loop.hidden=!options.tv;
   const member=options.member||(key=>root.Locale?.member(key)||'');
+  function soundState(){
+   sound.textContent=muted||blocked?t('Sound on','Зі звуком'):t('Mute','Без звуку');
+  }
   function audioError(){
    if(closed||muted)return;
    note.textContent=t('Music unavailable. The show continues.','Музика недоступна. Показ триває.');
@@ -69,7 +72,7 @@
   function sync(force=false){
    if(!songs.length)return;
    const at=soundtrack(music,position);
-   if(!at||muted||paused||ending){
+   if(!at||muted||blocked||paused||ending){
     audio.pause();job++;playId++;
     if(!at)track=-1;
     return;
@@ -91,7 +94,13 @@
    }
    if(changed||force){
     const pending=++playId;
-    audio.play()?.catch(()=>{if(playId===pending&&!paused&&!ending)audioError()});
+    audio.play()?.catch(error=>{
+     if(closed||playId!==pending||paused||ending||muted)return;
+     if(error.name!=='NotAllowedError'){audioError();return}
+     blocked=true;soundState();reveal();
+     note.textContent=options.tv?t('Press OK for sound','Натисніть OK для звуку'):
+      t('Select Sound on to play the music.','Виберіть «Зі звуком», щоб увімкнути музику.');
+    });
    }
   }
   audio.onerror=audioError;
@@ -136,7 +145,7 @@
   }
   function reveal(){
    clearTimeout(hideTimer);stage.classList.remove('hl-quiet');
-   if(!paused&&!ending)hideTimer=setTimeout(()=>stage.classList.add('hl-quiet'),3500);
+   if(!paused&&!ending&&!blocked)hideTimer=setTimeout(()=>stage.classList.add('hl-quiet'),3500);
   }
   function pause(on){
    paused=on;last=performance.now();
@@ -189,23 +198,28 @@
    reveal();
    if(key==='exit')close();
    if(key==='toggle'){if(ending)seek(0);else pause(!paused)}
+   if(key==='play'){if(ending)seek(0);else if(paused)pause(false)}
+   if(key==='pause'&&!paused)pause(true);
    if(key==='prev')step(-1);
    if(key==='next')step(1);
    if(key==='start'){seek(0);if(paused)pause(false)}
    if(key==='loop'){looping=!looping;wake()}
    if(key==='sound'){
-    muted=!muted;sound.textContent=muted?t('Sound on','Зі звуком'):t('Mute','Без звуку');
-    note.textContent='';sync(true);
+    muted=blocked?false:!muted;blocked=false;soundState();
+    note.textContent='';sync(true);reveal();
    }
   }
   function keys(e){
-   if(options.tv&&['ArrowUp','ArrowDown'].includes(e.key)){
+   if(options.tv&&blocked&&(e.key==='Enter'||e.keyCode===13)){
+    e.preventDefault();e.stopImmediatePropagation();action('sound');return;
+   }
+   if(options.tv&&(['ArrowUp','ArrowDown'].includes(e.key)||[38,40].includes(e.keyCode))){
     e.preventDefault();e.stopImmediatePropagation();
-    if(e.key==='ArrowUp')action('loop');else action('start');
+    if(e.key==='ArrowUp'||e.keyCode===38)action('loop');else action('start');
     return;
    }
-   const key=({10009:'exit',461:'exit',37:'prev',39:'next',10252:'toggle',415:'toggle',19:'toggle'})[e.keyCode]||
-    ({Escape:'exit',XF86Back:'exit',Backspace:'exit',ArrowLeft:'prev',ArrowRight:'next',MediaPlayPause:'toggle',Home:'start'})[e.key]||
+   const key=({10009:'exit',461:'exit',37:'prev',39:'next',10252:'toggle',415:'play',19:'pause'})[e.keyCode]||
+    ({Escape:'exit',XF86Back:'exit',Backspace:'exit',ArrowLeft:'prev',ArrowRight:'next',MediaPlayPause:'toggle',MediaPlay:'play',MediaPause:'pause',Home:'start'})[e.key]||
     ((e.key==='Enter'||e.keyCode===13||e.key===' ')?(options.tv?'toggle':e.target.dataset.play||'toggle'):'');
    if(key){e.preventDefault();e.stopImmediatePropagation();action(key)}
    else if(options.tv){e.preventDefault();e.stopImmediatePropagation();reveal()}
