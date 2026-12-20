@@ -187,6 +187,11 @@ Highlights an administrator approved, newest first: `{"highlights": [{"id", "tit
 ### GET /api/highlights/<id>
 The same fields as one list entry, plus `items`: `[{"photo", "full", "thumb", "date", "year", "caption"?}]` in show order. `caption` is `{"person", "years"}` (a member id and an age in whole years), for highlights of one person with a known birthday; the page formats it. `404` for an unknown or unapproved highlight.
 
+A list entry and the single highlight also carry `video`, the download address below, when a video of the approved version exists and still shows exactly the photos family members see now.
+
+### GET /api/highlights/<id>/video
+The MP4 of the approved version, as a download (`Content-Disposition: attachment`, `Cache-Control: private, no-store`). `404` when there is none, when the highlight changed after the video was made, or when one of its photos was hidden since.
+
 ### GET /api/upload-media/<id>/<size>
 
 Shared access requires a visible, published picture. Private screening also applies to an unfinished upload. The `print` size returns a metadata-stripped print attachment under the same policy.
@@ -545,10 +550,14 @@ Request `{"revision"}`. Drops pending edits and returns to the approved version,
 Request `{"revision"}`. Deletes the highlight. Photos are never touched. Response `{"ok": true}`.
 
 #### POST /api/admin/highlights/<id>/render
-Request `{"revision", "quality"}` (`1080p` or `4k`). Answers `503` until video export arrives in a later step. `POST .../render/stop` and `POST .../render/delete` answer `{"render"}`.
+Request `{"revision", "quality"}` (`1080p` or `4k`). Starts making an MP4 of the approved version in the background and answers the highlight. `400` for a draft or a highlight with unapproved changes; `409 {"error", "busy"}` while another video is being made (one at a time for the whole album; `busy` is that highlight's id); `503` when ffmpeg is not installed on the album computer. The highlight's `render` is `{"state", "quality", "progress", "bytes", "revision", "download"?, "error"?}`: `state` is `none`, `running` (progress 0 to 1), `done`, `stale` (the highlight or one of its photos changed while or after it was made: no download), `failed` (also after the album restarted during a render). `download` is present only for a video that still matches.
+
+`POST .../render/stop` `{"revision"}` stops a running render and keeps no partial file. `POST .../render/delete` `{"revision"}` stops any render and deletes the video. Both answer the highlight.
+
+The video: H.264 (yuv420p) with AAC in MP4, `+faststart`, 1920×1080 or 3840×2160, photos fitted on black. A title card of 3 s, a year card of 2 s before each new year when `yearCards` is on, each photo for `secondsPerPhoto` with a 0.8 s crossfade inside that time, a slow zoom when `zoom` is on, age captions when `ageCaptions` is on, and an end card of 3 s. The music is the approved version's tracks one after another: `musicEnd` `loop` repeats them, `once` plays them once and then silence; the music fades out over the last 2 s. Without tracks the sound is silent. Frames are drawn again from the album's web copies (never the originals) and saved without metadata; the file carries no date, place or camera tags.
 
 #### GET /api/admin/highlights/<id>/video
-`404` until video export arrives.
+The MP4 as a download, on the same terms as the family address: `404` unless the video still matches the highlight and the photos family members see now.
 
 #### GET /api/admin/recognition/results
 Query `kind` (`people` or `pets`, default `people`). Response `{"revision", "scan", "members", "folds"}`.

@@ -57,6 +57,7 @@ Each upgrade can leave an older environment under `~/.ourdays-readers`. Keep the
 | [NudeNet 3.4.2](https://pypi.org/project/nudenet/3.4.2/) (`320n.onnx`, in the publisher's PyPI wheel) | Local exposure region checks | 12.2 MB | Unclear (PyPI says MIT; repo says GNU AGPL-3 — see [notices](../THIRD-PARTY-NOTICES.md#screening-detector)) |
 | Pinned Python wheels (`workers.lock`, `scripts/home_service/requirements.lock`) | Pillow, pillow-heif, NumPy, OpenCV, ONNX Runtime, Tokenizers | Included in ~3 GB space | See [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) |
 | Tesseract OCR + English data (`eng`) | Local text checks on documents (system package below) | OS package | Apache-2.0 |
+| ffmpeg and ffprobe (optional) | Saving highlights as MP4 videos and adding music for highlights (ffmpeg, with the ffprobe that comes with it) (system package below) | OS package | LGPL-2.1+ / GPL-2+, depending on the build |
 
 **Offline after setup.** Only `setup_readers.py` (and `scripts/album-service.py install` / `update`) contacts PyPI and Hugging Face. Once setup finishes, the running album server and both reader workers operate strictly offline on your home computer and never download models or send photos outside your home.
 
@@ -68,7 +69,13 @@ Install Tesseract with English for local text checks on documents.
 - Linux: `sudo apt install tesseract-ocr tesseract-ocr-eng`
 - Windows: the installer linked from the tesseract project's installation page. Afterwards `tesseract --version` must work in a new PowerShell window; if it does not, add its folder to PATH.
 
-After adding Tesseract, repeat setup and restart the album. Check **Admin → Is everything ready?** before importing. If a reader fails, the album still starts. A failed privacy reader keeps new uploads waiting. Without OCR, text is unchecked even though the visual and screenshot checks can still run. The server works offline after setup. To repair an installation repeat setup from this same virtual environment, then restart.
+Optional: install ffmpeg to save highlights as videos. It comes with ffprobe; the album uses both to add music for highlights. The album does not install ffmpeg itself: setup checks for it, records where it is, and tells you how to install it if it is missing. Without it the album works as usual; only video export and adding music are unavailable.
+
+- Mac: `brew install ffmpeg`
+- Linux: `sudo apt install ffmpeg`
+- Windows: a build linked from the ffmpeg download page. Afterwards `ffmpeg -version` must work in a new PowerShell window; if it does not, add its `bin` folder to PATH.
+
+After adding Tesseract or ffmpeg, repeat setup and restart the album. Check **Admin → Is everything ready?** before importing. If a reader fails, the album still starts. A failed privacy reader keeps new uploads waiting. Without OCR, text is unchecked even though the visual and screenshot checks can still run. The server works offline after setup. To repair an installation repeat setup from this same virtual environment, then restart.
 
 ## 2. Describe your family
 

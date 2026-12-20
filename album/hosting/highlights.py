@@ -50,6 +50,14 @@ def migrate(db):
                   seconds REAL NOT NULL,bytes INTEGER NOT NULL,format TEXT NOT NULL,added INTEGER NOT NULL)""")
 
 
+def _video():
+    try:
+        from . import highlight_video
+    except ImportError:
+        import highlight_video
+    return highlight_video
+
+
 def music_root(uploads):
     """Where music.py keeps the track files: `<uploads root>/music`."""
     return Path(uploads.root) / 'music'
@@ -320,7 +328,7 @@ def context(admin):
                 covered[o] = shown
     scores = {k: sum(w * x for w, x in zip(weights, v)) for k, v in values.items()}
     return dict(live=live, index=index, births=births, covered=covered, scores=scores, people=_people(admin, live),
-                tracks=tracks, words=occasion_words())
+                tracks=tracks, words=occasion_words(), renderer=_video().renderer(admin))
 
 
 def candidates(ctx, s):
@@ -493,7 +501,8 @@ def view(ctx, h, with_items=True):
     items = [i for i in h['items'] if i['photo'] in ctx['index']]
     pool = [c for c in candidates(ctx, s) if c['photo'] not in h['excluded']]
     out = dict(id=h['id'], revision=h['revision'], state=h['state'], **s, cover=h['cover'], excluded=h['excluded'],
-               pending=bool(h['pending']), rebuild=bool(h['rebuild']), render=h['render'],
+               pending=bool(h['pending']), rebuild=bool(h['rebuild']),
+               render=_video().describe(ctx.get('renderer'), h, ctx['index']),
                summary=summary(ctx, s, items, pool) if h['built'] else None, timing=dict(TIMING, photo=s['secondsPerPhoto']),
                created=h['created'], updated=h['updated'], approved=h['approved'])
     if with_items:
@@ -626,7 +635,6 @@ def change_settings(admin, ident, body):
             if needs_rebuild(ctx, h['settings'], s, h['items']):
                 h['rebuild'] = True
             h['settings'] = s
-            h['render'] = no_render()
             h['pending'] = h['state'] == 'approved'
     return _write(admin, ident, body, apply)
 
@@ -667,7 +675,6 @@ def build(admin, ident, body):
         h['items'] = items
         h['built'] = True
         h['rebuild'] = False
-        h['render'] = no_render()
         if h['cover'] not in after:
             h['cover'] = ''
         h['pending'] = h['state'] == 'approved'
@@ -715,7 +722,6 @@ def items_change(admin, ident, body):
             h['cover'] = photo
         if h['cover'] and h['cover'] not in {i['photo'] for i in h['items']}:
             h['cover'] = ''
-        h['render'] = no_render()
         h['pending'] = h['state'] == 'approved'
         return None
     return _write(admin, ident, body, apply)
@@ -745,7 +751,6 @@ def discard(admin, ident, body):
         h['excluded'] = list(pub.get('excluded', []))
         h['pending'] = False
         h['rebuild'] = False
-        h['render'] = no_render()
     return _write(admin, ident, body, apply)
 
 
@@ -758,19 +763,18 @@ def delete(admin, ident, body):
         _check(body, h, ctx)
         db.execute('DELETE FROM highlight WHERE id=?', (ident,))
         db.execute('DELETE FROM highlight_ticket WHERE highlight=?', (ident,))
+    ctx['renderer'].forget(ident)
     return {'ok': True}
 
 
 def render(admin, ident, action, body):
-    """Video export arrives in a later step (H5). Until then a render cannot start, and stop and delete change nothing."""
-    with closing(admin.store.connect()) as db:
-        migrate(db)
-        h = _row(db, ident)
+    """Make, stop or delete the video of an approved highlight (hosting/highlight_video.py)."""
+    video = _video().renderer(admin)
     if action == 'start':
-        if not isinstance(body, dict) or body.get('quality', '1080p') not in QUALITIES:
-            raise ValueError('Invalid request')
-        raise RuntimeError('Video export comes in a later step')
-    return dict(render=h['render'])
+        return video.start(ident, body)
+    if action == 'stop':
+        return video.stop(ident, body)
+    return video.remove(ident, body)
 
 
 def request(admin, method, rest, body, query):
@@ -827,7 +831,7 @@ def _published(admin):
         index = visible_index(admin, db)
         births = admin.store.birthdays(db)
         tracks = {t: s for t, s in db.execute('SELECT id,seconds FROM music_track')}
-    return rows, dict(index=index, births=births, tracks=tracks)
+    return rows, dict(index=index, births=births, tracks=tracks, renderer=_video().renderer(admin))
 
 
 def _family(ctx, h, with_items):
@@ -843,6 +847,10 @@ def _family(ctx, h, with_items):
                tracks=[dict(id=t, seconds=ctx['tracks'][t]) for t in s['tracks'] if t in ctx['tracks']],
                musicEnd=s['musicEnd'], ageCaptions=s['ageCaptions'], zoom=s['zoom'], yearCards=s['yearCards'],
                timing=dict(TIMING, photo=s['secondsPerPhoto']))
+    # The video only while it still matches what family members see now.
+    video = _video().describe(ctx['renderer'], h, ctx['index'], family=True)
+    if video.get('download'):
+        out['video'] = video['download']
     if with_items:
         out['items'] = []
         for i in items:

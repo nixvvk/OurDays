@@ -220,7 +220,6 @@ There is no approved version to go back to	Немає затвердженої �
 There is no video for this highlight yet	Для цієї добірки ще немає відео
 This photo is not in the highlight	Цієї фотографії немає в добірці
 This photo is not left out	Ця фотографія не вилучена
-Video export comes in a later step	Експорт відео з’явиться на наступному кроці
 This highlight changed. Showing the latest version.	Добірка змінилася. Показуємо останню версію.
 Choose the photos again before approving: the people, dates, occasion or length changed	Перед затвердженням виберіть фотографії ще раз: змінилися люди, дати, нагода або тривалість
 Another track is being checked. Try again shortly.	Уже перевіряємо іншу композицію. Спробуйте трохи згодом.
@@ -232,3 +231,10 @@ Music needs uploads enabled on the album computer	Щоб користувати�
 Remove this track from approved highlights and stop any active export first	Спершу вилучіть композицію із затверджених добірок і зупиніть активний експорт
 The album could not read this audio file	Альбому не вдалося прочитати цей аудіофайл
 Track not found	Композицію не знайдено
+Another video is being made. Wait for it to finish or stop it.	Уже створюється інше відео. Дочекайтеся завершення або зупиніть його.
+Approve the highlight before making a video	Затвердьте добірку, перш ніж створювати відео
+Approve the changes before making a video	Затвердьте зміни, перш ніж створювати відео
+Video export needs ffmpeg on the album computer. See the setup guide.	Для експорту відео потрібен ffmpeg на комп’ютері з альбомом. Див. інструкцію з налаштування.
+There are no photos to show	Немає фотографій для показу
+The video could not be made. Try again.	Не вдалося створити відео. Спробуйте ще раз.
+The album restarted while the video was being made.	Альбом перезапустився під час створення відео.

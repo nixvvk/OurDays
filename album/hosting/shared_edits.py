@@ -5089,6 +5089,10 @@ class Handler(BaseHTTPRequestHandler):
      return music.stream(self,audio[2],audio[1])
     if not rest:return self.reply(200,highlights.family_list(self.server.admin))
     if re.fullmatch('[a-f0-9]{16}',rest):return self.reply(200,highlights.family_one(self.server.admin,rest))
+    if re.fullmatch('[a-f0-9]{16}/video',rest):
+     # Only the video of the approved version, and only while it matches the photos family members see now.
+     file,name=highlights._video().video_file(self.server.admin,rest[:16],True)
+     return self.stream_file(file,'video/mp4','private, no-store',headers=[('Content-Disposition',f"attachment; filename=\"highlight.mp4\"; filename*=UTF-8''{quote(name)}")])
    except LookupError as e:return self.reply(404,{'error':str(e)})
    return self.reply(404,{'error':'Not found'})
   uploads=getattr(self.server,'uploads',None)
@@ -5394,8 +5398,12 @@ class Handler(BaseHTTPRequestHandler):
     try:from . import highlights
     except ImportError:import highlights
     rest=[p for p in path[len('/api/admin/highlights'):].split('/') if p]
+    if method=='GET' and len(rest)==2 and rest[1]=='video' and re.fullmatch('[a-f0-9]{16}',rest[0]):
+     file,name=highlights._video().video_file(admin,rest[0],False)
+     return self.stream_file(file,'video/mp4','private, no-store',headers=robots+[('Content-Disposition',f"attachment; filename=\"highlight.mp4\"; filename*=UTF-8''{quote(name)}")])
     try:result=highlights.request(admin,method,rest,payload,parse_qs(urlsplit(self.path).query,keep_blank_values=True))
     except highlights.Stale as e:return self.reply(409,{'error':str(e),'highlight':e.current},robots)
+    except highlights._video().Busy as e:return self.reply(409,{'error':str(e),'busy':e.ident},robots)
     return self.reply(200,result,robots)
    if path.startswith('/api/admin/recognition/results'):
     try:from . import recognition_results as results
