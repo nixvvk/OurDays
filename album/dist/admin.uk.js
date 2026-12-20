@@ -6339,7 +6339,7 @@ async function refreshDocumentScan(body,first=false,tries=0){
   // Never replay a start or stop. Read the current state again, with a short backoff, so the page cannot stay stuck.
   if(body!==undefined&&err.status!==409&&err.status<500){$('#documents-scan-start').disabled=false;return}
   if(tries<5)documentScanTimer=setTimeout(()=>refreshDocumentScan(undefined,false,tries+1),err.status===409?0:Math.min(30000,2000*2**tries));
-  else{const start=$('#documents-scan-start');start.hidden=start.disabled=false;$('#documents-scan-stop').hidden=true;$('#documents-scan-progress').hidden=true;$('#documents-scan-error').textContent='Не вдалося отримати стан перевірки. Відкрийте «Документи» ще раз, щоб оновити.'}
+  else{const start=$('#documents-scan-start');start.hidden=start.disabled=false;$('#documents-scan-stop').hidden=true;$('#documents-scan-progress').hidden=true;$('#documents-scan-status').textContent=$('#documents-scan-detail').textContent='';$('#documents-scan-error').textContent='Не вдалося отримати стан перевірки. Відкрийте «Документи» ще раз, щоб оновити.'}
  }
 }
 $('#documents-scan-start')?.addEventListener('click',async()=>{
