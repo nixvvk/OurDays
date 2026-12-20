@@ -2,6 +2,26 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — Prepare Preview 4.3 for the album and both import apps
+- **What:** The album, the Windows app and the Mac build now report Preview 4.3. The known limits, in English and Ukrainian, use the new Events & trips names and add Highlights: drafts are private, Approve for the album and TV shows a highlight to the family and the TV, Hide from the family takes it back, Undo last change reverses one step, and videos need FFmpeg.
+- **Why:** Preview 4.3 brings highlights with music and video, the reorganised admin area and the maintainer's requests from testing 4.2: Photos to decide, Documents select all and Show selected, plain Training texts, events editable only by administrators, relatives and friends kept out of album filters, places by name, merging events, reasons for hidden photos and video progress.
+- **Checked:** Album tests, all interface suites, the documentation check and the version checks in the packaging script on the merged tree. No real photos.
+- **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
+- **Deployed:** not yet.
+
+## 2026-12-20 — Highlights: who sees them, Hide from the family and Undo last change
+- **What:** Every highlight says who sees it: only administrators while it is a draft, the family in the album and on the TV once approved, or the last approved version while edits wait. Hide from the family makes an approved highlight private again; open album and TV pages drop it at once without a reload, and its finished video stays for administrators. Undo last change reverses one edit, approval or hiding, and says what it will undo. Photo card actions sit in a two by two grid and no longer break words.
+- **Why:** In the first-use check the maintainer could not find where to control what the TV shows or how to undo the last action.
+- **Checked:** Album tests including unpublishing (family and TV lists empty), exact restore by undo, a second undo refused and undo after approval; interface suites in English and Ukrainian; three browsers at once on fictional data; a repeat of the check task, passed by the maintainer.
+- **Requested by:** maintainer. **Done by:** Astra; reviewed by Claude.
+- **Deployed:** not yet.
+
+## 2026-12-20 — Admin area reorganised into seven places
+- **What:** The admin area has seven destinations: To review, People & pets, Events & trips, Highlights, Hidden photos, Other tools and Change history. People work in one workspace with Back and Forward, a comparison with a confirmed photo and folded family profiles. Hidden photos can be filtered by reason. Events & trips finds an event by year or title and keeps trip decisions apart from home and grouping rules. Leaving a page with unsaved profile, home, settings, music or highlight changes asks first. Change history can be searched.
+- **Why:** The maintainer approved the redesign prototype so that each task has one obvious place.
+- **Checked:** Each of five steps on its own: album tests, all interface suites, the documentation check, the privacy scan and a browser check on fictional data. The maintainer did five first-use tasks on a separate fictional album; four passed at once, the fifth after the fix above.
+- **Requested by:** maintainer. **Done by:** Astra; reviewed by Claude.
+
 ## 2026-12-20 — Imports: no crash when two threads read the country map at once
 - **What:** The album builds the country outlines first and marks them as loaded last, under a lock. Before, a second thread could see the map as loaded while its outlines were still missing and stop an import.
 - **Why:** Astra found it as an intermittent failure in the Windows CI run for Preview 4.3.
