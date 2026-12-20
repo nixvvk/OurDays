@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — Prepare Preview 4.2 for the album and both import apps
+- **What:** The album, the Windows app and the Mac build now report Preview 4.2. The known limits, in English and Ukrainian, point to Documents → Check all photos again, the Teach and Results tabs in People and Pets, and Homes and trips → Update trip names.
+- **Why:** Preview 4.2 brings the maintainer's requests from testing 4.1. People and Pets separate teaching from results, with per-person photos and "Not X". Family counts confirmed and found photos. Photos show their date and place. Covers are cropped around faces. Photos to decide no longer refuses answers while recognition runs. Documents can be checked again. Trips are named after their city, island or region.
+- **Checked:** Version checks in the packaging script, the album tests, all interface suites, both importer suites, the interruption and resume test and the documentation check on the merged tree. No real photos.
+- **Requested by:** maintainer. **Done by:** Astra; reviewed by Claude.
+- **Deployed:** not yet.
+
+## 2026-12-20 — Trips: name them after their city, island or region
+- **What:** Trips are named after the most precise place that fits all their photos: the city when most photos are near one city, a large island when they are all on it, the region when they share one, otherwise the country as before. Names come in English and Ukrainian from a place list built into the album, from GeoNames (CC BY 4.0), so photo locations never leave the server. Homes and trips has "Update trip names" with a preview and undo for trips imported earlier. Names you gave a trip yourself are never changed. The undo keeps only the old names, expires after 30 days, and leaves a later homes regroup undoable.
+- **Why:** The maintainer asked for "city / province / country, whatever can be found", for example naming a trip after the island rather than the country.
+- **Checked:** Album tests, all interface suites in English and Ukrainian, the documentation check, and tests with made-up places for cities, nearby towns, borders, islands, regions, the date line, family names, retitles, a second trip at the same place, undo after a regroup and an empty apply. Astra checked the page in Chrome in both languages, including a retry after a network error.
+- **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-20 — Documents and screenshots: "Check all photos again"
 - **What:** Documents and screenshots now has "Check all photos again", like the Privacy check. It checks every visible photo with the reader and rule that new photos use. Matches are hidden as documents and listed under "Hidden as documents", where "Show in the album" returns them and teaches the check. Photos someone already kept, returned or answered are left alone. One check runs at a time, with Stop and progress. If another administrator already started a check, or a status request fails, the page shows the running check and never repeats a start or stop.
 - **Why:** The maintainer asked for a way to run the document check again, as Privacy check allows.
