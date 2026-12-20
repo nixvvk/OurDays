@@ -2,6 +2,27 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — Documents and screenshots: "Check all photos again"
+- **What:** Documents and screenshots now has "Check all photos again", like the Privacy check. It checks every visible photo with the reader and rule that new photos use. Matches are hidden as documents and listed under "Hidden as documents", where "Show in the album" returns them and teaches the check. Photos someone already kept, returned or answered are left alone. One check runs at a time, with Stop and progress. If another administrator already started a check, or a status request fails, the page shows the running check and never repeats a start or stop.
+- **Why:** The maintainer asked for a way to run the document check again, as Privacy check allows.
+- **Checked:** 722 album tests, all interface suites, the documentation check, and a test for consent, a match hidden and returned, a second check leaving a returned photo alone, one check at a time, and Stop, including Stop on the last photo. Astra checked the page in Chrome in English and Ukrainian with a 409 and failed status requests. Not checked: a real reader on a real album.
+- **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
+- **Deployed:** not yet.
+
+## 2026-12-20 — People and Pets: Teach and Results tabs
+- **What:** People and Pets are separate entries in the menu and in Training. Each has two tabs. **Teach** holds the rounds and groups. **Results** shows each person or pet with the photos you confirmed, the photos the album found itself, the photos waiting for an accuracy check and library names, plus a photo list with date and place and an undoable "This isn't X". It also shows a progress bar while the album checks photos and "All photos checked" when it is done. "Find a relative" and "All groups" are now one All groups list. Not family, Not our pets and Later are folded below the results.
+- **Why:** The maintainer asked to keep teaching separate from the results of recognition, and to see and correct the photos found for each person and pet.
+- **Checked:** Album tests, all interface suites in English and Ukrainian, the documentation check, Chrome in both languages, and a joint run with the Results API and the People fix. No real photos.
+- **Requested by:** maintainer. **Done by:** Astra; reviewed by Claude.
+- **Deployed:** not yet.
+
+## 2026-12-20 — People: show what was saved and let unverifiable faces leave the queue
+- **What:** After each People answer the page says what was saved. If a face can no longer be verified, the answer names that face instead of failing silently. Such a face can still go to Later or Not a family member, with no guessed position, name or exclusion, and undo puts it back. A card with two faces of one photo can now be finished.
+- **Why:** The maintainer reported groups that came back after he answered them. These are two causes that could make a group return. The data checked so far does not explain his two groups, so this is not marked as fixed for them.
+- **Checked:** Album tests, interface suites in English and Ukrainian, Chrome, and tests for a lone unavailable face, an unavailable suggestion and two faces of one photo. Counts-only checks on a copy of a family album, with no pictures opened.
+- **Requested by:** maintainer. **Done by:** Astra; reviewed by Claude.
+- **Deployed:** not yet.
+
 ## 2026-12-19 — Results for People and Pets: counts, photo lists and an undoable "Not X"
 - **What:** The server now gives People and Pets a Results view, separate from teaching. Each person or pet has counts: photos you confirmed, photos the album found itself, photos waiting for an accuracy check, and library names. It also shows whether the check of all photos has finished, with the not-family and later groups folded away. Each count opens its photos, newest first, with date, place and full size. "Not this person" removes a name from one photo: a confirmed face goes back to Later and the album keeps the refusal, and a found name pauses that person's automatic names until a new check. Undo restores exactly what changed, or says it can no longer be undone. Hidden and privacy-held photos are left out. Names without a face show where to change them.
 - **Why:** The maintainer asked to see what recognition has learned and found per person and pet, and to correct it, instead of only answering rounds.
