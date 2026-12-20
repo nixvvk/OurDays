@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — Imports: no crash when two threads read the country map at once
+- **What:** The album builds the country outlines first and marks them as loaded last, under a lock. Before, a second thread could see the map as loaded while its outlines were still missing and stop an import.
+- **Why:** Astra found it as an intermittent failure in the Windows CI run for Preview 4.3.
+- **Checked:** A new test that fails on the old order and passes now, eight threads loading the map at once, the album tests and the privacy scan.
+- **Requested by:** Astra. **Done by:** Claude; reviewed by Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-20 — Highlights: making a video shows what is happening and how long is left
 - **What:** After "Make video" the button says "Starting…", then the Video box shows the stage ("Preparing photos · 12/150", "Making the video", "Adding music", "Finishing the file"), the percentage and about how long is left. When the video is done a note and "Video ready" say so. A photo whose file cannot be read is now left out and counted ("1 photo could not be read and was left out of the video") instead of failing the whole video; "Video out of date" now says why and asks to make the video again. The service now moves the bar while it prepares the photos (the first quarter) and reports the stage with `stage`, `step` and `steps`.
 - **Why:** The maintainer's 4.3 test: after "Make video" it was not clear what happened next, and a large highlight never offered a download while a small one did. The bar stood at 0% while the photos were prepared, which is the longest part for many photos or 4K.
