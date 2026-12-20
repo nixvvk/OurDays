@@ -998,7 +998,8 @@ async function undoTripNames(){
   tripNamesUndo=null;resetTripNames();btn.hidden=true;toast('Назви поїздок відновлено.');
  }catch(err){
   if(version!==navigation)return;
-  tripNamesUndo=null;btn.hidden=true;
+  // Keep the token for another try unless the server says the rename can no longer be undone.
+  if(err.status===409){tripNamesUndo=null;btn.hidden=true}
   $('#trip-names-error').textContent=err.status===409?'Ці поїздки змінилися після перейменування, тож скасувати його вже не можна.':err.message;
  }finally{btn.disabled=false}
 }
