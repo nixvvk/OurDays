@@ -126,7 +126,7 @@ class SetupTests(unittest.TestCase):
         buf = io.BytesIO()
         with io.TextIOWrapper(buf, encoding="cp1252", errors="strict") as stream, \
                 patch.object(setup.sys, "stdout", stream), patch.object(setup, "packages"), \
-                patch.object(readers, "ocr", return_value=None), \
+                patch.object(readers, "ocr", return_value=None), patch.object(readers, "video", return_value=None), patch.object(readers, "video_guidance"), \
                 patch.object(setup, "sources", side_effect=RuntimeError("reached download step")):
             with self.assertRaisesRegex(RuntimeError, "reached download step"):
                 setup.install(self.root / "models", self.marker)
@@ -152,7 +152,7 @@ class SetupTests(unittest.TestCase):
         self.marker.write_bytes(b"existing")
         with patch.object(setup, "sources", return_value=[]), patch.object(setup, "packages"), \
                 patch.object(setup.venv.EnvBuilder, "create"), patch.object(readers, "probe", return_value=False), \
-                patch.object(readers, "ocr", return_value=None), patch.object(readers, "guidance") as guide:
+                patch.object(readers, "ocr", return_value=None), patch.object(readers, "video", return_value=None), patch.object(readers, "video_guidance"), patch.object(readers, "guidance") as guide:
             with self.assertRaisesRegex(ValueError, "self-test"):
                 setup.install(self.root / "models", self.marker)
             guide.assert_called_once()
@@ -881,7 +881,7 @@ class PrecomputedPromptTests(unittest.TestCase):
                         patch.object(setup.venv.EnvBuilder, "create"), \
                         patch.object(setup.subprocess, "run", side_effect=fake_run), \
                         patch.object(readers, "probe", side_effect=fake_probe), \
-                        patch.object(readers, "ocr", return_value=None), \
+                        patch.object(readers, "ocr", return_value=None), patch.object(readers, "video", return_value=None), patch.object(readers, "video_guidance"), \
                         patch.object(readers, "guidance"):
                     setup.install(base, marker, workers_only=True)
 
@@ -907,7 +907,7 @@ class PrecomputedPromptTests(unittest.TestCase):
                 patch.object(setup.venv.EnvBuilder, "create"), \
                 patch.object(setup.subprocess, "run", return_value=SimpleNamespace(returncode=2)), \
                 patch.object(readers, "probe", side_effect=AssertionError("probe must not run")), \
-                patch.object(readers, "ocr", return_value=None), \
+                patch.object(readers, "ocr", return_value=None), patch.object(readers, "video", return_value=None), patch.object(readers, "video_guidance"), \
                 patch.object(readers, "guidance"):
             with self.assertRaisesRegex(ValueError, "precompute failed"):
                 setup.install(fail_base, fail_marker, workers_only=True)

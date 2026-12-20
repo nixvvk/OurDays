@@ -52,9 +52,10 @@ class Outdated(Stopped):
 
 def ffmpeg_path():
     """The ffmpeg the album uses: the one setup recorded, else the first on PATH or in the usual places."""
-    configured = os.environ.get('OURDAYS_FFMPEG', '')
-    if configured and Path(configured).is_absolute() and Path(configured).is_file():
-        return configured
+    # The same rule as music (hosting/music.py): an absolute, executable OURDAYS_FFMPEG from setup wins.
+    configured = Path(os.environ.get('OURDAYS_FFMPEG', ''))
+    if configured.is_absolute() and configured.is_file() and os.access(configured, os.X_OK):
+        return str(configured)
     found = shutil.which('ffmpeg')
     if found:
         return found
