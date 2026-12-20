@@ -4502,3 +4502,41 @@ for(const lang of ['en','uk']){
   assert.ok(card.includes(uk?'Приватний імпорт':'Private import'));
  });
 }
+test('Highlights count one card per year and include each transition in the frame time',()=>{
+ const player=require('./dist/highlight-player.js');
+ const show={yearCards:true,timing:{title:3,year:2,end:3,crossfade:.8,photo:5},items:[{year:'2020'},{year:'2021'},{year:'2020'}]};
+ const result=player.timeline(show);
+ assert.equal(result.length,25);
+ assert.deepEqual(result.frames.map(f=>f.start),[0,3,5,10,12,17,22]);
+ assert.deepEqual(result.frames.map(f=>f.kind),['title','year','photo','year','photo','photo','end']);
+ assert.equal(player.timeline({...show,yearCards:false}).length,21);
+});
+test('Highlights music loops the ordered playlist or ends in silence',()=>{
+ const player=require('./dist/highlight-player.js');
+ const show={tracks:[{id:'one',seconds:2},{id:'two',seconds:3}],musicEnd:'loop'};
+ assert.deepEqual(player.soundtrack(show,7.5),{id:'two',index:1,offset:.5});
+ assert.deepEqual(player.soundtrack(show,5),{id:'one',index:0,offset:0});
+ assert.equal(player.soundtrack({...show,musicEnd:'once'},5),null);
+ assert.equal(player.soundtrack({tracks:[]},1),null);
+ assert.equal(player.age({years:0},'Mia',true),'Mia · До року');
+ assert.equal(player.age({years:2},'Mia',false),'Mia · 2 years old');
+ assert.equal(player.age({years:11},'Mia',true),'Mia · 11 років');
+ assert.equal(player.age({years:22},'Mia',true),'Mia · 22 роки');
+ assert.equal(player.age({years:31},'Mia',true),'Mia · 31 рік');
+});
+for(const lang of ['en','uk'])test(lang+' highlight editor loads its localized list and keeps draft titles as text',async()=>{
+ const {ctx,html}=adminPage(lang);
+ const editor=lang==='uk'?'highlight-editor.uk.js':'highlight-editor.js';
+ assert.ok(html.includes('src="/'+editor+'"'));
+ const nodes={};
+ ctx.document.querySelector=sel=>nodes[sel]??={addEventListener(){},replaceChildren(){},removeAttribute(){},classList:{toggle(){}}};
+ ctx.clearTimeout=clearTimeout;
+ ctx.fetch=async path=>({ok:true,json:async()=>path.endsWith('/music')?{tracks:[]}:
+   {highlights:[{id:'abc',title:'<fake>',titleUk:'<test>',tracks:[],state:'draft',itemCount:2,summary:{seconds:18}}]}});
+ vm.runInNewContext(fs.readFileSync('dist/'+editor,'utf8'),ctx);
+ await vm.runInNewContext('HighlightEditor.load()',ctx);
+ const panel=nodes['#highlight-screen'].innerHTML;
+ assert.match(panel,lang==='uk'?/Нова добірка/:/New highlight/);
+ assert.ok(panel.includes(lang==='uk'?'&lt;test&gt;':'&lt;fake&gt;'));
+ assert.ok(panel.includes('0:18'));
+});

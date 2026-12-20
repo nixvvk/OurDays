@@ -290,6 +290,18 @@ Events someone removed whole. The list holds events whose photos are in no live 
 |---|---|---|
 | "Restore event" | Shows the event again for everyone. Photos hidden inside it stay hidden. Asks first. | Anyone can remove the event again in its edit window |
 
+#### Highlights (`#admin-highlights`)
+
+Select **New highlight**. Pick one to twelve people or pets, then choose whether each photo must show everyone selected. Leave dates empty for the whole album. Choose an occasion or add specific events. For a birthday, choose one person with a full birthday saved in Family.
+
+Set minutes and seconds per photo. Add tracks in the order you want them played. **Fit to music** adjusts the number of photos. Choose whether the playlist repeats or the rest of the show plays in silence. You can also turn off age captions, slow zoom and year cards.
+
+**Build highlight** saves a draft. The result shows how many photos were found, how many were selected and how long the show lasts. **Watch** plays the working copy. Select a thumbnail to start there. Replace a photo with a suggested alternative, pin it to keep it during a refresh, set a cover or remove it from this highlight. Drag or use arrows to change the order.
+
+**Approve** makes the show available to family members. Further edits stay private until you approve again. **Discard changes** goes back to the last approved version. **Refresh selection** shows the proposed photos, additions and removals. **Apply selection** accepts this working copy. Check the order again before approving.
+
+Video export needs the rendering service. Choose 1080p or 4K. You can stop an export or delete the video separately. Deleting the highlight also removes its video. Neither operation deletes album photos or music.
+
 #### Music (`#admin-music`)
 
 Choose an audio file, give it a title and optionally enter the artist. Select **Add track**. The album computer needs ffmpeg and ffprobe to check each track. If setup saved an absolute ffmpeg path, the service looks for ffprobe beside it before trying the service PATH. MP3, AAC, M4A, OGG, WAV and FLAC are supported up to 50 MB. WAV and FLAC are converted to AAC. Use music for personal family listening at home.

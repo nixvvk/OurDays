@@ -52,7 +52,8 @@ def site_texts(html,family,lang):
 def frontend(album_url):
  from build_locales import build as build_languages
  build_languages()
- assets={name:hashed_copy(ROOT/'dist'/name,OUT/'assets') for name in ('site-settings.js','style.css','seasonal.css','family-filter.js','album-core.js','locale-data.js','locale.js','app.js','app.uk.js','upload.js','upload.uk.js','admin.js','admin.uk.js','admin.css','tv.css','tv.js')}
+ assets={name:hashed_copy(ROOT/'dist'/name,OUT/'assets') for name in ('site-settings.js','style.css','seasonal.css','family-filter.js','album-core.js','locale-data.js','locale.js','app.js','app.uk.js','upload.js','upload.uk.js','admin.js','admin.uk.js','admin.css',
+     'highlight-editor.js','highlight-editor.uk.js','highlight-player.css','highlight-player.js','tv.css','tv.js')}
  for sheet in sorted((ROOT/'dist').glob('theme-*.css')):
   if sheet.is_file() and not sheet.is_symlink():assets[sheet.name]=hashed_copy(sheet,OUT/'assets')
  # The service reads who is in the family from this file; a bad settings file stops the build before anything changes.

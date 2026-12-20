@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#213b32"><title data-site-title="Сторінка адміністратора · {name}">Сторінка адміністратора · Our Days</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/admin.css"><link rel="stylesheet" href="/theme-christmas.css"><link rel="stylesheet" href="/theme-dark.css"><script src="/api/settings.js"></script><script src="/site-settings.js"></script><script defer src="/locale-data.js"></script><script defer src="/locale.js"></script><script defer src="/admin.uk.js"></script></head>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#213b32"><title data-site-title="Сторінка адміністратора · {name}">Сторінка адміністратора · Our Days</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/admin.css"><link rel="stylesheet" href="/theme-christmas.css"><link rel="stylesheet" href="/theme-dark.css"><script src="/api/settings.js"></script><script src="/site-settings.js"></script><script defer src="/locale-data.js"></script><script defer src="/locale.js"></script><link rel="stylesheet" href="/highlight-player.css"><script defer src="/highlight-player.js"></script><script defer src="/admin.uk.js"></script><script defer src="/highlight-editor.uk.js"></script></head>
 <body class="admin-page"><header class="topbar">
 <a class="brand" href="/uk.html"><span class="album-mark"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6 2h13q2 0 2 2v13M2 17l5-5 5 5 2-2 3 3 M12 10h.2"/></svg></span><span data-site="name">our days</span></a>
 <a class="private" href="/uk.html">← До альбому</a>
@@ -141,6 +141,7 @@
 <p>Керування</p>
 <a href="#admin-members" data-tool="members"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M15 20v-1a6 5 0 0 0-12 0v1M9 4a3.5 3.5 0 1 0 .1 0zM16 5a3 3 0 0 1 0 6M18 14q4 1 3 6"/></svg><span>Родина</span></a>
 <a href="#admin-settings" data-tool="settings"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h5m5 0h8M3 12h10m5 0h3M3 18h3m5 0h10 M8 4h4v4H8zM14 10h4v4h-4zM6 16h4v4H6z"/></svg><span>Налаштування альбому</span></a>
+<a href="#admin-highlights" data-tool="highlights"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg><span>Добірки</span></a>
 <a href="#admin-music" data-tool="music"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M9 17V5l12-2v12M9 9l12-2"/><ellipse cx="6" cy="17" rx="3" ry="2.5"/><ellipse cx="18" cy="15" rx="3" ry="2.5"/></svg><span>Музика</span></a>
 <a href="#admin-homes" data-tool="homes"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Доми та поїздки</span></a>
 <a href="#admin-backup" data-tool="backup"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M4 4h16l2 11v4q0 1-1 1H3q-1 0-1-1v-4zM2 14h20M6 17h1m3 0h1M12 6v6m-2-4 2-2 2 2"/></svg><span>Резервна копія</span></a>
@@ -371,6 +372,11 @@
  <p class="muted">Потрібні локальний модуль перевірки й моделі. Перед надсиланням перевірте фото на приватний вміст самостійно.</p>
 </details>
 <form id="settings-form"><div id="settings-languages"></div><fieldset class="settings-design"><legend>Оформлення альбому</legend><div id="settings-designs" class="design-cards" role="radiogroup" aria-label="Оформлення альбому"></div><p class="muted">Застосовується до сторінок альбому, завантаження, адміністратора й телевізора для всієї сім’ї. Натисніть оформлення для миттєвого перегляду; кнопка «Зберегти» застосує його для всіх.</p></fieldset><p id="settings-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Зберегти налаштування</button><button type="button" id="settings-reset" class="text-button">Повернути початкові</button></div></form></section>
+<section class="admin-settings" id="admin-highlights">
+ <h2>Добірки</h2>
+ <p id="highlight-note" role="status" hidden></p>
+ <div id="highlight-screen"></div>
+</section>
 <section class="admin-settings" id="admin-music">
  <h2>Музика</h2>
  <p class="muted">Додайте музику для добірок. Лише для особистого сімейного використання вдома.</p>

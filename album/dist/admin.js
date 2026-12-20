@@ -22,6 +22,7 @@ async function api(path,body,signal){
 function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3500)}
 let byName=false;
 function showLogin(message=''){
+ if(activeTool==='highlights')HighlightEditor.reset();
  if(activeTool==='music')resetMusic();
  resetRecognition();
  resetPetScan();
@@ -6045,6 +6046,7 @@ async function openTool(move=false){
   $('#held-unsure').replaceChildren();$('#held-groups').replaceChildren();
  }
  if(changed&&activeTool==='pets'){resetPetScan();resetRecognition()}
+ if(activeTool==='highlights')HighlightEditor.reset();
  if(activeTool==='music')resetMusic();
  if(changed&&activeTool==='turns')clearTurns();
  if(changed&&activeTool==='settings')restoreSavedDesign();
@@ -6076,6 +6078,7 @@ async function openTool(move=false){
    case 'series':await loadSeries();break;
    case 'stacks':await loadStacks();break;
    case 'settings':await loadSettings();break;
+   case 'highlights':await HighlightEditor.load();break;
    case 'music':await loadMusic(version);break;
    case 'homes':await loadHomes();break;
    case 'pets':
