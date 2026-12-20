@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — Highlights: making a video shows what is happening and how long is left
+- **What:** After "Make video" the button says "Starting…", then the Video box shows the stage ("Preparing photos · 12/150", "Making the video", "Adding music", "Finishing the file"), the percentage and about how long is left. When the video is done a note and "Video ready" say so. A photo whose file cannot be read is now left out and counted ("1 photo could not be read and was left out of the video") instead of failing the whole video; "Video out of date" now says why and asks to make the video again. The service now moves the bar while it prepares the photos (the first quarter) and reports the stage with `stage`, `step` and `steps`.
+- **Why:** The maintainer's 4.3 test: after "Make video" it was not clear what happened next, and a large highlight never offered a download while a small one did. The bar stood at 0% while the photos were prepared, which is the longest part for many photos or 4K.
+- **Checked:** Full local run. Service tests: the stage and photo count during and after a render. Page tests in English and Ukrainian: stage names, counts, no estimate until the bar has moved, minutes left, a new estimate for a new video. A real ffmpeg render of a 65-slide show with music (three parts joined) on the Ubuntu job. An unreadable photo is left out and counted; none readable fails with a clear message.
+- **Requested by:** maintainer. **Done by:** Claude.
+- **Deployed:** not yet.
+
 ## 2026-12-20 — Admin: hidden photos say why they are hidden
 - **What:** `GET /api/admin/hidden` now gives every hidden photo `reasons` (the reasons of its active holds: manual, documents, nudity, series, import) and `holds` (`{reason, source, at}`). Photos hidden before holds existed get `[]`. Read only; restoring is unchanged.
 - **Why:** The maintainer asked for Hidden photos grouped by why they are hidden (privacy, documents, by hand). The new admin page needs the reason from the service instead of guessing.
@@ -27,8 +34,6 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **What:** On the album page, Edit, Add a memory and the remove controls appear only when an administrator is signed in on the admin page. Visitors only look. Saves go to `POST /api/admin/events/<id>`, which needs the admin cookie. The old open address `POST /api/events/<id>` answers 401 for everyone. Music: choosing an audio file fills an empty track title with the file name without its extension.
 - **Why:** The maintainer's 4.2 test: anyone on the home network could rename, re-place or empty an event. Most music files are already named after the track.
 - **Checked:** Full local run. New tests: a visitor gets 401 on both addresses and nothing is saved; a signed-in administrator saves; the album page shows no editing to visitors; the title helper in both languages. Tests that edit events now sign in.
-- **Requested by:** maintainer. **Done by:** Claude.
-- **Deployed:** not yet.
 
 ## 2026-12-20 — People: recognise relatives and friends without showing them in the album
 - **What:** On the Family page, Relatives and Friends have "Show in the album and on TV". Off keeps the person recognised and available for highlights, but out of the album's people filter and the TV. Family and pets are always shown. Flows that do not send the choice keep the stored one.
