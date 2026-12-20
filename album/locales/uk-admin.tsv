@@ -1331,9 +1331,9 @@ Photos in group ·	Фото у групі ·
 Possible match ·	Можливий збіг ·
 Toggle group	Вибрати групу або зняти вибір
 No unnamed pets to review. The local reader can suggest pets on new imports.	Тварин без імен немає. Під час наступних імпортів локальний аналіз може знайти тварин.
-Dismissed suggestions	Відхилені пропозиції
 Review again	Перевірити ще раз
-No pet in these photos	На цих фото немає тварин
+Set aside without assigning a name	Відкласти без вибору імені
+If unsure, select the suggestion and choose Later. You can review it again from the same list.	Якщо не впевнені, виберіть пропозицію й натисніть «На потім». Її можна переглянути знову в цьому ж списку.
 Pet suggestions updated	Пропозиції щодо тварин оновлено
 Choose a pet	Оберіть тварину
 Selected photos ·	Вибрано фото ·
@@ -1624,3 +1624,17 @@ Sort imports is for new photos. Open Private review to see flagged pictures. For
 Review private imports	Переглянути приватні імпортовані фото
 See all hidden photos	Усі приховані фото
 To keep other restrictions in place, use the individual review tools.	Щоб залишити інші обмеження, відкрийте потрібний розділ перевірки.
+Compare with a confirmed photo	Порівняти з підтвердженим фото
+No recent confirmed face to compare.	Серед останніх підтверджених фото немає обличчя для порівняння.
+This example is unavailable.	Цей приклад недоступний.
+Where do I review photos?	Де переглядати фото?
+How does this round work?	Як проходить цей раунд?
+Round details	Подробиці раунду
+How do I find more photos of a pet?	Як знайти більше фото улюбленця?
+Check earlier photos, then select matching pictures and choose a pet. Open Results to check the names you saved.	Перевірте попередні фото, позначте потрібні знімки й виберіть улюбленця. Збережені імена можна перевірити в розділі «Результати».
+How suggestions are made	Звідки беруться підказки
+Discard unsaved profile changes?	Відкинути незбережені зміни профілів?
+Cancel to stay here and save the family list.	Натисніть «Скасувати», щоб залишитися тут і зберегти список родини.
+Confirm matching faces. Automatic naming has its own accuracy check.	Підтверджуйте схожі обличчя. Точність автоматичного призначення імен перевіряється окремо.
+Pick the pictures to keep together. You can open a stack to see every photo.	Виберіть, які знімки згрупувати. Стос можна відкрити й побачити всі фото.
+Choose a cover for each event to improve future suggestions.	Вибирайте обкладинки подій, щоб поліпшити наступні підказки.

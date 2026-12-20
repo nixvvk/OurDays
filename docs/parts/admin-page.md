@@ -13,9 +13,14 @@ The admin page (`/admin.html`, Ukrainian `/admin-uk.html`) is where an administr
 
 ## Finding a tool
 
+In **People**, open **Compare with a confirmed photo** for a suggested name with examples. The album looks for a different visible face among the most recent 24 confirmed photos. The example is separate from the selection. **Round details** shows progress and the reason for the question. **Results** is for revisiting earlier answers. Each Training topic links to its review tool. Open **How suggestions are made** for background information.
+
+Open a name under **All profiles** to edit it. Closing it keeps edits in the form. Use **Save family** before leaving. If the browser needs a correction, the relevant profile opens again.
+
+
 Overview shows one suggested action above the remaining tasks. The totals and readiness checks are still available below. Sort imports covers photos waiting to enter the album. Privacy check and Documents can review photos again after import.
 
-In **Hidden photos**, choose a reason to narrow the list. A photo with two reasons appears under each but counts once in All. Older records can show **Reason not recorded**. Switching reasons clears the selection. Only All offers a whole-event return. Returning a photo from Hidden photos clears **every** reason for hiding it. To change one check, open its own review instead.
+In **Hidden photos**, choose a reason to narrow the list. Filters and return instructions appear only when at least one photo is hidden. A photo with two reasons appears under each but counts once in All. Older records can show **Reason not recorded**. Switching reasons clears the selection. Only All offers a whole-event return. Returning a photo from Hidden photos clears **every** reason for hiding it. To change one check, open its own review instead.
 
 
 The menu stays in place on a computer. On a phone, open **All tools**. Choose a section, then use the links above its heading. Browser Back and Forward revisit a screen without submitting an answer.
@@ -340,6 +345,8 @@ Type a city, region or island in "Find the place by name" and pick it: the place
 #### Pets (`#admin-pets`)
 
 Choose **Pets → Teach** to review tagged photos and local reader suggestions across imports. Tick matching pictures in one or several groups, leave mistakes unticked and select a pet or enter a new name. Save to give the selected photos one name. **Correct a pet label** removes a label assigned here. If hidden or removed photos prevent removing a pet from Family, check the count and confirm **Remove unavailable labels** for that pet. Restoring those photos later will not restore these labels. Original library tags are preserved.
+
+If you are unsure about a suggestion, select it and choose **Later**. Open **Later** and use **Review again** to bring it back without assigning a name.
 
 **Not our pet** takes the selected photos, for example a whole group of a neighbour's dog, out of the list to name. Nothing is deleted and no pet is added to the family. They are listed under **Not our pets**, where **Our pet after all** puts a photo back. Each tile has a full-size button (⤢) that opens the photo in the viewer. Clicking the photo itself still selects it.
 

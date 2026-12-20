@@ -33,7 +33,7 @@ function showLogin(message=''){
  navigation++;activeTool='';familyChecked=false;clearTurns();summaryLibrary=null;summaryPrivacy=null;summaryData=null;
  tabRequest?.abort();tabRequest=null;
  heldRequest?.abort();
- family=null;correctionUndo=null;
+ family=null;correctionUndo=null;editingFamily=false;
  const correction=$('#family-correction');
  if(correction){
   correction.hidden=true;correction.open=false;
@@ -187,7 +187,7 @@ function render(){
  $('#admin-pending').innerHTML=`Приховано назавжди з основного архіву: ${photoWord(data.albumDeletionsPending)}. В альбомі їх немає й повернути їх не можна, але файли поки що залишаються на сервері: видалення файлів архіву ще не налаштовано. <a href="/api/admin/album-deletions" download>Список номерів цих фото</a>`;
  const {counts,shown}=hiddenView(data.years,hiddenReason);
  $('#hidden-filters').innerHTML=['all',...Object.keys(reasonNames)].filter(key=>counts.has(key)||key===hiddenReason).map(key=>`<button type="button" aria-pressed="${hiddenReason===key}" data-reason="${key}">${esc(key==='all'?'Усі':reasonNames[key])} <b>${counts.get(key)||0}</b></button>`).join('');
- $('#hidden-scope').hidden=!data.total;
+ $('#hidden-options').hidden=!data.total;
  if(!shown.length&&data.total)$('#admin-summary').textContent='З цією причиною немає фото.';
  const listed=new Set(shown.flatMap(y=>y.events.flatMap(e=>e.photos.map(p=>p.id))));for(const id of [...picked])if(!listed.has(id))picked.delete(id);
  // Keep the years the admin has open, and the place on the page, across the reload that follows every action.
@@ -1243,7 +1243,7 @@ function hasTurnDrafts(){
  return !!(turnView?.drafts?.size||turnView?.busy);
 }
 window.addEventListener('beforeunload',event=>{
- if(hasTurnDrafts()){event.preventDefault();event.returnValue=''}
+ if(hasTurnDrafts()||(activeTool==='members'&&editingFamily)){event.preventDefault();event.returnValue=''}
 });
 async function discardTurns(){
  if(turnView?.busy)return false;
@@ -2495,6 +2495,7 @@ function stopPeopleTimer(){
  peopleTimer=null;
 }
 function resetPeople(){
+ resetComparison();
  stopPeopleTimer();
  peopleSession++;
  peopleState=null;
@@ -2880,7 +2881,43 @@ function drawRound(state){
  $('#round-open').className=g.ready?'primary':'text-button';
 }
 
+// The results endpoint only serves visible photos. Compare on request, never prefetch.
+function comparisonPhoto(page,card){
+ if(!card?.member||page.member!==card.member||page.view!=='confirmed')return null;
+ const candidates=new Set(card.faces.map(face=>String(face.id)));
+ return page.photos.find(p=>!p.hidden&&p.crop&&p.face!=null&&!candidates.has(String(p.face)))||null;
+}
+let exampleVersion=0;
+function resetComparison(){
+ exampleVersion++;
+ $('#people-compare').open=false;
+ $('#people-compare').hidden=true;
+ $('#people-example').replaceChildren();
+}
+$('#people-compare').addEventListener('toggle',async event=>{
+ const version=++exampleVersion,box=$('#people-example'),card=peopleState?.card;
+ box.replaceChildren();
+ if(!event.target.open||event.target.hidden||!card?.member)return;
+ box.textContent='Відкриваємо…';
+ try{
+  const path=resultPath+'/'+encodeURIComponent(card.member)+'?view=confirmed&offset=0&limit=24';
+  const page=await api(path,undefined,tabSignal());
+  if(version!==exampleVersion||card!==peopleState?.card)return;
+  const photo=comparisonPhoto(page,card);
+  if(!photo){box.textContent='Серед останніх підтверджених фото немає обличчя для порівняння.';return}
+  const img=document.createElement('img');
+  img.alt=displayRelative(card.member);
+  img.onerror=()=>{if(version===exampleVersion)box.textContent='Цей приклад недоступний.'};
+  img.src=photo.crop;
+  box.replaceChildren(img,displayRelative(card.member)+' · '+resultPhotoLabel(photo));
+ }catch(err){
+  if(version===exampleVersion&&!isAbortError(err))box.textContent='Цей приклад недоступний.';
+ }
+});
 function drawPeople(state){
+ resetComparison();
+ $('#people-compare').hidden=!state.card?.member||!state.examples?.[state.card.member]||state.view==='done'||state.view==='checks';
+ $('#round-info').open=!state.card||state.refreshing||state.view==='checks';
  if(peopleMode){
   resetFacesTraining();
   $('#training-error').textContent='';
@@ -3550,12 +3587,32 @@ function prepareCorrection(){
  apply.onclick=()=>save(pending?.members,false);
  undo.onclick=()=>save(correctionUndo,true);
 }
+// Leave the fields and their order intact, including native validation of a closed row.
+function setupProfiles(){
+ for(const card of document.querySelectorAll('#members-list .member')){
+  const legend=card.querySelector('legend'),toggle=document.createElement('button');
+  toggle.type='button';toggle.textContent=legend.textContent;
+  toggle.className='profile-toggle';
+  legend.replaceChildren(toggle);
+  const expand=open=>{
+   card.classList.toggle('folded',!open);
+   toggle.setAttribute('aria-expanded',String(open));
+  };
+  expand(false);
+  toggle.onclick=()=>expand(card.classList.contains('folded'));
+  card.addEventListener('invalid',ev=>{
+   expand(true);
+   const detail=ev.target.closest('details');
+   if(detail)detail.open=true;
+  },true);
+ }
+}
 function renderMembers(){
  prepareCorrection();
  const buckets=Object.fromEntries(MEMBER_GROUPS.map(g=>[g,[]]));
  for(const m of family.members)buckets[resolveMemberGroup(m)].push(m);
  $('#members-list').innerHTML=MEMBER_GROUPS.map(g=>`<section class="member-group" data-group="${g}"><h3>${MEMBER_GROUP_LABELS[g]}</h3><p class="muted member-group-empty"${buckets[g].length?' hidden':''}>У цій групі поки нікого немає.</p><div class="member-group-items">${buckets[g].map(m=>memberBlock(m,false)).join('')}</div></section>`).join('');
- syncMemberGroups();
+ syncMemberGroups();setupProfiles();
  $('#members-error').textContent='';
 }
 let petPanel=null,petOffset=0,petBusy=false;
@@ -3795,7 +3852,7 @@ $('#members-form').onsubmit=async ev=>{
    ...(isPet?{kind:'pet'}:{album:f.querySelector('[name=album]')?.checked!==false}),
    ...(birth&&birth.value!==birth.defaultValue?{birthday:birth.value.trim()}:{})};
  });
- try{const r=await api('/api/admin/members',{members,revision:family.revision});toast(r.changed.length?'Склад родини збережено':'Змін немає');if(window.AlbumSettings)window.AlbumSettings.members=r.members.map(({use,birthday,...m})=>m);familyChecked=true;await load();if(activeTool==='members'){$('#care-saved').hidden=false;$('#care-saved').scrollIntoView({block:'nearest'})}}catch(err){$('#members-error').textContent=err.status===409?'Склад родини або позначки на фото змінилися. Оновіть сторінку й перевірте ще раз.':err.message}
+ try{const r=await api('/api/admin/members',{members,revision:family.revision});toast(r.changed.length?'Склад родини збережено':'Змін немає');if(window.AlbumSettings)window.AlbumSettings.members=r.members.map(({use,birthday,...m})=>m);familyChecked=true;editingFamily=false;await load();if(activeTool==='members'){$('#care-saved').hidden=false;$('#care-saved').scrollIntoView({block:'nearest'})}}catch(err){$('#members-error').textContent=err.status===409?'Склад родини або позначки на фото змінилися. Оновіть сторінку й перевірте ще раз.':err.message}
 };
 let accounts=null;
 function renderAccounts(){
@@ -4299,7 +4356,12 @@ function canStartTrainingAudit(audit){
  const min=Number.isInteger(audit?.minimum)&&audit.minimum>0?audit.minimum:1;
  return (audit?.candidates||0)>=min&&!audit?.planned;
 }
-function trainingAuditLine(audit){
+function trainingAuditLine(audit,module){
+ if(!audit||audit.state==='none'){
+  if(module==='faces')return 'Підтверджуйте схожі обличчя. Точність автоматичного призначення імен перевіряється окремо.';
+  if(module==='series')return 'Виберіть, які знімки згрупувати. Стос можна відкрити й побачити всі фото.';
+  if(module==='covers')return 'Вибирайте обкладинки подій, щоб поліпшити наступні підказки.';
+ }
  const min=Number.isInteger(audit?.minimum)&&audit.minimum>0?audit.minimum:0;
  if(!audit||audit.state==='none'){
   if(min>0&&(audit?.candidates||0)<min)return `Замало фото для перевірки (${audit?.candidates||0} з ${min}). Доти альбом лише підказує й нічого не приховує сам.`;
@@ -4584,6 +4646,8 @@ function drawTrainingCards(){
   const missNote=id==='nudity'&&m.modelMisses>0?'<p class="training-ocr-note">Деякі фото модель не змогла перевірити.</p>':'';
   const seriesFallbackNote=id==='series'&&m.fallback===true?'<p class="muted training-audit">Використовується стандартне правило серій — навчене правило не перевершило його на перевірених прикладах.</p>':'';
   const agreementBlock=id==='faces'?facesAgreementBlock(m):'';
+  const destinations={faces:indexReadyForReview?'?people=1':'#admin-settings',documents:'#admin-documents',nudity:'#admin-review',series:'#admin-series',covers:'#admin-covers'};
+  const more=startingNote+agreementBlock;
   const faceRetryNote=id==='faces'&&faceRetries.length?`<p class="muted training-audit">${esc(faceRevisionRetryText(faceRetries))}</p>`:'';
   const hasAuditCandidates=canStartTrainingAudit(m.audit);
   const auditBtn=isFilterMod&&!m.running&&!(m.pending>0)&&hasAuditCandidates&&m.audit?.state!=='passed'&&m.audit?.state!=='running'?`<button type="button" class="text-button" data-training-act="audit" data-module="${esc(id)}">Почати перевірку</button>`:'';
@@ -4595,15 +4659,16 @@ function drawTrainingCards(){
   const hiddenBtn=isFilterMod?`<button type="button" class="text-button" data-training-act="hidden" data-module="${esc(id)}">Приховано фільтром${m.hiddenCount>0?` (${m.hiddenCount})`:''}</button>`:'';
   const faceBtns=id==='faces'?'<button type="button" class="text-button" data-training-act="other-faces" data-module="faces">Інші обличчя</button><button type="button" class="text-button" data-training-act="autoname" data-module="faces">Автоназивання</button>':'';
   return `<article class="training-card" data-training-module="${esc(id)}">
-   <div class="training-card-head"><h3>${esc(TRAINING_LABELS[id]||id)}</h3><span class="training-badge">${esc(status)}</span></div>
+   <div class="training-card-head"><h3><a href="${destinations[id]}">${esc(TRAINING_LABELS[id]||id)}</a></h3><span class="training-badge">${esc(status)}</span></div>
    ${autoTag}
-   <p class="muted training-audit">${esc(trainingAuditLine(m.audit))}</p>
-   ${autoHideReadyNote}${readerNote}${startingNote}${sensNote}${missNote}${seriesFallbackNote}${agreementBlock}${faceRetryNote}
+   <p class="muted training-audit">${esc(trainingAuditLine(m.audit,id))}</p>
+   ${autoHideReadyNote}${readerNote}${sensNote}${missNote}${seriesFallbackNote}${faceRetryNote}
    <div class="training-card-actions">
     ${primary}
     ${auditBtn}${autoHideToggleBtn}${hiddenBtn}${faceBtns}
     <button type="button" class="text-button" data-training-act="runs" data-module="${esc(id)}">Історія прогонів</button>
    </div>
+   ${more?`<details class="task-help"><summary>Звідки беруться підказки</summary>${more}</details>`:''}
   </article>`;
  }).join('');
 }
@@ -6203,14 +6268,28 @@ $('#music-list').onclick=async event=>{
   if(row.isConnected)musicWrite('/'+row.dataset.track+'/delete',{},'Композицію видалено',row);
  }
 };
+async function leaveProfiles(){
+ if(activeTool!=='members'||!editingFamily)return true;
+ const discard=await askAdmin('members','Відкинути незбережені зміни профілів?','Відкинути зміни','Натисніть «Скасувати», щоб залишитися тут і зберегти список родини.',{danger:true});
+ if(discard)editingFamily=false;
+ return !!discard;
+}
+// A history traversal may dispatch both popstate and hashchange while the
+// confirmation is open. Only one handler may decide to leave this draft.
+let confirmingNavigation=false;
 async function openTool(move=false){
+ if(confirmingNavigation)return;
  closeViewer();
- if(activeTool==='turns'&&hasTurnDrafts()){
-  if(!await discardTurns()){
-   if(activeTool==='turns')history.replaceState(null,'','#admin-turns');
-   return;
-  }
-  turnView?.drafts.clear();
+ const rotations=activeTool==='turns'&&hasTurnDrafts();
+ if(rotations||(activeTool==='members'&&editingFamily)){
+  const here=activeTool;
+  confirmingNavigation=true;
+  try{
+   const leave=await (rotations?discardTurns():leaveProfiles());
+   if(activeTool!==here)return;
+   if(!leave){history.replaceState(null,'',displayedAddress||'#admin-'+here);return}
+   if(rotations)turnView?.drafts.clear();
+  }finally{confirmingNavigation=false}
  }
  if($('#admin-confirm').open)$('#admin-confirm').close();
  const version=++navigation;
@@ -6499,7 +6578,7 @@ $('#bar-clear').onclick=()=>{for(const c of document.querySelectorAll('#admin-ye
 $('#admin-years').addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(b)confirmAction(b.dataset.act,b.dataset.act==='restore-event'?b.closest('[data-event]').dataset.event:b.closest('[data-photo]').dataset.photo)});
 $('#admin-login').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;$('#login-error').textContent='';try{await api('/api/admin/login',byName?{name:f.elements.name.value,password:f.elements.password.value}:{password:f.elements.password.value});f.elements.password.value='';await load()}catch(err){$('#login-error').textContent=err.message}};
 $('#admin-logout').onclick=async()=>{
- if(!await discardTurns())return;
+ if(!await discardTurns()||!await leaveProfiles())return;
  try{await api('/api/admin/logout',{});showLogin('Ви вийшли.')}
  catch{showLogin('Не вдалося підтвердити вихід. Перевірте з’єднання й повторіть спробу.')}
 };

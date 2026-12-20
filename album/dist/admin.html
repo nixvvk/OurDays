@@ -98,7 +98,9 @@
   <div id="pet-empty" hidden><span></span> <button type="button" class="text-button" id="pet-browse">Browse unnamed groups</button></div>
  </div>
  <p class="muted" id="people-progress" role="status"></p>
+ <details class="task-help" id="queue-help"><summary>How does this round work?</summary>
  <p class="muted" id="people-manual" hidden>Optional review. One person can appear in several groups. You can finish Quick setup without reviewing them all.</p>
+ </details>
  <div id="find-relative" hidden>
   <h2>All groups</h2>
   <p>Most photos first. Groups with one photo come last. Similar faces can belong to different people.</p>
@@ -117,8 +119,10 @@
  <section id="people-round" aria-labelledby="round-title" hidden>
   <div class="round-top"><span id="round-number" class="eyebrow"></span><h2 id="round-title" aria-live="polite" tabindex="-1"></h2></div>
   <progress id="round-meter" aria-label="Groups answered" value="0" max="10"></progress>
-  <p id="round-description"></p>
-  <p id="round-facts"></p>
+  <details id="round-info" class="task-help"><summary>Round details</summary>
+   <p id="round-description"></p>
+   <p id="round-facts"></p>
+  </details>
   <div id="check-report" hidden></div>
   <div class="round-links"><button type="button" class="primary" id="round-verify" hidden>Check accuracy and automatic naming</button><button type="button" class="text-button" id="round-find" hidden>Find another relative</button><a class="text-button" id="round-documents" href="?sort=document#admin-held" hidden>Next · Check documents</a><a id="round-open" href="/" hidden>Open album</a><button type="button" class="primary" data-people-action="advance" id="round-advance" hidden></button></div>
  </section>
@@ -129,6 +133,10 @@
   <p id="people-source" class="eyebrow"></p>
   <h2 id="people-question" tabindex="-1"></h2>
   <p class="muted" id="people-help">Uncheck anyone who doesn’t belong. Open the full photo to check the highlighted face.</p>
+  <details class="task-help" id="people-compare" hidden>
+   <summary>Compare with a confirmed photo</summary>
+   <div id="people-example" role="status"></div>
+  </details>
   <div id="people-grid"></div>
   <div id="check-choices" hidden>
    <div class="check-buttons">
@@ -251,13 +259,14 @@
  <section class="admin-settings" id="admin-training" hidden>
   <h2>Training</h2>
   <p class="muted" id="training-lead">Short rounds of up to 10 questions teach the album your family’s rules.</p>
+  <details class="task-help"><summary>Where do I review photos?</summary>
   <ol class="training-guide">
    <li><a href="?people=1" id="guide-people">People</a><span>Confirm a few clear examples to improve suggestions on later imports.</span></li>
    <li><a href="#admin-pets">Pets</a><span>Review pets separately and see the photos you named.</span></li>
    <li><a href="?sort=document#admin-held">Documents and screenshots</a><span>Decide which withheld items belong in the album.</span></li>
    <li><a href="?sort=sensitive#admin-held">Private review</a><span>Check flagged photos and incomplete scans separately before sharing.</span></li>
    <li id="trip-guide-item" hidden><a id="guide-trips" href="#admin-homes"></a><span>Choose where uncertain trip photos belong.</span></li>
-  </ol>
+  </ol></details>
   <p id="training-error" role="alert"></p>
   <button type="button" class="text-button" id="training-retry" hidden>Try again</button>
   <button type="button" class="text-button" id="training-jobs-retry" hidden>Retry failed jobs</button>
@@ -333,10 +342,12 @@
 <div class="admin-event-head"><p id="series-status" role="status"></p><button type="button" id="series-scan" class="text-button">Refresh groups</button><a id="series-switch-mode" hidden></a></div><button type="button" class="text-button" id="series-undo" hidden>Undo last decision</button><button id="series-continue" class="primary" type="button" hidden>Continue</button><div id="series-current"></div></section>
 <section id="admin-hidden" hidden><h2>Hidden photos</h2><p class="muted">Only administrators can see these photos. Select photos to return them to the album or remove them permanently.</p><div class="admin-toolbar"><p id="admin-summary" role="status"></p></div>
 <p id="admin-pending" class="admin-pending" hidden></p>
+<div id="hidden-options" hidden>
 <div id="hidden-filters" class="people-tabs" role="group" aria-label="Why photos are hidden"></div>
 <p class="notice-line" id="hidden-scope">Returning a photo here clears all reasons for hiding it. Everyone with album access can see it again.</p>
 <details class="task-help"><summary>How do I remove just one restriction?</summary>
 <p>To keep other restrictions in place, use the individual review tools. <a href="#admin-documents">Documents and screenshots</a> · <a href="#admin-review">Privacy check</a></p></details>
+</div>
 <div id="admin-years"></div></section>
 <section class="admin-review" id="admin-covers">
  <h2>Event covers</h2>
@@ -484,8 +495,12 @@
   </div>
  </div>
  <div id="pet-results">
+ <details class="task-help"><summary>How do I find more photos of a pet?</summary>
+  <p>Check earlier photos, then select matching pictures and choose a pet. Open Results to check the names you saved.</p>
+  <p>If unsure, select the suggestion and choose Later. You can review it again from the same list.</p>
+ </details>
  <details><summary>Examples from each import</summary><ul id="pet-examples"></ul></details>
- <details id="pet-skipped-list" hidden><summary>Later · Dismissed suggestions</summary><div id="pet-skipped" class="pet-tiles"></div></details>
+ <details id="pet-skipped-list" hidden><summary>Later</summary><div id="pet-skipped" class="pet-tiles"></div></details>
  <details id="pet-strangers-list" hidden><summary>Not our pets</summary><div id="pet-strangers" class="pet-tiles"></div></details>
  <details id="pet-edits" hidden><summary>Correct a pet label</summary><div id="pet-assigned" class="pet-tiles"></div></details>
  <p class="muted">A name does not publish a waiting photo. Check it in <a href="#admin-held">Sort imports</a>.</p>
@@ -494,7 +509,7 @@
   <label>Existing pet<select id="pet-choice"></select></label>
   <label>Or name a new pet<input id="pet-new" type="text" maxlength="60"></label>
   <button class="primary" type="submit" id="pet-save" disabled>Save pet labels</button>
-  <button type="button" class="text-button" id="pet-skip" hidden title="No pet in these photos">Later</button>
+  <button type="button" class="text-button" id="pet-skip" hidden title="Set aside without assigning a name">Later</button>
   <button type="button" class="text-button" id="pet-not-ours" disabled>Not our pet</button>
   <button type="button" class="text-button" id="pet-clear">Clear selection</button>
   <small>Choose up to 200 photos at a time.</small>

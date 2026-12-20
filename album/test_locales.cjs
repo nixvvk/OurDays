@@ -4683,3 +4683,21 @@ for(const lang of ['en','uk']){
   assert.equal(ctx.hiddenView(years,'all').shown[0].photos,4);
  });
 }
+
+for(const lang of ['en','uk']){
+ test(lang+' deferring a pet suggestion is not a negative label',()=>{
+  const {html}=adminPage(lang);
+  const label=html.match(/id="pet-skip"[^>]+title="([^"]+)">([^<]+)<\/button>/);
+  assert.equal(label[1],lang==='uk'?'Відкласти без вибору імені':'Set aside without assigning a name');
+  assert.ok(html.includes('id="pet-skipped-list" hidden><summary>'+label[2]+'</summary>'));
+ });
+ test(lang+' comparison needs an independent visible confirmed crop for the proposed name',()=>{
+  const {ctx}=adminPage(lang);
+  const card={member:'alex',faces:[{id:'4'}]};
+  const page={view:'confirmed',member:'alex',photos:[{face:3,crop:'a',hidden:true},{face:4,crop:'b'},{thumb:'c'},{face:5,crop:'d'}]};
+  assert.equal(ctx.comparisonPhoto(page,card).crop,'d');
+  assert.equal(ctx.comparisonPhoto({...page,view:'found'},card),null);
+  assert.equal(ctx.comparisonPhoto({...page,member:'other'},card),null);
+  assert.equal(ctx.comparisonPhoto({...page,photos:page.photos.slice(0,3)},card),null);
+ });
+}
