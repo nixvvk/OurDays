@@ -5370,6 +5370,13 @@ class Handler(BaseHTTPRequestHandler):
       result=trip_questions.questions(admin,db,int(offset[0]),query.get('count')==['1'])
      else:result=trip_questions.decide(admin,db,path.rsplit('/',1)[1],payload,now())
     return self.reply(200,result,robots)
+   if method=='POST' and path in ('/api/admin/homes/names/preview','/api/admin/homes/names/apply','/api/admin/homes/names/undo'):
+    try:from . import trip_places
+    except ImportError:import trip_places
+    guard=admin.import_review_lock if not path.endswith('/preview') else contextlib.nullcontext()
+    with guard,opened(admin.store.db,timeout=10) as db:
+     result=trip_places.rename(admin,db,path.rsplit('/',1)[1],payload,now())
+    return self.reply(200,result,robots)
    if (method=='GET' and path=='/api/admin/homes') or (method=='POST' and path in ('/api/admin/homes/preview','/api/admin/homes/apply','/api/admin/homes/undo','/api/admin/homes/place')):
     try:from . import trip_questions
     except ImportError:import trip_questions

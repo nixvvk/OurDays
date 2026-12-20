@@ -40,7 +40,10 @@ class LocalAlbumTests(unittest.TestCase):
   self.assertEqual((facts['photos'],facts['events'],facts['waiting'],len(facts['members'])),(15,4,1,5))
   self.assertRegex(facts['address'],r'^http://127\.0\.0\.1:\d+$');self.assertGreaterEqual(len(facts['password']),10)
   events=sorted(server.uploads.events(),key=lambda e:e['start'])
-  self.assertEqual([(e['title'],e['kind'],len(e['photos'])) for e in events],[('Porto · 1–7 June 2026','day',5),('Spain · 10–12 July 2026','trip',5),('Porto · 6–12 July 2026','day',1),('France · 15–16 August 2026','trip',4)])
+  # The demo's trips are named by the shipped place list: a city where most photos were taken, not the country.
+  self.assertEqual([(e['title'] if e['kind']=='day' else e['title'].split(' · ')[1],e['kind'],len(e['photos'])) for e in events],
+                   [('Porto · 1–7 June 2026','day',5),('10–12 July 2026','trip',5),('Porto · 6–12 July 2026','day',1),('15–16 August 2026','trip',4)])
+  self.assertEqual([e['place'] in ('Spain','France') for e in events if e['kind']=='trip'],[False,False])
   # The three frames of one moment are one stack; the paper waits for a parent; nobody in the trip was photographed at home.
   with server.store.connect() as db:self.assertEqual([len(json.loads(m)) for (m,) in db.execute('SELECT members FROM photo_stacks')],[3])
   self.assertEqual([i['status'] for i in server.admin.held_sorted(fresh=True)],['document'])

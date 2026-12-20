@@ -62,7 +62,7 @@ function showLogin(message=''){
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
  importsData=null;importsShown=IMPORTS_PAGE_SIZE;importsMoreBusy=false;
- resetTripQueue();homesState=null;clearHomesPreview();$('#homes-undo').hidden=true;
+ resetTripQueue();homesState=null;clearHomesPreview();$('#homes-undo').hidden=true;resetTripNames();$('#trip-names-undo').hidden=true;
  datesState=null;datesPreview=null;datesPicked.clear();$('#dates-preview').hidden=true;$('#dates-undo').hidden=true;$('#dates-error').textContent='';
  restoreSavedDesign();
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
@@ -949,6 +949,61 @@ $('#homes-form').addEventListener('change',editHomes);
 $('#homes-form').onsubmit=ev=>{ev.preventDefault();previewHomes()};
 $('#homes-apply').onclick=()=>applyHomes();
 $('#homes-undo').onclick=()=>undoHomes();
+// Trip names: rename automatic trips from the offline place list. Photos never move.
+var tripNames=null;
+function resetTripNames(){
+ tripNames=null;
+ $('#trip-names-result').hidden=true;$('#trip-names-list').replaceChildren();$('#trip-names-error').textContent='';
+}
+async function previewTripNames(){
+ const version=navigation,btn=$('#trip-names-preview');
+ resetTripNames();btn.disabled=true;
+ try{
+  const p=await api('/api/admin/homes/names/preview',{});
+  if(version!==navigation)return;
+  tripNames={ticket:p.ticket,undo:tripNames?.undo};
+  const skipped=[p.manual?'Titles you changed, kept ·'+' '+p.manual:'',p.familyPlace?'Named after your places, kept ·'+' '+p.familyPlace:''].filter(Boolean).join(' · ');
+  $('#trip-names-status').textContent=(p.renamed?'Trips to rename ·'+' '+p.renamed:'All trip names are up to date.')+(skipped?' · '+skipped:'');
+  $('#trip-names-list').innerHTML=p.changes.map(c=>`<li>${esc(Locale.content(c.before))} → <strong>${esc(Locale.lang==='uk'?c.titleUk:c.title)}</strong></li>`).join('')+
+   (p.renamed>p.changes.length?`<li>…</li>`:'');
+  $('#trip-names-apply').hidden=!p.renamed;
+  $('#trip-names-result').hidden=false;$('#trip-names-result').focus();
+ }catch(err){if(version===navigation)$('#trip-names-error').textContent=err.message}
+ finally{btn.disabled=false}
+}
+async function applyTripNames(){
+ const version=navigation,btn=$('#trip-names-apply');
+ if(!tripNames?.ticket)return;
+ btn.disabled=true;
+ try{
+  const r=await api('/api/admin/homes/names/apply',{ticket:tripNames.ticket});
+  if(version!==navigation)return;
+  resetTripNames();tripNames={undo:r.undo};
+  $('#trip-names-undo').hidden=!r.undo;
+  toast('Trips renamed ·'+' '+r.renamed);
+ }catch(err){
+  if(version!==navigation)return;
+  $('#trip-names-error').textContent=err.status===409?'The album changed. Preview the new names again.':err.message;
+  $('#trip-names-apply').hidden=err.status===409;
+ }finally{btn.disabled=false}
+}
+async function undoTripNames(){
+ const version=navigation,btn=$('#trip-names-undo');
+ if(!tripNames?.undo)return;
+ btn.disabled=true;
+ try{
+  await api('/api/admin/homes/names/undo',{undo:tripNames.undo});
+  if(version!==navigation)return;
+  resetTripNames();btn.hidden=true;toast('Trip names restored.');
+ }catch(err){
+  if(version!==navigation)return;
+  btn.hidden=true;
+  $('#trip-names-error').textContent=err.status===409?'These trips changed since the rename, so it can no longer be undone.':err.message;
+ }finally{btn.disabled=false}
+}
+$('#trip-names-preview').onclick=()=>previewTripNames();
+$('#trip-names-apply').onclick=()=>applyTripNames();
+$('#trip-names-undo').onclick=()=>undoTripNames();
 // Corrections are quarter turns relative to the unchanged imported image.
 const turnApi='/api/admin/turns',turnLimit=24;
 let turnView=null,turnTimer=0;

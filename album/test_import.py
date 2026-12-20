@@ -26,6 +26,10 @@ class ImportTests(unittest.TestCase):
  HOME=(10.0,10.0);AWAY=(40.0,40.0);FAR=(44.5,44.0)
  SETTINGS={'homes':[{'id':'hometown','name':'Hometown','place':'Hometown, Homeland','lat':10.0,'lon':10.0,'from':None,'until':None}],'grouping':{'awayKm':60,'bridgeKm':300,'weeklyHomeGroups':True}}
  def setUp(self):
+  # This album's world is invented, so the real place list must not name its trips.
+  from unittest.mock import patch
+  from hosting import trip_places
+  off=patch.object(trip_places,'gazetteer',lambda path=None:None);off.start();self.addCleanup(off.stop)
   self.ids=sorted(u.MEMBERS)[:3];self.names=[u.MEMBERS[i] for i in self.ids]   # one who travels, two who stay at home
   self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.root=Path(self.tmp.name);self.web=self.root/'web';(self.web/'assets').mkdir(parents=True);(self.web/'media').mkdir()
   (self.web/'media/base.jpg').write_bytes(base.photo(1))

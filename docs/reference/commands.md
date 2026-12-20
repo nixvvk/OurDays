@@ -27,7 +27,7 @@ This page lists every command line program of the repository. Each entry gives i
 | Regrouping scripts | `plan_regroup.py`, `apply_regroup.py`, `regroup_home_places.py`, `regroup_trip_home.py` |
 | Page builds and previews | `build_locales.py`, `refresh_static_frontend.py`, `tv_preview.py` |
 | Helpers | `agent_upload.py`, `privacy_worker.py`, recognition modules |
-| `scripts/` | 27 files |
+| `scripts/` | 28 files |
 | `demo/` | `weekend.mjs`, `test.mjs`, `test_reconnect.py`, `scans.mjs`, `test_scans.mjs`, `test_scans.py` |
 | Native apps | Swift and .NET commands (`ImportChecks`, `OurDays`, `windows/Checks`, `windows/check_service.py`, `windows/check_ui.py`) |
 
@@ -311,6 +311,7 @@ Run from the repository root unless noted. Each file is listed once. See [script
 | File | Purpose | Options | Changes data | Dry run, undo | Exit codes |
 |---|---|---|---|---|---|
 | `build-app.sh` | Build the Mac app `build/Our Days.app` with an ad hoc signature. Needs macOS command line tools. | none | Writes `build/`. | none | 1 for a missing tool or a failed step |
+| `build-places.py FOLDER` | Rebuild `album/locales/places.json.gz`, the offline place list for trip names, from GeoNames files downloaded by hand into an empty FOLDER (`cities15000.zip`, `admin1CodesASCII.txt`, `alternateNamesV2.zip` from download.geonames.org). Run it with `python3 -I`. Reads the files only, runs nothing from them. | none | Writes the place list | Compare with git | 0 written, 1 missing or unreadable file |
 | `check-docs.py` | Check this documentation: links, front matter, and that every route, table, setting, command, script and workflow in the code is described. Reads files only. | `--write` regenerates `docs/llms.txt` when nothing is wrong | `docs/llms.txt` with `--write` | without `--write` | 0 no problems; 1 problems listed |
 | `check-install.py ORIGIN` | Read-only probe of nine routes of a running album. | `--ca-file PATH` public authority for one check, https only | No | none | 0 all pass; 1 any failure; 2 bad origin |
 | `check-journey.sh` | Full fictional weekend check with Chrome rendering. Sets `OURDAYS_JOURNEY=1` and runs `check-weekend.sh --service`. | none | Temporary data | none | as `check-weekend.sh` |

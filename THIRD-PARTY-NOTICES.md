@@ -12,6 +12,12 @@ The [base requirements](album/hosting/requirements.txt) install the two Python p
 | [pillow-heif](https://pypi.org/project/pillow-heif/) | Reading HEIF | BSD-3-Clause for the wrapper. The underlying [libheif library](https://github.com/strukturag/libheif/blob/master/COPYING) uses the LGPL. Codecs can have separate terms. |
 | [Tesseract](https://github.com/tesseract-ocr/tesseract/blob/main/LICENSE) and [tessdata](https://github.com/tesseract-ocr/tessdata/blob/main/LICENSE) | Optional local document checks | Apache-2.0 for the linked projects. Check any additional language data you obtain. |
 
+### Place names
+
+| Component | Purpose | Publisher terms |
+| --- | --- | --- |
+| [GeoNames](https://www.geonames.org/) | `album/locales/places.json.gz`: cities with 15 000 people or more, first-level regions and their English and Ukrainian names, used offline to name trips. Built by `scripts/build-places.py`. A short list of large islands with rough boxes was added by hand. | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Contains data from GeoNames, changed in form: selected fields only. |
+
 ## People and screening tools
 
 Before activating either tool, review the following sources and obtain the household's permission. The [People guide](album/recognition/README.md) and [screening guide](album/hosting/README.md#restore-or-install-local-upload-screening) describe the separate environments. Model integrity checks establish which bytes are loaded. They cannot establish redistribution rights.

@@ -395,7 +395,14 @@
   <div id="trip-review" tabindex="-1" hidden></div>
   <button type="button" id="homes-apply" class="primary">Застосувати зміни</button>
  </div>
-</form></section>
+</form>
+<div class="held-group" id="trip-names">
+ <div><strong>Оновити назви поїздок</strong>
+ <p class="muted">Назвати кожну поїздку за містом, островом чи регіоном, якщо альбом може це визначити, інакше за країною. Змінюються лише назви, які альбом створив сам. Введені вами назви та фото залишаються без змін.</p>
+ <div class="settings-actions"><button type="button" class="primary" id="trip-names-preview">Переглянути нові назви</button><button type="button" class="text-button" id="trip-names-undo" hidden>Скасувати нові назви</button></div>
+ <div id="trip-names-result" tabindex="-1" hidden><p role="status" id="trip-names-status"></p><ul id="trip-names-list"></ul><button type="button" class="primary" id="trip-names-apply" hidden>Застосувати нові назви</button></div>
+ <p id="trip-names-error" role="alert"></p></div>
+</div></section>
 <section id="admin-pets"><h2>Тварини</h2>
  <div id="pets-recognition" class="recognition" hidden>
   <div class="recognition-top">

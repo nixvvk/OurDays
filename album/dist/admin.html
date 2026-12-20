@@ -395,7 +395,14 @@
   <div id="trip-review" tabindex="-1" hidden></div>
   <button type="button" id="homes-apply" class="primary">Apply changes</button>
  </div>
-</form></section>
+</form>
+<div class="held-group" id="trip-names">
+ <div><strong>Update trip names</strong>
+ <p class="muted">Name each trip after its city, island or region when the album can tell, else its country. Only names the album wrote itself change. Titles you typed and photos stay as they are.</p>
+ <div class="settings-actions"><button type="button" class="primary" id="trip-names-preview">Preview new names</button><button type="button" class="text-button" id="trip-names-undo" hidden>Undo new names</button></div>
+ <div id="trip-names-result" tabindex="-1" hidden><p role="status" id="trip-names-status"></p><ul id="trip-names-list"></ul><button type="button" class="primary" id="trip-names-apply" hidden>Apply new names</button></div>
+ <p id="trip-names-error" role="alert"></p></div>
+</div></section>
 <section id="admin-pets"><h2>Pets</h2>
  <div id="pets-recognition" class="recognition" hidden>
   <div class="recognition-top">

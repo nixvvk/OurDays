@@ -344,7 +344,9 @@ def regroup(db, uploads, group, homes, hidden, choices=None):
         moved += sum(owner[p['id']]!=key and p['id'] not in hidden for p in rows)
         short = g['kind']=='trip' and len(rows)==1 and not rows[0].get('onTrip')
         same_payload = same and rows==sorted(old['photos'],key=lambda p:(p['date'],p['id']))
-        if same_payload and bool(old.get('shortTrip'))==short and old.get('kind')==g['kind'] and old.get('title')==g['title'] and old.get('place')==g['place']:
+        named = {k: g[k] for k in ('titleUk', 'placeSource') if g.get(k)}
+        if (same_payload and bool(old.get('shortTrip'))==short and old.get('kind')==g['kind'] and old.get('title')==g['title']
+                and old.get('place')==g['place'] and all(old.get(k)==named.get(k) for k in ('titleUk','placeSource'))):
             result[key] = original[key]
             continue
         for p in rows:
@@ -352,7 +354,7 @@ def regroup(db, uploads, group, homes, hidden, choices=None):
             p['country'] = uploads.country(p) or uploads.country_from_place(g['place']) or NO_LOCATION
         result[key] = json.dumps(dict(id=key, title=g['title'], titleSource='auto', kind=g['kind'], place=g['place'],
             notes='', start=rows[0]['date'][:10], end=rows[-1]['date'][:10], photos=rows,
-            cover=old['cover'] if same else rows[0]['id'], hiddenPhotos=[],**({'shortTrip':True} if short else {})))
+            cover=old['cover'] if same else rows[0]['id'], hiddenPhotos=[],**({'shortTrip':True} if short else {}), **named))
     if sorted('upload-'+i for g in groups for i in g['photoIds'])!=sorted(photos):
         raise FileExistsError
     for key,(old,new) in retained.items():
