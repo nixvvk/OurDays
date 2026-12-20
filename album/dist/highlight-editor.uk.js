@@ -192,7 +192,18 @@ const HighlightEditor=(()=>{
     const next=await get('/'+h.id);
     if(id!==visit||h!==current||!$('#hl-export'))return;
     if(next.revision!==h.revision){message('Добірка змінилася. Відкрийте її знову, щоб побачити останню версію.',true);return}
-    h.render=next.render;$('#hl-export').outerHTML=exportSection(h);poll(h);
+    if(working){poll(h);return}
+    const sameState=h.render.state===next.render.state;
+    h.render=next.render;
+    if(sameState){
+     // Keep the focused Stop button in place while the progress changes.
+     $('#hl-export progress').value=Number(h.render.progress)||0;
+     $('#hl-export span').textContent=Math.round((h.render.progress||0)*100)+'%';
+    }else{
+     $('#hl-status').textContent=tag(h);
+     $('#hl-export').outerHTML=exportSection(h);
+    }
+    poll(h);
    }catch(e){if(id===visit&&!isAbortError(e)){message(e.message,true);poll(h)}}
   },2500);
  }
@@ -200,7 +211,7 @@ const HighlightEditor=(()=>{
   current=h;preview=null;
   const cover=h.items.some(p=>p.photo===h.cover)?h.cover:h.items[0]?.photo;
   screen.innerHTML=`<div class="hl-bar">${back()}${button('edit','Редагувати добірку')}${button('delete','Видалити добірку')}</div>
-    ${heading(title(h))}<p class="muted">${tag(h)}</p>
+    ${heading(title(h))}<p class="muted" id="hl-status" role="status">${tag(h)}</p>
     ${h.pending?'<p>Родина досі бачить останню затверджену версію.</p>':''}
     ${h.rebuild?'<p>Налаштування змінилися. Оновіть добірку перед затвердженням.</p>':summary(h)}
     <div class="hl-bar">
