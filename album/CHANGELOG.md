@@ -3,7 +3,7 @@
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
 ## 2026-12-20 — Update trip names renames trips the album named, even with covers, stacks or other edits
-- **What:** Homes and trips → Update trip names now keeps only titles a person gave: written in the event editor, named by an import, or on a trip whose dates were corrected by hand. A cover vote, a series, stacked similar shots or a saved edit without a title no longer count as a changed title. Apply goes ahead when the same renames are still due under the write lock, instead of being refused by any background change since the preview.
+- **What:** Homes and trips → Update trip names now keeps titles a person gave (written in the event editor or named by an import), trips whose dates were corrected by hand and trips named after a place the family gave nearby events, as before. A cover vote, a series, stacked similar shots or a saved edit without a title no longer count as a changed title. Apply goes ahead when the same renames are still due under the write lock, instead of being refused by any background change since the preview.
 - **Why:** The maintainer found on Preview 4.3 that Update trip names said all names were up to date and counted every trip as a title he had changed, although the album had named them.
 - **Checked:** A new test on fictional data (cover vote and stack, a note, a family title) that fails on the 4.3 code and passes now, the existing trip names test, the album tests and the privacy scan. Not checked on the family album.
 - **Requested by:** maintainer. **Done by:** Claude.
