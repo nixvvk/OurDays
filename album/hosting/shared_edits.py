@@ -5433,7 +5433,11 @@ class Handler(BaseHTTPRequestHandler):
       offset=query.get('offset',['0'])
       if len(offset)!=1 or not re.fullmatch('[0-9]{1,9}',offset[0]):raise ValueError('Invalid request')
       result=trip_questions.questions(admin,db,int(offset[0]),query.get('count')==['1'])
-     else:result=trip_questions.decide(admin,db,path.rsplit('/',1)[1],payload,now())
+     else:
+      try:result=trip_questions.decide(admin,db,path.rsplit('/',1)[1],payload,now())
+      except (FileExistsError,ValueError) as e:
+       # The service journal shows why an answer was refused. Reasons only: never names, photos or places.
+       print(f'Trip answer refused ({type(e).__name__}): {e}'[:240],file=sys.stderr,flush=True);raise
     return self.reply(200,result,robots)
    if method=='POST' and path in ('/api/admin/homes/names/preview','/api/admin/homes/names/apply','/api/admin/homes/names/undo'):
     try:from . import trip_places

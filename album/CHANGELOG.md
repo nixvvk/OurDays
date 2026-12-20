@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — Trips: answers go through while the album works in the background
+- **What:** "Add all to suggested trips" and "Apply choice" in Photos to decide work again on a busy album. If anything changed since the list was shown, the answer is calculated once more under the write lock. It is applied only if the events to write are the same, so an edit to an affected event, or a choice that no longer fits, still refuses it and nothing moves. The list also loads on a busy album, and each refusal is written to the service journal with its reason.
+- **Why:** After an update, background passes (covers, privacy and document checks) change the album every few seconds. Every answer was refused as "The album changed" and the same photos stayed in the list.
+- **Checked:** Tests with made-up photos: answers and "Add all" while covers, holds and uploads change in the background; a renamed destination trip is accepted; a deleted destination or an edited source event refuses the answer and nothing moves; undo still restores the queue.
+- **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-20 — Documents: show selected photos again, and plain words in Training
 - **What:** In Organize → Documents, "Show selected in the album" now shows the photos again. It sends them in parts of 96 with a retry key, shows any refusal above the list, and has "Select all shown" and "Clear selection". Training filter cards say what "suggestions only" means: the album hides nothing by itself until its accuracy is checked and auto-hide is turned on.
 - **Why:** The button asked for confirmation and then did nothing: the service refused the request without a retry key, and the error line was at the bottom of a long list. The line "Not checked yet — suggestions only" was unclear.
