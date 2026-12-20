@@ -180,21 +180,6 @@
  </section>
  <section id="admin-overview" hidden>
   <div class="care-title"><div><h2>Album overview</h2><p id="care-totals"></p></div><a class="care-add" href="/upload.html"><span aria-hidden="true">+</span> Add photos</a></div>
-  <div id="care-scans" class="scan-summary" role="status" hidden></div>
-  <details id="photo-counts">
-   <summary>How photos are counted</summary>
-   <div role="status" id="photo-count-status"></div>
-   <dl id="photo-count-list" hidden></dl>
-   <p class="muted">Each visible picture in a stack counts. Published uploads can include hidden photos and photos in removed events.</p>
-  </details>
-  <section id="album-processing" class="training-summary" hidden aria-labelledby="processing-title">
-   <div role="status"><h3 id="processing-title" class="training-summary-lead"></h3><p id="processing-note" class="muted"></p></div>
-   <p id="processing-scope" class="muted" hidden>Photos checked in unfinished batches. Each photo counts once per stage. Completed batches leave the list.</p>
-   <div id="processing-stages"></div>
-   <div class="task-links" id="processing-outcome" hidden></div>
-   <button id="processing-notify" type="button" class="text-button" hidden></button>
-  </section>
-  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="/">Open album</a><button type="button" class="text-button" id="training-summary-review" hidden></button><button type="button" class="text-button" id="training-summary-retry" hidden>Retry failed jobs</button></div></div>
   <div class="care-feature">
    <svg class="care-coast" viewBox="0 0 460 244" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
  <defs>
@@ -240,6 +225,21 @@
 
    <div class="care-suggestion"><p class="eyebrow" id="care-kicker"></p><h3 id="care-action"></h3><p id="care-explain"></p><a id="care-go" class="primary"><span></span><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a></div>
   </div>
+  <div id="care-scans" class="scan-summary" role="status" hidden></div>
+  <details id="photo-counts">
+   <summary>How photos are counted</summary>
+   <div role="status" id="photo-count-status"></div>
+   <dl id="photo-count-list" hidden></dl>
+   <p class="muted">Each visible picture in a stack counts. Published uploads can include hidden photos and photos in removed events.</p>
+  </details>
+  <section id="album-processing" class="training-summary" hidden aria-labelledby="processing-title">
+   <div role="status"><h3 id="processing-title" class="training-summary-lead"></h3><p id="processing-note" class="muted"></p></div>
+   <p id="processing-scope" class="muted" hidden>Photos checked in unfinished batches. Each photo counts once per stage. Completed batches leave the list.</p>
+   <div id="processing-stages"></div>
+   <div class="task-links" id="processing-outcome" hidden></div>
+   <button id="processing-notify" type="button" class="text-button" hidden></button>
+  </section>
+  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="/">Open album</a><button type="button" class="text-button" id="training-summary-review" hidden></button><button type="button" class="text-button" id="training-summary-retry" hidden>Retry failed jobs</button></div></div>
   <div class="care-list-head"><h3>Organize your album</h3><button class="text-button" type="button" id="care-refresh">Refresh</button></div>
   <div id="care-tasks"></div><template id="care-upload-icon"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 15v4q0 2 2 2h14q2 0 2-2v-4M12 16V3M7 8l5-5 5 5"/></svg></template>
   <p id="care-optional">You can enjoy the album while you work through these suggestions.</p>
@@ -290,15 +290,16 @@
  </section>
 <section id="admin-documents" hidden><h2>Documents and screenshots</h2>
 <p class="muted">Photos that look like documents or screenshots stay out of the album until you decide. Nothing here is deleted, and you can show any of them in the album again.</p>
+<div class="documents-block"><h3>Waiting for a decision</h3><p id="documents-waiting-text" class="muted" role="status"></p><button type="button" class="primary" id="documents-waiting-open" hidden>Review waiting documents</button></div>
 <div class="documents-block" id="documents-scan-panel"><h3>Check all photos again</h3>
 <p class="muted" id="documents-scan-help">Check every photo in the album again for documents and screenshots, with what the check has learned so far. Matches are hidden as documents until you look at them below. Photos you already decided on are left alone.</p>
 <div class="settings-actions"><button type="button" class="primary" id="documents-scan-start" disabled>Check all photos again</button><button type="button" class="text-button" id="documents-scan-stop" hidden>Stop checking</button></div>
 <p id="documents-scan-status" role="status"></p><progress id="documents-scan-progress" hidden aria-labelledby="documents-scan-status"></progress>
 <p id="documents-scan-detail" class="muted"></p><p id="documents-scan-error" role="alert"></p></div>
-<div class="documents-block"><h3>Waiting for a decision</h3><p id="documents-waiting-text" class="muted" role="status"></p><button type="button" class="primary" id="documents-waiting-open" hidden>Review waiting documents</button></div>
 <div class="documents-block"><h3>Hidden as documents</h3><p id="documents-hidden-status" class="muted" role="status"></p><div class="admin-event-head"><button type="button" class="text-button" id="documents-select-all" hidden>Select all shown</button><button type="button" class="text-button" id="documents-clear" hidden>Clear selection</button><button type="button" class="admin-restore" id="documents-return-many" hidden>Show selected in the album</button></div><p id="documents-error" class="error" role="alert"></p><div id="documents-hidden-list" class="admin-grid"></div><button type="button" class="text-button" id="documents-hidden-more" hidden>Show more</button></div>
 </section>
 <section class="admin-review" id="admin-review" hidden><h2>Privacy check</h2>
+<div class="task-links"><a href="?sort=sensitive#admin-held">Review private imports</a><a href="#admin-hidden">See all hidden photos</a></div>
 <div class="held-group" id="exposure-panel">
 <div><strong>Check the entire album</strong>
 <p class="muted" id="exposure-help">Check all visible photos again, including earlier decisions and resumed imports. Matches are hidden immediately until you review them. A lower threshold catches weaker signals and may hide more ordinary photos. The check can still miss exposure.</p>
@@ -315,6 +316,8 @@
 <p class="muted" id="review-empty" hidden>No photos are waiting for a privacy check.</p>
 <p class="muted">Check the visibility label. Keep for this check returns a photo to the album only if nothing else is keeping it hidden.</p><div id="admin-review-list"></div></section>
 <section class="admin-review" id="admin-held" hidden><h2>Sort imports</h2><p class="muted">Open and check each private photo. Confirmed photos can be added together. Set aside keeps a photo out of the album.</p>
+<details class="task-help"><summary>Which queue should I use?</summary>
+<p>Sort imports is for new photos. Open Private review to see flagged pictures. For photos already checked in the album, see <a href="#admin-hidden">Hidden photos</a>.</p></details>
 <div class="task-links"><a href="#admin-members">Match library names</a><a href="#admin-review">Check privacy in the album</a><a href="/upload.html">Fix missing dates</a><a id="name-old-photos" hidden href="#admin-old-photos">Names and dates in Old photos</a></div>
 <a id="held-trips" href="#admin-homes" hidden></a>
 <p id="held-guidance" class="muted" hidden></p>
@@ -330,6 +333,10 @@
 <div class="admin-event-head"><p id="series-status" role="status"></p><button type="button" id="series-scan" class="text-button">Refresh groups</button><a id="series-switch-mode" hidden></a></div><button type="button" class="text-button" id="series-undo" hidden>Undo last decision</button><button id="series-continue" class="primary" type="button" hidden>Continue</button><div id="series-current"></div></section>
 <section id="admin-hidden" hidden><h2>Hidden photos</h2><p class="muted">Only administrators can see these photos. Select photos to return them to the album or remove them permanently.</p><div class="admin-toolbar"><p id="admin-summary" role="status"></p></div>
 <p id="admin-pending" class="admin-pending" hidden></p>
+<div id="hidden-filters" class="people-tabs" role="group" aria-label="Why photos are hidden"></div>
+<p class="notice-line" id="hidden-scope">Returning a photo here clears all reasons for hiding it. Everyone with album access can see it again.</p>
+<details class="task-help"><summary>How do I remove just one restriction?</summary>
+<p>To keep other restrictions in place, use the individual review tools. <a href="#admin-documents">Documents and screenshots</a> · <a href="#admin-review">Privacy check</a></p></details>
 <div id="admin-years"></div></section>
 <section class="admin-review" id="admin-covers">
  <h2>Event covers</h2>

@@ -4664,3 +4664,22 @@ for(const lang of ['en','uk']){
   }
  });
 }
+
+for(const lang of ['en','uk']){
+ test(lang+' hidden reason filters count distinct photos and preserve event membership',()=>{
+  const {ctx}=adminPage(lang);
+  const event={id:'a',photos:[{id:'p',reasons:['manual','documents','manual']},{id:'q',reasons:['documents']}]};
+  const years=[{year:'2024',events:[event,{id:'b',photos:[{id:'r'},{id:'s',reasons:[]}]}]}];
+  const {shown,counts}=ctx.hiddenView(years,'manual');
+  assert.equal(counts.get('manual'),1);
+  assert.equal(counts.get('documents'),2);
+  assert.equal(counts.get('all'),4);
+  assert.equal(counts.get('unknown'),2);
+  assert.equal(shown[0].events.length,1);
+  assert.equal(shown[0].photos,1);
+  assert.equal(shown[0].events[0].photos[0].id,'p');
+  assert.equal(event.photos.length,2);
+  assert.equal(ctx.hiddenView(years,'nudity').shown.length,0);
+  assert.equal(ctx.hiddenView(years,'all').shown[0].photos,4);
+ });
+}

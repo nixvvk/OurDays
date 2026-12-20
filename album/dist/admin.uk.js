@@ -44,7 +44,7 @@ function showLogin(message=''){
  }
  clearTimeout(importPoll);importSession++;processingFailures=[];renderRunProgress([]);renderProcessing(null);
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);clearTimeout(overviewScanTimer);
- peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();
+ peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
  resetCoversTraining();
  heldOffset=0;heldKind='all';coverState=null;coverOpen=0;seriesContinue=0;seriesShown='';seriesKeep.clear();held=null;review=null;data=null;
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
@@ -140,6 +140,44 @@ function askAdmin(tool,title,action,text,{danger=false,preview='',password=false
   dialog.querySelector('.confirm-content').scrollTop=0;
  });
 }
+let hiddenReason='all';
+const reasonNames={manual:'Приховано вручну',documents:'Документи',nudity:'Перевірка приватності',series:'Схожі фото',import:'Імпорт',unknown:'Причину не збережено'};
+const restoreScope='Повернення фото тут скасує всі причини приховування. Його знову побачать усі, хто має доступ до альбому.';
+function reasonsOf(photo){
+ const known=(photo.reasons||[]).filter(key=>Object.hasOwn(reasonNames,key));
+ return known.length?[...new Set(known)]:['unknown'];
+}
+function hiddenView(years,filter){
+ const counts=new Map([['all',0]]),seen=new Set(),shown=[];
+ for(const year of years){
+  const events=[];
+  let total=0;
+  for(const event of year.events){
+   const photos=event.photos.filter(photo=>{
+    if(seen.has(photo.id))return false;
+    seen.add(photo.id);
+    const reasons=reasonsOf(photo);
+    for(const key of ['all',...reasons])counts.set(key,(counts.get(key)||0)+1);
+    return filter==='all'||reasons.includes(filter);
+   });
+   if(photos.length)events.push({...event,photos});
+   total+=photos.length;
+  }
+  if(total)shown.push({...year,photos:total,events});
+ }
+ return {counts,shown};
+}
+function reasonLine(photo){
+ const reasons=reasonsOf(photo).map(key=>reasonNames[key]).join(' · ');
+ const details=(photo.holds||[]).map(hold=>[reasonNames[hold.reason],hold.source,hold.at&&fmt(hold.at)].filter(Boolean).map(esc).join(' · '));
+ return details.length?'<details class="hold-details"><summary>'+esc(reasons)+'</summary>'+details.join('<br>')+'</details>':'<small>'+esc(reasons)+'</small>';
+}
+$('#hidden-filters').addEventListener('click',event=>{
+ const key=event.target.closest('[data-reason]')?.dataset.reason;
+ if(!key||key===hiddenReason)return;
+ hiddenReason=key;picked.clear();$('#admin-years').replaceChildren();render();
+ $('#hidden-filters [aria-pressed="true"]')?.focus({preventScroll:true});
+});
 function render(){
  events=new Map();for(const y of data?.years||[])for(const e of y.events)events.set(e.id,e);
  // The service returns a shared snapshot. Only build the requested panel.
@@ -147,10 +185,14 @@ function render(){
  $('#admin-summary').textContent=data.total?`Зараз приховано: ${photoWord(data.total)}. Подій із прихованими фото: ${events.size}.`:'Прихованих фото немає.';
  $('#admin-pending').hidden=!data.albumDeletionsPending;
  $('#admin-pending').innerHTML=`Приховано назавжди з основного архіву: ${photoWord(data.albumDeletionsPending)}. В альбомі їх немає й повернути їх не можна, але файли поки що залишаються на сервері: видалення файлів архіву ще не налаштовано. <a href="/api/admin/album-deletions" download>Список номерів цих фото</a>`;
- const listed=new Set(data.years.flatMap(y=>y.events.flatMap(e=>e.photos.map(p=>p.id))));for(const id of [...picked])if(!listed.has(id))picked.delete(id);
+ const {counts,shown}=hiddenView(data.years,hiddenReason);
+ $('#hidden-filters').innerHTML=['all',...Object.keys(reasonNames)].filter(key=>counts.has(key)||key===hiddenReason).map(key=>`<button type="button" aria-pressed="${hiddenReason===key}" data-reason="${key}">${esc(key==='all'?'Усі':reasonNames[key])} <b>${counts.get(key)||0}</b></button>`).join('');
+ $('#hidden-scope').hidden=!data.total;
+ if(!shown.length&&data.total)$('#admin-summary').textContent='З цією причиною немає фото.';
+ const listed=new Set(shown.flatMap(y=>y.events.flatMap(e=>e.photos.map(p=>p.id))));for(const id of [...picked])if(!listed.has(id))picked.delete(id);
  // Keep the years the admin has open, and the place on the page, across the reload that follows every action.
  const seen=$('#admin-years').children.length>0,open=new Set([...document.querySelectorAll('.admin-year[open]')].map(d=>d.dataset.year)),top=scrollY;
- $('#admin-years').innerHTML=data.years.map((y,i)=>`<details class="admin-year" data-year="${esc(y.year)}" ${(seen?open.has(String(y.year)):i===0)?'open':''}><summary>${esc(y.year)}<small>${photoWord(y.photos)} · ${eventWord(y.events.length)}</small></summary>${y.events.map(e=>`<section class="admin-event" data-event="${esc(e.id)}"><div class="admin-event-head"><h3>${esc(Locale.content(e.title)||'Без назви')}</h3>${e.photos.length>1?`<button type="button" class="text-button" data-pick-event>Вибрати всі</button><button type="button" class="admin-restore" data-act="restore-event">Повернути всі (${e.photos.length})</button>`:''}</div><p>${esc(fmt(e.start))}${e.end&&e.end!==e.start?' — '+esc(fmt(e.end)):''}${e.place?' · '+esc(Locale.content(e.place)):''}${e.deleted?' · подію видалено повністю':''}</p><div class="admin-grid">${e.photos.map(p=>`<article class="admin-photo${picked.has(p.id)?' picked':''}" data-photo="${esc(p.id)}" data-event="${esc(e.id)}"><label class="admin-pick"><input type="checkbox" data-pick ${picked.has(p.id)?'checked':''} aria-label="Вибрати фото, ${esc(fmt(p.date))}"></label><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Приховане фото, ${esc(fmt(p.date))}"><div class="admin-photo-body"><small>${esc(fmt(p.date))} · ${p.kind==='upload'?'завантажено':'архів'}</small><button type="button" class="admin-restore" data-act="restore">Повернути</button><button type="button" class="admin-delete" data-act="delete">${p.kind==='upload'?'Видалити назавжди':'Приховати назавжди'}</button></div></article>`).join('')}</div></section>`).join('')}</details>`).join('');
+ $('#admin-years').innerHTML=shown.map((y,i)=>`<details class="admin-year" data-year="${esc(y.year)}" ${(seen?open.has(String(y.year)):i===0)?'open':''}><summary>${esc(y.year)}<small>${photoWord(y.photos)} · ${eventWord(y.events.length)}</small></summary>${y.events.map(e=>`<section class="admin-event" data-event="${esc(e.id)}"><div class="admin-event-head"><h3>${esc(Locale.content(e.title)||'Без назви')}</h3>${e.photos.length>1?`<button type="button" class="text-button" data-pick-event>Вибрати всі</button>${hiddenReason==='all'?`<button type="button" class="admin-restore" data-act="restore-event">Повернути всі (${e.photos.length})</button>`:''}`:''}</div><p>${esc(fmt(e.start))}${e.end&&e.end!==e.start?' — '+esc(fmt(e.end)):''}${e.place?' · '+esc(Locale.content(e.place)):''}${e.deleted?' · подію видалено повністю':''}</p><div class="admin-grid">${e.photos.map(p=>`<article class="admin-photo${picked.has(p.id)?' picked':''}" data-photo="${esc(p.id)}" data-event="${esc(e.id)}"><label class="admin-pick"><input type="checkbox" data-pick ${picked.has(p.id)?'checked':''} aria-label="Вибрати фото, ${esc(fmt(p.date))}"></label><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Приховане фото, ${esc(fmt(p.date))}"><div class="admin-photo-body"><small>${esc(fmt(p.date))} · ${p.kind==='upload'?'завантажено':'архів'}</small>${reasonLine(p)}<button type="button" class="admin-restore" data-act="restore">Повернути</button><button type="button" class="admin-delete" data-act="delete">${p.kind==='upload'?'Видалити назавжди':'Приховати назавжди'}</button></div></article>`).join('')}</div></section>`).join('')}</details>`).join('');
  if(seen)scrollTo(0,top);
  showPicked();
  }else if(activeTool==='removed'){
@@ -4097,12 +4139,15 @@ function drawOverview(library,inbox,groups,copy){
  $('#care-kicker').textContent=next.key==='album'?'Усе готово':empty?'Перші кроки':'Наступний крок';
  $('#care-action').textContent=next.title;
  $('#care-explain').textContent=next.key==='held'?'Ці фото ще не видно в альбомі. Додайте ті, які хочете показати всім, або відкладіть їх.':next.key==='review'?'Деякі фото можуть бути особистими. Перевірте, які з них бачить родина.':next.description;
+ if(next.amount>0)$('#care-kicker').textContent+=' · '+n(next.amount);
+ if(next.label==='За бажанням')$('#care-kicker').textContent=next.label;
  const go=$('#care-go');go.href=careLink(next.key);go.querySelector('span').textContent=next.action;
  go.onclick=next.key==='refresh'?ev=>{ev.preventDefault();openTool(true)}:null;
  tools.get('people').hidden=!indexReadyForReview;
  const list=$('#care-tasks');
  list.replaceChildren();
  for(const task of rows){
+  if(task===next)continue;
   const row=document.createElement('a');
   row.className='care-task';
   row.href=careLink(task.key);
@@ -6177,14 +6222,23 @@ async function openTool(move=false){
  const key=destination(),panel=$('#admin-'+key);
  if(activeTool==='people')rememberPeople();
  let scroll;
+ const changed=key!==activeTool;
+ if(changed)heldRequest?.abort();
+ if((changed||reviewParams.get('sort')==='document')&&activeTool==='held'&&privateTab(heldKind)){
+  heldKind='all';heldOffset=0;held=null;heldChecked.clear();heldSelected.clear();
+  $('#held-unsure').replaceChildren();$('#held-groups').replaceChildren();
+ }
  if(key==='held'&&['document','sensitive'].includes(reviewParams.get('sort'))){
   heldKind=reviewParams.get('sort');heldOffset=0;heldChecked.clear();heldSelected.clear();
  }
- const changed=key!==activeTool;
- if(changed)heldRequest?.abort();
- if(changed&&activeTool==='held'&&privateTab(heldKind)){
-  heldKind='all';heldOffset=0;held=null;heldChecked.clear();heldSelected.clear();
-  $('#held-unsure').replaceChildren();$('#held-groups').replaceChildren();
+ if(changed&&activeTool==='hidden'){
+  hiddenReason='all';picked.clear();$('#admin-years').replaceChildren();$('#hidden-filters').replaceChildren();
+ }
+ if(changed&&activeTool==='review'){
+  review=null;reviewPicked.clear();$('#admin-review-list').replaceChildren();
+ }
+ if(changed&&activeTool==='documents'){
+  documentsHidden=null;documentsPicked.clear();$('#documents-hidden-list').replaceChildren();
  }
  if(changed&&activeTool==='pets'){resetPetScan();resetRecognition()}
  if(activeTool==='highlights')HighlightEditor.reset();
@@ -6409,7 +6463,7 @@ async function confirmAction(act,id){
   text='Файл залишиться на сервері. Це фото неможливо повернути звідси чи завантажити знову.';
   action='Приховати назавжди';
  }
- if(await askAdmin('hidden',title,action,text,{preview:p.preview,danger:act==='delete',
+ if(await askAdmin('hidden',title,action,act==='delete'?text:restoreScope+'\n\n'+text,{preview:p.preview,danger:act==='delete',
   submit:()=>api('/api/admin/'+act,body)})){
   toast(done);await load();
  }
@@ -6427,7 +6481,7 @@ async function confirmMany(act){
   [uploads?`Завантажені фото (${uploads}) буде видалено з домашнього сервера. Скасувати це не можна, і завантажити їх знову не вдасться.`:'',
    archive?`Фото з архіву (${archive}) будуть приховані назавжди. Файли залишаться на сервері.`:'',
    'На зображенні перше з вибраних.'].filter(Boolean).join('\n\n');
- const r=await askAdmin('hidden',title,action,text,{preview:photoOf(ids[0]).p.preview,danger:!restore,
+ const r=await askAdmin('hidden',title,action,restore?restoreScope+'\n\n'+text:text,{preview:photoOf(ids[0]).p.preview,danger:!restore,
   submit:()=>api('/api/admin/'+act,restore?{photos:ids}:{photos:ids,confirm:n})});
  if(!r)return;
  picked.clear();
