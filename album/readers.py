@@ -40,6 +40,25 @@ def guidance():
         "додайте його до PATH і повторіть налаштування.")
 
 
+def video():
+    """ffmpeg for highlight videos, or None. Optional: without it the album works and only video export is off."""
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        return None
+    try:
+        subprocess.check_output([exe, "-hide_banner", "-version"], timeout=8, stderr=subprocess.STDOUT)
+        return str(Path(exe).resolve())
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def video_guidance():
+    say("Video export unavailable. To save highlights as videos, install ffmpeg and run setup again. "
+        "Ubuntu: sudo apt install ffmpeg. macOS: brew install ffmpeg. Windows: install ffmpeg and add it to PATH.",
+        "Експорт відео недоступний. Щоб зберігати добірки як відео, встановіть ffmpeg, "
+        "додайте його до PATH і повторіть налаштування.")
+
+
 OFFLINE = {"HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1"}
 
 
@@ -67,6 +86,7 @@ def activate(marker=MARKER):
     os.environ.update(OFFLINE)
     os.environ["OURDAYS_OCR_STATE"] = "missing"
     os.environ.pop("OURDAYS_TESSERACT", None)
+    os.environ.pop("OURDAYS_FFMPEG", None)
     root = None
     try:
         config = json.loads(marker.read_bytes())
@@ -76,6 +96,8 @@ def activate(marker=MARKER):
             if config.get("ocr") and Path(config["ocr"]).is_absolute() and "\x00" not in config["ocr"]:
                 os.environ["OURDAYS_TESSERACT"] = config["ocr"]
                 os.environ["OURDAYS_OCR_STATE"] = "configured"
+            if config.get("ffmpeg") and Path(config["ffmpeg"]).is_absolute() and "\x00" not in config["ffmpeg"]:
+                os.environ["OURDAYS_FFMPEG"] = config["ffmpeg"]
     except (OSError, ValueError, TypeError, KeyError):
         pass
     if os.environ["OURDAYS_OCR_STATE"] == "missing":

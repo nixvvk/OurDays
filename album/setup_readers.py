@@ -132,6 +132,9 @@ def install(base, marker, *, workers_only=False, manual=False):
     binary = readers.ocr()
     if not binary:
         readers.guidance()
+    ffmpeg = readers.video()
+    if not ffmpeg:
+        readers.video_guidance()
     files = [(group, name, asset(cache, name, limit, digest, url))
              for group, name, limit, digest, url in sources()]
     # Do not mutate a running worker during update. Reuse an identical, healthy
@@ -187,7 +190,7 @@ def install(base, marker, *, workers_only=False, manual=False):
             shutil.rmtree(root, ignore_errors=True)
             raise
     with tempfile.NamedTemporaryFile(dir=marker.parent, delete=False) as f:
-        f.write(json.dumps({"directory": str(root), "ocr": binary}).encode("utf-8"))
+        f.write(json.dumps({"directory": str(root), "ocr": binary, "ffmpeg": ffmpeg}).encode("utf-8"))
     os.replace(f.name, marker)
     readers.say("Offline self-tests passed.", "Локальні перевірки пройдено.")
 

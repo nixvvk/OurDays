@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — Highlights: export a show as a video file
+- **What:** An approved highlight can be saved as an MP4 video in 1080p or 4K, to download and play anywhere. The video has the title card, a year card for each year, the photos with crossfades, the optional slow zoom and age captions, the end card and the highlight's music, looped or played once. Frames are drawn again from the album's web copies, never the originals, and the file carries no date, place or camera data. One video is made at a time, with progress, Stop and Delete. A video is offered only while it still shows exactly the approved photos: a later change, or a photo hidden since, withdraws it. Videos are kept outside the backup and deleted with their highlight. ffmpeg is optional: setup checks for it and explains how to install it.
+- **Why:** The maintainer asked for highlights of a person or a holiday, for example New Year or a birthday, shown on the TV and also as a video file for places without the album or Wi-Fi.
+- **Checked:** Album tests with a stand-in for ffmpeg: commands for both sizes and both music endings, no EXIF in any frame, one render at a time, Stop, a change or a hidden photo during and after a render, a missing file, restart recovery, long titles inside the frame and year cards after a manual move. A real render with ffprobe checks of length, codecs, size and metadata runs where ffmpeg is installed; Astra ran it on made-up photos. Not checked: a real render with music.
+- **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
+- **Deployed:** not yet.
+
+## 2026-12-20 — Highlights: choose the best photos of a person or a holiday (server)
+- **What:** The album server can build a highlight: the best photos of chosen people over a period or an occasion (New Year, Christmas, both, birthdays, trips or chosen events), fitted to a length and a time per photo. Photos are spread over the years, one per series, with the strongest from each event. The administrator can rebuild, pin, remove, replace with one of the suggested alternatives, reorder and pick the cover, then approve. Family members see only the approved version, and photos hidden later leave it at once.
+- **Why:** The maintainer asked for highlights of a person or a holiday, for example New Year or a birthday, to show on the TV and as a video file.
+- **Checked:** Album tests on a made-up family for selection, occasions, birthdays, edits, stale requests, approve and discard, the family view and hidden photos, plus Astra's review with all checks green. No real photos.
+- **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
+- **Deployed:** not yet.
+
 ## 2026-12-20 — Prepare Preview 4.2 for the album and both import apps
 - **What:** The album, the Windows app and the Mac build now report Preview 4.2. The known limits, in English and Ukrainian, point to Documents → Check all photos again, the Teach and Results tabs in People and Pets, and Homes and trips → Update trip names.
 - **Why:** Preview 4.2 brings the maintainer's requests from testing 4.1. People and Pets separate teaching from results, with per-person photos and "Not X". Family counts confirmed and found photos. Photos show their date and place. Covers are cropped around faces. Photos to decide no longer refuses answers while recognition runs. Documents can be checked again. Trips are named after their city, island or region.

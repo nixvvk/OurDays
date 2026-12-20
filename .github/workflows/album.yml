@@ -63,6 +63,9 @@ jobs:
       - name: Install the text reader on Linux, so the album is tested with it and without it
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr
+      - name: Install ffmpeg on one Linux job, so a real highlight video is made and checked
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.suite != 'installer'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Check documentation and rehearse the restore guide
         if: runner.os == 'Linux'
         run: |
@@ -82,6 +85,8 @@ jobs:
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONWARNDEFAULTENCODING: '1'
           PYTHONWARNINGS: error::EncodingWarning
+          # Where ffmpeg was installed above, the real video test must run, never skip.
+          OURDAYS_REQUIRE_FFMPEG: ${{ (matrix.os == 'ubuntu-latest' && matrix.python == '3.12') && '1' || '' }}
         run: python -m unittest test_readers test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
 
       - name: Check standalone service updates without registering any job

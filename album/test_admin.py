@@ -1,4 +1,4 @@
-import io,json,sqlite3,tempfile,threading,time,unittest,urllib.parse,urllib.request,urllib.error,zipfile
+import io,json,os,shutil,sqlite3,subprocess,tempfile,threading,time,unittest,urllib.parse,urllib.request,urllib.error,zipfile
 from pathlib import Path
 from unittest.mock import patch
 from hosting.shared_edits import serve,Store,hash_password,check_password,archive_fold,archive_load,opened,before_birth
@@ -11813,7 +11813,8 @@ class HighlightsTests(AdminBase):
   code,r=self.request(url+'/items',{'revision':r['revision'],'action':'move','photo':new,'to':0});self.assertEqual(r['items'][0]['photo'],new)
   self.assertEqual(self.request(url+'/items',{'revision':r['revision'],'action':'move','photo':new,'to':99})[0],400)
   code,r=self.request(url+'/items',{'revision':r['revision'],'action':'cover','photo':new});self.assertEqual(r['cover'],new)
-  self.assertEqual(self.request(url+'/render',{'revision':r['revision'],'quality':'1080p'})[0],503)
+  # A draft has no video: approve it first (H5).
+  self.assertEqual(self.request(url+'/render',{'revision':r['revision'],'quality':'1080p'})[0],400)
   self.assertEqual(self.request(url+'/video')[0],404)
   self.assertEqual(self.request(url+'/delete',{'revision':r['revision']-1})[0],409)
   self.assertEqual(self.request(url+'/delete',{'revision':r['revision']}),(200,{'ok':True}))
@@ -11919,5 +11920,277 @@ class HighlightsTests(AdminBase):
   self.assertEqual((d['tracks'],d['fitMusic'],d['revision']),([],False,draft['revision']+1))
   self.assertEqual(self.request(f"{self.api}/{shown['id']}")[1]['tracks'],['t2'])
 
+class HighlightVideoTests(AdminBase):
+ """4.3 H5: an approved highlight exported as an MP4. ffmpeg is swapped for a fake that records each command and
+ writes the output file; the real render test runs only where ffmpeg is installed."""
+ api='/api/admin/highlights'
+ def setUp(self):
+  super().setUp()
+  if HAVE_IMAGES:
+   # A photo that carries a date, a camera and a GPS position in its EXIF: none of it may reach a frame or the video.
+   from PIL import Image
+   im=Image.new('RGB',(400,300),(30,120,200));exif=Image.Exif()
+   exif[0x010F]='CameraMaker';exif[0x0132]='2019:12:31 22:00:00'
+   exif[0x8825]={1:'N',2:(38.0,42.0,0.0),3:'W',4:(9.0,8.0,0.0)}
+   im.save(self.root/'media/gps.jpg','JPEG',exif=exif.tobytes())
+ def extra_events(self,photos):
+  def ph(ident,date):return {'id':ident,'src':'/media/gps.jpg','preview':'/media/gps.jpg','thumb':'/media/gps.jpg','date':date,'people':['Mia']}
+  return [{'id':'v1','title':'Night','place':'Hillview','start':'2018-12-31','end':'2018-12-31','photos':[ph(f'v1-{n}',f'2018-12-31T2{n}:00:00') for n in range(2)]},
+          {'id':'v2','title':'Night','place':'Hillview','start':'2019-12-31','end':'2019-12-31','photos':[ph('v2-0','2019-12-31T21:00:00')]}]
+ def fake(self,hold=None):
+  """A stand-in for ffmpeg: records the command, checks that its input frames carry no metadata, writes the output."""
+  from hosting import highlight_video
+  self.commands=[];self.frames_clean=[]
+  def run(cmd,seconds,job,tick):
+   self.commands.append(cmd)
+   if HAVE_IMAGES:
+    from PIL import Image
+    for i,a in enumerate(cmd):
+     if a=='-i' and cmd[i+1].endswith('.jpg'):
+      with Image.open(cmd[i+1]) as im:self.frames_clean.append((not im.getexif(),'exif' not in im.info,im.size))
+   tick(0.5)
+   if hold:
+    hold['started'].set()
+    while not hold['go'].wait(0.02):
+     if job['stop'].is_set():raise highlight_video.Stopped
+   if job['stop'].is_set():raise highlight_video.Stopped
+   Path(cmd[-1]).write_bytes(b'MP4-'+cmd[-1].encode()[-20:])
+   tick(1.0)
+  r=highlight_video.Renderer(self.server.admin,run=run,ffmpeg='/fake/ffmpeg')
+  self.server.admin.highlight_video=r
+  return r
+ def approved(self,**body):
+  code,h=self.request(self.api,{'people':['mia'],'minutes':0.5,'secondsPerPhoto':2,**body});self.assertEqual(code,200,h)
+  code,a=self.request(f"{self.api}/{h['id']}/approve",{'revision':h['revision']});self.assertEqual(code,200,a);return a
+ def render(self,h,quality='1080p'):
+  return self.request(f"{self.api}/{h['id']}/render",{'revision':h['revision'],'quality':quality})
+ def wait(self,r):
+  if r.thread:r.thread.join(20)
+ def get(self,h):return self.request(f"{self.api}/{h['id']}")[1]
+ def test_auth_validation_render_and_download(self):
+  self.assertEqual(self.request(f'{self.api}/0123456789abcdef/render',{'revision':1,'quality':'1080p'})[0],401)
+  self.assertEqual(self.request(f'{self.api}/0123456789abcdef/video')[0],401)
+  self.login();r=self.fake()
+  code,draft=self.request(self.api,{'people':['mia'],'minutes':0.5,'secondsPerPhoto':2});self.assertEqual(code,200,draft)
+  self.assertEqual(self.render(draft)[0],400)  # not approved yet
+  h=self.approved()
+  for body in ({'revision':h['revision']},{'revision':h['revision'],'quality':'8k'},{'revision':h['revision'],'quality':'1080p','extra':1},
+               {'revision':str(h['revision']),'quality':'1080p'}):
+   self.assertEqual(self.request(f"{self.api}/{h['id']}/render",body)[0],400,body)
+  self.assertEqual(self.request(f"{self.api}/{h['id']}/render",{'revision':h['revision']-1,'quality':'1080p'})[0],409)
+  self.assertEqual(self.request(f"{self.api}/{h['id']}/video")[0],404)
+  code,started=self.render(h);self.assertEqual(code,200,started)
+  self.assertIn(started['render']['state'],('running','done'));self.assertNotIn('digest',started['render'])
+  self.wait(r)
+  done=self.get(h)['render']
+  self.assertEqual((done['state'],done['quality'],done['progress']),('done','1080p',1),done)
+  self.assertEqual(done['download'],f"/api/admin/highlights/{h['id']}/video");self.assertGreater(done['bytes'],0)
+  code,body=self.request(f"{self.api}/{h['id']}/video",raw=True);self.assertEqual(code,200);self.assertTrue(body.startswith(b'MP4-'))
+  # The family reads the same file while the approved version is shown.
+  fam=self.request('/api/highlights')[1]['highlights'][0];self.assertEqual(fam['video'],f"/api/highlights/{h['id']}/video")
+  self.assertEqual(self.request(fam['video'],raw=True)[0],200)
+  files=list((self.root/'uploads/highlights').glob('*.mp4'))
+  self.assertEqual([f.name for f in files],[f"{h['id']}-{h['revision']}-1080p.mp4"])
+  self.assertEqual(list((self.root/'uploads/highlights').glob('.work-*')),[])
+  if HAVE_IMAGES:
+   self.assertTrue(self.frames_clean);self.assertTrue(all(a and b and s==(1920,1080) for a,b,s in self.frames_clean),self.frames_clean)
+  # Three photos over two years: title, year, two photos, year, one photo, end.
+  chunk=self.commands[0];self.assertEqual(chunk.count('-i'),7)
+  self.assertIn('-map_metadata',self.commands[-1]);self.assertIn('+faststart',self.commands[-1]);self.assertIn('anullsrc=r=48000:cl=stereo',self.commands[-1])
+  # A 4K video replaces the 1080p one.
+  code,_=self.render(h,'4k');self.assertEqual(code,200,_);self.wait(r)
+  self.assertEqual(self.get(h)['render']['quality'],'4k')
+  self.assertEqual([f.name for f in (self.root/'uploads/highlights').glob('*.mp4')],[f"{h['id']}-{h['revision']}-4k.mp4"])
+  if HAVE_IMAGES:self.assertEqual(self.frames_clean[-1][2],(3840,2160))
+  # render/delete removes the file and the download.
+  code,gone=self.request(f"{self.api}/{h['id']}/render/delete",{'revision':h['revision']});self.assertEqual(code,200,gone)
+  self.assertEqual(gone['render']['state'],'none');self.assertEqual(list((self.root/'uploads/highlights').glob('*.mp4')),[])
+  self.assertEqual(self.request(f"{self.api}/{h['id']}/video")[0],404)
+ def test_one_render_at_a_time_and_stop_leaves_no_file(self):
+  self.login();hold=dict(started=threading.Event(),go=threading.Event());r=self.fake(hold)
+  a=self.approved();b=self.approved(title='Second')
+  self.assertEqual(self.render(a)[0],200);self.assertTrue(hold['started'].wait(10))
+  code,busy=self.render(b);self.assertEqual((code,busy.get('busy')),(409,a['id']),busy)
+  self.assertEqual(self.request(f"{self.api}/{a['id']}/render/stop",{'revision':a['revision']-1})[0],409)
+  code,stopped=self.request(f"{self.api}/{a['id']}/render/stop",{'revision':a['revision']});self.assertEqual(code,200,stopped)
+  self.assertEqual(self.get(a)['render']['state'],'none')
+  self.assertEqual(list((self.root/'uploads/highlights').iterdir()),[])
+  # The album is free again.
+  hold['go'].set();self.assertEqual(self.render(b)[0],200);self.wait(r)
+  self.assertEqual(self.get(b)['render']['state'],'done')
+ def test_a_change_during_the_render_makes_it_stale(self):
+  self.login();hold=dict(started=threading.Event(),go=threading.Event());r=self.fake(hold)
+  h=self.approved()
+  self.assertEqual(self.render(h)[0],200);self.assertTrue(hold['started'].wait(10))
+  code,e=self.request(f"{self.api}/{h['id']}",{'revision':h['revision'],'title':'Renamed'});self.assertEqual(code,200,e)
+  hold['go'].set();self.wait(r)
+  self.assertEqual(self.get(h)['render']['state'],'stale')
+  self.assertEqual(list((self.root/'uploads/highlights').glob('*.mp4')),[])
+ def test_a_photo_hidden_during_the_render_makes_it_stale(self):
+  self.login();hold=dict(started=threading.Event(),go=threading.Event());r=self.fake(hold)
+  h=self.approved()
+  self.assertEqual(self.render(h)[0],200);self.assertTrue(hold['started'].wait(10))
+  code,_=self.request('/api/events/v2',{'hiddenPhotos':['v2-0'],'revision':0});self.assertEqual(code,200,_)
+  hold['go'].set();self.wait(r)
+  after=self.get(h);self.assertEqual(after['revision'],h['revision'])
+  self.assertEqual(after['render']['state'],'stale');self.assertNotIn('download',after['render'])
+  self.assertEqual(list((self.root/'uploads/highlights').glob('*.mp4')),[])
+ def test_download_refused_after_a_hide_and_delete_removes_the_video(self):
+  self.login();r=self.fake()
+  h=self.approved()
+  self.assertEqual(self.render(h)[0],200);self.wait(r)
+  self.assertEqual(self.request(f"{self.api}/{h['id']}/video",raw=True)[0],200)
+  code,_=self.request('/api/events/v1',{'hiddenPhotos':['v1-1'],'revision':0});self.assertEqual(code,200,_)
+  self.assertEqual(self.request(f"{self.api}/{h['id']}/video",raw=True)[0],404)
+  self.assertEqual(self.request(f"/api/highlights/{h['id']}/video",raw=True)[0],404)
+  self.assertEqual(self.get(h)['render']['state'],'stale');self.assertNotIn('video',self.request('/api/highlights')[1]['highlights'][0])
+  # Deleting the highlight removes the file.
+  self.assertTrue(list((self.root/'uploads/highlights').glob('*.mp4')))
+  self.assertEqual(self.request(f"{self.api}/{h['id']}/delete",{'revision':h['revision']}),(200,{'ok':True}))
+  self.assertEqual(list((self.root/'uploads/highlights').glob('*.mp4')),[])
+ def test_an_edit_after_the_video_withdraws_it_and_a_restart_removes_the_file(self):
+  from hosting import highlight_video
+  self.login();r=self.fake()
+  h=self.approved()
+  self.assertEqual(self.render(h)[0],200);self.wait(r)
+  code,e=self.request(f"{self.api}/{h['id']}",{'revision':h['revision'],'title':'Renamed'});self.assertEqual(code,200,e)
+  self.assertEqual(e['render']['state'],'stale');self.assertNotIn('download',e['render'])
+  self.assertEqual(self.request(f"{self.api}/{h['id']}/video",raw=True)[0],404)
+  # The family still sees the approved version, but its video no longer matches the highlight.
+  self.assertNotIn('video',self.request('/api/highlights')[1]['highlights'][0])
+  self.assertEqual(len(list((self.root/'uploads/highlights').glob('*.mp4'))),1)
+  highlight_video.Renderer(self.server.admin,ffmpeg='/fake/ffmpeg')
+  self.assertEqual(list((self.root/'uploads/highlights').glob('*.mp4')),[])
+ def test_the_video_belongs_to_the_photos_in_its_plan(self):
+  # A photo hidden right after the plan is made: the video is labelled with the plan's photos, so it ends stale.
+  from hosting import highlight_video,highlights
+  self.login();r=self.fake()
+  h=self.approved()
+  made=[];real_plan=highlight_video.plan;real_index=highlights.visible_index
+  def plan(*a):
+   out=real_plan(*a);made.append(1);return out
+  def index(admin,db):
+   out=real_index(admin,db)
+   return {k:v for k,v in out.items() if k!='v2-0'} if made else out
+  with patch.object(highlight_video,'plan',plan),patch.object(highlights,'visible_index',index):
+   self.assertEqual(self.render(h)[0],200);self.wait(r)
+   self.assertEqual(self.get(h)['render']['state'],'stale')
+  self.assertEqual(list((self.root/'uploads/highlights').glob('*.mp4')),[])
+ def test_one_year_card_per_distinct_year_even_after_a_move(self):
+  from hosting import highlight_video
+  self.assertEqual(highlight_video.year_cards(['2018','2019','2018','unknown','2019','unknown']),[0,1,3])
+  self.login();r=self.fake()
+  h=self.approved()
+  self.assertEqual([i['year'] for i in h['items']],['2018','2018','2019'])
+  url=f"{self.api}/{h['id']}"
+  code,m=self.request(url+'/items',{'revision':h['revision'],'action':'move','photo':'v2-0','to':1});self.assertEqual(code,200,m)
+  code,a=self.request(url+'/approve',{'revision':m['revision']});self.assertEqual(code,200,a)
+  self.assertEqual([i['year'] for i in a['items']],['2018','2019','2018'])
+  self.assertEqual(self.render(a)[0],200);self.wait(r)
+  # Title, 2018, photo, 2019, photo, photo, end: no second 2018 card. 3+2+2+2+2+2+3 seconds, crossfades inside.
+  chunk=self.commands[0];self.assertEqual(chunk.count('-i'),7)
+  lengths=[float(c) for i,c in enumerate(chunk) if chunk[i-1]=='-t']
+  self.assertAlmostEqual(sum(lengths)-0.8*6,16,places=3)
+ def test_a_missing_file_offers_no_download(self):
+  self.login();r=self.fake()
+  h=self.approved()
+  self.assertEqual(self.render(h)[0],200);self.wait(r)
+  for f in (self.root/'uploads/highlights').glob('*.mp4'):f.unlink()
+  after=self.get(h)['render'];self.assertEqual(after['state'],'none');self.assertNotIn('download',after)
+  self.assertNotIn('video',self.request('/api/highlights')[1]['highlights'][0])
+  self.assertEqual(self.request(f"{self.api}/{h['id']}/video")[0],404)
+ @unittest.skipUnless(HAVE_IMAGES,'needs Pillow')
+ def test_long_titles_stay_inside_the_frame(self):
+  from PIL import Image,ImageDraw
+  from hosting import highlight_video
+  title=' '.join(['Grandmother']*10)[:120]
+  for quality in ('1080p','4k'):
+   size=highlight_video.SIZES[quality];path=str(self.root/f'card-{quality}.jpg')
+   highlight_video.card(path,size,[(title,0.07),('2015 – 2020',0.035)])
+   with Image.open(path) as im:
+    g=im.convert('L');w,h=size;edge=int(w*0.04)
+    self.assertLess(g.crop((0,0,edge,h)).getextrema()[1],60,quality);self.assertLess(g.crop((w-edge,0,w,h)).getextrema()[1],60,quality)
+    self.assertGreater(g.getextrema()[1],200)
+  d=ImageDraw.Draw(Image.new('RGB',(10,10)))
+  for text in ('x'*120,title):
+   f,lines=highlight_video.wrap(d,text,75,1689);self.assertLessEqual(len(lines),3)
+   self.assertTrue(all(d.textlength(l,font=f)<=1689 for l in lines))
+ def test_run_ffmpeg_closes_its_pipe_and_reports_progress(self):
+  import gc,sys,warnings
+  from hosting import highlight_video
+  work=self.root/'w';work.mkdir()
+  ticks=[];job=dict(work=str(work),stop=threading.Event(),proc=None)
+  cmd=[sys.executable,'-c','print("out_time_us=500000");print("progress=end")','out.mp4']
+  with warnings.catch_warnings(record=True) as caught:
+   warnings.simplefilter('always',ResourceWarning)
+   highlight_video.run_ffmpeg(cmd,1,job,ticks.append)
+   with self.assertRaises(RuntimeError):highlight_video.run_ffmpeg([sys.executable,'-c','import sys;sys.exit(3)','out.mp4'],1,job,ticks.append)
+   gc.collect()
+  self.assertEqual(ticks,[0.5]);self.assertIsNone(job['proc'])
+  self.assertEqual([str(w.message) for w in caught if issubclass(w.category,ResourceWarning)],[])
+ def test_restart_marks_a_running_render_failed(self):
+  from hosting import highlight_video
+  self.login();r=self.fake()
+  h=self.approved()
+  root=self.root/'uploads/highlights';(root/f".work-{h['id']}").mkdir(parents=True);(root/f"{h['id']}-9-1080p.part.mp4").write_bytes(b'x')
+  (root/'0000000000000000-1-1080p.mp4').write_bytes(b'orphan')
+  with opened(self.server.store.db) as db:
+   db.execute('UPDATE highlight SET render=? WHERE id=?',(json.dumps({'state':'running','quality':'1080p','progress':0.4,'bytes':0,'revision':h['revision']}),h['id']))
+  # Seen before the renderer starts again: nothing is making it, so it has failed.
+  self.assertEqual(self.get(h)['render']['state'],'failed')
+  highlight_video.Renderer(self.server.admin,ffmpeg='/fake/ffmpeg')
+  with opened(self.server.store.db) as db:
+   stored=json.loads(db.execute('SELECT render FROM highlight WHERE id=?',(h['id'],)).fetchone()[0])
+  self.assertEqual(stored['state'],'failed');self.assertEqual(list(root.iterdir()),[])
+ def test_missing_ffmpeg_is_explained(self):
+  from hosting import highlight_video
+  self.login()
+  self.server.admin.highlight_video=highlight_video.Renderer(self.server.admin)
+  h=self.approved()
+  with patch.object(highlight_video,'ffmpeg_path',return_value=None):
+   code,e=self.render(h)
+  self.assertEqual(code,503);self.assertIn('ffmpeg',e['error'])
+ def test_commands_for_sizes_and_music_ends(self):
+  from hosting import highlight_video as v
+  frames=[{'path':'/w/a.jpg','zoom':True},{'path':'/w/b.jpg','zoom':False}]
+  for quality,size in (('1080p','1920x1080'),('4k','3840x2160')):
+   cmd=v.chunk_command('ffmpeg',frames,[3,2],[3.8,2],v.SIZES[quality],'/w/p.mp4')
+   graph=cmd[cmd.index('-filter_complex')+1]
+   self.assertIn(f's={size}',graph);self.assertIn(f"scale={size.replace('x',':')}",graph)
+   self.assertIn('xfade=transition=fade:duration=0.8:offset=3.000',graph)
+   self.assertEqual(cmd[cmd.index('-t')+1],'3.800')
+  p=dict(seconds=20,musicSeconds=12,musicEnd='loop')
+  loop=v.final_command('ffmpeg',['/w/p.mp4'],[20],[20],'/w/m.m4a',p,'/w/out.mp4')
+  self.assertIn('-stream_loop',loop);graph=loop[loop.index('-filter_complex')+1]
+  self.assertIn('atrim=0:20.000',graph);self.assertIn('afade=t=out:st=18.000:d=2',graph)
+  once=v.final_command('ffmpeg',['/w/p.mp4'],[20],[20],'/w/m.m4a',dict(p,musicEnd='once'),'/w/out.mp4')
+  self.assertNotIn('-stream_loop',once);self.assertIn('afade=t=out:st=10.000:d=2',once[once.index('-filter_complex')+1])
+  for cmd in (loop,once):
+   for flag in ('-map_metadata','-map_chapters','+faststart','libx264','yuv420p','aac'):self.assertIn(flag,cmd)
+   self.assertEqual(cmd[cmd.index('-map_metadata')+1],'-1')
+  two=v.final_command('ffmpeg',['/w/a.mp4','/w/b.mp4'],[10,10],[10.8,10],None,dict(p,seconds=20),'/w/out.mp4')
+  self.assertIn('[p0][p1]xfade=transition=fade:duration=0.8:offset=10.000[v]',two[two.index('-filter_complex')+1])
+  self.assertEqual(v.age_text(1,'uk',{'{n} year old':'{n} рік'}),'1 рік');self.assertEqual(v.age_text(3,'en',{}),'3 years old')
+ def test_real_render_has_the_size_codecs_and_no_metadata(self):
+  from hosting import highlight_video
+  if not (shutil.which('ffmpeg') and shutil.which('ffprobe') and HAVE_IMAGES):
+   # CI installs ffmpeg on one job and sets this flag there, so a missing ffmpeg cannot hide a regression.
+   if os.environ.get('OURDAYS_REQUIRE_FFMPEG')=='1':self.fail('OURDAYS_REQUIRE_FFMPEG is set but ffmpeg, ffprobe or Pillow is missing')
+   self.skipTest('needs ffmpeg, ffprobe and Pillow')
+  self.login()
+  r=self.server.admin.highlight_video=highlight_video.Renderer(self.server.admin)
+  h=self.approved(yearCards=False,zoom=False)
+  code,_=self.render(h);self.assertEqual(code,200,_);r.thread.join(300)
+  out=self.get(h)['render'];self.assertEqual(out['state'],'done',out)
+  path=next((self.root/'uploads/highlights').glob('*.mp4'))
+  info=json.loads(subprocess.run(['ffprobe','-v','error','-show_format','-show_streams','-of','json',str(path)],capture_output=True,check=True).stdout)
+  video=next(s for s in info['streams'] if s['codec_type']=='video');audio=next(s for s in info['streams'] if s['codec_type']=='audio')
+  self.assertEqual((video['codec_name'],video['width'],video['height'],video['pix_fmt']),('h264',1920,1080,'yuv420p'))
+  self.assertEqual(audio['codec_name'],'aac')
+  # Title 3 s, three photos of 2 s, end 3 s.
+  self.assertAlmostEqual(float(info['format']['duration']),12,delta=0.3)
+  tags={k.lower() for s in [info['format'],video,audio] for k in s.get('tags',{})}
+  self.assertFalse(tags & {'location','location-eng','com.apple.quicktime.location.iso6709','creation_time','date','make','model'},tags)
+  self.assertNotIn(b'+38.',path.read_bytes());self.assertNotIn(b'CameraMaker',path.read_bytes())
 
 if __name__=='__main__':unittest.main()
