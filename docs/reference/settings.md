@@ -136,6 +136,7 @@ A change to the file takes effect after the album is stopped and started again.
 | `ALBUM_SITE` | `tv_preview.py` | Album address to read data from. Default `server.url` of the family file. |
 | `PORT` | `tv_preview.py` | Listening port. Default `8769`. |
 | `HOST` | `tv_preview.py` | Listening address. Default `127.0.0.1`. |
+| `OURDAYS_FFMPEG` | `hosting/music.py` | Optional absolute path to ffmpeg for importing music. The service looks for ffprobe next to it. Otherwise each tool is found on the service PATH. |
 | `OURDAYS_TESSERACT` | `readers.activate()`, `uploads.py`, `training.py` | Absolute path to a verified `tesseract` executable with English (`eng`) data, recorded in `<venv>/ourdays-readers.json` by `setup_readers.py`. When set, `uploads.py` runs that binary directly instead of searching `PATH`. |
 | `OURDAYS_OCR_STATE` | `readers.activate()`, `training.py` | `'configured'` when `ourdays-readers.json` supplies a verified Tesseract binary, or `'missing'` when reader setup ran without Tesseract so **Admin → Is everything ready?** and Training report `needs` instead of `off`. |
 | `OURDAYS_FACE_PYTHON` | `readers.activate()`, `hosting/people_live.py` | Absolute path to the isolated Python executable (`~/.ourdays-readers/<key>-*/venv/...`) used by the live background face reader. Can also be set manually with `OURDAYS_FACE_MODELS` on `--manual-readers` installations. |

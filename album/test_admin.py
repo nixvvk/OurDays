@@ -11666,6 +11666,18 @@ class MusicTests(AdminBase):
    self.assertFalse(source.exists())
    self.assertTrue(keeper.run()['ok'])
    self.assertFalse(file.exists())
+ def test_music_finds_the_recorded_tools_off_path(self):
+  import os
+  from hosting import music
+  suffix='.exe' if os.name=='nt' else ''
+  encoder=self.root/('ffmpeg'+suffix)
+  probe=self.root/('ffprobe'+suffix)
+  encoder.touch(mode=0o700)
+  with patch.dict(os.environ,{'OURDAYS_FFMPEG':str(encoder),'PATH':''}):
+   self.assertEqual(music._binary('ffmpeg'),str(encoder))
+   self.assertEqual(music._binary('ffprobe'),'ffprobe')
+   probe.touch(mode=0o700)
+   self.assertEqual(music._binary('ffprobe'),str(probe))
  def test_real_audio_when_available(self):
   import shutil,wave
   if not all(shutil.which(x) for x in ('ffmpeg','ffprobe')):self.skipTest('Optional local audio tools')

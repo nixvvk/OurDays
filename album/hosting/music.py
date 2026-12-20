@@ -70,7 +70,18 @@ def fields(handler):
     raise ValueError('Choose one audio file')
 
 
+def _binary(program):
+    # A background service may have a shorter PATH than the installer.
+    ffmpeg = Path(os.environ.get('OURDAYS_FFMPEG', ''))
+    if ffmpeg.is_absolute() and ffmpeg.is_file():
+        binary = ffmpeg if program == 'ffmpeg' else ffmpeg.with_name('ffprobe' + ('.exe' if os.name == 'nt' else ''))
+        if binary.is_file() and os.access(binary, os.X_OK):
+            return str(binary)
+    return program
+
+
 def _run(command):
+    command = [_binary(command[0]), *command[1:]]
     try:
         return subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               check=True, timeout=120).stdout
