@@ -5058,6 +5058,16 @@ class Handler(BaseHTTPRequestHandler):
    try:zip_stream(self.wfile.write,files)
    except (BrokenPipeError,ConnectionResetError):pass   # the download was cancelled
    return
+  if path=='/api/highlights' or path.startswith('/api/highlights/'):
+   # Approved highlights only, filtered again now: a photo hidden after approval is gone from the show.
+   try:from . import highlights
+   except ImportError:import highlights
+   rest=path[len('/api/highlights'):].strip('/')
+   try:
+    if not rest:return self.reply(200,highlights.family_list(self.server.admin))
+    if re.fullmatch('[a-f0-9]{16}',rest):return self.reply(200,highlights.family_one(self.server.admin,rest))
+   except LookupError as e:return self.reply(404,{'error':str(e)})
+   return self.reply(404,{'error':'Not found'})
   uploads=getattr(self.server,'uploads',None)
   if uploads:
    try:
@@ -5171,7 +5181,8 @@ class Handler(BaseHTTPRequestHandler):
    if method=='POST':
     if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
     size=int(self.headers.get('Content-Length','0'))
-    if not 0<size<=ADMIN_REQUEST_LIMITS.get(path,4096):raise ValueError('Invalid request size')
+    limit=ADMIN_REQUEST_LIMITS.get(path,65536 if path.startswith('/api/admin/highlights') else 4096)
+    if not 0<size<=limit:raise ValueError('Invalid request size')
     payload=json.loads(self._read_body(size))
     if not isinstance(payload,dict):raise ValueError('Invalid request')
    if method=='POST' and path=='/api/admin/login':
@@ -5339,6 +5350,13 @@ class Handler(BaseHTTPRequestHandler):
       for guard in (admin.import_review_lock,admin.people.lock):stack.enter_context(guard)
      with opened(admin.store.db,timeout=10) as db:
       result=pet_review.review(admin,db,payload if method=='POST' else None,now())
+    return self.reply(200,result,robots)
+   if path=='/api/admin/highlights' or path.startswith('/api/admin/highlights/'):
+    try:from . import highlights
+    except ImportError:import highlights
+    rest=[p for p in path[len('/api/admin/highlights'):].split('/') if p]
+    try:result=highlights.request(admin,method,rest,payload,parse_qs(urlsplit(self.path).query,keep_blank_values=True))
+    except highlights.Stale as e:return self.reply(409,{'error':str(e),'highlight':e.current},robots)
     return self.reply(200,result,robots)
    if path.startswith('/api/admin/recognition/results'):
     try:from . import recognition_results as results

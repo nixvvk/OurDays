@@ -11561,4 +11561,232 @@ class SqliteWalIndexesAndLocksTests(AdminBase):
   self.assertEqual((st,priv),('similar','hold'))
 
 
+class HighlightsTests(AdminBase):
+ """4.3 Highlights: selection by people, period and occasion, the published version family members see, and edits."""
+ def extra_events(self,photos):
+  def ph(ident,date,people):return {'id':ident,'src':'/media/a.jpg','preview':'/media/a.jpg','thumb':'/media/a.jpg','date':date,'people':people}
+  out=[]
+  for y in range(2015,2021):
+   # Four photos on the evening of 31 December, one that morning, one on 1 January morning and one that afternoon.
+   ps=[ph(f'ny{y}-{n}',f'{y}-12-31T2{n}:00:00',['Mia']) for n in range(4)]
+   ps+=[ph(f'ny{y}-am',f'{y}-12-31T10:00:00',['Mia']),ph(f'ny{y}-jan',f'{y+1}-01-01T09:00:00',['Mia']),ph(f'ny{y}-pm',f'{y+1}-01-01T15:00:00',['Mia'])]
+   out.append({'id':f'ny{y}','title':'Night','place':'Hillview','start':f'{y}-12-31','end':f'{y+1}-01-01','photos':ps})
+  out.append({'id':'xmas','title':'Winter','place':'Hillview','start':'2019-12-24','end':'2019-12-26',
+              'photos':[ph('xm-1','2019-12-24T18:00:00',['Mia']),ph('xm-2','2019-12-25T10:00:00',['Mia']),ph('xm-3','2019-12-26T10:00:00',['Mia'])]})
+  out.append({'id':'trip','title':'Fern Isle','place':'Fern Isle','kind':'trip','start':'2018-07-01','end':'2018-07-03',
+              'photos':[ph(f'tr-{n}',f'2018-07-0{n+1}T12:00:00',['Leo']) for n in range(3)]})
+  out.append({'id':'home','title':'Garden','place':'Seaside','start':'2018-07-10','end':'2018-07-10','photos':[ph('home-1','2018-07-10T12:00:00',['Leo'])]})
+  out.append({'id':'bday','title':'Party','place':'Seaside','start':'2018-03-11','end':'2018-03-20',
+              'photos':[ph('bd-in','2018-03-11T12:00:00',['Mia']),ph('bd-out','2018-03-20T12:00:00',['Mia'])]})
+  # Ten events of Zoe in one year, six photos each, for the per-event cap.
+  for e in range(10):
+   out.append({'id':f'zoe{e}','title':'Day','place':'Seaside','start':f'2021-0{e%9+1}-1{e%9}','end':f'2021-0{e%9+1}-1{e%9}',
+               'photos':[ph(f'z{e}-{n}',f'2021-0{e%9+1}-1{e%9}T1{n}:00:00',['Zoe']) for n in range(6)]})
+  # Events that name an occasion, far from its dates.
+  out.append({'id':'named-ny','title':'New Year party','place':'Seaside','start':'2019-06-01','end':'2019-06-01','photos':[ph('nm-ny','2019-06-01T12:00:00',['Leo'])]})
+  out.append({'id':'named-xm','title':'Lunch','titleUk':'Різдво в саду','place':'Seaside','start':'2019-07-01','end':'2019-07-01','photos':[ph('nm-xm','2019-07-01T12:00:00',['Leo'])]})
+  out.append({'id':'named-bd','title':'Garden','titleUk':'День народження','place':'Seaside','start':'2019-08-01','end':'2019-08-01','photos':[ph('nm-bd','2019-08-01T12:00:00',['Leo'])]})
+  out.append({'id':'pair','title':'Walk','place':'Seaside','start':'2017-05-01','end':'2017-05-01',
+              'photos':[ph('pr-both','2017-05-01T10:00:00',['Anna','Ben']),ph('pr-anna','2017-05-01T11:00:00',['Anna'])]})
+  return out
+ api='/api/admin/highlights'
+ def make(self,**body):
+  code,h=self.request(self.api,{'people':['mia'],**body});self.assertEqual(code,200,h);return h
+ def photos(self,h):return {i['photo'] for i in h['items']}
+ def test_auth_validation_and_options(self):
+  self.assertEqual(self.request(self.api)[0],401)
+  self.assertEqual(self.request(self.api,{'people':['mia']})[0],401)
+  self.assertEqual(self.request('/api/highlights'),(200,{'highlights':[]}))
+  self.login()
+  for body in ({},{'people':[]},{'people':['nobody']},{'people':['mia'],'minutes':0.1},{'people':['mia'],'secondsPerPhoto':1},
+               {'people':['mia'],'secondsPerPhoto':2.5},{'people':['mia'],'occasion':'easter'},{'people':['mia'],'occasion':'birthday'},
+               {'people':['mia'],'title':'x'*121},{'people':['mia'],'colour':'red'},{'people':['mia'],'events':['e']*201},
+               {'people':['mia'],'tracks':['nope']},{'people':['mia'],'from':'2020-01-02','to':'2020-01-01'},
+               {'people':['mia'],'from':'2020-02-30'},{'people':['mia'],'occasion':'events'},{'people':['mia'],'fitMusic':True},
+               {'people':['mia'],'musicEnd':'fit'},{'people':['mia'],'together':1}):
+   self.assertEqual(self.request(self.api,body)[0],400,body)
+  code,o=self.request(self.api+'/options');self.assertEqual(code,200,o)
+  self.assertIn('mia',{p['id'] for p in o['people']});self.assertIn('trip',{e['id'] for e in o['events']})
+  self.assertEqual({e['id'] for e in self.request(self.api+'/options?from=2021-01-01')[1]['events']},{f'zoe{e}' for e in range(10)}|{'ny2020'})
+  self.assertEqual(self.request(self.api+'/0123456789abcdef')[0],404)
+ def test_occasions_people_and_verdicts(self):
+  self.login()
+  h=self.make(occasion='newyear',minutes=60,secondsPerPhoto=2)
+  evening={f'ny{y}-{n}' for y in range(2015,2021) for n in range(4)}|{f'ny{y}-jan' for y in range(2015,2021)}
+  self.assertEqual(self.photos(h),evening)
+  self.assertEqual((h['summary']['verdict'],h['summary']['found'],h['summary']['used']),('few',30,30))
+  self.assertEqual(h['title'],'New Year: Mia')
+  self.assertEqual([i['photo'] for i in h['items']],sorted(evening,key=lambda p:next(i['date'] for i in h['items'] if i['photo']==p)))
+  self.assertEqual(self.photos(self.make(occasion='christmas')),{'xm-1','xm-2'})
+  self.assertEqual(self.photos(self.make(occasion='holidays',minutes=60,secondsPerPhoto=2)),evening|{'xm-1','xm-2'})
+  self.assertEqual(self.photos(self.make(people=['leo'],occasion='trips')),{'tr-0','tr-1','tr-2'})
+  self.assertEqual(self.photos(self.make(people=['leo'],occasion='newyear')),{'nm-ny'})
+  self.assertEqual(self.photos(self.make(people=['leo'],occasion='christmas')),{'nm-xm'})
+  self.assertEqual(self.photos(self.make(people=['leo'],occasion='holidays')),{'nm-ny','nm-xm'})
+  self.assertEqual(self.photos(self.make(people=['leo'],occasion='events',events=['home'])),{'home-1'})
+  self.assertEqual(self.photos(self.make(people=['anna','ben'],together=True)),{'pr-both'})
+  self.assertEqual(self.photos(self.make(people=['anna','ben'])),{'pr-both','pr-anna'})
+  self.assertEqual(self.photos(self.make(occasion='newyear',**{'from':'2020-01-01','to':'2020-12-31'})),{f'ny2020-{n}' for n in range(4)}|{'ny2019-jan'})
+  # A birthday: two days around it, from the Family page.
+  members=self.request('/api/admin/members')[1]['members']
+  next(m for m in members if m['id']=='mia')['birthday']='2016-03-10'
+  self.assertEqual(self.request('/api/admin/members',{'members':members})[0],200)
+  b=self.make(occasion='birthday')
+  self.assertEqual(self.photos(b),{'bd-in'});self.assertEqual(b['items'][0]['caption'],{'person':'mia','years':2})
+  # Sixty photos of Zoe in ten events, one year: the cap keeps any event to 15% of the show.
+  z=self.make(people=['zoe'],minutes=0.8,secondsPerPhoto=2)
+  self.assertEqual((z['summary']['needed'],z['summary']['used'],z['summary']['found'],z['summary']['verdict']),(20,20,60,'many'))
+  per={};[per.__setitem__(i['event'],per.get(i['event'],0)+1) for i in z['items']]
+  self.assertLessEqual(max(per.values()),3);self.assertEqual(len(per),10)
+  ok=self.make(people=['zoe'],minutes=1.5,secondsPerPhoto=2)
+  self.assertEqual((ok['summary']['needed'],ok['summary']['used'],ok['summary']['verdict']),(41,41,'ok'))
+  self.assertEqual(ok['summary']['seconds'],3+3+2+41*2)
+  # Fewer than seven events: no cap.
+  few=self.make(people=['leo'],minutes=0.5,secondsPerPhoto=2)
+  self.assertEqual(few['summary']['verdict'],'few')
+ def test_edits_preview_ticket_and_revision(self):
+  self.login()
+  h=self.make(people=['zoe'],minutes=0.8,secondsPerPhoto=2)
+  url=f"{self.api}/{h['id']}"
+  code,stale=self.request(url,{'revision':h['revision']-1,'minutes':1})
+  self.assertEqual(code,409);self.assertEqual(stale['highlight']['revision'],h['revision'])
+  # Settings change: nothing is rebuilt until asked.
+  code,h2=self.request(url,{'revision':h['revision'],'minutes':1.5});self.assertEqual(code,200,h2)
+  self.assertTrue(h2['rebuild']);self.assertEqual(self.photos(h2),self.photos(h))
+  code,p=self.request(url+'/build',{'revision':h2['revision'],'preview':True});self.assertEqual(code,200,p)
+  self.assertEqual(len(p['proposal']['items']),41);self.assertEqual(len(p['diff']['added'])-len(p['diff']['removed']),21)
+  self.assertEqual(self.photos(self.request(url)[1]),self.photos(h))
+  # A ticket from before another change is refused, not merged.
+  first=h2['items'][0]['photo']
+  code,pinned=self.request(url+'/items',{'revision':h2['revision'],'action':'pin','photo':first});self.assertEqual(code,200,pinned)
+  self.assertEqual(self.request(url+'/build',{'revision':pinned['revision'],'ticket':p['ticket']})[0],409)
+  code,p=self.request(url+'/build',{'revision':pinned['revision'],'preview':True})
+  code,built=self.request(url+'/build',{'revision':pinned['revision'],'ticket':p['ticket']});self.assertEqual(code,200,built)
+  self.assertEqual(len(built['items']),41);self.assertFalse(built['rebuild']);self.assertIn(first,self.photos(built))
+  self.assertEqual(self.request(url+'/build',{'revision':built['revision'],'ticket':p['ticket']})[0],409)
+  # Remove: the photo stays out of every rebuild until restored; the next best fills its place.
+  gone=next(i['photo'] for i in built['items'] if i['photo']!=first)
+  code,r=self.request(url+'/items',{'revision':built['revision'],'action':'remove','photo':gone});self.assertEqual(code,200,r)
+  self.assertNotIn(gone,self.photos(r));self.assertEqual(len(r['items']),41);self.assertEqual(r['excluded'],[gone])
+  code,r=self.request(url+'/build',{'revision':r['revision']});self.assertEqual(code,200,r)
+  self.assertNotIn(gone,self.photos(r))
+  code,r=self.request(url+'/items',{'revision':r['revision'],'action':'restore','photo':gone});self.assertEqual(r['excluded'],[])
+  # Alternatives, replace, move, cover.
+  target=r['items'][1]['photo']
+  code,alt=self.request(f"{url}/alternatives?photo={target}&limit=3");self.assertEqual(code,200,alt)
+  self.assertEqual(len(alt['alternatives']),3);self.assertTrue(set(a['photo'] for a in alt['alternatives']).isdisjoint(self.photos(r)))
+  new=alt['alternatives'][0]['photo']
+  code,r=self.request(url+'/items',{'revision':r['revision'],'action':'replace','photo':target,'with':new});self.assertEqual(code,200,r)
+  self.assertIn(new,self.photos(r));self.assertIn(target,r['excluded'])
+  self.assertEqual(self.request(url+'/items',{'revision':r['revision'],'action':'replace','photo':new,'with':'nope'})[0],400)
+  code,r=self.request(url+'/items',{'revision':r['revision'],'action':'move','photo':new,'to':0});self.assertEqual(r['items'][0]['photo'],new)
+  self.assertEqual(self.request(url+'/items',{'revision':r['revision'],'action':'move','photo':new,'to':99})[0],400)
+  code,r=self.request(url+'/items',{'revision':r['revision'],'action':'cover','photo':new});self.assertEqual(r['cover'],new)
+  self.assertEqual(self.request(url+'/render',{'revision':r['revision'],'quality':'1080p'})[0],503)
+  self.assertEqual(self.request(url+'/video')[0],404)
+  self.assertEqual(self.request(url+'/delete',{'revision':r['revision']-1})[0],409)
+  self.assertEqual(self.request(url+'/delete',{'revision':r['revision']}),(200,{'ok':True}))
+  self.assertEqual(self.request(url)[0],404)
+ def test_family_sees_only_the_approved_version_without_hidden_photos(self):
+  self.login()
+  self.hide([],0)
+  code,_=self.request('/api/events/ny2016',{'hiddenPhotos':['ny2016-0'],'revision':0});self.assertEqual(code,200,_)
+  h=self.make(occasion='newyear',minutes=60,secondsPerPhoto=2)
+  self.assertNotIn('ny2016-0',self.photos(h))
+  url=f"{self.api}/{h['id']}"
+  self.assertEqual(self.request(f"/api/highlights/{h['id']}")[0],404)
+  code,a=self.request(url+'/approve',{'revision':h['revision']});self.assertEqual(code,200,a)
+  self.assertEqual(a['state'],'approved');self.assertFalse(a['pending'])
+  code,fam=self.request('/api/highlights');self.assertEqual(code,200)
+  self.assertEqual([(x['id'],x['title'],x['itemCount']) for x in fam['highlights']],[(h['id'],'New Year: Mia',29)])
+  self.assertEqual(fam['highlights'][0]['timing'],{'title':3,'year':2,'end':3,'crossfade':0.8,'photo':2})
+  # Pending edits stay with the administrator until approved again.
+  code,e=self.request(url,{'revision':a['revision'],'title':'Our New Years'});self.assertTrue(e['pending'])
+  self.assertEqual(self.request('/api/highlights')[1]['highlights'][0]['title'],'New Year: Mia')
+  code,d=self.request(url+'/discard',{'revision':e['revision']});self.assertEqual((d['title'],d['pending']),('New Year: Mia',False))
+  code,e=self.request(url,{'revision':d['revision'],'title':'Our New Years'})
+  code,a=self.request(url+'/approve',{'revision':e['revision']})
+  self.assertEqual(self.request('/api/highlights')[1]['highlights'][0]['title'],'Our New Years')
+  # A photo hidden after approval leaves the family's show at once.
+  code,one=self.request(f"/api/highlights/{h['id']}");self.assertEqual(code,200,one)
+  self.assertIn('ny2017-1',{i['photo'] for i in one['items']})
+  self.assertEqual(set(one['items'][0]),{'photo','full','thumb','date','year'})
+  code,_=self.request('/api/events/ny2017',{'hiddenPhotos':['ny2017-1'],'revision':0});self.assertEqual(code,200,_)
+  one=self.request(f"/api/highlights/{h['id']}")[1]
+  self.assertNotIn('ny2017-1',{i['photo'] for i in one['items']});self.assertEqual(one['itemCount'],28)
+ def test_review_fixes(self):
+  from hosting import highlights as H
+  self.login()
+  def write(h,route,**body):
+   code,a=self.request(f"{self.api}/{h['id']}{route}",dict(body,revision=h['revision']));return code,a
+  # Discard brings back the approved version whole, its left-out list too, so a rebuild loses nothing.
+  h=self.make(people=['leo'],occasion='trips');code,h=write(h,'/approve');self.assertEqual(code,200,h)
+  before=self.photos(h)
+  code,e=write(h,'/items',action='remove',photo=h['items'][0]['photo']);self.assertEqual(len(e['excluded']),1)
+  code,back=write(e,'/discard');self.assertEqual((self.photos(back),back['excluded']),(before,[]))
+  code,p=write(back,'/build',preview=True);self.assertEqual(p['diff'],{'added':[],'removed':[]})
+  # Changing who or when is on the photos needs a rebuild before approval; a title does not.
+  code,s=write(back,'',people=['zoe'],occasion='');self.assertTrue(s['rebuild'])
+  code,a=write(s,'/approve');self.assertEqual(code,400,a);self.assertIn('Choose the photos again',a['error'])
+  code,s=write(s,'/build');self.assertFalse(s['rebuild'])
+  code,s=write(s,'/approve');self.assertEqual(code,200,s)
+  code,s=write(s,'',title='Zoe days');self.assertFalse(s['rebuild'])
+  code,s=write(s,'/approve');self.assertEqual(code,200,s)
+  code,s=write(s,'',secondsPerPhoto=20);self.assertTrue(s['rebuild'])
+  # No approval when no photo of the highlight is visible.
+  h=self.make(people=['leo'],occasion='events',events=['home'])
+  self.assertEqual(self.request('/api/events/home',{'hiddenPhotos':['home-1'],'revision':0})[0],200)
+  self.assertEqual(write(h,'/approve')[0],400)
+  # Remove keeps the order the administrator set; the next best photo takes the free place.
+  z=self.make(people=['zoe'],minutes=0.8,secondsPerPhoto=2)
+  first,last=z['items'][0]['photo'],z['items'][-1]['photo']
+  code,z=write(z,'/items',action='move',photo=last,to=0)
+  order=[i['photo'] for i in z['items']]
+  code,z=write(z,'/items',action='remove',photo=first)
+  after=[i['photo'] for i in z['items']]
+  self.assertEqual(after[0],last);self.assertEqual(after[:1]+after[2:],order[:1]+order[2:]);self.assertNotIn(after[1],order)
+  # The show never runs past its length because of year cards.
+  y=self.make(minutes=0.5,secondsPerPhoto=5)
+  self.assertLessEqual(y['summary']['seconds'],30);self.assertGreater(y['summary']['used'],0)
+  exact=self.make(people=['zoe'],minutes=0.5,secondsPerPhoto=2)
+  self.assertEqual((exact['summary']['used'],exact['summary']['seconds'],exact['summary']['verdict']),(11,30,'many'))
+  # Birthdays two real days either side, across the turn of the year and on 29 February.
+  for day,born,near in [('2020-12-29','2000-01-01',False),('2020-12-30','2000-01-01',True),('2021-01-02','2000-12-31',True),
+                        ('2021-01-03','2000-12-31',False),('2020-03-02','2000-02-29',True),('2020-02-26','2000-02-29',False),
+                        ('2021-03-02','2000-02-29',True),('2021-03-03','2000-02-29',False),('2021-02-26','2000-02-29',True),
+                        ('1999-01-01','2000-01-01',False)]:
+   self.assertEqual(H._near_birthday(day,born),near,(day,born))
+  members=self.request('/api/admin/members')[1]['members']
+  next(m for m in members if m['id']=='leo')['birthday']='2015-02-01'
+  self.assertEqual(self.request('/api/admin/members',{'members':members})[0],200)
+  self.assertEqual(self.photos(self.make(people=['leo'],occasion='birthday')),{'nm-bd'})
+  # A track deleted by the music page while the request was being read is refused inside the write.
+  real=H.context
+  def stale():
+   ctx=real(self.server.admin);ctx['tracks']['gone']=30.0;return ctx
+  with patch.object(H,'context',lambda admin:stale()):
+   self.assertEqual(self.request(self.api,{'people':['mia'],'tracks':['gone']})[0],400)
+   self.assertEqual(write(z,'',tracks=['gone'])[0],400)
+  self.assertFalse([x['id'] for x in self.request(self.api)[1]['highlights'] if x['tracks']])
+ def test_music_detach_and_published_tracks(self):
+  from hosting import highlights
+  self.login()
+  with opened(self.server.store.db) as db:
+   highlights.migrate(db)
+   db.executemany('INSERT INTO music_track VALUES(?,?,?,?,?,?,?)',[('t1','Song','Band',60.0,1000,'mp3',0),('t2','Tune','Band',90.0,2000,'m4a',0)])
+  draft=self.make(tracks=['t1'],fitMusic=True,minutes=1)
+  self.assertEqual(draft['summary']['musicSeconds'],60)
+  shown=self.make(tracks=['t2'])
+  code,a=self.request(f"{self.api}/{shown['id']}/approve",{'revision':shown['revision']});self.assertEqual(code,200,a)
+  self.assertEqual(self.request('/api/highlights')[1]['highlights'][0]['tracks'],[{'id':'t2','seconds':90.0}])
+  with opened(self.server.store.db) as db:
+   self.assertEqual(highlights.published_tracks(db,shown['id']),['t2'])
+   self.assertIsNone(highlights.published_tracks(db,draft['id']))
+   self.assertEqual(highlights.detach_music(db,'t2'),[shown['id']])
+   self.assertEqual(highlights.detach_music(db,'t1'),[])
+  d=self.request(f"{self.api}/{draft['id']}")[1]
+  self.assertEqual((d['tracks'],d['fitMusic'],d['revision']),([],False,draft['revision']+1))
+  self.assertEqual(self.request(f"{self.api}/{shown['id']}")[1]['tracks'],['t2'])
+
+
 if __name__=='__main__':unittest.main()

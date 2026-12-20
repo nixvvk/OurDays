@@ -8,6 +8,7 @@ The album and upload pages are written in English (`dist/index.html`, `dist/app.
 | `uk-admin.tsv` | The same for the admin page (`dist/admin.html`, `dist/admin.js` → `admin-uk.html`, `admin.uk.js`). It is a separate list so a short admin word cannot change the album pages. |
 | `messages.tsv` | Every message the service can answer with (English) and its Ukrainian wording; `{}` stands for a value such as a number or a name. Published as `AlbumMessages` in `dist/locale-data.js`; Ukrainian pages look messages up there. A test fails when the service has a message that is not listed. |
 | `album.tsv` | English album text (place and country names, months, words the service writes into titles) and its Ukrainian wording. Published as `AlbumEnglish`; Ukrainian pages translate stored English text with it, whole words only. A month has a third column: its form after a day number. Add a line here when a place any family may meet should read in Ukrainian; one family's own places and titles go into `config/album.tsv`, which git ignores and the build reads after this file. |
+| `occasion-names.json` | Words in English and Ukrainian that name New Year, Christmas and birthdays in an event title. [Highlights](../hosting/highlights.py) take such events whole for those occasions, even outside the dates. |
 
 ## Event suggestions
 
