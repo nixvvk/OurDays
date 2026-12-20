@@ -97,6 +97,9 @@ for(const lang of ['en','uk']){
   await ctx.api('/api/admin/music/abc',{title:'New'});
   assert.equal(post.headers['Content-Type'],'application/json');
   assert.equal(post.body,'{"title":"New"}');
+  assert.equal(ctx.trackTitleFromFile('Jingle_Bells - Choir.mp3'),'Jingle Bells - Choir');
+  assert.equal(ctx.trackTitleFromFile('Song.v2.flac'),'Song.v2');
+  assert.equal(ctx.trackTitleFromFile('no extension'),'no extension');
  });
  test(lang+' recognition routes, scan completion, distinct counts, groups and the server audit size',()=>{
   const {ctx,html}=adminPage(lang);
@@ -253,6 +256,29 @@ test('temporary outages retry the current photo and polling without replaying wr
   await run(1);active=false;timer.fn();assert.equal(reloads,1);
   active=true;await run(40);assert.equal(failures,1);
   ctx.fetch=async()=>({status:403});await run(3);assert.equal(failures,2);
+ }
+});
+
+test('visitors see no event editing; a signed-in administrator does',async()=>{
+ for(const lang of ['en','uk']){
+  const app=fs.readFileSync(lang==='uk'?'dist/app.uk.js':'dist/app.js','utf8');
+  const source=app.slice(app.indexOf('async function adminSignedIn'),app.indexOf('async function updateEvent'));
+  let signedIn=false;const asked=[];const availability={textContent:'x'},root={dataset:{}};
+  const ctx={readOnly:true,sharedEdits:{},canEdit:true,canRemovePhotos:true,canDownload:false,canRemoveEvents:true,
+   state:{events:[]},document:{documentElement:root},$:s=>s==='#edit-availability'?availability:{open:false},
+   applySharedEdits(){},refreshCatalogCounts:async()=>{},render(){},renderEvent(){},JSON,
+   fetch:async(path,options)=>{asked.push(path);if(path==='/api/admin/session')return {ok:true,json:async()=>({authenticated:signedIn})};
+    return {ok:true,json:async()=>({edits:{},photoRemoval:true,eventRemoval:true,downloads:true})}}};
+  vm.createContext(ctx);vm.runInContext(source+';this.refresh=refreshSharedEdits;this.flags=()=>({canEdit,canRemovePhotos,canRemoveEvents,canDownload});',ctx);
+  vm.runInContext('var canEdit=true,canRemovePhotos=true,canRemoveEvents=true,canDownload=false,sharedEdits={};',ctx);
+  await ctx.refresh();
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.flags())),{canEdit:false,canRemovePhotos:false,canRemoveEvents:false,canDownload:true});
+  assert.equal(root.dataset.editable,undefined);assert.equal(availability.textContent,'');
+  assert.deepEqual(asked,['/api/album-edits','/api/admin/session']);
+  signedIn=true;await ctx.refresh();
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.flags())),{canEdit:true,canRemovePhotos:true,canRemoveEvents:true,canDownload:true});
+  assert.equal(root.dataset.editable,'true');assert.notEqual(availability.textContent,'');
+  assert.match(app,/fetch\('\/api\/admin\/events\/'\+encodeURIComponent/);assert.ok(!app.includes("fetch('/api/events/'"));
  }
 });
 

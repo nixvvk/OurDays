@@ -6,6 +6,15 @@ from PIL import Image
 import hosting.uploads as u
 import local_album
 
+
+def admin_cookie(server):
+    """A signed-in administrator's cookie for tests that are not about signing in: event edits need one."""
+    import hashlib, secrets, time
+    token = secrets.token_urlsafe(16)
+    with server.admin.lock:
+        server.admin.sessions[hashlib.sha256(token.encode()).hexdigest()] = (time.monotonic() + 3600, '')
+    return 'album_admin=' + token
+
 def looks_like_paper(path):
  """A stand-in for text recognition: a mostly white picture is a paper."""
  with Image.open(path) as im:paper=im.convert('L').resize((1,1)).getpixel((0,0))>230
@@ -143,8 +152,8 @@ class LocalAlbumTests(unittest.TestCase):
 
    # 5. Hide the photo on the same socket, then re-request with If-None-Match -> immediate 404!
    hide_body=json.dumps({'revision':0,'hiddenPhotos':[photo_id]}).encode('utf-8')
-   con.request('POST',f'/api/events/{target_ev["id"]}',body=hide_body,
-               headers={'Content-Type':'application/json','Content-Length':str(len(hide_body))})
+   con.request('POST',f'/api/admin/events/{target_ev["id"]}',body=hide_body,
+               headers={'Content-Type':'application/json','Content-Length':str(len(hide_body)),'Cookie':admin_cookie(server)})
    r=con.getresponse();r.read()
    self.assertEqual(r.status,200)
    self.assertIs(con.sock,sock)
@@ -363,6 +372,7 @@ class LSHAndCatalogProjectionTests(unittest.TestCase):
    con=http.client.HTTPConnection('127.0.0.1',port,timeout=20)
    try:
     headers={'Content-Type':'application/json'} if payload is not None else {}
+    if path.startswith('/api/admin/events/'):headers['Cookie']=admin_cookie(server)
     body=json.dumps(payload).encode('utf-8') if payload is not None else None
     con.request('POST' if payload is not None else 'GET',path,body=body,headers=headers)
     r=con.getresponse();return r.status,json.loads(r.read())
@@ -392,7 +402,7 @@ class LSHAndCatalogProjectionTests(unittest.TestCase):
   with closing(store.connect()) as con:
    scoped_before=admin.cover_stamp(con,scope)
   self.assertEqual(next(e for e in call('/api/library/year/2025')[1]['events'] if e['id']=='trip-one')['title'],'Harbour Trip')
-  self.assertEqual(call('/api/events/trip-one',{'revision':0,'title':'Harbour Sail'})[0],200)
+  self.assertEqual(call('/api/admin/events/trip-one',{'revision':0,'title':'Harbour Sail'})[0],200)
   with closing(store.connect()) as con:
    self.assertEqual(admin.cover_stamp(con,scope),scoped_before)
   self.assertEqual(next(e for e in call('/api/library/year/2025')[1]['events'] if e['id']=='trip-one')['title'],'Harbour Sail')
@@ -400,7 +410,7 @@ class LSHAndCatalogProjectionTests(unittest.TestCase):
 
   # Hide, restore, rotation, cover vote, stack, face naming, and permanent delete each invalidate immediately.
   lib_count=call('/api/library')[1]['totalPhotos']
-  self.assertEqual(call('/api/events/trip-one',{'revision':1,'hiddenPhotos':['p-two']})[0],200)
+  self.assertEqual(call('/api/admin/events/trip-one',{'revision':1,'hiddenPhotos':['p-two']})[0],200)
   with closing(store.connect()) as con:
    self.assertNotEqual(admin.cover_stamp(con,scope),scoped_before)
   self.assertEqual(call('/api/library')[1]['totalPhotos'],lib_count-1)
@@ -420,7 +430,7 @@ class LSHAndCatalogProjectionTests(unittest.TestCase):
   with closing(store.connect()) as con,con:
    con.execute("INSERT INTO person_choice VALUES(1,'p-three','confirm','anna',1,'tester','2026-01-01','')")
   self.assertIn('Anna',next(e for e in call('/api/library/year/2025')[1]['events'] if e['id']=='day-two')['photos'][0]['people'])
-  self.assertEqual(call('/api/events/'+pub['eventId'],{'revision':0,'hiddenPhotos':['upload-'+ans['id']]})[0],200)
+  self.assertEqual(call('/api/admin/events/'+pub['eventId'],{'revision':0,'hiddenPhotos':['upload-'+ans['id']]})[0],200)
   admin.delete('upload-'+ans['id'],'upload-'+ans['id'])
   self.assertEqual(call('/api/library')[1]['totalPhotos'],lib_count-1)
 

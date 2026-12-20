@@ -5148,7 +5148,9 @@ class Handler(BaseHTTPRequestHandler):
   if not self.from_lan():return self.reply(403,{'error':'This page is available only from the home network'})
   if path.startswith('/api/uploads/') or path.startswith('/api/import/'):
    return self.upload_request(path)
-  if path not in ('/api/favourites','/api/download') and not path.startswith('/api/events/'):return self.reply(404,{'error':'Not found'})
+  # Event edits moved to /api/admin/events/<id>: visitors look, only a signed-in administrator edits.
+  if path.startswith('/api/events/'):return self.reply(401,{'error':'Sign in on the admin page to edit events.'})
+  if path not in ('/api/favourites','/api/download'):return self.reply(404,{'error':'Not found'})
   if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
   if path in ('/api/favourites','/api/download'):
    try:
@@ -5160,17 +5162,6 @@ class Handler(BaseHTTPRequestHandler):
    except LookupError as e:return self.reply(404,{'error':str(e)})
    except (json.JSONDecodeError,UnicodeDecodeError):return self.reply(400,{'error':'Invalid request'})
    except ValueError as e:return self.reply(400,{'error':str(e)})
-  try:
-   size=int(self.headers.get('Content-Length','0'))
-   if not 0<size<=131072:raise ValueError('Request too large')
-   payload=json.loads(self._read_body(size));answer=self.server.store.save(unquote(path[len('/api/events/'):]),payload)
-   if answer.get('deleted'):answer={k:answer[k] for k in ('ok','id','deleted','revision','updatedAt')}
-   self.reply(200,answer)
-  except FileExistsError as e:self.reply(409,{'error':str(e)})
-  except PermissionError as e:self.reply(403,{'error':str(e)})
-  except LookupError as e:self.reply(404,{'error':str(e)})
-  except (ValueError,TypeError) as e:self.reply(400,{'error':str(e)})
-  except Exception:self.reply(500,{'error':'Could not save. Please try again later.'})
  def from_lan(self):
   """nginx already admits only the home networks; verify both the peer and any local proxy client headers."""
   peer=self.client_address[0] if getattr(self,'client_address',None) else ''
@@ -5220,7 +5211,7 @@ class Handler(BaseHTTPRequestHandler):
    if method=='POST':
     if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
     size=int(self.headers.get('Content-Length','0'))
-    limit=ADMIN_REQUEST_LIMITS.get(path,65536 if path.startswith('/api/admin/highlights') else 4096)
+    limit=ADMIN_REQUEST_LIMITS.get(path,65536 if path.startswith('/api/admin/highlights') else 131072 if path.startswith('/api/admin/events/') else 4096)
     if not 0<size<=limit:raise ValueError('Invalid request size')
     payload=json.loads(self._read_body(size))
     if not isinstance(payload,dict):raise ValueError('Invalid request')
@@ -5231,6 +5222,11 @@ class Handler(BaseHTTPRequestHandler):
     if signed_in:admin.logout(token)
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
+   if method=='POST' and path.startswith('/api/admin/events/'):
+    # Only a signed-in administrator edits events from the album page: title, place, notes, removed photos.
+    answer=self.server.store.save(unquote(path[len('/api/admin/events/'):]),payload)
+    if answer.get('deleted'):answer={k:answer[k] for k in ('ok','id','deleted','revision','updatedAt')}
+    return self.reply(200,answer,robots)
    if path=='/api/admin/pets/scan' and method in ('GET','POST'):
     try:from . import pet_review
     except ImportError:import pet_review

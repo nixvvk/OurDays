@@ -93,7 +93,7 @@ Nothing in the album service calls `suggest` or the helper `store_suggestion` to
 | Person does | System does |
 |---|---|
 | Imports photos from an import app. | `import_finish` places every cleared photo with `auto_groups` and returns the events that received photos, with `new` for events created. See [import flow](import.md). |
-| Opens an event and edits title, place or notes. | `POST /api/events/{id}` (`Store.save`) with the event `revision`. A stale revision gets 409 "Someone else changed this event". A title makes the event `person`. |
+| Opens an event and edits title, place or notes. | `POST /api/admin/events/{id}` (`Store.save`) with the event `revision`. A stale revision gets 409 "Someone else changed this event". A title makes the event `person`. |
 | Merges one uploaded event into another. | `merge_event`: moves all photos, removes the source row, applies the trip rule when the target is a trip. Route `POST /api/uploads/events/{source}/merge`. |
 | Moves some photos to another event, or to a new one. | `move_photos`: for uploaded photos only. A new `uploaded-event-…` id with a title creates the event. Route `POST /api/uploads/events/{source}/move`. |
 | Folds a whole event into a week or trip group. | `absorb_event`: the target must be `uploaded-event-week-…` or `uploaded-event-trip-…`. An archive event is marked removed (reversible) and recorded in the target's `absorbed` list. Route `POST /api/uploads/events/{source}/absorb`. |
@@ -189,5 +189,5 @@ flowchart TD
 - `album/hosting/uploads.py`: `auto_groups`, `plan`, `import_finish`, `_publish`, `_place_held`, `merge_event`, `move_photos`, `absorb_event`, `trip_review`, `trip_doubts`, `travellers`, `whereabouts`, `home_on`, `clean_homes`, `save_homes`, `span`, `title_source`, `regroup_fields`, `stacks_follow`, `trip_settings`, `group_settings`.
 - `album/hosting/shared_edits.py`: `Store.save`, `apply_title`, `store_suggestion`, `Admin.stack_relink`, command `homes-set`.
 - `album/hosting/event_names.py`: `suggest`, `render`, `Facts`, `Person`.
-- Routes: `POST /api/events/{id}`, `/api/uploads/events/{id}/merge`, `/absorb`, `/move`, `GET /api/uploads/trips/review`, `GET /api/uploads/events`, `/api/uploads/batches/{id}/plan`, `POST /api/import/batches/{id}/finish`.
+- Routes: `POST /api/admin/events/{id}`, `/api/uploads/events/{id}/merge`, `/absorb`, `/move`, `GET /api/uploads/trips/review`, `GET /api/uploads/events`, `/api/uploads/batches/{id}/plan`, `POST /api/import/batches/{id}/finish`.
 - Tests: `album/test_import.py` (`test_photos_taken_at_home_gather_in_the_week_of_that_home`, `test_photos_taken_away_start_a_trip_and_home_photos_stay_at_home`, `test_a_trip_the_album_has_takes_the_photos_of_its_days_and_the_days_next_to_it`, `test_without_weekly_groups_a_day_at_home_is_its_own_event`), `album/test_uploads.py` `TripRuleTests`, `album/test_admin.py` `StackFollowsPhotoTests` and `HiddenFollowsPhotoTests`, `album/test_shared_edits.py` `EventNameTests`.

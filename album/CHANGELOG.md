@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — Album: only a signed-in administrator edits events; music titles from the file name
+- **What:** On the album page, Edit, Add a memory and the remove controls appear only when an administrator is signed in on the admin page. Visitors only look. Saves go to `POST /api/admin/events/<id>`, which needs the admin cookie. The old open address `POST /api/events/<id>` answers 401 for everyone. Music: choosing an audio file fills an empty track title with the file name without its extension.
+- **Why:** The maintainer's 4.2 test: anyone on the home network could rename, re-place or empty an event. Most music files are already named after the track.
+- **Checked:** Full local run. New tests: a visitor gets 401 on both addresses and nothing is saved; a signed-in administrator saves; the album page shows no editing to visitors; the title helper in both languages. Tests that edit events now sign in.
+- **Requested by:** maintainer. **Done by:** Claude.
+- **Deployed:** not yet.
+
 ## 2026-12-20 — People: recognise relatives and friends without showing them in the album
 - **What:** On the Family page, Relatives and Friends have "Show in the album and on TV". Off keeps the person recognised and available for highlights, but out of the album's people filter and the TV. Family and pets are always shown. Flows that do not send the choice keep the stored one.
 - **Why:** Highlights need many recognised people, but children and grandparents only need the close family in the album and on TV.
@@ -15,7 +22,6 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Checked:** Tests with made-up photos: answers and "Add all" while covers, holds and uploads change in the background; a renamed destination trip is accepted; a deleted destination or an edited source event refuses the answer and nothing moves; undo still restores the queue.
 - **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
 - **Deployed:** not yet.
-
 ## 2026-12-20 — Documents: show selected photos again, and plain words in Training
 - **What:** In Organize → Documents, "Show selected in the album" now shows the photos again. It sends them in parts of 96 with a retry key, shows any refusal above the list, and has "Select all shown" and "Clear selection". Training filter cards say what "suggestions only" means: the album hides nothing by itself until its accuracy is checked and auto-hide is turned on.
 - **Why:** The button asked for confirmation and then did nothing: the service refused the request without a retry key, and the error line was at the bottom of a long list. The line "Not checked yet — suggestions only" was unclear.

@@ -53,7 +53,7 @@ Every request, `GET` or `POST`, is checked first by `Handler.allowed`.
 | Route | Largest body |
 |---|---|
 | `POST /api/favourites` | 1,024 |
-| `POST /api/download`, `POST /api/events/<id>` | 131,072 |
+| `POST /api/download`, `POST /api/admin/events/<id>` | 131,072 |
 | `POST /api/import/known` | 1,048,576 |
 | Other upload and import JSON routes | 262,144 |
 | `POST /api/uploads/batches/<batch>/files` | the file, 1 byte to 40 MB (41,943,040 bytes) |
@@ -74,7 +74,7 @@ Every request, `GET` or `POST`, is checked first by `Handler.allowed`.
 
 | Group | 400 | 403 | 404 | 409 | Other |
 |---|---|---|---|---|---|
-| Event saves, favourites, download | a value is wrong | not allowed for a non-administrator | unknown event, photo or token | event changed by someone else (`/api/events/`) | `415` not JSON; `500` unexpected |
+| Event saves, favourites, download | a value is wrong | not allowed for a non-administrator | unknown event, photo or token | event changed by someone else (`/api/admin/events/`) | `415` not JSON; `500` unexpected |
 | Uploads and import | a value is wrong, or the album cannot do it now | Host or Origin | unknown batch, event or photo | none | `415`, `500`; GET routes: `503` for any other failure |
 | Administrator | a value is wrong (`ValueError`, `TypeError`) | wrong password; not from the home network | unknown or no longer waiting | the data changed since the page loaded; the answer text is always "The event has just been changed. Refresh the page and try again." | `401` not signed in; `415`; `429` too many wrong passwords; `503` sign-in not set up or the photo index is still being prepared; `500` |
 
@@ -138,9 +138,13 @@ A photo id in a path or body matches `[A-Za-z0-9_-]{1,160}` unless a route says 
 
 ### POST /api/events/<event id>
 
+The old address for event edits, before editing became administrator-only. It answers 401 "Sign in on the admin page to edit events." for everyone and changes nothing. Use `POST /api/admin/events/<event id>`.
+
+### POST /api/admin/events/<event id>
+
 Saves a change to one event. The id is percent-decoded. An old id that the archive redirects is mapped to its new id.
 
-- Who: anyone. Only an administrator can reverse a hide or a removal (see the 403 cases).
+- Who: a signed-in administrator (the admin cookie). Anyone else gets 401, and the album page shows no Edit button to visitors. The old address `POST /api/events/<id>` answers 401 for everyone.
 - Request fields (any subset, at least one besides `revision`):
 
 | Field | Rule |

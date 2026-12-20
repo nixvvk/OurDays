@@ -5,6 +5,15 @@ from pathlib import Path
 import hosting.uploads as u
 import home_album,local_album
 
+
+def admin_cookie(server):
+    """A signed-in administrator's cookie for tests that are not about signing in: event edits need one."""
+    import hashlib, secrets, time
+    token = secrets.token_urlsafe(16)
+    with server.admin.lock:
+        server.admin.sessions[hashlib.sha256(token.encode()).hexdigest()] = (time.monotonic() + 3600, '')
+    return 'album_admin=' + token
+
 FAMILY=home_album.ROOT/'fixtures/lantern-bay-family.json'
 
 def drill(root,scratch):
@@ -495,6 +504,7 @@ class HomeAlbumTests(unittest.TestCase):
    con=http.client.HTTPConnection('127.0.0.1',port,timeout=20)
    try:
     hdrs=dict(headers or {})
+    if path.startswith('/api/admin/events/'):hdrs.setdefault('Cookie',admin_cookie(server))
     body=None
     if payload is not None:
      body=json.dumps(payload).encode('utf-8')
@@ -517,8 +527,8 @@ class HomeAlbumTests(unittest.TestCase):
   st,login_hdrs,_=request('POST','/api/admin/login',{'name':'Ivy','password':'made-up password 9'})
   self.assertEqual(st,200)
   cookie=login_hdrs['Set-Cookie'].split(';',1)[0]
-  self.assertEqual(request('POST','/api/events/arch-ev-1',{'revision':0,'hiddenPhotos':['arch-secret']})[0],200)
-  self.assertEqual(request('POST','/api/events/arch-ev-2',{'revision':0,'deleted':True})[0],200)
+  self.assertEqual(request('POST','/api/admin/events/arch-ev-1',{'revision':0,'hiddenPhotos':['arch-secret']})[0],200)
+  self.assertEqual(request('POST','/api/admin/events/arch-ev-2',{'revision':0,'deleted':True})[0],200)
 
   # Unauthenticated viewers immediately get 404 on hidden & deleted-event media (even with If-None-Match or altered letter case!),
   # while visible /media/keep.jpg stays 200 (no-store) and raw /assets/*.json strips hidden metadata, GPS, tags, and counts.
@@ -566,7 +576,7 @@ class HomeAlbumTests(unittest.TestCase):
   self.assertIn(b'arch-secret',request('GET','/assets/year-2025.json')[2])
 
   # 4. Permanently deleting arch-secret keeps first-archive files on disk for backup safety, yet blocks public HTTP access.
-  self.assertEqual(request('POST','/api/events/arch-ev-1',{'revision':2,'hiddenPhotos':['arch-secret']})[0],200)
+  self.assertEqual(request('POST','/api/admin/events/arch-ev-1',{'revision':2,'hiddenPhotos':['arch-secret']})[0],200)
   st,_,del_raw=request('POST','/api/admin/delete',{'photo':'arch-secret','confirm':'arch-secret'},headers={'Cookie':cookie})
   self.assertEqual((st,json.loads(del_raw)['filesKept']),(200,True))
   self.assertTrue((web/'media/secret.jpg').is_file())

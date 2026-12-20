@@ -168,7 +168,7 @@ An administrator sets a folder on this computer or on a network folder this comp
 | Read the album | `GET /api/library`, `GET /api/library/year/<year>` | Years with counts, then the events of one year, without hidden photos. |
 | See photos | `GET /api/upload-media/<id>/<size>` | The three clean sizes of an uploaded photo. |
 | Read the album's name and members | `GET /api/settings`, `GET /api/settings.js` | What every page needs before it draws. |
-| Read and save event edits | `GET /api/album-edits`, `POST /api/events/<id>` | Title, place, notes, hide photos, remove an event, each with a version check. |
+| Read and save event edits | `GET /api/album-edits`, `POST /api/admin/events/<id>` | Title, place, notes, hide photos, remove an event, each with a version check. |
 | Favourite a photo | `GET`/`POST /api/favourites` | One heart list for the family. |
 | Download for printing | `POST /api/download`, `GET /api/download/<token>`, `GET /api/download/photo/<id>` | One photo or a zip of up to 2,000, without descriptive data. |
 | Upload photos | `POST /api/uploads/batches`, `.../files`, `.../publish`, `GET .../plan`, `GET /api/uploads/batches/<id>` | Create a batch, send files, review the checks, publish into events. |

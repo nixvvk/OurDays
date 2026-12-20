@@ -5994,6 +5994,12 @@ async function musicWrite(path,body,notice,row){
   scope.querySelectorAll('button,input').forEach(el=>el.disabled=false);
  }
 }
+// Most music files are already named after the track: offer that name, without the extension, as the title.
+function trackTitleFromFile(name){return String(name||'').replace(/\.[A-Za-z0-9]{1,5}$/,'').replace(/[_]+/g,' ').replace(/\s+/g,' ').trim().slice(0,120)}
+$('#music-file').addEventListener('change',event=>{
+ const title=$('#music-add').elements.title,file=event.currentTarget.files[0];
+ if(file&&(!title.value.trim()||title.dataset.fromFile===title.value)){title.value=trackTitleFromFile(file.name);title.dataset.fromFile=title.value}
+});
 $('#music-add').onsubmit=event=>{
  event.preventDefault();
  const form=event.currentTarget,file=$('#music-file').files[0];
