@@ -143,6 +143,9 @@ class ImportJourneyTests(test_admin.AdminBase):
         self.assertIn(key, later[::2])
         confirm(state, [item["id"]])
         generation, _ = refresh()
-        with opened(admin.store.db) as db:
+        # A concurrent series commit changes the log and makes placement defer to the
+        # next poll. Keep this one-shot assertion on a stable snapshot, as the worker
+        # holds the same lock when committing its results.
+        with admin.import_review_lock, opened(admin.store.db) as db:
             self.assertTrue(live.place_imports(db, generation.revision, generation.token))
         self.assertEqual(set(later).intersection(admin.album_index()), {key})
