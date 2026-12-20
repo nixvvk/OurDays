@@ -762,9 +762,13 @@ def regroup_fields(event,title,place,kind):
  # explicit rename goes through the versioned event editor.
  origin=title_source(event)
  event['titleSource']=origin
+ before=(event.get('title'),event.get('place',''),event.get('kind'))
  if origin=='auto':event['title']=title.strip()[:200]
  event['place']=(place or event.get('place',''))[:200]
  if kind in ('day','trip'):event['kind']=kind
+ # The Ukrainian title and the place-list mark describe the old name, so they go with it.
+ if (event.get('title'),event.get('place',''),event.get('kind'))!=before:
+  event.pop('titleUk',None);event.pop('placeSource',None)
  return origin=='auto'
 
 class TripDoubt(ValueError):
@@ -1022,7 +1026,7 @@ class UploadStore:
     CREATE TABLE IF NOT EXISTS trip_question_state(id INTEGER PRIMARY KEY CHECK(id=1),source TEXT NOT NULL,
         version TEXT NOT NULL,deferred TEXT);
     CREATE TABLE IF NOT EXISTS home_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS trip_name_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS trip_name_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL,at REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS import_hidden(batch TEXT NOT NULL,photo TEXT PRIMARY KEY,token TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS import_operations(
       generation INTEGER,operation TEXT,actor TEXT,digest TEXT,receipt TEXT,source TEXT,library TEXT,
@@ -2505,7 +2509,8 @@ class UploadStore:
    g={'target':e['id'],'place':e.get('place',''),'kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photoIds':[],'start':D(e['start']),'end':D(e['end']),'photos':visible_photos,'manualGroup':bool(e.get('manualGroup')),'_min_lat':min(lats) if lats else None,'_max_lat':max(lats) if lats else None}
    pool.append(g);by_id[e['id']]=g
    # A place name the album already uses within about 20 km names a new event better than the country does.
-   if g['place'] and g['place'] not in (PLACE_UNSET,NO_LOCATION):
+   # Names the album took from the place list are not the family's: the list names each trip again.
+   if g['place'] and g['place'] not in (PLACE_UNSET,NO_LOCATION) and e.get('placeSource')!=trip_places.GAZETTEER:
     for q in g['photos']:
      if located(q):cells.setdefault((round(q['lat'],1),round(q['lon'],1)),(q,g['place']))
   def place_of(p):

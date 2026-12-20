@@ -6329,6 +6329,19 @@ class TripPlaceTests(unittest.TestCase):
   with patch.object(trip_places,'gazetteer',lambda path=None:None):
    self.assertIsNone(trip_places.trip_title([{'lat':10.0,'lon':-30.0}],'1 June 2020'))
   self.assertIsNone(trip_places.gazetteer(Path(tempfile.gettempdir())/'no-such-places.json.gz'))
+ def test_borders_distant_photos_and_the_date_line(self):
+  from hosting import trip_places
+  # A large city across a border does not absorb a town on this side.
+  border=trip_places.Gazetteer({'cities':[['Hillview','',0,0,'XA','01',30000],['Vale','',0,.17,'XB','01',900000]]})
+  self.assertEqual(border.name([(0,0)])[0],'Hillview')
+  # One photo near a town and one far from any city: no region.
+  partial=trip_places.Gazetteer({'cities':[['Hillview','',0,0,'XA','01',30000]],'regions':{'XA.01':['Hill Country','']}})
+  self.assertIsNone(partial.name([(.5,.5),(20,20)]))
+  self.assertEqual(partial.name([(.5,.5),(-.5,-.5)])[0],'Hill Country')
+  # A town just across the date line is found.
+  line=trip_places.Gazetteer({'cities':[['Fernport','',0,179.96,'XA','01',30000]]})
+  self.assertEqual(line.name([(0,-179.96)])[0],'Fernport')
+  self.assertLess(trip_places.km((0,-179.96),(0,179.96)),10)
 
 @unittest.skipUnless(HAVE_IMAGES,'needs Pillow and pillow-heif (.venv-upload)')
 class HeldInboxTests(AdminBase):
@@ -8646,12 +8659,35 @@ class HeldInboxTests(AdminBase):
    public=[e for e in self.request('/api/library/year/2020')[1]['events'] if e['start']=='2020-06-01']
    self.assertEqual([(e['title'],e.get('titleUk'),e.get('titleSource')) for e in public],
                     [('Seaside · 1–3 June 2020','Морське · 1–3 червня 2020','auto')])
+   # The undo point keeps only the four name fields, no photos or coordinates.
+   with opened(u.db) as db:
+    (saved,),=db.execute('SELECT payload FROM trip_name_undo').fetchall()
+   self.assertEqual({k for v in json.loads(saved).values() for k in v['before']},{'title','place'})
+   self.assertNotIn('upload-',saved);self.assertNotIn('lat',saved)
+   # An apply that renames nothing keeps the latest rename's undo.
+   p=self.request(api+'/names/preview',{})[1];self.assertEqual(p['renamed'],0)
+   self.assertEqual(self.request(api+'/names/apply',{'ticket':p['ticket']})[1]['undo'],r['undo'])
    # The regroup left that trip as it was, so the rename can still be undone.
    self.assertEqual(self.request(api+'/names/undo',{'undo':r['undo']})[0],200)
    self.assertEqual(trips()[0],before[0])
+   renamed_event=next(e for e in u.events() if e['start']=='2020-06-01')
+   self.assertNotIn('titleUk',renamed_event);self.assertNotIn('placeSource',renamed_event)
+   # Undo points older than 30 days are gone.
+   p=self.request(api+'/names/preview',{})[1];r=self.request(api+'/names/apply',{'ticket':p['ticket']})[1]
+   with opened(u.db) as db:db.execute('UPDATE trip_name_undo SET at=at-31*86400')
+   self.assertEqual(self.request(api+'/names/undo',{'undo':r['undo']})[0],409)
    # A new import names its trip the same way.
    self.finished_import([photo_at(21,'2020-07-10T08:00:00',(13.6,-34.4)),photo_at(23,'2020-07-11T08:00:00',(14.4,-33.6))])
    self.assertIn(('2020-07-10','Fern Isle · 10–11 July 2020','Острів Папороті · 10–11 липня 2020'),trips())
+   # A later trip at the same places is named from the list again, not from the first trip's name.
+   self.finished_import([photo_at(25,'2020-09-10T08:00:00',(13.6,-34.4)),photo_at(27,'2020-09-11T08:00:00',(14.4,-33.6))])
+   self.assertIn(('2020-09-10','Fern Isle · 10–11 September 2020','Острів Папороті · 10–11 вересня 2020'),trips())
+   self.assertEqual(self.request(api+'/names/preview',{})[1]['familyPlace'],0)
+   # A retitle drops the Ukrainian title and the place-list mark of the old name.
+   isle=next(e for e in u.events() if e['start']=='2020-09-10')
+   u.absorb_event(isle['id'],isle['id'],'Walk in the ferns','Ferns','trip')
+   isle=next(e for e in u.events() if e['id']==isle['id'])
+   self.assertEqual((isle['title'],isle.get('titleUk'),isle.get('placeSource')),('Walk in the ferns',None,None))
  def test_private_homes_preview_apply_undo(self):
   api='/api/admin/homes';u=self.server.uploads
   for path in ('','/preview','/apply','/undo'):

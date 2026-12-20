@@ -62,7 +62,7 @@ function showLogin(message=''){
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
  importsData=null;importsShown=IMPORTS_PAGE_SIZE;importsMoreBusy=false;
- resetTripQueue();homesState=null;clearHomesPreview();$('#homes-undo').hidden=true;resetTripNames();$('#trip-names-undo').hidden=true;
+ resetTripQueue();homesState=null;clearHomesPreview();$('#homes-undo').hidden=true;resetTripNames();tripNamesUndo=null;$('#trip-names-undo').hidden=true;
  datesState=null;datesPreview=null;datesPicked.clear();$('#dates-preview').hidden=true;$('#dates-undo').hidden=true;$('#dates-error').textContent='';
  restoreSavedDesign();
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
@@ -950,7 +950,8 @@ $('#homes-form').onsubmit=ev=>{ev.preventDefault();previewHomes()};
 $('#homes-apply').onclick=()=>applyHomes();
 $('#homes-undo').onclick=()=>undoHomes();
 // Trip names: rename automatic trips from the offline place list. Photos never move.
-var tripNames=null;
+// The preview's ticket and the latest rename's undo token are kept apart, so a new preview keeps Undo working.
+var tripNames=null,tripNamesUndo=null;
 function resetTripNames(){
  tripNames=null;
  $('#trip-names-result').hidden=true;$('#trip-names-list').replaceChildren();$('#trip-names-error').textContent='';
@@ -961,7 +962,7 @@ async function previewTripNames(){
  try{
   const p=await api('/api/admin/homes/names/preview',{});
   if(version!==navigation)return;
-  tripNames={ticket:p.ticket,undo:tripNames?.undo};
+  tripNames={ticket:p.ticket};
   const skipped=[p.manual?'Змінені вами назви, залишено ·'+' '+p.manual:'',p.familyPlace?'Названі за вашими місцями, залишено ·'+' '+p.familyPlace:''].filter(Boolean).join(' · ');
   $('#trip-names-status').textContent=(p.renamed?'Поїздок для перейменування ·'+' '+p.renamed:'Усі назви поїздок актуальні.')+(skipped?' · '+skipped:'');
   $('#trip-names-list').innerHTML=p.changes.map(c=>`<li>${esc(Locale.content(c.before))} → <strong>${esc(Locale.lang==='uk'?c.titleUk:c.title)}</strong></li>`).join('')+
@@ -978,8 +979,8 @@ async function applyTripNames(){
  try{
   const r=await api('/api/admin/homes/names/apply',{ticket:tripNames.ticket});
   if(version!==navigation)return;
-  resetTripNames();tripNames={undo:r.undo};
-  $('#trip-names-undo').hidden=!r.undo;
+  resetTripNames();tripNamesUndo=r.undo||tripNamesUndo;
+  $('#trip-names-undo').hidden=!tripNamesUndo;
   toast('Перейменовано поїздок ·'+' '+r.renamed);
  }catch(err){
   if(version!==navigation)return;
@@ -989,15 +990,15 @@ async function applyTripNames(){
 }
 async function undoTripNames(){
  const version=navigation,btn=$('#trip-names-undo');
- if(!tripNames?.undo)return;
+ if(!tripNamesUndo)return;
  btn.disabled=true;
  try{
-  await api('/api/admin/homes/names/undo',{undo:tripNames.undo});
+  await api('/api/admin/homes/names/undo',{undo:tripNamesUndo});
   if(version!==navigation)return;
-  resetTripNames();btn.hidden=true;toast('Назви поїздок відновлено.');
+  tripNamesUndo=null;resetTripNames();btn.hidden=true;toast('Назви поїздок відновлено.');
  }catch(err){
   if(version!==navigation)return;
-  btn.hidden=true;
+  tripNamesUndo=null;btn.hidden=true;
   $('#trip-names-error').textContent=err.status===409?'Ці поїздки змінилися після перейменування, тож скасувати його вже не можна.':err.message;
  }finally{btn.disabled=false}
 }
