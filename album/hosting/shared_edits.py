@@ -2999,8 +2999,16 @@ class Admin:
    edit=edits.get(e['id'],{});year=years.setdefault((e.get('start') or p.get('date',''))[:4] or 'unknown',{})
    ev=year.setdefault(e['id'],{'id':e['id'],'title':edit.get('title') or e.get('title',''),'place':edit.get('place') or e.get('place',''),'start':e.get('start',''),'end':e.get('end',''),'deleted':bool(e.get('deleted')),'photos':[]})
    ev['photos'].append({'id':photo_id,'kind':'upload' if photo_id.startswith('upload-') else 'album','date':p.get('date',''),'thumb':f'/api/admin/media/{photo_id}/thumb','preview':f'/api/admin/media/{photo_id}/preview'})
+  # Why each photo is hidden: its active holds, read only. Photos hidden before holds existed get [].
+  with contextlib.closing(self.store.connect()) as db:
+   try:active=db.execute('SELECT photo,reason,source,at FROM photo_hold WHERE released IS NULL ORDER BY at').fetchall()
+   except sqlite3.OperationalError:active=[]
+  holds={}
+  for photo,reason,source,at in active:holds.setdefault(photo,[]).append({'reason':reason,'source':source,'at':at})
   for year in years.values():
-   for ev in year.values():ev['photos'].sort(key=lambda p:p['date'])
+   for ev in year.values():
+    ev['photos'].sort(key=lambda p:p['date'])
+    for p in ev['photos']:p['holds']=holds.get(p['id'],[]);p['reasons']=sorted({h['reason'] for h in p['holds']})
   with contextlib.closing(self.store.connect()) as db:
    log=[dict(zip(('at','action','photo','event','kind','admin'),r)) for r in db.execute('SELECT at,action,photo,event,kind,admin FROM admin_log ORDER BY id DESC LIMIT 200')]
    pending=db.execute("SELECT count(*) FROM admin_purged WHERE kind='album'").fetchone()[0]

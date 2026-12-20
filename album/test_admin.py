@@ -4137,6 +4137,16 @@ class AdminAlbumTests(AdminBase):
   status,d=self.request('/api/admin/hidden');self.assertEqual(status,200);self.assertEqual(d['total'],2)
   self.assertEqual(d['years'][0]['year'],'2020');ev=d['years'][0]['events'][0];self.assertEqual((ev['id'],ev['title']),('event','Summer'))
   self.assertEqual([p['id'] for p in ev['photos']],['photo-a','photo-c']);self.assertEqual(ev['photos'][0]['kind'],'album')
+  # Each hidden photo says why, from its active holds; one hidden without a hold (before holds existed) says nothing rather than guess.
+  self.assertEqual([p['reasons'] for p in ev['photos']],[['manual'],['manual']])
+  with sqlite3.connect(self.root/'edits.sqlite3') as db:
+   Store.hold(db,{'photo-a'},'documents','filter-documents')
+   db.execute("DELETE FROM photo_hold WHERE photo='photo-c'")
+  ev=self.request('/api/admin/hidden')[1]['years'][0]['events'][0]
+  self.assertEqual([p['reasons'] for p in ev['photos']],[['documents','manual'],[]])
+  self.assertEqual(ev['photos'][1]['holds'],[])
+  self.assertIn(('documents','filter-documents'),[(h['reason'],h['source']) for h in ev['photos'][0]['holds']])
+  self.assertTrue(all(h['at'] for h in ev['photos'][0]['holds']))
   status,body=self.request('/api/admin/media/photo-a/thumb',raw=True);self.assertEqual((status,body),(200,(self.root/'media/a.jpg').read_bytes()))
   # Review pages (Pets, training rounds) open visible photos full size too, so the admin route serves them as well.
   status,body=self.request('/api/admin/media/photo-b/full',raw=True);self.assertEqual(status,200);self.assertEqual(body,(self.root/'media/b.jpg').read_bytes())
