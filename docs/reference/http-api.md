@@ -120,7 +120,7 @@ A photo id in a path or body matches `[A-Za-z0-9_-]{1,160}` unless a route says 
 - Who: anyone.
 - Response: the album's name and members as the pages need them.
   - `site`: `title`, `caption`, `uploadNote`, `oldPhotosTitle` (each `{language: text}`), `festive` (boolean), `design` (`light`, `dark` or `christmas`), `languages` (list), `sourceLanguage`.
-  - `members`: a list of `{"id", "name": {language: text}, "aliases": [...], "group"}`, plus `"kind": "pet"` for a pet.
+  - `members`: a list of `{"id", "name": {language: text}, "aliases": [...], "group"}`, plus `"kind": "pet"` for a pet and `"album": false` for a relative or friend who is recognised but kept out of the album's people filter and the TV.
 - Values changed on the admin page replace the values of the family settings file. Birthdays are never included.
 
 ### GET /api/settings.js

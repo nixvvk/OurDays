@@ -1585,3 +1585,5 @@ Suggestions only: the album hides nothing by itself. Check its accuracy to turn 
 ). The album only suggests and hides nothing by itself.	). Альбом лише підказує й нічого не приховує сам.
 Verification paused. The album only suggests and hides nothing by itself until it is checked again.	Перевірку призупинено. Альбом лише підказує й нічого не приховує сам до нової перевірки.
 : suggestions only, nothing is hidden by itself yet.	: лише підказки, поки нічого не приховано автоматично.
+Show in the album and on TV	Показувати в альбомі та на ТБ
+Off: the album still recognises this person and you can use them in highlights, but they are not in the album’s people filter or on TV.	Вимкнено: альбом і далі розпізнає цю людину, і її можна брати в добірки, але її немає у фільтрі людей альбому і на ТБ.

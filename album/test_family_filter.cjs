@@ -49,6 +49,17 @@ test('groups derive defaults from kind, hide friends-only photos, keep mixed and
  assert.equal(mixed.matches(landscape,noneSelected,'groups',none),true);
 });
 
+test('relatives and friends kept out of the album leave its filter, family and pets never do',()=>{
+ const name=n=>({en:n});
+ const f=F.fromSettings({site:{sourceLanguage:'en'},members:[
+  {id:'mia',name:name('Mia'),aliases:[],group:'family',album:false},
+  {id:'kim',name:name('Kim'),aliases:['Kim K'],group:'friends',album:false},
+  {id:'ivy',name:name('Ivy'),aliases:[],group:'relatives'},
+  {id:'rex',name:name('Rex'),aliases:[],kind:'pet',group:'pets',album:false}]});
+ assert.deepEqual(f.all(),['mia','ivy','rex']);
+ assert.deepEqual(f.groupMembers('friends'),[]);
+ assert.equal(f.matches({people:['Kim K']},f.all(),'any'),false);
+});
 test('stored exclusions survive new members, partial toggles canonicalize cleanly, and broken storage falls back',()=>{
  const base=F.fromSettings({
   site:{sourceLanguage:'en'},

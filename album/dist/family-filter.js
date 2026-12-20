@@ -9,6 +9,8 @@
   if(m&&GROUPS.includes(m.group))return m.group;
   return m&&m.kind==='pet'?'pets':'family';
  };
+ // Relatives and friends can be recognised for highlights but kept out of the album's filters and the TV.
+ const shown=m=>!(m&&m.album===false&&m.kind!=='pet'&&normalizeGroup(m)!=='family');
  const members=[
   {id:'anna',label:'Anna',aliases:['Я','Ганна','Anna','Hanna']},
   {id:'ben',label:'Ben',aliases:['Бен','Бенджамін Сміт','Бенджамін Коваль','Ben']},
@@ -18,7 +20,7 @@
  ];
  // Members changed on the admin page since the site was built arrive with /api/settings.js.
  const live=root.AlbumSettings&&root.AlbumSettings.members;
- if(Array.isArray(live)){const source=root.AlbumSettings.site.sourceLanguage;members.splice(0,members.length,...live.map(m=>({id:m.id,label:m.name[source],aliases:m.aliases,kind:m.kind==='pet'?'pet':'person',group:normalizeGroup(m)})))}
+ if(Array.isArray(live)){const source=root.AlbumSettings.site.sourceLanguage;members.splice(0,members.length,...live.filter(shown).map(m=>({id:m.id,label:m.name[source],aliases:m.aliases,kind:m.kind==='pet'?'pet':'person',group:normalizeGroup(m)})))}
  for(const m of members){
   m.kind=m.kind==='pet'?'pet':'person';
   m.group=normalizeGroup(m);
@@ -161,7 +163,7 @@
  // An open TV can outlive a settings edit. Rebuild the alias map as well as the buttons.
  function fromSettings(settings){
   const source=settings.site.sourceLanguage;
-  return create(settings.members.map(m=>({id:m.id,label:m.name.en||m.name[source],
+  return create(settings.members.filter(shown).map(m=>({id:m.id,label:m.name.en||m.name[source],
    aliases:[...m.aliases,m.name[source]],kind:m.kind==='pet'?'pet':'person',group:normalizeGroup(m)})));
  }
  const api={...create(members),fromSettings,create,normalizeGroup};

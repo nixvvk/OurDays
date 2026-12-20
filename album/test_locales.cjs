@@ -4504,6 +4504,12 @@ for(const lang of ['en','uk']){
   const card=(counts,use={})=>ctx.memberBlock({id:'grandma',name:{en:'Grandma'},aliases:[],use,counts},false);
   const none=card({tagged:0,confirmed:0,found:0,waiting:0});
   assert.match(none,/data-member-remove/);
+  // Relatives and friends can be kept out of the album and the TV; for family the choice is not offered.
+  const friend=ctx.memberBlock({id:'kim',name:{en:'Kim'},aliases:[],use:{},group:'friends',album:false},false);
+  assert.match(friend,/<label class="member-album-field"><input type="checkbox" name="album">/);
+  assert.match(friend,lang==='uk'?/Показувати в альбомі та на ТБ/:/Show in the album and on TV/);
+  const close=ctx.memberBlock({id:'mum',name:{en:'Mum'},aliases:[],use:{},group:'family'},false);
+  assert.match(close,/<label class="member-album-field" hidden><input type="checkbox" name="album" checked>/);
   const confirmed=card({tagged:0,confirmed:52,found:340,waiting:12});
   assert.doesNotMatch(confirmed,/data-member-remove/);
   for(const text of lang==='uk'?['Підтвердили ви · 52','Знайшов альбом · 340','Чекають перевірки точності · 12']:['Confirmed by you · 52','Found by the album · 340','Waiting for an accuracy check · 12'])assert.ok(confirmed.includes(text),text);
