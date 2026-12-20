@@ -39,7 +39,8 @@ The `person_forgotten` table uses face number, photo and position together. Rest
 
 | Table | Purpose | Key columns | Written by | Rebuild |
 |---|---|---|---|---|
-| `edits` | What was saved for an event: title, place, notes, hidden photos, removal. | `id` (event id, primary key), `payload` (JSON), `revision` (integer, grows by 1 on each save), `updated_at` | `Store.save`, series and stack decisions, `stack_decide` | Never |
+| `event_merge_undo` | The latest merge into an event, to separate it again. | `event` (merged event id, primary key), `payload` (JSON: the ids involved, their `upload_events`, `upload_folders`, `edits` and `photo_stacks` rows before the merge, and a fingerprint of the merged event right after), `at` | `UploadStore.merge_events`, `separate_events` |
+| `edits` | What was saved for an event: title, place, `placeAt` (point of a place picked by name), notes, hidden photos, removal. | `id` (event id, primary key), `payload` (JSON), `revision` (integer, grows by 1 on each save), `updated_at` | `Store.save`, series and stack decisions, `stack_decide` | Never |
 | `archive_events` | The events of the first archive after `archive-fold`. | `id` (primary key), `position` (their order), `payload` (JSON event) | `archive_fold` | Yes while the album files still exist: `archive-fold --undo` |
 | `upload_events` | Events made or extended by uploads. One row per event. | `id`, `payload` (JSON event with its uploaded photos) | publish, move, merge, absorb, held adds, delete for good | Never |
 
@@ -272,7 +273,7 @@ At read time `UploadStore.events` merges the archive events, the `upload_events`
 | `people` | Display names (in the main language) of the family members in the photo. |
 | `selections` | More names from the photo library. Together with `people` they are matched to members through each member's aliases. |
 | `country`, `place` | The country (from the coordinates, or the last part of `place`) and the place. Without a place the text is "No location" or "Location not yet set". |
-| `lat`, `lon` | Coordinates. Left out when unknown. |
+| `lat`, `lon` | Coordinates. Left out when unknown. When the event has a `placeAt`, a photo without coordinates gets those, with `locatedBy: "event"`, at read time only. |
 | `pet` | `true` for a photo kept for a pet that shows no person. |
 | `onTrip` | `true` when an administrator or the uploader confirmed a photo the trip rule doubted. |
 | `seriesHint` | `true` when look-alikes were found at upload, so the series review looks at the event again. |

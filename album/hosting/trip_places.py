@@ -103,6 +103,111 @@ class Gazetteer:
         return None
 
 
+_FOLD = str.maketrans({'\u044c': '', '\u044a': '', "'": '', '’': '', 'ʼ': '', '\u044b': '\u0438', '\u0456': '\u0438', '\u0457': '\u0438', '\u0439': '\u0438',
+                       '\u044d': '\u0435', '\u0454': '\u0435', '\u0451': '\u0435', '\u0491': '\u0433'})
+
+
+def fold(text):
+    """Lower case without accents, apostrophes or doubled letters, with Russian and Ukrainian Cyrillic letters brought
+    together (soft and hard signs dropped; i, yi, short i and y read as i; e, ye and yo as e; g with upturn as g)."""
+    import re
+    import unicodedata
+    text = unicodedata.normalize('NFKD', str(text or '').casefold())
+    text = ''.join(ch for ch in text if not unicodedata.combining(ch)).translate(_FOLD)
+    text = re.sub(r'[^\w]+', ' ', text).strip()
+    return re.sub(r'(\w)\1+', r'\1', text)
+
+
+_VOWELS = str.maketrans('', '', '\u0430\u0435\u0438\u043e\u0443\u044e\u044faeiouy')
+
+
+def _skeleton(folded):
+    """Cyrillic consonants only, so the Russian and the Ukrainian spelling of one city meet: they mostly differ
+    in vowels (o or e in one, i in the other)."""
+    import re
+    return re.sub(r'(\w)\1+', r'\1', folded.translate(_VOWELS).replace(' ', ''))
+
+
+def _index(gaz):
+    """(folded names, Cyrillic skeletons, weight, item) for every city, region and island, built once per file."""
+    if getattr(gaz, '_search', None) is None:
+        rows = []
+        def add(names, weight, item):
+            folded = [fold(n) for n in names if n]
+            rows.append((folded, [_skeleton(f) for f in folded if any('\u0430' <= ch <= '\u044f' for ch in f)], weight, item))
+        for c in gaz.cities:
+            add((c[0], c[1]), (2, c[6]), ('city', c))
+        by_region = {}
+        for c in gaz.cities:
+            by_region.setdefault(c[4] + '.' + c[5], []).append(c)
+        for code, names in gaz.regions.items():
+            inside = by_region.get(code)
+            if inside:
+                add(names, (1, sum(c[6] for c in inside)), ('region', names, max(inside, key=lambda c: c[6])))
+        for island in gaz.islands:
+            add((island['name'], island.get('uk', '')), (1, 10**9), ('island', island))
+        gaz._search = rows
+    return gaz._search
+
+
+def _score(query, folded, skeletons, sketch):
+    """0 for no match, else higher is better: whole name, start of the name, start of a word, Cyrillic consonants."""
+    best = 0
+    for n in folded:
+        if n == query and len(query) >= 4:
+            return 4
+        if n.startswith(query):
+            best = max(best, 3)
+        elif (' ' + n).find(' ' + query) >= 0:
+            best = max(best, 2)
+    if not best and sketch and any(s.startswith(sketch) for s in skeletons):
+        best = 1
+    return best
+
+
+def search(query, country=lambda lat, lon: '', limit=8, gaz=None):
+    """Places from the shipped gazetteer whose name starts like `query`, for typing a place instead of coordinates.
+
+    Each answer: name, nameUk, region, regionUk, country (from the album's own world map), kind (city, region or
+    island), lat and lon. Nothing leaves the home: the list ships with the album."""
+    gaz = gaz or gazetteer()
+    q = fold(query)
+    if gaz is None or len(q) < 2:
+        return []
+    sketch = _skeleton(q) if any('\u0430' <= ch <= '\u044f' for ch in q) and len(_skeleton(q)) >= 2 else ''
+    found = []
+    for folded, skeletons, weight, item in _index(gaz):
+        s = _score(q, folded, skeletons, sketch)
+        if s:
+            found.append((s, weight, item))
+    found.sort(key=lambda f: (-f[0], -f[1][0], -f[1][1]))
+    out, seen = [], set()
+    for _, _, item in found:
+        if item[0] == 'region':
+            _, names, top = item
+            lat, lon = top[2], top[3]
+            entry = {'kind': 'region', 'name': names[0], 'nameUk': names[1] or '', 'region': '', 'regionUk': ''}
+        elif item[0] == 'island':
+            island = item[1]
+            south, west, north, east = island['box']
+            lat, lon = (south+north)/2, (west+east)/2
+            entry = {'kind': 'island', 'name': island['name'], 'nameUk': island.get('uk', ''), 'region': '', 'regionUk': ''}
+        else:
+            c = item[1]
+            lat, lon = c[2], c[3]
+            region = gaz.regions.get(c[4] + '.' + c[5]) or ['', '']
+            entry = {'kind': 'city', 'name': c[0], 'nameUk': c[1] or '', 'region': region[0], 'regionUk': region[1] or ''}
+        entry.update(country=country(lat, lon) or '', lat=round(lat, 4), lon=round(lon, 4))
+        key = (entry['kind'], entry['name'], entry['region'], entry['country'])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(entry)
+        if len(out) >= limit:
+            break
+    return out
+
+
 @lru_cache(maxsize=4)
 def _load(path, stamp):
     if not stamp:

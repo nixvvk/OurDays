@@ -240,3 +240,9 @@ The video could not be made. Try again.	Не вдалося створити в�
 The album restarted while the video was being made.	Альбом перезапустився під час створення відео.
 Invalid album choice	Неправильний вибір показу в альбомі
 Sign in on the admin page to edit events.	Увійдіть на сторінці адміністратора, щоб редагувати події.
+Invalid place	Неправильне місце
+Merging needs the home album service	Для об’єднання потрібна служба домашнього альбому
+Choose another event to merge with	Виберіть іншу подію для об’єднання
+Nothing to separate: this event was not merged here.	Нічого розділяти: цю подію тут не об’єднували.
+The merged event has changed since, so it cannot be separated automatically.	Об’єднану подію відтоді змінено, тож автоматично розділити її не можна.
+Method not allowed	Метод не дозволено

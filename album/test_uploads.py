@@ -854,6 +854,73 @@ class HTTPUploadTests(unittest.TestCase):
    with urllib.request.urlopen(urllib.request.Request(self.url+path,data=body,headers=headers)) as r:return r.status,r.read()
   except urllib.error.HTTPError as e:
    with e:return e.code,e.read()
+ def test_a_place_chosen_by_name_locates_photos_without_their_own(self):
+  # An invented country and a second photo of the existing event that has no location.
+  (self.web/'world.json').write_text(json.dumps({'features':[{'properties':{'name':'Oceania'},'geometry':{'type':'Polygon','coordinates':[[[-31,9],[-29,9],[-29,11],[-31,11],[-31,9]]]}}]}),encoding='utf-8')
+  loose={**self.event['photos'][0],'id':'loose-photo','date':'2025-07-18T13:00:00'};[loose.pop(k) for k in ('lat','lon','country')]
+  (self.web/'assets/year2.json').write_text(json.dumps({'events':[{**self.event,'photos':self.event['photos']+[loose]}]}),encoding='utf-8')
+  (self.web/'assets/manifest2.json').write_text(json.dumps({'schema':2,'years':[{'year':'2025','url':'/assets/year2.json'}]}),encoding='utf-8')
+  (self.web/'index.html').write_text('<html data-album-url="/assets/manifest2.json">',encoding='utf-8')
+  photos=lambda:{p['id']:p for e in json.loads(self.req('/api/library/year/2025')[1])['events'] for p in e['photos']}
+  self.assertNotIn('lat',photos()['loose-photo'])
+  # Only an administrator searches; the list ships with the album.
+  from hosting import trip_places;from unittest.mock import patch
+  made_up=trip_places.Gazetteer({'cities':[['Seaside','',10.0,-30.0,'XA','01',50000]],'regions':{'XA.01':['Coastland','']}})
+  with patch.object(trip_places,'gazetteer',lambda path=None:made_up):
+   self.assertEqual(self.req('/api/admin/places?q=Seas')[0],401)
+   status,body=self.req('/api/admin/places?q=Seas',headers={'Cookie':admin_cookie(self.server)});self.assertEqual(status,200)
+  self.assertEqual(json.loads(body)['places'],[{'kind':'city','name':'Seaside','nameUk':'','region':'Coastland','regionUk':'','country':'Oceania','lat':10.0,'lon':-30.0}])
+  for bad in ({'lat':95,'lon':0},{'lat':'10','lon':0},{'lat':10},{'lat':10,'lon':0,'x':1},{'lat':True,'lon':0},[10,0]):
+   self.assertEqual(self.req('/api/admin/events/base-event',{'revision':0,'placeAt':bad})[0],400,bad)
+  status,body=self.req('/api/admin/events/base-event',{'revision':0,'place':'Seaside, Oceania','placeAt':{'lat':10,'lon':-30}});self.assertEqual(status,200,body)
+  self.assertEqual(json.loads(body)['placeAt'],{'lat':10.0,'lon':-30.0})
+  got=photos()
+  self.assertEqual((got['loose-photo']['lat'],got['loose-photo']['lon'],got['loose-photo']['country'],got['loose-photo']['locatedBy']),(10.0,-30.0,'Oceania','event'))
+  # A photo with its own location keeps it.
+  self.assertEqual((got['base-photo']['lat'],got['base-photo']['lon']),(41.15,-8.61));self.assertNotIn('locatedBy',got['base-photo'])
+  self.assertEqual(json.loads(self.req('/api/album-edits')[1])['edits']['base-event']['placeAt'],{'lat':10.0,'lon':-30.0})
+  # Taking the point away again: the photo has no location, the typed place stays.
+  status,body=self.req('/api/admin/events/base-event',{'revision':1,'placeAt':None});self.assertEqual(status,200,body)
+  self.assertNotIn('placeAt',json.loads(body));self.assertEqual(json.loads(body)['place'],'Seaside, Oceania')
+  self.assertNotIn('lat',photos()['loose-photo'])
+ def test_two_events_merge_into_one_and_separate_again(self):
+  # Two halves of one made-up trip, one day apart, and the album's own event a year earlier.
+  shot=lambda i,day:{'id':i,'src':'/media/base.jpg','preview':'/media/base.jpg','thumb':'/media/base.jpg','date':f'2026-07-{day}T10:00:00','country':'No location','people':['Anna']}
+  first={'id':'uploaded-event-a1','title':'Seaside, part one','place':'Seaside','notes':'We arrived late.','kind':'trip','start':'2026-07-16','end':'2026-07-18','cover':'pa1','photos':[shot('pa1',16),shot('pa2',18)],'hiddenPhotos':[]}
+  second={'id':'uploaded-event-b2','title':'Seaside, part two','place':'Seaside','notes':'Rain all day.','kind':'day','start':'2026-07-19','end':'2026-07-21','cover':'pb1','photos':[shot('pb1',19),shot('pb2',21)],'hiddenPhotos':[]}
+  from contextlib import closing
+  with closing(self.server.uploads.connect()) as con,con:
+   for e in (first,second):con.execute('INSERT INTO upload_events VALUES(?,?)',(e['id'],json.dumps(e)))
+  events=lambda:{e['id']:e for e in json.loads(self.req('/api/library/year/2026')[1])['events']}
+  nearby=lambda i:json.loads(self.req(f'/api/admin/events/{i}/nearby',headers={'Cookie':admin_cookie(self.server)})[1])
+  n=nearby('uploaded-event-a1')
+  self.assertEqual([(e['id'],e['days'],e['photos']) for e in n['events']][:2],[('uploaded-event-b2',1,2),('base-event',363,1)])
+  self.assertFalse(n['canSeparate'])
+  # Only a signed-in administrator merges; an event never merges with itself or with one that does not exist.
+  self.assertEqual(self.req('/api/admin/events/uploaded-event-a1/merge',body=b'{"with":"uploaded-event-b2"}',headers={'Content-Type':'application/json','Cookie':''})[0],401)
+  merge=lambda i,w:self.req(f'/api/admin/events/{i}/merge',body=json.dumps({'with':w}).encode(),headers={'Content-Type':'application/json','Cookie':admin_cookie(self.server)})
+  self.assertEqual(merge('uploaded-event-a1','uploaded-event-a1')[0],400)
+  self.assertEqual(merge('uploaded-event-a1','no-such-event')[0],404)
+  status,body=merge('uploaded-event-a1','uploaded-event-b2');self.assertEqual(status,200,body);merged=json.loads(body)
+  self.assertTrue(merged['id'].startswith('uploaded-event-trip-merged-'));self.assertEqual((merged['start'],merged['end'],merged['photos']),('2026-07-16','2026-07-21',4))
+  got=events();self.assertNotIn('uploaded-event-a1',got);self.assertNotIn('uploaded-event-b2',got)
+  one=got[merged['id']]
+  self.assertEqual((one['title'],one['place'],one['kind']),('Seaside, part one','Seaside','trip'))
+  self.assertEqual(one['notes'],'We arrived late.\n\nSeaside, part two\nRain all day.')
+  self.assertEqual(sorted(p['id'] for p in one['photos']),['pa1','pa2','pb1','pb2'])
+  self.assertTrue(nearby(merged['id'])['canSeparate'])
+  # Separate again: both halves come back as they were.
+  sep=lambda i:self.req(f'/api/admin/events/{i}/separate',body=b'{}',headers={'Content-Type':'application/json','Cookie':admin_cookie(self.server)})
+  status,body=sep(merged['id']);self.assertEqual(status,200,body)
+  got=events();self.assertNotIn(merged['id'],got)
+  self.assertEqual((got['uploaded-event-a1']['title'],got['uploaded-event-a1']['notes'],len(got['uploaded-event-a1']['photos'])),('Seaside, part one','We arrived late.',2))
+  self.assertEqual((got['uploaded-event-b2']['kind'],len(got['uploaded-event-b2']['photos'])),('day',2))
+  self.assertEqual(sep(merged['id'])[0],404)
+  # Merged again and then changed: Undo is refused rather than losing the change.
+  merged=json.loads(merge('uploaded-event-b2','uploaded-event-a1')[1])
+  self.assertEqual(events()[merged['id']]['title'],'Seaside, part two')
+  self.assertEqual(self.req('/api/admin/events/'+merged['id'],{'revision':0,'title':'Our seaside week'})[0],200)
+  self.assertEqual(sep(merged['id'])[0],409)
  def test_tv_trips_share_year_visibility(self):
   trips=json.loads(self.req('/api/library')[1])['tripsUrl']
   self.assertEqual(trips,'/api/library/trips')

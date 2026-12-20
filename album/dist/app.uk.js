@@ -294,7 +294,39 @@ function renderEventRemoval(){
  updatePhotoChoiceCount();
 }
 $('#delete-event').onclick=()=>{editDeleted=!editDeleted;renderEventRemoval()};
-async function openEdit(){if(!canEdit||!state.current)return;await refreshSharedEdits();for(const k of ['title','place','notes'])$('#edit-form').elements[k].value=editValue(state.current,k);editHidden=new Set(state.current.hiddenPhotos||[]);savedHidden=new Set(state.current.hiddenPhotos||[]);editDeleted=state.current.deleted===true;renderPhotoEditor();renderEventRemoval();$('#save-error').textContent='';$('#edit-dialog').showModal()}
+// Place by name: the admin service searches the place list that ships with the album; nothing leaves the home.
+// placeChoice: undefined = unchanged, {lat,lon} = picked from the list, null = typed by hand (no point).
+let placeChoice,placeTimer=0,placeAsked=0,placeFound=[];
+function placeLabel(p){const uk=Locale.lang==='uk';return [uk&&p.nameUk||p.name,p.kind==='city'?(uk&&p.regionUk||p.region):'',Locale.content(p.country)].filter((v,i,a)=>v&&a.indexOf(v)===i).join(', ')}
+function placeOptions(list){const box=$('#place-options'),input=placeInput();placeFound=list;box.innerHTML=list.map((p,i)=>`<li role="option" id="place-option-${i}" data-place-index="${i}" tabindex="-1">${esc(placeLabel(p))}</li>`).join('');box.hidden=!list.length;input?.setAttribute('aria-expanded',String(!!list.length))}
+function placePick(i){const p=placeFound[i];if(!p)return;const input=placeInput();input.value=placeLabel(p);placeChoice={lat:p.lat,lon:p.lon};placeOptions([]);placeHint();input.focus()}
+function placeHint(){const at=placeChoice===undefined?state.current?.placeAt:placeChoice;$('#place-hint').textContent=at?'Фото цієї події без місця показуються тут.':'Введіть місто, регіон чи острів і виберіть його зі списку. Фото без місця тоді показуватимуться там.'}
+async function placeSearch(text){const asked=++placeAsked;if(text.trim().length<2)return placeOptions([]);try{const r=await fetch('/api/admin/places?q='+encodeURIComponent(text.trim()),{cache:'no-store'});const d=r.ok?await r.json():{places:[]};if(asked===placeAsked)placeOptions(Array.isArray(d.places)?d.places:[])}catch{if(asked===placeAsked)placeOptions([])}}
+const placeInput=()=>$('#edit-form').elements?.place;
+placeInput()?.addEventListener('input',e=>{placeChoice=null;placeHint();clearTimeout(placeTimer);placeTimer=setTimeout(()=>placeSearch(e.target.value),200)});
+placeInput()?.addEventListener('keydown',e=>{const box=$('#place-options');if(box.hidden)return;const items=[...box.children],at=items.indexOf(document.activeElement);if(e.key==='ArrowDown'){e.preventDefault();(items[at+1]||items[0]).focus()}else if(e.key==='Escape'){e.preventDefault();placeOptions([])}else if(e.key==='Enter'&&items.length===1){e.preventDefault();placePick(0)}});
+$('#place-options').addEventListener('click',e=>{const li=e.target.closest('[data-place-index]');if(li)placePick(+li.dataset.placeIndex)});
+$('#place-options').addEventListener('keydown',e=>{const li=e.target.closest('[data-place-index]');if(!li)return;if(e.key==='Enter'||e.key===' '){e.preventDefault();placePick(+li.dataset.placeIndex)}else if(e.key==='ArrowDown'){e.preventDefault();(li.nextElementSibling||li).focus()}else if(e.key==='ArrowUp'){e.preventDefault();(li.previousElementSibling||placeInput()).focus()}else if(e.key==='Escape'){e.preventDefault();placeOptions([]);placeInput()?.focus()}});
+// Merge with another event: the service lists the events closest in date; Undo ("Separate") puts both back.
+async function loadMergeOptions(){
+ const box=$('#edit-merge'),list=$('#merge-options');box.hidden=true;$('#merge-status').textContent='';
+ if(!readOnly||!canEdit||!state.current)return;
+ try{const r=await fetch('/api/admin/events/'+encodeURIComponent(state.current.id)+'/nearby',{cache:'no-store'});if(!r.ok)return;const d=await r.json();if(!Array.isArray(d.events))return;
+  list.innerHTML=d.events.map(e=>`<li><span class="merge-title">${esc(Locale.eventTitle(e))}</span> <span class="muted">${esc([AlbumCore.formatRange(e,Locale.locale,{day:'numeric',month:'short',year:'numeric'}),Locale.count(e.photos,'photo')].filter(Boolean).join(' · '))}</span> <button type="button" class="text-button" data-merge-with="${esc(e.id)}" data-merge-title="${esc(Locale.eventTitle(e))}">Об’єднати</button></li>`).join('');
+  $('#merge-separate').hidden=!d.canSeparate;box.hidden=!d.events.length&&!d.canSeparate}catch{}
+}
+function openMerged(id,start){const year=String(start||'').slice(0,4)||state.year;history.replaceState(null,'',location.pathname+'?year='+encodeURIComponent(year)+'#event='+encodeURIComponent(id));location.reload()}
+async function mergeAction(path,body,done){
+ $('#merge-status').textContent='Зачекайте…';
+ try{const r=await fetch('/api/admin/events/'+encodeURIComponent(state.current.id)+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(Locale.error(d.error)||'Не вдалося зберегти');done(d)}
+ catch(err){$('#merge-status').textContent=err.message}
+}
+$('#merge-options')?.addEventListener?.('click',e=>{const b=e.target.closest('[data-merge-with]');if(!b||!state.current)return;
+ if(!confirm(`Об’єднати «${b.dataset.mergeTitle}» з «${Locale.eventTitle(state.current)}»? Її фото й опис приєднаються до цієї події. Розділити їх знову можна тут.`))return;
+ mergeAction('/merge',{with:b.dataset.mergeWith},d=>{toast('Події об’єднано');openMerged(d.id,d.start)})});
+$('#separate-event')?.addEventListener?.('click',()=>{if(!state.current||!confirm('Знову розділити об’єднані події, як було до об’єднання?'))return;
+ mergeAction('/separate',{},d=>{toast('Події розділено');openMerged(d.ids?.[0]||'',state.current.start)})});
+async function openEdit(){if(!canEdit||!state.current)return;loadMergeOptions();await refreshSharedEdits();for(const k of ['title','place','notes'])$('#edit-form').elements[k].value=editValue(state.current,k);placeChoice=undefined;placeOptions([]);placeHint();editHidden=new Set(state.current.hiddenPhotos||[]);savedHidden=new Set(state.current.hiddenPhotos||[]);editDeleted=state.current.deleted===true;renderPhotoEditor();renderEventRemoval();$('#save-error').textContent='';$('#edit-dialog').showModal()}
 
 // A full-size request can fail while the service is changing releases.
 // Retry only the current read, and only while health also looks transient.
@@ -442,7 +474,7 @@ $('#edit-event').onclick=openEdit;$('#close-edit').onclick=()=>$('#edit-dialog')
 $('.light-close').onclick=()=>{lightVersion++;$('#lightbox').close();afterLight()};$('.light-prev').onclick=()=>stepLight(-1);$('.light-next').onclick=()=>stepLight(1);$('.light-fav').onclick=toggleFavourite;$('#download-event').onclick=e=>downloadSet(shownPhotos(state.current),Locale.eventTitle(state.current),e.currentTarget);$('#fav-filter').onclick=()=>{state.fav=!state.fav;syncURL(true);updateKindButtons();render()};
 $('#lightbox').onkeydown=e=>{if(e.key==='ArrowRight')stepLight(1);if(e.key==='ArrowLeft')stepLight(-1);if(e.key==='f'||e.key==='F')toggleFavourite()};
 let touchStart=null;$('#lightbox').addEventListener('touchstart',e=>{touchStart=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null},{passive:true});$('#lightbox').addEventListener('touchend',e=>{if(!touchStart||!e.changedTouches.length)return;const dx=e.changedTouches[0].clientX-touchStart.x,dy=e.changedTouches[0].clientY-touchStart.y;touchStart=null;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5)stepLight(dx<0?1:-1)},{passive:true});
-$('#edit-form').onsubmit=async e=>{e.preventDefault();const button=e.submitter;button.disabled=true;const payload=Object.fromEntries(new FormData(e.target));for(const key of ['title','place','notes'])if(payload[key]===editValue(state.current,key))delete payload[key];if(canRemovePhotos)payload.hiddenPhotos=[...editHidden];if(canRemoveEvents)payload.deleted=editDeleted;const ok=await updateEvent(payload);button.disabled=false;if(ok){$('#edit-dialog').close();if(state.current.deleted){closeEvent();toast('Подію видалено. Повернути її може адміністратор.')}else toast('Спогад збережено')}else $('#save-error').textContent=sharedEditError||'Не вдалося зберегти. Перевірте з’єднання.'};
+$('#edit-form').onsubmit=async e=>{e.preventDefault();const button=e.submitter;button.disabled=true;const payload=Object.fromEntries(new FormData(e.target));for(const key of ['title','place','notes'])if(payload[key]===editValue(state.current,key))delete payload[key];if(placeChoice!==undefined&&(placeChoice||state.current.placeAt))payload.placeAt=placeChoice;if(canRemovePhotos)payload.hiddenPhotos=[...editHidden];if(canRemoveEvents)payload.deleted=editDeleted;const ok=await updateEvent(payload);button.disabled=false;if(ok){$('#edit-dialog').close();if(state.current.deleted){closeEvent();toast('Подію видалено. Повернути її може адміністратор.')}else toast('Спогад збережено')}else $('#save-error').textContent=sharedEditError||'Не вдалося зберегти. Перевірте з’єднання.'};
 function applyEventRedirect(){if(!location.hash.startsWith('#event='))return;const redirect=state.eventRedirects[decodeURIComponent(location.hash.slice(7))];if(redirect)state.year=redirect.year}
 async function restoreLocation(){
  closeEvent(false);const previous=state.year;state.prefs=FamilyFilter.readPrefs(storageRef);Object.assign(state,AlbumCore.urlState(location.search,state.years,state.prefs));applyEventRedirect();$('#search').value=state.query;updateKindButtons();if(previous!==state.year||!state.events.length)await changeYear(state.year,false);else render();

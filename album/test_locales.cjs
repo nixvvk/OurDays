@@ -4072,6 +4072,13 @@ for(const lang of ['en','uk']){
   };
   vm.createContext(appCtx);
   vm.runInContext(fs.readFileSync(lang==='uk'?'dist/app.uk.js':'dist/app.js','utf8'),appCtx);
+  // Place by name: labels in the page language, and the suggestion list escapes names.
+  const found={kind:'city',name:'Seaside <b>',nameUk:'Морське',region:'Coastland',regionUk:'Узбережжя',country:'Oceania',lat:10,lon:-30};
+  assert.equal(appCtx.placeLabel(found),lang==='uk'?'Морське, Узбережжя, Oceania':'Seaside <b>, Coastland, Oceania');
+  assert.equal(appCtx.placeLabel({kind:'island',name:'Fern Isle',nameUk:'',region:'',country:'Oceania'}),'Fern Isle, Oceania');
+  appCtx.placeOptions([found]);
+  assert.ok(!appNode('#place-options').innerHTML.includes('<b>')&&appNode('#place-options').hidden===false);
+  appCtx.placeOptions([]);assert.equal(appNode('#place-options').hidden,true);
   const evilPhoto={id:`ph" onclick="alert(1) 'x'`,date:'2026-06-01',src:'/s.jpg',thumb:'/t.jpg',preview:'/p.jpg',width:'800" onload="1',height:600,lat:41.15,lon:-8.61,place:'Porto'};
   const evilEvent={id:`ev" onmouseover="alert(1) 'y'`,title:'Trip',start:'2026-06-01',end:'2026-06-01',place:'Porto',kind:'trip',photos:[evilPhoto,{...evilPhoto,id:`ph2" onfocus="1`}],stacks:[{id:'st1',cover:evilPhoto.id,photos:[evilPhoto.id,`ph2" onfocus="1`]}]};
   vm.runInContext(`state.years=[{year:'2026',photos:2,events:1,places:{Portugal:2},facets:{Portugal:{'':2}}}];state.year='2026';state.events=[${JSON.stringify(evilEvent)}];state.expandedGroups.add('family');state.current=state.events[0];state.world={features:[]};`,appCtx);
