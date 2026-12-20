@@ -13,6 +13,9 @@ The admin page (`/admin.html`, Ukrainian `/admin-uk.html`) is where an administr
 
 ## Finding a tool
 
+In **Events & trips**, open **Find an event in the album**, select a year and filter the visible events by title, type or date. Show more loads the next 24 links. The event opens in the album editor with the year and language preserved. Stacks have an event link too. The list is separate from **Photos to decide**. Expand **Homes and trips** to edit home periods and preview changes to grouping. The preview does not apply itself.
+
+
 In **People**, open **Compare with a confirmed photo** for a suggested name with examples. The album looks for a different visible face among the most recent 24 confirmed photos. The example is separate from the selection. **Round details** shows progress and the reason for the question. **Results** is for revisiting earlier answers. Each Training topic links to its review tool. Open **How suggestions are made** for background information.
 
 Open a name under **All profiles** to edit it. Closing it keeps edits in the form. Use **Save family** before leaving. If the browser needs a correction, the relevant profile opens again.

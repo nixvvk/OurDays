@@ -29,7 +29,7 @@ function showLogin(message=''){
  petPanel=null;petSelection.clear();$('#pet-new').value='';$('#pet-form').hidden=true;
  for(const id of ['pet-queue','pet-assigned','pet-skipped','pet-strangers','pet-examples','pet-choice'])$('#'+id).replaceChildren();
  closeViewer();documentsHidden=null;documentsPicked.clear();$('#documents-hidden-list')?.replaceChildren();
- resetPhotoCounts();
+ resetPhotoCounts();resetEventSearch();
  navigation++;activeTool='';familyChecked=false;clearTurns();summaryLibrary=null;summaryPrivacy=null;summaryData=null;
  tabRequest?.abort();tabRequest=null;
  heldRequest?.abort();
@@ -722,6 +722,75 @@ function readHomesPayload(){
  if(homesState?.grouping&&homesState.grouping.bridgeKm!==undefined)grouping.bridgeKm=homesState.grouping.bridgeKm;
  return {homes,grouping};
 }
+// A text-only index loads on demand. The album owns all event editing.
+let eventSearch=null;
+function resetEventSearch(){
+ eventSearch=null;
+ $('#event-index').open=false;
+ $('#event-query').value='';
+ $('#event-period').replaceChildren();$('#event-links').replaceChildren();
+ $('#event-status').textContent='';$('#event-more').hidden=true;
+}
+function indexEvents(events){
+ const rows=[];
+ for(const event of events){
+  if(event.deleted)continue;
+  const hidden=new Set(event.hiddenPhotos||[]);
+  const count=event.photos?.filter(photo=>!hidden.has(photo.id)&&!photo.hidden).length;
+  if(!count)continue;
+  rows.push({id:event.id,title:Locale.eventTitle(event)||'Без назви',kind:event.shortTrip?'Коротка подорож':event.kind==='trip'?'Поїздка':'Подія',
+   count,start:event.start||'',date:fmtPhotoDate(event)+(event.end&&event.end!==event.start&&event.datePrecision!=='year'?' – '+fmt(event.end):'')});
+ }
+ return rows.sort((a,b)=>b.start.localeCompare(a.start));
+}
+function drawEventSearch(more=false){
+ if(!eventSearch?.rows)return;
+ const q=$('#event-query').value.trim().toLocaleLowerCase(Locale.locale);
+ const rows=eventSearch.rows.filter(e=>[e.title,e.kind,e.date,e.start].some(v=>v.toLocaleLowerCase(Locale.locale).includes(q)));
+ const start=more?eventSearch.shown:0,end=Math.min(start+24,rows.length);
+ const box=$('#event-links');
+ if(!more)box.replaceChildren();
+ const links=rows.slice(start,end).map(e=>`<a href="${esc(eventReturnLink(eventSearch.year,e.id))}"><span><strong>${esc(e.title)}</strong><small>${esc(e.date)} · ${photoWord(e.count)}</small></span><span>${esc(e.kind)} ›</span></a>`).join('');
+ box.insertAdjacentHTML('beforeend',links);
+ if(more)box.children[start]?.focus();
+ eventSearch.shown=end;
+ $('#event-status').textContent=rows.length?eventWord(rows.length)+' · '+end+' / '+rows.length:'Відповідних подій немає.';
+ $('#event-more').hidden=end>=rows.length;
+}
+async function loadEventSearch(year){
+ const picker=$('#event-period'),status=$('#event-status'),signal=tabSignal();
+ const state={years:eventSearch?.years};
+ eventSearch=state;
+ $('#event-links').replaceChildren();$('#event-more').hidden=true;
+ status.textContent='Відкриваємо…';
+ try{
+  if(!state.years){
+   const library=await api('/api/library',undefined,signal);
+   if(state!==eventSearch)return;
+   state.years=(library.years||[]).filter(y=>y.photos>0).sort((a,b)=>String(a.year)==='unknown'?1:String(b.year)==='unknown'?-1:String(b.year).localeCompare(String(a.year)));
+   picker.innerHTML=state.years.map(y=>`<option value="${esc(y.year)}">${esc(datesYearLabel(y.year))}</option>`).join('');
+  }
+  const entry=state.years.find(y=>String(y.year)===year)||state.years[0];
+  if(!entry){status.textContent='Відповідних подій немає.';return}
+  state.year=picker.value=String(entry.year);
+  const page=await api(entry.url||'/api/library/year/'+encodeURIComponent(entry.year),undefined,signal);
+  if(state!==eventSearch)return;
+  state.rows=indexEvents(page.events||[]);
+  drawEventSearch();
+ }catch(err){
+  if(state===eventSearch&&!isAbortError(err))status.textContent=err.message;
+ }
+}
+$('#event-index').addEventListener('toggle',event=>{
+ if(event.target.open&&activeTool==='homes')loadEventSearch($('#event-period').value);
+ else eventSearch=null;
+});
+$('#event-period').onchange=event=>loadEventSearch(event.target.value);
+$('#event-query').oninput=()=>drawEventSearch();
+$('#event-more').onclick=()=>drawEventSearch(true);
+$('#event-refresh').onclick=()=>{
+ const year=$('#event-period').value;eventSearch=null;loadEventSearch(year);
+};
 // This list reflects saved settings. Editing the form never changes the list.
 const tripQueuePath='/api/admin/homes/questions';
 let tripQueue=null,tripLoading=0;
@@ -763,7 +832,7 @@ function tripCard(row){
  return '<article class="trip-decision" data-question="'+esc(row.photo)+'">'+
   '<img class="review-thumb" tabindex="0" role="button" loading="lazy" src="'+esc(row.thumb)+'" data-full="'+esc(row.full)+'" alt="Відкрити ціле фото">'+
   '<div class="trip-reasons"><strong>'+esc(fmt(row.date))+'</strong><p>'+esc(notes.join(' · ')||'Перевірте, до якої події належить фото.')+'</p>'+
-  (row.protected&&row.event?'<a href="'+esc(eventReturnLink(row.year,row.event))+'">Відкрити цю подію</a>':'')+'</div>'+
+  (row.event&&row.year?'<a href="'+esc(eventReturnLink(row.year,row.event))+'">Відкрити цю подію</a>':'')+'</div>'+
   '<div class="trip-place"><label>Куди додати це фото?'+
   '<select data-initial="'+esc(pick)+'">'+trips+(row.protected||row.home===false?'':option('home','Удома того тижня'))+(row.protected?'':option('own','Окрема подія'))+option('later','Вирішити пізніше')+'</select></label>'+
   '<button class="secondary" type="button" data-place>Застосувати вибір</button></div></article>';
@@ -819,6 +888,7 @@ async function answerTrip(body,undo=false){
    homesState.undo=null;
    $('#homes-undo').hidden=true;
   }
+  if($('#event-index').open)$('#event-refresh').click();
   toast(undo?'Вибір події скасовано.':body.choice==='later'?'Відкладено.':'Фото розподілено · '+result.changed);
   await loadTripQueue(list.offset);
  }catch(err){
@@ -861,6 +931,7 @@ async function loadHomes(){
  homesState=next;
  renderHomes();
  if(next.available!==false)await loadTripQueue();
+ if(version===navigation)$('#home-rules').open=!tripQueue?.total;
 }
 let tripPicks={},tripPage=0,tripRows=[];
 function showTripPage(){
@@ -960,6 +1031,7 @@ async function applyHomes(){
   $('#homes-undo').hidden=!homesState.undo;
   toast(`Групування оновлено. Подій тепер: ${result.after}.`);
   await loadTripQueue();
+  if($('#event-index').open)$('#event-refresh').click();
   return true;
  }catch(err){
   if(err.status===409){clearHomesPreview();$('#homes-error').textContent='Події змінилися під час перегляду. Натисніть «Переглянути зміни» ще раз.'}
@@ -976,6 +1048,7 @@ async function undoHomes(){
   await api('/api/admin/homes/undo',{undo:homesState.undo});
   toast('Зміну групування скасовано.');
   await loadHomes();
+  if($('#event-index').open)$('#event-refresh').click();
   return true;
  }catch(err){$('#homes-error').textContent=err.message;return false}
  finally{if(btn)btn.disabled=false}
@@ -6310,6 +6383,7 @@ async function openTool(move=false){
  if(key==='held'&&['document','sensitive'].includes(reviewParams.get('sort'))){
   heldKind=reviewParams.get('sort');heldOffset=0;heldChecked.clear();heldSelected.clear();
  }
+ if(activeTool==='homes')resetEventSearch();
  if(changed&&activeTool==='hidden'){
   hiddenReason='all';picked.clear();$('#admin-years').replaceChildren();$('#hidden-filters').replaceChildren();
  }
@@ -6431,7 +6505,14 @@ async function load(){
 // "Stacks of similar photos": the album shows one photo of a stack. A click on another photo shows that one instead.
 let stacks=null;
 const stackMark='<strong>Показано в альбомі</strong>';
-function stackCard(s){return `<div class="stack-row" data-stack="${esc(s.id)}"><p class="muted">${esc(fmt(s.date))} · ${esc(Locale.content(s.eventTitle)||'Без назви')}</p><div class="stack-frames">${s.photos.map(p=>`<button type="button" class="stack-frame${p.shown?' shown':''}" data-photo="${esc(p.id)}"><img loading="lazy" decoding="async" src="${esc(p.preview)}" alt="">${p.shown?stackMark:''}</button>`).join('')}</div><div class="stack-acts"><button type="button" class="text-button" data-stack-act="separate">Показувати всі окремо</button><button type="button" class="text-button" data-stack-act="hide">Приховати решту</button></div></div>`}
+function stackLink(stack){
+ if(!stack.event)return '';
+ const source=document.referrer?new URL(document.referrer):null;
+ const fromAlbum=source&&source.origin===location.origin&&['/','/index.html','/uk.html'].includes(source.pathname)&&reviewParams.get('stack')===stack.id;
+ const year=String(stack.year||(fromAlbum&&source.searchParams.get('year'))||stack.date||'').slice(0,4);
+ return '<a class="stack-event" href="'+esc(eventReturnLink(/^\d{4}$/.test(year)?year:'unknown',stack.event))+'">Відкрити цю подію</a>';
+}
+function stackCard(s){return `<div class="stack-row" data-stack="${esc(s.id)}"><p class="muted">${esc(fmt(s.date))} · ${esc(Locale.content(s.eventTitle)||'Без назви')} ${stackLink(s)}</p><div class="stack-frames">${s.photos.map(p=>`<button type="button" class="stack-frame${p.shown?' shown':''}" data-photo="${esc(p.id)}"><img loading="lazy" decoding="async" src="${esc(p.preview)}" alt="">${p.shown?stackMark:''}</button>`).join('')}</div><div class="stack-acts"><button type="button" class="text-button" data-stack-act="separate">Показувати всі окремо</button><button type="button" class="text-button" data-stack-act="hide">Приховати решту</button></div></div>`}
 function renderStacks(append){
  $('#admin-stacks').hidden=!stacks.available;$('#stacks-undo').hidden=!stacks.last;
  $('#stacks-status').textContent=stacks.total?`Стосів зараз: ${stacks.total}. Фото за показаним: ${stacks.tucked}.`:'Стосів ще немає.';
