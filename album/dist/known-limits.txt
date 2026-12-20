@@ -66,9 +66,9 @@ a second computer before importing a large library. Keep your originals.
   Titles you wrote stay as entered.
 
 • Highlights. A new highlight is a draft that only administrators see.
-  After Approve the family sees it in the album and on the TV. Hide from
-  the family makes it private again at once. Undo last change reverses
-  one step. Making a video needs FFmpeg on the album computer. Long
+  After Approve for the album and TV the family sees it there. Hide
+  from the family makes it private again at once. Undo last change
+  reverses one step. Making a video needs FFmpeg on the album computer. Long
   videos take time. Keep the page open to follow the progress.
 
 • Recovery. A database copy alone omits pictures. Keep settings, originals,
@@ -153,7 +153,7 @@ Our Days · Обмеження попередньої версії
   поїздок» спочатку перегляньте зміни. Введені вами назви збережуться.
 
 • Добірки. Нова добірка — це чернетка, яку бачать лише адміністратори.
-  Після схвалення родина бачить її в альбомі й на ТБ. Кнопка
+  Після затвердження родина бачить її в альбомі й на ТБ. Кнопка
   «Приховати від родини» одразу робить її знову приватною. «Скасувати
   останню зміну» повертає один крок. Для відео на комп’ютері з альбомом
   потрібен FFmpeg. Довге відео створюється не одразу. Тримайте сторінку

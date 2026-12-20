@@ -3,7 +3,7 @@
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
 ## 2026-12-20 — Prepare Preview 4.3 for the album and both import apps
-- **What:** The album, the Windows app and the Mac build now report Preview 4.3. The known limits, in English and Ukrainian, use the new Events & trips names and add Highlights: drafts are private, Approve shows a highlight to the family and the TV, Hide from the family takes it back, Undo last change reverses one step, and videos need FFmpeg.
+- **What:** The album, the Windows app and the Mac build now report Preview 4.3. The known limits, in English and Ukrainian, use the new Events & trips names and add Highlights: drafts are private, Approve for the album and TV shows a highlight to the family and the TV, Hide from the family takes it back, Undo last change reverses one step, and videos need FFmpeg.
 - **Why:** Preview 4.3 brings highlights with music and video, the reorganised admin area and the maintainer's requests from testing 4.2: Photos to decide, Documents select all and Show selected, plain Training texts, events editable only by administrators, relatives and friends kept out of album filters, places by name, merging events, reasons for hidden photos and video progress.
 - **Checked:** Album tests, all interface suites, the documentation check and the version checks in the packaging script on the merged tree. No real photos.
 - **Requested by:** maintainer. **Done by:** Claude; reviewed by Astra.
