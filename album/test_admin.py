@@ -11635,6 +11635,40 @@ class MusicTests(AdminBase):
   self.assertEqual((code,d['usedBy']),(409,[h['id']]))
   self.assertEqual(self.request(admin+'/delete',{'revision':h['revision']})[0],200)
   self.assertEqual(self.request(family+a,headers={'Range':'bytes=0-'})[0],404)
+ def test_read_only_tv_preview_of_highlights(self):
+  import tv_preview
+  self.login();track=self.add()
+  status,h=self.request('/api/admin/highlights',{'people':['mia'],'tracks':[track]})
+  self.assertEqual(status,200,h)
+  admin='/api/admin/highlights/'+h['id'];family='/api/highlights/'+h['id']
+  with tv_preview.ThreadingHTTPServer(('127.0.0.1',0),tv_preview.Preview) as preview:
+   preview.album_url=self.url
+   base='http://127.0.0.1:'+str(preview.server_port)
+   thread=threading.Thread(target=preview.serve_forever,args=(.02,),daemon=True);thread.start()
+   def get(path,**headers):
+    try:r=urllib.request.urlopen(urllib.request.Request(base+path,headers=headers),timeout=10)
+    except urllib.error.HTTPError as error:r=error
+    with r:return r.status,r.read(),r.headers
+   try:
+    for path in ('/api/library/trips','/api/library/year/unknown'):
+     self.assertEqual(get(path)[:2],self.request(path,raw=True))
+    audio=family+'/audio/'+track
+    self.assertEqual(get(family)[0],404)
+    self.assertEqual(get(audio)[0],404)
+    code,h=self.request(admin+'/approve',{'revision':h['revision']})
+    self.assertEqual(code,200,h)
+    self.assertEqual(json.loads(get('/api/highlights')[1])['highlights'][0]['id'],h['id'])
+    self.assertEqual(json.loads(get(family)[1])['id'],h['id'])
+    code,data,headers=get(audio,Range='bytes=1-2')
+    self.assertEqual((code,data,headers['Content-Range']),(206,b'12','bytes 1-2/10'))
+    self.assertIn('no-store',headers['Cache-Control'])
+    code,data,headers=get(audio,Range='bytes=10-')
+    self.assertEqual((code,data,headers['Content-Range']),(416,b'','bytes */10'))
+    for path in (admin,self.api+'/'+track+'/audio',family+'/other'):
+     self.assertEqual(get(path)[0],404)
+    self.assertEqual(self.request(admin+'/delete',{'revision':h['revision']})[0],200)
+    self.assertEqual(get(audio)[0],404)
+   finally:preview.shutdown();thread.join()
  def test_backup_music_without_videos_and_remove_last_track(self):
   import os,restore_check
   self.login();ident=self.add()

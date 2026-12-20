@@ -35,15 +35,17 @@ The TV page (`/tv.html` on the home album) is a read-only view made for a remote
 
 ### Data
 
-The page calls only these addresses on the album origin, with no cookies and no caching (`cache: 'no-store'`):
+The page reads data and media from the album origin. JSON requests use `cache: 'no-store'`.
 
 | Address | Used for |
 |---|---|
 | `/api/library` | The list of years with photo and event counts and the address of each year's data. Years with no photos are dropped. |
 | `/api/library/trips` | Trips across all years with the same visibility rules as the year view, if the catalog supports it. |
-| each year's address (`/api/library/year/YYYY`) | The events of a year. Up to three years load at the same time. |
+| each year's address (`/api/library/year/YYYY` or `/api/library/year/unknown`) | The events of a year. Up to three years load at the same time. |
 | `/api/album-edits` | The latest edits: titles, hidden photos, removed events. One snapshot is applied to every year. |
 | `/api/settings` | The album name, family members and their library names, so a settings change shows after "Refresh". |
+| `/api/highlights` and `/api/highlights/<id>` | The approved list and the current family version of the chosen show. |
+| `/api/highlights/<id>/audio/<track>` | Music for that show. A player can request part of a track. |
 | photo addresses in the data | Covers use the preview, then the thumbnail, then the full image; slides use the full image. |
 
 The year data is cached in the page for 10 minutes and dropped on "Refresh", on waking, or after 10 minutes of use.
@@ -157,7 +159,7 @@ The widget asks for two privileges: `internet` and `tv.inputdevice`. Background 
 - It reads the [album service](album-service.md) through the public read routes (see the [HTTP API reference](../reference/http-api.md)). It uses the same year data and edits as the [album pages](album-pages.md), and the same `album-core.js` and `family-filter.js` code.
 - Decisions on the [admin page](admin-page.md) reach the TV through the edits and the year data: hide, remove, restore and stack choices.
 - `refresh_static_frontend.py` builds `tv.html`, `tv.js` and `tv.css` into the site (see [Album pages](album-pages.md)).
-- `album/tv_preview.py` serves `dist/` on a computer and passes only read routes to the home server, so the page can be tried without a TV.
+- `album/tv_preview.py` serves `dist/` on a computer and passes family read requests to the album service. It supports Trips, Old photos and Highlights, including music. It also passes approved MP4 downloads for the album pages. It never forwards administrator requests.
 - [Watch and share](../flows/watch-and-share.md) follows a family through the TV.
 
 ## Limits
@@ -169,7 +171,7 @@ The widget asks for two privileges: `internet` and `tv.inputdevice`. Background 
 - "All years" loads every year for ordinary browsing. In Trips it uses the single `/api/library/trips` response if the catalog advertises it, with a separate cache entry. Earlier services still work through the year list.
 - The remote moves browser focus to the highlighted control. Tab also works. The year row fades at edges with more years. Long selections show a count with full names available in the status description.
 - Pausing finishes the current crossfade immediately. OK, Enter or Space resumes playback.
-- The TV page and the launcher each use English only.
+- The TV page supports English and Ukrainian. The Samsung launcher uses English.
 
 ## Where the code is
 
