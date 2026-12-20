@@ -192,6 +192,11 @@ def main():
         weekend['photos'][0]['takenAt'] = '2026-09-05T06:55:00Z'
         manifest.write_text(json.dumps(weekend), encoding='utf-8')
         server, facts = create_album(root, weekend)
+        if os.environ.get('OURDAYS_JOURNEY') == '1':
+            # Chrome pauses virtual time during a fetch. Back-to-back highlight
+            # long polls can keep --dump-dom waiting after the page is ready.
+            # Exercise the busy response and its timed retry in this fixture.
+            server.admin.highlight_changes.slots = threading.BoundedSemaphore(0)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
