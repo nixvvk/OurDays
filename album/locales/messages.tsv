@@ -223,3 +223,12 @@ This photo is not left out	Ця фотографія не вилучена
 Video export comes in a later step	Експорт відео з’явиться на наступному кроці
 This highlight changed. Showing the latest version.	Добірка змінилася. Показуємо останню версію.
 Choose the photos again before approving: the people, dates, occasion or length changed	Перед затвердженням виберіть фотографії ще раз: змінилися люди, дати, нагода або тривалість
+Another track is being checked. Try again shortly.	Уже перевіряємо іншу композицію. Спробуйте трохи згодом.
+Check the music folder on the album computer	Перевірте теку з музикою на комп’ютері альбому
+Choose an audio file up to 50 MB	Виберіть аудіофайл до 50 МБ
+Choose one audio file	Виберіть один аудіофайл
+Install ffmpeg and ffprobe on the album computer to add music	Щоб додати музику, установіть ffmpeg і ffprobe на комп’ютері альбому
+Music needs uploads enabled on the album computer	Щоб користуватися музикою, увімкніть завантаження на комп’ютері альбому
+Remove this track from approved highlights and stop any active export first	Спершу вилучіть композицію із затверджених добірок і зупиніть активний експорт
+The album could not read this audio file	Альбому не вдалося прочитати цей аудіофайл
+Track not found	Композицію не знайдено

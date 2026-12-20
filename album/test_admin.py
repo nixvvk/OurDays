@@ -11561,6 +11561,125 @@ class SqliteWalIndexesAndLocksTests(AdminBase):
   self.assertEqual((st,priv),('similar','hold'))
 
 
+class MusicTests(AdminBase):
+ uploads=True
+ api='/api/admin/music'
+ def extra_events(self,photos):
+  photos[0]['people']=['Mia']
+  return []
+ def send_track(self,file=b'sound',origin=True):
+  boundary='----sample'
+  data=(b'------sample\r\nContent-Disposition: form-data; name="title"\r\n\r\nSong\r\n'
+        b'------sample\r\nContent-Disposition: form-data; name="file"; filename="private.mp3"\r\n'
+        b'Content-Type: audio/mpeg\r\n\r\n'+file+b'\r\n------sample--\r\n')
+  headers={'Content-Type':'multipart/form-data; boundary='+boundary,'Cookie':self.cookie}
+  if origin:headers['Origin']=self.url
+  req=urllib.request.Request(self.url+self.api,data=data,headers=headers)
+  try:
+   with urllib.request.urlopen(req) as r:return r.status,json.load(r)
+  except urllib.error.HTTPError as e:
+   with e:return e.code,json.load(e)
+ def add(self):
+  def prepare(folder,data):
+   self.assertEqual(bytes(data),b'sound')
+   path=folder/'checked.mp3';path.write_bytes(b'0123456789')
+   return path,'mp3',35.5
+  with patch('hosting.music.prepare',prepare):code,added=self.send_track()
+  self.assertEqual(code,200,added)
+  self.assertNotIn('private.mp3',str(added))
+  return added['track']['id']
+ def test_upload_and_edit(self):
+  from hosting import music
+  self.assertEqual(self.send_track()[0],401)
+  self.assertEqual(self.request(self.api)[0],401)
+  self.login()
+  self.assertEqual(self.send_track(origin=False)[0],403)
+  with patch.object(music,'MAX_BYTES',4):
+   self.assertEqual(self.send_track()[0],400)
+  with patch('hosting.music.subprocess.run',side_effect=FileNotFoundError):
+   self.assertEqual(self.send_track()[0],503)
+  with patch('hosting.music._run',return_value=b'{}'):
+   self.assertEqual(self.send_track()[0],400)
+  self.assertEqual(self.request(self.api),(200,{'tracks':[]}))
+  ident=self.add();url=self.api+'/'+ident
+  self.assertEqual(self.request(url,{'title':'  '})[0],400)
+  self.assertEqual(self.request(url,{'artist':'x'*121})[0],400)
+  self.assertEqual(self.request(url,{'format':'wav'})[0],400)
+  code,data=self.request(url,{'title':'A tune','artist':'Singer'})
+  self.assertEqual(code,200)
+  self.assertEqual(self.request(self.api)[1]['tracks'],[data['track']])
+  self.assertEqual(data['track']['artist'],'Singer')
+  self.assertEqual(self.request(url+'/audio',raw=True),(200,b'0123456789'))
+  self.cookie=''
+  self.assertEqual(self.request(url+'/audio')[0],401)
+ def test_approved_audio_and_ranges(self):
+  self.login();a=self.add();b=self.add()
+  code,h=self.request('/api/admin/highlights',{'people':['mia'],'tracks':[a]})
+  self.assertEqual(code,200,h)
+  admin='/api/admin/highlights/'+h['id'];family='/api/highlights/'+h['id']+'/audio/'
+  self.assertEqual(self.request(family+a)[0],404)
+  code,h=self.request(admin+'/approve',{'revision':h['revision']})
+  self.assertEqual(code,200,h)
+  code,h=self.request(admin,{'revision':h['revision'],'tracks':[b]})
+  self.assertEqual(code,200,h)
+  self.assertEqual(self.request(family+b,headers={'Range':'bytes=0-1'})[0],404)
+  self.assertEqual(self.request(family+a,raw=True),(200,b'0123456789'))
+  for header,expected,position in [('1-2',b'12','1-2'),('8-',b'89','8-9'),('-3',b'789','7-9'),('7-19',b'789','7-9')]:
+   with urllib.request.urlopen(urllib.request.Request(self.url+family+a,headers={'Range':'bytes='+header})) as r:
+    self.assertEqual((r.status,r.read()),(206,expected))
+    self.assertEqual(r.headers['Content-Range'],'bytes '+position+'/10')
+    self.assertIn('no-store',r.headers['Cache-Control'])
+  for header in ['10-','1-0','-0','0-2,5-8','-','xxx']:
+   self.assertEqual(self.request(family+a,headers={'Range':'bytes='+header},raw=True),(416,b''))
+  code,d=self.request(self.api+'/'+a+'/delete',{})
+  self.assertEqual((code,d['usedBy']),(409,[h['id']]))
+  self.assertEqual(self.request(admin+'/delete',{'revision':h['revision']})[0],200)
+  self.assertEqual(self.request(family+a,headers={'Range':'bytes=0-'})[0],404)
+ def test_backup_music_without_videos_and_remove_last_track(self):
+  import os,restore_check
+  self.login();ident=self.add()
+  code,h=self.request('/api/admin/highlights',{'people':['mia'],'tracks':[ident],'fitMusic':True})
+  self.assertEqual(code,200,h)
+  keeper=self.server.backup
+  keeper.family_path=Path(__file__).resolve().parent/'fixtures/lantern-bay-family.json'
+  video=self.server.uploads.root/'highlights'/'video.mp4'
+  video.parent.mkdir(exist_ok=True);video.write_bytes(b'video')
+  with tempfile.TemporaryDirectory() as drive:
+   keeper.set_folder(str(Path(drive).resolve()));dest=Path(drive)/'album-backup'
+   with patch.dict(os.environ,OURDAYS_BACKUP_MEDIA_DIGESTS='1'):
+    result=keeper.run();self.assertTrue(result['ok'],result)
+   file=dest/'uploads/music'/(ident+'.mp3')
+   self.assertEqual(file.read_bytes(),b'0123456789')
+   self.assertFalse((dest/'uploads/highlights').exists())
+   scratch=Path(drive)/'scratch';scratch.mkdir()
+   restore_check.rehearse(dest,scratch,verify_media=True)
+   source=self.server.uploads.root/'music'/file.name
+   source.unlink()
+   self.assertFalse(keeper.run()['ok'])
+   self.assertTrue(file.exists())
+   source.write_bytes(b'0123456789')
+   self.assertEqual(self.request(self.api+'/'+ident+'/delete',{})[0],200)
+   current=self.request('/api/admin/highlights/'+h['id'])[1]
+   self.assertEqual(current['tracks'],[])
+   self.assertFalse(current['fitMusic'])
+   self.assertGreater(current['revision'],h['revision'])
+   self.assertFalse(source.exists())
+   self.assertTrue(keeper.run()['ok'])
+   self.assertFalse(file.exists())
+ def test_real_audio_when_available(self):
+  import shutil,wave
+  if not all(shutil.which(x) for x in ('ffmpeg','ffprobe')):self.skipTest('Optional local audio tools')
+  self.login()
+  data=io.BytesIO()
+  with wave.open(data,'wb') as f:
+   f.setparams((1,2,16000,0,'NONE',''));f.writeframes(bytes(32000))
+  code,result=self.send_track(data.getvalue())
+  self.assertEqual(code,200,result)
+  self.assertEqual(result['track']['format'],'m4a')
+  self.assertAlmostEqual(result['track']['seconds'],1,delta=.2)
+  self.assertEqual(self.send_track(b'invalid audio')[0],400)
+
+
 class HighlightsTests(AdminBase):
  """4.3 Highlights: selection by people, period and occasion, the published version family members see, and edits."""
  def extra_events(self,photos):

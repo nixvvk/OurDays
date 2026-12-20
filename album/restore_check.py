@@ -291,7 +291,7 @@ def check_copy(root, scratch, catalog, mark, raw, record, verify_media=False):
                     and con.execute("SELECT 1 FROM upload_files WHERE status IN ('queued','processing')").fetchone()):
                 raise BackupFault('Unfinished uploads')
         count = size = 0
-        for part in ('uploads/images', 'uploads/originals', 'site/assets', 'site/media'):
+        for part in ('uploads/images', 'uploads/originals', 'uploads/music', 'site/assets', 'site/media'):
             tree = root / part
             if tree.resolve() != tree:
                 raise BackupFault('Linked folder')

@@ -1059,3 +1059,23 @@ img[data-full]{cursor:zoom-in}
  .recognition-top .people-tabs{width:100%}
  .scan-summary{width:100%}
 }
+
+/* Music. Keep the two labels editable without squeezing the native audio controls. */
+#admin-music .track-panel{min-width:0;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surface);margin:12px 0}
+#admin-music h3{margin:0;font:650 16px/1.4 var(--sans,system-ui);letter-spacing:normal;overflow-wrap:anywhere}
+#admin-music .muted,#music-status,#admin-music .track-error{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#admin-music label{display:grid;min-width:0;gap:6px;color:var(--muted);font-size:14px}
+#admin-music input{width:100%;min-width:0;max-width:100%;border:1px solid var(--line);padding:9px 10px;border-radius:8px;font:inherit;font-size:16px;background:var(--paper);color:var(--ink);box-sizing:border-box}
+#admin-music input[type=file]{font-size:14px}
+#admin-music .track-fields:not([hidden]),#admin-music .track-info{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+#admin-music .track-fields{margin-top:14px}
+#admin-music .track-fields label{flex:1 1 190px}
+#admin-music .track-info{align-items:center}
+#admin-music .track-info>div:first-child{min-width:0;flex:1 1 180px}
+#admin-music audio{width:300px;max-width:100%;height:44px;min-width:0}
+#admin-music button{width:auto;min-height:42px;font-size:14px;line-height:1.35}
+#admin-music button[data-remove],#admin-music .track-error{color:var(--rust)}
+@media(max-width:600px){
+ #admin-music .track-fields label,#admin-music .track-info>div:first-child{flex-basis:100%}
+ #admin-music audio{width:100%}
+}
