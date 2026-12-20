@@ -52,6 +52,7 @@ The `person_forgotten` table uses face number, photo and position together. Rest
 | `trip_questions` | Unresolved trip choices, including questions on events that later became protected | photo ID, option and reason JSON, deferred, visible and current flags | Saved album changes and explicit admin decisions | Resolved or removed photo. Hidden rows stay private. |
 | `trip_question_state` | Private list freshness and undo for a deferral | singleton, source digest, list version and deferred receipt | Trip inbox | Replaced on regroup or placement |
 | `home_undo` | Private restore point for the latest grouping change or trip placement | token, previous grouping values and questions, changed event rows, fingerprints of replacements | Administrator home settings | One step. A later edit to an affected event prevents Undo. |
+| `trip_name_undo` | Private restore point for the latest "Update trip names" | token, time, and for each renamed trip its previous `title`, `titleUk`, `place` and `placeSource` (absent ones left out) with a fingerprint of the renamed row. No photos or coordinates | Administrator rename | One step, for 30 days. Refused once a renamed trip changes. An apply that renames nothing keeps it |
 | `import_runs` | One app transfer, possibly many batches | SHA-256 digest of a random run key, source, library, start and closed flag | Import queue and status | Counts remain available after restart |
 | `import_dispatch` | One durable instruction per batch | Batch key, run digest, immutable request digest, amount, manifest, attempts, retry time, completion time and result counts | App handoff and worker | Erase manifest after successful finish |
 | `import_dispatch_error` | Sanitized failure reason for a failed background import batch handoff | `batch` (primary key), `code` (allowlisted token), `error_type` (allowlisted exception class), `at` (Unix seconds); never stores raw error strings, paths or photo IDs | `hosting/import_queue.py` (`step`) | Cleared automatically when dispatch succeeds |
@@ -241,6 +242,7 @@ In files mode the archive manifest is a JSON file under `/assets/` that `index.h
 | `deleted` | `true` when the event is removed. An administrator can restore it. |
 | `titleSource` | `person` when a person wrote the title, `auto` when the service did. A title without this field counts as automatic only if it equals the standard "place · dates" text. |
 | `titleUk` | The Ukrainian automatic title. Only with `titleSource` `auto`. |
+| `placeSource` | `gazetteer` when the trip's place was taken from the offline place list (a city, island or region). |
 | `absorbed` | On a week or trip group: the events folded into it, `{"id", "title", "base", "photos"}`. |
 | `stacks` | Only in `/api/library/year/<year>`: `[{"id", "cover", "alternate", "photos"}]`. |
 

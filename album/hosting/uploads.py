@@ -8,8 +8,8 @@ from pillow_heif import register_heif_opener
 
 try:from .home_rules import MAX_AWAY_KM
 except ImportError:from home_rules import MAX_AWAY_KM
-if __package__:from . import trip_evidence
-else:import trip_evidence
+if __package__:from . import trip_evidence, trip_places
+else:import trip_evidence, trip_places
 register_heif_opener()
 Image.MAX_IMAGE_PIXELS = 60_000_000
 MAX_FILE = 40 * 1024 * 1024
@@ -762,9 +762,13 @@ def regroup_fields(event,title,place,kind):
  # explicit rename goes through the versioned event editor.
  origin=title_source(event)
  event['titleSource']=origin
+ before=(event.get('title'),event.get('place',''),event.get('kind'))
  if origin=='auto':event['title']=title.strip()[:200]
  event['place']=(place or event.get('place',''))[:200]
  if kind in ('day','trip'):event['kind']=kind
+ # The Ukrainian title and the place-list mark describe the old name, so they go with it.
+ if (event.get('title'),event.get('place',''),event.get('kind'))!=before:
+  event.pop('titleUk',None);event.pop('placeSource',None)
  return origin=='auto'
 
 class TripDoubt(ValueError):
@@ -1022,6 +1026,7 @@ class UploadStore:
     CREATE TABLE IF NOT EXISTS trip_question_state(id INTEGER PRIMARY KEY CHECK(id=1),source TEXT NOT NULL,
         version TEXT NOT NULL,deferred TEXT);
     CREATE TABLE IF NOT EXISTS home_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS trip_name_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL,at REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS import_hidden(batch TEXT NOT NULL,photo TEXT PRIMARY KEY,token TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS import_operations(
       generation INTEGER,operation TEXT,actor TEXT,digest TEXT,receipt TEXT,source TEXT,library TEXT,
@@ -1782,6 +1787,8 @@ class UploadStore:
    if not existing and not target:
     # Browser-supplied names are protected even if they look generated.
     e['titleSource']='auto' if 'import' in spec or events is not None else 'person'
+    if e['titleSource']=='auto' and isinstance(group.get('titleUk'),str) and group['titleUk'].strip():
+     e.update(titleUk=group['titleUk'].strip()[:160],placeSource=trip_places.GAZETTEER)
    # Only internal placement can supply camera evidence.
    for p in selected:
     if p['id'] in inferred:p['locationInferred']=True
@@ -2502,7 +2509,8 @@ class UploadStore:
    g={'target':e['id'],'place':e.get('place',''),'kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photoIds':[],'start':D(e['start']),'end':D(e['end']),'photos':visible_photos,'manualGroup':bool(e.get('manualGroup')),'_min_lat':min(lats) if lats else None,'_max_lat':max(lats) if lats else None}
    pool.append(g);by_id[e['id']]=g
    # A place name the album already uses within about 20 km names a new event better than the country does.
-   if g['place'] and g['place'] not in (PLACE_UNSET,NO_LOCATION):
+   # Names the album took from the place list are not the family's: the list names each trip again.
+   if g['place'] and g['place'] not in (PLACE_UNSET,NO_LOCATION) and e.get('placeSource')!=trip_places.GAZETTEER:
     for q in g['photos']:
      if located(q):cells.setdefault((round(q['lat'],1),round(q['lon'],1)),(q,g['place']))
   def place_of(p):
@@ -2647,11 +2655,19 @@ class UploadStore:
     if (choices or {}).get(p['id'])=='confirm':
      p['onTrip']=True
      review['used'].add(p['id'])
+   named={}
    if g.get('away'):
     kind='trip';ident='uploaded-event-trip-%s-%s'%(g['start'].isoformat(),tag[:8])
     while ident in taken:n+=1;ident='uploaded-event-trip-%s-%s-%d'%(g['start'].isoformat(),tag[:8],n)
     taken.add(ident)
-   out.append({'target':'','id':ident,'title':title[:160],'place':place or PLACE_UNSET,'kind':kind,'notes':'','photoIds':g['photoIds']})
+    # A city, island or region from the offline place list names the trip better than its country.
+    # A place name the family already uses nearby still wins.
+    if not g['title'] and (not place or place in self.country_names()):
+     found=trip_places.trip_title([q for q in g['photos'] if located(q)],days)
+     if found:
+      place,title,title_uk=found
+      named={'titleUk':title_uk[:160],'placeSource':trip_places.GAZETTEER}
+   out.append({'target':'','id':ident,'title':title[:160],'place':place or PLACE_UNSET,'kind':kind,'notes':'','photoIds':g['photoIds'],**named})
   return out
  def adopt(self,ident,files):
   """A file that is, byte for byte, one the album read earlier in an import that never placed it would be lost: the

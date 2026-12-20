@@ -1456,3 +1456,16 @@ Check all photos	Перевірити всі фото
 Each photo that looks like a document or screenshot is hidden from the album and TV until you look at it here. Photos you already kept or showed in the album stay as they are.	Кожне фото, схоже на документ або знімок екрана, приховується з альбому й телевізора, доки ви не переглянете його тут. Фото, які ви вже залишили або показали в альбомі, не змінюються.
 Another check is already running. Showing its progress.	Інша перевірка вже триває. Показуємо її хід.
 Could not read the check status. Open Documents again to refresh.	Не вдалося отримати стан перевірки. Відкрийте «Документи» ще раз, щоб оновити.
+Update trip names	Оновити назви поїздок
+Name each trip after its city, island or region when the album can tell, else its country. Only names the album wrote itself change. Titles you typed and photos stay as they are.	Назвати кожну поїздку за містом, островом чи регіоном, якщо альбом може це визначити, інакше за країною. Змінюються лише назви, які альбом створив сам. Введені вами назви та фото залишаються без змін.
+Preview new names	Переглянути нові назви
+Undo new names	Скасувати нові назви
+Apply new names	Застосувати нові назви
+Titles you changed, kept ·	Змінені вами назви, залишено ·
+Named after your places, kept ·	Названі за вашими місцями, залишено ·
+Trips to rename ·	Поїздок для перейменування ·
+All trip names are up to date.	Усі назви поїздок актуальні.
+Trips renamed ·	Перейменовано поїздок ·
+The album changed. Preview the new names again.	Альбом змінився. Перегляньте нові назви ще раз.
+Trip names restored.	Назви поїздок відновлено.
+These trips changed since the rename, so it can no longer be undone.	Ці поїздки змінилися після перейменування, тож скасувати його вже не можна.

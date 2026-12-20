@@ -62,7 +62,7 @@ function showLogin(message=''){
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
  importsData=null;importsShown=IMPORTS_PAGE_SIZE;importsMoreBusy=false;
- resetTripQueue();homesState=null;clearHomesPreview();$('#homes-undo').hidden=true;
+ resetTripQueue();homesState=null;clearHomesPreview();$('#homes-undo').hidden=true;resetTripNames();tripNamesUndo=null;$('#trip-names-undo').hidden=true;
  datesState=null;datesPreview=null;datesPicked.clear();$('#dates-preview').hidden=true;$('#dates-undo').hidden=true;$('#dates-error').textContent='';
  restoreSavedDesign();
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
@@ -949,6 +949,63 @@ $('#homes-form').addEventListener('change',editHomes);
 $('#homes-form').onsubmit=ev=>{ev.preventDefault();previewHomes()};
 $('#homes-apply').onclick=()=>applyHomes();
 $('#homes-undo').onclick=()=>undoHomes();
+// Trip names: rename automatic trips from the offline place list. Photos never move.
+// The preview's ticket and the latest rename's undo token are kept apart, so a new preview keeps Undo working.
+var tripNames=null,tripNamesUndo=null;
+function resetTripNames(){
+ tripNames=null;
+ $('#trip-names-result').hidden=true;$('#trip-names-list').replaceChildren();$('#trip-names-error').textContent='';
+}
+async function previewTripNames(){
+ const version=navigation,btn=$('#trip-names-preview');
+ resetTripNames();btn.disabled=true;
+ try{
+  const p=await api('/api/admin/homes/names/preview',{});
+  if(version!==navigation)return;
+  tripNames={ticket:p.ticket};
+  const skipped=[p.manual?'Змінені вами назви, залишено ·'+' '+p.manual:'',p.familyPlace?'Названі за вашими місцями, залишено ·'+' '+p.familyPlace:''].filter(Boolean).join(' · ');
+  $('#trip-names-status').textContent=(p.renamed?'Поїздок для перейменування ·'+' '+p.renamed:'Усі назви поїздок актуальні.')+(skipped?' · '+skipped:'');
+  $('#trip-names-list').innerHTML=p.changes.map(c=>`<li>${esc(Locale.content(c.before))} → <strong>${esc(Locale.lang==='uk'?c.titleUk:c.title)}</strong></li>`).join('')+
+   (p.renamed>p.changes.length?`<li>…</li>`:'');
+  $('#trip-names-apply').hidden=!p.renamed;
+  $('#trip-names-result').hidden=false;$('#trip-names-result').focus();
+ }catch(err){if(version===navigation)$('#trip-names-error').textContent=err.message}
+ finally{btn.disabled=false}
+}
+async function applyTripNames(){
+ const version=navigation,btn=$('#trip-names-apply');
+ if(!tripNames?.ticket)return;
+ btn.disabled=true;
+ try{
+  const r=await api('/api/admin/homes/names/apply',{ticket:tripNames.ticket});
+  if(version!==navigation)return;
+  resetTripNames();tripNamesUndo=r.undo||tripNamesUndo;
+  $('#trip-names-undo').hidden=!tripNamesUndo;
+  toast('Перейменовано поїздок ·'+' '+r.renamed);
+ }catch(err){
+  if(version!==navigation)return;
+  $('#trip-names-error').textContent=err.status===409?'Альбом змінився. Перегляньте нові назви ще раз.':err.message;
+  $('#trip-names-apply').hidden=err.status===409;
+ }finally{btn.disabled=false}
+}
+async function undoTripNames(){
+ const version=navigation,btn=$('#trip-names-undo');
+ if(!tripNamesUndo)return;
+ btn.disabled=true;
+ try{
+  await api('/api/admin/homes/names/undo',{undo:tripNamesUndo});
+  if(version!==navigation)return;
+  tripNamesUndo=null;resetTripNames();btn.hidden=true;toast('Назви поїздок відновлено.');
+ }catch(err){
+  if(version!==navigation)return;
+  // Keep the token for another try unless the server says the rename can no longer be undone.
+  if(err.status===409){tripNamesUndo=null;btn.hidden=true}
+  $('#trip-names-error').textContent=err.status===409?'Ці поїздки змінилися після перейменування, тож скасувати його вже не можна.':err.message;
+ }finally{btn.disabled=false}
+}
+$('#trip-names-preview').onclick=()=>previewTripNames();
+$('#trip-names-apply').onclick=()=>applyTripNames();
+$('#trip-names-undo').onclick=()=>undoTripNames();
 // Corrections are quarter turns relative to the unchanged imported image.
 const turnApi='/api/admin/turns',turnLimit=24;
 let turnView=null,turnTimer=0;

@@ -758,6 +758,15 @@ Answers trip questions without a preview, with the saved rules. Send `{"choices"
 #### POST /api/admin/homes/undo
 Send `{"undo":"saved-key"}`. Example response `{"ok":true}`. Only the latest regroup or placement has Undo. Undo refuses photos that a stack or series has referenced since they joined a kept trip. If a changed event has been edited since, the server refuses with 409 and keeps the later work.
 
+#### POST /api/admin/homes/names/preview
+Administrator only. Send `{}`. Names each automatic trip after its city, island or region from the offline place list, else keeps its country, and writes nothing. A city is chosen when at least 60 % of the trip's located visible photos lie within 15 km of it or of its suburbs in the same country; else a large island when all of them lie on it; else a first-level region when every photo has a city within 100 km and the nearest ones are all in it. Names taken from the place list never seed the names of later trips. Only trips with `titleSource` `auto` that no person has edited, and that carry a country or no place, are considered. Trips named after a family place and trips with any manual change keep their names. Example response `{"renamed":2,"unchanged":5,"manual":1,"familyPlace":0,"unlocated":1,"changes":[{"id":"uploaded-event-trip-…","before":"Coastland · 1–3 June 2020","title":"Seaside · 1–3 June 2020","titleUk":"Морське · 1–3 червня 2020"}],"ticket":"opaque"}`. `changes` lists at most 200. Without the place list the service answers 400.
+
+#### POST /api/admin/homes/names/apply
+Send `{"ticket":"opaque"}` from the preview. Changes only the title, Ukrainian title and place of those trips. Photos never move, and nothing is written to the person edits, so the trips stay regroupable. Example response `{"renamed":2,…,"undo":"saved-key"}`. A changed album returns 409. Preview again.
+
+#### POST /api/admin/homes/names/undo
+Send `{"undo":"saved-key"}`. Restores the names of the latest rename, for 30 days. If any renamed trip changed since, the server refuses with 409. An apply that renames nothing returns the same `undo` as before.
+
 #### GET /api/admin/imports/progress
 
 Administrator only. Returns up to ten recent transfers under `background`, with times, counts and states but no continuation keys. The activity log includes these summaries alongside its existing batch actions.
