@@ -338,6 +338,8 @@
 </section></section>
 <section class="admin-review" id="admin-series" hidden><h2>Схожі фото</h2>
 <nav class="group-tabs" aria-label="Схожі фото"><a href="#admin-series" aria-current="page">Переглянути групи</a><a href="#admin-stacks" data-tool="stacks"><span>Групи й обкладинки</span></a></nav><p class="muted" id="scene-help">Об’єднайте схожі кадри в серії. Кожен може відкрити серію й переглянути всі фото. Перевірити потрібно лише сумнівні групи.</p>
+<details class="task-help"><summary>Що станеться з рештою фото?</summary>
+<p>Стос показує один знімок. Відкрийте його, щоб побачити решту. Якщо сховати фото, воно потрапить у розділ <a href="#admin-hidden">Приховані фото</a>.</p></details>
 <div id="series-intro"><button class="primary" type="button" id="series-compact">Згрупувати схожі фото</button><button type="button" class="text-button" id="series-training-link">Ще раунди серій</button><p id="series-summary" class="muted"></p><small>Підтвердження згортає зайві кадри в стос, який можна розгорнути, і нічого не приховує. Натискайте «Приховати зайві кадри», лише якщо хочете приховати непозначені фото.</small></div>
 <div class="admin-event-head"><p id="series-status" role="status"></p><button type="button" id="series-scan" class="text-button">Оновити групи</button><a id="series-switch-mode" hidden></a></div><button type="button" class="text-button" id="series-undo" hidden>Скасувати останнє рішення</button><button id="series-continue" class="primary" type="button" hidden>Продовжити</button><div id="series-current"></div></section>
 <section id="admin-hidden" hidden><h2>Приховані фото</h2><p class="muted">Ці фото бачать лише адміністратори. Виберіть фото, щоб повернути їх до альбому або вилучити назавжди.</p><div class="admin-toolbar"><p id="admin-summary" role="status"></p></div>
@@ -352,7 +354,9 @@
 <section class="admin-review" id="admin-covers">
  <h2>Обкладинки подій</h2>
  <p class="muted" id="cover-lead">Виберіть обкладинку для кожної події. Тут зібрано неоднозначні випадки й можливі покращення. Ваш вибір впливає на наступні пропозиції. Зміниться лише обрана подія.</p>
- <div id="cover-progress" role="status"></div>
+ <details class="task-help"><summary>Чи зміняться мої фото?</summary>
+<p>Обкладинка — перше фото події, яке бачать глядачі. Решта фото залишиться на місці.</p></details>
+<div id="cover-progress" role="status"></div>
  <p id="cover-conflict" class="training-conflict" role="status" hidden></p>
  <div id="cover-candidates"></div>
  <div id="cover-runs" class="training-runs" hidden></div>
@@ -436,8 +440,22 @@
  <p role="status" id="music-status"></p>
  <div id="music-list"></div>
 </section>
-<section class="admin-settings" id="admin-homes" hidden><h2>Доми та поїздки</h2><p class="muted">Вкажіть, де жила родина, щоб альбом розрізняв поїздки й домашні дні. Домашні адреси залишаються приватними й видимі лише адміністраторам.</p>
+<section class="admin-settings" id="admin-homes" hidden><h2>Події та поїздки</h2>
+<p class="muted">Виберіть, куди віднести фото, або відкрийте подію в альбомі. Домівки й правила групування можна змінити окремо.</p>
+<details class="event-index" id="event-index">
+ <summary>Знайти подію в альбомі</summary>
+ <p class="muted">Відкрийте подію, щоб змінити її назву, нотатки чи місце. Редагувати можуть лише адміністратори.</p>
+ <div class="event-search">
+  <label>Рік<select id="event-period"></select></label>
+  <label>Пошук подій<input type="search" id="event-query" autocomplete="off"></label>
+  <button type="button" class="text-button" id="event-refresh">Оновити</button>
+ </div>
+ <p id="event-status" role="status"></p><div id="event-links"></div>
+ <button type="button" class="text-button" id="event-more" hidden>Показати ще</button>
+</details>
 <section id="trip-decisions" aria-label="Фото для розгляду" tabindex="-1" hidden></section>
+<details id="home-rules" class="event-index" open><summary>Доми та поїздки</summary>
+<p class="muted">Вкажіть, де жила родина, щоб альбом розрізняв поїздки й домашні дні. Домашні адреси залишаються приватними й видимі лише адміністраторам.</p>
 <form id="homes-form" autocomplete="off">
  <div id="homes-list"></div>
  <button type="button" id="home-add" class="text-button">Додати дім</button>
@@ -461,7 +479,7 @@
   <div id="trip-review" tabindex="-1" hidden></div>
   <button type="button" id="homes-apply" class="primary">Застосувати зміни</button>
  </div>
-</form>
+</form></details>
 <div class="held-group" id="trip-names">
  <div><strong>Оновити назви поїздок</strong>
  <p class="muted">Назвати кожну поїздку за містом, островом чи регіоном, якщо альбом може це визначити, інакше за країною. Змінюються лише назви, які альбом створив сам. Введені вами назви та фото залишаються без змін.</p>

@@ -1253,3 +1253,37 @@ img[data-full]{cursor:zoom-in}
  #people-actions #people-conflict:empty{margin:0}
  #people-actions .people-confirm{gap:8px}
 }
+
+/* Event lookup, photo decisions and changes to grouping are separate tasks. */
+.event-index{padding:14px 18px;border:1px solid var(--line);border-radius:14px;background:var(--surface);margin:14px 0}
+.event-index>summary{cursor:pointer;font-size:1.04rem;line-height:1.4;font-weight:600;padding:5px 0}
+.event-index[open]>summary{margin-bottom:8px}
+.event-index>p{font-size:.9rem;max-width:70ch;line-height:1.45;margin:8px 0 14px}
+.event-search{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end}
+.event-search label{font-size:.85rem;display:grid;gap:5px;flex:1 1 9rem;min-width:0}
+.event-search label:has(input){flex-grow:3}
+.event-search input,.event-search select{width:100%;min-width:0;font:normal 1rem/1.35 var(--sans,system-ui);color:var(--ink);border:1px solid var(--line-strong);background:var(--surface);padding:8px 12px;min-height:44px;border-radius:8px;appearance:auto}
+.event-search button,#event-more{min-height:44px}
+#event-links a{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 4px;line-height:1.4;border-top:1px solid var(--line);text-decoration:none;font-size:.95rem;overflow-wrap:anywhere}
+#event-links a:hover strong,#event-links a:focus-visible strong{text-decoration:underline}
+#event-links small{display:block;color:var(--muted);font-size:.83rem;margin-top:3px}
+#event-links span+span{font-size:.875rem;flex:none;max-width:35%;text-align:right}
+#event-status{color:var(--muted);font-variant-numeric:tabular-nums}
+#event-more[hidden]{display:none}
+#home-rules fieldset{margin-top:12px}
+#trip-decisions [data-trip-all],#trip-decisions [data-place]{min-height:44px;margin-block:6px;max-width:100%}
+#trip-decisions .trip-place select,#trip-review select{font-size:1rem}
+#trip-names .settings-actions{flex-wrap:wrap}
+#trip-names .primary,#turn-save-bar .primary,#dates-form .primary{max-width:100%;width:auto}
+#turn-save-bar{scroll-margin:10px}
+#admin-turns #turn-grid .admin-photo{scroll-margin-block:130px}
+.stack-event{display:inline-block;margin-inline-start:8px;text-underline-offset:3px}
+@media(max-width:680px){
+ .event-index{padding:12px}
+ #event-index .event-search label{flex-basis:100%}
+ #trip-decisions{padding:12px}
+ #turn-save-bar{position:static}
+ #admin-turns #turn-grid .admin-photo{scroll-margin-block:12px}
+ #dates-form .settings-actions,#trip-names .settings-actions{gap:8px}
+ #dates-form .primary,#trip-names .primary,#turn-save-all{width:100%}
+}

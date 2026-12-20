@@ -338,6 +338,8 @@
 </section></section>
 <section class="admin-review" id="admin-series" hidden><h2>Similar photos</h2>
 <nav class="group-tabs" aria-label="Similar photos"><a href="#admin-series" aria-current="page">Review groups</a><a href="#admin-stacks" data-tool="stacks"><span>Groups and covers</span></a></nav><p class="muted" id="scene-help">Group similar shots into stacks. Everyone can open a stack to see the originals. Only uncertain groups need your attention.</p>
+<details class="task-help"><summary>What happens to the other photos?</summary>
+<p>A stack shows one picture in the album. Open it to see the rest. Hiding a photo moves it to <a href="#admin-hidden">Hidden photos</a>.</p></details>
 <div id="series-intro"><button class="primary" type="button" id="series-compact">Group similar photos</button><button type="button" class="text-button" id="series-training-link">More series rounds</button><p id="series-summary" class="muted"></p><small>Confirming collapses extra frames into an expandable stack without hiding anything. Use “Hide extra frames” only when you want to hide unchecked frames.</small></div>
 <div class="admin-event-head"><p id="series-status" role="status"></p><button type="button" id="series-scan" class="text-button">Refresh groups</button><a id="series-switch-mode" hidden></a></div><button type="button" class="text-button" id="series-undo" hidden>Undo last decision</button><button id="series-continue" class="primary" type="button" hidden>Continue</button><div id="series-current"></div></section>
 <section id="admin-hidden" hidden><h2>Hidden photos</h2><p class="muted">Only administrators can see these photos. Select photos to return them to the album or remove them permanently.</p><div class="admin-toolbar"><p id="admin-summary" role="status"></p></div>
@@ -352,7 +354,9 @@
 <section class="admin-review" id="admin-covers">
  <h2>Event covers</h2>
  <p class="muted" id="cover-lead">Choose the photo that introduces each event. We show close calls and possible improvements. Your choices guide future suggestions. Only the event you choose changes.</p>
- <div id="cover-progress" role="status"></div>
+ <details class="task-help"><summary>Will this change my photos?</summary>
+<p>The cover is the first picture people see for an event. Your choice leaves the other pictures in place.</p></details>
+<div id="cover-progress" role="status"></div>
  <p id="cover-conflict" class="training-conflict" role="status" hidden></p>
  <div id="cover-candidates"></div>
  <div id="cover-runs" class="training-runs" hidden></div>
@@ -436,8 +440,22 @@
  <p role="status" id="music-status"></p>
  <div id="music-list"></div>
 </section>
-<section class="admin-settings" id="admin-homes" hidden><h2>Homes and trips</h2><p class="muted">List where the family lived so the album knows which photos are trips. Home places stay private and are visible only to administrators.</p>
+<section class="admin-settings" id="admin-homes" hidden><h2>Events & trips</h2>
+<p class="muted">Decide where a photo belongs or open its event in the album. Changing a home or grouping rule is a separate step.</p>
+<details class="event-index" id="event-index">
+ <summary>Find an event in the album</summary>
+ <p class="muted">Open an event to edit its name, notes or place. Only administrators can make changes.</p>
+ <div class="event-search">
+  <label>Year<select id="event-period"></select></label>
+  <label>Search events<input type="search" id="event-query" autocomplete="off"></label>
+  <button type="button" class="text-button" id="event-refresh">Refresh</button>
+ </div>
+ <p id="event-status" role="status"></p><div id="event-links"></div>
+ <button type="button" class="text-button" id="event-more" hidden>Show more</button>
+</details>
 <section id="trip-decisions" aria-label="Photos to decide" tabindex="-1" hidden></section>
+<details id="home-rules" class="event-index" open><summary>Homes and trips</summary>
+<p class="muted">List where the family lived so the album knows which photos are trips. Home places stay private and are visible only to administrators.</p>
 <form id="homes-form" autocomplete="off">
  <div id="homes-list"></div>
  <button type="button" id="home-add" class="text-button">Add a home place</button>
@@ -461,7 +479,7 @@
   <div id="trip-review" tabindex="-1" hidden></div>
   <button type="button" id="homes-apply" class="primary">Apply changes</button>
  </div>
-</form>
+</form></details>
 <div class="held-group" id="trip-names">
  <div><strong>Update trip names</strong>
  <p class="muted">Name each trip after its city, island or region when the album can tell, else its country. Only names the album wrote itself change. Titles you typed and photos stay as they are.</p>

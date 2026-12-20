@@ -4701,3 +4701,17 @@ for(const lang of ['en','uk']){
   assert.equal(ctx.comparisonPhoto({...page,photos:page.photos.slice(0,3)},card),null);
  });
 }
+
+for(const lang of ['en','uk']){
+ test(lang+' event lookup keeps simultaneous cards separate and excludes hidden items',()=>{
+  const {ctx}=adminPage(lang);
+  const event={id:'a',title:'Spring',start:'2025-03-01',photos:[{id:'p'},{id:'q'}],hiddenPhotos:['p']};
+  const rows=ctx.indexEvents([event,{...event,id:'b',kind:'trip',shortTrip:true},
+   {...event,id:'c',deleted:true},{...event,id:'d',hiddenPhotos:['p','q']}]);
+  assert.equal(rows.length,2);
+  assert.equal(rows[0].count,1);
+  assert.equal(rows[1].kind,lang==='uk'?'Коротка подорож':'Short trip');
+  assert.match(ctx.stackLink({event:'a b',date:event.start}),/year=2025#event=a%20b/);
+  assert.match(ctx.stackLink({event:'a b',date:''}),/year=unknown#event=a%20b/);
+ });
+}
