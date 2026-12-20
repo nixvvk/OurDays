@@ -28,7 +28,7 @@ a second computer before importing a large library. Keep your originals.
   the album can view photos. HTTP sends data and passwords unencrypted.
   Sign in on the album computer or use trusted HTTPS. Never forward a port.
 
-• Mac. Preview 4.1 targets Apple Silicon and macOS 14+. It has an ad hoc
+• Mac. Preview 4.2 targets Apple Silicon and macOS 14+. It has an ad hoc
   signature and is not notarized. Choose Apple Photos, Google Takeout
   or a local folder. Sending unlabelled photos for private review requires
   a compatible album. The reader depends on Apple's Photos layout and can
@@ -37,7 +37,7 @@ a second computer before importing a large library. Keep your originals.
   name, link to someone in the album, skip it or choose Create new
   member. Creation starts off and requires administrator sign-in.
 
-• Windows. Preview 4.1 for x64 is unsigned. Use one folder with all the
+• Windows. Preview 4.2 for x64 is unsigned. Use one folder with all the
   Takeout ZIP parts, an extracted export or an ordinary photo folder.
   Keep JSON files with the images. Review people and dates before sending.
   Sending unlabelled photos requires a compatible album. Check the
@@ -50,13 +50,20 @@ a second computer before importing a large library. Keep your originals.
   screenshots. They work offline after setup. Reading text needs a
   separate Tesseract installation.
   Checks can miss photos or flag harmless ones. Review before sending.
-  Automatic naming requires a separate decision for each person.
+  To find missed documents, open Documents → Check all photos again.
+  Matches stay hidden until you review them.
+
+• People and Pets. Open Teach to confirm suggestions or Results to
+  check which photos carry a name. Turn on automatic naming separately
+  for each person. Correct library tags in the original photo library.
 
 • Trips. For photos without GPS, the album may use other shots from
   the same camera. Open Homes and trips → Photos to decide to review
   uncertain photos. You can undo the last choice or batch. A trip with
   just one photo appears only in Trips until you confirm it for the
-  timeline and TV.
+  timeline and TV. A nearby city can give a trip the wrong name.
+  In Homes and trips → Update trip names, preview the changes first.
+  Titles you wrote stay as entered.
 
 • Recovery. A database copy alone omits pictures. Keep settings, originals,
   archive files, the database and optional worker data together on a second
@@ -96,7 +103,7 @@ Our Days · Обмеження попередньої версії
   шифрування. Входьте на комп’ютері з альбомом або через довірене
   HTTPS-з’єднання. Не відкривайте порт в інтернет.
 
-• Mac. Preview 4.1 для Apple Silicon і macOS 14+ має локальний підпис.
+• Mac. Preview 4.2 для Apple Silicon і macOS 14+ має локальний підпис.
   Застосунок не пройшов нотаризацію Apple. Виберіть Фото Apple,
   Google Takeout чи звичайну папку. Для приватного перегляду фото без
   імен потрібен сумісний альбом. Оновлення системи може змінити формат
@@ -107,7 +114,7 @@ Our Days · Обмеження попередньої версії
   «Створити нового учасника». За замовчуванням створення вимкнено.
   Щоб додати учасників, увійдіть як адміністратор.
 
-• Windows. Preview 4.1 для x64 не має цифрового підпису. Виберіть теку
+• Windows. Preview 4.2 для x64 не має цифрового підпису. Виберіть теку
   з усіма ZIP-частинами одного експорту Takeout, розпакований експорт
   або звичайну теку з фото. Зберігайте файли JSON поруч із фото.
   Перевірте імена й дати перед надсиланням. Для фото без імен потрібен
@@ -121,14 +128,23 @@ Our Days · Обмеження попередньої версії
   приватних фото. Далі вони працюють без інтернету. Для читання
   тексту окремо встановіть Tesseract. Можливі
   пропуски й хибні спрацювання. Переглядайте фото перед надсиланням.
-  Автоматичне додавання імен вмикають окремо для кожної людини.
+  Щоб знайти пропущені документи, відкрийте «Документи» й натисніть
+  «Перевірити всі фото знову».
+  Знайдені фото залишаться прихованими до вашого рішення.
+
+• «Люди» й «Тварини». На вкладці «Навчити» підтверджуйте підказки.
+  На вкладці «Результати» перевіряйте, на яких фото є ім’я. Автоматичне
+  додавання імен вмикайте окремо для кожної людини. Позначки
+  з вихідної медіатеки виправляйте в самій медіатеці.
 
 • Подорожі. Якщо у фото немає GPS-координат, альбом може врахувати
   інші знімки з тієї самої камери. Перевірте сумнівні знімки в розділі
   «Доми та поїздки» → «Фото для розгляду». Останню дію можна скасувати
   для одного фото або для всієї добірки. Подорож з одним фото видно
   лише в розділі «Подорожі». Після підтвердження вона з’явиться на
-  часовій шкалі й на ТБ.
+  часовій шкалі й на ТБ. Альбом може помилково назвати подорож
+  за сусіднім містом. У розділі «Доми та поїздки» → «Оновити назви
+  поїздок» спочатку перегляньте зміни. Введені вами назви збережуться.
 
 • Відновлення. Окрема копія бази даних не містить знімків. Збережіть
   на іншому приватному диску налаштування, оригінали, архів, базу даних
