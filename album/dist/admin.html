@@ -411,6 +411,7 @@
 <div class="admin-event-head"><p id="stacks-status" role="status"></p><button type="button" id="stacks-run" class="text-button">Group similar photos</button><button type="button" id="stacks-undo" class="text-button" hidden>Undo the last automatic run</button></div><div id="stacks-list"></div><button type="button" id="stacks-more" class="text-button" hidden>Show more stacks</button></section>
 <section class="admin-removed" id="admin-removed" hidden><h2>Removed events</h2><p class="muted">Restore an event to show it in the album again. Any hidden photos inside it stay hidden.</p><div id="admin-removed-list"></div></section>
 <section class="admin-settings" id="admin-settings"><h2>Album settings</h2><p class="muted">Your changes appear for everyone when you save. Leave a translation blank to use the main language.</p>
+<form id="settings-form"><div id="settings-languages"></div><fieldset class="settings-design"><legend>Album design</legend><div id="settings-designs" class="design-cards" role="radiogroup" aria-label="Album design"></div><p class="muted">Applies to the album, upload, admin and TV pages for the whole family. Click a design to preview it here; Save applies it for everyone.</p></fieldset><p id="settings-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Save settings</button><button type="button" id="settings-reset" class="text-button">Reset to original</button></div></form>
 <details class="experimental-tools" open>
  <summary>Experimental tools</summary>
  <p><strong>People suggestions</strong> · <span id="people-capability"></span></p>
@@ -418,9 +419,10 @@
  <p><strong>Sensitive photo screening</strong> · <span id="screen-capability"></span></p>
  <p class="muted">Needs a local screening worker and models. Check private photos yourself before sending.</p>
 </details>
-<form id="settings-form"><div id="settings-languages"></div><fieldset class="settings-design"><legend>Album design</legend><div id="settings-designs" class="design-cards" role="radiogroup" aria-label="Album design"></div><p class="muted">Applies to the album, upload, admin and TV pages for the whole family. Click a design to preview it here; Save applies it for everyone.</p></fieldset><p id="settings-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Save settings</button><button type="button" id="settings-reset" class="text-button">Reset to original</button></div></form></section>
+</section>
 <section class="admin-settings" id="admin-highlights">
  <h2>Highlights</h2>
+ <p class="muted" id="highlight-guide">Choose who to include and build a private draft. Review it before approval. Only approved versions appear in the album and on TV.</p>
  <p id="highlight-note" role="status" hidden></p>
  <div id="highlight-screen"></div>
 </section>
@@ -439,6 +441,7 @@
  </form>
  <p role="status" id="music-status"></p>
  <div id="music-list"></div>
+ <div class="task-links"><a href="#admin-highlights">Back to highlights</a></div>
 </section>
 <section class="admin-settings" id="admin-homes" hidden><h2>Events & trips</h2>
 <p class="muted">Decide where a photo belongs or open its event in the album. Changing a home or grouping rule is a separate step.</p>
@@ -563,7 +566,8 @@
 <section class="admin-settings" id="admin-accounts"><h2>Administrators</h2><p class="muted" id="accounts-note"></p><div id="accounts-list"></div>
 <form id="password-form" class="account-form" hidden><h3>Change your password</h3><label>Current password<input type="password" name="current" autocomplete="current-password" required maxlength="1000"></label><label>New password (at least 10 characters)<input type="password" name="password" autocomplete="new-password" required minlength="10" maxlength="1000"></label><label>New password again<input type="password" name="repeat" autocomplete="new-password" required maxlength="1000"></label><p class="account-error" role="alert"></p><button class="primary" type="submit">Change password</button></form>
 <form id="account-form" class="account-form"><h3 id="account-form-title">Add an administrator</h3><label>Name (for example, Mum)<input name="name" autocomplete="off" required maxlength="30"></label><label>Password for them (at least 10 characters)<input type="password" name="password" autocomplete="new-password" required minlength="10" maxlength="1000"></label><label>Password again<input type="password" name="repeat" autocomplete="new-password" required maxlength="1000"></label><label id="account-current-label">Your current password<input type="password" name="current" autocomplete="current-password" required maxlength="1000"></label><p class="account-error" role="alert"></p><button class="primary" type="submit">Add administrator</button></form></section>
-<section class="admin-log" id="admin-history"><h2>Activity log</h2><p class="muted">See who signed in and what changed. Passwords are never recorded.</p><div id="admin-imports" hidden><h3>Imports</h3><p class="muted">See who sent each import. Hiding an import hides only its visible photos that were not also sent in another import.</p><div id="admin-imports-list"></div></div><table><thead><tr><th>Date and time</th><th>Administrator</th><th>What happened</th><th>Event title</th><th>Photo ID</th></tr></thead><tbody id="admin-log"></tbody></table></section>
+<section class="admin-log" id="admin-history"><h2>Activity log</h2><p class="muted">See who signed in and what changed. Passwords are never recorded.</p><div class="task-links"><a href="#admin-removed">Removed events</a><a href="#admin-hidden">Hidden photos</a></div><div id="admin-imports" hidden><h3>Imports</h3><p class="muted">See who sent each import. Hiding an import hides only its visible photos that were not also sent in another import.</p><div id="admin-imports-list"></div></div><div class="log-search"><label>Filter recent activity<input id="activity-query" type="search" autocomplete="off"></label>
+ <span id="activity-count" role="status"></span></div><table><thead><tr><th>Date and time</th><th>Administrator</th><th>What happened</th><th>Event title</th><th>Photo ID</th></tr></thead><tbody id="admin-log"></tbody></table></section>
 <div id="care-empty" hidden><p></p><a href="#admin-overview">Back to overview</a></div>
  </div>
 </div>

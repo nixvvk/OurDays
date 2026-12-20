@@ -1287,3 +1287,36 @@ img[data-full]{cursor:zoom-in}
  #dates-form .settings-actions,#trip-names .settings-actions{gap:8px}
  #dates-form .primary,#trip-names .primary,#turn-save-all{width:100%}
 }
+
+/* Build a private draft first. Keep controls in the same form in both modes. */
+#highlight-guide{max-width:65ch;margin:6px 0 16px}
+#hl-status{background:var(--surface-feature);color:var(--ink);font-weight:600;line-height:1.45;padding:10px 14px;border-radius:10px}
+#admin-highlights .highlight-options{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 14px;margin:12px 0;min-width:0}
+.highlight-options summary,.experimental-tools summary{padding:9px 0;cursor:pointer;font-weight:600;line-height:1.4}
+#admin-highlights .highlight-options>.hl-box{padding:10px 0;border:none;border-top:1px solid var(--line);border-radius:0;margin-block:14px}
+#hl-form .hl-choices .hl-check{padding:6px 10px;background:var(--surface-warm);border-radius:8px;min-height:44px}
+#hl-form .hl-choices .hl-check:has(input:checked){background:var(--tint-picked)}
+#admin-highlights [data-hl="delete"],#admin-highlights [data-hl="delete-video"]{color:var(--danger-ink)}
+#admin-highlights .hl-list .hl-box h3{margin:8px 0 4px;overflow-wrap:anywhere}
+#admin-highlights .hl-list .hl-box p{margin-block:4px}
+#admin-highlights .hl-list .hl-bar{margin-top:8px}
+#admin-music .track-panel,#admin-accounts .account-form{margin:14px 0;padding:16px;border-radius:14px}
+#admin-accounts .account-form input,#admin-backup .backup-folder input{font-size:1rem}
+#backup-warning:not([hidden]),#backup-pending:not([hidden]){background:var(--surface-feature);padding:12px 16px;border-radius:10px;overflow-wrap:anywhere}
+#admin-settings .experimental-tools{margin:18px 0;padding:10px 16px;border:1px solid var(--line);border-radius:12px}
+#admin-settings .experimental-tools p{font-size:.92rem;margin:6px 0 12px}
+.log-search{display:flex;align-items:end;flex-wrap:wrap;gap:12px;margin:20px 0 12px;font-size:.875rem}
+.log-search label{display:grid;gap:6px;max-width:100%;width:26rem}
+.log-search input{font:inherit;font-size:1rem;min-height:44px;color:var(--ink);background:var(--surface);border:1px solid var(--line-strong);border-radius:8px;padding:8px 12px;min-width:0}
+.log-link{display:block;color:var(--ink);text-underline-offset:3px;margin-top:5px}
+#admin-history #admin-log tr[hidden]{display:none}
+#admin-history #admin-log td:first-child{color:var(--muted);font-variant-numeric:tabular-nums}
+#admin-history #admin-log td:nth-child(3){font-weight:600}
+#admin-history #admin-log td a{font-weight:400}
+@media(max-width:680px){
+ #admin-history #admin-log td:last-child{font-size:.8rem;color:var(--muted);word-break:normal}
+ #admin-history .log-link{display:inline-block;min-height:40px;padding-block:10px}
+ #admin-music .track-panel,#admin-accounts .account-form{padding:12px}
+ #admin-highlights .hl-choices{grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr))}
+}
+#admin-highlights:has(#highlight-screen .hl-list:empty) #highlight-guide{display:none}

@@ -411,6 +411,7 @@
 <div class="admin-event-head"><p id="stacks-status" role="status"></p><button type="button" id="stacks-run" class="text-button">Згрупувати схожі фото</button><button type="button" id="stacks-undo" class="text-button" hidden>Скасувати останній автоматичний запуск</button></div><div id="stacks-list"></div><button type="button" id="stacks-more" class="text-button" hidden>Показати ще стоси</button></section>
 <section class="admin-removed" id="admin-removed" hidden><h2>Видалені події</h2><p class="muted">Відновіть подію, щоб вона знову з’явилася в альбомі. Приховані в ній фото залишаться прихованими.</p><div id="admin-removed-list"></div></section>
 <section class="admin-settings" id="admin-settings"><h2>Налаштування альбому</h2><p class="muted">Після збереження зміни побачать усі. Залиште поле перекладу порожнім, щоб використати текст основною мовою.</p>
+<form id="settings-form"><div id="settings-languages"></div><fieldset class="settings-design"><legend>Оформлення альбому</legend><div id="settings-designs" class="design-cards" role="radiogroup" aria-label="Оформлення альбому"></div><p class="muted">Застосовується до сторінок альбому, завантаження, адміністратора й телевізора для всієї сім’ї. Натисніть оформлення для миттєвого перегляду; кнопка «Зберегти» застосує його для всіх.</p></fieldset><p id="settings-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Зберегти налаштування</button><button type="button" id="settings-reset" class="text-button">Повернути початкові</button></div></form>
 <details class="experimental-tools" open>
  <summary>Експериментальні інструменти</summary>
  <p><strong>Підказки щодо людей</strong> · <span id="people-capability"></span></p>
@@ -418,9 +419,10 @@
  <p><strong>Перевірка приватних знімків</strong> · <span id="screen-capability"></span></p>
  <p class="muted">Потрібні локальний модуль перевірки й моделі. Перед надсиланням перевірте фото на приватний вміст самостійно.</p>
 </details>
-<form id="settings-form"><div id="settings-languages"></div><fieldset class="settings-design"><legend>Оформлення альбому</legend><div id="settings-designs" class="design-cards" role="radiogroup" aria-label="Оформлення альбому"></div><p class="muted">Застосовується до сторінок альбому, завантаження, адміністратора й телевізора для всієї сім’ї. Натисніть оформлення для миттєвого перегляду; кнопка «Зберегти» застосує його для всіх.</p></fieldset><p id="settings-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Зберегти налаштування</button><button type="button" id="settings-reset" class="text-button">Повернути початкові</button></div></form></section>
+</section>
 <section class="admin-settings" id="admin-highlights">
  <h2>Добірки</h2>
+ <p class="muted" id="highlight-guide">Виберіть, кого додати, і створіть приватну чернетку. Перегляньте її перед схваленням. В альбомі й на ТБ видно лише схвалені версії.</p>
  <p id="highlight-note" role="status" hidden></p>
  <div id="highlight-screen"></div>
 </section>
@@ -439,6 +441,7 @@
  </form>
  <p role="status" id="music-status"></p>
  <div id="music-list"></div>
+ <div class="task-links"><a href="#admin-highlights">До добірок</a></div>
 </section>
 <section class="admin-settings" id="admin-homes" hidden><h2>Події та поїздки</h2>
 <p class="muted">Виберіть, куди віднести фото, або відкрийте подію в альбомі. Домівки й правила групування можна змінити окремо.</p>
@@ -563,7 +566,8 @@
 <section class="admin-settings" id="admin-accounts"><h2>Адміністратори</h2><p class="muted" id="accounts-note"></p><div id="accounts-list"></div>
 <form id="password-form" class="account-form" hidden><h3>Змінити свій пароль</h3><label>Поточний пароль<input type="password" name="current" autocomplete="current-password" required maxlength="1000"></label><label>Новий пароль (не коротший за 10 знаків)<input type="password" name="password" autocomplete="new-password" required minlength="10" maxlength="1000"></label><label>Новий пароль ще раз<input type="password" name="repeat" autocomplete="new-password" required maxlength="1000"></label><p class="account-error" role="alert"></p><button class="primary" type="submit">Змінити пароль</button></form>
 <form id="account-form" class="account-form"><h3 id="account-form-title">Додати адміністратора</h3><label>Ім’я (наприклад, Мама)<input name="name" autocomplete="off" required maxlength="30"></label><label>Пароль для цієї людини (не коротший за 10 знаків)<input type="password" name="password" autocomplete="new-password" required minlength="10" maxlength="1000"></label><label>Пароль ще раз<input type="password" name="repeat" autocomplete="new-password" required maxlength="1000"></label><label id="account-current-label">Ваш поточний пароль<input type="password" name="current" autocomplete="current-password" required maxlength="1000"></label><p class="account-error" role="alert"></p><button class="primary" type="submit">Додати</button></form></section>
-<section class="admin-log" id="admin-history"><h2>Журнал дій</h2><p class="muted">Подивіться, хто входив і що змінилося. Паролі не записуються.</p><div id="admin-imports" hidden><h3>Імпорти</h3><p class="muted">Подивіться, хто надіслав кожен імпорт. Приховування імпорту приховує лише його видимі фото, яких не було в іншому імпорті.</p><div id="admin-imports-list"></div></div><table><thead><tr><th>Коли</th><th>Адміністратор</th><th>Дія</th><th>Подія</th><th>Фото</th></tr></thead><tbody id="admin-log"></tbody></table></section>
+<section class="admin-log" id="admin-history"><h2>Журнал дій</h2><p class="muted">Подивіться, хто входив і що змінилося. Паролі не записуються.</p><div class="task-links"><a href="#admin-removed">Видалені події</a><a href="#admin-hidden">Приховані фото</a></div><div id="admin-imports" hidden><h3>Імпорти</h3><p class="muted">Подивіться, хто надіслав кожен імпорт. Приховування імпорту приховує лише його видимі фото, яких не було в іншому імпорті.</p><div id="admin-imports-list"></div></div><div class="log-search"><label>Фільтр останніх дій<input id="activity-query" type="search" autocomplete="off"></label>
+ <span id="activity-count" role="status"></span></div><table><thead><tr><th>Коли</th><th>Адміністратор</th><th>Дія</th><th>Подія</th><th>Фото</th></tr></thead><tbody id="admin-log"></tbody></table></section>
 <div id="care-empty" hidden><p></p><a href="#admin-overview">До огляду</a></div>
  </div>
 </div>
