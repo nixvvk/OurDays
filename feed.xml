@@ -7,7 +7,16 @@
   <link rel="alternate" type="text/html" hreflang="en" href="https://ourdays.dev/notes.html"/>
   <link rel="alternate" type="text/html" hreflang="uk" href="https://ourdays.dev/notes-uk.html"/>
   <author><name>Our Days</name><uri>https://github.com/nixvvk/OurDays</uri></author>
-  <updated>2026-12-20T02:40:16Z</updated>
+  <updated>2026-12-20T21:04:21Z</updated>
+  <entry>
+    <title>Preview 4.3: highlights, and an admin area with seven places</title>
+    <id>https://ourdays.dev/notes.html#preview-4-3</id>
+    <link rel="alternate" type="text/html" href="https://ourdays.dev/notes.html#preview-4-3"/>
+    <link rel="related" type="text/html" href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.4.3"/>
+    <published>2026-12-20T21:04:21Z</published>
+    <updated>2026-12-20T21:04:21Z</updated>
+    <summary>Highlights are short shows of the best photos of a person, a pet or a holiday, with your own music, on the TV or as a 1080p or 4K video file. A new highlight is a private draft; you approve it for the album and TV, can hide it from the family again and can undo the last change. The admin area now has seven places, and events can be merged, placed by name and edited only by administrators.</summary>
+  </entry>
   <entry>
     <title>Preview 4.2: teach, then see what the album found</title>
     <id>https://ourdays.dev/notes.html#preview-4-2</id>

@@ -32,6 +32,8 @@ PAGES = HOME + FEATURES
 # past and upcoming versions, so the guide-text and version checks skip them.
 NOTES = ("notes.html", "notes-uk.html")
 ALLOWED_HOSTS = {"github.com", "raw.githubusercontent.com", "ourdays.dev"}
+# Follow links in the footer: plain links to the project's own accounts, never loaded by the page.
+FOLLOW_HOSTS = {"x.com", "mastodon.social"}
 MAX_IMAGE_BYTES = 200 * 1024
 VOID_TAGS = {
     "area", "base", "br", "col", "embed", "hr", "img", "input",
@@ -213,7 +215,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
     parsed: dict[str, SiteHTMLParser] = {}
     external_urls: set[str] = set()
     referenced_images: set[Path] = set()
-    release = "v0.1.0-preview.4.2"
+    release = "v0.1.0-preview.4.3"
     label = "Preview " + release.split("-preview.")[-1]
 
     for page_name in PAGES + NOTES:
@@ -294,6 +296,8 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
                     if val.startswith("http://"):
                         errors.append(f"{page_name}:{elem['line']}: insecure HTTP URL {val!r}")
                     host = urllib.parse.urlparse(val).hostname or ""
+                    if host in FOLLOW_HOSTS and attr_name == "href" and "footer" in elem["ancestors"]:
+                        continue
                     if host not in ALLOWED_HOSTS:
                         errors.append(f"{page_name}:{elem['line']}: disallowed external host {host!r} in {val!r}")
                     external_urls.add(val)
@@ -337,6 +341,9 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
         for pat in TRACKING_PATTERNS:
             if pat in low:
                 errors.append(f"{page_name}: disallowed third-party/tracking reference {pat!r}")
+        # Mastodon shows ourdays.dev as verified only while the footer link carries rel="me".
+        if not re.search(r'<a href="https://mastodon\.social/@ourdays" rel="me noopener"', raw_html):
+            errors.append(f"{page_name}: footer needs the Mastodon link with rel=\"me noopener\"")
         uk = expected_lang == "uk"
         if uk and re.search(r"попередн[^ ]* версі", low):
             errors.append(f"{page_name}: use тестова версія for the current preview")

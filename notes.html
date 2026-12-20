@@ -49,12 +49,36 @@
         <h1 id="headline">What changed,<br> <em>and why.</em></h1>
         <p class="lead">After each release we write a short note: what was added, why it matters and what is still missing. It is for families, for whoever runs the album at home, and for the assistants who help them.</p>
         <div class="actions">
-          <a class="primary" href="#preview-4-2">Read the latest note ↓</a>
+          <a class="primary" href="#preview-4-3">Read the latest note ↓</a>
           <a class="textlink" href="feed.xml">Follow the feed →</a>
         </div>
       </div>
     </section>
     <div class="wrap guide notes">
+      <section id="preview-4-3" aria-labelledby="preview-4-3-title">
+        <div>
+          <h2 id="preview-4-3-title">Preview 4.3</h2>
+          <p class="note-meta"><time datetime="2026-12-20">20 December 2026</time> · <code>v0.1.0-preview.4.3</code></p>
+          <p>Highlights arrive: short shows of the best photos of a person, a pet or a holiday, with your own music, on the TV or as a video file. The admin area is reorganised so each task has one place.</p>
+          <p class="note-links"><a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.4.3">Downloads and checksums</a> · <a href="https://github.com/nixvvk/OurDays/compare/v0.1.0-preview.4.2...v0.1.0-preview.4.3">Every change</a></p>
+        </div>
+        <div>
+          <h3>Highlights</h3>
+          <p>Choose people or pets, dates or an occasion such as New Year, Christmas, a birthday or a trip. The album picks the best photos, avoids near-duplicates and spreads them over the period. You can replace, pin, reorder or remove any photo, set the cover and add tracks from a private music library on the album computer. A highlight plays in the web album and on the TV, and the album computer can turn it into a video file in 1080p or 4K with FFmpeg. The page shows how far the video has got and how long is left.</p>
+
+          <h3>You decide who sees it</h3>
+          <p>A new highlight is a draft that only administrators see. Each highlight says who sees it. <strong>Approve for the album and TV</strong> shows it to the family in the album and on the TV. <strong>Hide from the family</strong> makes it private again at once, and open album and TV pages drop it without a reload. <strong>Undo last change</strong> reverses one step.</p>
+
+          <h3>An admin area with seven places</h3>
+          <p>To review, People &amp; pets, Events &amp; trips, Highlights, Hidden photos, Other tools and Change history. Hidden photos can be filtered by why they were hidden. Events &amp; trips finds an event by year or title and keeps trip decisions apart from home rules. Leaving a page with unsaved changes asks first. We checked the new layout with five first-time tasks on a fictional album and fixed what was unclear before release.</p>
+
+          <h3>Smaller changes</h3>
+          <p>Only a signed-in administrator can edit events; everyone else just watches. Events and homes without coordinates can get a place by typing a city or region, from a list built into the album. Two events can be merged into one and separated again. Relatives and friends can be recognised for highlights without appearing in album filters. Documents can show selected photos again in one step.</p>
+
+          <h3>Still missing</h3>
+          <p>No Docker image yet, one tested TV, and Our Days is not a backup. Sharing a highlight outside the home network is not part of this release. Making videos needs FFmpeg on the album computer.</p>
+        </div>
+      </section>
       <section id="preview-4-2" aria-labelledby="preview-4-2-title">
         <div>
           <h2 id="preview-4-2-title">Preview 4.2</h2>
@@ -150,6 +174,10 @@
     <a href="./#questions">Questions</a>
     <a href="https://github.com/nixvvk/OurDays/blob/main/LICENSE">MIT license</a>
     <a href="https://github.com/nixvvk/OurDays">GitHub</a>
+    <div class="follow" role="group" aria-label="Follow updates"><span>Follow updates</span>
+      <a href="https://x.com/vvkey_dreamer" rel="noopener" aria-label="Follow Our Days updates on X" title="X"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.9 1.15h3.68l-8.04 9.19L24 22.85h-7.4l-5.8-7.59-6.64 7.59H.47l8.6-9.83L0 1.15h7.59l5.25 6.93zm-1.29 19.5h2.04L6.49 3.24H4.3z"/></svg></a>
+      <a href="https://mastodon.social/@ourdays" rel="me noopener" aria-label="Our Days on Mastodon" title="Mastodon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.27 5.31c-.35-2.58-2.62-4.61-5.31-5C17.51.24 15.79 0 11.81 0h-.03C7.8 0 6.95.24 6.5.31 3.88.69 1.5 2.52.92 5.13.64 6.41.61 7.84.66 9.14c.07 1.87.09 3.75.26 5.61.12 1.24.33 2.47.62 3.68.55 2.24 2.78 4.1 4.96 4.86 2.34.79 4.85.92 7.26.38.27-.06.53-.13.79-.21.58-.18 1.27-.39 1.77-.75a.06.06 0 0 0 .02-.04v-1.81a.05.05 0 0 0-.07-.05 20.3 20.3 0 0 1-4.71.55c-2.73 0-3.46-1.29-3.67-1.82a5.6 5.6 0 0 1-.32-1.43.05.05 0 0 1 .07-.05c1.52.36 3.07.54 4.63.54.38 0 .75 0 1.13-.01 1.57-.04 3.22-.12 4.77-.42l.11-.02c2.43-.47 4.75-1.92 4.99-5.61.01-.14.03-1.52.03-1.67 0-.51.17-3.63-.02-5.54zm-3.75 9.2h-2.56V8.29c0-1.31-.55-1.98-1.67-1.98-1.23 0-1.85.79-1.85 2.35v3.4H10.9V8.66c0-1.56-.62-2.35-1.85-2.35-1.11 0-1.67.67-1.67 1.98v6.22H4.82V8.1c0-1.31.34-2.35 1.01-3.12.7-.77 1.61-1.16 2.74-1.16 1.31 0 2.3.5 2.96 1.5l.64 1.06.64-1.06c.66-1 1.65-1.5 2.96-1.5 1.13 0 2.04.39 2.74 1.16.68.77 1.01 1.81 1.01 3.12z"/></svg></a>
+    </div>
   </footer>
 
 </body>
