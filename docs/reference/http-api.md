@@ -109,6 +109,24 @@ A photo id in a path or body matches `[A-Za-z0-9_-]{1,160}` unless a route says 
 
 ## Album
 
+### GET /api/admin/events/<event id>/nearby
+
+The events closest in date to this one, for "Merge with another event" in the album's event editor: at most 8, nearest first (overlapping dates count as 0 days apart).
+
+- Who: a signed-in administrator. Needs the home album service (404 otherwise).
+- Answer: `{"events": [{id, title, titleSource, titleUk?, start, end, kind, photos, days}], "canSeparate": bool}`. `photos` counts the visible ones; `canSeparate` says this event is the result of a merge that can still be undone.
+
+### POST /api/admin/events/<event id>/merge
+
+Joins the event `with` into this one: `{"with": "<other event id>"}`. The result keeps this event's title, place and description; the other's description follows under its title; the photos of both, their hidden photos and their stacks come along; a trip stays a trip. When neither event is a week or trip group, a new one is made and both are taken into it. Album events are only marked removed. Everything touched is kept for "separate".
+
+- Who: a signed-in administrator.
+- Answer: `{ok, id, start, end, photos}` with the id of the merged event. 400 for the same event twice, 404 for an unknown or removed event.
+
+### POST /api/admin/events/<event id>/separate
+
+Undoes the latest merge into this event, body `{}`: the two events come back exactly as they were. 404 if there is nothing to undo; 409 if the merged event was changed since (its photos, title, notes or saved edit), so nothing is lost.
+
 ### GET /api/admin/places
 
 Places whose name starts like `q` (at least 2 letters, up to 80), from the place list that ships with the album (`locales/places.json.gz`: cities of 15,000 people or more, their regions and large islands, English and Ukrainian names). Russian and Ukrainian spellings meet by their letters. Nothing is asked of an outside service.

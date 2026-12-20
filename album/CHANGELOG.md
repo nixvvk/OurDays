@@ -2,8 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
-## 2026-12-20 — Places by name: events and homes without coordinates
+## 2026-12-20 — Events: merge two into one from the event editor, and separate them again
+- **What:** The album's event editor (administrators only) lists the events closest in date under "Merge with another event". "Merge" joins that event into this one: one event with this event's title, place and description, the other's description below under its title, the photos, hidden photos and stacks of both; a trip stays a trip. "Separate the merged events again" puts both back exactly as they were, as long as the merged event was not changed since. New routes: `GET /api/admin/events/<id>/nearby`, `POST …/merge`, `POST …/separate`.
+- **Why:** The maintainer's 4.2 test: a trip that fell apart into two events could not be joined again from the album.
+- **Checked:** Full local run. New test with made-up events: nearest first, administrators only, the same or an unknown event refused, one title and description after merging, both events back after separating, a second separate refused, and a change after merging blocks the automatic separate.
+- **Requested by:** maintainer. **Done by:** Claude.
+- **Deployed:** not yet.
 
+## 2026-12-20 — Places by name: events and homes without coordinates
 - **What:** In the album's event editor, typing in "Place" lists matching cities, regions and islands; picking one sets the place and its point. Photos of that event without their own location are then shown there, on the map and in its country; photos with coordinates keep theirs. Typing by hand or emptying the place takes the point away. In Homes and trips, "Find the place by name" fills a home's place name and coordinates. The search (`GET /api/admin/places`, administrators only) uses the place list that ships with the album, in English and Ukrainian; Russian and Ukrainian spellings meet. Nothing goes to an outside service.
 - **Why:** The maintainer's 4.2 test: an event said "Location not yet set" and the only way to fix it was coordinates.
 - **Checked:** Full local run. New tests on made-up places: search by first letters in either language, consonant matching across Cyrillic spellings, regions and islands, short queries; administrators only; a chosen point locates only photos without coordinates and is undone with `null`; invalid points refused; labels and escaping on the album page.

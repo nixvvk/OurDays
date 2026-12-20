@@ -291,3 +291,14 @@ This highlight is unavailable. Try again later.	Добірка недоступ�
 Sign in on the admin page to edit events.	Увійдіть на сторінці адміністратора, щоб редагувати події.
 Type a city, region or island and pick it from the list. Photos without a location are then shown there.	Введіть місто, регіон чи острів і виберіть його зі списку. Фото без місця тоді показуватимуться там.
 Photos of this event without a location are shown at this place.	Фото цієї події без місця показуються тут.
+Merge with another event	Об’єднати з іншою подією
+For an event that fell apart, such as one trip split in two. The other event's photos join this one, which keeps its title, place and description. Closest dates first.	Для події, що розпалася, наприклад однієї поїздки, розділеної на дві. Фото іншої події приєднуються до цієї, а назва, місце й опис лишаються цієї події. Спершу найближчі за датами.
+Separate the merged events again	Знову розділити об’єднані події
+Merge	Об’єднати
+Working…	Зачекайте…
+Events merged	Події об’єднано
+Events separated	Події розділено
+Merge “	Об’єднати «
+” into “	» з «
+”? Its photos and description join this event. You can separate them again here.	»? Її фото й опис приєднаються до цієї події. Розділити їх знову можна тут.
+Separate the merged events again, as they were before the merge?	Знову розділити об’єднані події, як було до об’єднання?

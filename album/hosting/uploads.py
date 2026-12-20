@@ -1978,6 +1978,117 @@ class UploadStore:
     old_edit['deleted']=True
     con.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(source,json.dumps(old_edit,ensure_ascii=False),cur_rev+1,dt.datetime.now(dt.timezone.utc).isoformat()))
   return {'ok':True,'id':into,'moved':len(moving),'base':is_base}
+ # --- merging two events by hand (album editor, administrators only) ---------------------------------------
+ MERGE_TABLES=(('upload_events','id'),('upload_folders','id'),('edits','id'),('photo_stacks','event'))
+ def _merge_rows(self,con,ids):
+  """Every row the merge of these events may change, to put back on Undo."""
+  rows={}
+  for table,key in self.MERGE_TABLES:
+   try:
+    cols=[r[1] for r in con.execute(f'PRAGMA table_info({table})')]
+    rows[table]=[cols,[list(r) for r in con.execute(f'SELECT * FROM {table} WHERE {key} IN ({",".join("?"*len(ids))})',ids)]] if cols else None
+   except sqlite3.OperationalError:rows[table]=None
+  return rows
+ def nearby_events(self,ident,limit=8):
+  """The events closest in date to `ident`, nearest first: the ones a trip that fell apart is most likely split into."""
+  events=[e for e in self.events() if not e.get('deleted')]
+  me=next((e for e in events if e['id']==ident),None)
+  if me is None:raise LookupError('Event not found')
+  day=lambda s:dt.date.fromisoformat(s[:10]).toordinal() if s and re.fullmatch(r'\d{4}-\d{2}-\d{2}',s[:10]) else None
+  s0,e0=day(me['start']),day(me['end'])
+  out=[]
+  for e in events:
+   if e['id']==ident or not e.get('photos'):continue
+   s1,e1=day(e['start']),day(e['end'])
+   if None in (s0,e0,s1,e1):continue
+   gap=max(0,s1-e0,s0-e1)
+   out.append((gap,abs(s1-s0),e))
+  out.sort(key=lambda x:(x[0],x[1]))
+  hidden=lambda e:set(e.get('hiddenPhotos',[]))
+  return [{'id':e['id'],'title':e.get('title',''),'titleSource':e.get('titleSource',''),**({'titleUk':e['titleUk']} if e.get('titleUk') else {}),
+           'start':e['start'],'end':e['end'],'kind':e.get('kind','day'),'photos':sum(1 for p in e['photos'] if p['id'] not in hidden(e)),'days':gap}
+          for gap,_,e in out[:limit]]
+ def merge_events(self,keep,other):
+  """Join `other` into `keep`: one event with keep's title, place and description, the photos of both and their
+  notes. Album events are only marked removed; everything touched is kept for Undo (separate_events)."""
+  if not isinstance(keep,str) or not isinstance(other,str) or keep==other:raise ValueError('Choose another event to merge with')
+  existing={e['id']:e for e in self.events()}
+  for x in (keep,other):
+   if x not in existing or existing[x].get('deleted'):raise LookupError('Event not found. Refresh the album.')
+  a,b=existing[keep],existing[other]
+  kind='trip' if 'trip' in (a.get('kind'),b.get('kind')) else 'day'
+  group=lambda i:re.fullmatch('uploaded-event-(week|trip)-[a-z0-9-]{1,100}',i)
+  if group(keep):into,sources=keep,[other]
+  elif group(other):into,sources=other,[keep]
+  else:into,sources='uploaded-event-'+('trip' if kind=='trip' else 'week')+'-merged-'+uuid.uuid4().hex[:10],[keep,other]
+  ids=sorted({keep,other,into})
+  with self.lock,closing(self.connect()) as con:before=self._merge_rows(con,ids)
+  try:
+   for s in sources:
+    self.absorb_event(s,into,a.get('title') or b.get('title') or 'Event',a.get('place','') or b.get('place',''),kind)
+    with self.lock,closing(self.connect()) as con,con:con.execute('DELETE FROM upload_folders WHERE id=?',(s,))
+   if into==other:self.absorb_event(into,into,a.get('title') or 'Event',a.get('place',''),kind)
+  except BaseException:
+   self._merge_restore(before,ids);raise
+  with self.lock,closing(self.connect()) as con,con:
+   con.execute('BEGIN IMMEDIATE')
+   row=con.execute('SELECT payload FROM upload_events WHERE id=?',(into,)).fetchone()
+   dst=json.loads(row[0])
+   # One title, place and description, the kept event's: the other's description follows under its title.
+   notes=[(a.get('notes') or '').strip()]+([b.get('title','')+'\n'+b['notes'].strip()] if (b.get('notes') or '').strip() else [])
+   dst['notes']='\n\n'.join(n for n in notes if n)
+   dst['title']=a.get('title') or dst.get('title');dst['place']=a.get('place') or dst.get('place','')
+   dst['titleSource']='person' if a.get('titleSource')=='person' else dst.get('titleSource','auto')
+   dst.pop('titleUk',None)
+   if a.get('titleUk') and dst['titleSource']!='person':dst['titleUk']=a['titleUk']
+   con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,edited_event(dst)))
+   # A saved edit of the merged event would cover these at read time: it keeps only what is not about the text,
+   # and a place picked by name for the kept event comes along.
+   try:
+    erows={r[0]:(json.loads(r[1]),r[2]) for r in con.execute('SELECT id,payload,revision FROM edits WHERE id IN (?,?)',(keep,into))}
+   except sqlite3.OperationalError:erows={}
+   if into in erows or (keep!=into and 'placeAt' in erows.get(keep,({},0))[0]):
+    edit,rev=erows.get(into,({},0))
+    for k in ('title','titleSource','titleUk','titleRecipe','place','notes'):edit.pop(k,None)
+    if keep!=into and 'placeAt' in erows.get(keep,({},0))[0]:edit['placeAt']=erows[keep][0]['placeAt']
+    con.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(into,json.dumps(edit,ensure_ascii=False),rev+1,dt.datetime.now(dt.timezone.utc).isoformat()))
+   after=self._merge_state(con,into)
+   con.execute('CREATE TABLE IF NOT EXISTS event_merge_undo(event TEXT PRIMARY KEY,payload TEXT NOT NULL,at TEXT NOT NULL)')
+   con.execute('INSERT OR REPLACE INTO event_merge_undo VALUES(?,?,?)',(into,json.dumps({'ids':ids,'rows':before,'after':after}),dt.datetime.now(dt.timezone.utc).isoformat()))
+  return {'ok':True,'id':into,'start':dst['start'],'end':dst['end'],'photos':len(dst['photos'])}
+ def _merge_state(self,con,ident):
+  """A fingerprint of the merged event: its row and its saved edit. Any later change blocks an automatic Undo."""
+  row=con.execute('SELECT payload FROM upload_events WHERE id=?',(ident,)).fetchone()
+  try:edit=con.execute('SELECT payload,revision FROM edits WHERE id=?',(ident,)).fetchone()
+  except sqlite3.OperationalError:edit=None
+  return hashlib.sha256(json.dumps([row and row[0],edit and list(edit)]).encode()).hexdigest() if row else ''
+ def can_separate(self,ident):
+  with closing(self.connect()) as con:
+   try:return con.execute('SELECT 1 FROM event_merge_undo WHERE event=?',(ident,)).fetchone() is not None
+   except sqlite3.OperationalError:return False
+ def _merge_restore(self,rows,ids):
+  with self.lock,closing(self.connect()) as con,con:
+   con.execute('BEGIN IMMEDIATE')
+   for table,key in self.MERGE_TABLES:
+    saved=rows.get(table)
+    if not saved:continue
+    cols,values=saved
+    con.execute(f'DELETE FROM {table} WHERE {key} IN ({",".join("?"*len(ids))})',ids)
+    for v in values:con.execute(f'INSERT OR REPLACE INTO {table}({",".join(cols)}) VALUES({",".join("?"*len(cols))})',v)
+ def separate_events(self,ident):
+  """Undo the latest merge into `ident`, as long as the merged event was not changed since."""
+  with closing(self.connect()) as con:
+   try:row=con.execute('SELECT payload FROM event_merge_undo WHERE event=?',(ident,)).fetchone()
+   except sqlite3.OperationalError:row=None
+   now=self._merge_state(con,ident)
+  if not row:raise LookupError('Nothing to separate: this event was not merged here.')
+  undo=json.loads(row[0])
+  if not now or now!=undo['after']:
+   raise FileExistsError('The merged event has changed since, so it cannot be separated automatically.')
+  self._merge_restore(undo['rows'],undo['ids'])
+  with self.lock,closing(self.connect()) as con,con:con.execute('DELETE FROM event_merge_undo WHERE event=?',(ident,))
+  back=(undo['rows'].get('upload_events') or [[],[]])[1]+(undo['rows'].get('upload_folders') or [[],[]])[1]
+  return {'ok':True,'ids':sorted({r[0] for r in back}|{i for i in undo['ids'] if i!=ident})}
  def trip_review(self):
   """Photos that sit in a trip but do not look taken on it. 'home': taken at home (`showsTraveller` tells the
   departure or return day apart). 'nobody': no coordinates and nobody in it who travelled. Hidden photos and photos

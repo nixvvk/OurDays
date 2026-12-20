@@ -5240,6 +5240,16 @@ class Handler(BaseHTTPRequestHandler):
     up=getattr(self.server,'uploads',None)
     country=(lambda lat,lon:up.country({'lat':lat,'lon':lon})) if up else (lambda lat,lon:'')
     return self.reply(200,{'places':trip_places.search(q,country)},robots)
+   merge_route=re.fullmatch(r'/api/admin/events/([^/]{1,200})/(nearby|merge|separate)',path)
+   if merge_route:
+    # Join two events into one (a trip that fell apart), from the album's event editor; Undo puts both back.
+    up=getattr(self.server,'uploads',None)
+    if not up:return self.reply(404,{'error':'Merging needs the home album service'},robots)
+    ident,what=unquote(merge_route[1]),merge_route[2]
+    if what=='nearby' and method=='GET':return self.reply(200,{'events':up.nearby_events(ident),'canSeparate':up.can_separate(ident)},robots)
+    if what=='merge' and method=='POST':return self.reply(200,up.merge_events(ident,payload.get('with')),robots)
+    if what=='separate' and method=='POST':return self.reply(200,up.separate_events(ident),robots)
+    return self.reply(405,{'error':'Method not allowed'},robots)
    if method=='POST' and path.startswith('/api/admin/events/'):
     # Only a signed-in administrator edits events from the album page: title, place, notes, removed photos.
     answer=self.server.store.save(unquote(path[len('/api/admin/events/'):]),payload)

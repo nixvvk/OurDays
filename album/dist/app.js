@@ -307,7 +307,26 @@ placeInput()?.addEventListener('input',e=>{placeChoice=null;placeHint();clearTim
 placeInput()?.addEventListener('keydown',e=>{const box=$('#place-options');if(box.hidden)return;const items=[...box.children],at=items.indexOf(document.activeElement);if(e.key==='ArrowDown'){e.preventDefault();(items[at+1]||items[0]).focus()}else if(e.key==='Escape'){e.preventDefault();placeOptions([])}else if(e.key==='Enter'&&items.length===1){e.preventDefault();placePick(0)}});
 $('#place-options').addEventListener('click',e=>{const li=e.target.closest('[data-place-index]');if(li)placePick(+li.dataset.placeIndex)});
 $('#place-options').addEventListener('keydown',e=>{const li=e.target.closest('[data-place-index]');if(!li)return;if(e.key==='Enter'||e.key===' '){e.preventDefault();placePick(+li.dataset.placeIndex)}else if(e.key==='ArrowDown'){e.preventDefault();(li.nextElementSibling||li).focus()}else if(e.key==='ArrowUp'){e.preventDefault();(li.previousElementSibling||placeInput()).focus()}else if(e.key==='Escape'){e.preventDefault();placeOptions([]);placeInput()?.focus()}});
-async function openEdit(){if(!canEdit||!state.current)return;await refreshSharedEdits();for(const k of ['title','place','notes'])$('#edit-form').elements[k].value=editValue(state.current,k);placeChoice=undefined;placeOptions([]);placeHint();editHidden=new Set(state.current.hiddenPhotos||[]);savedHidden=new Set(state.current.hiddenPhotos||[]);editDeleted=state.current.deleted===true;renderPhotoEditor();renderEventRemoval();$('#save-error').textContent='';$('#edit-dialog').showModal()}
+// Merge with another event: the service lists the events closest in date; Undo ("Separate") puts both back.
+async function loadMergeOptions(){
+ const box=$('#edit-merge'),list=$('#merge-options');box.hidden=true;$('#merge-status').textContent='';
+ if(!readOnly||!canEdit||!state.current)return;
+ try{const r=await fetch('/api/admin/events/'+encodeURIComponent(state.current.id)+'/nearby',{cache:'no-store'});if(!r.ok)return;const d=await r.json();if(!Array.isArray(d.events))return;
+  list.innerHTML=d.events.map(e=>`<li><span class="merge-title">${esc(Locale.eventTitle(e))}</span> <span class="muted">${esc([AlbumCore.formatRange(e,Locale.locale,{day:'numeric',month:'short',year:'numeric'}),Locale.count(e.photos,'photo')].filter(Boolean).join(' · '))}</span> <button type="button" class="text-button" data-merge-with="${esc(e.id)}" data-merge-title="${esc(Locale.eventTitle(e))}">Merge</button></li>`).join('');
+  $('#merge-separate').hidden=!d.canSeparate;box.hidden=!d.events.length&&!d.canSeparate}catch{}
+}
+function openMerged(id,start){const year=String(start||'').slice(0,4)||state.year;history.replaceState(null,'',location.pathname+'?year='+encodeURIComponent(year)+'#event='+encodeURIComponent(id));location.reload()}
+async function mergeAction(path,body,done){
+ $('#merge-status').textContent='Working…';
+ try{const r=await fetch('/api/admin/events/'+encodeURIComponent(state.current.id)+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(Locale.error(d.error)||'Could not save');done(d)}
+ catch(err){$('#merge-status').textContent=err.message}
+}
+$('#merge-options')?.addEventListener?.('click',e=>{const b=e.target.closest('[data-merge-with]');if(!b||!state.current)return;
+ if(!confirm(`Merge “${b.dataset.mergeTitle}” into “${Locale.eventTitle(state.current)}”? Its photos and description join this event. You can separate them again here.`))return;
+ mergeAction('/merge',{with:b.dataset.mergeWith},d=>{toast('Events merged');openMerged(d.id,d.start)})});
+$('#separate-event')?.addEventListener?.('click',()=>{if(!state.current||!confirm('Separate the merged events again, as they were before the merge?'))return;
+ mergeAction('/separate',{},d=>{toast('Events separated');openMerged(d.ids?.[0]||'',state.current.start)})});
+async function openEdit(){if(!canEdit||!state.current)return;loadMergeOptions();await refreshSharedEdits();for(const k of ['title','place','notes'])$('#edit-form').elements[k].value=editValue(state.current,k);placeChoice=undefined;placeOptions([]);placeHint();editHidden=new Set(state.current.hiddenPhotos||[]);savedHidden=new Set(state.current.hiddenPhotos||[]);editDeleted=state.current.deleted===true;renderPhotoEditor();renderEventRemoval();$('#save-error').textContent='';$('#edit-dialog').showModal()}
 
 // A full-size request can fail while the service is changing releases.
 // Retry only the current read, and only while health also looks transient.

@@ -39,6 +39,7 @@ The `person_forgotten` table uses face number, photo and position together. Rest
 
 | Table | Purpose | Key columns | Written by | Rebuild |
 |---|---|---|---|---|
+| `event_merge_undo` | The latest merge into an event, to separate it again. | `event` (merged event id, primary key), `payload` (JSON: the ids involved, their `upload_events`, `upload_folders`, `edits` and `photo_stacks` rows before the merge, and a fingerprint of the merged event right after), `at` | `UploadStore.merge_events`, `separate_events` |
 | `edits` | What was saved for an event: title, place, `placeAt` (point of a place picked by name), notes, hidden photos, removal. | `id` (event id, primary key), `payload` (JSON), `revision` (integer, grows by 1 on each save), `updated_at` | `Store.save`, series and stack decisions, `stack_decide` | Never |
 | `archive_events` | The events of the first archive after `archive-fold`. | `id` (primary key), `position` (their order), `payload` (JSON event) | `archive_fold` | Yes while the album files still exist: `archive-fold --undo` |
 | `upload_events` | Events made or extended by uploads. One row per event. | `id`, `payload` (JSON event with its uploaded photos) | publish, move, merge, absorb, held adds, delete for good | Never |

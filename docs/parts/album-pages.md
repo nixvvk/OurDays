@@ -114,6 +114,8 @@ Series are made by the service, from imports and from the admin page. See [Serie
 
 Visitors only look: the page asks `GET /api/admin/session` and shows "Edit", "Add a memory" and the remove controls only to an administrator signed in on the admin page. "Edit" opens "Our memory" and saves to `POST /api/admin/events/<id>`.
 
+**Merge with another event.** Below the photos, the editor lists the events closest in date. "Merge" joins that event into this one after a confirmation; the page then opens the merged event. Its editor offers "Separate the merged events again" until the merged event is changed.
+
 **Place by name.** Typing in "Place" lists matching cities, regions and islands from the place list that ships with the album (`GET /api/admin/places`). Picking one writes its name and keeps its point (`placeAt`): photos of the event without a location are then shown there and counted in its country. Typing the place by hand instead, or emptying it, takes the point away again.
 
 | The administrator can here | Only on the admin page |
