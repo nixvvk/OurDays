@@ -8154,8 +8154,13 @@ class HeldInboxTests(AdminBase):
   api,snap,rule=self.trip_question_fixture(3)
   u=self.server.uploads;original=home_rules.regroup
   def busy(key):
+   # One background commit between the list and the answer. A real writer waits for the write lock; this fake
+   # writes only on the first regroup, before the answer takes the lock.
+   calls=[]
    def run(*args,**kwargs):
-    with opened(u.db) as other:other.execute("INSERT INTO settings VALUES(?,'1','') ON CONFLICT(key) DO UPDATE SET value=value+1",(key,))
+    if not calls:
+     with opened(u.db) as other:other.execute("INSERT INTO settings VALUES(?,'1','') ON CONFLICT(key) DO UPDATE SET value=value+1",(key,))
+    calls.append(1)
     return original(*args,**kwargs)
    return run
   q=self.request(api)[1];r=q['rows'][0]
@@ -8167,30 +8172,73 @@ class HeldInboxTests(AdminBase):
   with patch('hosting.home_rules.regroup',side_effect=busy('revision.people')):
    code,done=self.request(api+'/apply',dict(all=True,version=q['version']))
   self.assertEqual(code,200,done);self.assertEqual(done['changed'],2)
-  # A change to what a regroup reads (here, the events) still stops the answer, and nothing moves.
   self.assertEqual(self.request(api+'/undo',dict(undo=done['undo']))[0],200)
-  q=self.request(api)[1];r=q['rows'][0];before=snap()
-  with patch('hosting.home_rules.regroup',side_effect=busy('revision.uploads')):
+  # Background cover and privacy passes change what a regroup reads, but not the stored events: on the owner's
+  # album every answer and "Add all" was refused while they ran. The answer is checked again under the lock.
+  for key in ('revision.covers','revision.holds','revision.uploads'):
+   with self.subTest(key=key):
+    q=self.request(api)[1];r=q['rows'][0]
+    with patch('hosting.home_rules.regroup',side_effect=busy(key)):
+     code,done=self.request(api+'/apply',dict(photo=r['photo'],choice=r['suggested'],version=q['version']))
+    self.assertEqual(code,200,done)
+    self.assertIn(r['photo'],[p['id'] for p in json.loads(snap()['uploaded-event-coast'])['photos']])
+    self.assertEqual(self.request(api+'/undo',dict(undo=done['undo']))[0],200)
+  q=self.request(api)[1]
+  with patch('hosting.home_rules.regroup',side_effect=busy('revision.covers')):
+   code,done=self.request(api+'/apply',dict(all=True,version=q['version']))
+  self.assertEqual(code,200,done);self.assertEqual(done['changed'],q['suggestedCount'])
+  self.assertEqual(self.request(api+'/undo',dict(undo=done['undo']))[0],200)
+  # A real edit to the photo's own event between the list and the answer still stops it, and nothing moves.
+  q=self.request(api)[1];r=q['rows'][0]
+  edited=[]
+  def hide_it(*args,**kwargs):
+   # The edit lands after the answer was calculated and before it takes the write lock.
+   result=original(*args,**kwargs)
+   if not edited:
+    home=next(k for k,v in snap().items() if r['photo'] in [p['id'] for p in json.loads(v)['photos']])
+    with opened(u.db) as other:
+     self.assertEqual(other.execute("UPDATE upload_events SET payload=json_set(payload,'$.notes','edited') WHERE id=?",(home,)).rowcount,1)
+    edited.append(1)
+   return result
+  with patch('hosting.home_rules.regroup',side_effect=hide_it):
    code,_=self.request(api+'/apply',dict(photo=r['photo'],choice=r['suggested'],version=q['version']))
-  self.assertEqual(code,409);self.assertEqual(snap(),before)
+  self.assertEqual(code,409)
+  self.assertNotIn(r['photo'],[p['id'] for p in json.loads(snap()['uploaded-event-coast'])['photos']])
  def test_trip_answer_refused_when_an_event_changes_just_before_the_regroup(self):
-  # An edit between the list check and the regroup's own snapshot must still refuse the answer.
+  # An edit between the list check and the regroup's own snapshot is checked again. A renamed destination is
+  # the same trip, so the answer goes there; a destination that is gone refuses the answer, and nothing moves.
   from hosting import home_rules
   api,snap,rule=self.trip_question_fixture(3)
   u=self.server.uploads;original=home_rules.change
-  def edit_first(*args,**kwargs):
-   with opened(u.db) as other:
-    raw=other.execute("SELECT payload FROM upload_events WHERE id='uploaded-event-coast'").fetchone()[0]
-    other.execute("UPDATE upload_events SET payload=? WHERE id='uploaded-event-coast'",(json.dumps(dict(json.loads(raw),title='Rock pools')),))
-   return original(*args,**kwargs)
+  def edit_first(change):
+   def run(*args,**kwargs):
+    with opened(u.db) as other:
+     raw=other.execute("SELECT payload FROM upload_events WHERE id='uploaded-event-coast'").fetchone()[0]
+     other.execute("UPDATE upload_events SET payload=? WHERE id='uploaded-event-coast'",(json.dumps(dict(json.loads(raw),**change)),))
+    return original(*args,**kwargs)
+   return run
   for body in ('one','all'):
    with self.subTest(body=body):
     q=self.request(api)[1];r=q['rows'][0]
     request=dict(photo=r['photo'],choice=r['suggested'],version=q['version']) if body=='one' else dict(all=True,version=q['version'])
-    with patch('hosting.home_rules.change',side_effect=edit_first):
+    with patch('hosting.home_rules.change',side_effect=edit_first(dict(title='Rock pools'))):
+     code,done=self.request(api+'/apply',request)
+    self.assertEqual(code,200,done)
+    coast=json.loads(snap()['uploaded-event-coast'])
+    self.assertEqual(coast['title'],'Rock pools')
+    self.assertIn(r['photo'],[p['id'] for p in coast['photos']])
+    self.assertEqual(self.request(api+'/undo',dict(undo=done['undo']))[0],200)
+  for body in ('one','all'):
+   with self.subTest(body=body,gone=True):
+    q=self.request(api)[1];r=q['rows'][0]
+    request=dict(photo=r['photo'],choice=r['suggested'],version=q['version']) if body=='one' else dict(all=True,version=q['version'])
+    with patch('hosting.home_rules.change',side_effect=edit_first(dict(deleted=True))):
      code,_=self.request(api+'/apply',request)
     self.assertEqual(code,409)
     self.assertTrue(all(p['id']!=r['photo'] for p in json.loads(snap()['uploaded-event-coast'])['photos']))
+    with opened(u.db) as other:
+     raw=other.execute("SELECT payload FROM upload_events WHERE id='uploaded-event-coast'").fetchone()[0]
+     other.execute("UPDATE upload_events SET payload=? WHERE id='uploaded-event-coast'",(json.dumps({k:v for k,v in json.loads(raw).items() if k!='deleted'}),))
  def test_trip_question_all_uses_server_picks_with_no_page_or_request_body_limit(self):
   api,snap,rule=self.trip_question_fixture(501)
   start=snap()

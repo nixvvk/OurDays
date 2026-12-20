@@ -28,10 +28,7 @@ def remember(db, rows):
 
 def refresh(admin, db):
     """Discover questions under the saved settings once per album revision, including on upgrade."""
-    for _ in range(3):
-        stamp = source(db)
-        if db.execute('SELECT 1 FROM trip_question_state WHERE source=?', (stamp,)).fetchone():
-            return
+    def discover():
         uploads = admin.store.uploads
         pending = home_rules.questions(admin, db) if uploads.trip_settings(db)[0] else []
         fresh = {row['photo'] for row in pending}
@@ -51,26 +48,32 @@ def refresh(admin, db):
                 row['options'] = [o for o in row['options'] if not o.get('kept') or o['key'] in targets]
                 if row['suggested'] and not any(o['key'] == row['suggested'] for o in row['options']):
                     row.update(suggested='', trip='', reason=[r for r in row['reason'] if r != 'travellers'])
-        # Do the expensive discovery outside the write transaction. Never install a stale result.
-        db.execute('BEGIN IMMEDIATE')
-        if stamp != source(db):
-            db.rollback()
-            continue
-        if db.execute('SELECT 1 FROM trip_question_state WHERE source=?', (stamp,)).fetchone():
-            db.rollback()
-            return
-        remember(db, pending)
-        db.executemany('DELETE FROM trip_questions WHERE photo=?', [(i,) for i in known - alive])
-        # Regroup skips protected sources. Keep their unresolved questions, but never
-        # silently apply an old suggestion to a changed event or a hidden destination.
-        db.executemany('UPDATE trip_questions SET visible=?,current=? WHERE photo=?',
-                       [(i in visible, i in fresh, i) for i in alive])
-        db.execute("""INSERT INTO trip_question_state(id,source,version) VALUES(1,?,?)
-            ON CONFLICT(id) DO UPDATE SET source=excluded.source,version=excluded.version""",
-                   (stamp, secrets.token_urlsafe(24)))
-        db.commit()
+        return pending, fresh, known, alive, visible
+
+    stamp = source(db)
+    if db.execute('SELECT 1 FROM trip_question_state WHERE source=?', (stamp,)).fetchone():
         return
-    raise FileExistsError
+    # Do the expensive discovery outside the write transaction first. On a busy album background passes change the
+    # source while it runs, so then discover once more under the write lock, where nothing else can change.
+    found = discover()
+    db.execute('BEGIN IMMEDIATE')
+    if stamp != source(db):
+        stamp = source(db)
+        found = discover()
+    if db.execute('SELECT 1 FROM trip_question_state WHERE source=?', (stamp,)).fetchone():
+        db.rollback()
+        return
+    pending, fresh, known, alive, visible = found
+    remember(db, pending)
+    db.executemany('DELETE FROM trip_questions WHERE photo=?', [(i,) for i in known - alive])
+    # Regroup skips protected sources. Keep their unresolved questions, but never
+    # silently apply an old suggestion to a changed event or a hidden destination.
+    db.executemany('UPDATE trip_questions SET visible=?,current=? WHERE photo=?',
+                   [(i in visible, i in fresh, i) for i in alive])
+    db.execute("""INSERT INTO trip_question_state(id,source,version) VALUES(1,?,?)
+        ON CONFLICT(id) DO UPDATE SET source=excluded.source,version=excluded.version""",
+               (stamp, secrets.token_urlsafe(24)))
+    db.commit()
 
 
 def cached_count(db):
@@ -86,7 +89,9 @@ def questions(admin, db, offset=0, count=False):
         refresh(admin, db)
     db.execute('BEGIN')
     state = db.execute('SELECT source,version,deferred FROM trip_question_state').fetchone()
-    if not state or state[0] != source(db):
+    # A background write right after the refresh may change the source again. Show this list anyway: every answer
+    # is checked again under the write lock, and the next visit rebuilds the list.
+    if not state:
         raise FileExistsError
     _, version, deferred = state
     total, suggested = db.execute("""SELECT count(*), count(*) FILTER (WHERE current AND NOT later
@@ -175,7 +180,9 @@ def decide(admin, db, action, body, stamp):
         else:
             raise FileExistsError
         return {'ok': True}
-    if not state or state[1] != body.get('version') or state[0] != source(db):
+    # The version names the list the admin saw. The album's source digest is not compared here: background passes
+    # change it all the time on a busy album, which refused every answer. Each choice is checked again below.
+    if not state or state[1] != body.get('version'):
         raise FileExistsError
     if body.get('all') is True and set(body) == {'all', 'version'}:
         picks = dict(db.execute("""SELECT photo,json_extract(payload,'$.suggested') FROM trip_questions
@@ -193,7 +200,7 @@ def decide(admin, db, action, body, stamp):
             if row[1]:
                 return {'changed': 0}
             db.execute('BEGIN IMMEDIATE')
-            if state[0] != source(db) or db.execute("""UPDATE trip_question_state SET version=?,deferred=?
+            if db.execute("""UPDATE trip_question_state SET version=?,deferred=?
                     WHERE version=?""", (secrets.token_urlsafe(24), json.dumps(dict(photo=photo,
                     token=secrets.token_urlsafe(24))), state[1])).rowcount != 1:
                 raise FileExistsError
@@ -207,15 +214,17 @@ def decide(admin, db, action, body, stamp):
         if not row[2] or choice not in allowed:
             raise FileExistsError
         picks = {photo: choice}
-    # Other tools can edit events without the import lock. The answer is checked under the write lock against
-    # what a regroup reads (home_rules.inputs), and never retried: a stale selection must not become a new one.
-    # Unrelated background writes (recognition, pets, privacy checks) do not count as a change.
-    if state[0] != source(db):
-        raise FileExistsError
+    # Other tools can edit events without the import lock. If anything a regroup reads changed, the answer is
+    # recalculated once under the write lock (home_rules.change): a choice that no longer fits is refused there and
+    # never becomes a different one, and only the chosen photos may move. Here the list itself must not have been
+    # answered or rebuilt by someone else meanwhile.
     def still(locked):
-        return (locked.execute('SELECT source,version FROM trip_question_state').fetchone() == (state[0], state[1])
-                and source(locked) == state[0])
-    result = regroup(admin, db, 'place', {'choices': picks}, stamp, still=still)
+        return locked.execute('SELECT version FROM trip_question_state').fetchone() == (state[1],)
+    try:
+        result = regroup(admin, db, 'place', {'choices': picks}, stamp, still=still)
+    except home_rules.NotOpen:
+        # The list is older than the album: show the current one instead of an error.
+        raise FileExistsError from None
     return dict(changed=len(picks), undo=result['undo'])
 
 
