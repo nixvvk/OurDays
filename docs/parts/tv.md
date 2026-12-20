@@ -19,7 +19,7 @@ The TV page (`/tv.html` on the home album) is a read-only view made for a remote
 - Offers "Surprise me", which picks an event and plays it.
 - The last button in the filter row switches between English and Ukrainian on this TV. It remembers the choice locally. A link ending in `/tv.html?lang=uk` or `?lang=en` overrides that choice for this visit. With no preference the album source language is used.
 - Reloads the album when the person presses "Refresh" or when the TV wakes, applying the family's chosen design template (`Light` calm light menus, `Dark` dark menus, or `Christmas` dark menus with gold accents, a fir branch and a still row of warm lights; slideshows always stay black with no decoration and zero running animations).
-- Keeps the screen awake during a slideshow on a Samsung TV (it asks the TV to turn the screen saver off, and on again at the end).
+- On a Samsung TV with the app API, the page asks the TV to turn its screen saver off during an event slideshow or highlight. Leaving the player turns it back on. Repeating highlights also request a browser wake lock where available. Hardware power settings can still interrupt playback.
 
 ## What it does not do
 
