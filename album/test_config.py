@@ -159,6 +159,22 @@ class ScriptsTests(unittest.TestCase):
         self.assertEqual(out.split('\n')[:2], ["http://album.local ['album.local']", 'refused'])
         self.assertIn("SERVER,HOSTS='http://192.168.0.10',{'192.168.0.10','album','album.local'}\n", r.agent_upload_for(album_config.load(), source))
 
+    def test_built_pages_ship_every_local_script_and_stylesheet(self):
+        import hashlib, refresh_static_frontend as r
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, \
+                unittest.mock.patch.object(r, 'OUT', Path(tmp)), unittest.mock.patch('build_locales.build'):
+            (r.OUT / 'assets').mkdir()
+            r.frontend('/assets/book.json')
+            for name in ('admin.html', 'admin-uk.html', 'index.html', 'uk.html', 'tv.html', 'upload.html', 'upload-uk.html'):
+                source = (ROOT / 'dist' / name).read_text(encoding='utf-8')
+                built = (r.OUT / name).read_text(encoding='utf-8')
+                for asset in re.findall(r'(?:src|href)="/([^/"]+\.(?:css|js))"', source):
+                    with self.subTest(page=name, asset=asset):
+                        data = (ROOT / 'dist' / asset).read_bytes()
+                        url = '/assets/' + hashlib.sha256(data).hexdigest()[:24] + Path(asset).suffix
+                        self.assertIn('"' + url + '"', built)
+                        self.assertEqual((r.OUT / url[1:]).read_bytes(), data)
+
     def test_guides_on_the_site_are_filled_in_for_the_family(self):
         import refresh_static_frontend as r
         cfg = album_config.load()
