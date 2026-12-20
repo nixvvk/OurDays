@@ -59,13 +59,16 @@
         <div>
           <h2 id="preview-4-3-1-title">Preview 4.3.1</h2>
           <p class="note-meta"><time datetime="2026-12-20">20 December 2026</time> · <code>v0.1.0-preview.4.3.1</code></p>
-          <p>A small fix to Preview 4.3, found while testing it on a real family album.</p>
+          <p>Two fixes to Preview 4.3, found while testing it on a real family album.</p>
           <p class="note-links"><a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.4.3.1">Downloads and checksums</a> · <a href="https://github.com/nixvvk/OurDays/compare/v0.1.0-preview.4.3...v0.1.0-preview.4.3.1">Every change</a></p>
         </div>
         <div>
           <h3>Photos to decide</h3>
           <p>In <strong>Events &amp; trips → Photos to decide</strong>, <strong>Add all to suggested trips</strong> could do nothing: if one suggestion no longer fitted after the others were placed, the whole answer was refused and the same photos came back. Now every photo whose suggestion still fits is placed, and the others stay in the list with a count of how many are left. Nothing else moves.</p>
           <p>Single answers with <strong>Apply choice</strong> were also refused while the album worked in the background, for example checking new photos. They now go through. An answer is still refused when the photo’s own event was changed by hand meanwhile or other photos would move too. If an answer is refused, the page tries once more on the fresh list.</p>
+
+          <h3>Trip names</h3>
+          <p><strong>Events &amp; trips → Update trip names</strong> said every name was up to date and counted almost every trip as a title you had changed. A cover you chose, stacked similar shots or another saved edit made it keep the old name. Now only a title a person wrote is kept, so trips the album named earlier get the name of their city, island, region or country. As before, you see the new names first and can undo them.</p>
 
           <h3>Still missing</h3>
           <p>Everything else is as in Preview 4.3. See the <a href="https://github.com/nixvvk/OurDays/blob/main/album/dist/known-limits.txt">known limits</a>.</p>
