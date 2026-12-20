@@ -104,7 +104,14 @@ async function check() {
   await waitFor(() => document.querySelector('.highlight-player[open]'));
   key('Enter'); key('ArrowRight');
   if (!document.querySelector('.hl-frame:last-child img')?.src.endsWith('/pair.png')) return;
+  key('MediaPause'); key('MediaPause');
   if (document.querySelector('[data-play="toggle"]').textContent !== 'Play') return;
+  key('MediaPlay'); key('MediaPlay');
+  if (document.querySelector('[data-play="toggle"]').textContent !== 'Pause') return;
+  document.dispatchEvent(new KeyboardEvent('keydown', {keyCode:38, bubbles:true}));
+  if (!document.querySelector('[data-play="loop"][aria-pressed="true"]')) return;
+  key('ArrowDown');
+  if (document.querySelector('.hl-frame:last-child img')) return;
   key('XF86Back');
   if (document.querySelector('.highlight-player') || !document.querySelector('[data-show].focus')) return;
   key('MediaPlayPause');
