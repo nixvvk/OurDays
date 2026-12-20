@@ -170,7 +170,7 @@ The page code applies the same rule again, so a photo hidden after the page load
 
 | Step | Route | Code |
 |---|---|---|
-| Hide a photo, remove an event | `POST /api/events/<id>` with `hiddenPhotos` or `deleted` | `Store.save` |
+| Hide a photo, remove an event | `POST /api/admin/events/<id>` with `hiddenPhotos` or `deleted` | `Store.save` |
 | Hidden list | `GET /api/admin/hidden`, `/api/admin/media/<id>/<size>` | `Admin.listing`, `entries` |
 | Return | `POST /api/admin/restore`, `/restore-event`, `/restore-many` | `Admin.restore`, `restore_event`, `restore_many`, `unhide` |
 | Restore a removed event | `POST /api/admin/restore-removed-event` | `Admin.restore_removed_event`, `removed_events` |

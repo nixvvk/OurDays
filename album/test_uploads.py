@@ -3,6 +3,15 @@ from pathlib import Path
 from PIL import Image,ImageDraw,ImageFont
 from hosting.uploads import UploadStore,document_signals,MAX_FILE,family
 from hosting.shared_edits import serve
+
+
+def admin_cookie(server):
+    """A signed-in administrator's cookie for tests that are not about signing in: event edits need one."""
+    import hashlib, secrets, time
+    token = secrets.token_urlsafe(16)
+    with server.admin.lock:
+        server.admin.sessions[hashlib.sha256(token.encode()).hexdigest()] = (time.monotonic() + 3600, '')
+    return 'album_admin=' + token
 class LocationSourceTests(unittest.TestCase):
  def photo(self,attrs='',body=''):
   im=Image.new('RGB',(16,16))
@@ -839,6 +848,7 @@ class HTTPUploadTests(unittest.TestCase):
   self.server.shutdown();self.server.server_close();self.server.uploads.close();self.thread.join();UploadTests.tearDown(self)
  def req(self,path,payload=None,body=None,headers=None):
   headers=headers or {}
+  if path.startswith('/api/admin/events/'):headers.setdefault('Cookie',admin_cookie(self.server))
   if payload is not None:headers['Content-Type']='application/json';body=json.dumps(payload).encode()
   try:
    with urllib.request.urlopen(urllib.request.Request(self.url+path,data=body,headers=headers)) as r:return r.status,r.read()
@@ -854,7 +864,7 @@ class HTTPUploadTests(unittest.TestCase):
   year=json.loads(self.req('/api/library/year/2025')[1])['events']
   self.assertEqual(fetch(),year)
   self.assertEqual([e['id'] for e in year],['base-event'])
-  self.assertEqual(self.req('/api/events/base-event',{'revision':0,'hiddenPhotos':['base-photo']})[0],200)
+  self.assertEqual(self.req('/api/admin/events/base-event',{'revision':0,'hiddenPhotos':['base-photo']})[0],200)
   self.assertEqual(fetch(),[])
  def test_http_upload_publish_library_edit_and_origin(self):
   status,data=self.req('/api/uploads/batches',{'title':'HTTP trip'});self.assertEqual(status,201);b=json.loads(data)['id'];path='/api/uploads/batches/'+b
@@ -871,18 +881,18 @@ class HTTPUploadTests(unittest.TestCase):
   self.assertEqual(json.loads(self.req('/api/library')[1])['totalPhotos'],2)
   # The title contains "trip", but this new upload is an ordinary event.
   self.assertEqual([e['id'] for e in json.loads(self.req('/api/library/trips')[1])['events']],['base-event'])
-  self.assertEqual(self.req('/api/events/'+event,{'revision':0,'notes':'New memory'})[0],200)
+  self.assertEqual(self.req('/api/admin/events/'+event,{'revision':0,'notes':'New memory'})[0],200)
   self.assertEqual(self.req('/api/upload-media/'+i+'/full')[0],200)
-  status,body=self.req('/api/events/'+event,{'revision':1,'hiddenPhotos':['upload-'+i]});self.assertEqual(status,200,body)
+  status,body=self.req('/api/admin/events/'+event,{'revision':1,'hiddenPhotos':['upload-'+i]});self.assertEqual(status,200,body)
   self.assertEqual(json.loads(self.req('/api/library')[1])['totalPhotos'],1)
   self.assertEqual(json.loads(self.req('/api/library')[1])['totalEvents'],1)
   # Hidden photos are not served publicly, and only the admin page (/admin.html) can unhide them.
   self.assertEqual(self.req('/api/upload-media/'+i+'/full')[0],404)
-  status,body=self.req('/api/events/'+event,{'revision':2,'hiddenPhotos':[]});self.assertEqual(status,403);self.assertIn('/admin.html',json.loads(body)['error'])
-  self.assertEqual(self.req('/api/events/'+event,{'revision':2,'deleted':True})[0],200)
+  status,body=self.req('/api/admin/events/'+event,{'revision':2,'hiddenPhotos':[]});self.assertEqual(status,403);self.assertIn('/admin.html',json.loads(body)['error'])
+  self.assertEqual(self.req('/api/admin/events/'+event,{'revision':2,'deleted':True})[0],200)
   self.assertEqual(json.loads(self.req('/api/library')[1])['totalPhotos'],1)
   self.assertNotIn(event,[e['id'] for e in json.loads(self.req('/api/uploads/events')[1])['events']])
-  self.assertEqual(self.req('/api/events/'+event,{'revision':3,'deleted':False})[0],403)
+  self.assertEqual(self.req('/api/admin/events/'+event,{'revision':3,'deleted':False})[0],403)
   self.assertEqual(json.loads(self.req('/api/library')[1])['totalPhotos'],1)
   self.assertEqual(self.req('/api/upload-media/'+i+'/full')[0],404)
   self.assertEqual(self.req('/api/uploads/batches',{'title':'bad'},headers={'Host':'evil.example'})[0],403)

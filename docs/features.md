@@ -55,7 +55,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Form events, week groups and trips | Album | Service | [Events and trips](flows/events-and-trips.md) | on finishing an import |
 | Add a late photo to its event | Album | Service | [Events and trips](flows/events-and-trips.md) | on finishing an import |
 | Title a new event with its place and days | Album | Service | [Events and trips](flows/events-and-trips.md) | on finishing an import |
-| Change title, place and description | Anyone | Event window | [Album pages](parts/album-pages.md) | `POST /api/events/<id>` |
+| Change title, place and description | Administrator (signed in) | Event window | [Album pages](parts/album-pages.md) | `POST /api/admin/events/<id>` |
 | Merge events, move photos between events | Assistant | Service | [Events and trips](flows/events-and-trips.md) | `POST /api/uploads/events/<id>/merge` |
 | Choose an event cover | Parent | "Event covers" | [Admin page](parts/admin-page.md) | `POST /api/admin/event-covers` |
 | Fix photo or event dates (exact, year-only, or unknown) | Parent | "Fix dates" | [Admin page](parts/admin-page.md) | `POST /api/admin/dates/preview` |
@@ -110,7 +110,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 
 | Function | Who | Where | Explained in | Route |
 | --- | --- | --- | --- | --- |
-| Hide a photo, remove an event | Anyone | Event window, "Edit" | [Hide, restore and delete](flows/hide-restore-delete.md) | `POST /api/events/<id>` |
+| Hide a photo, remove an event | Administrator (signed in) | Event window, "Edit" | [Hide, restore and delete](flows/hide-restore-delete.md) | `POST /api/admin/events/<id>` |
 | See and return hidden photos | Parent | "Hidden photos" | [Hide, restore and delete](flows/hide-restore-delete.md) | `GET /api/admin/hidden` |
 | Return a removed event | Parent | "Removed events" | [Hide, restore and delete](flows/hide-restore-delete.md) | `POST /api/admin/restore-removed-event` |
 | Delete an uploaded photo for good | Parent | "Hidden photos" | [Hide, restore and delete](flows/hide-restore-delete.md) | `POST /api/admin/delete` |

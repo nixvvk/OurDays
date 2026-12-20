@@ -212,7 +212,7 @@ For the translation rules and the other word lists, see [album/locales/README.md
 
 ## How it connects to other parts
 
-- The [album service](album-service.md) answers every address the page uses: `/api/library`, `/api/library/year/YYYY`, `/api/settings.js`, `/api/album-edits`, `/api/events/<id>` (POST), `/api/favourites`, `/api/download`, `/api/download/<token>`, `/api/download/photo/<id>`, `/api/upload-media/...` and `/api/admin/session`. See the [HTTP API reference](../reference/http-api.md).
+- The [album service](album-service.md) answers every address the page uses: `/api/library`, `/api/library/year/YYYY`, `/api/settings.js`, `/api/album-edits`, `/api/admin/events/<id>` (POST, administrator), `/api/favourites`, `/api/download`, `/api/download/<token>`, `/api/download/photo/<id>`, `/api/upload-media/...` and `/api/admin/session`. See the [HTTP API reference](../reference/http-api.md).
 - The [admin page](admin-page.md) restores what people hide here and holds the controls this page does not have.
 - The [TV page](tv.md) reads the same year data and edits, so a hidden photo or removed event disappears there too.
 - Imports and the upload page put photos into the events this page shows. See [Import](../flows/import.md) and [Series](../flows/series.md).
