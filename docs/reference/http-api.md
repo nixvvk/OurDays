@@ -178,6 +178,12 @@ For a visible event the cover must be a visible photo. When every photo is hidde
 
 Removed events in viewer years have only `id`, `deleted` and an empty `photos` list. Removed edits retain the deletion flag and revision for synchronization.
 
+### GET /api/highlights
+Highlights an administrator approved, newest first: `{"highlights": [{"id", "title", "titleUk", "cover", "coverThumb", "seconds", "itemCount", "tracks": [{"id", "seconds"}], "musicEnd", "ageCaptions", "zoom", "yearCards", "timing"}]}`. Only the approved version is shown, never pending edits. Photos hidden, removed or waiting in the privacy or document check since approval are left out at every read. `timing` is `{"title": 3, "year": 2, "end": 3, "crossfade": 0.8, "photo"}` in seconds; the crossfade is part of each photo's time, and `seconds` is the real total.
+
+### GET /api/highlights/<id>
+The same fields as one list entry, plus `items`: `[{"photo", "full", "thumb", "date", "year", "caption"?}]` in show order. `caption` is `{"person", "years"}` (a member id and an age in whole years), for highlights of one person with a known birthday; the page formats it. `404` for an unknown or unapproved highlight.
+
 ### GET /api/upload-media/<id>/<size>
 
 Shared access requires a visible, published picture. Private screening also applies to an unfinished upload. The `print` size returns a metadata-stripped print attachment under the same policy.
@@ -475,6 +481,56 @@ Response `{"revision", "languages", "sourceLanguage", "members": [{"id", "name",
 
 #### POST /api/admin/members
 Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "group"?, "kind"?, "birthday"?}]}`, 1 to 40 members. `id` is `[a-z][a-z0-9-]{0,30}`. Omitting `group` preserves the choice when the kind is unchanged. The defaults are `family` for a person and `pets` for a pet. Groups affect display only. A name that photos carry cannot be dropped. A member that saved decisions refer to cannot be removed or switched between person and pet: confirmed or named faces, names found by the album (active, paused or not yet checked) and approved name updates. The server checks this again under its write lock. Send the optional `revision` from GET alongside `members` to guard an edit or its undo. `409` if the reviewed family, birthdays or counts have changed. Response `{"ok", "changed": [...], ...members}`.
+
+#### GET /api/admin/highlights
+Highlights (Preview 4.3), newest first: `{"highlights": [...]}`. Each entry is the highlight below without `items`, with `itemCount` and `coverThumb`. Only administrators create and change highlights; every write is a POST with the `revision` it read and answers `409` `{"error", "highlight"}` with the current state when that revision is old. Request bodies up to 64 KB.
+
+A highlight is `{"id", "revision", "state" ("draft" or "approved"), "title", "titleUk", "people", "together", "from", "to", "occasion", "events", "minutes", "secondsPerPhoto", "fitMusic", "musicEnd", "tracks", "ageCaptions", "zoom", "yearCards", "cover", "excluded", "pending", "rebuild", "render", "summary", "timing", "items", "created", "updated", "approved"}`.
+- `occasion`: `""` (any day), `newyear` (31 December 18:00 to 1 January 12:00), `christmas` (24 and 25 December), `holidays` (both), `birthday` (two days either side of the birthday of the one chosen person, from the Family page), `trips` (events of kind trip) or `events` (only the chosen `events`). `events` adds whole events to any occasion.
+- `together`: all chosen people on a photo; otherwise any of them.
+- Limits: `minutes` 0.5 to 60, `secondsPerPhoto` a whole number 2 to 20, titles up to 120 characters, 1 to 12 `people`, up to 200 `events`, up to 10 `tracks`, `from` and `to` as `YYYY-MM-DD` or `""`.
+- `fitMusic`: the show lasts as long as its music, so the number of photos changes. `musicEnd` `loop` repeats the music when the show is longer, `once` plays it once.
+- `items`: `[{"photo", "pinned", "year", "event", "date", "place", "thumb", "full", "caption"?}]`, only photos family members can see now. `excluded` lists photos removed or replaced, which never come back on a rebuild until restored.
+- `summary`: `{"needed", "found", "used", "seconds", "musicSeconds", "verdict"}`. `needed` is how many photos fit after the title, year and end cards; `verdict` is `none`, `few` (fewer photos than needed), `many` (more than twice as many as needed, so the best were chosen) or `ok`.
+- `pending`: an approved highlight has edits family members do not see until it is approved again. `rebuild`: settings changed since the photos were chosen.
+- `render`: `{"state", "quality", "progress", "bytes", "revision"}`; video export comes in a later step and `state` is `none`.
+- Selection: visible photos only, one per stack or series and one per minute of an event, scored like event covers with the share of chosen people present, spread over the years (every year of age for a birthday), with at most 15% of the photos from one event when they come from seven or more events, then in date order.
+
+#### POST /api/admin/highlights
+Request: the settings above (`people` required). Creates a draft with its photos already chosen. An empty title gets one from the occasion and the people. Response: the highlight.
+
+#### GET /api/admin/highlights/options
+Query `from`, `to` (optional dates). Response `{"people": [{"id", "name", "kind"}], "events": [{"id", "title", "titleUk", "start", "end", "kind", "photos"}]}`: family members and pets, and events with photos family members can see.
+
+#### GET /api/admin/highlights/<id>
+The highlight with its `items`.
+
+#### POST /api/admin/highlights/<id>
+Request `{"revision", ...settings}`. Saves settings without choosing photos again (`rebuild` becomes true).
+
+#### POST /api/admin/highlights/<id>/build
+Request `{"revision"}` chooses photos again and saves them; pinned photos stay, excluded ones stay out. `{"revision", "preview": true}` changes nothing and answers `{"proposal", "diff": {"added", "removed"}, "ticket"}`. `{"revision", "ticket"}` saves that proposal only if it is still what the album would choose; otherwise `409`. A ticket lasts an hour and works once. On an approved highlight the result is a pending edit.
+
+#### GET /api/admin/highlights/<id>/alternatives
+Query `photo`, `limit` (1 to 10, default 5). Response `{"alternatives": [{"photo", "thumb", "full", "date", "place", "score"}]}`: unused photos of the same event first, then of the same year, best first.
+
+#### POST /api/admin/highlights/<id>/items
+Request `{"revision", "action", "photo", "with"?, "to"?}`. `replace` puts `with` (one of the alternatives) in place of `photo` and pins it; `remove` leaves `photo` out and fills its place with the next best photo; `pin` and `unpin` keep a photo through rebuilds or not; `move` puts it at index `to` (from 0); `cover` makes it the cover; `restore` takes it off the excluded list.
+
+#### POST /api/admin/highlights/<id>/approve
+Request `{"revision"}`. Publishes the current settings and photos to family members.
+
+#### POST /api/admin/highlights/<id>/discard
+Request `{"revision"}`. Drops pending edits and returns to the approved version.
+
+#### POST /api/admin/highlights/<id>/delete
+Request `{"revision"}`. Deletes the highlight. Photos are never touched. Response `{"ok": true}`.
+
+#### POST /api/admin/highlights/<id>/render
+Request `{"revision", "quality"}` (`1080p` or `4k`). Answers `503` until video export arrives in a later step. `POST .../render/stop` and `POST .../render/delete` answer `{"render"}`.
+
+#### GET /api/admin/highlights/<id>/video
+`404` until video export arrives.
 
 #### GET /api/admin/recognition/results
 Query `kind` (`people` or `pets`, default `people`). Response `{"revision", "scan", "members", "folds"}`.
