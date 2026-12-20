@@ -382,6 +382,16 @@ Selected faces ·	Вибрано облич ·
 All suggestions	Усі пропозиції
 Confirmed faces ·	Підтверджено облич ·
 Group	Група
+Photos shown ·	Показано фото ·
+Faces confirmed ·	Підтверджено облич ·
+Faces set aside ·	Відкладено як сторонні ·
+Faces returned to review ·	Повернуто на перевірку облич ·
+Name ruled out for faces ·	Відхилено ім’я для облич ·
+Faces moved to Later ·	Перенесено до «Пізніше» облич ·
+Left unchanged ·	Без змін ·
+Select one face per photo to confirm a name. Check faces ·	Щоб підтвердити ім’я, виберіть по одному обличчю на фото. Перевірте обличчя №
+Nothing was saved. Uncheck this face or set it aside. Face ·	Нічого не збережено. Зніміть позначку з цього обличчя або відкладіть його. Обличчя №
+Nothing was saved. Choose “Not sure” or refresh groups.	Нічого не збережено. Виберіть «Не знаю» або оновіть групи.
 Relatives	Родичі
 Friends	Друзі
 Pets	Тварини
@@ -593,7 +603,7 @@ Similar faces	Схожі обличчя
 Is this	Це
 Who is this?	Хто це?
 View full photo	Відкрити ціле фото
-A photo is unavailable. Refresh groups or uncheck it.	Фото недоступне. Оновіть групи або зніміть позначку.
+A photo is unavailable. Uncheck it or set it aside.	Фото недоступне. Зніміть позначку з нього або відкладіть його.
 Choose a person	Виберіть людину
 Choose a person or pet	Виберіть людину або тварину
 Suggested from confirmed pets	За підтвердженими фото тварин
@@ -601,6 +611,9 @@ Pet suggestions use only confirmed pets. You choose every name. Examples ·	Дл
 People review is not enabled on this server.	На цьому сервері перевірку облич не ввімкнено.
 Confirmed. Suggestions updated.	Підтверджено. Пропозиції оновлено.
 Review updated	Список оновлено
+Nothing was saved. Refresh groups to try again.	Нічого не збережено. Оновіть групи й повторіть спробу.
+Nothing was saved. Check your selection and confirm again.	Нічого не збережено. Перевірте вибрані обличчя та підтвердьте ще раз.
+Nothing was saved. The list changed. Review the latest suggestions before answering.	Нічого не збережено. Список змінився. Перегляньте оновлені підказки перед відповіддю.
 This group changed. Refresh groups before confirming.	Група змінилася. Оновіть групи перед підтвердженням.
 Confirmed selected faces	Підтверджено вибрані обличчя
 Set aside selected faces	Вибрані обличчя позначено як сторонні
@@ -806,7 +819,7 @@ Correct ·	Правильно ·
 Wrong ·	Помилок ·
 Uncertain ·	Невпевнених відповідей ·
 These results are preliminary. An uncertain answer cannot count as a correct match.	Це попередні результати. Невпевнену відповідь не зараховуємо як правильну.
-This face is unavailable. Refresh groups to check again.	Обличчя недоступне. Оновіть групи й повторіть спробу.
+This face is unavailable. Choose “Not sure” or refresh groups.	Це обличчя недоступне. Виберіть «Не знаю» або оновіть групи.
 Check ten faces at a time. Only you can add a name.	Перевіряйте по десять облич за раз. Лише ви можете додати ім’я.
 Start checking	Почати перевірку
 Close	Закрити

@@ -1601,6 +1601,10 @@ def migrate_faces(database,webroot,apply=False):
    if apply:save_position(db,index,face,photo,position,reason)
  return counts
 
+class UnavailableFace(FileExistsError):
+ # Keep a bad detection distinct from a stale revision. Neither can be saved.
+ pass
+
 class PeopleReview:
  """Use local similarity links for suggestions. Only an administrator can add a name."""
  def __init__(self,admin):
@@ -2184,12 +2188,16 @@ class PeopleReview:
    if rows:
     _,suggestion,ids,learned=rows[offset]
     tiles=[]
+    positions={}
     for i in ids:
      pid=self.frames[i][0]
+     # Only expose an ordinal within this card, never the source photo ID.
+     first=positions.setdefault(pid,len(tiles)+1)
      event,photo=self.visible[pid]
      tiles.append({'id':str(i),'date':photo.get('date',''),'place':photo.get('place') or event.get('place',''),'event':event.get('title',''),
                    **({'datePrecision':photo['datePrecision']} if photo.get('datePrecision') else {}),
                    'assigned':sorted(self.confirmed.get(pid,())),**({'awaitPeople':True} if photo.get('awaitPeople') else {})})
+     if first<len(tiles):tiles[-1]['samePhotoAs']=first
     result['card']={'member':suggestion,'learned':learned,'faces':tiles}
    return result
 
@@ -2242,10 +2250,15 @@ class PeopleReview:
       for i in ids:
        photo=self.frames[i][0]
        position,reason=old_position(index,i,photo,lambda k:self.admin.file_of(self.visible[k][1],'full'))
-       if reason:raise FileExistsError()
        previous=db.execute('SELECT photo,saved FROM person_face_link WHERE face=?',(i,)).fetchone()
        if previous and previous[0]!=photo:raise FileExistsError()
-       if not previous or not previous[1]:save_position(db,index,i,photo,position,None)
+       if reason:
+        # Only set aside the same indexed face. Never guess a position or
+        # attach a name or exclusion to an unverifiable detection.
+        if not index.execute('SELECT 1 FROM face WHERE id=? AND photo=?',(i,photo)).fetchone():raise FileExistsError()
+        if action not in ('later','dismiss'):raise UnavailableFace(str(i))
+        if not previous:save_position(db,index,i,photo,None,reason)
+       elif not previous or not previous[1]:save_position(db,index,i,photo,position,None)
     if view=='checks':
      stat=self.path.stat()
      if (stat.st_ino,stat.st_size,stat.st_mtime_ns)!=expected[0][1:4]:raise FileExistsError()
@@ -5248,7 +5261,9 @@ class Handler(BaseHTTPRequestHandler):
     offset=query.get('offset',['0'])[0]
     if not offset.isascii() or not offset.isdigit() or len(offset)>8:raise ValueError('Invalid request')
     return self.reply(200,admin.people.state(query.get('view',['next'])[0],query.get('person',[''])[0],int(offset)),robots)
-   if method=='POST' and path=='/api/admin/people/decide':return self.reply(200,admin.people.change(payload),robots)
+   if method=='POST' and path=='/api/admin/people/decide':
+    try:return self.reply(200,admin.people.change(payload),robots)
+    except UnavailableFace as e:return self.reply(409,{'unavailableFace':str(e)},robots)
    face=re.fullmatch(r'/api/admin/people/([0-9]{1,19})/(crop|picture)',path)
    if method=='GET' and face:
     body=admin.people.picture(int(face[1]),face[2]=='picture')

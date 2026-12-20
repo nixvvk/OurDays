@@ -3029,6 +3029,94 @@ class PeopleReviewTests(AdminBase):
   self.assertEqual(self.request(self.route+'?view=checks')[0],409)
   self.assertEqual(self.request(self.route+'?view=start')[1]['view'],'guided')
 
+ def test_review_marks_two_faces_in_one_photo_without_sharing_its_id(self):
+  self.index()
+  with opened(self.people.path) as db:
+   db.execute('DELETE FROM edge')
+   db.execute('DELETE FROM face WHERE id=3')
+   db.execute("UPDATE face SET photo='photo-a',x=.6 WHERE id=2")
+   db.execute("UPDATE image SET detections=2 WHERE photo='photo-a'")
+  self.login()
+  state=self.request(self.route)[1]
+  first,second=state['card']['faces']
+  self.assertNotIn('samePhotoAs',first)
+  self.assertEqual(second['samePhotoAs'],1)
+  self.assertNotIn('photo-a',json.dumps(state['card']))
+  self.step(state,'confirm',[first['id'],second['id']],'anna',status=400)
+  self.step(state,'confirm',[second['id']],'anna')
+  remaining=self.request(self.route)[1]
+  self.assertEqual([f['id'] for f in remaining['card']['faces']],[first['id']])
+  self.assertIn('anna',remaining['card']['faces'][0]['assigned'])
+  self.step(remaining,'confirm',[first['id']],'anna',status=400)
+  self.step(remaining,'later',[first['id']])
+  self.people.queue_key=None
+  for route in (self.route,self.route+'?view=people'):
+   self.assertIsNone(self.request(route)[1]['card'])
+  later=self.request(self.route+'?view=later')[1]
+  self.assertEqual([f['id'] for f in later['card']['faces']],[first['id']])
+  with opened(self.server.store.db) as db:
+   self.assertCountEqual(db.execute('SELECT face,action,member FROM person_choice').fetchall(),
+                         [(int(second['id']),'confirm','anna'),(int(first['id']),'later','')])
+
+ def test_unavailable_face_rolls_back_the_batch_and_allows_explicit_retry(self):
+  self.index()
+  with opened(self.people.path) as db:
+   db.execute('UPDATE face SET x=-1 WHERE id=2')
+  self.login()
+  state=self.request(self.route)[1]
+  failed=self.step(state,'confirm',['1','2'],'anna',status=409)
+  self.assertEqual(failed,{'unavailableFace':'2'})
+  with opened(self.server.store.db) as db:
+   for table in ('person_choice','person_face_link','person_face'):
+    self.assertEqual(db.execute('SELECT count(*) FROM '+table).fetchone(),(0,))
+  saved=self.step(state,'confirm',['1'],'anna')
+  self.assertEqual(saved['examples']['anna'],1)
+  self.assertNotIn('unavailableFace',self.step(state,'confirm',['1'],'anna',status=409))
+  self.assertEqual(self.request(self.route)[1]['examples']['anna'],1)
+
+ def test_unavailable_suggestion_cannot_rule_out_a_name_but_can_be_postponed(self):
+  self.index()
+  with opened(self.people.path) as db:
+   db.execute('UPDATE face SET x=-1 WHERE id=3')
+  self.login()
+  self.step(self.request(self.route)[1],'confirm',['1'],'anna')
+  route=self.route+'?person=anna'
+  first=self.request(route)[1]
+  self.assertEqual(self.step(first,'reject',['3'],'anna',409),{'unavailableFace':'3'})
+  self.step(first,'later',['3'])
+  self.assertIsNone(self.request(route)[1]['card'])
+  with opened(self.server.store.db) as db:
+   self.assertEqual(db.execute('SELECT count(*) FROM person_exclusion').fetchone(),(0,))
+
+ def test_unavailable_face_can_leave_the_queue_without_naming_or_a_fake_position(self):
+  self.index()
+  with opened(self.people.path) as db:
+   db.execute('DELETE FROM edge')
+   db.execute('DELETE FROM face WHERE id!=1')
+   db.execute('UPDATE face SET x=-1')
+  self.login()
+  groups=self.route+'?view=people'
+  first=self.request(groups)[1]
+  self.assertEqual(first['total'],1)
+  self.assertEqual(self.step(first,'confirm',['1'],'anna',409),{'unavailableFace':'1'})
+  self.assertEqual(self.step(first,'later',['1'])['total'],0)
+  self.people.queue_key=None
+  self.assertIsNone(self.request(groups)[1]['card'])
+  later=self.request(self.route+'?view=later')[1]
+  self.assertEqual([f['id'] for f in later['card']['faces']],['1'])
+  self.step(later,'dismiss',['1'])
+  self.assertIsNone(self.request(groups)[1]['card'])
+  self.assertIsNone(self.request(self.route+'?view=later')[1]['card'])
+  done=self.request(self.route+'?view=done')[1]
+  self.assertEqual([f['id'] for f in done['card']['faces']],['1'])
+  with opened(self.server.store.db) as db:
+   self.assertEqual(db.execute('SELECT saved,reason FROM person_face_link').fetchall(),[(None,'no_detection')])
+   self.assertEqual(db.execute('SELECT count(*) FROM person_face').fetchone(),(0,))
+   self.assertEqual(db.execute('SELECT action,member FROM person_choice').fetchall(),[('dismiss','')])
+  self.step(done,'undo')
+  self.assertEqual(self.request(self.route+'?view=later')[1]['total'],1)
+  self.assertIsNone(self.request(groups)[1]['card'])
+
  def test_one_directory_browses_named_unnamed_and_postponed_groups(self):
   self.round_gallery()
   with opened(self.people.path) as db:

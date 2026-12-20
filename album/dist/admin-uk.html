@@ -53,7 +53,10 @@
   <div id="check-report" hidden></div>
   <div class="round-links"><button type="button" class="primary" id="round-verify" hidden>Перевірити точність і автоназивання</button><button type="button" class="text-button" id="round-find" hidden>Знайти іншого родича</button><a class="text-button" id="round-documents" href="?sort=document#admin-held" hidden>Далі · Перевірити документи</a><a id="round-open" href="/uk.html" hidden>Відкрити альбом</a><button type="button" class="primary" data-people-action="advance" id="round-advance" hidden></button></div>
  </section>
+ <p id="people-saved" role="status"></p>
+ <p id="people-retry" role="alert"></p>
  <div class="people-panel">
+  <p class="muted" id="people-position"></p>
   <p id="people-source" class="eyebrow"></p>
   <h2 id="people-question" tabindex="-1"></h2>
   <p class="muted" id="people-help">Зніміть позначки з інших людей. Відкрийте ціле фото, щоб роздивитися виділене обличчя.</p>
@@ -71,6 +74,7 @@
    <small>Виберіть «Ні», щоб відхилити запропоноване ім’я. Виберіть «Не знаю», щоб повернутися пізніше.</small>
   </div>
   <div id="people-actions">
+   <p id="people-conflict" role="alert"></p>
    <form id="relative-add" hidden>
     <label>Ім’я нового родича <input type="text" name="relative" maxlength="40" required autocomplete="off"></label>
     <label>Група <select name="group"><option value="relatives" selected>Родичі</option><option value="family">Родина</option><option value="friends">Друзі</option></select></label>
