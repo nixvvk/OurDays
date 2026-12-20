@@ -13,7 +13,14 @@ The admin page (`/admin.html`, Ukrainian `/admin-uk.html`) is where an administr
 
 ## Finding a tool
 
-In **Events & trips**, open **Find an event in the album**, select a year and filter the visible events by title, type or date. Show more loads the next 24 links. The event opens in the album editor with the year and language preserved. Stacks have an event link too. The list is separate from **Photos to decide**. Expand **Homes and trips** to edit home periods and preview changes to grouping. The preview does not apply itself.
+If you leave while editing home places, grouping rules, album settings or a music track, choose **Cancel** to keep editing. **Discard changes** leaves your saved data intact. A grouping preview takes effect only after you apply it.
+
+To start a **Highlight**, choose people or pets and build a private draft. Expand **Dates, music, playback and titles** for more control. If you have unsaved choices, cancel the exit prompt to finish your draft before opening Music. Only approval changes what the family sees.
+
+In **Change history**, filter the recent activity table by its displayed text. The imports list above it has its own pages. **Open tool** leads to the relevant screen. It does not undo an action. Open **Experimental tools** after the settings form to see which local readers are ready.
+
+
+In **Events & trips**, open **Find an event in the album**, select a year and filter the visible events by title, type or date. If the title already contains the event’s date range, the second line shows just the photo count. Searching still uses the dates. Show more loads the next 24 links. The event opens in the album editor with the year and language preserved. Stacks have an event link too. The list is separate from **Photos to decide**. Expand **Homes and trips** to edit home periods and preview changes to grouping. The preview does not apply itself.
 
 
 In **People**, open **Compare with a confirmed photo** for a suggested name with examples. The album looks for a different visible face among the most recent 24 confirmed photos. The example is separate from the selection. **Round details** shows progress and the reason for the question. **Results** is for revisiting earlier answers. Each Training topic links to its review tool. Open **How suggestions are made** for background information.

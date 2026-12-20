@@ -29,7 +29,7 @@ function showLogin(message=''){
  petPanel=null;petSelection.clear();$('#pet-new').value='';$('#pet-form').hidden=true;
  for(const id of ['pet-queue','pet-assigned','pet-skipped','pet-strangers','pet-examples','pet-choice'])$('#'+id).replaceChildren();
  closeViewer();documentsHidden=null;documentsPicked.clear();$('#documents-hidden-list')?.replaceChildren();
- resetPhotoCounts();resetEventSearch();
+ resetPhotoCounts();resetEventSearch();$('#activity-query').value='';$('#activity-count').textContent='';
  navigation++;activeTool='';familyChecked=false;clearTurns();summaryLibrary=null;summaryPrivacy=null;summaryData=null;
  tabRequest?.abort();tabRequest=null;
  heldRequest?.abort();
@@ -44,7 +44,7 @@ function showLogin(message=''){
  }
  clearTimeout(importPoll);importSession++;processingFailures=[];renderRunProgress([]);renderProcessing(null);
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);clearTimeout(overviewScanTimer);
- peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
+ savedForm=null;peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
  resetCoversTraining();
  heldOffset=0;heldKind='all';coverState=null;coverOpen=0;seriesContinue=0;seriesShown='';seriesKeep.clear();held=null;review=null;data=null;
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
@@ -178,6 +178,25 @@ $('#hidden-filters').addEventListener('click',event=>{
  hiddenReason=key;picked.clear();$('#admin-years').replaceChildren();render();
  $('#hidden-filters [aria-pressed="true"]')?.focus({preventScroll:true});
 });
+function activityLink(action){
+ const target={'homes-place':'homes','trip-later':'homes','homes-edit':'homes','dates-apply':'dates',
+  'event-cover':'covers','stack-auto':'stacks','stack-cover':'stacks','series-different':'series',
+  'person-confirm':'people','person-reject':'people','person-later':'people','held-add':'held','held-many':'held',
+  'backup-run':'backup','backup-folder':'backup',settings:'settings',members:'members'}[action];
+ if(typeof target!=='string'||!tools.has(target)||tools.get(target).hidden)return '';
+ return ' <a class="log-link" href="'+(target==='people'?'?people=1':'#admin-'+target)+'">Відкрити інструмент</a>';
+}
+function filterActivity(){
+ const q=$('#activity-query').value?.trim().toLocaleLowerCase(Locale.locale)||'';
+ const rows=document.querySelectorAll('#admin-log tr[data-entry]');
+ let count=0;
+ for(const row of rows){
+  row.hidden=!!q&&![...row.cells].some(cell=>cell.textContent.toLocaleLowerCase(Locale.locale).includes(q));
+  if(!row.hidden)count++;
+ }
+ $('#activity-count').textContent=q?count+' / '+rows.length:'';
+}
+$('#activity-query').addEventListener('input',filterActivity);
 function render(){
  events=new Map();for(const y of data?.years||[])for(const e of y.events)events.set(e.id,e);
  // The service returns a shared snapshot. Only build the requested panel.
@@ -199,7 +218,8 @@ function render(){
  const removed=data.removedEvents||[];$('#admin-removed').hidden=!removed.length;
  $('#admin-removed-list').innerHTML=removed.map(e=>`<section class="admin-event" data-removed="${esc(e.id)}"><div class="admin-event-head"><h3>${esc(Locale.content(e.title)||'Без назви')}</h3><button type="button" class="admin-restore" data-restore-removed>Повернути подію</button></div><p>${esc(removedDetail(e))}</p></section>`).join('');
  }else if(activeTool==='history'){
- $('#admin-log').innerHTML=(data?.log||[]).map(l=>`<tr><td>${esc(new Date(l.at).toLocaleString(Locale.locale))}</td><td>${esc(l.admin||'')}</td><td>${esc(actionName(l))}</td><td>${esc(Locale.content(l.eventTitle||events.get(l.event)?.title||l.event))}</td><td>${esc(l.action==='scene-auto'?'Фото у стосах · '+l.photo:l.action==='members'?l.photo.replace(/added: /g,logWords[0]).replace(/removed: /g,logWords[1]).replace(/changed: /g,logWords[2]).replace('order',logWords[3]):l.action==='settings'?l.photo.split(', ').map(k=>settingNames[k]||k).join(', '):l.photo)}</td></tr>`).join('')||'<tr><td colspan="5">Записів поки немає.</td></tr>';
+ $('#admin-log').innerHTML=(data?.log||[]).map(l=>`<tr data-entry><td>${esc(new Date(l.at).toLocaleString(Locale.locale))}</td><td>${esc(l.admin||'')}</td><td>${esc(actionName(l))}${activityLink(l.action)}</td><td>${esc(Locale.content(l.eventTitle||events.get(l.event)?.title||l.event))}</td><td>${esc(l.action==='scene-auto'?'Фото у стосах · '+l.photo:l.action==='members'?l.photo.replace(/added: /g,logWords[0]).replace(/removed: /g,logWords[1]).replace(/changed: /g,logWords[2]).replace('order',logWords[3]):l.action==='settings'?l.photo.split(', ').map(k=>settingNames[k]||k).join(', '):l.photo)}</td></tr>`).join('')||'<tr><td colspan="5">Записів поки немає.</td></tr>';
+ filterActivity();
  }
 }
 function removedDetail(e){
@@ -731,6 +751,25 @@ function resetEventSearch(){
  $('#event-period').replaceChildren();$('#event-links').replaceChildren();
  $('#event-status').textContent='';$('#event-more').hidden=true;
 }
+// Match the album's generated day span against the actual event. A custom
+// title can mention a different day. Always keep the full date searchable.
+const indexMonth=new Intl.DateTimeFormat('en-GB',{month:'long',timeZone:'UTC'});
+function titleHasDates(title,event,date){
+ const suffix=title.split(' · ').pop().trim();
+ if(suffix===date)return true;
+ const {start:a,end:b=a}=event;
+ if(!a||['unknown','year'].includes(event.datePrecision)||!/^\d{4}-\d{2}-\d{2}$/.test(a)||!b)return false;
+ const end=b.slice(0,10),last=new Date(end),first=new Date(a);
+ if(!Number.isFinite(+first)||!Number.isFinite(+last))return false;
+ const single=a===end,iso=single?a:a+' — '+end;
+ if(suffix===iso)return true;
+ const day=d=>d.getUTCDate()+' '+indexMonth.format(d);
+ const full=d=>day(d)+' '+d.getUTCFullYear();
+ const span=single?full(first):
+  a.slice(0,7)===end.slice(0,7)?first.getUTCDate()+'–'+full(last):
+  (a.slice(0,4)===end.slice(0,4)?day(first):full(first))+' — '+full(last);
+ return suffix===span||suffix===Locale.content(span);
+}
 function indexEvents(events){
  const rows=[];
  for(const event of events){
@@ -738,8 +777,10 @@ function indexEvents(events){
   const hidden=new Set(event.hiddenPhotos||[]);
   const count=event.photos?.filter(photo=>!hidden.has(photo.id)&&!photo.hidden).length;
   if(!count)continue;
-  rows.push({id:event.id,title:Locale.eventTitle(event)||'Без назви',kind:event.shortTrip?'Коротка подорож':event.kind==='trip'?'Поїздка':'Подія',
-   count,start:event.start||'',date:fmtPhotoDate(event)+(event.end&&event.end!==event.start&&event.datePrecision!=='year'?' – '+fmt(event.end):'')});
+  const title=Locale.eventTitle(event)||'Без назви';
+  const date=fmtPhotoDate(event)+(event.end&&event.end!==event.start&&event.datePrecision!=='year'?' – '+fmt(event.end):'');
+  rows.push({id:event.id,title,kind:event.shortTrip?'Коротка подорож':event.kind==='trip'?'Поїздка':'Подія',
+   count,start:event.start||'',date,subtitle:titleHasDates(title,event,date)?'':date});
  }
  return rows.sort((a,b)=>b.start.localeCompare(a.start));
 }
@@ -750,7 +791,7 @@ function drawEventSearch(more=false){
  const start=more?eventSearch.shown:0,end=Math.min(start+24,rows.length);
  const box=$('#event-links');
  if(!more)box.replaceChildren();
- const links=rows.slice(start,end).map(e=>`<a href="${esc(eventReturnLink(eventSearch.year,e.id))}"><span><strong>${esc(e.title)}</strong><small>${esc(e.date)} · ${photoWord(e.count)}</small></span><span>${esc(e.kind)} ›</span></a>`).join('');
+ const links=rows.slice(start,end).map(e=>`<a href="${esc(eventReturnLink(eventSearch.year,e.id))}"><span><strong>${esc(e.title)}</strong><small>${e.subtitle?esc(e.subtitle)+' · ':''}${photoWord(e.count)}</small></span><span>${esc(e.kind)} ›</span></a>`).join('');
  box.insertAdjacentHTML('beforeend',links);
  if(more)box.children[start]?.focus();
  eventSearch.shown=end;
@@ -929,7 +970,7 @@ async function loadHomes(){
  catch(err){if(isAbortError(err)||version!==navigation)return;if(err.status!==404)throw err;next={available:false}}
  if(version!==navigation)return;
  homesState=next;
- renderHomes();
+ renderHomes();rememberForm('homes');
  if(next.available!==false)await loadTripQueue();
  if(version===navigation)$('#home-rules').open=!tripQueue?.total;
 }
@@ -1029,6 +1070,7 @@ async function applyHomes(){
   homesState={...homesState,homes:preview.homes,grouping:preview.grouping,undo:result.undo||null};
   clearHomesPreview();
   $('#homes-undo').hidden=!homesState.undo;
+  rememberForm('homes');
   toast(`Групування оновлено. Подій тепер: ${result.after}.`);
   await loadTripQueue();
   if($('#event-index').open)$('#event-refresh').click();
@@ -1316,7 +1358,7 @@ function hasTurnDrafts(){
  return !!(turnView?.drafts?.size||turnView?.busy);
 }
 window.addEventListener('beforeunload',event=>{
- if(hasTurnDrafts()||(activeTool==='members'&&editingFamily)){event.preventDefault();event.returnValue=''}
+ if(hasTurnDrafts()||formDraft()||highlightDraft()||(activeTool==='members'&&editingFamily)){event.preventDefault();event.returnValue=''}
 });
 async function discardTurns(){
  if(turnView?.busy)return false;
@@ -3490,7 +3532,7 @@ async function loadSettings(){
  const version=navigation;
  const next=await api('/api/admin/settings',undefined,tabSignal());
  if(version!==navigation)return;
- settings=next;renderSettings();
+ settings=next;renderSettings();rememberForm('settings');
 }
 $('#settings-form').onsubmit=async ev=>{
  ev.preventDefault();const f=ev.target;
@@ -3498,12 +3540,12 @@ $('#settings-form').onsubmit=async ev=>{
  const validDesign=designList().includes(pickedDesign)?pickedDesign:'light';
  const body={design:validDesign,festive:validDesign==='christmas'};
  for(const key of ['title','caption','uploadNote']){body[key]={};for(const l of settings.site.languages)body[key][l]=f.elements[key+'.'+l].value}
- try{const r=await api('/api/admin/settings',body);toast(r.changed.length?'Налаштування збережено':'Змін немає');await load()}catch(err){$('#settings-error').textContent=err.message}
+ try{const r=await api('/api/admin/settings',body);rememberForm('settings');toast(r.changed.length?'Налаштування збережено':'Змін немає');await load()}catch(err){$('#settings-error').textContent=err.message}
 };
 $('#settings-reset').onclick=async()=>{
  if(!await askAdmin('settings','Скинути налаштування альбому?','Повернути початкові',
   'Назва альбому, підписи й оформлення повернуться до початкових налаштувань.',{danger:true}))return;
- try{await api('/api/admin/settings/reset',{});toast('Налаштування повернуто до початкових');await load()}catch(err){$('#settings-error').textContent=err.message}};
+ try{await api('/api/admin/settings/reset',{});rememberForm('settings');toast('Налаштування повернуто до початкових');await load()}catch(err){$('#settings-error').textContent=err.message}};
 let family=null;
 const MEMBER_GROUPS=['family','relatives','friends','pets'];
 const MEMBER_GROUP_LABELS={family:'Родина',relatives:'Родичі',friends:'Друзі',pets:'Тварини'};
@@ -4133,6 +4175,14 @@ function message(text,retry=false){
 }
 $('#care-state button').onclick=()=>openTool(true);
 $('#care-refresh').onclick=()=>openTool(true);
+// A cached document can outlive an admin session in another tab.
+// Keep it out of view until the normal session check has run again.
+window.addEventListener('pagehide',event=>{
+ if(event.persisted){closeViewer();workspace.hidden=true;$('#admin-bar').hidden=true}
+});
+window.addEventListener('pageshow',event=>{
+ if(event.persisted){showLogin();location.reload()}
+});
 window.addEventListener('popstate',followAddress);
 window.addEventListener('hashchange',followAddress);
 
@@ -6341,6 +6391,68 @@ $('#music-list').onclick=async event=>{
   if(row.isConnected)musicWrite('/'+row.dataset.track+'/delete',{},'Композицію видалено',row);
  }
 };
+// The same editor submits both the short and detailed versions. Keep all
+// settings inside the form so keyboard validation and playlist controls work.
+function prepareHighlightForm(){
+ const form=$('#hl-form');
+ if(!form||form.dataset.prepared)return;
+ form.dataset.prepared='yes';
+ const fields=[...form.querySelectorAll(':scope > .hl-box')];
+ if(fields.length<2)return;
+ const extra=document.createElement('details');
+ extra.className='highlight-options';
+ extra.innerHTML='<summary>Дати, музика, відтворення й назви</summary>';
+ extra.open=!!form.elements.from?.value||!!form.elements.to?.value||!!form.querySelector('[name=person]:checked');
+ fields[0].after(extra);
+ extra.append(...fields.slice(1));
+ form.addEventListener('invalid',ev=>{if(extra.contains(ev.target))extra.open=true},true);
+}
+if(typeof MutationObserver!=='undefined'){
+ new MutationObserver(prepareHighlightForm).observe($('#highlight-screen'),{childList:true});
+}
+// Only compare the visible editor's fields, in memory. A search term or
+// a proposed match is not a change to the saved grouping rules.
+let savedForm=null;
+function formValues(tool){
+ const selector=tool==='settings'?'#settings-form input':
+  '#homes-list input:not([name=homeFind]),#homes-form .homes-rules input';
+ return JSON.stringify([...document.querySelectorAll(selector)].map(field=>[
+  field.name,field.type==='checkbox'||field.type==='radio'?field.checked:field.value
+ ]));
+}
+function rememberForm(tool){
+ if(activeTool===tool)savedForm=formValues(tool);
+}
+function formDraft(){
+ if(activeTool==='music'){
+  return [...document.querySelectorAll('#music-add input,#music-list form:not([hidden]) input')].some(input=>
+   input.type==='file'?input.files?.length:input.value!==input.defaultValue);
+ }
+ return savedForm!==null&&['homes','settings'].includes(activeTool)&&formValues(activeTool)!==savedForm;
+}
+function leaveForm(){
+ if(!formDraft())return true;
+ const text=activeTool==='music'?'Після виходу потрібно буде знову вибрати аудіофайл і ввести незбережені дані про композицію.':
+  activeTool==='homes'?'Ви втратите незбережені зміни місць проживання та правил групування. Збережуться лише застосовані зміни.':
+  'Ви втратите незбережені зміни тексту й оформлення альбому.';
+ return askAdmin(activeTool,'Відкинути незбережені зміни?','Відкинути зміни',text,{danger:true});
+}
+function highlightDraft(){
+ return activeTool==='highlights'&&$('#hl-form')?.dataset?.changed==='yes';
+}
+function markHighlightChange(ev){
+ if(!ev.target.closest('#hl-form')||ev.target.name==='search')return;
+ $('#hl-form').dataset.changed='yes';
+}
+$('#highlight-screen').addEventListener('input',markHighlightChange);
+$('#highlight-screen').addEventListener('click',ev=>{
+ if(ev.target.closest('[data-hl="add-track"],[data-hl="drop"],[data-hl="earlier"],[data-hl="later"]'))markHighlightChange(ev);
+},true);
+async function leaveHighlight(){
+ if(!highlightDraft())return true;
+ return askAdmin('highlights','Відкинути незбережені налаштування добірки?','Відкинути зміни',
+  'Натисніть «Скасувати», щоб спочатку завершити чернетку. Якщо вийдете, незбережений вибір і список відтворення буде втрачено.',{danger:true});
+}
 async function leaveProfiles(){
  if(activeTool!=='members'||!editingFamily)return true;
  const discard=await askAdmin('members','Відкинути незбережені зміни профілів?','Відкинути зміни','Натисніть «Скасувати», щоб залишитися тут і зберегти список родини.',{danger:true});
@@ -6354,11 +6466,11 @@ async function openTool(move=false){
  if(confirmingNavigation)return;
  closeViewer();
  const rotations=activeTool==='turns'&&hasTurnDrafts();
- if(rotations||(activeTool==='members'&&editingFamily)){
+ if(rotations||formDraft()||highlightDraft()||(activeTool==='members'&&editingFamily)){
   const here=activeTool;
   confirmingNavigation=true;
   try{
-   const leave=await (rotations?discardTurns():leaveProfiles());
+   const leave=await (rotations?discardTurns():here==='highlights'?leaveHighlight():here==='members'?leaveProfiles():leaveForm());
    if(activeTool!==here)return;
    if(!leave){history.replaceState(null,'',displayedAddress||'#admin-'+here);return}
    if(rotations)turnView?.drafts.clear();
@@ -6383,9 +6495,13 @@ async function openTool(move=false){
  if(key==='held'&&['document','sensitive'].includes(reviewParams.get('sort'))){
   heldKind=reviewParams.get('sort');heldOffset=0;heldChecked.clear();heldSelected.clear();
  }
+ savedForm=null;
  if(activeTool==='homes')resetEventSearch();
  if(changed&&activeTool==='hidden'){
   hiddenReason='all';picked.clear();$('#admin-years').replaceChildren();$('#hidden-filters').replaceChildren();
+ }
+ if(changed&&activeTool==='accounts'){
+  for(const form of document.querySelectorAll('#admin-accounts form'))form.reset();
  }
  if(changed&&activeTool==='review'){
   review=null;reviewPicked.clear();$('#admin-review-list').replaceChildren();
@@ -6659,7 +6775,7 @@ $('#bar-clear').onclick=()=>{for(const c of document.querySelectorAll('#admin-ye
 $('#admin-years').addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(b)confirmAction(b.dataset.act,b.dataset.act==='restore-event'?b.closest('[data-event]').dataset.event:b.closest('[data-photo]').dataset.photo)});
 $('#admin-login').onsubmit=async ev=>{ev.preventDefault();const f=ev.target;$('#login-error').textContent='';try{await api('/api/admin/login',byName?{name:f.elements.name.value,password:f.elements.password.value}:{password:f.elements.password.value});f.elements.password.value='';await load()}catch(err){$('#login-error').textContent=err.message}};
 $('#admin-logout').onclick=async()=>{
- if(!await discardTurns()||!await leaveProfiles())return;
+ if(!await discardTurns()||!await leaveProfiles()||!await leaveHighlight()||!await leaveForm())return;
  try{await api('/api/admin/logout',{});showLogin('Ви вийшли.')}
  catch{showLogin('Не вдалося підтвердити вихід. Перевірте з’єднання й повторіть спробу.')}
 };

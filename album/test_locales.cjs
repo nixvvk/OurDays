@@ -4703,6 +4703,22 @@ for(const lang of ['en','uk']){
 }
 
 for(const lang of ['en','uk']){
+ test(lang+' event links show the actual date once and keep it searchable',()=>{
+  const {ctx}=adminPage(lang);
+  const event={id:'a',titleSource:'auto',start:'2025-03-01',photos:[{id:'p'}]};
+  const row=fields=>ctx.indexEvents([{...event,...fields}])[0];
+  for(const [title,end] of [['1 March 2025','2025-03-01'],['1–3 March 2025','2025-03-03'],
+   ['1 March — 2 April 2025','2025-04-02'],['1 March 2025 — 2 January 2026','2026-01-02']]){
+   const item=row({title:'Hill · '+title,end});
+   assert.equal(item.subtitle,'');
+   assert.match(item.date,/2025/);
+   assert.ok(item.title.endsWith('2025')||item.title.endsWith('2026'));
+  }
+  const changed=row({title:'Hill · 2 March 2025',titleSource:'person'});
+  assert.equal(changed.title,'Hill · 2 March 2025');
+  assert.equal(changed.subtitle,changed.date);
+  assert.ok(row({title:'Hill'}).subtitle);
+ });
  test(lang+' event lookup keeps simultaneous cards separate and excludes hidden items',()=>{
   const {ctx}=adminPage(lang);
   const event={id:'a',title:'Spring',start:'2025-03-01',photos:[{id:'p'},{id:'q'}],hiddenPhotos:['p']};
@@ -4715,3 +4731,38 @@ for(const lang of ['en','uk']){
   assert.match(ctx.stackLink({event:'a b',date:''}),/year=unknown#event=a%20b/);
  });
 }
+
+for(const lang of ['en','uk']){
+ test(lang+' the activity log links to tools without inventing an undo',()=>{
+  const {ctx}=adminPage(lang);
+  assert.match(ctx.activityLink('dates-apply'),/href="#admin-dates"/);
+  assert.match(ctx.activityLink('person-confirm'),/href="\?people=1"/);
+  assert.equal(ctx.activityLink('delete'),'');
+  assert.equal(ctx.activityLink('login'),'');
+ });
+}
+
+for(const lang of ['en','uk'])test(lang+' leaving an edited form protects only unsaved changes',()=>{
+ const {ctx}=adminPage(lang);
+ const rows=[{name:'homeLat',type:'text',value:'12.75'},{name:'weeklyHomeGroups',type:'checkbox',checked:true}];
+ ctx.document.querySelectorAll=()=>rows;
+ vm.runInContext("activeTool='homes'",ctx);
+ ctx.rememberForm('homes');
+ assert.equal(ctx.formDraft(),false);
+ rows[0].value='-2.25';
+ assert.equal(ctx.formDraft(),true);
+ ctx.rememberForm('homes');
+ assert.equal(ctx.formDraft(),false);
+ rows[1].checked=false;
+ assert.equal(ctx.formDraft(),true);
+ vm.runInContext("activeTool='music'",ctx);
+ const track={type:'text',value:'New track',defaultValue:''},file={type:'file',files:[]};
+ ctx.document.querySelectorAll=()=>[track,file];
+ assert.equal(ctx.formDraft(),true);
+ track.value='';
+ assert.equal(ctx.formDraft(),false);
+ file.files=[{}];
+ assert.equal(ctx.formDraft(),true);
+ vm.runInContext("activeTool='history'",ctx);
+ assert.equal(ctx.formDraft(),false);
+});
