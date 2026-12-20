@@ -1123,3 +1123,7 @@ img[data-full]{cursor:zoom-in}
  #admin-highlights .hl-check{min-height:44px}
  #admin-highlights .hl-bar>label{flex:1 1 100%}
 }
+/* Find a home by name: suggestions from the album's own place list. */
+.home-find{position:relative;margin-bottom:.75rem}.home-find label{display:block}
+.home-find-options{list-style:none;margin:.25rem 0 0;padding:.25rem 0;border:1px solid var(--line);border-radius:.5rem;background:var(--surface);max-height:15rem;overflow:auto;box-shadow:0 6px 18px var(--shadow-confirm-sm)}
+.home-find-options li{padding:.45rem .75rem;cursor:pointer}.home-find-options li:hover,.home-find-options li:focus{background:var(--surface-hover);outline:none}

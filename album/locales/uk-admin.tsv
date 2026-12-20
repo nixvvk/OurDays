@@ -922,7 +922,6 @@ Undid grouping change	Скасовано зміну групування
 Home place	Дім
 Home label	Назва дому
 Place name (optional)	Місце (необов’язково)
-Paste both coordinates from Google Maps into either field. Put latitude first.	Вставте обидві координати з Google Карт у будь-яке з цих полів. Першою має бути широта.
 Leave dates blank for an open start or end.	Якщо період не має початку чи кінця, залиште відповідну дату порожньою.
 Latitude	Широта
 Longitude	Довгота
@@ -1587,3 +1586,6 @@ Verification paused. The album only suggests and hides nothing by itself until i
 : suggestions only, nothing is hidden by itself yet.	: лише підказки, поки нічого не приховано автоматично.
 Show in the album and on TV	Показувати в альбомі та на ТБ
 Off: the album still recognises this person and you can use them in highlights, but they are not in the album’s people filter or on TV.	Вимкнено: альбом і далі розпізнає цю людину, і її можна брати в добірки, але її немає у фільтрі людей альбому і на ТБ.
+Find the place by name	Знайти місце за назвою
+City, region or island	Місто, регіон чи острів
+Pick the place by name above, or paste both coordinates from Google Maps into either field. Put latitude first.	Виберіть місце за назвою вище або вставте обидві координати з Google Maps у будь-яке поле. Спершу широта.

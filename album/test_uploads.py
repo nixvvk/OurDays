@@ -854,6 +854,35 @@ class HTTPUploadTests(unittest.TestCase):
    with urllib.request.urlopen(urllib.request.Request(self.url+path,data=body,headers=headers)) as r:return r.status,r.read()
   except urllib.error.HTTPError as e:
    with e:return e.code,e.read()
+ def test_a_place_chosen_by_name_locates_photos_without_their_own(self):
+  # An invented country and a second photo of the existing event that has no location.
+  (self.web/'world.json').write_text(json.dumps({'features':[{'properties':{'name':'Oceania'},'geometry':{'type':'Polygon','coordinates':[[[-31,9],[-29,9],[-29,11],[-31,11],[-31,9]]]}}]}),encoding='utf-8')
+  loose={**self.event['photos'][0],'id':'loose-photo','date':'2025-07-18T13:00:00'};[loose.pop(k) for k in ('lat','lon','country')]
+  (self.web/'assets/year2.json').write_text(json.dumps({'events':[{**self.event,'photos':self.event['photos']+[loose]}]}),encoding='utf-8')
+  (self.web/'assets/manifest2.json').write_text(json.dumps({'schema':2,'years':[{'year':'2025','url':'/assets/year2.json'}]}),encoding='utf-8')
+  (self.web/'index.html').write_text('<html data-album-url="/assets/manifest2.json">',encoding='utf-8')
+  photos=lambda:{p['id']:p for e in json.loads(self.req('/api/library/year/2025')[1])['events'] for p in e['photos']}
+  self.assertNotIn('lat',photos()['loose-photo'])
+  # Only an administrator searches; the list ships with the album.
+  from hosting import trip_places;from unittest.mock import patch
+  made_up=trip_places.Gazetteer({'cities':[['Seaside','',10.0,-30.0,'XA','01',50000]],'regions':{'XA.01':['Coastland','']}})
+  with patch.object(trip_places,'gazetteer',lambda path=None:made_up):
+   self.assertEqual(self.req('/api/admin/places?q=Seas')[0],401)
+   status,body=self.req('/api/admin/places?q=Seas',headers={'Cookie':admin_cookie(self.server)});self.assertEqual(status,200)
+  self.assertEqual(json.loads(body)['places'],[{'kind':'city','name':'Seaside','nameUk':'','region':'Coastland','regionUk':'','country':'Oceania','lat':10.0,'lon':-30.0}])
+  for bad in ({'lat':95,'lon':0},{'lat':'10','lon':0},{'lat':10},{'lat':10,'lon':0,'x':1},{'lat':True,'lon':0},[10,0]):
+   self.assertEqual(self.req('/api/admin/events/base-event',{'revision':0,'placeAt':bad})[0],400,bad)
+  status,body=self.req('/api/admin/events/base-event',{'revision':0,'place':'Seaside, Oceania','placeAt':{'lat':10,'lon':-30}});self.assertEqual(status,200,body)
+  self.assertEqual(json.loads(body)['placeAt'],{'lat':10.0,'lon':-30.0})
+  got=photos()
+  self.assertEqual((got['loose-photo']['lat'],got['loose-photo']['lon'],got['loose-photo']['country'],got['loose-photo']['locatedBy']),(10.0,-30.0,'Oceania','event'))
+  # A photo with its own location keeps it.
+  self.assertEqual((got['base-photo']['lat'],got['base-photo']['lon']),(41.15,-8.61));self.assertNotIn('locatedBy',got['base-photo'])
+  self.assertEqual(json.loads(self.req('/api/album-edits')[1])['edits']['base-event']['placeAt'],{'lat':10.0,'lon':-30.0})
+  # Taking the point away again: the photo has no location, the typed place stays.
+  status,body=self.req('/api/admin/events/base-event',{'revision':1,'placeAt':None});self.assertEqual(status,200,body)
+  self.assertNotIn('placeAt',json.loads(body));self.assertEqual(json.loads(body)['place'],'Seaside, Oceania')
+  self.assertNotIn('lat',photos()['loose-photo'])
  def test_tv_trips_share_year_visibility(self):
   trips=json.loads(self.req('/api/library')[1])['tripsUrl']
   self.assertEqual(trips,'/api/library/trips')

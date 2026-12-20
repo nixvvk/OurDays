@@ -110,13 +110,15 @@ A series is drawn as one tile whenever at least two of its photos are visible. I
 
 Series are made by the service, from imports and from the admin page. See [Series](../flows/series.md) for the review itself.
 
-### Editing an event without signing in
+### Editing an event (administrators only)
 
-The "Edit" button opens "Our memory". It works only after the service answered `/api/album-edits`; otherwise the page says editing will be available once saving is enabled.
+Visitors only look: the page asks `GET /api/admin/session` and shows "Edit", "Add a memory" and the remove controls only to an administrator signed in on the admin page. "Edit" opens "Our memory" and saves to `POST /api/admin/events/<id>`.
 
-| The person can | The person cannot |
+**Place by name.** Typing in "Place" lists matching cities, regions and islands from the place list that ships with the album (`GET /api/admin/places`). Picking one writes its name and keeps its point (`placeAt`): photos of the event without a location are then shown there and counted in its country. Typing the place by hand instead, or emptying it, takes the point away again.
+
+| The administrator can here | Only on the admin page |
 |---|---|
-| Change the event title (1 to 160 characters, not empty), place (up to 160) and description (up to 20,000). | Return a hidden photo to the album. Photos hidden earlier show "Hidden · only an administrator can restore it". |
+| Change the event title (1 to 160 characters, not empty), place (up to 160, or picked by name) and description (up to 20,000). | Return a hidden photo to the album. Photos hidden earlier show "Hidden · only an administrator can restore it". |
 | Remove a photo from the album ("Remove from album"). Undo is possible only before saving, with "Restore photo". | Restore a removed event. The button is "Cancel event removal" only before saving. |
 | Remove the entire event ("Remove entire event"). Photos and notes are kept. | Choose the event cover. The service rejects a `cover` field. |
 | | Delete a photo for good or change which photo a series shows. |

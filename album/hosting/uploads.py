@@ -2925,6 +2925,12 @@ class UploadStore:
     if ident in events:
      self.edits_store.apply_title(events[ident],edit)
      if 'deleted' in edit:events[ident]['deleted']=edit['deleted']
+     if isinstance(edit.get('placeAt'),dict):
+      # A place chosen by name: photos without their own location are shown there and counted in its country.
+      for p in events[ident]['photos']:
+       if 'lat' not in p or 'lon' not in p:
+        p['lat'],p['lon']=edit['placeAt']['lat'],edit['placeAt']['lon'];p['locatedBy']='event'
+        p['country']=self.country(p) or p.get('country') or NO_LOCATION
      # A hidden list carried on the upload row (by a move, merge or absorb) stays in force next to the saved edit:
      # only the admin page takes a photo out of both.
      if 'hiddenPhotos' in edit:

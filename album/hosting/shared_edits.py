@@ -632,7 +632,7 @@ class Store:
   ids,redirects=self.catalog();event_id=redirects.get(event_id,{}).get('id',event_id)
   upload_ids={e['id'] for e in self.uploads.events()} if getattr(self,'uploads',None) else set()
   if event_id not in ids and event_id not in upload_ids:raise LookupError('Event not found. Refresh the album.')
-  if not isinstance(payload,dict) or set(payload)-{'title','place','notes','revision','hiddenPhotos','deleted'}:raise ValueError('Invalid fields')
+  if not isinstance(payload,dict) or set(payload)-{'title','place','notes','revision','hiddenPhotos','deleted','placeAt'}:raise ValueError('Invalid fields')
   revision=payload.get('revision')
   if type(revision) is not int or revision<0:raise ValueError('Missing event version')
   updates={}
@@ -646,6 +646,14 @@ class Store:
   if 'deleted' in payload:
    if type(payload['deleted']) is not bool:raise ValueError('Invalid event state')
    updates['deleted']=payload['deleted']
+  if 'placeAt' in payload:
+   # The point of a place chosen by name: photos of this event without their own location are shown there.
+   # null takes it away again.
+   at=payload['placeAt']
+   if at is not None:
+    if not isinstance(at,dict) or set(at)!={'lat','lon'} or any(type(at[k]) not in (int,float) or isinstance(at[k],bool) for k in at) \
+       or not (-90<=at['lat']<=90 and -180<=at['lon']<=180) or any(v!=v for v in at.values()):raise ValueError('Invalid place')
+   updates['placeAt']=None if at is None else {'lat':round(float(at['lat']),4),'lon':round(float(at['lon']),4)}
   allowed=set()
   if 'hiddenPhotos' in payload:
    hidden=payload['hiddenPhotos'];allowed=set(self.photo_ids.get(event_id,set()))
@@ -676,7 +684,9 @@ class Store:
    if 'title' in updates:
     old.pop('titleRecipe',None);old.pop('titleUk',None)
     updates['titleSource']='person'
-   old.update(updates);stamp=now();current+=1
+   old.update(updates)
+   if old.get('placeAt',0) is None:old.pop('placeAt')
+   stamp=now();current+=1
    db.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(event_id,json.dumps(old,ensure_ascii=False),current,stamp))
   return {'ok':True,'id':event_id,**public_edit(old),'revision':current,'updatedAt':stamp}
 # --- downloads: photos handed out as files, for printing -----------------------------------------------------
@@ -5222,6 +5232,14 @@ class Handler(BaseHTTPRequestHandler):
     if signed_in:admin.logout(token)
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')])
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
+   if method=='GET' and path=='/api/admin/places':
+    # Type a place instead of coordinates: names come from the gazetteer that ships with the album.
+    try:from . import trip_places
+    except ImportError:import trip_places
+    q=parse_qs(urlsplit(self.path).query).get('q',[''])[0][:80]
+    up=getattr(self.server,'uploads',None)
+    country=(lambda lat,lon:up.country({'lat':lat,'lon':lon})) if up else (lambda lat,lon:'')
+    return self.reply(200,{'places':trip_places.search(q,country)},robots)
    if method=='POST' and path.startswith('/api/admin/events/'):
     # Only a signed-in administrator edits events from the album page: title, place, notes, removed photos.
     answer=self.server.store.save(unquote(path[len('/api/admin/events/'):]),payload)

@@ -6360,6 +6360,24 @@ class TripPlaceTests(unittest.TestCase):
   with patch.object(trip_places,'gazetteer',lambda path=None:None):
    self.assertIsNone(trip_places.trip_title([{'lat':10.0,'lon':-30.0}],'1 June 2020'))
   self.assertIsNone(trip_places.gazetteer(Path(tempfile.gettempdir())/'no-such-places.json.gz'))
+ def test_search_finds_places_by_their_first_letters_in_either_language(self):
+  from hosting import trip_places
+  g=trip_places.Gazetteer(TRIP_PLACES);where=lambda lat,lon:'Oceania' if lat<13 else 'Fernland'
+  first=lambda q:[(p['name'],p['kind']) for p in trip_places.search(q,where,gaz=g)]
+  found=trip_places.search('sea',where,gaz=g)[0]
+  self.assertEqual(found,{'kind':'city','name':'Seaside','nameUk':'Морське','region':'Coastland','regionUk':'Узбережжя','country':'Oceania','lat':10.0,'lon':-30.0})
+  self.assertEqual(first('Морс')[0],('Seaside','city'))
+  # Another Cyrillic spelling of the same name meets it by its consonants.
+  self.assertEqual(first('Морское')[0],('Seaside','city'))
+  self.assertEqual(first('hill')[:2],[('Hillview','city'),('Hill Country','region')])
+  self.assertEqual(first('Пагорби')[0],('Hill Country','region'))
+  self.assertIn(('Fern Isle','island'),first('fern'))
+  isle=[p for p in trip_places.search('fern isle',where,gaz=g) if p['kind']=='island'][0]
+  self.assertEqual((isle['lat'],isle['lon'],isle['country']),(14.0,-34.0,'Fernland'))
+  self.assertEqual(first('s'),[]);self.assertEqual(first(''),[]);self.assertEqual(first('zzz'),[])
+  self.assertEqual(len(trip_places.search('e',where,gaz=g)),0)
+  self.assertLessEqual(len(trip_places.search('ea',where,limit=1,gaz=g)),1)
+  with patch.object(trip_places,'gazetteer',lambda path=None:None):self.assertEqual(trip_places.search('sea'),[])
  def test_borders_distant_photos_and_the_date_line(self):
   from hosting import trip_places
   # A large city across a border does not absorb a town on this side.

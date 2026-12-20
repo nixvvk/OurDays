@@ -109,6 +109,13 @@ A photo id in a path or body matches `[A-Za-z0-9_-]{1,160}` unless a route says 
 
 ## Album
 
+### GET /api/admin/places
+
+Places whose name starts like `q` (at least 2 letters, up to 80), from the place list that ships with the album (`locales/places.json.gz`: cities of 15,000 people or more, their regions and large islands, English and Ukrainian names). Russian and Ukrainian spellings meet by their letters. Nothing is asked of an outside service.
+
+- Who: a signed-in administrator.
+- Answer: `{"places": [{kind, name, nameUk, region, regionUk, country, lat, lon}]}`, at most 8, best match first. `kind` is `city`, `region` or `island`; `country` comes from the album's own world map.
+
 ### GET /api/health
 
 - Who: anyone.
@@ -152,6 +159,7 @@ Saves a change to one event. The id is percent-decoded. An old id that the archi
 | `revision` | required integer, 0 or more: the `revision` the editor last read. |
 | `title` | text up to 160 characters, not empty after trimming. Saving it marks the title as written by a person and drops any automatic wording. |
 | `place` | text up to 160 characters. |
+| `placeAt` | `{lat, lon}` of a place picked by name (latitude −90..90, longitude −180..180, rounded to 4 decimals), or `null` to take it away. While set, photos of the event without their own location are shown there (`locatedBy: "event"`) and counted in its country. Photos with coordinates keep them. |
 | `notes` | text up to 20,000 characters. |
 | `hiddenPhotos` | list of up to 20,000 distinct photo ids of this event. |
 | `deleted` | `true` removes the event from the album, `false` returns it. |

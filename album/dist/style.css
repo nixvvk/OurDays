@@ -289,3 +289,7 @@ a.private:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #family-shows b,#family-shows a{font-size:14px;text-decoration:underline;text-underline-offset:3px}
 #family-shows a{display:inline-block;padding:10px 0}
 #family-shows small{color:var(--muted);font-size:14px}
+/* Place by name in the event editor: suggestions from the album's own place list. */
+.place-field{position:relative;margin-bottom:18px}.place-field label{margin-bottom:4px}.place-field #place-hint{margin:0;font-size:13px}
+#place-options{list-style:none;margin:0 0 6px;padding:4px 0;border:1px solid var(--line);border-radius:8px;background:var(--surface);max-height:240px;overflow:auto;box-shadow:0 6px 18px var(--fav-mark-shadow)}
+#place-options li{padding:7px 12px;cursor:pointer;font-size:14px}#place-options li:hover,#place-options li:focus{background:var(--surface-soft);outline:none}

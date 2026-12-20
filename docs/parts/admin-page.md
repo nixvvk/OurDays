@@ -310,7 +310,7 @@ Play a track or use **Edit track** to change its labels. **Delete track** asks f
 
 #### Homes and trips (`#admin-homes`)
 
-Copy a latitude and longitude together from a map and paste into either coordinate field. For example, `12.34567, -23.45678` fills both fields. Individual values accept a decimal point or comma. For two decimal commas, use a semicolon between the values. The album splits the text locally. It never contacts a map provider. Only a home label and two coordinates are required. Dates include both endpoints. Leave the end date blank for a current home and avoid overlapping periods.
+Type a city, region or island in "Find the place by name" and pick it: the place name (when empty) and both coordinates are filled from the place list that ships with the album. Copy a latitude and longitude together from a map and paste into either coordinate field. For example, `12.34567, -23.45678` fills both fields. Individual values accept a decimal point or comma. For two decimal commas, use a semicolon between the values. The album splits the text locally. It never contacts a map provider. Only a home label and two coordinates are required. Dates include both endpoints. Leave the end date blank for a current home and avoid overlapping periods.
 
 | Control | What it does | Undo |
 |---|---|---|

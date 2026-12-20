@@ -599,6 +599,8 @@ function homeRowMarkup(h){
  const id=h.id||nextHomeId();
  return `<fieldset class="home-row" data-home-id="${esc(id)}">
   <legend>Дім</legend>
+  <div class="home-find"><label>Знайти місце за назвою<input name="homeFind" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="find-${esc(id)}" placeholder="Місто, регіон чи острів"></label>
+   <ul class="home-find-options" id="find-${esc(id)}" role="listbox" hidden></ul></div>
   <div class="home-row-grid">
    <label>Назва дому<input name="homeName" maxlength="80" required value="${esc(h.name||'')}"></label>
    <label>Місце (необов’язково)<input name="homePlace" maxlength="120" value="${esc(h.place||'')}"></label>
@@ -606,7 +608,7 @@ function homeRowMarkup(h){
    <label>До дати<input type="date" name="homeUntil" value="${esc(h.until||'')}"></label>
    <label>Широта<input name="homeLat" type="text" spellcheck="false" required aria-describedby="hint-${esc(id)}" value="${esc(h.lat??'')}"></label>
    <label>Довгота<input name="homeLon" type="text" spellcheck="false" required aria-describedby="hint-${esc(id)}" value="${esc(h.lon??'')}"></label>
-   <small id="hint-${esc(id)}">Вставте обидві координати з Google Карт у будь-яке з цих полів. Першою має бути широта.</small>
+   <small id="hint-${esc(id)}">Виберіть місце за назвою вище або вставте обидві координати з Google Maps у будь-яке поле. Спершу широта.</small>
   </div>
   <div class="home-row-footer"><small>Якщо період не має початку чи кінця, залиште відповідну дату порожньою.</small>
    <button type="button" class="text-button" data-home-remove>Прибрати дім</button>
@@ -942,7 +944,42 @@ $('#home-add').onclick=()=>{
  $('#homes-list').querySelector('.home-row:last-child [name="homeName"]')?.focus();
 };
 $('#homes-list').addEventListener('paste',pasteHomeCoordinates);
+// Find a home by name: the album's own place list fills the place name and both coordinates.
+let homeFindTimer=0,homeFindAsked=0;
+function homePlaceLabel(p){const uk=document.documentElement.lang==='uk';return [uk&&p.nameUk||p.name,p.kind==='city'?(uk&&p.regionUk||p.region):'',p.country].filter((v,i,a)=>v&&a.indexOf(v)===i).join(', ')}
+async function homeFind(input){
+ const row=input.closest('.home-row'),box=row?.querySelector('.home-find-options'),asked=++homeFindAsked,text=input.value.trim();
+ if(!box)return;
+ const show=list=>{row._places=list;box.innerHTML=list.map((p,i)=>`<li role="option" tabindex="-1" data-home-place="${i}">${esc(homePlaceLabel(p))}</li>`).join('');box.hidden=!list.length;input.setAttribute('aria-expanded',String(!!list.length))};
+ if(text.length<2)return show([]);
+ try{const r=await fetch('/api/admin/places?q='+encodeURIComponent(text),{cache:'no-store',credentials:'same-origin'});const d=r.ok?await r.json():{places:[]};if(asked===homeFindAsked)show(Array.isArray(d.places)?d.places:[])}
+ catch{if(asked===homeFindAsked)show([])}
+}
+function homePick(row,i){
+ const p=row._places?.[i];if(!p)return;
+ const place=row.querySelector('[name="homePlace"]'),label=homePlaceLabel(p);
+ if(!place.value.trim()||place.value===row.dataset.foundPlace)place.value=label;
+ row.dataset.foundPlace=label;
+ row.querySelector('[name="homeLat"]').value=String(p.lat);
+ row.querySelector('[name="homeLon"]').value=String(p.lon);
+ const find=row.querySelector('[name="homeFind"]');find.value=label;find.setAttribute('aria-expanded','false');
+ row.querySelector('.home-find-options').hidden=true;
+ clearHomesPreview();
+}
+$('#homes-list').addEventListener('input',ev=>{if(ev.target.name==='homeFind'){clearTimeout(homeFindTimer);homeFindTimer=setTimeout(()=>homeFind(ev.target),200)}});
+$('#homes-list').addEventListener('keydown',ev=>{
+ const li=ev.target.closest?.('[data-home-place]'),row=ev.target.closest?.('.home-row');if(!row)return;
+ const box=row.querySelector('.home-find-options');
+ if(ev.target.name==='homeFind'&&!box.hidden&&ev.key==='ArrowDown'){ev.preventDefault();box.firstElementChild?.focus()}
+ else if(ev.target.name==='homeFind'&&ev.key==='Enter'){ev.preventDefault();if(row._places?.length===1)homePick(row,0)}
+ else if(li&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();homePick(row,+li.dataset.homePlace)}
+ else if(li&&ev.key==='ArrowDown'){ev.preventDefault();(li.nextElementSibling||li).focus()}
+ else if(li&&ev.key==='ArrowUp'){ev.preventDefault();(li.previousElementSibling||row.querySelector('[name="homeFind"]')).focus()}
+ else if(ev.key==='Escape'&&!box.hidden){ev.preventDefault();box.hidden=true;row.querySelector('[name="homeFind"]').focus()}
+});
 $('#homes-list').addEventListener('click',ev=>{
+ const found=ev.target.closest('[data-home-place]');
+ if(found){homePick(found.closest('.home-row'),+found.dataset.homePlace);return}
  const rem=ev.target.closest('[data-home-remove]');
  if(rem){rem.closest('.home-row').remove();clearHomesPreview()}
 });

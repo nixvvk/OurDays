@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — Places by name: events and homes without coordinates
+
+- **What:** In the album's event editor, typing in "Place" lists matching cities, regions and islands; picking one sets the place and its point. Photos of that event without their own location are then shown there, on the map and in its country; photos with coordinates keep theirs. Typing by hand or emptying the place takes the point away. In Homes and trips, "Find the place by name" fills a home's place name and coordinates. The search (`GET /api/admin/places`, administrators only) uses the place list that ships with the album, in English and Ukrainian; Russian and Ukrainian spellings meet. Nothing goes to an outside service.
+- **Why:** The maintainer's 4.2 test: an event said "Location not yet set" and the only way to fix it was coordinates.
+- **Checked:** Full local run. New tests on made-up places: search by first letters in either language, consonant matching across Cyrillic spellings, regions and islands, short queries; administrators only; a chosen point locates only photos without coordinates and is undone with `null`; invalid points refused; labels and escaping on the album page.
+- **Requested by:** maintainer. **Done by:** Claude.
+- **Deployed:** not yet.
+
 ## 2026-12-20 — Album: only a signed-in administrator edits events; music titles from the file name
 - **What:** On the album page, Edit, Add a memory and the remove controls appear only when an administrator is signed in on the admin page. Visitors only look. Saves go to `POST /api/admin/events/<id>`, which needs the admin cookie. The old open address `POST /api/events/<id>` answers 401 for everyone. Music: choosing an audio file fills an empty track title with the file name without its extension.
 - **Why:** The maintainer's 4.2 test: anyone on the home network could rename, re-place or empty an event. Most music files are already named after the track.
