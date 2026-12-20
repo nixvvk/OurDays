@@ -16,9 +16,23 @@
 </div>
 <section id="admin-workspace" hidden>
 <div id="import-progress" role="status" aria-live="polite" hidden></div>
-<section id="people-work" hidden aria-labelledby="people-question">
+<section id="people-work" hidden aria-label="Підтвердження людей">
+ <div id="people-recognition" class="recognition" hidden>
+  <div class="recognition-top">
+   <div class="people-tabs" role="group" aria-label="Розпізнавання">
+    <button type="button" data-rec-tab="teach" aria-pressed="true">Навчити</button>
+    <button type="button" data-rec-tab="results" aria-pressed="false">Результати</button>
+   </div>
+   <div role="status" id="people-scan-summary" class="scan-summary"></div>
+  </div>
+  <div id="people-report" hidden>
+   <div class="recognition-actions" id="people-answer" role="status"></div>
+   <div class="recognition-results" id="people-matches"></div>
+  </div>
+ </div>
+ <div id="people-teach">
  <nav class="people-controls" aria-label="Перевірка облич">
-  <div class="people-tabs"><button data-queue="checks" hidden>Перевірка облич</button><button data-queue="guided">Швидке налаштування</button><button data-queue="people">Люди <b></b></button><button data-queue="done">Перевірено <b></b></button></div>
+  <div class="people-tabs"><button data-queue="checks" hidden>Перевірка облич</button><button data-queue="guided">Швидке налаштування</button><button data-queue="people">Усі групи <b></b></button><button data-queue="done">Перевірено <b></b></button></div>
   <label id="guided-person-field" hidden>Короткі раунди для <select id="guided-person"></select></label>
   <select id="people-filter" aria-label="Фільтр за людиною або твариною"></select>
  </nav>
@@ -31,7 +45,7 @@
  <p class="muted" id="people-progress" role="status"></p>
  <p class="muted" id="people-manual" hidden>Перегляд за бажанням. Одна людина може бути в кількох групах. Для швидкого налаштування не потрібно перевіряти їх усі.</p>
  <div id="find-relative" hidden>
-  <h2>Люди</h2>
+  <h2>Усі групи</h2>
   <p>Спочатку групи з найбільшою кількістю фото, наприкінці — з одним фото. Схожі обличчя можуть належати різним людям.</p>
   <div class="relative-heading"><strong id="relative-range" tabindex="-1" role="status"></strong>
    <form id="relative-pages" hidden>
@@ -102,18 +116,19 @@
  </div>
  <p id="people-note" role="alert"></p>
  <p id="people-guidance" class="muted">Після підтвердження ім’я з’явиться в родинному альбомі, а приклад допоможе точніше впізнавати людей. Позначки медіатеки збережуться. Відкладені фото залишаться в альбомі.</p>
+ </div>
 </section>
 <aside id="care-rail">
  <div class="care-mobile"><a href="#admin-overview">Огляд</a><button type="button" aria-controls="care-tools" aria-expanded="false" id="care-menu"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg>Усі інструменти</button></div>
  <nav id="care-tools" aria-label="Інструменти альбому">
  <a href="#admin-overview" data-tool="overview"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg><span>Огляд</span></a>
 <a href="#admin-training" data-tool="training"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5z M6 10.5v5.5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5.5"/></svg><span>Навчання</span></a>
+<a href="?people=1" data-tool="people" hidden><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>Люди</span></a>
+<a href="#admin-pets" data-tool="pets"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><circle cx="4" cy="10" r="2"/><circle cx="9" cy="5" r="2"/><circle cx="15" cy="5" r="2"/><circle cx="20" cy="10" r="2"/><path d="M5 18c0-3 4-8 7-8s7 5 7 8c0 5-5 2-7 2s-7 3-7-2Z"/></svg>Тварини</a>
 <p>Упорядкування</p>
 <a href="#admin-held" data-tool="held"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3z M3 13h5l1 3h6l1-3h5 M12 6v5m-2-2 2 2 2-2"/></svg><span>Розібрати імпорт</span></a>
 <a href="#admin-review" data-tool="review"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M8.7 11.6l2.2 2.2 4.7-5"/></svg><span>Перевірка приватності</span></a>
 <a href="#admin-documents" data-tool="documents"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6z M15 2v5h5 M9 12h8 M9 16h8"/></svg><span>Документи</span></a>
-<a href="?people=1" data-tool="people" hidden><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>Швидке налаштування</span></a>
-<a href="#admin-pets" data-tool="pets"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><circle cx="4" cy="10" r="2"/><circle cx="9" cy="5" r="2"/><circle cx="15" cy="5" r="2"/><circle cx="20" cy="10" r="2"/><path d="M5 18c0-3 4-8 7-8s7 5 7 8c0 5-5 2-7 2s-7 3-7-2Z"/></svg>Тварини</a>
 <a href="#admin-series" data-tool="series"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6 2h13q2 0 2 2v13M2 17l5-5 5 5 2-2 3 3 M12 10h.2"/></svg><span>Схожі фото</span></a>
 <a href="#admin-covers" data-tool="covers"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 16l5-5 5 5 3-3 5 5 M15 8h1"/></svg><span>Обкладинки подій</span></a>
 <a href="#admin-turns" data-tool="turns"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M9 10h7v7H9z"/></svg><span>Повернути фото</span></a>
@@ -138,6 +153,7 @@
  <div id="care-view" hidden>
  <section id="admin-overview" hidden>
   <div class="care-title"><div><h2>Огляд альбому</h2><p id="care-totals"></p></div><a class="care-add" href="/upload-uk.html"><span aria-hidden="true">+</span> Додати фото</a></div>
+  <div id="care-scans" class="scan-summary" role="status" hidden></div>
   <details id="photo-counts">
    <summary>Як підраховано фото</summary>
    <div role="status" id="photo-count-status"></div>
@@ -209,7 +225,8 @@
   <h2>Навчання</h2>
   <p class="muted" id="training-lead">Короткі раунди до 10 запитань навчають альбом правил вашої родини.</p>
   <ol class="training-guide">
-   <li><a href="?people=guided" id="guide-people">Швидке налаштування</a><span>Підтвердьте кілька чітких прикладів для кращих пропозицій під час наступних імпортів.</span></li>
+   <li><a href="?people=1" id="guide-people">Люди</a><span>Підтвердьте кілька чітких прикладів для кращих пропозицій під час наступних імпортів.</span></li>
+   <li><a href="#admin-pets">Тварини</a><span>Окремо перегляньте тварин і фото, на яких ви їх назвали.</span></li>
    <li><a href="?sort=document#admin-held">Документи й знімки екрана</a><span>Вирішіть, які відкладені знімки додати до альбому.</span></li>
    <li><a href="?sort=sensitive#admin-held">Приватна перевірка</a><span>Перш ніж ділитися, окремо перегляньте позначені фото й знімки з незавершеною перевіркою.</span></li>
    <li id="trip-guide-item" hidden><a id="guide-trips" href="#admin-homes"></a><span>Виберіть, куди додати фото, які можуть належати до подорожі.</span></li>
@@ -375,6 +392,20 @@
  </div>
 </form></section>
 <section id="admin-pets"><h2>Тварини</h2>
+ <div id="pets-recognition" class="recognition" hidden>
+  <div class="recognition-top">
+   <div class="people-tabs" role="group" aria-label="Розпізнавання">
+    <button type="button" data-rec-tab="teach" aria-pressed="true">Навчити</button>
+    <button type="button" data-rec-tab="results" aria-pressed="false">Результати</button>
+   </div>
+   <div role="status" id="pets-scan-summary" class="scan-summary"></div>
+  </div>
+  <div id="pets-report" hidden>
+   <div class="recognition-actions" id="pets-answer" role="status"></div>
+   <div class="recognition-results" id="pets-matches"></div>
+  </div>
+ </div>
+ <div id="pets-teach">
  <p class="muted">Виберіть фото з однієї чи кількох груп, щоб дати їм одне ім’я. Зніміть позначки з зайвих фото. Схожість лише допомагає з вибором.</p>
  <div id="pet-scan" hidden>
   <p class="muted">Шукайте тварин серед попередніх завантажень, які пройшли перевірки приватності та документів. Можна зупинитися й продовжити пізніше.</p>
@@ -387,7 +418,7 @@
  </div>
  <div id="pet-results">
  <details><summary>Приклади з кожного імпорту</summary><ul id="pet-examples"></ul></details>
- <details id="pet-skipped-list" hidden><summary>Відхилені пропозиції</summary><div id="pet-skipped" class="pet-tiles"></div></details>
+ <details id="pet-skipped-list" hidden><summary>На потім · Відхилені пропозиції</summary><div id="pet-skipped" class="pet-tiles"></div></details>
  <details id="pet-strangers-list" hidden><summary>Не наші тварини</summary><div id="pet-strangers" class="pet-tiles"></div></details>
  <details id="pet-edits" hidden><summary>Виправити ім’я тварини</summary><div id="pet-assigned" class="pet-tiles"></div></details>
  <p class="muted">Фото з черги залишиться неопублікованим. Перевірте його в розділі <a href="#admin-held">Розібрати імпорт</a>.</p>
@@ -396,13 +427,14 @@
   <label>Знайома тварина<select id="pet-choice"></select></label>
   <label>Або ім’я нової тварини<input id="pet-new" type="text" maxlength="60"></label>
   <button class="primary" type="submit" id="pet-save" disabled>Зберегти імена тварин</button>
-  <button type="button" class="text-button" id="pet-skip" hidden>На цих фото немає тварин</button>
+  <button type="button" class="text-button" id="pet-skip" hidden title="На цих фото немає тварин">На потім</button>
   <button type="button" class="text-button" id="pet-not-ours" disabled>Не наша тварина</button>
   <button type="button" class="text-button" id="pet-clear">Зняти вибір</button>
   <small>Можна вибрати до 200 фото за раз.</small>
  </form>
  <div id="pet-queue" tabindex="-1"></div>
  <div class="pet-line" id="pet-pages" hidden><button type="button" class="text-button" id="pet-prev">Попередня сторінка</button><span id="pet-range"></span><button type="button" class="text-button" id="pet-next">Наступна сторінка</button></div>
+ </div>
  </div>
 </section>
 <section class="admin-settings" id="admin-members"><h2>Родина</h2><p class="muted">Додайте тих, кого хочете знаходити в альбомі. Вкажіть імена з Apple Photos або Google Фото. Людину, яка вже позначена на фото, не можна вилучити.</p>

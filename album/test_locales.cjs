@@ -78,6 +78,145 @@ function adminPage(lang,search=''){
  vm.runInNewContext(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),ctx);
  return {ctx,html,links,docListeners};
 }
+for(const lang of ['en','uk']){
+ test(lang+' recognition routes, scan completion, distinct counts, groups and the server audit size',()=>{
+  const {ctx,html}=adminPage(lang);
+  for(const kind of ['people','pets']){
+   assert.match(html,new RegExp('id="'+kind+'-recognition"'));
+   assert.ok(html.indexOf('data-tool="training"')<html.indexOf('data-tool="'+kind+'"'));
+  }
+  assert.equal((html.match(/data-rec-tab="results"/g)||[]).length,2);
+  const m={id:'a',name:'A <name>',group:'family',confirmed:4,waiting:0,found:3,tagged:2,checked:true};
+  const scan={state:'done',job:71,finished:'2024-01-03T08:00:00Z'};
+  for(const state of ['running','queued','paused','failed','idle']){
+   assert.equal(ctx.memberStatus(m,{...scan,state}),'');
+  }
+  assert.equal(ctx.memberStatus({...m,checked:false},scan),'');
+  assert.equal(ctx.memberStatus(m,{state:'done'}),'');
+  assert.equal(ctx.memberStatus(m,{...scan,finished:false}),'');
+  assert.equal(ctx.memberStatus(m,{...scan,job:''}),'');
+  assert.equal(ctx.scanSummary({...scan,finished:true}),lang==='uk'?'Перевірку завершено':'Check complete');
+  assert.match(ctx.memberStatus({...m,audit:{state:'passed',enabled:false}},scan),lang==='uk'?/вимкнено/:/is off/);
+  assert.match(ctx.accuracyStep({...m,audit:{state:'insufficient',required:100,remaining:12}}),/88/);
+  assert.match(ctx.accuracyStep({...m,audit:{state:'none',required:100,remaining:110}}),/data-accuracy/);
+  assert.equal(ctx.memberStatus(m,scan),lang==='uk'?'Усі фото перевірено':'All photos checked');
+  assert.match(ctx.scanSummary({state:'running',done:91,total:240}),/91 \/ 240.*<progress/);
+  assert.doesNotMatch(ctx.scanSummary({state:'failed'}),/<progress/);
+  const retry={state:'paused',planned:165,required:165,checked:165,remaining:21};
+  assert.match(ctx.accuracyStep({...m,audit:retry}),/21 \/ 100/);
+  assert.doesNotMatch(ctx.accuracyStep({...m,audit:retry}),/<progress/);
+  const audit={state:'running',checked:22,planned:128,required:120};
+  const person={...m,waiting:61,audit};
+  const data={members:[person],scan,folds:{notFamily:{groups:5,faces:15},later:{groups:2}}};
+  const cards=ctx.resultCards(data,'people',8);
+  assert.match(cards,/A &lt;name&gt;/);
+  assert.match(cards,/22 \/ 128.*106/);
+  assert.match(cards,/data-accuracy="a"/);
+  assert.match(cards,/data-result-view="waiting"[^>]*>[^<]+<b>61/);
+  assert.match(cards,/data-fold="notFamily".*5.*15/);
+  assert.match(cards,/data-fold="later".*2/);
+  assert.match(cards,/data-fold="open".*8/);
+  assert.doesNotMatch(ctx.accuracyStep({...person,audit:{...audit,state:'none',remaining:2}}),/data-accuracy/);
+  assert.match(ctx.memberStatus({...person,audit:{paused:'correction'}},scan),lang==='uk'?/після виправлення/i:/after your correction/);
+  const pets=ctx.resultCards({...data,folds:{notOurs:{groups:1,photos:17}}},'pets');
+  assert.match(pets,/data-fold="notOurs".*17/);
+  assert.doesNotMatch(pets,/data-accuracy|data-fold="notFamily"/);
+  const petFolds=ctx.resultCards({...data,folds:{notOurs:{photos:3},later:{photos:9}}},'pets');
+  assert.match(petFolds,/data-fold="notOurs"[^>]*>[^<]*3/);
+  assert.match(petFolds,/data-fold="later"[^>]*>[^<]*9/);
+  const photo={date:'2003-01-01',datePrecision:'year',place:'Hill <b>',thumb:'/a',full:'/b',face:'21'};
+  const page=ctx.resultPage(m,'found',24,{photos:[photo],total:50});
+  assert.match(page,/2003 · Hill &lt;b&gt;/);
+  assert.match(page,/data-not-result="0"/);
+  assert.match(page,/data-result-page="0".*25–25 \/ 50.*data-result-page="25"/);
+  assert.doesNotMatch(ctx.resultPage(m,'tagged',0,{photos:[photo],total:1}),/data-not-result/);
+  assert.doesNotMatch(ctx.resultPage(m,'tagged',0,{photos:[{...photo,canRemove:true}],total:1}),/data-not-result/);
+  assert.doesNotMatch(ctx.resultPage(m,'found',0,{photos:[{...photo,hidden:true}],total:1}),/data-not-result|<img|Hill/);
+  assert.doesNotMatch(ctx.resultPage(m,'confirmed',0,{photos:[{...photo,face:null}],total:1}),/data-not-result/);
+  assert.match(ctx.resultPage(m,'confirmed',0,{photos:[{...photo,face:null,canRemove:true}],total:1}),/data-not-result/);
+  assert.doesNotMatch(ctx.resultPage(m,'confirmed',0,{photos:[{...photo,canRemove:false}],total:1}),/data-not-result/);
+  const external=fixIn=>ctx.resultPage(m,'confirmed',0,{photos:[{...photo,face:null,canRemove:false,fixIn}],total:1});
+  assert.match(external('pets'),/data-edit-pet="0"/);
+  assert.match(external('library'),lang==='uk'?/фототеці/:/original photo library/);
+  assert.match(external('names'),lang==='uk'?/Історія/:/History/);
+  assert.doesNotMatch(external('pets'),/data-not-result/);
+  assert.match(ctx.petReviewTile(photo,'<button>Return</button>'),/data-full="\/b".*<small>2003 · Hill &lt;b&gt;<\/small>/);
+ });
+ test(lang+' results keep the latest page, ask before a correction, undo the exact batch and ignore late reads',async()=>{
+  const {ctx}=adminPage(lang);
+  const fields=new Map();
+  const field=s=>{
+   if(!fields.has(s))fields.set(s,{innerHTML:'',textContent:'',querySelectorAll:()=>[],querySelector:()=>null,
+    replaceChildren(){this.innerHTML=this.textContent=''},insertAdjacentHTML(where,value){this.innerHTML+=value}});
+   return fields.get(s);
+  };
+  ctx.document.querySelector=field;
+  Object.assign(ctx,{clearTimeout(){},closeViewer(){},resetFacesTraining(){},stopPeopleTimer(){}});
+  const data={members:[{id:'m 1',name:'Sample',confirmed:2,found:1}],scan:{state:'done',job:5}};
+  const page={revision:9,total:1,photos:[{photo:'p',face:'f',full:'/f',thumb:'/t',place:'Bay'}]};
+  const reads=[],writes=[];
+  let release,slow=false,allow=false,warning='';
+  ctx.askAdmin=async(kind,title,action,text)=>{warning=text;return allow};
+  ctx.api=async(path,body)=>{
+   if(body){writes.push([path,JSON.parse(JSON.stringify(body))]);return {removed:true,paused:true,batch:41}}
+   reads.push(path);
+   if(slow)return new Promise(resolve=>{release=resolve});
+   return path.includes('?kind=')?data:page;
+  };
+  ctx.startRecognition('people',false);
+  const r=vm.runInContext('recognition',ctx);
+  assert.equal(r.teach.hidden,false);
+  await ctx.recognitionClick(r,{recTab:'results'});
+  assert.equal(r.teach.hidden,true);
+  assert.match(r.matches.innerHTML,/Sample/);
+  slow=true;
+  const old=ctx.loadResultPage(r,'m 1','confirmed');
+  slow=false;
+  await ctx.loadResultPage(r,'m 1','found');
+  release({...page,photos:[]});await old;
+  assert.equal(r.detail.view,'found');
+  assert.match(r.matches.innerHTML,/Bay/);
+  assert.match(reads.at(-1),/m%201\?view=found&offset=0&limit=24/);
+  await ctx.correctResult(r,0);
+  assert.match(warning,lang==='uk'?/перевірки/:/accuracy check/);
+  assert.equal(writes.length,0);
+  allow=true;
+  await ctx.correctResult(r,0);
+  assert.deepEqual(writes[0],['/api/admin/recognition/results/m%201/not',{view:'found',photo:'p',face:'f',revision:9}]);
+  assert.match(r.answer.innerHTML,/data-undo-name/);
+  await ctx.recognitionClick(r,{reportRefresh:''});
+  await ctx.recognitionClick(r,{undoName:''});
+  assert.deepEqual(writes[1],['/api/admin/recognition/results/undo',{batch:41}]);
+  assert.equal(r.undo,null);
+  await ctx.recognitionClick(r,{reportRefresh:''});
+  const visits=[];
+  Object.assign(ctx,{loadOtherFaces:async state=>visits.push(state),focusTrainingPanel(){}});
+  for(const fold of ['later','notFamily'])await ctx.recognitionClick(r,{fold});
+  assert.deepEqual(visits,['later','not_relative']);
+  slow=true;
+  const late=ctx.loadResultPage(r,'m 1','found');
+  ctx.resetRecognition();
+  release(page);await late;
+  assert.equal(r.matches.innerHTML,'');
+  assert.equal(r.shell.hidden,true);
+  // A manual pet belongs in the existing label editor. Locate its exact tile without removing anything.
+  slow=false;
+  vm.runInContext("petPanel={photos:{chosen:{manual:'m 1'}}}",ctx);
+  ctx.startRecognition('pets',true);
+  const pets=vm.runInContext('recognition',ctx);
+  pets.detail={id:'m 1',page:{photos:[{photo:'chosen',fixIn:'pets',face:null,canRemove:false}]}};
+  let focused;
+  ctx.focusTrainingPanel=tile=>{focused=tile};
+  field('#pet-assigned').querySelectorAll=()=>['other','chosen'].map(key=>({dataset:{petRemove:key},closest:()=>key}));
+  await ctx.recognitionClick(pets,{editPet:'0'});
+  assert.equal(field('#pet-edits').open,true);
+  assert.equal(pets.teach.hidden,false);
+  assert.equal(focused,'chosen');
+  assert.equal(writes.length,2);
+  ctx.resetRecognition();
+ });
+}
+
 test('temporary outages retry the current photo and polling without replaying writes',async()=>{
  for(const lang of ['en','uk']){
   const {ctx}=adminPage(lang);

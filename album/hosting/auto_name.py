@@ -117,6 +117,8 @@ def request(admin, action, member, payload=None, *, offset=0):
                     raise FileExistsError
                 event,photo = people.visible[p]
                 return dict(face=str(i),photo=p,date=photo.get('date',''),source='system',
+                            place=photo.get('place') or event.get('place',''),
+                            **({'datePrecision':photo['datePrecision']} if photo.get('datePrecision') else {}),
                             crop=f'/api/admin/people/{i}/crop',private=p in private,eventTitle=event.get('title',''))
 
             def status(m):

@@ -342,6 +342,40 @@ Backups switched off	Резервне копіювання вимкнено
  MB	 МБ
 People review	Перевірка облич
 People to confirm	Підтвердження людей
+Paused after your correction. Check accuracy again.	Після виправлення автоматичне додавання імен призупинено. Перевірте точність ще раз.
+Accuracy check failed	Перевірку точності не пройдено
+Accuracy check	Перевірка точності
+Still to check	Залишилося перевірити
+Recognition	Розпізнавання
+Teach	Навчити
+Results	Результати
+All groups	Усі групи
+Review pets separately and see the photos you named.	Окремо перегляньте тварин і фото, на яких ви їх назвали.
+Confirmed by you	Підтвердили ви
+Found by the album	Знайшов альбом
+Library tags	Позначки медіатеки
+Waiting to check photos	У черзі на перевірку фото
+Checking photos…	Перевіряємо фото…
+Checking paused	Перевірку призупинено
+Photo check failed	Не вдалося перевірити фото
+Last check	Остання перевірка
+Automatic names paused	Автоматичне додавання імен призупинено
+Check these suggestions	Перевірте ці пропозиції
+Automatic naming is off	Автоматичне додавання імен вимкнено
+More examples needed	Потрібно ще прикладів
+All photos checked	Усі фото перевірено
+Review this name in the import app under Check for changes → History.	Перевірте це ім’я в програмі імпорту в розділі «Перевірити зміни» → «Історія».
+Correct this tag in the original photo library.	Виправте цю позначку у вихідній фототеці.
+This label has changed. Open Results again.	Цю позначку змінено. Відкрийте «Результати» ще раз.
+Not family	Не з родини
+Faces	Обличчя
+No names yet. Start with a short round.	Імен поки немає. Почніть із короткого раунду.
+Review pet groups	Переглянути групи тварин
+Results unavailable	Результати недоступні
+No photos in this list.	У цьому списку немає фото.
+Correcting an automatic name can pause all automatic names for this person until another accuracy check. Other photos stay in the album.	Якщо виправити автоматичну позначку, усі автоматичні позначки цієї людини можуть зникнути до нової перевірки точності. Фото залишаться в альбомі.
+Only this name will be removed. The photo stays in the album.	Буде знято лише цю позначку. Фото залишиться в альбомі.
+Undo	Скасувати
 Back to admin	До панелі керування
 Later	На потім
 Reviewed	Перевірено

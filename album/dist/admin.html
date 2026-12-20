@@ -16,9 +16,23 @@
 </div>
 <section id="admin-workspace" hidden>
 <div id="import-progress" role="status" aria-live="polite" hidden></div>
-<section id="people-work" hidden aria-labelledby="people-question">
+<section id="people-work" hidden aria-label="People to confirm">
+ <div id="people-recognition" class="recognition" hidden>
+  <div class="recognition-top">
+   <div class="people-tabs" role="group" aria-label="Recognition">
+    <button type="button" data-rec-tab="teach" aria-pressed="true">Teach</button>
+    <button type="button" data-rec-tab="results" aria-pressed="false">Results</button>
+   </div>
+   <div role="status" id="people-scan-summary" class="scan-summary"></div>
+  </div>
+  <div id="people-report" hidden>
+   <div class="recognition-actions" id="people-answer" role="status"></div>
+   <div class="recognition-results" id="people-matches"></div>
+  </div>
+ </div>
+ <div id="people-teach">
  <nav class="people-controls" aria-label="People review">
-  <div class="people-tabs"><button data-queue="checks" hidden>Face checks</button><button data-queue="guided">Quick setup</button><button data-queue="people">People <b></b></button><button data-queue="done">Reviewed <b></b></button></div>
+  <div class="people-tabs"><button data-queue="checks" hidden>Face checks</button><button data-queue="guided">Quick setup</button><button data-queue="people">All groups <b></b></button><button data-queue="done">Reviewed <b></b></button></div>
   <label id="guided-person-field" hidden>Short rounds for <select id="guided-person"></select></label>
   <select id="people-filter" aria-label="Filter by person or pet"></select>
  </nav>
@@ -31,7 +45,7 @@
  <p class="muted" id="people-progress" role="status"></p>
  <p class="muted" id="people-manual" hidden>Optional review. One person can appear in several groups. You can finish Quick setup without reviewing them all.</p>
  <div id="find-relative" hidden>
-  <h2>People</h2>
+  <h2>All groups</h2>
   <p>Most photos first. Groups with one photo come last. Similar faces can belong to different people.</p>
   <div class="relative-heading"><strong id="relative-range" tabindex="-1" role="status"></strong>
    <form id="relative-pages" hidden>
@@ -102,18 +116,19 @@
  </div>
  <p id="people-note" role="alert"></p>
  <p id="people-guidance" class="muted">Confirming adds a name to the family album and teaches future suggestions. Library tags stay in place. Setting faces aside never hides their photos.</p>
+ </div>
 </section>
 <aside id="care-rail">
  <div class="care-mobile"><a href="#admin-overview">Overview</a><button type="button" aria-controls="care-tools" aria-expanded="false" id="care-menu"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg>All tools</button></div>
  <nav id="care-tools" aria-label="Album tools">
  <a href="#admin-overview" data-tool="overview"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg><span>Overview</span></a>
 <a href="#admin-training" data-tool="training"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5z M6 10.5v5.5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5.5"/></svg><span>Training</span></a>
+<a href="?people=1" data-tool="people" hidden><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>People</span></a>
+<a href="#admin-pets" data-tool="pets"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><circle cx="4" cy="10" r="2"/><circle cx="9" cy="5" r="2"/><circle cx="15" cy="5" r="2"/><circle cx="20" cy="10" r="2"/><path d="M5 18c0-3 4-8 7-8s7 5 7 8c0 5-5 2-7 2s-7 3-7-2Z"/></svg>Pets</a>
 <p>Organize</p>
 <a href="#admin-held" data-tool="held"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3z M3 13h5l1 3h6l1-3h5 M12 6v5m-2-2 2 2 2-2"/></svg><span>Sort imports</span></a>
 <a href="#admin-review" data-tool="review"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M8.7 11.6l2.2 2.2 4.7-5"/></svg><span>Privacy check</span></a>
 <a href="#admin-documents" data-tool="documents"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6z M15 2v5h5 M9 12h8 M9 16h8"/></svg><span>Documents</span></a>
-<a href="?people=1" data-tool="people" hidden><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>Quick setup</span></a>
-<a href="#admin-pets" data-tool="pets"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><circle cx="4" cy="10" r="2"/><circle cx="9" cy="5" r="2"/><circle cx="15" cy="5" r="2"/><circle cx="20" cy="10" r="2"/><path d="M5 18c0-3 4-8 7-8s7 5 7 8c0 5-5 2-7 2s-7 3-7-2Z"/></svg>Pets</a>
 <a href="#admin-series" data-tool="series"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6 2h13q2 0 2 2v13M2 17l5-5 5 5 2-2 3 3 M12 10h.2"/></svg><span>Similar photos</span></a>
 <a href="#admin-covers" data-tool="covers"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 16l5-5 5 5 3-3 5 5 M15 8h1"/></svg><span>Event covers</span></a>
 <a href="#admin-turns" data-tool="turns"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M9 10h7v7H9z"/></svg><span>Rotate photos</span></a>
@@ -138,6 +153,7 @@
  <div id="care-view" hidden>
  <section id="admin-overview" hidden>
   <div class="care-title"><div><h2>Album overview</h2><p id="care-totals"></p></div><a class="care-add" href="/upload.html"><span aria-hidden="true">+</span> Add photos</a></div>
+  <div id="care-scans" class="scan-summary" role="status" hidden></div>
   <details id="photo-counts">
    <summary>How photos are counted</summary>
    <div role="status" id="photo-count-status"></div>
@@ -209,7 +225,8 @@
   <h2>Training</h2>
   <p class="muted" id="training-lead">Short rounds of up to 10 questions teach the album your family’s rules.</p>
   <ol class="training-guide">
-   <li><a href="?people=guided" id="guide-people">Quick setup</a><span>Confirm a few clear examples to improve suggestions on later imports.</span></li>
+   <li><a href="?people=1" id="guide-people">People</a><span>Confirm a few clear examples to improve suggestions on later imports.</span></li>
+   <li><a href="#admin-pets">Pets</a><span>Review pets separately and see the photos you named.</span></li>
    <li><a href="?sort=document#admin-held">Documents and screenshots</a><span>Decide which withheld items belong in the album.</span></li>
    <li><a href="?sort=sensitive#admin-held">Private review</a><span>Check flagged photos and incomplete scans separately before sharing.</span></li>
    <li id="trip-guide-item" hidden><a id="guide-trips" href="#admin-homes"></a><span>Choose where uncertain trip photos belong.</span></li>
@@ -375,6 +392,20 @@
  </div>
 </form></section>
 <section id="admin-pets"><h2>Pets</h2>
+ <div id="pets-recognition" class="recognition" hidden>
+  <div class="recognition-top">
+   <div class="people-tabs" role="group" aria-label="Recognition">
+    <button type="button" data-rec-tab="teach" aria-pressed="true">Teach</button>
+    <button type="button" data-rec-tab="results" aria-pressed="false">Results</button>
+   </div>
+   <div role="status" id="pets-scan-summary" class="scan-summary"></div>
+  </div>
+  <div id="pets-report" hidden>
+   <div class="recognition-actions" id="pets-answer" role="status"></div>
+   <div class="recognition-results" id="pets-matches"></div>
+  </div>
+ </div>
+ <div id="pets-teach">
  <p class="muted">Choose photos from one or more groups to give them the same name. Untick any wrong photos. Similar photos are suggestions only.</p>
  <div id="pet-scan" hidden>
   <p class="muted">Look for pets in earlier uploads that passed the privacy and document checks. You can stop and continue later.</p>
@@ -387,7 +418,7 @@
  </div>
  <div id="pet-results">
  <details><summary>Examples from each import</summary><ul id="pet-examples"></ul></details>
- <details id="pet-skipped-list" hidden><summary>Dismissed suggestions</summary><div id="pet-skipped" class="pet-tiles"></div></details>
+ <details id="pet-skipped-list" hidden><summary>Later · Dismissed suggestions</summary><div id="pet-skipped" class="pet-tiles"></div></details>
  <details id="pet-strangers-list" hidden><summary>Not our pets</summary><div id="pet-strangers" class="pet-tiles"></div></details>
  <details id="pet-edits" hidden><summary>Correct a pet label</summary><div id="pet-assigned" class="pet-tiles"></div></details>
  <p class="muted">A name does not publish a waiting photo. Check it in <a href="#admin-held">Sort imports</a>.</p>
@@ -396,13 +427,14 @@
   <label>Existing pet<select id="pet-choice"></select></label>
   <label>Or name a new pet<input id="pet-new" type="text" maxlength="60"></label>
   <button class="primary" type="submit" id="pet-save" disabled>Save pet labels</button>
-  <button type="button" class="text-button" id="pet-skip" hidden>No pet in these photos</button>
+  <button type="button" class="text-button" id="pet-skip" hidden title="No pet in these photos">Later</button>
   <button type="button" class="text-button" id="pet-not-ours" disabled>Not our pet</button>
   <button type="button" class="text-button" id="pet-clear">Clear selection</button>
   <small>Choose up to 200 photos at a time.</small>
  </form>
  <div id="pet-queue" tabindex="-1"></div>
  <div class="pet-line" id="pet-pages" hidden><button type="button" class="text-button" id="pet-prev">Previous page</button><span id="pet-range"></span><button type="button" class="text-button" id="pet-next">Next page</button></div>
+ </div>
  </div>
 </section>
 <section class="admin-settings" id="admin-members"><h2>Family</h2><p class="muted">Add the people you want to find in the album. Include the names used in Apple Photos or Google Photos. People already tagged in photos cannot be removed.</p>

@@ -22,6 +22,7 @@ async function api(path,body,signal){
 function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3500)}
 let byName=false;
 function showLogin(message=''){
+ resetRecognition();
  resetPetScan();
  petPanel=null;petSelection.clear();$('#pet-new').value='';$('#pet-form').hidden=true;
  for(const id of ['pet-queue','pet-assigned','pet-skipped','pet-strangers','pet-examples','pet-choice'])$('#'+id).replaceChildren();
@@ -40,7 +41,7 @@ function showLogin(message=''){
   }
  }
  clearTimeout(importPoll);importSession++;processingFailures=[];renderRunProgress([]);renderProcessing(null);
- clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
+ clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);clearTimeout(overviewScanTimer);
  resetPeople();heldChecked.clear();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();
  resetCoversTraining();
  heldOffset=0;heldKind='all';coverState=null;coverOpen=0;seriesContinue=0;seriesShown='';seriesKeep.clear();held=null;review=null;data=null;
@@ -2023,6 +2024,323 @@ $('#admin-review-list').addEventListener('click',ev=>{
 });
 // "Similar frames": one series at a time. The administrator chooses the frames to keep; the rest are hidden on confirm.
 let seriesContinue=0,series=null,seriesShown='';const seriesKeep=new Set();
+// One active admin page. Every async response belongs to a tab, a member
+// and a page. An old response must never repaint a newer selection.
+let recognition=null;
+const pauseWarning='Correcting an automatic name can pause all automatic names for this person until another accuracy check. Other photos stay in the album.';
+const resultPath='/api/admin/recognition/results';
+const resultLabels={confirmed:'Confirmed by you',found:'Found by the album',waiting:'Awaiting review',tagged:'Library tags'};
+function resetRecognition(){
+ const r=recognition;
+ if(!r)return;
+ recognition=null;
+ r.shell.onclick=null;
+ r.report.inert=false;
+ clearTimeout(r.timer);
+ r.shell.hidden=true;
+ r.teach.hidden=false;
+ r.matches.replaceChildren();
+ r.answer.replaceChildren();
+ r.summary.replaceChildren();
+}
+function startRecognition(kind,results){
+ resetRecognition();
+ const shell=$('#'+kind+'-recognition');
+ const r=recognition={kind,shell,teach:$('#'+kind+'-teach'),report:$('#'+kind+'-report'),
+  summary:$('#'+kind+'-scan-summary'),answer:$('#'+kind+'-answer'),matches:$('#'+kind+'-matches'),
+  reportVersion:0,pageVersion:0,busy:false};
+ shell.hidden=false;
+ shell.onclick=e=>{
+  const b=e.target.closest('button');
+  if(!b||r!==recognition||r.busy||b.disabled)return;
+  recognitionClick(r,b.dataset);
+ };
+ selectRecognitionTab(r,results);
+}
+function selectRecognitionTab(r,results){
+ closeViewer();
+ if(r.kind==='people')resetFacesTraining();
+ r.pageVersion++;
+ r.results=results;r.detail=null;r.auditMember='';
+ r.teach.hidden=results;r.report.hidden=!results;
+ for(const b of r.shell.querySelectorAll('[data-rec-tab]')){
+  b.setAttribute('aria-pressed',String((b.dataset.recTab==='results')===results));
+ }
+ if(results){
+  if(r.kind==='people')stopPeopleTimer();
+  r.matches.textContent='Opening…';
+ }else if(r.reload){
+  r.reload=false;
+  if(r.kind==='people')loadPeople(peopleState.view,peopleState.person,peopleState.offset);
+  else loadPets().catch(err=>{if(r===recognition&&!isAbortError(err))toast(err.message)});
+ }else if(r.kind==='people'&&peopleState?.refreshing)waitForPeople(peopleState,0);
+ refreshRecognition(r);
+}
+function resultName(m){
+ return typeof m.name==='string'?m.name:m.name?.[Locale.lang]||m.name?.en||m.name?.uk||Locale.member(m.id);
+}
+function scanSummary(scan){
+ if(!scan)return '';
+ if(scan.state==='queued')return 'Waiting to check photos';
+ if(scan.state==='running'){
+  const total=Number(scan.total),done=Math.max(0,Number(scan.done)||0);
+  return 'Checking photos…'+(total>0?` <span>${Math.min(done,total)} / ${total}</span> <progress max="${total}" value="${Math.min(done,total)}" aria-label="Checking photos"></progress>`:'');
+ }
+ if(scan.state==='paused')return 'Checking paused';
+ if(scan.state==='failed')return 'Photo check failed';
+ if(scan.state==='done'&&scan.job!=null&&scan.job!==''&&scan.finished){
+  if(scan.finished===true)return 'Check complete';
+  const time=new Date(scan.finished);
+  return 'Last check'+(Number.isFinite(time.getTime())?' · '+esc(time.toLocaleString(Locale.locale)):'');
+ }
+ return '';
+}
+function memberStatus(m,scan){
+ const audit=m.audit?.state;
+ if(m.audit?.paused==='correction')return 'Paused after your correction. Check accuracy again.';
+ if(audit==='failed')return 'Accuracy check failed';
+ if(audit==='paused'||m.paused)return 'Automatic names paused';
+ if(audit==='running'||(['none','insufficient'].includes(audit)&&m.audit.remaining<m.audit.required))return '';
+ if(audit==='needed'||m.waiting>0)return 'Check these suggestions';
+ if(audit==='passed'&&m.audit.enabled===false)return 'Automatic naming is off';
+ if(m.needed>0)return 'More examples needed'+' · '+Number(m.needed);
+ if(m.checked===true&&scan?.state==='done'&&scan.finished&&scan.job!=null&&scan.job!=='')return 'All photos checked';
+ return '';
+}
+function accuracyStep(m){
+ const a=m.audit||{};
+ const checked=Number(a.checked)||0,required=Number(a.required)||0;
+ const target=Math.max(required,Number(a.planned)||0);
+ const left=Math.max(0,target-checked);
+ const progress=target&&a.state==='running'?
+  `<small class="accuracy-meter">${'Accuracy check'} · ${checked} / ${target}<progress max="${target}" value="${checked}" aria-label="Accuracy check"></progress>${'Still to check'} ${left}</small>`:'';
+ // The last sample size can be larger than the pool needed for a new check.
+ const minimum=Number(a.minimum)||100;
+ const missing=['none','insufficient'].includes(a.state)&&a.remaining!=null?
+  Math.max(0,(a.state==='none'?required:minimum)-Number(a.remaining)):0;
+ const fresh=['paused','failed'].includes(a.state)&&Number.isInteger(a.remaining)&&a.remaining<minimum?
+  `<small>${'Independent matches needed for a new check ·'} ${a.remaining} / ${minimum}</small>`:'';
+ if(missing)return progress+`<small>${'More examples needed'} · ${missing}</small>`;
+ const action=m.waiting||m.paused||['needed','paused','running','failed','passed','insufficient'].includes(a.state)||
+  (a.state==='none'&&required>0&&a.remaining>=required);
+ const title=a.state==='running'?'Continue verification':'Check accuracy and automatic naming';
+ return progress+fresh+(action?`<button type="button" class="text-button" data-accuracy="${esc(m.id)}">${title}</button>`:'');
+}
+function resultCards(data,kind,pending){
+ const people=kind==='people';
+ const headings=people?{family:'Family',relatives:'Relatives',friends:'Friends'}:{pets:'Pets'};
+ const cards=Object.entries(headings).map(([group,title])=>{
+  const members=data.members.filter(m=>(people&&Object.hasOwn(headings,m.group)?m.group:people?'family':'pets')===group);
+  if(!members.length)return '';
+  return members.map(m=>{
+   const id=esc(m.id),name=esc(resultName(m)),status=memberStatus(m,data.scan);
+   const views=Object.keys(resultLabels);
+   const first=views.find(view=>m[view]>0);
+   const count=views.filter(view=>m[view]>0||['confirmed','found'].includes(view)).map(view=>{
+    const row=`${resultLabels[view]} <b>${Number(m[view])||0}</b>`;
+    return m[view]>0?`<button type="button" data-member-results="${id}" data-result-view="${view}">${row}</button>`:`<span>${row}</span>`;
+   }).join('');
+   const label=first?`<button type="button" class="result-name" data-member-results="${id}" data-result-view="${first}">${name}</button>`:`<strong>${name}</strong>`;
+   const audit=people?accuracyStep(m):'';
+   const scan=!m.checked&&data.scan?.state==='running'?`<div class="scan-summary">${scanSummary(data.scan)}</div>`:'';
+   return `<article class="result-person"><div class="result-heading">${label}${people?`<small>${title}</small>`:''}</div><div class="result-counts">${count}</div>${status?`<small>${esc(status)}</small>`:''}${scan}${audit}</article>`;
+  }).join('');
+ }).join('');
+ const folds=people?{notFamily:'Not family',later:'Later'}:{notOurs:'Not our pets',later:'Later'};
+ const links=Object.entries(folds).map(([id,title])=>{
+  const fold=data.folds?.[id];
+  const count=Number(fold?.groups??fold?.photos)||0;
+  if(!count)return '';
+  const extra=fold.groups&&fold.photos?' · '+photoWord(fold.photos):fold.faces?' · '+'Faces'+' '+Number(fold.faces):'';
+  return `<button type="button" class="text-button" data-fold="${id}">${title} · ${count}${esc(extra)} ›</button>`;
+ }).join('');
+ return (cards?`<div class="recognition-grid">${cards}</div>`:'<p class="muted">No names yet. Start with a short round.</p>')+
+  `<div class="result-links"><button type="button" class="text-button" data-fold="open">${people?'All groups':'Review pet groups'}${Number.isInteger(pending)&&pending>0?' · '+pending:''} ›</button>${links}</div>`;
+}
+function resultFailure(r,err){
+ r.matches.innerHTML=`<p role="alert">${esc(err.message)}</p><button type="button" class="text-button" data-report-refresh>Try again</button>`;
+}
+async function refreshRecognition(r){
+ clearTimeout(r.timer);
+ const version=++r.reportVersion;
+ try{
+  const data=await api(resultPath+'?kind='+r.kind,undefined,tabSignal());
+  if(recognition!==r||version!==r.reportVersion)return;
+  if(!Array.isArray(data.members))throw Error('Results unavailable');
+  r.data=data;
+  const retry=['failed','paused'].includes(data.scan?.state)?' <button type="button" class="text-button" data-scan-refresh>Refresh</button>':'';
+  r.summary.innerHTML=scanSummary(data.scan)+retry;
+  if(r.results&&!r.detail){
+   const focused=document.activeElement;
+   const member=focused?.dataset?.memberResults;
+   const pending=r.kind==='people'?peopleState?.counts?.people:petPanel?.groups?.length;
+   r.matches.innerHTML=resultCards(data,r.kind,data.folds?.open?.groups??pending);
+   if(member)Array.from(r.matches.querySelectorAll('[data-member-results]')).find(b=>b.dataset.memberResults===member&&b.dataset.resultView===focused.dataset.resultView&&b.className===focused.className)?.focus({preventScroll:true});
+  }
+  if(['queued','running'].includes(data.scan?.state)){
+   r.timer=setTimeout(()=>{if(r===recognition)refreshRecognition(r)},3500);
+  }
+ }catch(err){
+  if(recognition!==r||version!==r.reportVersion||isAbortError(err))return;
+  r.summary.textContent='Results unavailable';
+  if(r.results&&!r.detail)resultFailure(r,err);
+ }
+}
+function resultPhotoLabel(p){
+ return fmtPhotoDate(p)+' · '+(p.place?Locale.content(p.place):'Place unknown');
+}
+function canCorrectResult(p,view){
+ return !!p&&!p.hidden&&view!=='tagged'&&p.canRemove!==false&&(p.face!=null||p.canRemove===true);
+}
+function resultAction(p,i,view,name){
+ if(canCorrectResult(p,view))return `<button type="button" class="text-button" data-not-result="${i}">${'This isn’t '}${name}</button>`;
+ if(p.fixIn==='pets')return `<button type="button" class="text-button" data-edit-pet="${i}">${'Correct a pet label'}</button>`;
+ if(p.fixIn==='names')return `<small>${'Review this name in the import app under Check for changes → History.'}</small>`;
+ if(p.fixIn==='library'||view==='tagged')return `<small>${'Correct this tag in the original photo library.'}</small>`;
+ return '';
+}
+function resultPage(m,view,offset,page){
+ const name=esc(resultName(m));
+ const tabs=Object.entries(resultLabels).map(([key,title])=>
+  `<button type="button" data-member-results="${esc(m.id)}" data-result-view="${key}" aria-pressed="${key===view}">${title} <b>${Number(key===view?page.total:m[key])||0}</b></button>`).join('');
+ const cards=page.photos.map((p,i)=>{
+  if(p.hidden)return '';
+  const label=esc(resultPhotoLabel(p));
+  const image=`<button type="button" class="result-photo" data-open-full aria-label="${label}"><img src="${esc(p.crop||p.thumb)}" data-full="${esc(p.full)}" loading="lazy" alt="${label}"></button>`;
+  const correct=resultAction(p,i,view,name);
+  return `<article>${image}<small>${label}</small>${correct}</article>`;
+ }).join('');
+ const end=offset+page.photos.length;
+ const pager=page.total>24?`<div class="result-links"><button type="button" class="text-button" data-result-page="${offset-24}" ${offset?'':'disabled'}>Previous page</button><span>${offset+1}–${end} / ${page.total}</span><button type="button" class="text-button" data-result-page="${end}" ${end<page.total?'':'disabled'}>Next page</button></div>`:'';
+ return `<button type="button" class="text-button" data-report-refresh>‹ Results</button><h3 tabindex="-1">${name}</h3>
+  <div class="people-tabs" role="group" aria-label="${name}">${tabs}</div>
+  ${cards?`<div class="result-photos">${cards}</div>`:'<p class="muted">No photos in this list.</p>'}${pager}`;
+}
+async function loadResultPage(r,id,view,offset=0){
+ const m=r.data?.members.find(m=>m.id===id);
+ if(!Object.hasOwn(resultLabels,view))return;
+ if(!m){selectRecognitionTab(r,true);return}
+ const version=++r.pageVersion;
+ if(r.kind==='people')resetFacesTraining();
+ const path=resultPath+'/'+encodeURIComponent(id);
+ r.detail={id,view,offset,path};
+ r.matches.textContent='Opening…';
+ try{
+  const page=await api(path+'?'+new URLSearchParams({view,offset,limit:24}),undefined,tabSignal());
+  if(r!==recognition||version!==r.pageVersion)return;
+  if(!page.photos.length&&offset>0)return loadResultPage(r,id,view,Math.max(0,Math.ceil(page.total/24)-1)*24);
+  r.detail.page=page;
+  r.matches.innerHTML=resultPage(m,view,offset,page);
+  r.matches.querySelector('h3')?.focus();
+ }catch(err){
+  if(r===recognition&&version===r.pageVersion&&!isAbortError(err))resultFailure(r,err);
+ }
+}
+async function correctResult(r,index,undo=false){
+ const d=r.detail;
+ const p=d?.page?.photos[index];
+ const previous=r.undo;
+ if(undo?!previous:!canCorrectResult(p,d?.view))return;
+ const {id,path,view,offset}=undo?previous:d;
+ const member=r.data.members.find(m=>m.id===id);
+ if(!undo&&!member){selectRecognitionTab(r,true);return}
+ r.busy=true;
+ try{
+  closeViewer();
+  const mayPause=r.kind==='people'&&(view==='found'||view==='waiting'||member?.audit?.enabled===true);
+  if(!undo){
+   const text=mayPause?pauseWarning:'Only this name will be removed. The photo stays in the album.';
+   if(!await askAdmin(r.kind,'Remove name'+' · '+resultName(member)+'?','Remove name',text,{preview:p.thumb})||recognition!==r)return;
+  }
+  r.report.inert=true;
+  const answer=await api(undo?resultPath+'/undo':path+'/not',undo?{batch:previous.batch}:{view,photo:p.photo,face:p.face??null,revision:d.page.revision});
+  if(r!==recognition)return;
+  r.reload=true;
+  r.undo=undo||answer.batch==null?null:{id,path,view,offset,batch:answer.batch};
+  r.answer.textContent=undo?'Decision undone':answer.paused?'Name removed. Automatic naming paused for this person.':'Name removed';
+  if(!undo&&answer.batch!=null)r.answer.insertAdjacentHTML('beforeend',' <button type="button" class="text-button" data-undo-name>Undo</button>');
+  await refreshRecognition(r);
+  if(r===recognition)await loadResultPage(r,id,view,offset);
+ }catch(err){
+  if(r!==recognition||isAbortError(err))return;
+  if(err.status===409){
+   await refreshRecognition(r);
+   if(r===recognition)await loadResultPage(r,id,view,offset);
+  }
+  if(r===recognition)toast(err.message);
+ }finally{if(r===recognition)r.report.inert=false;r.busy=false}
+}
+async function recognitionClick(r,action){
+ if(action.scanRefresh!==undefined){
+  await refreshRecognition(r);
+ }else if(action.recTab){
+  selectRecognitionTab(r,action.recTab==='results');
+ }else if(action.reportRefresh!==undefined){
+  selectRecognitionTab(r,true);
+ }else if(action.memberResults){
+  await loadResultPage(r,action.memberResults,action.resultView);
+ }else if(action.resultPage!==undefined){
+  await loadResultPage(r,r.detail.id,r.detail.view,Number(action.resultPage));
+ }else if(action.editPet!==undefined&&r.kind==='pets'){
+  const detail=r.detail,p=detail?.page?.photos[Number(action.editPet)];
+  if(!p||p.hidden||p.fixIn!=='pets')return;
+  if(r.reload||petPanel?.photos?.[p.photo]?.manual!==detail.id){
+   try{await loadPets()}catch(err){if(!isAbortError(err)&&r===recognition)toast(err.message);return}
+   if(r!==recognition||r.detail!==detail)return;
+   r.reload=false;
+  }
+  const button=Array.from($('#pet-assigned').querySelectorAll('[data-pet-remove]')).find(b=>b.dataset.petRemove===p.photo);
+  if(!button||petPanel?.photos?.[p.photo]?.manual!==detail.id){
+   toast('This label has changed. Open Results again.');
+   selectRecognitionTab(r,true);
+   return;
+  }
+  selectRecognitionTab(r,false);
+  $('#pet-edits').open=true;
+  focusTrainingPanel(button.closest('article'));
+ }else if(action.notResult!==undefined||action.undoName!==undefined){
+  await correctResult(r,Number(action.notResult),action.undoName!==undefined);
+ }else if(action.accuracy){
+  resetFacesTraining();
+  const page=++r.pageVersion;
+  r.auditMember=action.accuracy;
+  await loadAutoName(action.accuracy);
+  if(r!==recognition||!r.results||page!==r.pageVersion)return;
+  const person=autoNameState?.people?.find(p=>p.member===action.accuracy);
+  if(person?.audit?.state==='running')await loadAutoNameCheck(action.accuracy);
+  if(r!==recognition||!r.results||page!==r.pageVersion)return;
+  const panel=$('#autoname-check').hidden?$('#training-autoname'):$('#autoname-check');
+  if(panel.hidden&&!$('#training-error').textContent)$('#training-error').textContent='Results unavailable';
+  focusTrainingPanel($('#training-error').textContent?$('#training-error'):panel);
+ }else if(action.fold){
+  if(r.kind==='people'&&action.fold!=='open'){
+   r.pageVersion++;
+   resetFacesTraining();
+   await loadOtherFaces(action.fold==='later'?'later':'not_relative');
+   if(r===recognition&&r.results)focusTrainingPanel($('#training-error').textContent?$('#training-error'):$('#training-other-faces'));
+   return;
+  }
+  if(r.kind==='people'){
+   r.reload=false;
+   selectRecognitionTab(r,false);
+   await loadPeople('people');
+   return;
+  }
+  if(r.reload){
+   try{await loadPets()}catch(err){if(!isAbortError(err)&&r===recognition)toast(err.message);return}
+   if(r!==recognition||!r.results)return;
+   r.reload=false;
+  }
+  selectRecognitionTab(r,false);
+  if(action.fold==='open')$('#pet-queue').focus();
+  else{
+   const list=$(action.fold==='later'?'#pet-skipped-list':'#pet-strangers-list');
+   list.open=true;list.scrollIntoView({block:'start'});
+   list.querySelector('summary').focus({preventScroll:true});
+  }
+ }
+}
+
 const reviewParams = new URLSearchParams(location.search);
 if(location.hash==='#admin-held'&&['document','sensitive'].includes(reviewParams.get('sort')))heldKind=reviewParams.get('sort');
 const eventReview = reviewParams.has('event');
@@ -2066,8 +2384,8 @@ function resetPeople(){
 if(peopleMode){
  document.body.classList.add('people-mode');
  // Reuse the same verification panel and audited write path in personal rounds.
- peopleWork.append($('#training-error'),$('#training-autoname'));
- $('.admin-main h1').textContent='People to confirm';
+ peopleWork.append($('#training-error'),$('#training-autoname'),$('#training-other-faces'));
+ $('.admin-main h1').textContent='People';
  const back=$('header a.private');
  back.textContent='Back to admin';
  back.href=location.pathname;
@@ -2081,7 +2399,8 @@ const displayRelative=id=>{
 function petGroups(state){
  const pets=Object.entries(state.pets||{});
  const box=$('#pet-groups'),links=$('#pet-links'),note=$('#pet-empty');
- box.hidden=!pets.length||state.view==='checks';
+ // A pet filtered in the legacy face queue may still have face examples.
+ box.hidden=!pets.length||!state.pets[state.person]||state.view==='checks';
  links.replaceChildren();
  if(box.hidden)return;
  for(const [id,pet] of pets){
@@ -2171,6 +2490,7 @@ $('#relative-add').onsubmit=async ev=>{
   const next=await api(peoplePath+'?'+new URLSearchParams({view:before.view,person:before.person||'',offset:before.offset}));
   if(peopleSession!==session)return;
   drawPeople(next);
+  if(recognition?.kind==='people')refreshRecognition(recognition);
   const same=next.card&&JSON.stringify(next.card.faces.map(f=>f.id))===JSON.stringify(before.card.faces.map(f=>f.id));
   if(same){
    for(const box of document.querySelectorAll('#people-grid input'))box.checked=selected.has(box.value);
@@ -2558,6 +2878,7 @@ async function loadPeople(view='guided',person='',offset=0,action='',attempt=0,p
   peopleWork.hidden=false;
   if(receipt)saved.textContent=receipt;
   drawPeople(next);
+  if(action&&recognition?.kind==='people')refreshRecognition(recognition);
   peopleWork.inert=false;
   waitForPeople(next,attempt);
   if(['people','discover'].includes(next.view)&&pageChange===true){
@@ -3144,6 +3465,10 @@ $('#pet-scan-refresh').onclick=async()=>{
   $('#pet-queue').focus();
  }catch(e){toast(e.message)}
 };
+function petReviewTile(p,action){
+ const label=esc(resultPhotoLabel(p));
+ return `<article><button type="button" class="result-photo" data-open-full aria-label="${label}"><img loading="lazy" src="${esc(p.thumb)}" data-full="${esc(p.full||p.thumb)}" alt="${label}"></button><small>${label}</small>${action}</article>`;
+}
 async function loadPets(){
  const version=navigation;
  const panel=await api('/api/admin/pets',undefined,tabSignal());
@@ -3153,16 +3478,16 @@ async function loadPets(){
  $('#pet-new').value='';
  $('#pet-examples').innerHTML=panel.imports.map(r=>`<li>Import ${r.number} ${esc(r.date)} · Named examples ${r.learned} · Unnamed ${r.unnamed} · Pending ${r.waiting}</li>`).join('')||'<li>No pet examples yet.</li>';
  $('#pet-assigned').innerHTML=Object.entries(panel.photos).filter(([,p])=>p.manual).map(([k,p])=>
-  `<div><img loading="lazy" src="${esc(p.thumb)}" alt="Pet photo"><strong>${esc(petName(p.manual))}</strong><button type="button" class="text-button" data-pet-remove="${esc(k)}">Remove label</button></div>`).join('');
+  petReviewTile(p,`<strong>${esc(petName(p.manual))}</strong><button type="button" class="text-button" data-pet-remove="${esc(k)}">Remove label</button>`)).join('');
  for(const [member,count] of Object.entries(panel.unavailable||{})){
   $('#pet-assigned').insertAdjacentHTML('beforeend',`<div><strong>${esc(petName(member))}</strong><span>Unavailable photos · ${count}</span><button type="button" class="text-button" data-pet-clear="${esc(member)}">Remove unavailable labels</button></div>`);
  }
  $('#pet-edits').hidden=!$('#pet-assigned').childElementCount;
  $('#pet-skipped').innerHTML=Object.entries(panel.photos).filter(([,p])=>p.skipped).map(([k,p])=>
-  `<div><img loading="lazy" src="${esc(p.thumb)}" alt="Pet photo"><button type="button" class="text-button" data-pet-restore="${esc(k)}">Review again</button></div>`).join('');
+  petReviewTile(p,`<button type="button" class="text-button" data-pet-restore="${esc(k)}">Review again</button>`)).join('');
  $('#pet-skipped-list').hidden=!$('#pet-skipped').childElementCount;
  $('#pet-strangers').innerHTML=Object.entries(panel.photos).filter(([,p])=>p.notOurs).map(([k,p])=>
-  `<div><img loading="lazy" src="${esc(p.thumb)}" data-full="${esc(p.full||p.thumb)}" tabindex="0" alt="Pet photo"><button type="button" class="text-button" data-pet-ours="${esc(k)}">Our pet after all</button></div>`).join('');
+  petReviewTile(p,`<button type="button" class="text-button" data-pet-ours="${esc(k)}">Our pet after all</button>`)).join('');
  $('#pet-strangers-list').hidden=!$('#pet-strangers').childElementCount;
  renderPetPage();
 }
@@ -3174,6 +3499,7 @@ async function savePets(removed,correction=''){
   await api('/api/admin/pets',{...payload,revision:petPanel.revision});
   toast(correction==='notOurs'?'Marked as not our pet':correction==='ours'?'Back in the list to name':correction?'Pet suggestions updated':removed?'Pet label removed':'Pet labels saved');
   await loadPets();
+  if(recognition?.kind==='pets')refreshRecognition(recognition);
  }catch(e){toast(e.message);if(e.status===409)await loadPets()}
  finally{petBusy=false;updatePetCount()}
 }
@@ -3586,7 +3912,7 @@ function drawOverview(library,inbox,groups,copy){
  $('#care-explain').textContent=next.key==='held'?'These photos are still private. Add the ones you want everyone to see, or set them aside.':next.key==='review'?'Some photos may be private. Check which ones your family can see.':next.description;
  const go=$('#care-go');go.href=careLink(next.key);go.querySelector('span').textContent=next.action;
  go.onclick=next.key==='refresh'?ev=>{ev.preventDefault();openTool(true)}:null;
- tools.get('people').hidden=tools.get('discover').hidden=!indexReadyForReview || inbox?.people==null;
+ tools.get('people').hidden=!indexReadyForReview || inbox?.people==null;
  const list=$('#care-tasks');
  list.replaceChildren();
  for(const task of rows){
@@ -4634,6 +4960,7 @@ async function decideOtherFace(card,action){
   toast(action==='new'?payload.name+' · '+'Confirmed faces · '+saved.confirmed:action==='return'?'Returned to Other faces':'Saved');
   // The new person goes into the family list, so the "This is…" choices are read again.
   if(action==='new'){await loadFacesFamily(true);if(stale())return}
+  if(recognition?.kind==='people'){recognition.reload=true;refreshRecognition(recognition)}
   await loadOtherFaces(otherFacesTab,otherFacesState?.offset||0);
  }catch(err){
   if(!isNetworkError(err))clearTrainingRetry(slot);
@@ -4710,7 +5037,7 @@ function drawAutoName(){
     ?`<button type="button" class="text-button" data-autoname-check="${esc(p.member)}"${disAttr}>Check system names (${esc(p.controls)})</button>`
     :'';
   const forgetBtn=`<button type="button" class="text-button" data-autoname-forget="${esc(p.member)}" data-name="${esc(p.name||p.member)}"${disAttr}>Forget this person</button>`;
-  const recentHTML=recent.length?`<div class="autoname-recent">${recent.map(r=>{const cropUrl=`/api/admin/people/${encodeURIComponent(r.face)}/crop`;return `<div class="autoname-face" data-auto-face="${esc(r.face)}" data-auto-photo="${esc(r.photo)}" data-auto-member="${esc(p.member)}"><img src="${esc(cropUrl)}" alt="Face for review"><div><span class="system-name-badge">Set by the system</span><small>${esc(fmt(r.date||''))}${r.eventTitle?` · ${esc(Locale.content(r.eventTitle))}`:''}</small><button type="button" class="text-button" data-autoname-remove${disAttr}>Remove name</button></div></div>`}).join('')}</div>`:'';
+  const recentHTML=recent.length?`<div class="autoname-recent">${recent.map(r=>{const cropUrl=`/api/admin/people/${encodeURIComponent(r.face)}/crop`;return `<div class="autoname-face" data-auto-face="${esc(r.face)}" data-auto-photo="${esc(r.photo)}" data-auto-member="${esc(p.member)}"><img src="${esc(cropUrl)}" alt="Face for review"><div><span class="system-name-badge">Set by the system</span><small>${esc(resultPhotoLabel(r))}${r.eventTitle?` · ${esc(Locale.content(r.eventTitle))}`:''}</small><button type="button" class="text-button" data-autoname-remove${disAttr}>Remove name</button></div></div>`}).join('')}</div>`:'';
   return `<article class="autoname-card" data-autoname-member="${esc(p.member)}">
    <div class="training-card-head"><strong>${esc(p.name||p.member)}</strong><span class="training-badge">${p.enabled?'Automatic naming on':p.paused?'Paused':'Suggestions only'}</span></div>
    <p class="muted">${esc(autoNameAuditText(p))}</p>
@@ -4755,11 +5082,11 @@ async function loadMoreAutoNames(member,offset){
   else $('#training-error').textContent=err.message;
  }finally{if(autoNameMoreBusy===load)autoNameMoreBusy=0}
 }
-async function loadAutoName(){
+async function loadAutoName(member=''){
  const version=navigation,load=++autoNameLoad;
  $('#training-error').textContent='';
  try{
-  const who=peopleMode&&peopleState?.view==='focus'?peopleState.person:'';
+  const who=member||(recognition?.results&&recognition.auditMember)||(peopleMode&&peopleState?.view==='focus'?peopleState.person:'');
   const state=await api('/api/admin/people/auto-name'+(who?'?member='+encodeURIComponent(who):''),undefined,tabSignal());
   if(version!==navigation||load!==autoNameLoad)return;
   autoNameState=state;
@@ -4782,6 +5109,7 @@ async function autoNameWrite(slot,url,body,done,{check=false,member=''}={}){
   clearTrainingRetry(slot);
   if(stale())return;
   await done(r);
+  if(version===navigation&&recognition?.kind==='people'){recognition.reload=true;refreshRecognition(recognition)}
  }catch(err){
   if(!isNetworkError(err))clearTrainingRetry(slot);
   if(stale())return;
@@ -4823,7 +5151,7 @@ function drawAutoNameCheck(){
   // Always the admin crop route for this face; the page does not follow addresses sent with the batch.
   const url=`/api/admin/people/${encodeURIComponent(fid)}/crop`;
   const media=`<img src="${esc(url)}" alt="Face for review">`;
-  return `<div class="autoname-face" data-check-face="${esc(fid)}">${media}<div><small>${esc(fmt(it.date||''))}</small><div class="training-card-actions"><button type="button" class="text-button${cur==='yes'?' primary':''}" data-check-ans="yes">Yes, this person</button><button type="button" class="text-button${cur==='no'?' primary':''}" data-check-ans="no">Not this person</button><button type="button" class="text-button${cur==='unsure'?' primary':''}" data-check-ans="unsure">Not sure</button></div></div></div>`;
+  return `<div class="autoname-face" data-check-face="${esc(fid)}">${media}<div><small>${esc(resultPhotoLabel(it))}</small><div class="training-card-actions"><button type="button" class="text-button${cur==='yes'?' primary':''}" data-check-ans="yes">Yes, this person</button><button type="button" class="text-button${cur==='no'?' primary':''}" data-check-ans="no">Not this person</button><button type="button" class="text-button${cur==='unsure'?' primary':''}" data-check-ans="unsure">Not sure</button></div></div></div>`;
  }).join('');
  // In a running check, a Not sure answer means the check can no longer pass: the service then needs a new check later.
  const hint=autoNameCheckState.audit?.state==='running'
@@ -5003,7 +5331,13 @@ $('#autoname-list')?.addEventListener('click',ev=>{
  const rem=ev.target.closest('[data-autoname-remove]');
  if(rem&&!rem.disabled){
   const row=rem.closest('.autoname-face');
-  if(row)removeAutoName(row.dataset.autoFace,row.dataset.autoPhoto,row.dataset.autoMember);
+  if(row){
+   const state=autoNameState;
+   const {autoFace,autoPhoto,autoMember}=row.dataset;
+   askAdmin(peopleMode?'people':'training','Remove name','Remove name',pauseWarning).then(ok=>{
+    if(ok&&autoNameState===state)removeAutoName(autoFace,autoPhoto,autoMember);
+   });
+  }
  }
 });
 $('#autoname-check')?.addEventListener('click',ev=>{
@@ -5209,7 +5543,23 @@ document.addEventListener('keydown',ev=>{
  }
 });
 
+let overviewScanTimer,overviewScanRequest=0;
+async function overviewScans(version){
+ const box=$('#care-scans');
+ if(!box)return;
+ clearTimeout(overviewScanTimer);
+ const request=++overviewScanRequest;
+ const states=await Promise.all(['people','pets'].map(async kind=>{
+  try{return (await api(resultPath+'?kind='+kind,undefined,tabSignal())).scan}catch{return null}
+ }));
+ if(version!==navigation||activeTool!=='overview'||request!==overviewScanRequest)return;
+ box.innerHTML=states.map((s,i)=>s&&['running','queued','paused','failed'].includes(s.state)?
+  `<a href="${i?'#admin-pets':'?people=results'}">${i?'Pets':'People'} · ${scanSummary(s)}</a>`:'').join('');
+ box.hidden=!box.innerHTML;
+ if(states.some(s=>['queued','running'].includes(s?.state)))overviewScanTimer=setTimeout(()=>overviewScans(version),5000);
+}
 async function overview(version){
+ overviewScans(version);
  const signal=tabSignal();
  const optional=async path=>{try{return await api(path,undefined,signal)}catch{return null}};
  const [album,inbox,groups,copy,ready,rawTraining]=await Promise.all([
@@ -5533,7 +5883,7 @@ async function openTool(move=false){
  const version=++navigation;
  tabRequest?.abort();
  tabRequest=typeof AbortController==='function'?new AbortController():null;
- clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);
+ clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);clearTimeout(overviewScanTimer);
  const key=destination(),panel=$('#admin-'+key);
  const changed=key!==activeTool;
  if(changed)heldRequest?.abort();
@@ -5541,7 +5891,7 @@ async function openTool(move=false){
   heldKind='all';heldOffset=0;held=null;heldChecked.clear();heldSelected.clear();
   $('#held-unsure').replaceChildren();$('#held-groups').replaceChildren();
  }
- if(changed&&activeTool==='pets')resetPetScan();
+ if(changed&&activeTool==='pets'){resetPetScan();resetRecognition()}
  if(changed&&activeTool==='turns')clearTurns();
  if(changed&&activeTool==='settings')restoreSavedDesign();
  $('#care-saved').hidden=true;
@@ -5573,7 +5923,13 @@ async function openTool(move=false){
    case 'stacks':await loadStacks();break;
    case 'settings':await loadSettings();break;
    case 'homes':await loadHomes();break;
-   case 'pets':await loadPets();if(activeTool==='pets')petScan();break;
+   case 'pets':
+    await loadPets();
+    if(version===navigation&&activeTool==='pets'){
+     startRecognition('pets',!petPanel.groups.length);
+     petScan();
+    }
+    break;
    case 'members':await loadMembers();break;
    case 'backup':await loadBackup();break;
    case 'accounts':await loadAccounts();break;
@@ -5606,7 +5962,7 @@ async function optionalTools(){
  try{toolsState=await api('/api/admin/optional-tools')}catch{toolsState={}}
  const face=toolsState.people,gate=toolsState.screening;
  indexReadyForReview=face==='indexed';
- tools.get('people').hidden=tools.get('discover').hidden=!indexReadyForReview;
+ tools.get('people').hidden=!indexReadyForReview;
  $('#people-capability').textContent=indexReadyForReview?'Index installed':face==='off'?'Off':face==='empty'?'No faces indexed':'Status unavailable';
  $('#screen-capability').textContent=gate==='configured'?'Configured':gate==='incomplete'?'Setup incomplete. Uploads stay in private review.':gate==='off'?'Off':'Status unavailable';
 }
@@ -5628,6 +5984,10 @@ async function load(){
    return;
   }
   await loadPeople(view==='discover'?'people':['checks','guided'].includes(view)?view:'start');
+  if(entering===navigation&&peopleState){
+   const ready=peopleState.guided?.ready&&!peopleState.refreshing&&peopleState.view==='guided';
+   startRecognition('people',view==='results'||(view==='1'&&ready));
+  }
   return;
  }
  if (eventReview) {

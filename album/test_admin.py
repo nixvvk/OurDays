@@ -1541,6 +1541,19 @@ class PersonalNamingTests(AdminBase):
    self.assertEqual(self.request(self.api+'/remove',body)[0],409)
    self.assertEqual(db.execute('SELECT photo FROM person_system').fetchall(),[('pic-56',)])
 
+ def test_verification_preserves_date_precision_and_prefers_the_photo_place(self):
+  self.index()
+  self.login()
+  self.post('audit')
+  path=self.api+'/check?member=anna'
+  first=self.request(path)[1]['items'][0]
+  event,photo=self.server.admin.people.visible[first['photo']]
+  with patch.dict(event,place='Hillside'),patch.dict(photo,place='Pond',datePrecision='year'):
+   shown=self.request(path)[1]['items'][0]
+   self.assertEqual((shown['place'],shown['datePrecision']),('Pond','year'))
+   photo['place']=''
+   self.assertEqual(self.request(path)[1]['items'][0]['place'],'Hillside')
+
  def test_second_check_remembers_the_position_of_an_existing_name(self):
   self.index()
   self.login()

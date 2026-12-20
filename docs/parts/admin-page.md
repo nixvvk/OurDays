@@ -168,16 +168,22 @@ Proposals made by the checks that run on the home server: "Possible documents" a
 | "Keep selected" / "Keep for this check" | Clears only this check's hold. If a photo is still hidden for another reason (or manually), it stays hidden and the notice reports how many remain hidden; use "Hidden photos" for a global restore. Closes the proposal for good. | Hide it again in the event editor. A fresh check can flag it again. |
 | "Open larger" | Opens the larger picture in a new tab. | n/a |
 
-#### Quick setup (`?people=1`) and People (`?people=discover`)
+#### People (`?people=1`), Results (`?people=results`) and All groups (`?people=discover`)
 
-These tools appear only when the optional private face index is installed. Without it the page shows "Off" or "No faces indexed" under "Experimental tools" in the settings and hides both entries. A name is never given automatically: only an administrator confirms it. Details of the index are in [Recognition](recognition.md).
+Training has separate entries for **People** and **Pets**. People needs the optional private face index. The settings show “Off” or “No faces indexed” when the index is unavailable. See [Recognition](recognition.md).
+
+**Teach** opens the main rounds. After those rounds, the next visit opens **Results**. Choose **Teach** to continue with optional groups. The old Find a relative link opens **All groups**. Select a suggested name or **No name yet** there.
+
+**Results** shows separate photo counts for confirmations, names applied by the album, suggestions waiting for review and library tags. Choose a count to see the photos, 24 at a time. Open a photo to check its date and place. **This isn’t …** asks before removing a name. The photo stays in the album. Correcting an automatic name can pause automatic naming for that person. **Undo** reverses the last correction. For a manually labelled pet, **Correct a pet label** takes you to the matching photo under **Teach**. Library tags are edited in the original library. For names added through an import approval, check the approval in the import app under **Check for changes → History**. To resume, follow **Check accuracy and automatic naming** on that person’s card. The service sets the sample size. Automatic naming requires a passed accuracy check and permission to apply the names.
+
+Overview and the two tabs show a running check. A completed check only covers the names included in that pass. **Not family** and **Later** reopen the corresponding Other faces lists, where you can return a group for another look. The **Later** filter in All groups holds postponed face decisions.
 
 | Control | What it does | Undo |
 |---|---|---|
-| Tabs "Face checks", "Quick setup", "People", "Reviewed" | Choose the queue. "Face checks" shows only when a check run exists. | n/a |
+| Tabs "Face checks", "Quick setup", "All groups", "Reviewed" | Choose the queue. "Face checks" shows only when a check run exists. | n/a |
 | "Short rounds for" | Focus on one person. Use "Check accuracy and automatic naming" to check that person without leaving the review. | n/a |
-| "People" | Page through suggested and unnamed groups by photo count. Check how many different photos and events each group covers. Open one to review the examples. | n/a |
-| "Pets · confirmed examples" | Select a pet to see pending suggestions. If there are none, use "Browse unnamed groups" and choose the pet below the examples. Imported photo tags alone do not teach pet recognition. | n/a |
+| "All groups" | Page through suggested and unnamed groups by photo count. Check how many different photos and events each group covers. Open one to review the examples. | n/a |
+| "Pets · confirmed examples" | When filtering legacy face suggestions by a pet, select a pet to see pending examples. If there are none, use "Browse unnamed groups" and choose the pet below the examples. Imported photo tags alone do not teach pet recognition. | n/a |
 | "All pending", "Suggested name", "No name yet", "Later" | The list shows pending groups by default. Choose a filter or a specific name. Later holds undecided groups until you name or reopen them. A completed setup does not require clearing the list. | n/a |
 | "Yes, confirm", "No", "Not sure", "Choose a different person" with "Save correct name" | Answer one face check. | "Undo last decision" |
 | "Confirm selected" with a pet under "Pets" | Adds the pet to the selected photos. Only confirmed pet examples inform pet suggestions, which always need a human decision. This uses boxes already found by the face reader and can miss animals. Pet examples do not train human recognition or count toward automatic naming. | "Undo last decision" or reopen under "Reviewed" |
@@ -296,13 +302,13 @@ Copy a latitude and longitude together from a map and paste into either coordina
 
 #### Pets (`#admin-pets`)
 
-Choose **Pets** to review tagged photos and local reader suggestions across imports. Tick matching pictures in one or several groups, leave mistakes unticked and select a pet or enter a new name. Save to give the selected photos one name. **Correct a pet label** removes a label assigned here. If hidden or removed photos prevent removing a pet from Family, check the count and confirm **Remove unavailable labels** for that pet. Restoring those photos later will not restore these labels. Original library tags are preserved.
+Choose **Pets → Teach** to review tagged photos and local reader suggestions across imports. Tick matching pictures in one or several groups, leave mistakes unticked and select a pet or enter a new name. Save to give the selected photos one name. **Correct a pet label** removes a label assigned here. If hidden or removed photos prevent removing a pet from Family, check the count and confirm **Remove unavailable labels** for that pet. Restoring those photos later will not restore these labels. Original library tags are preserved.
 
 **Not our pet** takes the selected photos, for example a whole group of a neighbour's dog, out of the list to name. Nothing is deleted and no pet is added to the family. They are listed under **Not our pets**, where **Our pet after all** puts a photo back. Each tile has a full-size button (⤢) that opens the photo in the viewer. Clicking the photo itself still selects it.
 
 Every photo in People and Pets (face groups, the group being named, the quick round, Other faces and pet tiles, and the full-size viewer caption) shows its date and place: the photo's own place, else its event's place, else "Place unknown". A pet photo still waiting in Sort imports shows the date from its upload. A photo with only a year shows the year, and an undated one "Year unknown". This helps tell similar photos apart.
 
-**Examples from each import** counts visible single-pet examples, unnamed photos and waiting uploads by batch. Waiting photos still need a separate decision in **Sort imports**. A hint compares similar frames and, where available, local CLIP image vectors with named pet examples across imports. Different views may have no match. The background can influence a suggestion. Check every picture before naming it. Select **No pet in these photos** to dismiss incorrect reader suggestions and **Dismissed suggestions → Review again** to bring them back.
+**Examples from each import** counts visible single-pet examples, unnamed photos and waiting uploads by batch. Waiting photos still need a separate decision in **Sort imports**. A hint compares similar frames and, where available, local CLIP image vectors with named pet examples across imports. Different views may have no match. The background can influence a suggestion. Check every picture before naming it. Choose **Later** to put a reader suggestion aside. **Results** opens by default when there are no groups left. Open a pet’s photo count to review its labels. **Later** shows dismissed suggestions, including older dismissals. Choose **Review again** to return one. **Not our pets** has its own list.
 
 A current local screening reader checks new imports for dogs and cats even if the importer sent no pet tag. Update the local readers to install the additional prompts. An older prompt table with an updated worker provides only a generic pet check. Older workers still support marked photos. Existing originals are never scanned automatically.
 
