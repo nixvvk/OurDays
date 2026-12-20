@@ -4613,3 +4613,23 @@ for(const lang of ['en','uk'])test(lang+' highlight editor loads its localized l
  assert.ok(panel.includes(lang==='uk'?'&lt;test&gt;':'&lt;fake&gt;'));
  assert.ok(panel.includes('0:18'));
 });
+for(const lang of ['en','uk'])test(lang+' highlight video progress names the stage, counts photos and estimates the time left',()=>{
+ const src=fs.readFileSync('dist/'+(lang==='uk'?'highlight-editor.uk.js':'highlight-editor.js'),'utf8');
+ const part=src.slice(src.indexOf(' let pace=null;'),src.indexOf(' function exportSection('));
+ const ctx={esc:s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),Date:{now:()=>ctx.now},now:0};
+ vm.runInNewContext(part+';this.stageText=stageText;this.timeLeft=timeLeft;this.exportProgress=exportProgress;',ctx);
+ const uk=lang==='uk';
+ assert.equal(ctx.stageText({state:'running',stage:'photos',step:12,steps:150}),uk?'Готуємо фото · 12/150':'Preparing photos · 12/150');
+ assert.equal(ctx.stageText({state:'queued'}),uk?'Очікує початку':'Waiting to start');
+ assert.equal(ctx.stageText({state:'running',stage:'video'}),uk?'Створюємо відео':'Making the video');
+ assert.equal(ctx.stageText({state:'running',stage:'music'}),uk?'Додаємо музику':'Adding music');
+ // No estimate until the bar has moved for a while; then from the pace seen on this page.
+ const r={state:'running',stage:'video',started:100,progress:.1};
+ ctx.now=0;assert.equal(ctx.timeLeft(r),'');
+ ctx.now=30000;assert.equal(ctx.timeLeft({...r,progress:.11}),'');
+ ctx.now=60000;assert.equal(ctx.timeLeft({...r,progress:.3}),uk?'Приблизно 4 хв залишилося':'About 4 min left');
+ ctx.now=70000;assert.equal(ctx.timeLeft({...r,progress:.95}),uk?'Залишилося менше хвилини':'Less than a minute left');
+ // A new video starts a new estimate.
+ ctx.now=80000;assert.equal(ctx.timeLeft({...r,started:200,progress:.01}),'');
+ assert.match(ctx.exportProgress({state:'running',stage:'photos',step:1,steps:2,progress:.125}),/<progress max="1" value="0.125"><\/progress>[\s\S]*13%/);
+});

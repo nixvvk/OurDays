@@ -12125,6 +12125,8 @@ class HighlightVideoTests(AdminBase):
   self.wait(r)
   done=self.get(h)['render']
   self.assertEqual((done['state'],done['quality'],done['progress']),('done','1080p',1),done)
+  # The page names the stage: every one of the 7 frames was prepared before ffmpeg ran.
+  self.assertEqual((done['stage'],done['step'],done['steps']),('finish',7,7),done)
   self.assertEqual(done['download'],f"/api/admin/highlights/{h['id']}/video");self.assertGreater(done['bytes'],0)
   code,body=self.request(f"{self.api}/{h['id']}/video",raw=True);self.assertEqual(code,200);self.assertTrue(body.startswith(b'MP4-'))
   # The family reads the same file while the approved version is shown.
@@ -12147,10 +12149,31 @@ class HighlightVideoTests(AdminBase):
   code,gone=self.request(f"{self.api}/{h['id']}/render/delete",{'revision':h['revision']});self.assertEqual(code,200,gone)
   self.assertEqual(gone['render']['state'],'none');self.assertEqual(list((self.root/'uploads/highlights').glob('*.mp4')),[])
   self.assertEqual(self.request(f"{self.api}/{h['id']}/video")[0],404)
+ def test_a_photo_that_cannot_be_read_is_left_out_not_the_whole_video(self):
+  from hosting import highlight_video
+  self.login();r=self.fake();h=self.approved()
+  real=highlight_video.photo_frame;first=[]
+  def broken(path,source,size,caption):
+   if not first:first.append(source);raise OSError('cannot identify image file')
+   return real(path,source,size,caption) if HAVE_IMAGES else Path(path).write_bytes(b'jpg')
+  logs=io.StringIO()
+  with patch.object(highlight_video,'photo_frame',broken),patch('sys.stderr',logs):
+   self.assertEqual(self.render(h)[0],200);self.wait(r)
+  done=self.get(h)['render'];self.assertEqual((done['state'],done['skipped']),('done',1),done)
+  self.assertIn('left out',logs.getvalue())
+  # Three photos become two: 7 inputs minus one in the first part.
+  self.assertEqual(self.commands[0].count('-i'),6)
+  # No photo readable: the video fails with a message the page can show, and no file is kept.
+  with patch.object(highlight_video,'photo_frame',lambda *a:(_ for _ in ()).throw(OSError('bad'))),patch('sys.stderr',io.StringIO()):
+   self.assertEqual(self.render(self.get(h),'4k')[0],200);self.wait(r)
+  failed=self.get(h)['render'];self.assertEqual((failed['state'],failed['error']),('failed','None of the photos in this highlight could be read.'),failed)
  def test_one_render_at_a_time_and_stop_leaves_no_file(self):
   self.login();hold=dict(started=threading.Event(),go=threading.Event());r=self.fake(hold)
   a=self.approved();b=self.approved(title='Second')
   self.assertEqual(self.render(a)[0],200);self.assertTrue(hold['started'].wait(10))
+  # While ffmpeg runs the page sees that stage, with the photos' share of the bar already filled.
+  running=self.get(a)['render'];self.assertEqual((running['state'],running['stage']),('running','video'),running)
+  self.assertGreaterEqual(running['progress'],0.25);self.assertEqual(running['step'],running['steps'])
   code,busy=self.render(b);self.assertEqual((code,busy.get('busy')),(409,a['id']),busy)
   self.assertEqual(self.request(f"{self.api}/{a['id']}/render/stop",{'revision':a['revision']-1})[0],409)
   code,stopped=self.request(f"{self.api}/{a['id']}/render/stop",{'revision':a['revision']});self.assertEqual(code,200,stopped)
@@ -12262,13 +12285,15 @@ class HighlightVideoTests(AdminBase):
   work=self.root/'w';work.mkdir()
   ticks=[];job=dict(work=str(work),stop=threading.Event(),proc=None)
   cmd=[sys.executable,'-c','print("out_time_us=500000");print("progress=end")','out.mp4']
+  gc.collect()  # leftovers of earlier tests are collected before warnings are recorded
   with warnings.catch_warnings(record=True) as caught:
    warnings.simplefilter('always',ResourceWarning)
    highlight_video.run_ffmpeg(cmd,1,job,ticks.append)
    with self.assertRaises(RuntimeError):highlight_video.run_ffmpeg([sys.executable,'-c','import sys;sys.exit(3)','out.mp4'],1,job,ticks.append)
    gc.collect()
   self.assertEqual(ticks,[0.5]);self.assertIsNone(job['proc'])
-  self.assertEqual([str(w.message) for w in caught if issubclass(w.category,ResourceWarning)],[])
+  # Only this test's pipes and files count: a database another test left to the collector is not about ffmpeg.
+  self.assertEqual([str(w.message) for w in caught if issubclass(w.category,ResourceWarning) and 'database' not in str(w.message)],[])
  def test_restart_marks_a_running_render_failed(self):
   from hosting import highlight_video
   self.login();r=self.fake()
@@ -12313,6 +12338,28 @@ class HighlightVideoTests(AdminBase):
   two=v.final_command('ffmpeg',['/w/a.mp4','/w/b.mp4'],[10,10],[10.8,10],None,dict(p,seconds=20),'/w/out.mp4')
   self.assertIn('[p0][p1]xfade=transition=fade:duration=0.8:offset=10.000[v]',two[two.index('-filter_complex')+1])
   self.assertEqual(v.age_text(1,'uk',{'{n} year old':'{n} рік'}),'1 рік');self.assertEqual(v.age_text(3,'en',{}),'3 years old')
+ def test_real_render_of_a_long_show_joins_its_parts(self):
+  # Past CHUNK slides the video is made in parts and joined with the crossfade. Real ffmpeg, made-up cards, with music.
+  from hosting import highlight_video as v
+  if not (shutil.which('ffmpeg') and shutil.which('ffprobe') and HAVE_IMAGES):
+   if os.environ.get('OURDAYS_REQUIRE_FFMPEG')=='1':self.fail('OURDAYS_REQUIRE_FFMPEG is set but ffmpeg, ffprobe or Pillow is missing')
+   self.skipTest('needs ffmpeg, ffprobe and Pillow')
+  r=v.Renderer(self.server.admin);r._current=lambda job:(job['revision'],job['digest'])
+  count=2*v.CHUNK+5;segments=[dict(kind='card',seconds=1,lines=[(f'Slide {n}',0.1)]) for n in range(count)]
+  music=self.root/'tone.m4a'
+  subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','sine=frequency=440:duration=20','-c:a','aac',str(music)],check=True)
+  p=dict(size=(640,360),quality='1080p',segments=segments,photos=[],seconds=count,tracks=[str(music)],musicSeconds=20,musicEnd='loop')
+  ident='0123456789abcdef';work=v.video_root(self.server.admin)/f'.work-{ident}';work.mkdir(parents=True)
+  job=dict(id=ident,revision=1,quality='1080p',digest='x',stop=threading.Event(),proc=None,work=str(work),progress=0.0,saved=0.0,
+           render=dict(state='running',quality='1080p',progress=0,stage='photos',step=0,steps=count))
+  stages=[];job['tick']=lambda share,stage=None,step=None:stages.append(stage) if stage and (not stages or stages[-1]!=stage) else None
+  logs=io.StringIO()
+  with patch('sys.stderr',logs):r._work(job,p,shutil.which('ffmpeg'))
+  self.assertEqual(stages,['photos','video','music','finish'],logs.getvalue())
+  path=v.video_path(self.server.admin,ident,1,'1080p');self.assertTrue(path.is_file(),logs.getvalue()[-3000:])
+  info=json.loads(subprocess.run(['ffprobe','-v','error','-show_format','-show_streams','-of','json',str(path)],capture_output=True,check=True).stdout)
+  self.assertAlmostEqual(float(info['format']['duration']),count,delta=0.4)
+  self.assertEqual(sorted(s['codec_type'] for s in info['streams']),['audio','video'])
  def test_real_render_has_the_size_codecs_and_no_metadata(self):
   from hosting import highlight_video
   if not (shutil.which('ffmpeg') and shutil.which('ffprobe') and HAVE_IMAGES):

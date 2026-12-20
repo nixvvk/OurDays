@@ -166,18 +166,40 @@ const HighlightEditor=(()=>{
     ${button('right','→',false,'aria-label="Перемістити пізніше"'+(i===count-1?' disabled':''))}</div>
    <div class="hl-other" hidden></div></article>`;
  }
+ // While a video is made: which stage, how far, and about how long is left (from the progress seen on this page,
+ // so the album computer's clock does not matter).
+ let pace=null;
+ function stageText(r){
+  if(r.state==='queued')return 'Очікує початку';
+  if(r.stage==='photos')return r.steps?`Готуємо фото · ${Number(r.step)||0}/${Number(r.steps)}`:'Готуємо фото';
+  return {video:'Створюємо відео',music:'Додаємо музику',finish:'Завершуємо файл'}[r.stage]||'';
+ }
+ function timeLeft(r){
+  const p=Number(r.progress)||0,now=Date.now();
+  if(!pace||pace.started!==r.started||p<pace.p)pace={started:r.started,t:now,p};
+  const gained=p-pace.p,spent=(now-pace.t)/1000;
+  if(gained<0.02||spent<5)return '';
+  const left=spent*(1-p)/gained;
+  return left<60?'Залишилося менше хвилини':'Приблизно '+Math.max(1,Math.round(left/60))+' хв залишилося';
+ }
+ function exportProgress(r){
+  return `<span class="hl-stage">${esc(stageText(r))}</span><progress max="1" value="${Number(r.progress)||0}"></progress>
+     <span class="hl-percent">${Math.round((r.progress||0)*100)}%</span><span class="hl-left muted">${esc(timeLeft(r))}</span>`;
+ }
  function exportSection(h){
   const render=h.render||{},busy=['running','queued'].includes(render.state);
   const eligible=h.state==='approved'&&!h.pending&&!h.rebuild&&h.items.length;
   return `<section class="hl-box" id="hl-export"><h4>Відео</h4>
    ${!busy&&!eligible?'<p class="muted">Щоб створити відео, затвердьте поточну добірку.</p>':''}
    ${render.state==='failed'&&render.error?`<p class="hl-error" role="status">${esc(Locale.error(render.error))}</p>`:''}
+   ${render.state==='stale'?'<p class="hl-error" role="status">Фото цієї добірки змінилися під час або після створення відео, наприклад фото приховали чи вибір знову затвердили. Створіть відео ще раз.</p>':''}
+   ${render.state==='done'&&render.skipped?`<p class="muted" role="status">${Number(render.skipped)===1?'1 фото не вдалося прочитати, тож його немає у відео.':Number(render.skipped)+' фото не вдалося прочитати, тож їх немає у відео.'}</p>`:''}
    <div class="hl-bar">${labels[render.state]?`<strong>${labels[render.state]}</strong>`:''}
-    ${busy?`<progress max="1" value="${Number(render.progress)||0}"></progress>
-     <span>${Math.round((render.progress||0)*100)}%</span>${button('stop','Зупинити експорт')}`:
+    ${busy?`${exportProgress(render)}${button('stop','Зупинити експорт')}`:
      `<label>Роздільна здатність<select id="hl-resolution">${option('1080p','1080p',render.quality)}${option('4k','4K',render.quality)}</select></label>
      ${button('render','Створити відео',false,eligible?'':'disabled')}
      ${render.download?`<a href="${base}/${encodeURIComponent(h.id)}/video" download>Завантажити відео</a>`:''}
+     ${render.state==='done'&&render.download?'<p class="muted hl-ready">Відео готове: завантажте його або перегляньте добірку на телевізорі.</p>':''}
      ${render.bytes||render.state==='done'||render.state==='stale'?button('delete-video','Видалити відео'):''}`}
    </div></section>`;
  }
@@ -197,9 +219,14 @@ const HighlightEditor=(()=>{
     h.render=next.render;
     if(sameState){
      // Keep the focused Stop button in place while the progress changes.
-     $('#hl-export progress').value=Number(h.render.progress)||0;
-     $('#hl-export span').textContent=Math.round((h.render.progress||0)*100)+'%';
+     const r=h.render;
+     $('#hl-export progress').value=Number(r.progress)||0;
+     $('#hl-export .hl-percent').textContent=Math.round((r.progress||0)*100)+'%';
+     $('#hl-export .hl-stage').textContent=stageText(r);
+     $('#hl-export .hl-left').textContent=timeLeft(r);
     }else{
+     if(next.render.state==='done')toast('Відео готове');
+     if(next.render.state==='failed')toast('Створити відео не вдалося');
      $('#hl-status').textContent=tag(h);
      $('#hl-export').outerHTML=exportSection(h);
     }
@@ -246,7 +273,7 @@ const HighlightEditor=(()=>{
   const next=reply.id?reply:await get('/'+h.id);
   if(visit!==id||h!==current)return;
   show(next);
-  toast('Зміни збережено');
+  toast(tail==='/render'?'Відео створюється':'Зміни збережено');
   if(!keepPosition)top();
  }
  async function act(id,b){
@@ -283,7 +310,7 @@ const HighlightEditor=(()=>{
   if(action==='cancel-preview'){preview=null;$('#hl-proposal').replaceChildren();return}
   if(action==='apply')return write(id,'/build',{ticket:preview.ticket});
   if(action==='approve')return write(id,'/approve');
-  if(action==='render')return write(id,'/render',{quality:$('#hl-resolution').value},true);
+  if(action==='render'){b.disabled=true;b.textContent='Починаємо…';pace=null;return write(id,'/render',{quality:$('#hl-resolution').value},true)}
   if(action==='stop')return write(id,'/render/stop',{},true);
   if(action==='delete'||action==='discard'||action==='delete-video'){
    const hint=action==='discard'?'Остання затверджена версія замінить ці зміни.':

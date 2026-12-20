@@ -50,6 +50,10 @@ class Stopped(Exception):
     pass
 
 
+class Unreadable(RuntimeError):
+    """No photo of the highlight could be made into a frame; the page shows this message."""
+
+
 class Outdated(Stopped):
     """The highlight or its visible photos changed while the video was made."""
 
@@ -406,6 +410,10 @@ def run_ffmpeg(cmd, seconds, job, tick):
 
 # ---------------------------------------------------------------- the renderer
 
+# Share of the progress bar for turning the photos into frames, before ffmpeg starts.
+PHOTOS = 0.25
+
+
 class Renderer:
     """Makes one video at a time in a background thread. `run(cmd, seconds, job, tick)` runs one ffmpeg command and
     reports progress from 0 to 1 through `tick`; tests swap it."""
@@ -489,12 +497,18 @@ class Renderer:
             work.mkdir(mode=0o700)
             job = dict(id=ident, revision=h['revision'], quality=quality, digest=made, stop=threading.Event(),
                        proc=None, work=str(work), progress=0.0, saved=0.0)
+            # stage: photos (each photo made into a frame, `step` of `steps`), video, music, finish.
             render = dict(state='running', quality=quality, progress=0, bytes=0, revision=h['revision'], digest=made,
-                          started=time.time())
+                          started=time.time(), stage='photos', step=0, steps=len(p['segments']))
             job['render'] = render
-            def tick(share, job=job):
+            def tick(share, stage=None, step=None, job=job):
                 job['progress'] = share
-                if time.time() - job['saved'] >= 1:
+                moved = stage is not None and stage != job['render'].get('stage')
+                if stage is not None:
+                    job['render'] = dict(job['render'], stage=stage, **({'step': step} if step is not None else {}))
+                elif step is not None:
+                    job['render'] = dict(job['render'], step=step)
+                if moved or time.time() - job['saved'] >= 1:
                     job['saved'] = time.time()
                     self._set(ident, dict(job['render'], progress=round(job['progress'], 3)), job['revision'])
             job['tick'] = tick
@@ -522,17 +536,32 @@ class Renderer:
         part = final.with_name(final.stem + '.part.mp4')
         outcome = None
         try:
-            segments = p['segments']
-            frames = []
-            for n, seg in enumerate(segments):
+            frames, kept, skipped = [], [], 0
+            for n, seg in enumerate(p['segments']):
                 if job['stop'].is_set():
                     raise Stopped
                 path = str(work / f'frame-{n:05d}.jpg')
                 if seg['kind'] == 'card':
                     card(path, p['size'], seg['lines'])
                 else:
-                    photo_frame(path, seg['source'], p['size'], seg['caption'])
+                    try:
+                        photo_frame(path, seg['source'], p['size'], seg['caption'])
+                    except Exception as e:
+                        # One photo that cannot be read must not cost the whole video: it is left out and counted.
+                        print(f'highlight video {ident}: photo {seg.get("photo")} left out: {type(e).__name__}: {e}',
+                              file=sys.stderr, flush=True)
+                        skipped += 1
+                        job['tick'](PHOTOS * (n + 1) / len(p['segments']), 'photos', n + 1)
+                        continue
                 frames.append(dict(path=path, zoom=seg.get('zoom', False)))
+                kept.append(seg)
+                job['tick'](PHOTOS * (n + 1) / len(p['segments']), 'photos', n + 1)
+            if skipped and not any(seg['kind'] == 'photo' for seg in kept):
+                raise Unreadable('None of the photos in this highlight could be read.')
+            segments = kept
+            if skipped:
+                job['render'] = dict(job['render'], skipped=skipped)
+                p = dict(p, seconds=sum(seg['seconds'] for seg in segments))
             nominal = [seg['seconds'] for seg in segments]
             groups = [list(range(i, min(i + CHUNK, len(segments)))) for i in range(0, len(segments), CHUNK)]
             parts, part_nominal, part_lengths, done = [], [], [], 0.0
@@ -542,7 +571,8 @@ class Renderer:
                 out = str(work / f'part-{g:03d}.mp4')
                 base = done
                 def share(x, base=base, span=sum(nominal[i] for i in group)):
-                    job['tick'](0.85 * (base + x * span) / whole)
+                    job['tick'](PHOTOS + (0.85 - PHOTOS) * (base + x * span) / whole, 'video')
+                share(0)
                 self.run(chunk_command(ffmpeg, [frames[i] for i in group], [nominal[i] for i in group], lengths, p['size'], out),
                          sum(nominal[i] for i in group), job, share)
                 parts.append(out)
@@ -554,7 +584,9 @@ class Renderer:
             music = None
             if p['tracks']:
                 music = str(work / 'music.m4a')
+                job['tick'](0.85, 'music')
                 self.run(music_command(ffmpeg, p['tracks'], music), p['musicSeconds'], job, lambda x: None)
+            job['tick'](0.85, 'finish')
             self.run(final_command(ffmpeg, parts, part_nominal, part_lengths, music, p, str(part)), p['seconds'],
                      job, lambda x: job['tick'](0.85 + 0.15 * x))
             if job['stop'].is_set():
@@ -580,7 +612,7 @@ class Renderer:
             part.unlink(missing_ok=True)
             print(f'highlight video {ident}: {type(e).__name__}: {e}', file=sys.stderr, flush=True)
             self._set(ident, dict(job['render'], state='failed', progress=0, bytes=0,
-                                  error='The video could not be made. Try again.'))
+                                  error=str(e) if isinstance(e, Unreadable) else 'The video could not be made. Try again.'))
         finally:
             shutil.rmtree(work, ignore_errors=True)
             with self.lock:
