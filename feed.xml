@@ -7,7 +7,16 @@
   <link rel="alternate" type="text/html" hreflang="en" href="https://ourdays.dev/notes.html"/>
   <link rel="alternate" type="text/html" hreflang="uk" href="https://ourdays.dev/notes-uk.html"/>
   <author><name>Our Days</name><uri>https://github.com/nixvvk/OurDays</uri></author>
-  <updated>2026-12-19T20:19:12Z</updated>
+  <updated>2026-12-20T02:40:16Z</updated>
+  <entry>
+    <title>Preview 4.2: teach, then see what the album found</title>
+    <id>https://ourdays.dev/notes.html#preview-4-2</id>
+    <link rel="alternate" type="text/html" href="https://ourdays.dev/notes.html#preview-4-2"/>
+    <link rel="related" type="text/html" href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.4.2"/>
+    <published>2026-12-20T02:40:16Z</published>
+    <updated>2026-12-20T02:40:16Z</updated>
+    <summary>People and Pets now have separate Teach and Results tabs. Results shows each person and pet with the photos you confirmed and the photos the album found itself, with dates and places, and lets you remove a wrong name. The Family page counts all of them. Trips are named after their city, island or region from a place list built into the album. Covers are cropped around faces, Documents can check all photos again, and Photos to decide no longer refuses answers while recognition runs.</summary>
+  </entry>
   <entry>
     <title>Preview 4.1: trips that stayed days, and photos to decide</title>
     <id>https://ourdays.dev/notes.html#preview-4-1</id>
