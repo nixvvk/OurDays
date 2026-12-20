@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — Prepare Preview 4.3.1 for the album and both import apps
+- **What:** The album, the Windows app and the Mac build now report Preview 4.3.1. The known limits, in English and Ukrainian, name Preview 4.3.1 for Mac and Windows. Preview 4.3.1 is Preview 4.3 with the Photos to decide fix: Add all places what still fits, and answers go through on a busy album.
+- **Why:** The maintainer found while testing 4.3 that Add all did nothing and single answers were refused while background passes ran, and asked for a 4.3.1 release.
+- **Checked:** Album tests, all interface suites, the documentation check and the version markers on the merged tree. No real photos.
+- **Requested by:** maintainer. **Done by:** Claude.
+- **Deployed:** not yet.
+
 ## 2026-12-20 — Update trip names renames trips the album named, even with covers, stacks or other edits
 - **What:** Homes and trips → Update trip names now keeps titles a person gave (written in the event editor or named by an import), trips whose dates were corrected by hand and trips named after a place the family gave nearby events, as before. A cover vote, a series, stacked similar shots or a saved edit without a title no longer count as a changed title. Apply goes ahead when the same renames are still due under the write lock, instead of being refused by any background change since the preview.
 - **Why:** The maintainer found on Preview 4.3 that Update trip names said all names were up to date and counted every trip as a title he had changed, although the album had named them.
@@ -13,8 +20,6 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **What:** Add all to suggested trips places every photo whose suggestion still fits and leaves only the others open, with a count of them, instead of refusing the whole answer when one suggested trip is no longer offered. When the album changed between the calculation and the write lock, the answer now uses the fresh calculation under the lock, with the same checks (each choice still open, only the chosen photos move); before, any difference in the events to write refused it. The admin page's counter no longer gives the trip list a new version when the list itself is unchanged. A refused answer is tried once more on the fresh list if the same choice is still offered. Each refusal names its reason in the service journal.
 - **Why:** The maintainer found on Preview 4.3 that Add all never did anything and single answers were refused while background passes ran; the page only said the album changed and showed the same photos.
 - **Checked:** Three new tests on fictional data that fail on the 4.3 code and pass now (one stale suggestion among four, a destination renamed between calculation and lock, the counter between the list and the answer), the existing trip question tests, the album tests and the privacy scan. Not checked on the family album.
-- **Requested by:** maintainer. **Done by:** Claude.
-- **Deployed:** not yet.
 
 ## 2026-12-20 — Prepare Preview 4.3 for the album and both import apps
 - **What:** The album, the Windows app and the Mac build now report Preview 4.3. The known limits, in English and Ukrainian, use the new Events & trips names and add Highlights: drafts are private, Approve for the album and TV shows a highlight to the family and the TV, Hide from the family takes it back, Undo last change reverses one step, and videos need FFmpeg.
