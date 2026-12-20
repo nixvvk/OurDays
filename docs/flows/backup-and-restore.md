@@ -183,7 +183,7 @@ Exit 3 means the copy opened but could not be verified against a versioned recor
 
 ### Check every photo file
 
-File counts and byte totals can match after a file is damaged. For a full comparison, start the service with `OURDAYS_BACKUP_MEDIA_DIGESTS=1` and make a fresh backup. On each enabled run the service checks every selected file in `site/media`, `uploads/images` and `uploads/originals` against its source. Unresolved removals stop the full check. Protect the entire backup, including the marker. Anyone who can replace both media and marker could rewrite both.
+File counts and byte totals can match after a file is damaged. For a full comparison, start the service with `OURDAYS_BACKUP_MEDIA_DIGESTS=1` and make a fresh backup. On each enabled run the service checks every selected file in `site/media`, `uploads/images`, `uploads/originals` and `uploads/music` against its source. Unresolved removals stop the full check. Protect the entire backup, including the marker. Anyone who can replace both media and marker could rewrite both.
 
 Run the rehearsal with `--verify-media`. Before copying, the checker estimates extra reading time at 100 MiB/s from the recorded byte total including assets. Many small files or slower storage can take longer. If the backup lacks a digest list, the checker asks for a fresh backup and leaves the previous report intact. A different file, a missing entry or a renamed file fails verification. Only the private report records `mediaRequested` and only when requested. A regular check can still pass with same-size damage. Remove the setting and restart the service to end the extra backup work.
 
@@ -204,7 +204,7 @@ Restoring for real is a manual copy from `album-backup/` into a new, empty priva
 | In the backup | In the new album folder |
 | --- | --- |
 | `database/<name from ALBUM-BACKUP.json>` | `album.sqlite3` (managed server: `edits.sqlite3`) |
-| `uploads/images`, `uploads/originals`, `uploads/music` (when present) | Same paths under `uploads/` |
+| `uploads/images`, `uploads/originals`, `uploads/music` (when present) | `uploads/images`, `uploads/originals`, `uploads/music` |
 | `site/assets`, `site/media` | `web/assets`, `web/media` |
 | `private/family.json` | a private folder outside the album; start with `--family` |
 
