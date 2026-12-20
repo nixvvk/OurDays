@@ -940,6 +940,7 @@ BACKUP_README="""This folder is a backup of a family photo album, written by the
 private/         private family settings when configured. Keep these out of the web folder.
 database/        dated copies of the album database (events, edits, uploads, settings, administrators)
 uploads/images/  every uploaded photo, in the sizes the album shows
+uploads/music/      music for highlights, without the original tags or artwork
 uploads/originals/  uploaded photos as they were received; prints are made from them (they may hold location data)
 site/media/      the photos of the first archive
 site/assets/     the album files of the first archive
@@ -955,7 +956,7 @@ To restore on the computer that runs the album:
    Older records need an independent comparison of counts and visibility before recovery.
 4. Restore the marked database into a new private folder as edits.sqlite3 (quick start uses album.sqlite3).
    Restore private/family.json outside the web folder. Disconnect the backup before startup.
-   Copy uploads/images/ and uploads/originals/ into the data folder under the same names.
+   Copy uploads/images/, uploads/originals/ and uploads/music/ (if present) into the data folder under the same names.
    Copy site/media/ and site/assets/ into the site folder.
 5. Rebuild with the verified path in files mode. Quick start accepts --catalog PATH on the first launch.
    Check the isolated album, access controls and media before reopening it. Verify the backup destination.
@@ -1029,7 +1030,13 @@ class Backup:
  Settings and the result of the last run are kept in the album database and are shown to administrators only."""
  def __init__(self,store):
   self.store=store;self.lock=threading.Lock();self.stop=threading.Event();self.progress=None;self.thread=None;self.activity=None
-  self.defer_lock=threading.Lock();self.copying_files=False;self.deferred_unlinks=set()
+  self.defer_lock=threading.Lock();self.copying_files=False;self.deferred_unlinks=set();self.deferred_music=set()
+ def unlink_music(self,path):
+  with self.defer_lock:
+   if self.copying_files:
+    self.deferred_music.add(path)
+    return
+   with contextlib.suppress(OSError):path.unlink(missing_ok=True)
  def unlink_or_defer(self,uploads,idents):
   if not uploads or not idents or not hasattr(uploads,'unlink_deleted_files'):return
   with self.defer_lock:
@@ -1061,6 +1068,7 @@ class Backup:
   """What is copied: (name in the backup, folder, which file names). The pages themselves come from the project and are not copied."""
   uploads=getattr(self.store,'uploads',None);web=Path(self.store.webroot);parts=[]
   if uploads:parts.append(('uploads/images',uploads.root/'images',None));parts.append(('uploads/originals',uploads.root/'originals',None))
+  if uploads:parts.append(('uploads/music',uploads.root/'music',None))
   parts.append(('site/media',web/'media',None));parts.append(('site/assets',web/'assets',lambda name:name.endswith('.json')))
   return parts
  def check(self,folder):
@@ -1239,7 +1247,7 @@ class Backup:
   # A disconnected mount can leave an empty directory or no directory at all.
   # Allow an unused folder on a new album. Never infer a purge from a lost drive.
   sources=self.sources()
-  for name in ('uploads/images','uploads/originals','site/media','site/assets'):
+  for name in ('uploads/images','uploads/originals','uploads/music','site/media','site/assets'):
    source=next((path for key,path,_ in sources if key==name),None)
    if (root/name).is_dir() and (source is None or not source.is_dir()):
     if any(tree(root/name,advance=self.advance)):raise ValueError(MISSING_SOURCE)
@@ -1254,7 +1262,7 @@ class Backup:
    def copied(status,remaining,total):
     if status in (sqlite3.SQLITE_OK,sqlite3.SQLITE_DONE):self.advance()
    with opened(self.store.db,timeout=30) as src,opened(snapshot) as dst:src.backup(dst,pages=512,progress=copied)
-   required={'uploads/images':set(),'uploads/originals':set(),'site/media':set()};deleted=set();pending=0
+   required={'uploads/music':set(),'uploads/images':set(),'uploads/originals':set(),'site/media':set()};deleted=set();pending=0
    self._retained_tombstones={'uploads/images':set(),'uploads/originals':set()}
    with opened(snapshot) as copy:
     copy.execute('PRAGMA journal_mode=DELETE')
@@ -1263,6 +1271,12 @@ class Backup:
     # Only the copy is marked. Its first startup after recovery consumes
     # the marker atomically, even when restoring the same old backup again.
     copy.execute("INSERT OR REPLACE INTO settings VALUES('restore.pending','true',?)",(now(),))
+    self._music_removed=set()
+    if copy.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='music_track'").fetchone():
+     required['uploads/music']={ident+'.'+ext for ident,ext in copy.execute('SELECT id,format FROM music_track')}
+     if required['uploads/music'] and not getattr(self.store,'uploads',None):raise ValueError(MISSING_SOURCE)
+    if copy.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='music_removed'").fetchone():
+     self._music_removed={row[0] for row in copy.execute('SELECT file FROM music_removed')}
     legacy=0
     if hasattr(self.store,'uploads'):
      legacy=missing_originals(copy)
@@ -1366,6 +1380,7 @@ class Backup:
     if preserved:preserved_map[root/name]=preserved
     extra=[f for f in there if f not in have and f not in preserved]
     unexplained=[f for f in extra if not name.startswith('uploads/') or f[:32] not in deleted]
+    if name=='uploads/music':unexplained=[f for f in extra if f not in self._music_removed]
     if unexplained and not have:raise ValueError(MISSING_SOURCE)
     if unexplained and not removals:
      result['heldRemovals']+=len(unexplained)
@@ -1448,6 +1463,9 @@ class Backup:
    with self.defer_lock:
     self.copying_files=False
     deferred=list(self.deferred_unlinks);self.deferred_unlinks.clear()
+    music=list(self.deferred_music);self.deferred_music.clear()
+   for path in music:
+    with contextlib.suppress(OSError):path.unlink(missing_ok=True)
    if deferred and uploads and hasattr(uploads,'unlink_deleted_files'):
     uploads.unlink_deleted_files(deferred)
    if part is not None:
@@ -5064,6 +5082,11 @@ class Handler(BaseHTTPRequestHandler):
    except ImportError:import highlights
    rest=path[len('/api/highlights'):].strip('/')
    try:
+    audio=re.fullmatch('([a-f0-9]{16})/audio/([a-f0-9]{32})',rest)
+    if audio:
+     try:from . import music
+     except ImportError:import music
+     return music.stream(self,audio[2],audio[1])
     if not rest:return self.reply(200,highlights.family_list(self.server.admin))
     if re.fullmatch('[a-f0-9]{16}',rest):return self.reply(200,highlights.family_one(self.server.admin,rest))
    except LookupError as e:return self.reply(404,{'error':str(e)})
@@ -5177,6 +5200,13 @@ class Handler(BaseHTTPRequestHandler):
     if not self.secure_request() or self.headers.get_all('Origin')!=['https://'+self.headers.get('Host','')]:
      return self.reply(403,{'error':'Invalid request origin'},robots)
    if method=='GET' and path=='/api/admin/session':return self.reply(200,{'configured':admin.configured(),'authenticated':signed_in,'accounts':bool(admin.accounts()),'name':name or '',**({'waiting':admin.inbox(session=True)['total']} if signed_in else {})},robots)
+   if method=='POST' and path=='/api/admin/music':
+    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
+    expected=('https://' if self.secure_request() else 'http://')+self.headers.get('Host','')
+    if self.headers.get_all('Origin')!=[expected]:return self.reply(403,{'error':'Invalid request origin'},robots)
+    try:from . import music
+    except ImportError:import music
+    return self.reply(200,music.upload(admin.store,self),robots)
    payload={}
    if method=='POST':
     if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
@@ -5351,6 +5381,15 @@ class Handler(BaseHTTPRequestHandler):
      with opened(admin.store.db,timeout=10) as db:
       result=pet_review.review(admin,db,payload if method=='POST' else None,now())
     return self.reply(200,result,robots)
+   track=re.fullmatch('/api/admin/music(?:/([a-f0-9]{32})(?:/(audio|delete))?)?',path)
+   if track:
+    try:from . import music
+    except ImportError:import music
+    if track[2]=='audio':
+     if method!='GET':raise LookupError('Track not found')
+     return music.stream(self,track[1])
+    result=music.request(admin.store,method,track[1],track[2]=='delete',payload)
+    return self.reply(409 if 'usedBy' in result else 200,result,robots)
    if path=='/api/admin/highlights' or path.startswith('/api/admin/highlights/'):
     try:from . import highlights
     except ImportError:import highlights

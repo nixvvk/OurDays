@@ -9,7 +9,7 @@ verified: bdb664e
 
 # HTTP API of the album service
 
-The album service answers `GET` and `POST` requests under `/api/`. It sends JSON, except for photos, archives, scripts and one certificate. The service itself serves no pages. The program that starts it (`local_album.py`, `home_album.py`) or a web server in front of it hands out the pages.
+The album service answers `GET` and `POST` requests under `/api/`. It sends JSON, except for photos, audio, archives, scripts and one certificate. The service itself serves no pages. The program that starts it (`local_album.py`, `home_album.py`) or a web server in front of it hands out the pages.
 
 For the parts behind these routes see [the album service](../parts/album-service.md). For the tables they read and write see [the data model](data-model.md). For the import exchange, [album/IMPORT.md](../../album/IMPORT.md) is the contract. This page summarises it.
 
@@ -45,7 +45,7 @@ Every request, `GET` or `POST`, is checked first by `Handler.allowed`.
 
 ### Request bodies
 
-- Every `POST` that carries data sends `Content-Type: application/json`. Anything else gets `415 {"error": "JSON required"}`. The one exception is the file route, which sends the raw file and does not check `Content-Type` (see "Upload a file").
+- Every `POST` that carries data sends `Content-Type: application/json`. Anything else gets `415 {"error": "JSON required"}`. Two routes use other formats. The upload file route sends raw bytes (see "Upload a file"). Adding music sends `multipart/form-data`.
 - The body must be a JSON object. Otherwise `400`.
 - `Content-Length` must be present and greater than 0. A missing or zero length gets `400` with "Request too large" or "Invalid request size".
 - Limits in bytes:
@@ -177,6 +177,9 @@ Saves a change to one event. The id is percent-decoded. An old id that the archi
 For a visible event the cover must be a visible photo. When every photo is hidden or held, the year response has an empty `photos` list and `cover: null`. It omits hidden identifiers and stacks for that event. A later release can restore the saved choice.
 
 Removed events in viewer years have only `id`, `deleted` and an empty `photos` list. Removed edits retain the deletion flag and revision for synchronization.
+
+### GET /api/highlights/<id>/audio/<track>
+Plays one track from the approved version. Each request checks that the highlight still exists and the track belongs to that version. A missing or unapproved association returns `404`. A full read returns `200`. A single byte range returns `206` with `Content-Range`. Invalid or unsatisfiable ranges return `416`. Responses use `Cache-Control: private, no-store`.
 
 ### GET /api/highlights
 Highlights an administrator approved, newest first: `{"highlights": [{"id", "title", "titleUk", "cover", "coverThumb", "seconds", "itemCount", "tracks": [{"id", "seconds"}], "musicEnd", "ageCaptions", "zoom", "yearCards", "timing"}]}`. Only the approved version is shown, never pending edits. Photos hidden, removed or waiting in the privacy or document check since approval are left out at every read. `timing` is `{"title": 3, "year": 2, "end": 3, "crossfade": 0.8, "photo"}` in seconds; the crossfade is part of each photo's time, and `seconds` is the real total.
@@ -481,6 +484,21 @@ Response `{"revision", "languages", "sourceLanguage", "members": [{"id", "name",
 
 #### POST /api/admin/members
 Request `{"members": [{"id", "name": {language: text}, "aliases": [...], "group"?, "kind"?, "birthday"?}]}`, 1 to 40 members. `id` is `[a-z][a-z0-9-]{0,30}`. Omitting `group` preserves the choice when the kind is unchanged. The defaults are `family` for a person and `pets` for a pet. Groups affect display only. A name that photos carry cannot be dropped. A member that saved decisions refer to cannot be removed or switched between person and pet: confirmed or named faces, names found by the album (active, paused or not yet checked) and approved name updates. The server checks this again under its write lock. Send the optional `revision` from GET alongside `members` to guard an edit or its undo. `409` if the reviewed family, birthdays or counts have changed. Response `{"ok", "changed": [...], ...members}`.
+
+#### GET /api/admin/music
+Returns `{"tracks":[{"id","title","artist","seconds","bytes","format","added"}]}` with the newest tracks first. The format is `mp3`, `m4a`, `aac` or `ogg`. The time added is in Unix seconds.
+
+#### POST /api/admin/music
+Send same-origin `multipart/form-data` with a single `file` up to 50 MiB and optional `title` and `artist` fields of up to 120 characters each. The server checks the content with ffprobe and uses ffmpeg to remove tags and artwork. WAV, FLAC and Apple Lossless become AAC in an M4A file. Returns `{"track":{…}}`. Unreadable audio returns `400`. Missing tools or another upload in progress return `503`.
+
+#### POST /api/admin/music/<id>
+Send `{"title"?, "artist"?}` to edit the labels. The title must contain text. Returns `{"track":{…}}`.
+
+#### POST /api/admin/music/<id>/delete
+Send `{}`. Returns `{"ok":true}` and detaches the track from drafts. An approved highlight or a queued or running export using this track blocks removal with `409` and `{"error","usedBy":[highlight IDs]}`.
+
+#### GET /api/admin/music/<id>/audio
+Administrator playback. The range rules are the same as for the family audio route. The administrator can also play tracks in drafts or outside any highlight.
 
 #### GET /api/admin/highlights
 Highlights (Preview 4.3), newest first: `{"highlights": [...]}`. Each entry is the highlight below without `items`, with `itemCount` and `coverThumb`. Only administrators create and change highlights; every write is a POST with the `revision` it read and answers `409` `{"error", "highlight"}` with the current state when that revision is old. Request bodies up to 64 KB.

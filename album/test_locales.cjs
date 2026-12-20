@@ -79,6 +79,25 @@ function adminPage(lang,search=''){
  return {ctx,html,links,docListeners};
 }
 for(const lang of ['en','uk']){
+ test(lang+' music labels are escaped and multipart audio keeps its browser boundary',async()=>{
+  const {ctx,html}=adminPage(lang);
+  assert.match(html,/data-tool="music"/);
+  assert.match(html,lang==='uk'?/Додати композицію/:/Add a track/);
+  const row=ctx.trackRow({id:'abc',title:'<b>"',artist:'Singer & group',format:'mp3',seconds:125});
+  assert.ok(row.includes('&lt;b&gt;&quot;')&&row.includes('Singer &amp; group'));
+  assert.ok(row.includes('2:05')&&row.includes('/api/admin/music/abc/audio'));
+  assert.ok(row.includes(lang==='uk'?'Видалити композицію':'Delete track'));
+  ctx.FormData=class {};
+  let post;
+  ctx.fetch=async (url,options)=>{post=options;return {ok:true,json:async()=>({})}};
+  const file=new ctx.FormData();
+  await ctx.api('/api/admin/music',file);
+  assert.equal(post.body,file);
+  assert.equal(post.headers,undefined);
+  await ctx.api('/api/admin/music/abc',{title:'New'});
+  assert.equal(post.headers['Content-Type'],'application/json');
+  assert.equal(post.body,'{"title":"New"}');
+ });
  test(lang+' recognition routes, scan completion, distinct counts, groups and the server audit size',()=>{
   const {ctx,html}=adminPage(lang);
   for(const kind of ['people','pets']){

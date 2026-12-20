@@ -14,7 +14,7 @@ async function api(path,body,signal){
  if(body&&typeof body==='object'&&!Array.isArray(body)&&Object.keys(body).length===1&&body.signal&&typeof body.signal.aborted==='boolean'){
   signal=body.signal;body=undefined;
  }
- const r=await fetch(path,body===undefined?{cache:'no-store',credentials:'same-origin',signal}:{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const r=await fetch(path,body===undefined?{cache:'no-store',credentials:'same-origin',signal}:{method:'POST',cache:'no-store',credentials:'same-origin',...(typeof FormData!=='undefined'&&body instanceof FormData?{body}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
  let d={};try{d=await r.json()}catch{}
  if(r.status===401&&!path.endsWith('/login')){showLogin('Your session has ended. Please sign in again.');throw Error('Sign-in needed')}
  if(!r.ok)throw Object.assign(Error(Locale.error(d.error)||'The request failed'),{status:r.status,body:d,retryAfter:r.headers?.get?.('Retry-After')});return d;
@@ -22,6 +22,7 @@ async function api(path,body,signal){
 function toast(text){const t=$('#toast');t.textContent=text;t.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove('show'),3500)}
 let byName=false;
 function showLogin(message=''){
+ if(activeTool==='music')resetMusic();
  resetRecognition();
  resetPetScan();
  petPanel=null;petSelection.clear();$('#pet-new').value='';$('#pet-form').hidden=true;
@@ -5927,6 +5928,101 @@ const emptyMessages={
  dates:'Date editing is unavailable on this server version.',
  training:'Training is unavailable on this server version.'
 };
+// The audio picker and the list live only in the signed-in music panel.
+function trackTime(seconds){
+ const t=Math.round(seconds);
+ return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
+}
+function resetMusic(){
+ $('#music-list').querySelectorAll('audio').forEach(audio=>audio.pause());
+ $('#music-list').replaceChildren();
+ $('#music-add').reset();
+ $('#music-status').textContent='';
+}
+function trackRow(t){
+ return `<article class="track-panel" data-track="${esc(t.id)}">
+  <div class="track-info">
+   <div><h3>${esc(t.title)}</h3><span class="muted">${esc(t.artist)}${t.artist?' · ':''}${trackTime(t.seconds)} · ${esc(t.format.toUpperCase())}</span></div>
+   <audio controls preload="none" aria-label="${esc(t.title)}" src="/api/admin/music/${encodeURIComponent(t.id)}/audio"></audio>
+   <div><button class="text-button" data-rename>Edit track</button><button class="text-button" data-remove>Delete track</button></div>
+  </div>
+  <form class="track-fields" hidden>
+   <label>Track title<input name="title" type="text" maxlength="120" value="${esc(t.title)}" required></label>
+   <label>Artist (optional)<input name="artist" type="text" maxlength="120" value="${esc(t.artist)}"></label>
+   <button class="primary">Save changes</button>
+   <button type="button" class="text-button" data-cancel>Cancel</button>
+  </form>
+  <p class="track-error" role="alert" hidden></p>
+ </article>`;
+}
+async function loadMusic(version){
+ const {tracks}=await api('/api/admin/music',undefined,tabSignal());
+ if(navigation!==version)return;
+ $('#music-list').innerHTML=tracks.map(trackRow).join('')||'<p class="muted">No tracks yet. Add one above to use in highlights.</p>';
+}
+function trackLabels(form){
+ return {title:form.elements.title.value.trim(),artist:form.elements.artist.value.trim()};
+}
+async function musicWrite(path,body,notice,row){
+ const version=navigation,scope=row||$('#music-add'),note=row?row.querySelector('.track-error'):$('#music-status');
+ if(scope.getAttribute('aria-busy')==='true')return;
+ scope.setAttribute('aria-busy','true');
+ scope.querySelectorAll('button,input').forEach(el=>el.disabled=true);
+ note.hidden=false;note.textContent=row?'':'Checking audio…';
+ try{
+  const result=await api('/api/admin/music'+path,body);
+  if(version!==navigation)return;
+  if(row){
+   row.querySelector('audio').pause();
+   if(result.track)row.outerHTML=trackRow(result.track);
+   else row.remove();
+  }else{
+   scope.reset();
+   $('#music-list > p')?.remove();
+   $('#music-list').insertAdjacentHTML('afterbegin',trackRow(result.track));
+  }
+  if(!$('#music-list').children.length)$('#music-list').innerHTML='<p class="muted">No tracks yet. Add one above to use in highlights.</p>';
+  $('#music-status').textContent=notice;
+  toast(notice);
+ }catch(e){
+  if(version===navigation)note.textContent=e.message;
+ }finally{
+  scope.removeAttribute('aria-busy');
+  scope.querySelectorAll('button,input').forEach(el=>el.disabled=false);
+ }
+}
+$('#music-add').onsubmit=event=>{
+ event.preventDefault();
+ const form=event.currentTarget,file=$('#music-file').files[0];
+ if(!file||!file.size||file.size>50*1024*1024){$('#music-status').textContent='Choose an audio file up to 50 MB';return}
+ const data=new FormData();
+ data.append('file',file,'audio');
+ for(const [key,value] of Object.entries(trackLabels(form)))data.append(key,value);
+ musicWrite('',data,'Track added');
+};
+$('#music-list').addEventListener('play',event=>{
+ for(const audio of $('#music-list').querySelectorAll('audio'))if(audio!==event.target)audio.pause();
+},true);
+$('#music-list').addEventListener('error',event=>{
+ const note=event.target.closest('[data-track]')?.querySelector('.track-error');
+ if(note){note.hidden=false;note.textContent='Audio failed to play. Try a different format.'}
+},true);
+$('#music-list').onsubmit=event=>{
+ event.preventDefault();
+ const row=event.target.closest('[data-track]');
+ musicWrite('/'+row.dataset.track,trackLabels(event.target),'Track saved',row);
+};
+$('#music-list').onclick=async event=>{
+ const button=event.target.closest('button'),row=button?.closest('[data-track]');
+ if(!row)return;
+ const form=row.querySelector('form');
+ if(button.hasAttribute('data-rename')){form.hidden=false;form.elements.title.focus()}
+ if(button.hasAttribute('data-cancel')){form.reset();form.hidden=true;row.querySelector('[data-rename]').focus()}
+ if(button.hasAttribute('data-remove')&&await askAdmin('music','Delete track?','Delete track',
+  row.querySelector('h3').textContent+' · '+'Draft highlights will lose this track. This cannot be undone.',{danger:true})){
+  if(row.isConnected)musicWrite('/'+row.dataset.track+'/delete',{},'Track deleted',row);
+ }
+};
 async function openTool(move=false){
  closeViewer();
  if(activeTool==='turns'&&hasTurnDrafts()){
@@ -5949,6 +6045,7 @@ async function openTool(move=false){
   $('#held-unsure').replaceChildren();$('#held-groups').replaceChildren();
  }
  if(changed&&activeTool==='pets'){resetPetScan();resetRecognition()}
+ if(activeTool==='music')resetMusic();
  if(changed&&activeTool==='turns')clearTurns();
  if(changed&&activeTool==='settings')restoreSavedDesign();
  $('#care-saved').hidden=true;
@@ -5979,6 +6076,7 @@ async function openTool(move=false){
    case 'series':await loadSeries();break;
    case 'stacks':await loadStacks();break;
    case 'settings':await loadSettings();break;
+   case 'music':await loadMusic(version);break;
    case 'homes':await loadHomes();break;
    case 'pets':
     await loadPets();

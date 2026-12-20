@@ -33,6 +33,7 @@ The album writes only inside a folder named `album-backup` in the chosen folder.
 | `README.txt` | Restore notes, rewritten every run. |
 | `database/edits-<time>.sqlite3` | Dated copies of the album database. The newest 7 are kept. Each was checked with SQLite's integrity check. |
 | `uploads/images/` | Every uploaded photo in the sizes the album shows, hidden photos included. |
+| `uploads/music/` | Music for highlights. Rendered videos can be rebuilt and stay out of the backup. |
 | `uploads/originals/` | Every uploaded photo as it was received. It may hold location data. |
 | `site/media/` | The photos of the first archive. |
 | `site/assets/` | Only the `.json` album files of the first archive. |
@@ -58,7 +59,7 @@ The copy holds every photo and the administrators' password hashes. Choose a pri
 | `pendingUploads` | Number of unfinished transfers omitted from this copy. Resend them from the source library after recovery. |
 | `missingOriginals` | Earlier uploads published without a recorded original. Their three display copies are still backed up. A recorded original or archive file missing from disk stops the backup. Restore missing files from a previous backup before trying again. Delete affected photos only if you intend to lose them. |
 | `at` | Start time of the run. |
-| `files`, `bytes` | Number and total size of the files in `uploads/images`, `uploads/originals`, `site/media` and `site/assets` at the time of the run. |
+| `files`, `bytes` | Number and total size of the files in `uploads/images`, `uploads/originals`, `uploads/music`, `site/media` and `site/assets` at the time of the run. |
 | `database` | Name of the database copy of this run. |
 | `databaseSHA256` | SHA-256 digest of that copy. |
 | `familySHA256` | Digest of `private/family.json`. Missing when no private file was saved. |
@@ -182,7 +183,7 @@ Exit 3 means the copy opened but could not be verified against a versioned recor
 
 ### Check every photo file
 
-File counts and byte totals can match after a file is damaged. For a full comparison, start the service with `OURDAYS_BACKUP_MEDIA_DIGESTS=1` and make a fresh backup. On each enabled run the service checks every selected file in `site/media`, `uploads/images` and `uploads/originals` against its source. Unresolved removals stop the full check. Protect the entire backup, including the marker. Anyone who can replace both media and marker could rewrite both.
+File counts and byte totals can match after a file is damaged. For a full comparison, start the service with `OURDAYS_BACKUP_MEDIA_DIGESTS=1` and make a fresh backup. On each enabled run the service checks every selected file in `site/media`, `uploads/images`, `uploads/originals` and `uploads/music` against its source. Unresolved removals stop the full check. Protect the entire backup, including the marker. Anyone who can replace both media and marker could rewrite both.
 
 Run the rehearsal with `--verify-media`. Before copying, the checker estimates extra reading time at 100 MiB/s from the recorded byte total including assets. Many small files or slower storage can take longer. If the backup lacks a digest list, the checker asks for a fresh backup and leaves the previous report intact. A different file, a missing entry or a renamed file fails verification. Only the private report records `mediaRequested` and only when requested. A regular check can still pass with same-size damage. Remove the setting and restart the service to end the extra backup work.
 
@@ -203,12 +204,12 @@ Restoring for real is a manual copy from `album-backup/` into a new, empty priva
 | In the backup | In the new album folder |
 | --- | --- |
 | `database/<name from ALBUM-BACKUP.json>` | `album.sqlite3` (managed server: `edits.sqlite3`) |
-| `uploads/images`, `uploads/originals` | `uploads/images`, `uploads/originals` |
+| `uploads/images`, `uploads/originals`, `uploads/music` (when present) | `uploads/images`, `uploads/originals`, `uploads/music` |
 | `site/assets`, `site/media` | `web/assets`, `web/media` |
 | `private/family.json` | a private folder outside the album; start with `--family` |
 
 1. Stop the album and create a new, empty private folder. Rehearse first with `restore_check.py` (exit 0 confirms a verified version 2 copy; exit 3 on an older unversioned copy is unverified and needs independent count and visibility checks).
-2. Copy every row in the table above from `album-backup/`: the database named in `ALBUM-BACKUP.json`, both upload folders (`uploads/images` and `uploads/originals`), both site folders (`site/assets` and `site/media` into `web/assets` and `web/media`, or into the site root on a managed server), and `private/family.json` to a separate private folder outside the album. A site or upload folder that the backup does not contain was empty, so skip it; the database and `private/family.json` must be there, and in a files-mode album `site/assets` must also be there.
+2. Copy every row in the table above from `album-backup/`: the database named in `ALBUM-BACKUP.json`, the upload folders (`uploads/images`, `uploads/originals` and `uploads/music` when present), both site folders (`site/assets` and `site/media` into `web/assets` and `web/media`, or into the site root on a managed server), and `private/family.json` to a separate private folder outside the album. A site or upload folder that the backup does not contain was empty, so skip it; the database and `private/family.json` must be there, and in a files-mode album `site/assets` must also be there.
 3. Disconnect the backup destination before the first start so restored backup settings cannot write to it.
 4. The first upload-enabled start consumes a marker in the restored database. The album ID stays the same and a new generation tells clients to check their receipts again. Older copies without a generation receive one at startup. A rehearsal runs in its own scratch directory and leaves the original and the backup unchanged.
    Start the album pointing `--folder` at the new folder and `--family` at the restored private `family.json`:

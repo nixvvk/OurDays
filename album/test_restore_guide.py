@@ -14,6 +14,7 @@ from PIL import Image
 
 import home_album
 import restore_check
+from hosting import highlights
 from hosting.shared_edits import archive_fold, opened
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -162,7 +163,13 @@ class RestoreGuideTests(unittest.TestCase):
                 break
             time.sleep(0.05)
         server.uploads.publish(batch, {'photos': [{'id': fid, 'members': ['ben'], 'date': '2026-04-05'}]})
-        with server.store.connect() as con:
+        track = server.uploads.root / 'music' / '1234567890abcdef.mp3'
+        track.parent.mkdir(exist_ok=True)
+        track.write_bytes(b'fictional music')
+        with closing(server.store.connect()) as con, con:
+            highlights.migrate(con)
+            con.execute('INSERT INTO music_track VALUES(?,?,?,?,?,?,?)',
+                        (track.stem, 'Song', '', 3, track.stat().st_size, 'mp3', 1))
             con.execute("INSERT INTO person_birthday VALUES('anna', '1990')")
             con.execute("INSERT INTO admins VALUES('parent', 'parent', 'hash-placeholder', '2026-04-05', '2026-04-05')")
             con.execute("INSERT INTO person_choice VALUES(1, 'arch-1', 'anna', '', 1, '', '2026-04-05', '')")
@@ -231,6 +238,9 @@ class RestoreGuideTests(unittest.TestCase):
                 self.assertEqual(status, 200, 'archive media photo missing after restore')
                 self.assertTrue(body.startswith(b'\xff\xd8'))
             if uploaded_id:
+                track = server.uploads.root / 'music' / '1234567890abcdef.mp3'
+                self.assertTrue(track.is_file(), 'music missing after restore')
+                self.assertEqual(track.read_bytes(), b'fictional music')
                 # Uploaded display photo (uploads/images) and kept original (uploads/originals) must both exist.
                 status, body = self.get(server, f'/api/upload-media/{uploaded_id}/full')
                 self.assertEqual(status, 200, 'uploaded display image missing after restore')
