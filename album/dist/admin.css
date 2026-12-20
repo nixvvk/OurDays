@@ -1079,3 +1079,47 @@ img[data-full]{cursor:zoom-in}
  #admin-music .track-fields label,#admin-music .track-info>div:first-child{flex-basis:100%}
  #admin-music audio{width:100%}
 }
+
+/* Highlight library, selection rules and storyboard. */
+#admin-highlights{scroll-margin:20px;min-width:0}
+#highlight-screen[aria-busy=true]{opacity:.75}
+#admin-highlights .hl-box{box-sizing:border-box;min-width:0;max-width:100%;margin:12px 0;padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surface);overflow-wrap:anywhere}
+#admin-highlights :is(h3,h4,legend){font-family:inherit;line-height:1.35;letter-spacing:normal;color:var(--ink);font-weight:650;font-size:16px;margin:6px 0;overflow-wrap:anywhere}
+#admin-highlights h3{font-size:19px}
+#admin-highlights p,#admin-highlights summary,#admin-highlights a{font-size:14px;line-height:1.5;margin:8px 0;overflow-wrap:anywhere}
+#admin-highlights summary{cursor:pointer}
+#admin-highlights a{text-decoration:underline;text-underline-offset:3px}
+#admin-highlights .hl-bar,#admin-highlights .hl-controls,#hl-tracks li{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#admin-highlights .hl-bar{margin:12px 0;gap:12px}
+#admin-highlights .hl-bar:has(label){align-items:end}
+#admin-highlights .hl-bar>h3,#hl-tracks li>span{margin-right:auto;min-width:0}
+#admin-highlights button{width:auto;min-height:42px;font-size:14px;line-height:1.3;max-width:100%;white-space:normal}
+#admin-highlights .hl-error,#admin-highlights [data-hl=delete],#admin-highlights [data-hl=delete-video]{color:var(--rust)}
+#admin-highlights .hl-list,#admin-highlights .hl-grid,#admin-highlights .hl-choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:12px}
+#admin-highlights .hl-list>.hl-box{margin:0}
+#admin-highlights .hl-list:not(.hl-film)>.hl-box{display:flex;align-items:start;flex-direction:column}
+#admin-highlights .hl-list:not(.hl-film) button{margin-top:auto;padding-left:0;text-decoration:underline}
+#admin-highlights .hl-choices{grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:6px;margin:10px 0}
+#admin-highlights .hl-cover{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:8px}
+#admin-highlights label{display:grid;min-width:0;max-width:100%;gap:6px;font-size:14px;color:var(--muted)}
+#admin-highlights .hl-check{display:flex;gap:8px;align-items:center;cursor:pointer;min-height:38px;line-height:1.4;color:var(--ink)}
+#admin-highlights input[type=checkbox]{width:19px;height:19px;flex:none;margin:0;accent-color:var(--green)}
+#admin-highlights input:not([type=checkbox]),#admin-highlights select{width:100%;max-width:100%;min-width:0;box-sizing:border-box;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:8px;font:inherit;font-size:16px;padding:8px 10px;min-height:42px;appearance:auto}
+#hl-events{max-height:300px;overflow:auto;overscroll-behavior:contain}
+#hl-tracks{padding:0}
+#admin-highlights #hl-tracks li{border-bottom:1px solid var(--line);font-size:14px}
+#admin-highlights .hl-result{background:var(--tint)}
+#admin-highlights .hl-film{grid-template-columns:repeat(auto-fill,minmax(min(100%,206px),1fr))}
+#admin-highlights .hl-item{padding:10px;cursor:grab}
+#admin-highlights .hl-image{background:var(--paper);display:block;width:100%;padding:0;overflow:hidden;border-radius:8px}
+#admin-highlights .hl-image img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain}
+#admin-highlights .hl-controls{gap:4px}
+#admin-highlights .hl-controls button{flex:1;padding:6px;min-height:36px;font-size:13px;border:1px solid var(--line);border-radius:7px}
+#admin-highlights .hl-other:not([hidden]),#admin-highlights .hl-picks{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+#admin-highlights .hl-other button{padding:2px;max-width:46%;font-size:12px;background:var(--paper);color:var(--ink)}
+#admin-highlights .hl-other img,#admin-highlights .hl-picks img{display:block;max-width:100%;width:92px;height:92px;object-fit:contain}
+@media(max-width:600px){
+ #admin-highlights .hl-controls button{min-height:44px}
+ #admin-highlights .hl-check{min-height:44px}
+ #admin-highlights .hl-bar>label{flex:1 1 100%}
+}
