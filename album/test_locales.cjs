@@ -4518,6 +4518,7 @@ test('Highlights music loops the ordered playlist or ends in silence',()=>{
  assert.deepEqual(player.soundtrack(show,5),{id:'one',index:0,offset:0});
  assert.equal(player.soundtrack({...show,musicEnd:'once'},5),null);
  assert.equal(player.soundtrack({tracks:[]},1),null);
+ assert.equal(player.age({years:0},'Mia',true),'Mia · До року');
  assert.equal(player.age({years:2},'Mia',false),'Mia · 2 years old');
  assert.equal(player.age({years:11},'Mia',true),'Mia · 11 років');
  assert.equal(player.age({years:22},'Mia',true),'Mia · 22 роки');

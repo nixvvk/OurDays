@@ -168,12 +168,15 @@ const HighlightEditor=(()=>{
  }
  function exportSection(h){
   const render=h.render||{},busy=['running','queued'].includes(render.state);
+  const eligible=h.state==='approved'&&!h.pending&&!h.rebuild&&h.items.length;
   return `<section class="hl-box" id="hl-export"><h4>Video</h4>
+   ${!busy&&!eligible?'<p class="muted">Approve the current selection to make a video.</p>':''}
+   ${render.state==='failed'&&render.error?`<p class="hl-error" role="status">${esc(Locale.error(render.error))}</p>`:''}
    <div class="hl-bar">${labels[render.state]?`<strong>${labels[render.state]}</strong>`:''}
     ${busy?`<progress max="1" value="${Number(render.progress)||0}"></progress>
      <span>${Math.round((render.progress||0)*100)}%</span>${button('stop','Stop export')}`:
      `<label>Resolution<select id="hl-resolution">${option('1080p','1080p',render.quality)}${option('4k','4K',render.quality)}</select></label>
-     ${button('render','Make video',false,h.rebuild||!h.items.length?'disabled':'')}
+     ${button('render','Make video',false,eligible?'':'disabled')}
      ${render.download?`<a href="${base}/${encodeURIComponent(h.id)}/video" download>Download video</a>`:''}
      ${render.bytes||render.state==='done'||render.state==='stale'?button('delete-video','Delete video'):''}`}
    </div></section>`;

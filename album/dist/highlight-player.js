@@ -30,6 +30,7 @@
  function age(c,name,uk){
   if(!c||!name)return '';
   const n=c.years,last=n%10,teens=n%100>=11&&n%100<=14;
+  if(n===0)return name+' · '+(uk?'До року':'Under a year old');
   const unit=uk?(last===1&&!teens?'рік':last>=2&&last<=4&&!teens?'роки':'років'):(n===1?'year old':'years old');
   return name+' · '+n+' '+unit;
  }
