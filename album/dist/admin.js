@@ -927,10 +927,10 @@ async function loadTripQueue(offset=0,focus=false){
  }
 }
 function tripStillOpen(body){
- // After a refused answer the list is fresh. Try once more only if the same choice is still offered there.
+ // After a refused answer the list is fresh. Try one single answer once more if the same choice is still offered
+ // there. Add all is never repeated: the fresh list may suggest other trips, so it needs a new click.
  const list=tripQueue;
- if(!list)return false;
- if(body.all)return list.suggestedCount>0;
+ if(!list||!body.photo)return false;
  const row=list.rows.find(r=>r.photo===body.photo);
  return !!row&&!row.protected&&(body.choice==='own'||(body.choice==='home'&&row.home)||row.options.some(o=>o.key===body.choice));
 }
@@ -959,7 +959,8 @@ async function answerTrip(body,undo=false,again=false){
    await loadTripQueue(list.offset);
    if(!undo&&!again&&body.choice!=='later'&&version===navigation&&tripStillOpen(body)){
     box.inert=false;
-    return answerTrip(body,false,true);
+    // Await it, so this call's finally does not unlock the list while the retry is still saving.
+    return await answerTrip(body,false,true);
    }
    toast('The album changed. Showing the latest list.');
   }else{

@@ -1054,6 +1054,70 @@ for(const lang of ['en','uk']){
   assert.equal(box.innerHTML,'');
   assert.equal(field('#guide-trips').textContent,'');
  });
+ test(lang+' a refused trip answer is retried once on the fresh list, never Add all',async()=>{
+  const {ctx}=adminPage(lang);
+  const fields=new Map(),calls=[];
+  function field(key){
+   if(!fields.has(key))fields.set(key,{classList:{add(){},remove(){}},querySelector:field,scrollIntoView(){},
+    replaceChildren(){this.innerHTML=''},focus(){},innerHTML:'',textContent:'',hidden:true});
+   return fields.get(key);
+  }
+  ctx.document.querySelector=field;
+  ctx.setTimeout=()=>1;ctx.clearTimeout=()=>{};
+  const box=field('#trip-decisions'),base='/api/admin/homes/questions';
+  const row=(photo,key)=>({photo,date:'2020-05-01',thumb:'/s',full:'/l',people:[],reason:[],trip:'Coast',suggested:key,
+   options:[{key,title:'Coast',kept:true,date:'2020-04-30'}]});
+  let version='v1',lists={v1:[row('a','kept:one'),row('b','kept:two')],v2:[row('a','kept:one')]},refuse=0,release;
+  ctx.fetch=async(url,options)=>{
+   const body=options.body&&JSON.parse(options.body);
+   calls.push([url,body]);
+   if(url.endsWith('/apply')){
+    if(refuse>0){refuse--;version='v2';return {ok:false,status:409,json:async()=>({error:'The event has just been changed. Refresh the page and try again.'})}}
+    if(release)await new Promise(r=>{release=r});
+    return {ok:true,json:async()=>({changed:1,skipped:0})};
+   }
+   return {ok:true,json:async()=>({offset:0,limit:12,total:lists[version].length,suggestedCount:lists[version].length,version,rows:lists[version]})};
+  };
+  await ctx.loadTripQueue();
+  // One single answer refused: the fresh list still offers the same choice, so it is sent once more with v2.
+  refuse=1;
+  await ctx.answerTrip({photo:'a',choice:'kept:one'});
+  assert.deepEqual(calls.filter(([u])=>u.endsWith('/apply')).map(([,b])=>b),
+   [{photo:'a',choice:'kept:one',version:'v1'},{photo:'a',choice:'kept:one',version:'v2'}]);
+  assert.match(field('#toast').textContent,lang==='uk'?/Фото розподілено · 1/:/Photos placed · 1/);
+  // A second refusal is not repeated again.
+  calls.length=0;version='v1';refuse=2;
+  await ctx.loadTripQueue();
+  await ctx.answerTrip({photo:'a',choice:'kept:one'});
+  assert.equal(calls.filter(([u])=>u.endsWith('/apply')).length,2);
+  assert.match(field('#toast').textContent,lang==='uk'?/Альбом змінився/:/The album changed/);
+  // Add all is never sent again on its own: the fresh list may suggest other trips.
+  calls.length=0;version='v1';refuse=1;
+  await ctx.loadTripQueue();
+  await ctx.answerTrip({all:true});
+  assert.deepEqual(calls.filter(([u])=>u.endsWith('/apply')).map(([,b])=>b),[{all:true,version:'v1'}]);
+  // A choice the fresh list no longer offers is not retried.
+  calls.length=0;version='v1';refuse=1;
+  await ctx.loadTripQueue();
+  await ctx.answerTrip({photo:'b',choice:'kept:two'});
+  assert.equal(calls.filter(([u])=>u.endsWith('/apply')).length,1);
+  // The list stays locked until the retry has finished saving.
+  calls.length=0;version='v1';refuse=1;release=()=>{};
+  await ctx.loadTripQueue();
+  const pending=ctx.answerTrip({photo:'a',choice:'kept:one'});
+  for(let i=0;i<20&&calls.filter(([u])=>u.endsWith('/apply')).length<2;i++)await new Promise(r=>setImmediate(r));
+  assert.equal(calls.filter(([u])=>u.endsWith('/apply')).length,2);
+  assert.equal(box.inert,true);
+  const done=release;release=null;done();
+  await pending;
+  assert.equal(box.inert,false);
+  // Placed photos and those still to decide are both counted.
+  ctx.fetch=async(url)=>url.endsWith('/apply')?{ok:true,json:async()=>({changed:3,skipped:2})}:
+   {ok:true,json:async()=>({offset:0,limit:12,total:1,suggestedCount:1,version:'v9',rows:[row('a','kept:one')]})};
+  await ctx.loadTripQueue();
+  await ctx.answerTrip({all:true});
+  assert.match(field('#toast').textContent,lang==='uk'?/Фото розподілено · 3 · Ще вирішити · 2/:/Photos placed · 3 · Still to decide · 2/);
+ });
  test(lang+' homes and trips previews counts before apply, preserves bridgeKm, handles 409, and supports undo',async()=>{
   const {ctx,html}=adminPage(lang);
   assert.match(html,/data-tool="homes"/);
