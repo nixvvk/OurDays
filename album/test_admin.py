@@ -8298,6 +8298,87 @@ class HeldInboxTests(AdminBase):
     with opened(u.db) as other:
      raw=other.execute("SELECT payload FROM upload_events WHERE id='uploaded-event-coast'").fetchone()[0]
      other.execute("UPDATE upload_events SET payload=? WHERE id='uploaded-event-coast'",(json.dumps({k:v for k,v in json.loads(raw).items() if k!='deleted'}),))
+ def test_add_all_places_the_rest_when_one_suggested_trip_is_no_longer_offered(self):
+  # "Add all" sent every suggestion at once. When one kept trip was no longer offered for its photo, the whole
+  # answer was refused and the same list came back on every click. Now that photo stays open and the rest go.
+  from hosting import home_rules
+  api,snap,rule=self.trip_question_fixture(4)
+  u=self.server.uploads
+  far=dict(id='uploaded-event-far',kind='trip',title='Fern Isle',titleSource='manual',place='',hiddenPhotos=[],notes='',
+           photos=[dict(id='upload-f1',date='2019-07-01T10:00:00',thumb='/thumb/f1',lat=-40,lon=-40,people=['Jo'])],
+           cover='upload-f1',start='2019-07-01',end='2019-07-01')
+  with opened(u.db) as db:db.execute('INSERT INTO upload_events VALUES(?,?)',(far['id'],json.dumps(far)))
+  q=self.request(api)[1]
+  self.assertEqual(q['suggestedCount'],4)
+  stale=q['rows'][0]['photo']
+  # The regroup names exactly the photo whose kept trip is not offered.
+  with opened(u.db) as db:
+   new,clean=home_rules.check(home_rules.settings(db,u))
+   with self.assertRaises(home_rules.Stale) as caught:
+    home_rules.regroup(db,u,new['grouping'],clean,self.server.admin.hidden_ids(),
+                       {stale:'kept:uploaded-event-far',q['rows'][1]['photo']:'kept:uploaded-event-coast'})
+  self.assertEqual(caught.exception.ids,{stale})
+  with opened(u.db) as db:
+   db.execute("UPDATE trip_questions SET payload=json_set(payload,'$.suggested','kept:uploaded-event-far') WHERE photo=?",(stale,))
+  code,done=self.request(api+'/apply',dict(all=True,version=q['version']))
+  self.assertEqual(code,200,done)
+  self.assertEqual((done['changed'],done['skipped']),(3,1))
+  coast=[p['id'] for p in json.loads(snap()['uploaded-event-coast'])['photos']]
+  self.assertNotIn(stale,coast)
+  self.assertEqual(len(coast),5)
+  self.assertNotIn(stale,[p['id'] for p in json.loads(snap()['uploaded-event-far'])['photos']])
+  left=self.request(api)[1]
+  self.assertEqual([r['photo'] for r in left['rows']],[stale])
+  # The skipped photo is still a question with its real suggestion, and one answer places it.
+  code,one=self.request(api+'/apply',dict(photo=stale,choice=left['rows'][0]['suggested'],version=left['version']))
+  self.assertEqual(code,200,one)
+  self.assertIn(stale,[p['id'] for p in json.loads(snap()['uploaded-event-coast'])['photos']])
+  # When none of the picks fits any more, the answer is refused and nothing moves.
+  self.assertEqual(self.request(api+'/undo',dict(undo=one['undo']))[0],200)
+  q=self.request(api)[1]
+  before=snap()
+  with opened(u.db) as db:db.execute("UPDATE trip_questions SET payload=json_set(payload,'$.suggested','kept:uploaded-event-far')")
+  self.assertEqual(self.request(api+'/apply',dict(all=True,version=q['version']))[0],409)
+  self.assertEqual(snap(),before)
+ def test_trip_answer_uses_the_fresh_calculation_when_the_destination_changed_meanwhile(self):
+  # Between the first calculation and the write lock, another change to the destination trip (a new name, another
+  # placed photo) made the events to write differ, and the answer was refused. The fresh calculation is applied.
+  from hosting import home_rules
+  api,snap,rule=self.trip_question_fixture(3)
+  u=self.server.uploads;original=home_rules.regroup
+  q=self.request(api)[1];r=q['rows'][0]
+  renamed=[]
+  def rename_after(*args,**kwargs):
+   result=original(*args,**kwargs)
+   if not renamed:
+    with opened(u.db) as other:
+     self.assertEqual(other.execute("""UPDATE upload_events SET payload=json_set(payload,'$.title','Rock pools')
+      WHERE id='uploaded-event-coast'""").rowcount,1)
+    renamed.append(1)
+   return result
+  with patch('hosting.home_rules.regroup',side_effect=rename_after):
+   code,done=self.request(api+'/apply',dict(photo=r['photo'],choice=r['suggested'],version=q['version']))
+  self.assertEqual(code,200,done)
+  coast=json.loads(snap()['uploaded-event-coast'])
+  self.assertEqual(coast['title'],'Rock pools')
+  self.assertIn(r['photo'],[p['id'] for p in coast['photos']])
+  self.assertEqual(len(coast['photos']),3)
+ def test_admin_counter_does_not_outdate_the_trip_list_on_screen(self):
+  # Opening the admin page counts trip questions and rebuilds the list when background passes changed the album.
+  # An answer to the list on screen was then refused although the list itself was the same.
+  api,snap,rule=self.trip_question_fixture(3)
+  u=self.server.uploads
+  q=self.request(api)[1];r=q['rows'][0]
+  with opened(u.db) as db:db.execute("INSERT INTO settings VALUES('revision.covers','7','') ON CONFLICT(key) DO UPDATE SET value=value+1")
+  self.assertEqual(self.request('/api/admin/inbox')[1]['tripQuestions'],3)
+  self.assertEqual(self.request(api)[1]['version'],q['version'])
+  code,done=self.request(api+'/apply',dict(photo=r['photo'],choice=r['suggested'],version=q['version']))
+  self.assertEqual(code,200,done)
+  # A list that really changed still gets a new version, and an answer to the old one is refused.
+  q=self.request(api)[1]
+  self.assertEqual(self.request(api+'/undo',dict(undo=done['undo']))[0],200)
+  self.assertNotEqual(self.request(api)[1]['version'],q['version'])
+  self.assertEqual(self.request(api+'/apply',dict(photo=r['photo'],choice=r['suggested'],version=q['version']))[0],409)
  def test_trip_question_all_uses_server_picks_with_no_page_or_request_body_limit(self):
   api,snap,rule=self.trip_question_fixture(501)
   start=snap()
@@ -8709,6 +8790,56 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.request(api)[1]['homes'],rule['homes'])
   self.assertEqual(self.request(api+'/undo',{'undo':r['undo']})[0],200)
   self.assertEqual(trips(),prior)
+ def test_trip_names_rename_album_named_trips_with_covers_stacks_or_other_edits(self):
+  # On a real album almost every trip had a cover vote, a series, stacked shots or a saved edit, and Update trip
+  # names counted all of them as titles the family had changed. Only a title a person gave is kept now.
+  from hosting import trip_places
+  from hosting.uploads import save_homes
+  from test_uploads import photo_at
+  u=self.server.uploads
+  u.processing_handlers.clear()
+  save_homes(u.db,{'homes':[]})
+  for day,seed,place in [(1,3,(10.0,-30.0)),(2,9,(10.02,-30.01)),(8,14,(12.0,-32.0)),(20,15,(12.01,-32.0))]:
+   self.finished_import([photo_at(seed,f'2020-06-{day:02d}T08:00:00',place)])
+  self.login()
+  api='/api/admin/homes'
+  rule={'homes':[{'name':'Nest','id':'sample','place':'','lat':30.0,'lon':-30.0}],
+        'grouping':{'weeklyHomeGroups':True,'awayKm':100,'bridgeKm':300}}
+  fixture=trip_places.Gazetteer(TRIP_PLACES)
+  with patch.object(trip_places,'gazetteer',lambda path=None:None):
+   code,p=self.request(api+'/preview',rule);self.assertEqual(code,200,p)
+   self.assertEqual(self.request(api+'/apply',dict(rule,ticket=p['ticket']))[0],200)
+  trips={e['start']:e for e in u.events() if e.get('kind')=='trip' and not e.get('deleted')}
+  self.assertEqual(sorted(trips),['2020-06-01','2020-06-08','2020-06-20'])
+  seaside,hill,late=trips['2020-06-01'],trips['2020-06-08'],trips['2020-06-20']
+  with opened(self.server.store.db) as db:
+   db.execute("INSERT INTO event_cover_vote(event,photo,delta,actor) VALUES(?,?,'{}','Lia')",(seaside['id'],seaside['photos'][0]['id']))
+   db.execute("INSERT INTO photo_stacks(id,event,cover,alternate,batch) VALUES('s1',?,?,?,'b1')",(seaside['id'],seaside['photos'][0]['id'],seaside['photos'][-1]['id']))
+  # A saved edit without a title (here a note) keeps the photos, not the name; a title a person wrote is kept.
+  self.server.store.save(hill['id'],{'revision':0,'notes':'Picnic'})
+  self.server.store.save(late['id'],{'revision':0,'title':'Our walk'})
+  with patch.object(trip_places,'gazetteer',lambda path=None:fixture):
+   # A place a person set in the editor (as the page sends it when only the place changes) keeps the trip's name.
+   self.server.store.save(hill['id'],{'revision':1,'place':'Orchard'})
+   code,p=self.request(api+'/names/preview',{});self.assertEqual(code,200,p)
+   self.assertEqual((p['renamed'],p['manual'],p['familyPlace']),(1,1,1))
+   self.assertEqual([c['id'] for c in p['changes']],[seaside['id']])
+   with opened(self.server.store.db) as db:
+    (raw,),=db.execute('SELECT payload FROM edits WHERE id=?',(hill['id'],)).fetchall()
+    db.execute('UPDATE edits SET payload=? WHERE id=?',(json.dumps({k:v for k,v in json.loads(raw).items() if k!='place'}),hill['id']))
+   code,p=self.request(api+'/names/preview',{});self.assertEqual(code,200,p)
+   self.assertEqual((p['renamed'],p['manual']),(2,1))
+   self.assertEqual(sorted(c['id'] for c in p['changes']),sorted([seaside['id'],hill['id']]))
+   # A background pass between the preview and Apply does not refuse it when the same renames are due.
+   with opened(u.db) as db:db.execute("INSERT INTO settings VALUES('revision.covers','5','') ON CONFLICT(key) DO UPDATE SET value=value+1")
+   code,r=self.request(api+'/names/apply',{'ticket':p['ticket']});self.assertEqual(code,200,r)
+  shown={e['id']:e['title'] for e in u.events()}
+  self.assertEqual(shown[seaside['id']],'Seaside · 1–2 June 2020')
+  self.assertTrue(shown[hill['id']].startswith('Hillview · '))
+  self.assertEqual(shown[late['id']],'Our walk')
+  public={e['id']:e['title'] for e in self.request('/api/library/year/2020')[1]['events']}
+  self.assertEqual(public[hill['id']],shown[hill['id']])
+  self.assertEqual(public[late['id']],'Our walk')
  def test_trip_names_by_city_with_preview_apply_undo_and_later_regroup(self):
   from hosting import trip_places
   from hosting.uploads import save_homes

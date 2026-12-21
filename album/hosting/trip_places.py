@@ -292,7 +292,11 @@ def plan(admin, db):
     gaz = gazetteer()
     if gaz is None:
         raise ValueError('The place list is missing from this installation.')
-    locked = home_rules.protected(db) | home_rules.manual(db)
+    # Only a title a person gave is kept: one written in the event editor, one from an import that named the event,
+    # or a trip whose dates were corrected by hand. A cover vote, a series, stacked similar shots or another saved
+    # edit keep the photos of a trip, not its name: counting them here kept almost every trip the album had named.
+    overlay = {i: json.loads(raw) for i, raw in db.execute('SELECT id,payload FROM edits')}
+    dated = {i for i, in db.execute('SELECT source FROM photo_dates UNION SELECT target FROM photo_dates')}
     hidden = set(admin.hidden_ids())
     countries = store.country_names() | {'', uploads.PLACE_UNSET, uploads.NO_LOCATION}
     changes, counts = [], dict(renamed=0, unchanged=0, manual=0, familyPlace=0, unlocated=0)
@@ -300,8 +304,14 @@ def plan(admin, db):
         e = json.loads(raw)
         if e.get('deleted') or e.get('kind') != 'trip' or e.get('datePrecision'):
             continue
-        if e.get('titleSource') != 'auto' or key in locked:
+        edit = overlay.get(key, {})
+        if edit.get('deleted'):
+            continue
+        if uploads.title_source(e) != 'auto' or 'title' in edit or key in dated:
             counts['manual'] += 1
+            continue
+        if edit.get('place') or edit.get('placeAt'):
+            counts['familyPlace'] += 1  # a place a person set in the event editor
             continue
         if e.get('placeSource') != GAZETTEER and e.get('place', '') not in countries:
             counts['familyPlace'] += 1  # a place name the family gave nearby events
@@ -371,14 +381,16 @@ def rename(admin, db, action, body, stamp):
         if action == 'apply' and (set(body) != {'ticket'} or not isinstance(body['ticket'], str)):
             raise ValueError('Invalid request')
         changes, counts = plan(admin, db)
-        ticket = home_rules.digest([home_rules.inputs(db), changes])
+        # The ticket names the renames shown. Background passes change the album all the time; apply goes ahead when
+        # the same renames are still due under the write lock.
+        ticket = home_rules.digest(changes)
         if action == 'preview':
             shown = [dict(id=c['id'], before=c['before'], title=c['title'], titleUk=c['titleUk']) for c in changes]
             return dict(counts, changes=shown[:200], ticket=ticket)
         db.execute('BEGIN IMMEDIATE')
         forget_undo(db)
-        if home_rules.digest([home_rules.inputs(db), plan(admin, db)[0]]) != body['ticket'] or ticket != body['ticket']:
-            raise FileExistsError
+        if home_rules.digest(plan(admin, db)[0]) != body['ticket'] or ticket != body['ticket']:
+            raise FileExistsError  # the renames due now differ from the preview
         saved = {}
         for c in changes:
             e = json.loads(db.execute('SELECT payload FROM upload_events WHERE id=?', (c['id'],)).fetchone()[0])

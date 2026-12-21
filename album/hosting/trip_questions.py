@@ -64,15 +64,22 @@ def refresh(admin, db):
         db.rollback()
         return
     pending, fresh, known, alive, visible = found
+    listed = 'SELECT photo,payload,later,visible,current FROM trip_questions ORDER BY photo'
+    before = db.execute(listed).fetchall()
     remember(db, pending)
     db.executemany('DELETE FROM trip_questions WHERE photo=?', [(i,) for i in known - alive])
     # Regroup skips protected sources. Keep their unresolved questions, but never
     # silently apply an old suggestion to a changed event or a hidden destination.
     db.executemany('UPDATE trip_questions SET visible=?,current=? WHERE photo=?',
                    [(i in visible, i in fresh, i) for i in alive])
+    # The version names the list the admin sees. Background passes change the source all the time on a busy album,
+    # and the admin page's counter rebuilds the list then. Keep the version when the list itself is the same, so an
+    # answer to the list on screen is not refused only because the counter looked meanwhile.
+    saved = db.execute('SELECT version FROM trip_question_state').fetchone()
+    version = saved[0] if saved and db.execute(listed).fetchall() == before else secrets.token_urlsafe(24)
     db.execute("""INSERT INTO trip_question_state(id,source,version) VALUES(1,?,?)
         ON CONFLICT(id) DO UPDATE SET source=excluded.source,version=excluded.version""",
-               (stamp, secrets.token_urlsafe(24)))
+               (stamp, version))
     db.commit()
 
 
@@ -149,7 +156,9 @@ def regroup(admin, db, action, body, stamp, still=None):
         db.execute("""UPDATE home_undo SET payload=json_set(payload,'$.questions',json(?),'$.placement',?)""",
                    (json.dumps(previous), int(action == 'place')))
         remember(db, result['pending'])
-        db.executemany('DELETE FROM trip_questions WHERE photo=?', [(i,) for i in body.get('choices', {})])
+        # Only the answers that were placed leave the list. "Add all" can leave a few open (home_rules.Stale).
+        answered = result['placed'] if action == 'place' else body.get('choices', {})
+        db.executemany('DELETE FROM trip_questions WHERE photo=?', [(i,) for i in answered])
     if action == 'undo' and row and row[0]:
         db.execute('DELETE FROM trip_questions')
         db.executemany('INSERT INTO trip_questions(photo,payload,later) VALUES(?,?,?)', json.loads(row[0]))
@@ -183,7 +192,7 @@ def decide(admin, db, action, body, stamp):
     # The version names the list the admin saw. The album's source digest is not compared here: background passes
     # change it all the time on a busy album, which refused every answer. Each choice is checked again below.
     if not state or state[1] != body.get('version'):
-        raise FileExistsError
+        raise FileExistsError('the answer is for an older trip questions list')
     if body.get('all') is True and set(body) == {'all', 'version'}:
         picks = dict(db.execute("""SELECT photo,json_extract(payload,'$.suggested') FROM trip_questions
             WHERE visible AND current AND NOT later AND json_extract(payload,'$.suggested')<>''"""))
@@ -224,8 +233,8 @@ def decide(admin, db, action, body, stamp):
         result = regroup(admin, db, 'place', {'choices': picks}, stamp, still=still)
     except home_rules.NotOpen:
         # The list is older than the album: show the current one instead of an error.
-        raise FileExistsError from None
-    return dict(changed=len(picks), undo=result['undo'])
+        raise FileExistsError('the chosen photo is no longer an open trip question') from None
+    return dict(changed=len(result['placed']), skipped=result['skipped'], undo=result['undo'])
 
 
 def log(db, admin, stamp, action):
