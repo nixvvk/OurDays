@@ -15,7 +15,7 @@
     <link rel="related" type="text/html" href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.4.3.1"/>
     <published>2026-12-20T23:59:00Z</published>
     <updated>2026-12-20T23:59:00Z</updated>
-    <summary>Add all to suggested trips places every photo whose suggestion still fits and leaves only the others in the list, instead of refusing the whole answer. Single answers are no longer refused while the album works in the background. Update trip names now renames trips the album named earlier, keeping only titles a person wrote. Everything else is as in Preview 4.3.</summary>
+    <summary>Add all to suggested trips places every photo whose suggestion still fits and leaves only the others in the list, instead of refusing the whole answer. Single answers are no longer refused while the album works in the background. Update trip names now renames trips the album named earlier; a trip whose title, place or dates a person set keeps its name. Everything else is as in Preview 4.3.</summary>
   </entry>
   <entry>
     <title>Preview 4.3: highlights, and an admin area with seven places</title>
