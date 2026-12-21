@@ -146,6 +146,19 @@ class ScriptsTests(unittest.TestCase):
         self.assertEqual([h[:3] for h in regroup_home_places.HOMES], [('bristol', 'Bristol', 'Bristol and surroundings, United Kingdom'), ('porto', 'Porto', 'Porto and surroundings, Portugal')])
         self.assertEqual(regroup_home_places.H['Host'], 'album.local')
 
+    def test_packaging_accepts_preview_tags_with_up_to_three_numbers(self):
+        # Preview 4.3.1 needs three numbers. Anything else, including a leading zero or a fourth number, is refused.
+        script = (ROOT.parent / 'scripts' / 'package-preview.sh').read_text(encoding='utf-8')
+        rule = re.search(r'elif \[\[ "\$1" =~ (\S+) \]\]; then', script)[1]
+        accepted = ['v0.1.0-preview.4', 'v0.1.0-preview.4.3', 'v0.1.0-preview.4.3.1', 'v0.1.0-preview.12.10.2']
+        refused = ['v0.1.0-preview.4.3.1.1', 'v0.1.0-preview.4.03', 'v0.1.0-preview.0', 'v0.1.0-preview.4.0', 'v0.1.0-preview.4.3.',
+                   'v0.1.0-preview.4.3.1 ', 'v0.1.1-preview.4', 'v0.1.0-preview.4.3.1-rc', '--rehearse', 'v0.1.0-preview.4.3.x']
+        self.assertEqual([t for t in accepted if not re.search(rule, t)], [])
+        self.assertEqual([t for t in refused if re.search(rule, t)], [])
+        self.assertIn('v0.1.0-preview.N.M.P', script)
+        # The Mac build number is the part after "preview.", so 4.3.1 for Preview 4.3.1.
+        self.assertIn('== "${label#v0.1.0-preview.}" ]]', script)
+
     def test_published_upload_helper_carries_the_familys_server(self):
         import refresh_static_frontend as r
         source = (ROOT / 'hosting/agent_upload.py').read_text(encoding='utf-8')

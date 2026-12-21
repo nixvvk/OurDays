@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-20 — Prepare Preview 4.3.1 for the album and both import apps
+- **What:** The album, the Windows app and the Mac build now report Preview 4.3.1. The known limits, in English and Ukrainian, name Preview 4.3.1 for Mac and Windows. Preview 4.3.1 is Preview 4.3 with two fixes: in Photos to decide, Add all places what still fits and answers go through on a busy album; Update trip names renames trips the album named; titles a person gave, trips with hand-corrected dates and trips named after a family place stay as they are.
+- **Why:** The maintainer found while testing 4.3 that Add all did nothing, single answers were refused while background passes ran and Update trip names renamed nothing, and asked for a 4.3.1 release.
+- **Checked:** Album tests, all interface suites, the documentation check and the version markers on the merged tree. No real photos.
+- **Requested by:** maintainer. **Done by:** Claude.
+- **Deployed:** not yet.
+
 ## 2026-12-20 — Update trip names renames trips the album named, even with covers, stacks or other edits
 - **What:** Homes and trips → Update trip names now keeps titles a person gave (written in the event editor or named by an import), trips whose dates were corrected by hand and trips named after a place the family gave nearby events, as before. A cover vote, a series, stacked similar shots or a saved edit without a title no longer count as a changed title. Apply goes ahead when the same renames are still due under the write lock, instead of being refused by any background change since the preview.
 - **Why:** The maintainer found on Preview 4.3 that Update trip names said all names were up to date and counted every trip as a title he had changed, although the album had named them.

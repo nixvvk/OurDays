@@ -156,7 +156,7 @@ def store_suggestion(db,event,suggestion,revision):
             (key,json.dumps({**old,**change},ensure_ascii=False),current+1,now()))
  return True
 
-ALBUM_VERSION='0.1.0-preview.4.3'
+ALBUM_VERSION='0.1.0-preview.4.3.1'
 SCHEMA_VERSION=17
 
 def schema_number(db):
