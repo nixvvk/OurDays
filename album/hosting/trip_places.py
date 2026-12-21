@@ -310,6 +310,9 @@ def plan(admin, db):
         if uploads.title_source(e) != 'auto' or 'title' in edit or key in dated:
             counts['manual'] += 1
             continue
+        if edit.get('place') or edit.get('placeAt'):
+            counts['familyPlace'] += 1  # a place a person set in the event editor
+            continue
         if e.get('placeSource') != GAZETTEER and e.get('place', '') not in countries:
             counts['familyPlace'] += 1  # a place name the family gave nearby events
             continue

@@ -8819,6 +8819,14 @@ class HeldInboxTests(AdminBase):
   self.server.store.save(hill['id'],{'revision':0,'notes':'Picnic'})
   self.server.store.save(late['id'],{'revision':0,'title':'Our walk'})
   with patch.object(trip_places,'gazetteer',lambda path=None:fixture):
+   # A place a person set in the editor (as the page sends it when only the place changes) keeps the trip's name.
+   self.server.store.save(hill['id'],{'revision':1,'place':'Orchard'})
+   code,p=self.request(api+'/names/preview',{});self.assertEqual(code,200,p)
+   self.assertEqual((p['renamed'],p['manual'],p['familyPlace']),(1,1,1))
+   self.assertEqual([c['id'] for c in p['changes']],[seaside['id']])
+   with opened(self.server.store.db) as db:
+    (raw,),=db.execute('SELECT payload FROM edits WHERE id=?',(hill['id'],)).fetchall()
+    db.execute('UPDATE edits SET payload=? WHERE id=?',(json.dumps({k:v for k,v in json.loads(raw).items() if k!='place'}),hill['id']))
    code,p=self.request(api+'/names/preview',{});self.assertEqual(code,200,p)
    self.assertEqual((p['renamed'],p['manual']),(2,1))
    self.assertEqual(sorted(c['id'] for c in p['changes']),sorted([seaside['id'],hill['id']]))
