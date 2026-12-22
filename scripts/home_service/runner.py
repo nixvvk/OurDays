@@ -97,10 +97,22 @@ def discard_small_post(handler):
         return
 
 
-def first_administrator(admin):
+def first_backup(backup, place):
+    """The album is complete without a backup folder, so a disk that has gone since the check does not stop it."""
+    folder, *before = place
+    try:
+        info = Path(folder).stat()
+        if [info.st_dev, info.st_ino] != before:
+            raise ValueError("The backup disk changed during the installation")
+        backup.set_folder(folder)
+    except (OSError, ValueError) as error:
+        print(f"No backup folder was set: {error}. Choose it in Admin, Backup. "
+              "/ Теку для копій не вибрано. Виберіть її в адмінці, «Резервна копія».", file=sys.stderr)
+
+
+def first_administrator(admin, name, password):
     """The installer asked for the name and the password before the downloads and hands them over on a pipe."""
     from hosting.shared_edits import now
-    name, password = json.load(sys.stdin.buffer)
     if admin.accounts():
         raise SystemExit("Cannot create the first administrator. See the service recovery guide.")
     with closing(admin.store.connect()) as db, db:
@@ -127,7 +139,10 @@ def run():
     try:
         if setup:
             if supplied:
-                first_administrator(server.admin)
+                given = json.load(sys.stdin.buffer)
+                first_administrator(server.admin, *given["administrator"])
+                if given["backup"]:
+                    first_backup(server.backup, given["backup"])
             elif not facts["admins"]:
                 name = input("Choose an administrator name: ").strip()
                 if not name or not home_album.add_admin(folder / "album.sqlite3", name):
