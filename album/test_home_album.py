@@ -391,6 +391,41 @@ class HomeAlbumTests(unittest.TestCase):
   for path in ('/','/api/library','/api/import/info','/tv.html'):
    status,body=self.get(server,path);self.assertEqual(status,403,path);self.assertIn(b'home network only',body)
 
+ def test_a_new_album_starts_without_a_settings_file_and_keeps_its_own(self):
+  from unittest.mock import patch
+  from hosting import uploads
+  with patch.object(home_album,'SETTINGS',Path(self.tmp.name)/'config/family.json'):
+   server,facts=self.start(None)
+   self.assertEqual((facts['members'],facts['album']),([],'Our Days · Family album'))
+   kept=json.loads((self.folder/'family.json').read_text(encoding='utf-8'))
+   self.assertEqual((kept['members'],kept['homes'],kept['site']['title']['uk']),([],[],'Наші дні'))
+   if os.name!='nt':self.assertEqual((self.folder/'family.json').stat().st_mode&0o077,0)
+   for page in ('/','/admin.html','/upload.html','/tv.html'):self.assertEqual(self.get(server,page)[0],200,page)
+   # What the administrator adds on the admin page stays after the next start, which finds the album's own file.
+   server.admin.save_settings({'title':{'en':'Seaside days','uk':'Дні біля моря'}});server.admin.add_relative({'name':'Lia','group':'family'})
+   self.stop(*self.servers.pop())
+   self.assertEqual(home_album.settings_source(self.folder),self.folder/'family.json')
+   _,facts=self.start(None)
+   self.assertEqual((facts['members'],facts['album']),(['Lia'],'Seaside days · Family album'))
+
+ def test_which_settings_a_start_uses(self):
+  from unittest.mock import patch
+  named=Path(self.tmp.name)/'named.json';config=Path(self.tmp.name)/'config.json';own=self.folder/'family.json'
+  source=home_album.settings_source
+  with patch.object(home_album,'SETTINGS',config):
+   self.assertIsNone(source(self.folder))
+   self.folder.mkdir();own.write_text('{}',encoding='utf-8');self.assertEqual(source(self.folder),own)
+   config.write_text('{}',encoding='utf-8');self.assertEqual(source(self.folder),config)
+   self.assertEqual(source(self.folder,named),named)  # named and missing: the start stops and says so
+   # An album that lost its settings never starts with an empty family.
+   config.unlink();own.unlink();(self.folder/'album.sqlite3').write_bytes(b'')
+   with self.assertRaisesRegex(SystemExit,'--family FILE'):source(self.folder)
+   (self.folder/'album.sqlite3').unlink()
+   if os.name!='nt':
+    config.symlink_to(Path(self.tmp.name)/'unplugged/family.json')
+    with self.assertRaisesRegex(SystemExit,'not found'):home_album.build(self.folder/'new',None,port=0,this_computer_only=True)
+    self.assertEqual(list((self.folder/'new').iterdir()),[])
+
  def test_a_missing_or_wrong_family_file_says_what_to_do(self):
   with self.assertRaises(SystemExit) as stop:home_album.build(self.folder,self.folder/'nobody.json',port=0,this_computer_only=True)
   self.assertIn('family.example.json',str(stop.exception))

@@ -64,8 +64,8 @@ Choose **one** startup path before creating any album folder:
 |---|---|
 | Clones the repository. Installs `tesseract` with English (`eng`). | Makes local OCR available before reader setup records its path. |
 | In `album/`, creates a Python 3.12+ virtual environment (`.venv`) and runs `.venv/bin/python setup_readers.py` (after reviewing [`THIRD-PARTY-NOTICES.md`](../../THIRD-PARTY-NOTICES.md); or appends `--manual-readers` to install only base image wheels without model downloads). | Installs `Pillow` and `pillow-heif` from `scripts/home_service/requirements.lock`, downloads and SHA-256-verifies the four pinned local models (~660 MB) and worker wheels (`album/workers.lock`) into `~/.ourdays-readers`, runs offline self-tests for privacy/documents and faces, says what the installed `ffmpeg` can do, and writes `<venv>/ourdays-readers.json`. Offline afterwards. |
-| Copies `config/family.example.json` to `config/family.json` and replaces the made-up family with the real one. | Git ignores `config/family.json`. |
-| Runs `.venv/bin/python album_config.py config/family.json`. | Checks the file and prints the number of members, homes and languages, or names the wrong key. |
+| Optional: copies `config/family.example.json` to `config/family.json` and replaces the made-up family with the real one. | Git ignores `config/family.json`. Without it a new album starts as "Our Days", with no people and no homes. |
+| With a settings file: runs `.venv/bin/python album_config.py config/family.json`. | Checks the file and prints the number of members, homes and languages, or names the wrong key. |
 
 The keys are described in the [settings reference](../reference/settings.md). Giving the file name explicitly matters: without it the check silently reads the example family.
 
@@ -131,8 +131,8 @@ The nine routes: `/api/health`, `/api/import/info` (import contract 2 and a memb
 ```mermaid
 flowchart TD
     A["Demo: try-demo.py --install"] --> M{"Choose launch mode first"}
-    M -- "Automatic service (fresh folder)" --> S["family.json + album-service.py install"]
-    M -- "Foreground terminal" --> B["setup_readers.py + family.json"]
+    M -- "Automatic service (fresh folder)" --> S["album-service.py install (family.json optional)"]
+    M -- "Foreground terminal" --> B["setup_readers.py (family.json optional)"]
     B --> C["home_album.py (activates offline readers)"]
     S --> D["First administrator: person types password"]
     C --> D
@@ -152,7 +152,8 @@ flowchart TD
 | `Our Days needs Python 3.12 or newer...` | Install a newer Python and recreate the environment. |
 | First start stopped before it finished | Run the same command with the same settings and folder. A marked, empty setup can resume. If it refuses, keep every file and check the folder before trying a new one. Never remove a database or create a marker by hand. |
 | `... already holds other files` | `--folder` points at a folder without an album that has other content. Choose a new or empty folder. |
-| `config/family.json: not found` | The file does not exist. Copy the example (step 2). |
+| `...: not found` with the name of a settings file | The file named with `--family`, or a link at `config/family.json`, leads nowhere. Correct it. A new album also starts without `--family`. |
+| `... holds an album without its family.json` | The album's own settings copy is gone. Start with `--family FILE`; a backup keeps the file in `private/family.json`. |
 | A message naming a key such as `members[1].aliases` | The file is invalid. The number counts from zero. |
 | `No module named 'PIL'` | A different Python than the one of step 2. |
 | `This album uses HTTPS. Start it with --https` | The folder has an HTTPS identity. |

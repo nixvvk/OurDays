@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A new album starts without a settings file
+- **What:** A new album starts as "Our Days" with no people and no homes, and they are added on the admin page. An album with a settings file behaves as before. An album that lost its settings stops and says so.
+- **Why:** Writing the file was the hardest step of the setup.
+- **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** A real automatic start was not tried.
+- **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — After a documents-only merge the next one can follow
 - **What:** Rule 7 no longer asks the next merge to wait for the full jobs when only Markdown files changed.
 - **Why:** The owner approved it, to save about 20 minutes each time.
