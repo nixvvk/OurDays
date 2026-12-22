@@ -816,7 +816,7 @@ Reverse actions that still belong to this completed or superseded run and whose 
 ### Held uploads (inbox)
 
 #### GET /api/admin/inbox
-Response `{"review", "held": {"copy", "frame", "unsure"}, "total", "training"?, "backupFailed"?, "people"?, "peopleReady"?, "peopleChecks"?, "tripQuestions"?, "tripQuestionsUnavailable"?}`. Visible trip questions, including deferred ones, count towards `total`. The service omits empty counts and reports `tripQuestionsUnavailable` if it could not refresh the list.
+Response `{"review", "held": {"copy", "frame", "unsure", "video"?}, "total", "training"?, "backupFailed"?, "people"?, "peopleReady"?, "peopleChecks"?, "tripQuestions"?, "tripQuestionsUnavailable"?}`. Visible trip questions, including deferred ones, count towards `total`. The service omits empty counts and reports `tripQuestionsUnavailable` if it could not refresh the list.
 
 #### GET /api/admin/optional-tools
 Response `{"people": "off" | "indexed" | "empty" | "unavailable", "screening": "off" | "configured" | "incomplete"}`. It reads configuration only.
@@ -989,7 +989,16 @@ In `category=all`, `category=document` and `category=ordinary`, eligible documen
 An administrator can add an optional `member` to `photos`, a list of up to 96 published, visible, undated upload IDs including the `upload-` prefix. Returns `found` and `changed` counts. Preserves prior names and original files.
 
 #### POST /api/admin/held/undo
-Request `{"batch": "held-YYYYMMDDTHHMMSSffffff"}`. Response `{"ok", "returned", "taken"}`.
+Request `{"batch": "held-YYYYMMDDTHHMMSSffffff"}`. Response `{"ok", "returned", "taken"}`. The same request takes back a step on held videos.
+
+#### GET /api/admin/videos/held
+The videos that the check of their pictures holds, oldest first, 12 at a time. Query `offset`. Response `{"total", "offset", "page", "videos": [{"id", "sender", "date", "seconds", "document", "private", "found": [{"at", "why"}], "preview", "play"}], "last": {"step", "videos", "allowed"} | null}`. `at` is in seconds. `why` lists `private`, `document`, `screenshot` or `unavailable` (the check did not work on this picture). `private` is also true when a picture could not be checked. `last` is the last step that can be undone. It is empty while the album takes no videos.
+
+#### GET /api/admin/videos/<file id>/frame?at=<seconds>
+The JPEG of one picture that holds this video. The album makes it with FFmpeg when it is asked for and does not keep it. `404` when the video is not held or `at` is not one of its times in `found`; `400` when the picture cannot be made now.
+
+#### POST /api/admin/videos/decide
+Request `{"action": "allow" | "dismiss", "video": "<file id>", "privacyChecked"?: true, "date"?: "YYYY-MM-DD"}`. A video with `private` needs `privacyChecked`, and one without a date needs `date`. Response `{"ok", "batch"}`; the `batch` can be undone. An allowed video becomes `ready`. Placing it into an event is not built yet.
 
 ### Similar photos: series and stacks
 

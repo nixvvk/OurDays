@@ -1,0 +1,152 @@
+"""The review of videos that the check of their pictures holds: list them, show the picture that held one, and let an
+administrator allow a video or set it aside. An allowed video is `ready`; placing it is another step.
+
+A decision is one step, with the receipt `details.held` in the form of a held photo: `batch` names the step and `as` is
+the status before it. `UploadStore.held_return` takes a step back, for photos and videos.
+"""
+from contextlib import closing
+import datetime as dt
+import json
+import re
+import shutil
+import tempfile
+import threading
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+try:
+    from . import video_copies, video_frames
+except ImportError:
+    import video_copies
+    import video_frames
+
+PAGE = 12
+HELD = "status IN ('similar','document')"
+GONE = 'This video is no longer waiting. Refresh the page.'
+showing = threading.Lock()                  # one picture at a time: each one starts FFmpeg
+
+
+def waiting(db):
+    return db.execute(f'SELECT count(*) FROM video_files WHERE {HELD}').fetchone()[0]
+
+
+def listed(uploads, members, offset=0):
+    """What waits, oldest first, and the last step that can be undone."""
+    with closing(uploads.connect()) as db:
+        total = waiting(db)
+        offset = max(0, min(offset, total - 1)) // PAGE * PAGE
+        rows = db.execute(f'SELECT id,batch,status,details FROM video_files WHERE {HELD} ORDER BY rowid LIMIT ? OFFSET ?', (PAGE, offset)).fetchall()
+        senders = {batch: uploads.import_sender(json.loads(said).get('import', {}), members) for batch in {row['batch'] for row in rows}
+                   for said, in db.execute('SELECT payload FROM upload_batches WHERE id=?', (batch,))}
+        last = db.execute("""SELECT json_extract(details,'$.held.batch') step,count(*) videos,sum(status='ready') allowed FROM video_files
+            WHERE status IN ('ready','dismissed') AND json_extract(details,'$.held.batch') IS NOT NULL GROUP BY step ORDER BY step DESC LIMIT 1""").fetchone()
+    cards = []
+    for row in rows:
+        said, base = json.loads(row['details']), f"/api/admin/held-media/{row['id']}/"
+        cards.append({'id': row['id'], 'sender': senders.get(row['batch']), 'date': said.get('date', ''), 'seconds': said.get('seconds', 0),
+                      'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear',
+                      'found': said.get('found', []), 'preview': base + 'preview', 'play': f"/api/admin/upload-media/{row['id']}/play"})
+    return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'last': dict(last) if last else None}
+
+
+def picture(uploads, ident, at):
+    """The JPEG of one picture that held the video. It is made now and not kept."""
+    with closing(uploads.connect()) as db:
+        row = db.execute(f'SELECT details FROM video_files WHERE id=? AND {HELD}', (ident,)).fetchone()
+    play = uploads.videos.target(ident, 'play')
+    if not row or at not in [item['at'] for item in json.loads(row['details']).get('found', [])] or not play.is_file():
+        raise LookupError(GONE)
+    tools = uploads.videos.tools()
+    if tools['state'] == 'missing':
+        raise ValueError('This picture cannot be shown now. Play the video instead.')
+    work = Path(tempfile.mkdtemp(prefix='.work-', dir=play.parent))
+    try:
+        with showing:
+            video_frames.picture(tools['ffmpeg'], play, at, work / 'frame.jpg', uploads.stop)
+        return (work / 'frame.jpg').read_bytes()
+    except (video_copies.Failed, video_copies.Stopped, OSError):
+        raise ValueError('This picture cannot be shown now. Play the video instead.') from None
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def receipt(step, before, **more):
+    return {'batch': step, 'as': before, **more}
+
+
+def decide(uploads, action, ident, checked=False, date=''):
+    """Allow one held video or set it aside. Returns the step, for Undo."""
+    if action not in ('allow', 'dismiss') or not isinstance(ident, str) or not re.fullmatch('[a-f0-9]{32}', ident) or not isinstance(date, str):
+        raise ValueError('Invalid request')
+    step = 'held-' + dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
+    with uploads.lock, closing(uploads.connect()) as db, db:
+        db.execute('BEGIN IMMEDIATE')
+        row = db.execute(f'SELECT status,sha256,details FROM video_files WHERE id=? AND {HELD}', (ident,)).fetchone()
+        if not row:
+            raise LookupError(GONE)
+        details = json.loads(row['details'])
+        details['held'] = receipt(step, row['status'])
+        if action == 'allow':
+            if details.get('privacy', 'clear') != 'clear' and checked is not True:
+                raise ValueError('Watch this video and confirm it is safe to share')
+            if db.execute('SELECT 1 FROM removed_photos WHERE sha=?', (row['sha256'],)).fetchone():
+                raise ValueError('This video was deleted for good. Set it aside.')
+            if not details.get('date'):
+                try:
+                    details['date'] = dt.datetime.fromisoformat(date).replace(tzinfo=None).isoformat(timespec='seconds')
+                except ValueError:
+                    raise ValueError('Enter the day when this video was made') from None
+                details['dateFrom'], details['held']['dated'] = 'administrator', 1
+        db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', ('ready' if action == 'allow' else 'dismissed', json.dumps(details), ident))
+    return step
+
+
+def set_aside(db, batch, step):
+    """An administrator discards a whole import, inside that transaction. As for photos, a video that was ready comes back
+    as a held one."""
+    for row in db.execute("SELECT id,status,details FROM video_files WHERE batch=? AND status IN ('similar','document','ready')", (batch,)).fetchall():
+        details = {**json.loads(row['details']), 'held': receipt(step, 'similar' if row['status'] == 'ready' else row['status'], discardedBatch=1)}
+        db.execute("UPDATE video_files SET status='dismissed',details=? WHERE id=?", (json.dumps(details), row['id']))
+
+
+def give_back(db, step):
+    """Take one step back, inside the transaction of `UploadStore.held_return`. A video that is in the album by now
+    stays there. Returns how many wait again."""
+    rows = db.execute("""SELECT id,batch,details FROM video_files WHERE status IN ('dismissed','ready')
+        AND json_extract(details,'$.held.batch')=?""", (step,)).fetchall()
+    for row in rows:
+        details = json.loads(row['details'])
+        held = details.pop('held')
+        if held.get('dated'):
+            details.pop('date'), details.pop('dateFrom')
+        if held.get('discardedBatch'):
+            db.execute("UPDATE upload_batches SET payload=json_remove(payload,'$.discarded') WHERE id=?", (row['batch'],))
+        db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', (held['as'], json.dumps(details), row['id']))
+    return len(rows)
+
+
+def route(handler, admin, method, path, payload, headers):
+    """Everything below /api/admin/videos/. The caller has checked the sign-in and that it comes from home."""
+    uploads = getattr(admin.store, 'uploads', None)
+    frame = re.fullmatch('/api/admin/videos/([a-f0-9]{32})/frame', path)
+    asked = parse_qs(urlsplit(handler.path).query)
+    if not uploads:
+        return handler.reply(404, {'error': 'Not found'}, headers)
+    if method == 'GET' and path == '/api/admin/videos/held':
+        offset = asked.get('offset', ['0'])[0]
+        return handler.reply(200, listed(uploads, admin.store.site_settings()['members'], int(offset) if re.fullmatch('[0-9]{1,6}', offset) else 0), headers)
+    if method == 'GET' and frame:
+        at = asked.get('at', [''])[0]
+        body = picture(uploads, frame[1], float(at) if re.fullmatch(r'\d{1,6}(\.\d{1,3})?', at) else -1)
+        handler.send_response(200)
+        for name, value in (('Content-Type', 'image/jpeg'), ('Content-Length', str(len(body))), ('Cache-Control', 'private, no-store'),
+                            ('X-Content-Type-Options', 'nosniff'), *headers):
+            handler.send_header(name, value)
+        handler.end_headers()
+        return handler._write_body(body)
+    if method == 'POST' and path == '/api/admin/videos/decide':
+        ident = payload.get('video')
+        step = decide(uploads, payload.get('action'), ident, payload.get('privacyChecked'), payload.get('date', ''))
+        admin.log('video-' + payload['action'], 'upload-' + ident, '', 'video')
+        return handler.reply(200, {'ok': True, 'batch': step}, headers)
+    return handler.reply(404, {'error': 'Not found'}, headers)

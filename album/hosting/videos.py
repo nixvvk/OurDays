@@ -50,7 +50,8 @@ WAITING_SQL = "('" + "','".join(WAITING) + "')"
 # Two reasons to delete a video that no batch has placed: an administrator discarded the import, or the app gave it up.
 DISCARDED = "status='receiving' AND batch IN (SELECT id FROM upload_batches WHERE json_extract(payload,'$.discarded'))"
 ABANDONED = """status IN ('received','queued','ready') AND batch IN (SELECT id FROM upload_batches b WHERE published=0
-    AND NOT EXISTS(SELECT 1 FROM import_dispatch WHERE batch=b.id) AND (SELECT max(touched) FROM video_files WHERE batch=b.id)<?)"""
+    AND NOT EXISTS(SELECT 1 FROM import_dispatch WHERE batch=b.id) AND (SELECT max(touched) FROM video_files WHERE batch=b.id)<?)
+    AND json_extract(details,'$.held') IS NULL"""
 # What the sender of a video reads. After the first two it can send the same file again.
 REASONS = {'checksum': 'The video that arrived is not the one that was sent. Send it again.',
            'storage': 'The album could not read or save the video. Send it again.',

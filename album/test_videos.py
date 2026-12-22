@@ -388,7 +388,7 @@ class VideoTests(VideoAlbum):
         self.assertTrue(self.file(late).exists())
         self.restart()
         self.assertEqual((self.row(late), self.file(late).exists()), (None, False))
-        self.assertEqual((self.row(done)['status'], self.row(other)['status']), ('similar', 'receiving'))
+        self.assertEqual((self.row(done)['status'], self.row(other)['status']), ('dismissed', 'receiving'))
         self.change('UPDATE import_dispatch SET result=NULL')   # once more, without the stop
         self.change("UPDATE upload_batches SET published=0,payload=json_remove(payload,'$.discarded')")
         self.change(f"INSERT INTO video_files VALUES({','.join('?' * len(row))})", *row)

@@ -345,6 +345,10 @@ def resolve_blocked(admin, store, body):
     if action == 'dismiss':
         if body.get('confirmed') is not True or dispatch_id is None or raw_batches is not None or ticket is None:
             raise ValueError('Invalid request')
+    try:
+        from . import video_review
+    except ImportError:
+        import video_review
     now_dt = datetime.now(timezone.utc)
     stamp = int(now_dt.timestamp())
     held_step = 'held-' + now_dt.strftime('%Y%m%dT%H%M%S%f')
@@ -401,6 +405,7 @@ def resolve_blocked(admin, store, body):
                             status='dismissed'
                         WHERE batch=? AND status IN ('document','similar','ready')""",
                                (held_step, b))
+                    video_review.set_aside(db, b, held_step)
                     db.execute("UPDATE upload_batches SET published=1,payload=json_set(payload,'$.discarded',1) WHERE id=? AND published=0",
                                (b,))
             if (Path(admin.store.db).resolve() == Path(store.db).resolve()

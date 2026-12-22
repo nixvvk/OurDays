@@ -81,7 +81,7 @@ Built in P5-B2; see [the HTTP API](../reference/http-api.md#get-apiupload-mediai
 
 ## 3. Privacy and documents
 
-The first, second and fourth point are built (P5-B4): "The check of its pictures" in [the album service](../parts/album-service.md).
+Built in P5-B4: "The check of its pictures" in [the album service](../parts/album-service.md), and "Videos to check" in [the admin page](../parts/admin-page.md).
 
 - Frames: one every 2 seconds plus the frames where the scene changes. At most 300 for one video. In a longer video they are spread evenly, so the distance grows.
 - Each frame goes through the checks a photo goes through, with the same thresholds. **One frame that would hold a photo holds the video.**
