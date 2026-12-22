@@ -49,6 +49,7 @@ class VideoTests(unittest.TestCase):
         self.store.videos.enabled = True
         self.thread = threading.Thread(target=self.server.serve_forever, args=(.02,), daemon=True)
         self.thread.start()
+        self.until(lambda: self.store.index_ready)      # finish and the queue refuse before that
 
     def stop(self):
         if self.server:
