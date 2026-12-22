@@ -1,9 +1,9 @@
 ---
 title: Speed measurements
-summary: Measured timings for a home album at 1,000, 10,000 and 50,000 made-up photos, compared against the 10,000-photo target limits.
+summary: Measured timings for a home album at 1,000, 10,000 and 50,000 made-up photos, compared against the 10,000-photo target limits, and the time and memory that a video needs.
 type: reference
 audience: [developer, agent]
-sources: [scripts/measure-speed.py, album/home_album.py, album/hosting/uploads.py, album/hosting/shared_edits.py]
+sources: [scripts/measure-speed.py, scripts/check-videos.py, album/home_album.py, album/hosting/uploads.py, album/hosting/shared_edits.py]
 verified: 68b8a48
 ---
 
@@ -57,6 +57,22 @@ Cold admin overview, by request (fetched in parallel as `album/dist/admin.js` do
 
 An earlier run at `7925b6e`, on a Mac with 10 CPUs, had Tesseract on. At 1,000 photos `uploads.ocr` took roughly 0.13s for the shapes, 0.40s for the fine texture and 0.71s for the gradient. Add this to the times above. It was not measured again.
 
+### Videos
+
+`check-videos.py --measure` sends one invented minute in 1080p and one in 4K with the engine of the Mac app, to an album with the real privacy check, text recognition and FFmpeg. FFmpeg gets 2 threads, as on a computer with little memory. Measured on the Mac named above:
+
+| One minute of video | Size | Copy for watching | Check of its pictures |
+| --- | --- | --- | --- |
+| 1080p | 78 MB | 22s | 20s |
+| 4K | 299 MB | 55s to 63s | 19s |
+
+Largest memory use, with one video at a time:
+
+- FFmpeg: 370 to 385 MB, with the 4K video.
+- The album with every program that it starts: about 1,400 MB. That is the album, FFmpeg and the privacy check with its models, each counted in full.
+
+The limit on threads is the only thing here that is like a small computer. Its processor and disk are slower, and nobody has measured how much. The pictures repeat every six seconds, so a real video can take longer or shorter.
+
 ## Comparison with 10,000-photo target limits
 
 | Operation | Proposed 10,000-photo limit | Measured at 10,000, without the text check | Result |
@@ -87,3 +103,9 @@ album/.venv/bin/python -B scripts/measure-speed.py --sizes 1000 10000 50000
 ```
 
 Pass `--no-ocr` to pass a stand-in `document_check` to `home_album.build` instead of running `uploads.ocr`, or `--json` for machine-readable output.
+
+For the videos, on a Mac with the readers from `album/setup_readers.py`:
+
+```sh
+album/.venv/bin/python -B scripts/check-videos.py --measure
+```

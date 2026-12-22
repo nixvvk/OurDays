@@ -274,6 +274,11 @@ struct AlbumResult: View {
             row(previewText("Added", "Додано"), progress.added)
             row(previewText("Already handled by the album", "Уже опрацьовано альбомом"), progress.already)
             row(previewText("Waiting for a parent’s look", "Очікують на перегляд батьками"), progress.waiting)
+            if progress.waiting > 0, model.videos != nil {
+                Text(previewText("In the album, photos wait in Sort imports and videos below them, in “Videos to check”.",
+                                 "В альбомі фото чекають у розділі сортування, а відео нижче, у «Відео для перевірки»."))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             row(previewText("Not on this Mac", "Немає на цьому Mac"), progress.unavailable)
             row(previewText("Failed", "Не вдалося"), progress.failed)
             if progress.leftOutOfBatch > 0 {

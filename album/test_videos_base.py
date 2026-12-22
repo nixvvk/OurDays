@@ -97,8 +97,8 @@ class VideoAlbum(unittest.TestCase):
             answer = connection.getresponse()
             return answer.status, json.loads(answer.read())
 
-    def new_batch(self, media='video', library='LIB-1'):
-        status, answer = self.ask('/api/import/batches', {'source': 'apple-photos', 'library': library, 'media': media})
+    def new_batch(self, media='video', library='LIB-1', **more):
+        status, answer = self.ask('/api/import/batches', {'source': 'apple-photos', 'library': library, 'media': media, **more})
         self.assertEqual(status, 201, answer)
         return answer['id']
 

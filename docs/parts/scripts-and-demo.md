@@ -18,7 +18,7 @@ The `scripts/` folder holds helper programs: they start a disposable demo, check
 - Rehearses a fresh install and an upgrade with generated data (`rehearse-install.py`, `rehearse-update.py`).
 - Prepares the Samsung launcher with the family's own address (`stage-tv.py`).
 - Builds the Mac app and the release candidates (`build-app.sh`, `package-preview.sh`, `package-windows.py`, `icon.swift`).
-- Runs the end-to-end journeys of the Mac importer against the album (`check-resume.py`, `check-weekend.sh`, `check-weekend.mjs`, `check-weekend-service.py`, `check-journey.sh`).
+- Runs the end-to-end journeys of the Mac importer against the album (`check-resume.py`, `check-weekend.sh`, `check-weekend.mjs`, `check-weekend-service.py`, `check-journey.sh`, `check-videos.py`).
 - Prints a privacy-safe report for a bug report (`support-report.py`).
 - Tests the TV launcher and the helpers themselves.
 
@@ -89,6 +89,8 @@ The demo households:
 | File | What it gives |
 |---|---|
 | `scripts/check-resume.py` | An interrupted and resumed transfer of 1,001 files. |
+| `scripts/check-videos.py` | The whole way of a video with the real parts, from the Mac engine to the player in the browser. `--measure` gives time and memory. |
+| `scripts/play-videos.mjs` | Plays every video of an album in headless Chrome, for `check-videos.py`. |
 | `scripts/check-weekend.sh` | Runs the weekend with the Swift client against `check-weekend.mjs` or, with `--service`, `check-weekend-service.py`. |
 | `scripts/check-weekend.mjs` | A small contract double that accepts only the generated pictures. |
 | `scripts/check-weekend-service.py` | The weekend against the real service with text recognition. |
@@ -133,7 +135,8 @@ Options, exit codes and what each command changes are in [commands](../reference
 - `rehearse-update.py` needs the git tag `v0.1.0-preview.2` at one fixed commit and fails on a clone without it.
 - `package-preview.sh` needs an Apple Silicon Mac with Swift, and a .NET 10 SDK or the finished build of the "Windows package" workflow (`OURDAYS_WINDOWS_BUILD`).
 - `check-journey.sh` and `check-weekend.sh` need a Mac with Swift. The journey needs Chrome, tesseract with English data and the album environment.
-- `check-tv-browser.py` and `check-weekend-service.py` default to the macOS path of Chrome; set `CHROME` elsewhere.
+- `check-videos.py` needs a Mac with Swift, Node, Chrome and the readers of `album/setup_readers.py`.
+- `check-tv-browser.py`, `check-weekend-service.py` and `play-videos.mjs` default to the macOS path of Chrome; set `CHROME` elsewhere.
 - Several helper tests are not run by any workflow (see [checks](../reference/checks.md#test-suites)).
 - `stage-album.py` does not isolate the network; the host administrator must (see `album/hosting/STAGING.md`).
 

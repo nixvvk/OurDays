@@ -145,6 +145,17 @@ class StackTests(Placing):
         self.assertEqual(self.admin('/api/admin/held/undo', {'batch': step})[0], 200)
         self.assertEqual((self.state(second)[0], self.waiting()['videos'][0]['likeHidden']), ('similar', True))
 
+    def test_a_copy_of_a_hidden_video_is_never_added_with_the_others(self):
+        self.trip()
+        first, _ = self.send('v-1')
+        self.change('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)', 'trip', json.dumps({'hiddenPhotos': ['upload-' + first]}), 1, '2026-07-06')
+        batch = self.new_batch()
+        second = self.clip('v-2', batch)
+        self.added(self.finish('v-2', batch=batch, members=[], recognize=True), 0, 0, 1, 0)
+        self.assertTrue(self.state(second)[1]['awaitPeople'])
+        card, = self.waiting()['videos']
+        self.assertEqual((card['id'], card['likeHidden'], card['unnamed']), (second, True, False))
+
     def test_taking_the_import_back_ends_the_stack(self):
         self.trip()
         self.send('v-1')
