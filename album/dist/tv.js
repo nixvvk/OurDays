@@ -109,16 +109,15 @@
    if(!list.length)return kind==='trip'?'Поїздок немає. Виберіть інший рік або «Усі».':'Подій немає. Виберіть інший рік або «Усі».';
    const forms=kind==='trip'?['поїздка','поїздки','поїздок']:['подія','події','подій'];
    const form=new Intl.PluralRules('uk-UA').select(list.length);
-   const count=list.reduce((n,e)=>n+e.photos.length,0);
    const extra=list.reduce((n,e)=>n+(e.stacked||0),0);
-   return list.length+' '+forms[form==='one'?0:form==='few'?1:2]+' · '+count+' фото'+(extra?' · у стосах ще '+extra:'');
+   return list.length+' '+forms[form==='one'?0:form==='few'?1:2]+' · '+album.itemWords(list.flatMap(e=>e.photos),'uk')+(extra?' · у стосах ще '+extra:'');
   }
   if(!list.length)return `No matching ${kind}s. Try another year or choose Everyone.`;
   const shown=list.reduce((n,e)=>n+e.photos.length,0);
   const stacked=list.reduce((n,e)=>n+(e.stacked||0),0);
   const head=`${list.length} ${kind}${list.length===1?'':'s'}`;
   if(stacked>0)return `${head} · ${shown} shown, ${stacked} in stacks`;
-  return `${head} · ${shown} photo${shown===1?'':'s'}`;
+  return `${head} · ${album.itemWords(list.flatMap(e=>e.photos),'en')}`;
  }
  function cardBadge(event){
   const shown=event.photos.length,stacked=event.stacked||0;

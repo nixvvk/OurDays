@@ -90,6 +90,23 @@ class FeatureTests(VideoAlbum):
         covers = {event['id']: event['cover'] for event in self.request('/api/library/year/2020')[1]['events']}
         self.assertEqual(covers, {'event': 'photo-a', 'only-a-video': KEY})
 
+    def test_counts_say_how_many_are_videos(self):
+        year = lambda: next(y for y in self.request('/api/library')[1]['years'] if y['year'] == '2020')
+        count = lambda facets: sum(sum(people.values()) for people in facets.values())
+        self.assertEqual((year()['photos'], count(year()['facets']), count(year()['videoFacets'])), (4, 4, 1))
+        self.assertEqual(self.request('/api/favourites')[1], {'photos': {KEY: '2020'}, 'videos': [KEY]})
+        answer = self.request('/api/favourites', {'photo': 'photo-a', 'on': True})[1]
+        self.assertEqual((sorted(answer['photos']), answer['videos']), (['photo-a', KEY], [KEY]))
+        self.put([self.item], 'near')
+        for event, found in (('event', (1, 1)), ('near', (4, 1))):
+            near = self.request(f'/api/admin/events/{event}/nearby')[1]['events']
+            self.assertEqual([(other['photos'], other['videos']) for other in near], [found])
+        with closing(self.store.connect()) as db, db:
+            db.execute("DELETE FROM upload_events WHERE id='near'")
+        self.hide([KEY])
+        self.assertNotIn('videoFacets', year())
+        self.assertEqual(self.request('/api/favourites')[1], {'photos': {'photo-a': '2020'}})
+
     def test_faces_and_names(self):
         self.assertEqual(sorted(people_input.snapshot(self.admin).files), PHOTOS)
         self.admin.people.path.touch()

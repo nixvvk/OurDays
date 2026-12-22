@@ -103,6 +103,45 @@
   if(state.fav)p.set('fav','1');
   return '?'+p.toString();
  }
+ const isVideo=item=>item?.media==='video';
+ /* How many photos and videos, in words: "8 photos, 1 video". Without a video the words are those for photos alone.
+    Every page that counts what an event holds takes its words from here. */
+ function countWords(photos,videos,lang){
+  const uk=lang==='uk',words=[];
+  if(photos||!videos)words.push(photos+(uk?' фото':photos===1?' photo':' photos'));
+  if(videos)words.push(videos+(uk?' відео':videos===1?' video':' videos'));
+  return words.join(', ');
+ }
+ function itemWords(items,lang){
+  const videos=items.filter(isVideo).length;
+  return countWords(items.length-videos,videos,lang);
+ }
+ // The counts of one year as the server makes them: `facets` counts photos and videos together, `videoFacets` the videos in it.
+ function yearCounts(events){
+  const out={places:{},facets:{},videoFacets:{},photos:0,events:0};
+  const add=(facets,place,people)=>{const group=facets[place]||(facets[place]={});group[people]=(group[people]||0)+1};
+  for(const event of events){
+   const items=FamilyFilter.unhidden(event);
+   if(items.length)out.events++;
+   for(const item of items){
+    const place=photoCountry(item,event),people=FamilyFilter.facetKey(item);
+    out.places[place]=(out.places[place]||0)+1;out.photos++;
+    add(out.facets,place,people);
+    if(isVideo(item))add(out.videoFacets,place,people);
+   }
+  }
+  return out;
+ }
+ // The words for a year under the current filters. With `hearts` ({photos: {id: year}, videos: [id]}) only those count.
+ function yearWords(year,filters,hearts,lang){
+  const count=facets=>countYear({facets},...filters);
+  let all,videos;
+  if(hearts){
+   const ids=Object.keys(hearts.photos).filter(id=>hearts.photos[id]===String(year.year)),films=new Set(hearts.videos||[]);
+   all=ids.length;videos=ids.filter(id=>films.has(id)).length;
+  }else{all=count(year.facets);videos=count(year.videoFacets)}
+  return {count:all,words:countWords(all-videos,videos,lang)};
+ }
  function countYear(year,family,place='all',match='any',prefs=null,filter=FamilyFilter){
   if(match==='groups'){
    const selected=new Set(family);
@@ -191,6 +230,6 @@
   subjectCache.set(img,focus||fallback);
   return focus||fallback;
  }
- const api={subjectPoint,coverFocus,UNKNOWN_YEAR,oldPhotosTitle,yearLabel,navigationYears,sortYears,datePrecision,formatDate,formatRange,groupKey,photoPlace,photoCountry,visible,urlState,searchState,countYear,cardTitle,stackTiles,tucked,cropPosition};
+ const api={subjectPoint,coverFocus,UNKNOWN_YEAR,oldPhotosTitle,yearLabel,navigationYears,sortYears,datePrecision,formatDate,formatRange,groupKey,photoPlace,photoCountry,visible,urlState,searchState,countYear,isVideo,countWords,itemWords,yearCounts,yearWords,cardTitle,stackTiles,tucked,cropPosition};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.AlbumCore=api;
 })(typeof window==='undefined'?this:window);
