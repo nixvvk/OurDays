@@ -13,6 +13,7 @@
 #   OURDAYS_HOME_ADDRESS=192.168.1.20      this computer's address at home. Let the router keep it the same.
 #   OURDAYS_HTTPS=1                        optional: encrypted, with a certificate that the album makes itself
 #   OURDAYS_PORT=8771                      optional: when another program already uses 8770
+#   OURDAYS_BACKUP=/Volumes/Disk/OurDays   the folder for the backups, better on another disk. It must exist.
 #
 # Docker on a Linux computer: add this line to .env. The album then sees who calls it, and answers only your home.
 #
@@ -34,9 +35,9 @@ services:
     volumes:
       - album:/data/album
       - readers:/data/readers
-      # Copies of the album, better on another disk. Write /data/backup as the backup folder on the admin page.
+      # Copies of the album, better on another disk: OURDAYS_BACKUP in .env. On the admin page write /data/backup.
       - type: bind
-        source: ./backup
+        source: "${OURDAYS_BACKUP:-./backup}"
         target: /data/backup
         bind:
           create_host_path: false

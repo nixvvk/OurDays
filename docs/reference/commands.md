@@ -103,18 +103,19 @@ The album does not start without working readers, so no photo arrives before the
 |---|---|
 | `/data/album` (volume `album`) | The album folder: database, originals, pictures, certificates. |
 | `/data/readers` (volume `readers`) | Models and their packages, about 1.4 GB, and temporary files. It can be filled again. Readers of earlier versions are removed once the new ones work. |
-| `/data/backup` (the folder `backup`) | Write this path as the backup folder on the admin page. A folder on another disk is better: change `source:` in `compose.yaml`. |
+| `/data/backup` (the folder `backup`) | Write this path as the backup folder on the admin page. A folder on another disk is better: `OURDAYS_BACKUP` in `.env`. |
 | `/opt/ourdays/album/config/family.json` | Optional: your own settings file, read-only. |
 
 #### Docker on the home network
 
-Write a file `.env` beside `compose.yaml`, then run `docker compose up -d` again. Git ignores this file.
+Write a file `.env` beside `compose.yaml`; `compose.yaml` itself needs no change. Then run `docker compose up -d` again. Git ignores this file.
 
 | Line in `.env` | Meaning |
 |---|---|
 | `OURDAYS_HOME_ADDRESS=192.168.1.20` | This computer's address at home. The port opens on this address only, and the family types the same one. Tell the router to keep it. A public address or a name stops the start. |
 | `OURDAYS_PORT=8771` | Another port, from 1024 to 65535, inside and outside. Default 8770. |
 | `OURDAYS_HTTPS=1` | HTTPS with a certificate that the album makes itself and keeps in the volume `album`. Fetch its public part with `docker compose cp album:/data/album/https/ca.crt .` and trust it on each device ([SETUP.md](../../album/SETUP.md)). It cannot be switched off again. |
+| `OURDAYS_BACKUP=/Volumes/Disk/OurDays` | The folder of this computer that the album sees as `/data/backup`. It must exist. Default: `backup` beside `compose.yaml`. Spaces need no quotes; on Windows write `D:/Backup/OurDays`. |
 | `COMPOSE_FILE=compose.yaml:compose.linux.yaml` | Docker on a Linux computer only: use the computer's own network. Needs Docker Compose 2.24. |
 
 **Who can open the album.** With `compose.linux.yaml` the album sees the real address of every caller and answers only the home network, as without Docker. Without it, Docker can hide the caller's address, and then everybody looks like home. The start and the admin page say so. The album still refuses an address that it does not know, but that stops only ordinary browsers. `compose.linux.yaml` refuses to start in Docker Desktop and WSL, where it could not keep its promise.

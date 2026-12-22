@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A guide for the album in Docker
+- **What:** One page for a family: the first start, the other devices at home, backup, update, going back, a restore or a move to another computer, and common problems. The backup folder is now a line in `.env`, so nobody changes `compose.yaml`.
+- **Why:** Docker was described only in the reference, and a changed `compose.yaml` could stop the next update.
+- **Checked:** the steps in real Docker in Linux on a Mac, with a made-up album. **Not checked:** Docker Desktop, Proxmox, a Windows path, and going back to an older version.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — One command restores a backup
 - **What:** `home_album.py --restore BACKUP`, in Docker `docker compose run --rm album --restore /data/backup`, puts a backup into a new, empty album. It checks the copy against the backup's own record, opens it once, and moves the database into place last. The backup is only read, and the restored album has no backup folder until an administrator chooses one.
 - **Why:** A restore was a page of copying by hand, at the worst moment for a family.

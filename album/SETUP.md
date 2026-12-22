@@ -5,6 +5,7 @@ This starts a family album on a computer at home. Phones, computers and the TV o
 **Try it first.** For a temporary fictional album only, run `python3 scripts/try-demo.py --install` from the repository root (`py scripts\try-demo.py --install` on Windows). This installs the declared image packages temporarily. Stop with Ctrl+C. For a persistent family album, choose how it should start **before** creating any album folder:
 
 - **Automatic background service (starts at sign-in or boot):** Prepare `config/family.json` if you want one ([Step 2](#2-describe-your-family)), then go directly to [Start Our Days automatically](../docs/Home-service.md) and run `python3 scripts/album-service.py install` from the repository root. **Do not run `home_album.py` first** — `album-service.py install` provisions its own isolated runtime and readers and refuses an existing non-empty `OurDaysAlbum` folder.
+- **In Docker:** follow [Our Days in Docker](../docs/guides/docker.md) instead of the steps below. It keeps the album in a volume of Docker, not in `OurDaysAlbum`.
 - **Foreground manual run (start and stop in a terminal):** Follow Steps 1–3 below (`setup_readers.py`, `config/family.json` if you want one, then `home_album.py`).
 
 **Before signing in**, use the loopback address on the album computer or a trusted HTTPS endpoint. The default uses unencrypted HTTP. [Built-in HTTPS](#built-in-https) is optional. A person on the network may see passwords or photos. Keep this on a trusted network, with no public port.
