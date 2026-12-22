@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from hosting import videos
 from hosting.shared_edits import serve
+from test_admin_base import admin_cookie
 
 NOT_A_DOCUMENT = lambda path: {'suspected': False, 'reason': ''}
 PIECE = 40_000
@@ -58,6 +59,34 @@ class VideoAlbum(unittest.TestCase):
     def restart(self):
         self.stop()
         self.open_album()
+
+    def as_admin(self, path, payload=None, headers=None):
+        """(status, body, headers) for a signed-in administrator. `payload` None is a GET."""
+        return self.fetch(path, {'Cookie': admin_cookie(self.server), **(headers or {})}, payload)
+
+    def fetch(self, path, headers=None, payload=None):
+        with closing(http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=20)) as connection:
+            body = None if payload is None else json.dumps(payload).encode()
+            connection.request('GET' if payload is None else 'POST', path, body,
+                               {**({} if payload is None else {'Content-Type': 'application/json'}), **(headers or {})})
+            answer = connection.getresponse()
+            return answer.status, answer.read(), answer.headers
+
+    def in_album(self, video, content=b'0123456789', event='day-1'):
+        """Put a finished video into an event, as placing it will do."""
+        for size in ('full', 'preview', 'thumb', 'play'):
+            target = self.store.videos.target(video, size)
+            target.parent.mkdir(exist_ok=True)
+            target.write_bytes(content if size == 'play' else size.encode())
+        (self.root / f'uploads/originals/{video}.mp4').write_bytes(VIDEO)
+        base = f'/api/upload-media/{video}/'
+        item = {'id': 'upload-' + video, 'src': base + 'full', 'preview': base + 'preview', 'thumb': base + 'thumb', 'media': 'video',
+                'seconds': 62.4, 'play': base + 'play', 'date': '2026-07-04T20:30:00', 'people': [], 'selections': []}
+        self.change("UPDATE video_files SET status='published',details=? WHERE id=?", json.dumps({'made': 1, 'seconds': 62.4, 'lat': .5}), video)
+        self.change('INSERT INTO upload_events(id,payload) VALUES(?,?)', event, json.dumps(
+            {'id': event, 'title': 'Seaside', 'place': 'Seaside', 'start': '2026-07-04', 'end': '2026-07-04', 'kind': 'day',
+             'cover': item['id'], 'photos': [item], 'hiddenPhotos': []}))
+        return item
 
     def ask(self, path, payload=None, headers=None, method=None):
         with closing(http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=20)) as connection:

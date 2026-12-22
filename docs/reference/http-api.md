@@ -99,7 +99,7 @@ There is no limit on the number of requests, uploads or downloads.
 |---|---|
 | JSON answers, downloads, `/api/tls/ca` | `no-store` |
 | `/api/settings.js` | `no-cache` |
-| `/api/upload-media/...` photos | `private, no-store` |
+| `/api/upload-media/...` photos and videos | `private, no-store` |
 | `/api/admin/media/...`, `/api/admin/held-media/...`, `/api/admin/people/<n>/crop`, `/api/admin/people/<n>/picture` | `private, no-store` |
 | Static files from `local_album.py` and `home_album.py` | `no-store` |
 
@@ -242,6 +242,13 @@ The file ID has 32 hexadecimal characters. Display sizes are `full` (up to 2000 
 - Response: a JPEG without metadata.
 - Codes: `404` for a hidden photo, a photo deleted for good, an unknown id, or (with the privacy check on) an upload that is not published and not cleared.
 - The original file as received is never served by any route.
+- A video has the three display sizes too: they are its poster. It has no `print` size.
+
+### GET /api/upload-media/<id>/play
+
+- Who: anyone, for a video that is in the album and not hidden. An unfinished batch does not open its videos.
+- Response: the copy for watching, `video/mp4` with H.264 and AAC. Byte ranges work as for [the music of a highlight](#get-apihighlightsidaudiotrack): `200`, `206` or `416`.
+- Codes: `404` as for a photo, and while the pictures of the video are not checked.
 
 ### GET /api/tls/ca
 
@@ -470,7 +477,7 @@ Any signed-in administrator can undo a receipt in this generation, even after th
 
 ### Videos in pieces
 
-Not announced yet: `hosting/videos.py` has the routes, and they answer `400` with code `off` until the album can also check and play a video. [The import contract](../../album/IMPORT.md) has every field, rule and refusal code.
+Not announced yet: `hosting/videos.py` has the routes, and they answer `400` with code `off` until the album can also check the pictures of a video. [The import contract](../../album/IMPORT.md) has every field, rule and refusal code.
 
 | Route | Answer |
 |---|---|
@@ -832,6 +839,10 @@ Same body and result as the sender's discard. Administrators may also close olde
 #### GET /api/admin/upload-media/<id>/<size>
 
 Administrator review of retained uploads, including set-aside and removed pictures. Sizes are `thumb`, `preview`, `full` and `print`. Permanent deletion ends access.
+
+#### GET /api/admin/upload-media/<id>/play
+
+The copy of a video for watching, with byte ranges. It also opens videos that are hidden, set aside or wait for a decision. A video whose pictures are not checked yet answers `404` here too.
 
 #### GET /api/admin/photo-counts
 

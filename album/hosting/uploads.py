@@ -2205,7 +2205,7 @@ class UploadStore:
    if ident and re.fullmatch('[a-f0-9]{32}',ident):
     row=con.execute('SELECT sha,payload FROM upload_files WHERE id=?',(ident,)).fetchone()
     fp=json.loads(row[1]).get('fingerprint') if row else None
-    self.remember_removed(con,photo_id,row[0] if row else None,fp)
+    self.remember_removed(con,photo_id,row[0] if row else self.videos.forget(con,ident),fp)
     # The fingerprint stays on the row so the record keeps matching even if removed_photos is ever rebuilt.
     con.execute("UPDATE upload_files SET status='deleted',payload=? WHERE id=?",(json.dumps({'reason':'Deleted for good by an administrator','fingerprint':fp}),ident))
     unlink_ids.append(ident);hash_drops.append((1,ident))
@@ -3182,7 +3182,7 @@ class UploadStore:
    row=con.execute('''SELECT f.status,json_extract(f.payload,'$.privacy'),json_extract(f.payload,'$.petFound'),b.id,b.published,
      json_extract(b.payload,'$.privateDraft'),json_extract(b.payload,'$.import')
      FROM upload_files f JOIN upload_batches b ON b.id=f.batch WHERE f.id=?''',(ident,)).fetchone()
-  if not row:raise LookupError('Photo not found')
+  if not row:return self.videos.media(ident,size,admin=admin,visible=visible,held=held)
   state,privacy,pet,owner,finished,private,app=row
   waiting=state in ('document','similar','ready')
   allowed=state=='published' and visible

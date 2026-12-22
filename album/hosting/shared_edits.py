@@ -4600,6 +4600,8 @@ class Handler(BaseHTTPRequestHandler):
      return self.reply_bytes(200,admin.cached_projection_bytes(('year',year),lambda:{'events':admin.public_year([e for e in uploads.events() if (e['start'][:4] or 'unknown')==year])}))
     match=re.fullmatch('/api/upload-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
     if match:return self.send_upload(*match.groups())
+    match=re.fullmatch('/api/upload-media/([a-f0-9]{32})/play',path)
+    if match:return uploads.videos.play(self,match[1])
    except LookupError as e:
     if getattr(self,'_headers_flushed',False):self.close_connection=True;return
     return self.reply(404,{'error':str(e)})
@@ -4763,6 +4765,8 @@ class Handler(BaseHTTPRequestHandler):
    upload=re.fullmatch('/api/admin/upload-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
    if method=='GET' and upload and getattr(self.server,'uploads',None):
     return self.send_upload(*upload.groups(),admin=True)
+   watch=re.fullmatch('/api/admin/upload-media/([a-f0-9]{32})/play',path)
+   if method=='GET' and watch and getattr(self.server,'uploads',None):return self.server.uploads.videos.play(self,watch[1],admin=True)
    if method in ('GET','POST') and path=='/api/admin/event-covers':
     off=payload.get('offset',0) if method=='POST' else parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
     if not re.fullmatch('[0-9]{1,7}',str(off)):raise ValueError('Invalid request')

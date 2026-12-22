@@ -14,10 +14,11 @@ from email.parser import BytesHeaderParser
 from pathlib import Path
 
 try:
-    from . import ffmpeg_tools, highlights
+    from . import ffmpeg_tools, highlights, ranges
 except ImportError:
     import ffmpeg_tools
     import highlights
+    import ranges
 
 MAX_BYTES = 50 * 1024 * 1024
 MIME = {'mp3': 'audio/mpeg', 'm4a': 'audio/mp4', 'aac': 'audio/aac', 'ogg': 'audio/ogg'}
@@ -219,18 +220,6 @@ def request(store, method, ident, delete, body):
     return {'ok': True}
 
 
-def _range(value, size):
-    match = re.fullmatch(r'bytes=([0-9]{0,18})-([0-9]{0,18})', value.strip())
-    if not match or not any(match.groups()):
-        return None
-    start, end = match.groups()
-    if not start:
-        return (max(0, size - int(end)), size - 1) if int(end) else None
-    first = int(start)
-    last = min(size - 1, int(end)) if end else size - 1
-    return (first, last) if first <= last else None
-
-
 def stream(handler, ident, highlight=None):
     store = handler.server.admin.store
     with closing(store.connect()) as db:
@@ -247,31 +236,4 @@ def stream(handler, ident, highlight=None):
     except (OSError, RuntimeError):
         raise LookupError('Track not found') from None
     with source:
-        size = track['bytes']
-        ranges = handler.headers.get_all('Range', [])
-        section = _range(ranges[0], size) if len(ranges) == 1 else None
-        status = 200 if not ranges else 206 if section else 416
-        first, last = section or (0, size - 1)
-        remaining = last - first + 1 if status != 416 else 0
-        handler.send_response(status)
-        handler.send_header('Accept-Ranges', 'bytes')
-        handler.send_header('Content-Type', MIME[track['format']])
-        handler.send_header('Content-Length', str(remaining))
-        if ranges:
-            handler.send_header('Content-Range', f'bytes {first}-{last}/{size}' if section else f'bytes */{size}')
-        handler.send_header('Cache-Control', 'private, no-store')
-        handler.send_header('X-Robots-Tag', 'noindex, nofollow')
-        handler.end_headers()
-        if handler.command == 'HEAD':
-            return
-        try:
-            source.seek(first)
-            while remaining:
-                chunk = source.read(min(65536, remaining))
-                if not chunk:
-                    handler.close_connection = True
-                    break
-                handler.wfile.write(chunk)
-                remaining -= len(chunk)
-        except OSError:
-            handler.close_connection = True
+        ranges.send(handler, source, track['bytes'], MIME[track['format']])

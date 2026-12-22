@@ -20,10 +20,11 @@ import time
 import uuid
 
 try:
-    from . import error_log, ffmpeg_tools, video_copies
+    from . import error_log, ffmpeg_tools, ranges, video_copies
 except ImportError:
     import error_log
     import ffmpeg_tools
+    import ranges
     import video_copies
 
 MAX_BYTES = 4 * 1024 ** 3               # one video; `video.maxBytes` in the settings table replaces it
@@ -598,6 +599,42 @@ class Videos:
             return
         with closing(self.uploads.connect()) as db, db:
             db.execute("UPDATE video_files SET status='queued' WHERE id=? AND status='processing'", (ident,))
+
+    # --- what pages get ----------------------------------------------------------------------------------------------
+
+    def media(self, ident, size, *, admin=False, visible=False, held=False):
+        """The poster in one size, or the copy for watching (`play`). The rule is the one of `UploadStore.upload_media`:
+        the family gets what is in the album and not hidden, an administrator also what waits for a decision. A video
+        whose pictures are not checked yet is for nobody."""
+        with closing(self.uploads.connect()) as db:
+            row = db.execute('SELECT status FROM video_files WHERE id=?', (ident,)).fetchone()
+        status = row['status'] if row else ''
+        waiting = status in ('ready', 'similar', 'document')
+        if size not in ('full', 'preview', 'thumb', 'play') or not (
+                waiting or not held and status in ('published', 'dismissed') if admin else status == 'published' and visible):
+            raise LookupError('Photo not found')
+        path = self.target(ident, size)
+        if not path.is_file():
+            raise LookupError('Photo not found')
+        return path
+
+    def play(self, handler, ident, admin=False):
+        viewer = handler.server.admin
+        viewer.hidden_ids()                 # brings `live_photos` up to date
+        path = self.media(ident, 'play', admin=admin, visible='upload-' + ident in viewer.live_photos)
+        with path.open('rb') as file:
+            ranges.send(handler, file, os.fstat(file.fileno()).st_size, 'video/mp4')
+
+    @staticmethod
+    def forget(db, ident):
+        """Deleted for good, inside the transaction of `UploadStore.remove_photos_db`. Returns the SHA-256 to remember,
+        so the same video stays out later. The details and what the app said go: they hold its place and date."""
+        row = db.execute('SELECT sha256 FROM video_files WHERE id=?', (ident,)).fetchone()
+        if not row:
+            return None
+        db.execute("UPDATE video_files SET status='deleted',details='{}' WHERE id=?", (ident,))
+        db.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?', (ident,))
+        return row[0]          # the caller's connection may give plain tuples
 
     def target(self, ident, label):
         if label == 'play':
