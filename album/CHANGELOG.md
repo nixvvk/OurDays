@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The backup holds videos, and a restore brings them back
+- **What:** The daily backup copies each finished video with its poster and its copy for watching. Before the first one, Admin says how many videos come and how large they are. While files are copied it shows the gigabytes. A video deleted for good leaves the backup.
+- **Why:** A backup without the videos would lose them.
+- **Checked:** finished, unfinished, lost and deleted videos, a stop in the middle of a file, and a restored album that plays its video. **Not checked:** a large library, a slow network disk.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The poster of a video is never taken for a photo
 - **What:** Faces, similar photos, covers, turning, privacy checks, highlights, printing and downloads leave videos out. A video is the cover of an event only when the event has no photo.
 - **Why:** An event lists photos and videos together, and a poster looks like a photo.

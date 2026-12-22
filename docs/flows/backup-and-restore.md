@@ -33,14 +33,16 @@ The album writes only inside a folder named `album-backup` in the chosen folder.
 | `README.txt` | Restore notes, rewritten every run. |
 | `database/edits-<time>.sqlite3` | Dated copies of the album database. The newest 7 are kept. Each was checked with SQLite's integrity check. |
 | `uploads/images/` | Every uploaded photo in the sizes the album shows, hidden photos included. |
+| `uploads/video/` | The copy for watching of every finished video. It could be made again, but that can take days. The posters are in `uploads/images/`, the videos as they were received in `uploads/originals/`. |
 | `uploads/music/` | Music for highlights. Rendered videos can be rebuilt and stay out of the backup. |
-| `uploads/originals/` | Every uploaded photo as it was received. It may hold location data. |
+| `uploads/originals/` | Every uploaded photo and video as it was received. It may hold location data. |
 | `site/media/` | The photos of the first archive. |
 | `site/assets/` | Only the `.json` album files of the first archive. |
 | `private/family.json` | A copy of the private family settings file, in a folder that only the album's account can open. Only when the album knows the file. |
 
 Left out:
 
+- Videos that are still arriving, or whose poster, copy or check is not finished. The database copy does not name them either, so an app sends them again after a restore.
 - The built pages. They come from the project.
 - The HTTPS identity folder `https/` of a home album. A fresh restore needs a new certificate and new trust on devices, unless that folder is restored separately.
 - The rebuildable people and screening caches (`.people.sqlite3`, `.screening.sqlite3`) and screening worker. Decisions, group changes, rule versions, questions, answers, journal entries and progress remain in the main database.
@@ -60,7 +62,7 @@ The copy holds every photo and the administrators' password hashes. Choose a pri
 | `pendingUploads` | Number of unfinished transfers omitted from this copy. Resend them from the source library after recovery. |
 | `missingOriginals` | Earlier uploads published without a recorded original. Their three display copies are still backed up. A recorded original or archive file missing from disk stops the backup. Restore missing files from a previous backup before trying again. Delete affected photos only if you intend to lose them. |
 | `at` | Start time of the run. |
-| `files`, `bytes` | Number and total size of the files in `uploads/images`, `uploads/originals`, `uploads/music`, `site/media` and `site/assets` at the time of the run. |
+| `files`, `bytes` | Number and total size of the files in `uploads/images`, `uploads/originals`, `uploads/video`, `uploads/music`, `site/media` and `site/assets` at the time of the run. |
 | `database` | Name of the database copy of this run. |
 | `databaseSHA256` | SHA-256 digest of that copy. |
 | `familySHA256` | Digest of `private/family.json`. Missing when no private file was saved. |
@@ -85,8 +87,8 @@ On a real restore, prior workers lose their leases. Committed work stays committ
 
 1. The album takes a snapshot of its database with SQLite's backup function into a temporary folder beside the database, on the album's own disk. It needs free space of the database size plus 50 MB there.
 2. In the temporary snapshot only, the album drops the receipts and source hints of queued, processing and retryable staging files. The live checker keeps working. Only complete upload files in the snapshot are copied. The album runs the integrity check on the snapshot, computes the marker's counts and digests from it, copies the snapshot to `database/` as a `.part` file, and compares the digest of the copy.
-3. For each of the four photo and album folders it lists files in the album and in the backup. A file is copied when it is missing or different:
-   - For photo files, equal size means equal.
+3. For each of the six photo, video, music and album folders it lists files in the album and in the backup. A file is copied when it is missing or different:
+   - For photo and video files, equal size means equal.
    - For `.json` files, equal size and a modification time within 2 seconds mean equal.
    - In `site/assets`, a catalog or year file with equal size and time but a different digest is copied again.
 4. The database and new files stay under temporary `.part` names until the album has checked the sources again. New arrivals can wait for the next snapshot. An unavailable source or a missing required file stops the run before those files replace the previous copy or any photos are pruned. An empty mount point cannot authorize a removal. Reconnect the drive and try again. A new album can start with unused folders.
@@ -98,6 +100,8 @@ On a real restore, prior workers lose their leases. Committed work stays committ
 After recovery, resend the unfinished files from their original libraries. The admin page shows their count separately from the copy time. Files that arrived after the snapshot belong to the next backup.
 
 The backup is due 24 hours after the last good run. A failed run is repeated after 1 hour. The service checks every 5 minutes. "Back up now" starts a run at once.
+
+**The first backup with videos** can need much space and many hours. As long as no backup in the folder holds a video, the admin page shows how many videos come and how large they are. The daily run does not wait for an answer. When the space is not enough, the run stops before it copies a file, and the last complete backup stays. While files are copied the page shows the gigabytes, and a stopped album ends the run in the middle of a file.
 
 ## What stops a backup
 
@@ -230,12 +234,12 @@ Restoring by hand is a copy from `album-backup/` into a new, empty private folde
 | In the backup | In the new album folder |
 | --- | --- |
 | `database/<name from ALBUM-BACKUP.json>` | `album.sqlite3` (managed server: `edits.sqlite3`) |
-| `uploads/images`, `uploads/originals`, `uploads/music` (when present) | `uploads/images`, `uploads/originals`, `uploads/music` |
+| `uploads/images`, `uploads/originals`, `uploads/video`, `uploads/music` (when present) | `uploads/images`, `uploads/originals`, `uploads/video`, `uploads/music` |
 | `site/assets`, `site/media` | `web/assets`, `web/media` |
 | `private/family.json` | a private folder outside the album; start with `--family` |
 
 1. Stop the album and create a new, empty private folder. Rehearse first with `restore_check.py` (exit 0 confirms a verified version 2 copy; exit 3 on an older unversioned copy is unverified and needs independent count and visibility checks).
-2. Copy every row in the table above from `album-backup/`: the database named in `ALBUM-BACKUP.json`, the upload folders (`uploads/images`, `uploads/originals` and `uploads/music` when present), both site folders (`site/assets` and `site/media` into `web/assets` and `web/media`, or into the site root on a managed server), and `private/family.json` to a separate private folder outside the album. A site or upload folder that the backup does not contain was empty, so skip it; the database and `private/family.json` must be there, and in a files-mode album `site/assets` must also be there.
+2. Copy every row in the table above from `album-backup/`: the database named in `ALBUM-BACKUP.json`, the upload folders (`uploads/images`, `uploads/originals`, `uploads/video` and `uploads/music` when present), both site folders (`site/assets` and `site/media` into `web/assets` and `web/media`, or into the site root on a managed server), and `private/family.json` to a separate private folder outside the album. A site or upload folder that the backup does not contain was empty, so skip it; the database and `private/family.json` must be there, and in a files-mode album `site/assets` must also be there.
 3. Disconnect the backup destination before the first start so restored backup settings cannot write to it.
 4. The first upload-enabled start consumes a marker in the restored database. The album ID stays the same and a new generation tells clients to check their receipts again. Older copies without a generation receive one at startup. A rehearsal runs in its own scratch directory and leaves the original and the backup unchanged.
    Start the album pointing `--folder` at the new folder and `--family` at the restored private `family.json`:

@@ -46,7 +46,7 @@ def totals(db, port):
 
 COUNTS = ('stacks', 'answers', 'administrators', 'birthdays', 'totalPhotos', 'totalEvents')
 SETS = ('visibleSHA256', 'hiddenSHA256')
-PARTS = ('uploads/images', 'uploads/originals', 'uploads/music', 'site/assets', 'site/media')
+PARTS = ('uploads/images', 'uploads/originals', 'uploads/video', 'uploads/music', 'site/assets', 'site/media')
 
 
 class DrillFailure(ValueError):
@@ -304,9 +304,10 @@ def take_copy(root, folder, catalog, mark, raw, record, verify_media=False, prog
             if not identity or json.loads(identity[0]) != record.get('albumId'):
                 raise BackupFault('Backup and database belong to different albums.')
         con.execute("DELETE FROM settings WHERE key LIKE 'backup.%'")
-        if (con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_files'").fetchone()
-                and con.execute("SELECT 1 FROM upload_files WHERE status IN ('queued','processing')").fetchone()):
-            raise BackupFault('Unfinished uploads')
+        for table in ('upload_files', 'video_files'):
+            if (con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+                    and con.execute(f"SELECT 1 FROM {table} WHERE status IN ('receiving','received','queued','processing')").fetchone()):
+                raise BackupFault('Unfinished uploads')
     count = size = 0
     for part, tree, entry in backup_files(root):
         target = folder / part.replace('site/', 'web/') / entry.relative_to(tree)
