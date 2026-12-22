@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The README shows the TV first
+- **What:** The first screen says what Our Days is, shows the TV view of the demo, gives the three demo commands and says how the project is made. The details follow below in shorter form.
+- **Why:** A visitor saw long technical text first, and a picture of the Mac importer.
+- **Checked:** The three commands on a fresh clone on a Mac, the page as GitHub renders it, the documentation check, and the scan for private data. The picture was looked at: it shows only drawn people. **Not checked:** The commands on Windows and Linux, and the page on a phone.
+- **Requested by:** maintainer. **Done by:** Claude. Nobody else reviewed it.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The roadmap has six milestones
 - **What:** `docs/roadmap.md` says what comes after Preview 5: first families, phone apps, TVs and other homes, and a hosted album.
 - **Why:** The issues and milestones on GitHub needed one page that explains them.

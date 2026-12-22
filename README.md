@@ -1,15 +1,36 @@
 # Our Days
 
-**A self-hosted, offline-first family photo album that one household runs on a computer at home.**
+**Your family's photo album, on your own computer at home and on the TV in the living room.**
 
-Our Days brings separate private photo libraries together into one shared home album — browsable in **English and Ukrainian** on phones and laptops, playable from the sofa on a **living-room TV slideshow**, sorted locally by **offline ML and OCR workers** with zero cloud calls at runtime, fed by **native macOS and Windows import apps**, and protected by **verified daily backups**.
+Everyone's photos become one album, sorted into trips and events. Nothing goes to a cloud. Free and open source, in English and Ukrainian.
 
-- **Private to your home network:** Runs on a Mac, Linux computer or Windows PC at home. Photos, face vectors, home coordinates and decisions never leave your computer. There is no cloud account, no analytics and no telemetry.
-- **Selective native importers (import contract v2):** Pick who to **Include**, **Only together**, or **Keep out** (a Keep-out match vetoes the entire group photo) before anything leaves your library. Native apps for **macOS** ([`docs/parts/mac-app.md`](docs/parts/mac-app.md) — Apple Photos, Google Photos Takeout and local folders) and **Windows** ([`docs/parts/windows-app.md`](docs/parts/windows-app.md) — Google Photos Takeout ZIPs/folders and local folders), plus browser upload (`/upload.html`).
-- **Offline local ML & OCR sorting:** A one-time setup downloads SHA-256-pinned models into `~/.ourdays-readers`. At runtime, isolated offline workers hold documents, screenshots and private exposure cues for administrator review, group near-identical bursts into expandable stacks, and build live face-review suggestions without ever assigning automatic names behind your back.
-- **Bilingual web album & TV view:** Light, Dark and Christmas themes in English and Ukrainian, remote-driven `/tv.html` slideshow with English/Ukrainian remote controls and generated titles (user-written titles stay as stored, with an optional [Samsung Tizen launcher](tv/README.md) and [guides for other TVs](docs/guides/build-a-tv-app.md)), metadata-stripped print downloads, and daily snapshots verified by `restore_check.py`.
+<img src="docs/tv.png" width="720" alt="Our Days on a TV: events of 2026 with drawn pictures of a made-up family">
 
-> **Before using real photos:** Read [known limits and tested devices](album/dist/known-limits.txt), [what stays private](PRIVACY.md), and [third-party notices](THIRD-PARTY-NOTICES.md) (including the licensing note on the optional screening detector). Keep your original libraries intact and test a backup restore first.
+**Try it with a made-up family.** You need Git and Python 3.12 or newer:
+
+```sh
+git clone https://github.com/nixvvk/OurDays
+cd OurDays
+python3 scripts/try-demo.py --install
+```
+
+Open the address it prints, and add `/tv.html` for the TV view. `Ctrl+C` stops the demo and removes its album.
+
+[Set it up at home](#quick-start) · [Known limits](album/dist/known-limits.txt) · [Roadmap](docs/roadmap.md) · [Ask or report](https://github.com/nixvvk/OurDays/issues)
+
+**How it is made:** people design the album, review the work and check the result. A team of AI agents writes and tests the code, by the rules in [AGENTS.md](AGENTS.md).
+
+> **This is a preview.** It shows photos; [videos and Docker come next](docs/roadmap.md#2-preview-5-videos-and-docker). Before you use real photos, read the [known limits](album/dist/known-limits.txt), [what stays private](PRIVACY.md) and the [third-party notices](THIRD-PARTY-NOTICES.md), which include a licensing note on the optional screening detector. Keep your original libraries, and test a backup restore first.
+
+---
+
+## What it does
+
+- **Stays at home:** It runs on a Mac, Linux computer or Windows PC. Photos, face data, home coordinates and decisions never leave your computer. There is no cloud account, no analytics and no telemetry.
+- **You choose what goes in:** The [Mac app](docs/parts/mac-app.md) reads Apple Photos, Google Photos Takeout and folders. The [Windows app](docs/parts/windows-app.md) reads Takeout and folders. For each person you choose **Include**, **Only together** or **Keep out**, and one **Keep out** person holds back the whole photo. A browser can add photos too (`/upload.html`).
+- **Sorts without the internet:** A one-time setup downloads models with pinned checksums into `~/.ourdays-readers`. After that, local workers hold documents, screenshots and private pictures for you to check, stack near-identical shots, and suggest who is in a photo. Names are never set by themselves unless an administrator tests that and switches it on for a person.
+- **Made for the sofa:** `/tv.html` works with a TV remote, and there is a [launcher for Samsung TVs](tv/README.md) and a [guide for other TVs](docs/guides/build-a-tv-app.md). The album has Light, Dark and Christmas themes.
+- **Looks after the photos:** Copies for printing carry no location or camera data, and every daily backup is checked by `restore_check.py`.
 
 ---
 
@@ -23,20 +44,13 @@ Choose where you want to start:
 | **2. Import photos from Mac or Windows** | Selecting people, excluding bystanders or private rules, previewing counts and transferring photos to your home server | macOS importer (Apple Photos, Takeout, folders): [`docs/parts/mac-app.md`](docs/parts/mac-app.md)<br>Windows importer (Takeout ZIPs/folders, folders): [`docs/parts/windows-app.md`](docs/parts/windows-app.md) · [`windows/README.md`](windows/README.md)<br>Exporting from Google Photos: [`docs/guides/google-takeout.md`](docs/guides/google-takeout.md) |
 | **3. Explore architecture & docs** | Understanding every user flow, component boundary, HTTP route, SQLite table and design decision | Documentation index: [`docs/README.md`](docs/README.md)<br>Function catalogue: [`docs/features.md`](docs/features.md)<br>Compact index for AI assistants: [`docs/llms.txt`](docs/llms.txt) |
 
-### Try a disposable fictional demo in 60 seconds
+### More about the demo
 
-With Git and Python 3.12+ installed, run these three commands to open a temporary **fictional** album on `127.0.0.1` (no real photos, no cloud calls beyond installing `Pillow` and `pillow-heif` into a temporary venv; on Windows PowerShell put the clone URL on one line and use `py` instead of `python3`):
+The demo opens a temporary album with drawn pictures on `127.0.0.1`. It uses no real photos and goes online only to install `Pillow` and `pillow-heif` into a temporary environment. On Windows, use `py` instead of `python3`.
 
-```sh
-git clone \
-  https://github.com/nixvvk/OurDays
-cd OurDays
-python3 scripts/try-demo.py --install
-```
+You need no sign-in to look around. Switch between English and Ukrainian, try `/tv.html` with the arrow keys, or open `/admin.html` with the temporary sign-in from the terminal. `--check` tests the main pages and stops.
 
-Open the printed loopback address in your browser (no sign-in needed), switch between English and Ukrainian, try `/tv.html` with your arrow keys, or sign in to `/admin.html` using the temporary terminal login. Press `Ctrl+C` to stop — the temporary demo folder disappears automatically. (Add `--check` for a headless nine-probe verification.)
-
-![Our Days People step with fictional sample records and private exclusions](docs/demo.png)
+![The Mac app's People step with made-up people and private exclusions](docs/demo.png)
 
 ---
 
