@@ -144,7 +144,7 @@ def store_suggestion(db,event,suggestion,revision):
  return True
 
 ALBUM_VERSION='0.1.0-preview.4.3.1'
-SCHEMA_VERSION=17
+SCHEMA_VERSION=18
 
 def schema_number(db):
  version=db.execute('PRAGMA user_version').fetchone()[0]
@@ -332,6 +332,11 @@ class Store:
    if column not in have:db.execute(f'ALTER TABLE photo_stacks ADD COLUMN {column} {kind}')
   if 'source' not in {r[1] for r in db.execute('PRAGMA table_info(event_series_choices)')}:
    db.execute("ALTER TABLE event_series_choices ADD COLUMN source TEXT NOT NULL DEFAULT 'event'")
+ @staticmethod
+ def _schema_18(db):
+  try:from . import videos
+  except ImportError:import videos
+  videos.create_table(db)
  @staticmethod
  def _schema_17(db):
   db.execute('ALTER TABLE processing_job ADD COLUMN revision_retries INTEGER NOT NULL DEFAULT 0')
@@ -4564,7 +4569,7 @@ class Handler(BaseHTTPRequestHandler):
      # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
      live=self.server.store.site_settings();source=live['site']['sourceLanguage']
      extra=self.server.name_checks.info(secure=self.secure_request())
-     return self.reply(200,{**extra,**self.server.store.import_dates(),'contract':2,'recordsSenders':True,'backgroundImport':bool(uploads.finish_in_background),'processingProgress':bool(uploads.finish_in_background),'scans':True,'petScanReview':True,'unlabelledImport':True,'minimumMembers':True,'faceReader':bool(getattr(uploads.processing_handlers.get('faces'),'reader',None) and uploads.screening and not getattr(self.server.store,'recognition_block',None)),'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
+     return self.reply(200,{**extra,**uploads.videos.info(),**self.server.store.import_dates(),'contract':2,'recordsSenders':True,'backgroundImport':bool(uploads.finish_in_background),'processingProgress':bool(uploads.finish_in_background),'scans':True,'petScanReview':True,'unlabelledImport':True,'minimumMembers':True,'faceReader':bool(getattr(uploads.processing_handlers.get('faces'),'reader',None) and uploads.screening and not getattr(self.server.store,'recognition_block',None)),'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
     if path=='/api/uploads/batches':return self.admin_request('GET','/api/admin/uploads/batches')
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
     if match:return self.reply(200,uploads.plan(match[1]))
@@ -5039,6 +5044,7 @@ class Handler(BaseHTTPRequestHandler):
     hints=clean_hints(*(self.headers.get(k) for k in ('X-Source-Id','X-Source-Rev','X-Taken-At','X-Location')))
     if self.headers.get('X-Pet-Found')=='1':hints={**(hints or {}),'petFound':True}
     return self.reply(202,uploads.receive(match[1],self.headers['X-Upload-Id'],unquote(self.headers.get('X-File-Name','photo')),_CountedReader(self),size,hints))
+   if re.match('/api/import/batches/[a-f0-9]{32}/videos',path):return uploads.videos.request(self,path,size,_CountedReader(self))
    if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
    if not 0<size<=(1048576 if path=='/api/import/known' else 262144):raise ValueError('Invalid request size')
    payload=json.loads(self._read_body(size))
@@ -5066,7 +5072,7 @@ class Handler(BaseHTTPRequestHandler):
   except FileExistsError as e:self.reply(409,{'error':str(e) or 'The event has just been changed. Refresh the page and try again.'})
   except LookupError as e:self.reply(404,{'error':str(e)})
   # A refusal by the trip rule names the photos, so the upload page can ask about each of them.
-  except (ValueError,TypeError) as e:self.reply(400,{'error':str(e),**({'tripDoubt':e.photos} if hasattr(e,'photos') else {})})
+  except (ValueError,TypeError) as e:self.reply(getattr(e,'status',400),{'error':str(e),**getattr(e,'answer',{}),**({'tripDoubt':e.photos} if hasattr(e,'photos') else {})})
   except Exception as e:error_log.report(e);self.reply(500,{'error':'Could not receive the file. Please try again.'})
 def family_hosts(webroot):
  """The names this album answers to, from the family settings. Requests for any other Host are refused."""

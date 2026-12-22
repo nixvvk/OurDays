@@ -2,7 +2,7 @@
 
 How an import app on a family member's computer sends photos to the album, and what the album does with them. This is contract **2**, the one the Mac app in this repository (`../Sources`) speaks. The app picks the photos and says who is in them; the album checks each file, decides which event each photo belongs to, and answers with counts. Nobody types titles or places.
 
-The routes live in `hosting/shared_edits.py` and `hosting/uploads.py`; `test_import.py` shows every case below.
+The routes live in `hosting/shared_edits.py`, `hosting/uploads.py` and `hosting/videos.py`; `test_import.py` and `test_videos.py` show every case below.
 
 ## Who may call
 
@@ -183,6 +183,93 @@ Homes and distances come from the family settings, stored in the service with `s
 **Without the optional gate, settles plain repeats** (`Admin.import_settle`), the way a parent does with the two group buttons of "Held at upload": a `similar` file that is a copy of a picture the album has is set aside (`dismissed`), and another frame of a moment the album shows, taken within a minute of it, goes behind that photo as a stack (`published`). Each is one step a parent can take back on the admin page. Everything else that is `similar`, and every `document`, waits for a parent.
 
 **Rescues photos of an import nobody finished.** If the same file was sent before in a batch that was never finished, the earlier copy is taken over instead of calling the new one a duplicate of a photo that is in no event. This holds for a file that passed the checks and for one that was held back as `similar` or `document`: the held one is then settled, or waits for a parent, with the people this finish names. So a file that is `duplicate` before finish can be `published`, `dismissed`, `similar` or `document` after it, and `waiting` in the answer can be larger than the number of files the app saw held. The counts in the answer are what happened; an app that keeps a result for each photo reads the batch once more after finish. A file that already waits for a parent after a finished import stays where it is: its repeat counts as `alreadyInAlbum`.
+
+## Videos
+
+**Built, but not announced yet.** The album refuses all of this with code `off` until it can also check and play a video. An app sends videos only when `GET /api/import/info` has the field `video`. An older album refuses unknown fields.
+
+```json
+"video": {"version": 1, "maxBytes": 4294967296, "maxBatch": 20, "chunkBytes": 8388608,
+          "freeBytes": 812000000000, "formats": ["mov", "mp4", "m4v"]}
+```
+
+`maxBytes` is the limit for one video, `maxBatch` the number of videos in one batch and `chunkBytes` the largest piece of one call. `freeBytes` estimates the space for new videos after the album's own reserve and the transfers that have already begun.
+
+A **video** here is one standalone video. The moving part of a Live Photo is not one; apps never send it.
+
+### A batch of videos
+
+`POST /api/import/batches` with `"media": "video"`. Without the field, or with `"photo"`, the batch takes photos. A photo in a video batch and a video in a photo batch are refused with code `kind`, before the album takes any bytes.
+
+### Start or find a transfer
+
+`POST /api/import/batches/<batch>/videos`
+
+```json
+{"client": "v-0001", "name": "clip.mov", "size": 734003200, "sha256": "<64 hex digits>",
+ "id": "D4/L0/001", "rev": "2026-07-04T18:30:00Z",
+ "taken": "2026-07-04T20:30:00-05:00", "location": "0.5000,-30.5000", "seconds": 62.4}
+```
+
+| Field | Rule |
+|---|---|
+| `client`, `name`, `size`, `sha256` | Required. `client` is the app's own id for the file, by the rule of `X-Upload-Id`. `size` and `sha256` (lower case) describe the exact file the app will send. |
+| `id`, `rev` | The library id and edit time. Sent together, or not at all. |
+| `taken`, `location` | Optional, as `X-Taken-At` and `X-Location`. |
+| `seconds` | Optional, the length. The album uses it to estimate the space for the copy for watching. Without it, the estimate is the size of the original. |
+
+The answer is `201` for a new transfer and `200` for one the album already has:
+
+```json
+{"video": "<32 hex digits>", "state": "receiving", "offset": 0}
+```
+
+- `state` is `receiving`, or `received` when no bytes are needed.
+- The same call with the same `client`, `size` and `sha256` returns the current `offset`. This is how an app resumes.
+- **An exact copy costs no upload.** If a finished video with the same `sha256` and `size` is on the album, or was deleted for good, the answer is `received` at once. The answer does not say which, so it tells the sender nothing about a private review.
+
+### Send the bytes
+
+`POST /api/import/batches/<batch>/videos/<video>/bytes`, body `application/octet-stream`:
+
+```
+Content-Range: bytes 8388608-16777215/734003200
+```
+
+- Pieces go in order, one at a time, each at most `chunkBytes`.
+- `202 {"state": "receiving", "offset": 16777216}`. An offset in an answer is safely on the album's disk. It survives a restart.
+- A piece that starts anywhere else gets `409` with the right `offset`. The app continues from there.
+- A lost answer is harmless: the app sends the piece again, gets `409` with the next offset, and goes on. After the last piece the repeated call answers `202` with `received`.
+- When the connection is lost in the middle of a piece, the whole piece is sent again. The new call does not wait for the old one.
+- The last piece answers `"state": "received"`.
+
+### Give up
+
+`POST /api/import/batches/<batch>/videos/<video>/cancel` with `{}` deletes the partial file and answers `{"ok": true}`. Use it when the person removes a video from an import that is still sending. A video that has arrived in full cannot be cancelled this way (`400`).
+
+### Refusals
+
+The body keeps `error` and adds a `code` an app can act on:
+
+| Code | Status | What the app does |
+|---|---|---|
+| `offset` | 409 | Continue from `offset` in the answer. |
+| `changed` | 400 | The size or `sha256` is not the one the transfer began with. Start again with a new client id. |
+| `space` | 400 | Stop sending videos, show the sentence, keep the queue. Photos may continue. The bytes that arrived stay. |
+| `size` | 400 | Larger than `maxBytes`. Skip the video and list it. |
+| `kind` | 400 | A fault in the app: wrong batch for this file. |
+| `off` | 400 | The album takes no videos now. Read `info` again. |
+| `gone` | 404 | The transfer expired. Start it again from zero. |
+
+A refusal without a `code` is a fault in the request, such as a missing field or a piece that is too large.
+
+### What the app must do
+
+- **Keep the exported file until the album says `received`.** Exporting the same video again can give different bytes, and then the transfer cannot continue.
+- Never hold a whole video in memory. Read and hash it from disk.
+- Send one video at a time. Wait 5, 10, 20, 40 and then 60 seconds between tries when the connection is lost.
+
+A transfer with no new bytes for **7 days** is deleted. Photo uploads keep their 24 hours.
 
 ## What the album keeps about a file
 

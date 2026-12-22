@@ -258,3 +258,16 @@ There is no setup code to use. Sign in, or start the album again for a new code.
 Too many wrong tries: this setup code is cancelled. Start the album again for a new one.	Забагато неправильних спроб: цей код налаштування скасовано. Запустіть альбом знову, щоб отримати новий.
 Wrong setup code. It is shown where the album was started.	Неправильний код налаштування. Його показано там, де запускали альбом.
 Send the date as YYYY-MM-DD	Надішліть дату у вигляді РРРР-ММ-ДД
+This batch takes videos only	Ця добірка приймає лише відео
+This batch takes photos only	Ця добірка приймає лише фото
+This album does not take videos now	Цей альбом зараз не приймає відео
+This video has changed since the transfer began. Send it as a new one.	Це відео змінилося від початку передавання. Надішліть його як нове.
+A batch can contain up to 20 videos	У добірці може бути до 20 відео
+This video is larger than the album allows	Це відео більше, ніж дозволяє альбом
+The album does not have enough free space for this video	В альбомі замало вільного місця для цього відео
+Check the details of the video	Перевірте дані про відео
+This transfer has expired. Start it again.	Час цього передавання минув. Почніть його знову.
+Check the size and the Content-Range of this piece	Перевірте розмір цієї частини та її Content-Range
+Continue the video from the place the album names	Продовжуйте відео з місця, яке назвав альбом
+This video has already arrived. It can no longer be cancelled.	Це відео вже надійшло. Його вже не можна скасувати.
+Send the bytes as application/octet-stream	Надсилайте байти як application/octet-stream

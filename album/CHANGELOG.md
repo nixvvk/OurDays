@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The album can receive a video in pieces
+- **What:** The first part of videos on the server: an app sends one video of up to 4 GB in pieces of 8 MB, and continues after a lost connection or a restart. An exact copy costs no upload. A transfer without new bytes is deleted after 7 days. **It is switched off** and not announced to the apps until the album can also check and play a video.
+- **Database version 18.** Preview 4.3.1 refuses this database. Going back needs a backup made before the update. The release branch `release/easy-start` was set aside before this change.
+- **Why:** Preview 5 brings videos, and a phone or a laptop often loses its connection during a long file.
+- **Checked:** 20 new tests, and a made-up 4 GB file with the album killed halfway: the same content arrived and memory stayed at 69 MB. **Not checked:** a really full disk, 4 GB over Wi-Fi, Windows by hand.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The automatic start can begin from a backup
 - **What:** `python3 scripts/album-service.py install --restore BACKUP` installs the automatic start and brings the album back, with its settings and administrators. It checks the computer, the space and the backup before any download, and registers the service only after the restore. If the old album used HTTPS, it asks how to open the new one and does not drop HTTPS silently.
 - **Why:** Most families without Docker use the automatic start, and after a broken computer they had to restore by hand.

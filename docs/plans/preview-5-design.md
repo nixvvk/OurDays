@@ -9,7 +9,7 @@ verified: c1a00c7
 
 # Preview 5 plan: videos, repeat imports and Docker
 
-**Planned, not built.** This page says how the parts fit, so several people can build them at once. The exchange between apps and album is in [the contract plan](preview-5-contract.md). Remove a section here when the page about that part describes it.
+**Planned, partly built.** This page says how the parts fit, so several people can build them at once. The exchange between apps and album is in [the contract plan](preview-5-contract.md). Remove a section here when the page about that part describes it.
 
 ## Decided by the owner
 
@@ -43,9 +43,9 @@ The album often runs on an old laptop or a small computer that does other things
 | Copy for watching | `uploads/video/<id>.mp4` | the family |
 | Unfinished transfer | `uploads/raw/<id>.video.part` | nobody |
 
-**A new table, `video_files`.** Photos keep `upload_files`. A video has more states, an offset, and its own worker, and today's code writes `upload_files` rows by position. Columns: id, batch, client id, name, `sha256`, size, offset, status, details, created, last byte. A batch and client id are unique together. `upload_hints` holds the library id and edit time for both.
+**The table `video_files` and the unfinished transfer are built**, with database version 18: see [the data model](../reference/data-model.md). Photos keep `upload_files`, because a video has more states, an offset and its own worker.
 
-**The database version goes from 17 to 18.** Preview 4.3.1 then refuses the database instead of treating posters as photos. The update restores the old state by itself only when its own activation fails. Going back later needs a separate backup made before the update, and the release note must say so.
+**Going back.** Preview 4.3.1 refuses a database of version 18 instead of treating posters as photos. The update restores the old state by itself only when its own activation fails. Going back later needs a separate backup made before the update, and the release note must say so.
 
 **In events,** a video is an item like a photo, with three more fields:
 
