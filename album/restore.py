@@ -1,4 +1,5 @@
-"""Restore a backup into a new, empty album: `home_album.py --restore FOLDER`, in Docker `--restore /data/backup`.
+"""Restore a backup into a new, empty album: `home_album.py --restore FOLDER`, in Docker `--restore /data/backup`, and
+with the automatic start `scripts/album-service.py install --restore FOLDER`.
 
 The backup is only read. Everything is copied into the folder `.restoring` of the new album, checked there with the code
 of restore_check.py, and moved into place at the very end, the database last. An album without its database never starts,
@@ -135,48 +136,94 @@ def staged(root, stage, mark, raw, record):
     return counts
 
 
-def restore(given, folder):
-    """Returns the counts of the restored album, or raises Refused with nothing changed."""
-    folder = Path(folder)
-    root = find_backup(given)
-    must_be_empty(folder)
-    if folder.resolve().is_relative_to(root) or root.is_relative_to(folder.resolve()):
-        raise Refused('Choose an album folder outside the backup.', 'Виберіть папку альбому поза резервною копією.')
-    fresh, mine = not folder.exists(), False
-    stage, mark = folder / STAGE, root / 'ALBUM-BACKUP.json'
+@contextlib.contextmanager
+def answered():
+    """Every failure becomes an answer for the person at the terminal."""
     failed = 'The backup could not be restored. The new album is still empty.', 'Копію не вдалося відновити. Новий альбом досі порожній.'
     try:
-        raw = mark.read_bytes()
-        record, needed = restore_check.read_marker(root, raw)
-        if 'version' not in record:
-            raise Refused('This backup is from an old version of the album. Restore it by hand: docs/flows/backup-and-restore.md.',
-                          'Цю копію зробила стара версія альбому. Відновіть її вручну: docs/flows/backup-and-restore.md.')
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        stage.mkdir(mode=0o700, exist_ok=True)
-        with only_one(stage):
-            mine = True
-            try:
-                must_be_empty(folder)       # again, now that nobody else can begin
-                clear(folder, stage)
-                if shutil.disk_usage(folder).free < needed + SPARE:
-                    raise Refused(f'Not enough free space: {(needed + SPARE) / 1e9:.1f} GB needed.',
-                                  f'Замало вільного місця: потрібно {(needed + SPARE) / 1e9:.1f} ГБ.')
-                counts = staged(root, stage, mark, raw, record)
-                if hasattr(os, 'sync'):
-                    os.sync()               # the photos are on the disk before the database says so
-                folder.chmod(0o700)         # a folder that was there before may be open to other accounts
-                for name in MOVED:
-                    if (stage / 'album' / name).exists():
-                        os.replace(stage / 'album' / name, folder / name)
-            finally:
-                if not (folder / MOVED[-1]).exists():
-                    with contextlib.suppress(OSError):
-                        clear(folder, stage)
-        return counts, record
+        yield
     except restore_check.DrillFailure as error:
         raise Refused(*failed, str(error)) from None
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error, subprocess.SubprocessError) as error:
         raise Refused(*failed, f'{type(error).__name__}: {error}') from None
+
+
+def places(given, folder):
+    """The folder of the backup, when both folders are right. Writes nothing."""
+    root = find_backup(given)
+    must_be_empty(folder)
+    if folder.resolve().is_relative_to(root) or root.is_relative_to(folder.resolve()):
+        raise Refused('Choose an album folder outside the backup.', 'Виберіть папку альбому поза резервною копією.')
+    return root
+
+
+def marker(root, raw):
+    record, needed = restore_check.read_marker(root, raw)
+    if 'version' not in record:
+        raise Refused('This backup is from an old version of the album. Restore it by hand: docs/flows/backup-and-restore.md.',
+                      'Цю копію зробила стара версія альбому. Відновіть її вручну: docs/flows/backup-and-restore.md.')
+    return record, needed
+
+
+def survey(given, folder):
+    """Check a backup before a long preparation: all that can be known without a copy and without Pillow. The content of
+    the photos is checked in the copy. Writes nothing. Returns (backup folder, marker, bytes needed, the album's address)."""
+    root = places(given, Path(folder))
+    with answered():
+        code = (Path(__file__).resolve().parent / 'hosting/shared_edits.py').read_text(encoding='utf-8')      # its import needs Pillow
+        newest = int(re.search(r'(?m)^SCHEMA_VERSION=(\d+)$', code)[1])
+        record, needed = marker(root, (root / 'ALBUM-BACKUP.json').read_bytes())
+        database, family = root / 'database' / record['database'], root / 'private/family.json'
+        for path, key in ((database, 'databaseSHA256'), (family, 'familySHA256')):
+            if path.resolve(strict=True) != path or restore_check.digest(path) != record.get(key):
+                raise restore_check.BackupFault('Database or family file digest mismatch.')
+        # `immutable`: SQLite then makes no file of its own beside the database of the backup.
+        with contextlib.closing(sqlite3.connect(database.as_uri() + '?mode=ro&immutable=1', uri=True)) as db:
+            schema = db.execute('PRAGMA user_version').fetchone()[0]
+        if schema > newest:
+            raise restore_check.BackupFault(f'Backup uses a newer database version {schema}. This release supports up to {newest}.')
+        sizes = [entry.stat().st_size for _, _, entry in restore_check.backup_files(root)]
+        if (len(sizes), sum(sizes)) != (record.get('files'), record['bytes']):
+            raise restore_check.BackupFault('Backup file count or size mismatch.')
+        if not record['counts']['administrators']:
+            raise Refused('The album in this backup has no administrator. Restore it with album/home_album.py, then add one.',
+                          'В альбомі цієї копії немає адміністратора. Відновіть його через album/home_album.py і додайте адміністратора.')
+        settings = json.loads(family.read_text(encoding='utf-8'))
+        return root, record, needed + SPARE, str((settings.get('server') or {}).get('url', ''))
+
+
+def restore(given, folder):
+    """Returns the counts of the restored album, or raises Refused with nothing changed."""
+    folder = Path(folder)
+    root = places(given, folder)
+    fresh, mine = not folder.exists(), False
+    stage, mark = folder / STAGE, root / 'ALBUM-BACKUP.json'
+    try:
+        with answered():
+            raw = mark.read_bytes()
+            record, needed = marker(root, raw)
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            stage.mkdir(mode=0o700, exist_ok=True)
+            with only_one(stage):
+                mine = True
+                try:
+                    must_be_empty(folder)       # again, now that nobody else can begin
+                    clear(folder, stage)
+                    if shutil.disk_usage(folder).free < needed + SPARE:
+                        raise Refused(f'Not enough free space: {(needed + SPARE) / 1e9:.1f} GB needed.',
+                                      f'Замало вільного місця: потрібно {(needed + SPARE) / 1e9:.1f} ГБ.')
+                    counts = staged(root, stage, mark, raw, record)
+                    if hasattr(os, 'sync'):
+                        os.sync()               # the photos are on the disk before the database says so
+                    folder.chmod(0o700)         # a folder that was there before may be open to other accounts
+                    for name in MOVED:
+                        if (stage / 'album' / name).exists():
+                            os.replace(stage / 'album' / name, folder / name)
+                finally:
+                    if not (folder / MOVED[-1]).exists():
+                        with contextlib.suppress(OSError):
+                            clear(folder, stage)
+            return counts, record
     finally:
         with contextlib.suppress(OSError):
             if mine and ((folder / MOVED[-1]).exists() or not any((folder / name).exists() for name in MOVED)):
@@ -186,8 +233,8 @@ def restore(given, folder):
                 folder.rmdir()              # only when it is empty again
 
 
-def main(given, folder, start, container=False):
-    """The command. `start` is the command that opens the album. Returns the exit code."""
+def main(given, folder, start=None, container=False):
+    """The command. `start` is the command that opens the album; the automatic start needs none. Returns the exit code."""
     try:
         counts, record = restore(given, folder)
         secure = json.loads((Path(folder) / 'family.json').read_text(encoding='utf-8')).get('server', {}).get('url', '').startswith('https://')
@@ -203,8 +250,9 @@ def main(given, folder, start, container=False):
     if own.exists() and own.read_bytes() != (Path(folder) / 'family.json').read_bytes():
         say(f'The album will use the settings in {own}, not the ones of the backup. Move that file away if you want those.',
             f'Альбом візьме налаштування з {own}, а не з резервної копії. Якщо потрібні вони, приберіть цей файл.')
-    say(f'Now start the album: {start}', f'Тепер запустіть альбом: {start}')
-    if secure:
+    if start:
+        say(f'Now start the album: {start}', f'Тепер запустіть альбом: {start}')
+    if start and secure:
         option = 'OURDAYS_HTTPS=1' if container else '--https'
         say(f'This album used HTTPS: start it with {option}. It makes a new certificate, which every device must trust again.',
             f'Цей альбом працював через HTTPS: запустіть його з {option}. Він створить новий сертифікат, якому треба знову довіритися на кожному пристрої.')
