@@ -384,11 +384,11 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
     def test_warm_media_is_not_authoritative(self):
         import os
         from contextlib import redirect_stdout
-        originals = self.folder / "uploads/originals"
-        originals.mkdir(parents=True)
-        changed = originals / "changed.jpg"
-        removed = originals / "removed.jpg"
-        kept = originals / "kept.jpg"
+        images = self.folder / "uploads/images"
+        images.mkdir(parents=True)
+        changed = images / "changed.jpg"
+        removed = images / "removed.jpg"
+        kept = images / "kept.jpg"
         for file in (changed, removed, kept):
             file.write_bytes(b"before")
         dbfile = self.folder / "album.sqlite3"
@@ -405,11 +405,11 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
             changed.write_bytes(b"latest")
             os.utime(changed, ns=(old.st_atime_ns, old.st_mtime_ns))
             removed.unlink()
-            (originals / "new.jpg").write_bytes(b"new")
+            (images / "new.jpg").write_bytes(b"new")
             with closing(sqlite3.connect(dbfile)) as db, db:
                 db.execute("INSERT INTO example VALUES('latest')")
             manager.snapshot(self.folder, before, total, cache)
-        copied = before / "uploads/originals"
+        copied = before / "uploads/images"
         self.assertEqual((copied / "changed.jpg").read_bytes(), b"latest")
         self.assertFalse((copied / "removed.jpg").exists())
         self.assertEqual((copied / "new.jpg").read_bytes(), b"new")
@@ -437,7 +437,7 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
             with patch.object(shutil, "disk_usage", return_value=Mock(free=2048)):
                 with self.assertRaisesRegex(RuntimeError, r"8192 bytes.*2048 bytes"):
                     manager.recovery.plan(self.folder)
-        with patch.object(manager.recovery, "can_clone", return_value=False), patch.object(
+        with patch.multiple(manager.recovery, can_clone=Mock(return_value=False), can_link=Mock(return_value=False)), patch.object(
                 shutil, "disk_usage", return_value=Mock(free=16384)):
             with self.assertRaisesRegex(RuntimeError, r"266240 bytes.*16384 bytes"):
                 manager.recovery.plan(self.folder)
@@ -453,11 +453,11 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
     def test_settled_warm_media_skips_paused_rehash_unless_changed(self):
         import os
         import time
-        originals = self.folder / "uploads/originals"
-        originals.mkdir(parents=True)
-        settled = originals / "settled.jpg"
-        edited = originals / "edited.jpg"
-        tampered = originals / "tampered.jpg"
+        images = self.folder / "uploads/images"
+        images.mkdir(parents=True)
+        settled = images / "settled.jpg"
+        edited = images / "edited.jpg"
+        tampered = images / "tampered.jpg"
         for file in (settled, edited, tampered):
             file.write_bytes(b"before")
         dbfile = self.folder / "album.sqlite3"
@@ -490,7 +490,7 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
             old = edited.stat()
             edited.write_bytes(b"latest")
             os.utime(edited, ns=(old.st_atime_ns, old.st_mtime_ns))
-            staged_tampered = cache / "uploads/originals/tampered.jpg"
+            staged_tampered = cache / "uploads/images/tampered.jpg"
             old_staged = staged_tampered.stat()
             staged_tampered.write_bytes(b"corrup")
             os.utime(staged_tampered, ns=(old_staged.st_atime_ns, old_staged.st_mtime_ns))
@@ -500,7 +500,7 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
         self.assertNotIn("settled.jpg", hashed_names)
         self.assertIn("edited.jpg", hashed_names)
         self.assertIn("tampered.jpg", hashed_names)
-        copied = before / "uploads/originals"
+        copied = before / "uploads/images"
         self.assertEqual((copied / "settled.jpg").read_bytes(), b"before")
         self.assertFalse(os.path.samefile(copied / "settled.jpg", settled))
         self.assertEqual((copied / "settled.jpg").lstat().st_nlink, 1)
@@ -509,10 +509,10 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
 
     def test_corrupt_warm_or_post_warm_staged_media_is_recopied_and_verified(self):
         import os
-        originals = self.folder / "uploads/originals"
-        originals.mkdir(parents=True)
-        bad_warm = originals / "bad-warm.jpg"
-        post_warm = originals / "post-warm.jpg"
+        images = self.folder / "uploads/images"
+        images.mkdir(parents=True)
+        bad_warm = images / "bad-warm.jpg"
+        post_warm = images / "post-warm.jpg"
         for file in (bad_warm, post_warm):
             file.write_bytes(b"before")
         dbfile = self.folder / "album.sqlite3"
@@ -540,8 +540,8 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
             with patch.object(manager.recovery, "copy_and_hash", side_effect=flaky_warm_copy):
                 manager.recovery.warm(self.folder, cache, media)
             # warm() must reject and unlink a staged file whose read-back digest mismatched.
-            self.assertFalse((cache / "uploads/originals/bad-warm.jpg").exists())
-            staged = cache / "uploads/originals/post-warm.jpg"
+            self.assertFalse((cache / "uploads/images/bad-warm.jpg").exists())
+            staged = cache / "uploads/images/post-warm.jpg"
             self.assertTrue(staged.is_file())
             # Corrupt staged bytes immediately after warm-up, preserving size and mtime.
             prior = staged.stat()
@@ -549,7 +549,7 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
             os.utime(staged, ns=(prior.st_atime_ns, prior.st_mtime_ns))
             with patch.object(manager.recovery, "digest", side_effect=record_digest):
                 manager.snapshot(self.folder, before, total, cache)
-        copied = before / "uploads/originals"
+        copied = before / "uploads/images"
         self.assertEqual((copied / "bad-warm.jpg").read_bytes(), b"before")
         self.assertEqual((copied / "post-warm.jpg").read_bytes(), b"before")
         self.assertIn(copied / "bad-warm.jpg", hashed)
@@ -557,9 +557,9 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
 
     def test_coarse_clock_creation_tick_tamper_with_delayed_stop_is_recopied(self):
         import os
-        originals = self.folder / "uploads/originals"
-        originals.mkdir(parents=True)
-        photo = originals / "photo.jpg"
+        images = self.folder / "uploads/images"
+        images.mkdir(parents=True)
+        photo = images / "photo.jpg"
         photo.write_bytes(b"before")
         dbfile = self.folder / "album.sqlite3"
         with closing(sqlite3.connect(dbfile)) as db:
@@ -588,7 +588,7 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
             clock[0] = 10_200_000_000
             manager.recovery.warm(self.folder, cache, media)
             # Corrupt staged bytes during the same coarse creation tick (10s), preserving size and mtime.
-            staged = cache / "uploads/originals/photo.jpg"
+            staged = cache / "uploads/images/photo.jpg"
             prior = staged.stat()
             clock[0] = 10_800_000_000
             staged.write_bytes(b"corrup")
@@ -597,7 +597,7 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
             clock[0] = 20_000_000_000
             with patch.object(manager.recovery, "digest", side_effect=record_digest):
                 manager.snapshot(self.folder, before, total, cache)
-        copied = before / "uploads/originals/photo.jpg"
+        copied = before / "uploads/images/photo.jpg"
         self.assertEqual(copied.read_bytes(), b"before")
         self.assertIn(copied, hashed)
 

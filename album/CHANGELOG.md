@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A full update needs no second space for originals and videos
+- **What:** On a disk that cannot clone files, the copy for going back gets a second name for each original and video instead of a second copy. When the disk cannot do that either, it copies as before. If a failed update changed such a file, the message says so.
+- **Why:** With videos, an album can fill more than half of its disk, and then it could not be updated.
+- **Checked:** failed updates that delete, replace or write into files, a disk without links, and a real HFS+ disk image: the copy of a 130 MB album took less than 1 MB. No album code writes into an existing original or video. **Not checked:** a real ext4 or Windows disk by hand.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The backup holds videos, and a restore brings them back
 - **What:** The daily backup copies each finished video with its poster and its copy for watching. Before the first one, Admin says how many videos come and how large they are. While files are copied it shows the gigabytes. A video deleted for good leaves the backup.
 - **Why:** A backup without the videos would lose them.

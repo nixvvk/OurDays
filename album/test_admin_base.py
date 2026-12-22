@@ -3,6 +3,7 @@ administrator, and a backup folder. No tests of its own."""
 import io,json,tempfile,threading,time,unittest,urllib.request,urllib.error
 from pathlib import Path
 from hosting.shared_edits import serve,hash_password
+import test_kept_files  # refuses writes into kept originals from here on
 
 def admin_cookie(server):
     """A signed-in administrator's cookie for tests that are not about signing in: event edits need one."""

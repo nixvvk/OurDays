@@ -2,6 +2,7 @@
 what it has when it is started again."""
 import http.client,io,json,os,re,stat,tempfile,threading,unittest
 from pathlib import Path
+import test_kept_files  # refuses writes into kept originals from here on
 import hosting.uploads as u
 import home_album,local_album
 

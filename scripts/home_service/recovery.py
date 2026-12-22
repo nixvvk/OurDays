@@ -16,7 +16,10 @@ try:
 except ImportError:
     _fcntl = None
 
-ELIGIBLE_MEDIA = {("uploads", "images"), ("uploads", "originals"), ("web", "media")}
+ELIGIBLE_MEDIA = {("uploads", "images"), ("uploads", "originals"), ("uploads", "video"), ("web", "media")}
+# The largest files of an album, often hundreds of gigabytes. The album only adds, replaces and deletes them and never
+# writes into one. So a disk that cannot clone gives the rollback copy a second name for the same file, not a second copy.
+LINKED_MEDIA = {("uploads", "originals"), ("uploads", "video")}
 _UNSUPPORTED_CLONE = {
     errno.ENOTSUP,
     getattr(errno, "EOPNOTSUPP", errno.ENOTSUP),
@@ -225,6 +228,48 @@ def clone_file(src, dst):
     return True
 
 
+def link_file(src, dst):
+    """A second name for the same file, or False where the disk has none. It stays when the album deletes or replaces
+    the first one. Only a program that writes into the file would change both: see `changed_links`."""
+    if not stat.S_ISREG(inspect(src).st_mode):
+        raise RuntimeError("Use a local album folder without links or nested mounts")
+    try:
+        os.link(src, dst)
+    except FileNotFoundError:
+        raise
+    except (OSError, NotImplementedError):
+        return False                        # exFAT, some network disks; the caller copies
+    return True
+
+
+def link_stamp(path):
+    # Not the change time: a new name changes it.
+    info = inspect(path)
+    return info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def changed_links(target, linked):
+    """How many files of the rollback copy that share their bytes with the album are not what they were."""
+    changed = 0
+    for relative, stamp in (linked or {}).items():
+        try:
+            changed += link_stamp(target / relative) != stamp
+        except OSError:
+            changed += 1
+    return changed
+
+
+def can_link(folder, media):
+    sample = next((relative for relative, _ in media if relative.parts[:2] in LINKED_MEDIA), None)
+    if not sample:
+        return False
+    try:
+        with tempfile.TemporaryDirectory(prefix=".ourdays-probe-", dir=folder.parent) as probe:
+            return link_file(folder / sample, Path(probe) / "sample")
+    except OSError:
+        return False
+
+
 def can_clone(folder, media):
     if not media or (_darwin_clonefile is None and _FICLONE is None):
         return False
@@ -258,13 +303,16 @@ def copy_verified(src, dst):
 
 
 def plan(folder):
-    """Count all files. Only immutable image locations are eligible for staging."""
+    """Count all files. Only immutable media locations are eligible for staging. Files that will share their bytes with
+    the rollback copy need neither space nor staging."""
     def fail(error):
         raise error
     inspect(folder)
     progress = Progress("Checking disk space / Перевірка місця на диску")
     media = []
     for parent, directories, files in os.walk(folder, onerror=fail):
+        # A video that is being made works in such a folder, and it can vanish between two looks.
+        directories[:] = [name for name in directories if not name.startswith(".work-")]
         for name in directories:
             inspect(Path(parent) / name)
         directory = Path(parent).relative_to(folder)
@@ -281,7 +329,13 @@ def plan(folder):
     progress.advance(0, final=True)
     media_bytes = sum(size for _, size in media)
     non_media = progress.done - media_bytes
-    needed = min(progress.done, non_media + len(media) * 4096) if can_clone(folder, media) else progress.done
+    needed = progress.done
+    if can_clone(folder, media):
+        needed = min(progress.done, non_media + len(media) * 4096)
+    elif can_link(folder, media):
+        staged = [(relative, size) for relative, size in media if relative.parts[:2] not in LINKED_MEDIA]
+        needed -= media_bytes - sum(size for _, size in staged)
+        media = staged
     free = shutil.disk_usage(folder.parent).free
     if free < needed:
         raise RuntimeError(f"Recovery needs {needed} bytes, only {free} bytes free. "
@@ -371,9 +425,11 @@ def warm(folder, cache, media):
 
 
 def stopped_copy(folder, target, total=0, cache=None):
-    """Rewalk the authoritative tree. Never reuse a database, link or unverified byte."""
+    """Rewalk the authoritative tree. Never reuse a database or unverified byte. Returns the stamps of the files that
+    share their bytes with the album, for `changed_links`."""
     progress = Progress("Paused · Verifying rollback copy / Пауза · Перевірка копії", total)
     warmed = _WARMED.pop(os.path.abspath(cache), {}) if cache else {}
+    linked = {}
 
     def verify(path, names):
         for name in names:
@@ -390,6 +446,12 @@ def stopped_copy(folder, target, total=0, cache=None):
             if staged:
                 staged.unlink(missing_ok=True)
             progress.advance(inspect(destination).st_size)
+            return dst
+        if relative.parts[:2] in LINKED_MEDIA and link_file(source, destination):
+            if staged:
+                staged.unlink(missing_ok=True)
+            linked[relative] = link_stamp(destination)
+            progress.advance(linked[relative][1])
             return dst
         if staged and staged.exists():
             staged_info = inspect(staged)
@@ -420,5 +482,6 @@ def stopped_copy(folder, target, total=0, cache=None):
         inspect(folder)
         shutil.copytree(folder, target, ignore=verify, copy_function=copy)
         progress.advance(0, final=True)
+        return linked
     finally:
         warmed.clear()
