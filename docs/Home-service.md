@@ -98,6 +98,10 @@ If the service answers but a background job failed, `status` and `check-install.
 
 The supervisor keeps up to twelve recent startup error categories and the exit code in the private file `~/.ourdays-service/last-error.txt`. A fresh start clears it. Status prints up to five lines on failure. Tracebacks can include private paths, so the file omits arbitrary error text. A permissions error calls for checking that the account can open the drive. A missing module calls for checking the recorded Python environment. Keep the report on this computer.
 
+While the album runs, an error nobody expected adds one line with its time to `~/.ourdays-service/recent-errors.txt`, for example `2026-03-20T14:00:00Z Unexpected error: OperationalError at uploads.py:1690`. The file holds the last 100 lines and survives a restart. It names only the type of the error and a place in the album's code. The supervisor drops every other line, because it could hold a private path. When the disk is full, the line can be lost.
+
+An update keeps the original supervisor, so an album installed before this change does not write this file.
+
 If the Python used for the job disappears after an upgrade, use a working CPython 3.12 or newer to run the status command from the original checkout. Leave the existing album in place.
 
 1. Pause imports. Preserve the private service folder, the album and any recovery folder. Check the last independent backup. Never run another installation into the same folder.
