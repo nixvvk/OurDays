@@ -61,7 +61,7 @@ extension Transfer {
         // A summary is aggregate. When any file failed, verify individual
         // receipts instead of guessing which pictures succeeded.
         let confirmed = totals.failed == 0 ? Set(accepted.map(\.sourceID)) :
-            try await retrying { _ in try await client.known(history.library, source: history.source, accepted) }
+            try await retrying { _ in try await client.knownDetails(history.library, source: history.source, accepted).current }
         var unfamiliar = 0
         for item in accepted {
             guard let shot = lookup[item.sourceID], let status = states[item.id] else { throw TransferError.contract }

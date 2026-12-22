@@ -1,9 +1,9 @@
-// Sort imports: the videos that the check of their pictures holds. Each one shows why it is held and at which times,
-// plays from just before such a time, and is allowed or set aside.
+// Sort imports: the videos that wait for an administrator. One that the check of its pictures holds shows why and at which
+// times, plays from just before such a time, and is allowed or set aside. Those that only have no names can be added together.
 // Loaded before admin.js, whose $, api, esc, fmt, senderLabel, toast, askAdmin and heldRun it uses once the page runs.
 const HeldVideos=(()=>{
  const FIRST=6,LEAD=2;
- let list=null,offset=0,asked=0;
+ let list=null,offset=0,asked=0,together=[];      // the steps of the last "Add all", so that one Undo takes all of them back
  const box=()=>$('#held-videos');
  const clock=at=>{const s=Math.floor(at),two=n=>String(n).padStart(2,'0');return (s>=3600?Math.floor(s/3600)+':'+two(Math.floor(s/60)%60):Math.floor(s/60))+':'+two(s%60)};
  const reasons={private:'May be private',document:'Looks like a document',screenshot:'Looks like a screenshot',unavailable:'Could not be checked'};
@@ -18,22 +18,25 @@ const HeldVideos=(()=>{
    <video controls playsinline preload="none" poster="${esc(video.preview)}" src="${esc(video.play)}"></video>
    <div class="admin-photo-body"><small>${esc(fmt(video.date))||'No capture date'} · ${clock(video.seconds)}</small>
    <small class="held-sender">${esc(senderLabel(video.sender))}</small>
-   ${video.document?'<strong class="paper-alert">May show a document or a screen</strong>':''}${video.private?'<strong class="paper-alert">May be private</strong>':''}
+   ${video.likeHidden?'<strong class="paper-alert">Looks the same as a hidden video</strong>':''}${video.document?'<strong class="paper-alert">May show a document or a screen</strong>':''}${video.private?'<strong class="paper-alert">May be private</strong>':''}${video.unnamed?'<strong>Nobody is named in this video yet</strong>':''}
    ${moments(video)}
    ${video.date?'':'<label>Day when it was made<input type="date" data-video-date></label>'}
    ${video.private?'<label class="held-video-check"><input type="checkbox" data-video-checked><span>I watched the video. The family may see all of it.</span></label>':''}
    <button type="button" class="admin-restore" data-video-allow>Allow this video</button><button type="button" class="admin-delete" data-video-dismiss>Set aside</button></div></article>`;
  }
  function draw(){
-  const node=box(),{total,page,videos,last}=list;
-  node.hidden=!total&&!last;
+  const node=box(),{total,page,videos,last,few=0}=list,unnamed=videos.filter(video=>video.unnamed).length;
+  node.hidden=!total&&!last&&!few;
   if(node.hidden)return node.replaceChildren();
   $('#admin-held').hidden=false;           // renderHeld hides it when no photo waits
   const pages=total>page?`<p class="held-pages"><button type="button" class="text-button" data-video-page="${offset-page}" ${offset?'':'disabled'}>Previous videos</button> ${offset+1}–${offset+videos.length} of ${total} <button type="button" class="text-button" data-video-page="${offset+page}" ${offset+page<total?'':'disabled'}>More videos</button></p>`:'';
   node.innerHTML=`<h3>Videos to check (${total})</h3><p class="muted">The album checks pictures of each video, not its sound. Watch a video before you allow it. The files of a video that you set aside are deleted after 30 days. Until then you can undo the step.</p>${
-   last?`<p><small>${last.allowed?'Last step: allowed.':'Last step: set aside.'}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">Undo</button></p>`:''}
+   last?`<p><small>${last.allowed?'Last step: allowed.':'Last step: set aside.'}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">${steps(last.step).length>1?`Undo all (${together.length})`:'Undo'}</button></p>`:''}${
+   few?`<p>Videos that wait until two family members are named in them: ${few}. Their import asked for this, so there is nothing to decide here.</p>`:''}${
+   unnamed?`<p>In some videos nobody is named yet. The checks of their pictures found nothing. You can add them without names.</p><p><button type="button" class="primary" data-video-all>Add all on this page (${unnamed})</button></p>`:''}
    <div class="admin-grid held-video-grid">${videos.map(card).join('')}</div>${pages}`;
  }
+ const steps=last=>together.at(-1)===last?together:[last];
  async function load(){
   const turn=++asked;
   let answer;
@@ -68,7 +71,17 @@ const HeldVideos=(()=>{
   const button=ev.target.closest('button');
   if(!button)return;
   const data=button.dataset;
-  if(data.videoUndo)return heldRun(async()=>{await api('/api/admin/held/undo',{batch:data.videoUndo});toast('Step undone. The video waits again.');await load()});
+  if(data.videoUndo)return heldRun(async()=>{
+   const back=[...steps(data.videoUndo)];
+   try{for(const batch of back.reverse()){await api('/api/admin/held/undo',{batch});together=together.filter(step=>step!==batch)}toast(back.length>1?'Steps undone. The videos wait again.':'Step undone. The video waits again.')}
+   finally{await load()}
+  });
+  if(data.videoAll!==undefined)return heldRun(async()=>{
+   together=[];
+   // One after another: each is a decision of its own, and one that fails leaves the rest waiting.
+   try{for(const {id} of list.videos.filter(video=>video.unnamed))together.push((await api('/api/admin/videos/decide',{video:id,action:'allow'})).batch);toast('Added. The videos appear in their events in a moment.')}
+   finally{await load()}
+  });
   if(data.videoPage!==undefined)return heldRun(async()=>{offset=Number(data.videoPage);await load();box().scrollIntoView({block:'start'})});
   const article=button.closest('[data-video]'),video=list.videos.find(v=>v.id===article?.dataset.video);
   if(!video)return;

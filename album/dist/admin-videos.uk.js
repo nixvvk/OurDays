@@ -1,9 +1,9 @@
-// Sort imports: the videos that the check of their pictures holds. Each one shows why it is held and at which times,
-// plays from just before such a time, and is allowed or set aside.
+// Sort imports: the videos that wait for an administrator. One that the check of its pictures holds shows why and at which
+// times, plays from just before such a time, and is allowed or set aside. Those that only have no names can be added together.
 // Loaded before admin.js, whose $, api, esc, fmt, senderLabel, toast, askAdmin and heldRun it uses once the page runs.
 const HeldVideos=(()=>{
  const FIRST=6,LEAD=2;
- let list=null,offset=0,asked=0;
+ let list=null,offset=0,asked=0,together=[];      // the steps of the last "Add all", so that one Undo takes all of them back
  const box=()=>$('#held-videos');
  const clock=at=>{const s=Math.floor(at),two=n=>String(n).padStart(2,'0');return (s>=3600?Math.floor(s/3600)+':'+two(Math.floor(s/60)%60):Math.floor(s/60))+':'+two(s%60)};
  const reasons={private:'Може бути приватним',document:'Схоже на документ',screenshot:'Схоже на знімок екрана',unavailable:'Не вдалося перевірити'};
@@ -18,22 +18,25 @@ const HeldVideos=(()=>{
    <video controls playsinline preload="none" poster="${esc(video.preview)}" src="${esc(video.play)}"></video>
    <div class="admin-photo-body"><small>${esc(fmt(video.date))||'Без дати зйомки'} · ${clock(video.seconds)}</small>
    <small class="held-sender">${esc(senderLabel(video.sender))}</small>
-   ${video.document?'<strong class="paper-alert">Може показувати документ або екран</strong>':''}${video.private?'<strong class="paper-alert">Може бути приватним</strong>':''}
+   ${video.likeHidden?'<strong class="paper-alert">Виглядає так само, як приховане відео</strong>':''}${video.document?'<strong class="paper-alert">Може показувати документ або екран</strong>':''}${video.private?'<strong class="paper-alert">Може бути приватним</strong>':''}${video.unnamed?'<strong>На цьому відео ще нікого не названо</strong>':''}
    ${moments(video)}
    ${video.date?'':'<label>День, коли його знято<input type="date" data-video-date></label>'}
    ${video.private?'<label class="held-video-check"><input type="checkbox" data-video-checked><span>Відео переглянуто. Родина може бачити його повністю.</span></label>':''}
    <button type="button" class="admin-restore" data-video-allow>Дозволити це відео</button><button type="button" class="admin-delete" data-video-dismiss>Відкласти</button></div></article>`;
  }
  function draw(){
-  const node=box(),{total,page,videos,last}=list;
-  node.hidden=!total&&!last;
+  const node=box(),{total,page,videos,last,few=0}=list,unnamed=videos.filter(video=>video.unnamed).length;
+  node.hidden=!total&&!last&&!few;
   if(node.hidden)return node.replaceChildren();
   $('#admin-held').hidden=false;           // renderHeld hides it when no photo waits
   const pages=total>page?`<p class="held-pages"><button type="button" class="text-button" data-video-page="${offset-page}" ${offset?'':'disabled'}>Попередні відео</button> ${offset+1}–${offset+videos.length} з ${total} <button type="button" class="text-button" data-video-page="${offset+page}" ${offset+page<total?'':'disabled'}>Наступні відео</button></p>`:'';
   node.innerHTML=`<h3>Відео для перевірки (${total})</h3><p class="muted">Альбом перевіряє кадри кожного відео, але не звук. Перегляньте відео, перш ніж дозволити його. Файли відкладеного відео буде видалено через 30 днів. До того крок можна скасувати.</p>${
-   last?`<p><small>${last.allowed?'Останній крок: дозволено.':'Останній крок: відкладено.'}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">Скасувати</button></p>`:''}
+   last?`<p><small>${last.allowed?'Останній крок: дозволено.':'Останній крок: відкладено.'}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">${steps(last.step).length>1?`Скасувати всі (${together.length})`:'Скасувати'}</button></p>`:''}${
+   few?`<p>Відео, які чекають, доки на них назвуть двох членів родини: ${few}. Так вибрано під час їхнього імпорту, тож тут нічого вирішувати.</p>`:''}${
+   unnamed?`<p>На деяких відео ще нікого не названо. Перевірка їхніх кадрів нічого не знайшла. Їх можна додати без імен.</p><p><button type="button" class="primary" data-video-all>Додати всі на цій сторінці (${unnamed})</button></p>`:''}
    <div class="admin-grid held-video-grid">${videos.map(card).join('')}</div>${pages}`;
  }
+ const steps=last=>together.at(-1)===last?together:[last];
  async function load(){
   const turn=++asked;
   let answer;
@@ -68,7 +71,17 @@ const HeldVideos=(()=>{
   const button=ev.target.closest('button');
   if(!button)return;
   const data=button.dataset;
-  if(data.videoUndo)return heldRun(async()=>{await api('/api/admin/held/undo',{batch:data.videoUndo});toast('Крок скасовано. Відео знову чекає.');await load()});
+  if(data.videoUndo)return heldRun(async()=>{
+   const back=[...steps(data.videoUndo)];
+   try{for(const batch of back.reverse()){await api('/api/admin/held/undo',{batch});together=together.filter(step=>step!==batch)}toast(back.length>1?'Кроки скасовано. Відео знову чекають.':'Крок скасовано. Відео знову чекає.')}
+   finally{await load()}
+  });
+  if(data.videoAll!==undefined)return heldRun(async()=>{
+   together=[];
+   // One after another: each is a decision of its own, and one that fails leaves the rest waiting.
+   try{for(const {id} of list.videos.filter(video=>video.unnamed))together.push((await api('/api/admin/videos/decide',{video:id,action:'allow'})).batch);toast('Додано. Відео з’являться у своїх подіях за мить.')}
+   finally{await load()}
+  });
   if(data.videoPage!==undefined)return heldRun(async()=>{offset=Number(data.videoPage);await load();box().scrollIntoView({block:'start'})});
   const article=button.closest('[data-video]'),video=list.videos.find(v=>v.id===article?.dataset.video);
   if(!video)return;

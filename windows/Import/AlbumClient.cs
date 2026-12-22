@@ -22,6 +22,7 @@ public sealed record ProcessingStage(string Module, int Done, int Total, bool Ac
         "faces" => ukrainian ? "Розпізнавання облич" : "Face recognition",
         "series" => ukrainian ? "Схожі фото" : "Similar photos",
         "covers" => ukrainian ? "Обкладинки подій" : "Event covers",
+        "video" => ukrainian ? "Відео" : "Videos",
         _ => Module
     };
 }
@@ -78,7 +79,7 @@ public sealed record ExactCompareResult(
 }
 public sealed record ExactSendOutcome(SendOutcome Upload, int NamesAdded, int LinksAdded, int AlreadyMatched, int UnresolvedOrHidden, long UploadedImageBytes);
 
-public sealed class AlbumClient : IDisposable
+public sealed partial class AlbumClient : IDisposable
 {
     private readonly HttpClient http;
     private readonly TimeSpan requestTimeout, uploadTimeout, retryDelay;
@@ -1146,7 +1147,7 @@ public sealed class AlbumClient : IDisposable
             foreach (var stage in proc.Stages)
             {
                 if (stage == null
-                    || stage.Module is not ("documents" or "nudity" or "privacy" or "faces" or "series" or "covers")
+                    || stage.Module is not ("documents" or "nudity" or "privacy" or "faces" or "series" or "covers" or "video")
                     || stage.Total <= 0 || stage.Done < 0 || stage.Done > stage.Total)
                     throw Unexpected();
             }

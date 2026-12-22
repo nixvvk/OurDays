@@ -12,7 +12,7 @@ SETTINGS = {'homes': [{'id': 'hometown', 'name': 'Hometown', 'place': 'Hometown,
             'grouping': {'awayKm': 60, 'bridgeKm': 300, 'weeklyHomeGroups': True}}
 
 
-class PlaceTests(Reviewing):
+class Placing(Reviewing):
     def setUp(self):
         super().setUp()
         self.enterContext(patch.object(trip_places, 'gazetteer', lambda path=None: None))       # the places are invented
@@ -51,6 +51,8 @@ class PlaceTests(Reviewing):
     def settled(self, video, status):
         self.until(lambda: self.state(video)[0] == status)
 
+
+class PlaceTests(Placing):
     # --- which event
 
     def test_a_video_from_home_joins_the_week_and_a_later_one_too(self):
@@ -131,12 +133,46 @@ class PlaceTests(Reviewing):
         self.assertEqual((self.state(other)[0], self.where(other)), ('ready', []))
         self.assertFalse(video_places.place_next(self.store))
 
-    def test_a_video_without_names_waits_out_of_sight(self):
+    def test_a_video_without_names_waits_until_an_administrator_adds_it(self):
         video = self.ready(where=HOME)
         self.added(self.finish(members=[], recognize=True), 0, 0, 1, 0)
-        self.assertEqual((self.state(video)[0], self.where(video)), ('similar', []))
-        self.assertEqual((self.waiting()['total'], self.fetch(f'/api/upload-media/{video}/play')[0]), (0, 404))
-        self.assertEqual(self.decide('allow', video)[0], 404)
+        before = self.state(video)
+        self.assertEqual((before[0], self.where(video), self.fetch(f'/api/upload-media/{video}/play')[0]), ('similar', [], 404))
+        answer = self.waiting()
+        self.assertEqual((answer['total'], answer['few'], answer['videos'][0]['unnamed'], self.inbox()), (1, 0, True, 1))
+        step = self.decide('allow', video)[1]['batch']
+        self.settled(video, 'published')
+        item, = self.where(video)[0]['photos']
+        self.assertEqual((item['people'], self.waiting()['total'], self.inbox()), ([], 0, 0))
+        self.added(self.finish(members=[], recognize=True), 1, 0, 0, 0)     # the app asks again later
+        self.assertEqual(self.admin('/api/admin/held/undo', {'batch': step})[0], 200)
+        self.assertEqual((self.state(video), self.where(video), self.waiting()['videos'][0]['unnamed']), (before, [], True))
+
+    def inbox(self):
+        return self.admin('/api/admin/inbox')[1]['held'].get('video', 0)
+
+    def test_what_the_check_held_comes_first_and_is_one_decision(self):
+        plain = self.ready('v-1', where=HOME)
+        private, document = self.ready('v-2', where=HOME, status='similar', **PRIVATE), self.ready('v-3', where=HOME, status='document')
+        self.added(self.finish('v-1', 'v-2', 'v-3', members=[], recognize=True), 0, 0, 3, 0)
+        self.assertEqual([(card['id'], card['unnamed']) for card in self.waiting()['videos']], [(private, False), (document, False), (plain, True)])
+        self.assertEqual(self.decide('allow', private)[0], 400, 'somebody has to watch it')
+        self.decide('allow', private, privacyChecked=True)
+        self.decide('allow', document)
+        for video in (private, document):
+            self.settled(video, 'published')
+        self.assertEqual((self.state(plain)[0], self.waiting()['total']), ('similar', 1))
+
+    def test_an_import_that_asks_for_two_family_members_waits_for_names(self):
+        batch = self.new_batch(library='LIB-2', minimumMembers=2)
+        plain, private = self.ready(where=HOME, batch=batch), self.ready('v-2', where=HOME, batch=batch, status='similar', **PRIVATE)
+        self.added(self.finish('v-1', 'v-2', batch=batch, members=[], recognize=True), 0, 0, 2, 0)
+        answer = self.waiting()
+        self.assertEqual((answer['total'], answer['few'], [card['id'] for card in answer['videos']], self.inbox()), (1, 1, [private], 1))
+        self.assertEqual(self.decide('allow', plain)[0], 404)
+        self.decide('allow', private, privacyChecked=True)                  # an administrator can add one, as with photos
+        self.settled(private, 'published')
+        self.assertEqual((self.state(plain)[0], self.waiting()['few']), ('similar', 1))
 
     def test_a_pet_alone_is_enough(self):
         video = self.ready(where=HOME)

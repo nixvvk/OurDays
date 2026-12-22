@@ -5,6 +5,7 @@ import Foundation
 struct Delivery: Codable, Equatable, Sendable {
     let run: String
     var batches = [String]()
+    var videoSources: [String:String]?
     var sent = [String: Date]()
     var sealed = false
     var earlierReceived: Int?
@@ -24,7 +25,7 @@ private struct ProcessingReport: Decodable {
     let secondsRemaining: Int?
 
     func validate() throws {
-        let known = ["documents", "nudity", "faces", "series", "covers"]
+        let known = ["documents", "nudity", "faces", "series", "covers", "video"]
         guard ["processing", "complete", "attention"].contains(state),
               Set(stages.map(\.module)).count == stages.count,
               stages.allSatisfy({ known.contains($0.module) && $0.total > 0 && (0...$0.total).contains($0.done) }),
@@ -135,7 +136,7 @@ extension Transfer {
                 seal = false
             }
             progress.handedOff = true
-            progress.phase = transferText("The album is processing your photos", "Альбом опрацьовує ваші фото")
+            progress.phase = transferText("The album is processing your files", "Альбом опрацьовує ваші файли")
             progress.checking = true
             progress.batchSize = count
             progress.batchDone = report.checked
@@ -143,7 +144,7 @@ extension Transfer {
             progress.processingStages = report.processing?.stages ?? []
             progress.secondsRemaining = report.processing?.secondsRemaining ?? report.secondsRemaining
             if progress.trackingProcessing {
-                progress.phase = transferText("Organizing your photos", "Упорядковуємо ваші фото")
+                progress.phase = transferText("Organizing your files", "Упорядковуємо ваші файли")
             }
             progress.added = initial.added + report.added
             progress.already = initial.already + report.alreadyInAlbum
@@ -180,6 +181,19 @@ extension Transfer {
         for batch in delivery.batches {
             let data = try await retrying { _ in try await client.request("uploads/batches/\(batch)") }
             for file in try client.decode(BatchState.self, data).files {
+                if let videos = delivery.videoSources {
+                    guard let id = videos[file.id], let revision = delivery.sent[id], seen.insert(id).inserted
+                    else { throw TransferError.contract }
+                    let result: History.Result
+                    switch file.status {
+                    case "error": result = .failed
+                    case "published", "duplicate", "dismissed", "deleted", "removed": result = .confirmed
+                    default: result = .waiting
+                    }
+                    if history.videoResults == nil { history.videoResults = [:] }
+                    history.videoResults?[id] = .init(revision: revision, result: result)
+                    continue
+                }
                 guard let ids = sources[file.id], ids.count == 1, let id = ids.first,
                       let revision = delivery.sent[id], seen.insert(id).inserted else { throw TransferError.contract }
                 var shot = Shot(id: id, cards: [])

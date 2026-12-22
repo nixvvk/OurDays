@@ -2,6 +2,46 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A reader that finds the faces of a video
+
+- **What:** `recognition.video_tracks` looks at a video twice a second, follows each face and keeps one clear picture of it with its time, in a private file. It is a part to build on: the album does not start it yet.
+- **Why:** Families want to find people in videos too.
+- **Checked:** The recognition tests with invented faces, and invented clips with other frame rates. **Not checked:** how well it finds real people.
+- **Requested by:** owner. **Done by:** od-astra, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — Videos without names can be added, and the whole way of a video is checked
+
+- **What:** "Videos to check" in Admin also lists videos in which nobody is named yet. An administrator adds all of them on a page at once, and can undo it. What the privacy or document check held comes first and stays one by one, and one decision is enough. Videos of an import that asked for two family members keep waiting, and the page says how many. `scripts/check-videos.py` sends an invented library from the Mac engine to the player in the browser with nothing replaced.
+- **Why:** The Mac app sends videos without names, and the album kept every one of them where nobody could see or release it.
+- **Checked:** The whole way with the real privacy check, FFmpeg, text recognition and Chrome: a stop in the middle, the same library again, a made-up invoice, a smaller copy from a second library. One minute of 1080p needs about 40 seconds on a fast Mac, one of 4K about 80, and the album at most about 1.4 GB of memory. **Not checked:** a really weak computer, real videos, Safari, the new words in the running Mac app.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — A likely copy of a video goes behind the first one
+
+- **What:** When the same video comes from two libraries with different bytes, the album shows one and keeps the other behind it, as it does with similar photos. Length, start and three pictures must agree. An administrator can choose the other one or separate them. A likely copy of a hidden video waits for an administrator.
+- **Why:** Two parents often have the same video, one of them smaller, and both would show.
+- **Checked:** The album and page tests, one of them with real FFmpeg clips; the changed pages in Chrome at phone and desktop width, in both languages. **Not checked:** real videos from two libraries, Safari, a real phone, Windows by hand.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — The Windows app can find and send videos
+
+- **What:** The Windows engine finds videos in folders and Google Takeout exports and sends them in pieces, one at a time, and an interrupted one goes on where it stopped. No screen offers them yet. A video of at most 10 seconds beside a photo of the same name counts as part of a Live Photo and is left out.
+- **Why:** Families without a Mac have videos too. The engine comes first, so that the screen can be the same as on the Mac.
+- **Checked:** The Windows checks on GitHub, and a run against the real album server with two invented clips that was stopped in the middle. **Not checked:** a real Takeout export with videos, a file of several gigabytes, the app by hand.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — The Mac app sends videos
+
+- **What:** "What to import" asks for photos, videos or both, for Apple Photos, Google Takeout and folders. Videos go one at a time and in pieces, and an interrupted one goes on where it stopped. The file from Photos is copied byte for byte, so HDR stays. An album with the background queue works on one video while the Mac sends the next.
+- **Why:** The album could take videos, but no app could send them.
+- **Checked:** The import checks with invented clips: a lost answer, a full disk, a missing and a damaged export, a video edited after it was sent, a long video beside a photo of the same name. **Not checked:** a real Photos library with an iCloud, an edited and a slow-motion video, and a real Takeout export with videos.
+- **Requested by:** owner. **Done by:** od-astra, reviewed by Claude, who fixed the resume after an edit, old exports left on the Mac and long videos beside a photo.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The admin totals name videos, and the TV page is checked in a real browser
 
 - **What:** The Overview says "19 photos, 4 videos" where it counted videos as photos. The check that walks through the TV page and its launcher with the remote works again, and GitHub runs it with the album tests. It fails when the page asks for something its invented album does not have.

@@ -118,14 +118,15 @@ extension AlbumClient {
         return limits
     }
 
-    func create(_ library: String, source: String, sender: String?, minimumMembers: Int?) async throws -> String {
+    func create(_ library: String, source: String, sender: String?, minimumMembers: Int?, media: String? = nil) async throws -> String {
         struct Created: Decodable { let id: String }
         struct Batch: Encodable {
             let source, library: String
             let sender: String?
             let minimumMembers: Int?
+            let media: String?
         }
-        let batch = Batch(source: source, library: library, sender: sender, minimumMembers: minimumMembers)
+        let batch = Batch(source: source, library: library, sender: sender, minimumMembers: minimumMembers, media: media)
         let body = try JSONEncoder().encode(batch)
         let id = try decode(Created.self, await request("import/batches", body: body, expected: 201)).id
         guard id.count == 32, id.allSatisfy(\.isHexDigit) else { throw TransferError.contract }
@@ -276,11 +277,14 @@ public struct Transfer {
         progress.phase = Locale.preferredLanguages.first?.hasPrefix("uk") == true
             ? "Перевіряємо попередні імпорти з цієї медіатеки…" : "Checking previous imports from this library…"
         update(progress)
-        let known = try await retrying { _ in try await client.known(history.library, source: history.source, work) }
-        for id in known {
+        let matches = try await retrying { _ in try await client.knownDetails(history.library, source: history.source, work) }
+        let known = matches.all
+        // An older edit or a permanent refusal is not a receipt for these bytes.
+        for id in matches.current {
             if let shot = lookup[id] { history.record(shot, as: .confirmed) }
         }
-        progress.already += known.count
+        progress.already += matches.current.count + matches.older.count
+        progress.failed += matches.refused.count
         work.removeAll { known.contains($0.sourceID) }
         if !known.isEmpty { try store.save(history) }
         update(progress)
@@ -288,7 +292,8 @@ public struct Transfer {
             try Task.checkCancellation()
             let items = Array(work.prefix(limits.maxBatch))
             let id = try await client.create(history.library, source: history.source,
-                                             sender: history.sender(for: expected), minimumMembers: minimum)
+                                             sender: history.sender(for: expected), minimumMembers: minimum,
+                                             media: current.video?.supported == true && expected.video?.supported == true ? "photo" : nil)
             let pending = PendingBatch(id: id, items: items, minimumMembers: minimum)
             history.pending = pending
             try store.save(history)

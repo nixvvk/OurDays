@@ -8,10 +8,11 @@ from contextlib import closing
 import json
 
 try:
-    from . import error_log, uploads as photos
+    from . import error_log, uploads as photos, video_twins
 except ImportError:
     import error_log
     import uploads as photos
+    import video_twins
 
 LATE = """FROM video_files f JOIN upload_batches b ON b.id=f.batch WHERE f.status='ready' AND b.published=1
     AND json_extract(b.payload,'$.discarded') IS NULL AND json_type(f.details,'$.asked') IS NOT NULL"""
@@ -26,8 +27,9 @@ def remember(db, batch, asked):
             db.execute('UPDATE video_files SET details=? WHERE id=?', (json.dumps(details), row['id']))
 
 
-def settle(db, batch):
-    """Take out what does not go into an event now. Returns the ids whose files are of no use any more."""
+def settle(db, batch, copies):
+    """Take out what does not go into an event now. `copies` is what `video_twins.earlier` found.
+    Returns the ids whose files are of no use any more."""
     gone = []
     for row in db.execute("SELECT * FROM video_files WHERE batch=? AND status='ready' ORDER BY rowid", (batch,)).fetchall():
         details = json.loads(row['details'])
@@ -42,11 +44,16 @@ def settle(db, batch):
         elif twin:
             status = 'duplicate'
             details['duplicateOf'] = twin['id']
-        elif details['asked']['recognize']:
-            status = 'similar'                      # nobody has said who is in it, so it waits, out of sight
-            details['awaitPeople'] = True
+        elif 'held' in details:
+            continue                                # an administrator allowed it: one decision is enough
         else:
-            continue
+            if details['asked']['recognize']:
+                details['awaitPeople'] = True       # nobody has said who is in it
+            if copies.get(row['id'], ('', '', False))[2]:
+                details['likeHidden'] = True        # somebody hid this video, so its copy does not appear by itself
+            if not details.keys() & {'awaitPeople', 'likeHidden'}:
+                continue
+            status = 'similar'                      # it waits for an administrator, out of sight
         if status != 'similar':
             gone.append(row['id'])
         db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', (status, json.dumps(details), row['id']))
@@ -65,29 +72,35 @@ def item(row, spec, names, nowhere):
 
 def place(uploads, batch):
     """Put the ready videos of one batch into events. The caller holds `uploads.lock`. Each is placed once."""
+    ready = "SELECT * FROM video_files WHERE batch=? AND status='ready' AND json_type(details,'$.asked') IS NOT NULL ORDER BY rowid"
+    with closing(uploads.connect()) as db:
+        copies = video_twins.earlier(uploads, db.execute(ready, (batch,)).fetchall())
     with closing(uploads.connect()) as db, db:
         db.execute('BEGIN IMMEDIATE')
-        gone = settle(db, batch)
+        gone = settle(db, batch, copies)
     for ident in gone:
         uploads.videos.remove_files(ident)
-    ready = "SELECT * FROM video_files WHERE batch=? AND status='ready' AND json_type(details,'$.asked') IS NOT NULL ORDER BY rowid"
     with closing(uploads.connect()) as db:
         rows = db.execute(ready, (batch,)).fetchall()
         spec = json.loads(db.execute('SELECT payload FROM upload_batches WHERE id=?', (batch,)).fetchone()[0])
     if not rows:
         return
-    off = set()
+    off, here = set(), {row['id'] for row in rows}
     for attempt in range(6):
         inferred, items = set(), [item(row, spec, photos.MEMBERS, photos.NO_LOCATION) for row in rows]
         # A new trip has the tag of its batch in its id, so what is allowed later needs a tag of its own.
         groups = uploads.auto_groups([dict(video) for video in items], rows[0]['id'], off, inferred=inferred)
+        behind = {ident: twin for ident, twin in copies.items() if ident in here and not twin[2] and (twin[1] or twin[0] in here)}
+        groups = video_twins.together(groups, behind)
         try:
             with closing(uploads.connect()) as db, db:
                 db.execute('BEGIN IMMEDIATE')
                 if [row['id'] for row in db.execute(ready, (batch,))] != [row['id'] for row in rows]:
                     raise ValueError('The videos of this import have changed. Finish it again.')
                 before = {event['id']: event for event in uploads.events(db)}
-                told = uploads._into_events(db, spec, items, groups, before, inferred=inferred)
+                told = uploads._into_events(db, spec, items, groups, before, inferred=inferred,
+                                             on_trip={'upload-' + ident for ident in behind})     # the video it repeats is there
+                video_twins.stack(db, behind, {event['id']: event for event in uploads.events(db)} if behind else {})
                 db.executemany("UPDATE video_files SET status='published' WHERE id=?", [(row['id'],) for row in rows])
                 spec['import']['newEvents'] = sorted(set(spec['import'].get('newEvents', [])) | {event['id'] for event in told} - set(before))
                 db.execute('UPDATE upload_batches SET payload=? WHERE id=?', (json.dumps(spec), batch))

@@ -3,17 +3,17 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const ID='a'.repeat(32);
 const held=(more={})=>({id:ID,sender:null,date:'2026-07-04T20:30:00',seconds:75.4,document:false,private:true,found:[{at:3.5,why:['private']},{at:64,why:['document','private']}],
  preview:`/api/admin/held-media/${ID}/preview`,play:`/api/admin/upload-media/${ID}/play`,...more});
-function page(lang,videos,last=null){
+function page(lang,videos,last=null,few=0){
  const uk=lang==='uk',html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8'),script=uk?'admin-videos.uk.js':'admin-videos.js';
  assert.ok(html.indexOf(`src="/${script}"`)>0&&html.indexOf(`src="/${script}"`)<html.indexOf(uk?'src="/admin.uk.js"':'src="/admin.js"'));
  assert.match(html,/<section id="held-videos" hidden><\/section>/);
  const box={hidden:true,innerHTML:'',replaceChildren(){this.innerHTML=''},scrollIntoView(){this.scrolled=true}};
  const sent=[],said=[],asked=[];
- const answer={total:videos.length,offset:0,page:12,videos,last};
+ const answer={total:videos.length,offset:0,page:12,videos,last,few};
  const panel={hidden:true};
  const ctx={$:key=>({'#held-videos':box,'#admin-held':panel})[key],esc:s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'),
   fmt:d=>d.slice(0,10),senderLabel:()=>'',toast:text=>said.push(text),heldRun:fn=>fn(),
-  api:async(path,body)=>{if(body){sent.push([path,body]);return {ok:true}}asked.push(path);return answer}};
+  api:async(path,body)=>{if(body){sent.push([path,body]);return {ok:true,batch:'held-'+sent.length}}asked.push(path);return answer}};
  vm.createContext(ctx);vm.runInContext(fs.readFileSync('dist/'+script,'utf8')+';globalThis.HeldVideos=HeldVideos',ctx);
  return {ctx,panel,box,sent,said,asked,answer};
 }
@@ -58,6 +58,13 @@ test('a private video is allowed only after the box is ticked',async()=>{
  assert.deepEqual(JSON.parse(JSON.stringify(p.sent[1][1])),{video:ID,action:'dismiss'});
  assert.equal(p.asked.length,3,'the list is read again after each step');
 });
+test('a copy of a hidden video says so',async()=>{
+ for(const [lang,words] of [['en',/Looks the same as a hidden video/],['uk',/Виглядає так само, як приховане відео/]]){
+  const p=page(lang,[held({private:false,likeHidden:true,found:[]}),held({private:false,found:[]})]);
+  await p.ctx.HeldVideos.load();
+  assert.equal((p.box.innerHTML.match(new RegExp(words,'g'))||[]).length,1);
+ }
+});
 test('an undated video needs a day, and the last step can be undone',async()=>{
  const p=page('en',[held({private:false,date:''})],{step:'held-1',videos:1,allowed:0});await p.ctx.HeldVideos.load();
  await press(p.box,{videoAllow:''});
@@ -66,6 +73,32 @@ test('an undated video needs a day, and the last step can be undone',async()=>{
  assert.equal(p.sent[0][1].date,'2026-07-04');
  await press(p.box,{videoUndo:'held-1'});
  assert.deepEqual(JSON.parse(JSON.stringify(p.sent[1])),['/api/admin/held/undo',{batch:'held-1'}]);
+});
+for(const lang of ['en','uk'])test(lang+' videos without names are added together, and the others are not',async()=>{
+ const plain=id=>held({id:id.repeat(32),private:false,found:[],unnamed:true});
+ const p=page(lang,[held(),plain('b'),plain('c')],null,4);await p.ctx.HeldVideos.load();
+ assert.match(p.box.innerHTML,lang==='uk'?/Додати всі на цій сторінці \(2\)/:/Add all on this page \(2\)/);
+ assert.match(p.box.innerHTML,lang==='uk'?/двох членів родини: 4\./:/two family members are named in them: 4\./);
+ assert.equal((p.box.innerHTML.match(lang==='uk'?/<strong>На цьому відео ще нікого не названо/g:/<strong>Nobody is named in this video yet/g)||[]).length,2);
+ if(lang==='uk')assert.doesNotMatch(p.box.innerHTML.replace(/<[^>]*>/g,' '),/[A-Za-z]{3}/,'no English is left');
+ p.answer.last={step:'held-2',videos:1,allowed:1};
+ await press(p.box,{videoAll:''});
+ assert.deepEqual(JSON.parse(JSON.stringify(p.sent)),['b','c'].map(id=>['/api/admin/videos/decide',{video:id.repeat(32),action:'allow'}]));
+ assert.match(p.box.innerHTML,lang==='uk'?/Скасувати всі \(2\)/:/Undo all \(2\)/);
+ await press(p.box,{videoUndo:'held-2'});
+ assert.deepEqual(JSON.parse(JSON.stringify(p.sent.slice(2))),['held-2','held-1'].map(batch=>['/api/admin/held/undo',{batch}]));
+ p.answer.last={step:'held-9',videos:1,allowed:1};await p.ctx.HeldVideos.load();
+ assert.match(p.box.innerHTML,lang==='uk'?/>Скасувати</:/>Undo</);
+});
+test('when nothing is to decide the page still says what waits for names',async()=>{
+ const p=page('en',[],null,3);await p.ctx.HeldVideos.load();
+ assert.equal(p.box.hidden,false);assert.match(p.box.innerHTML,/named in them: 3\./);assert.doesNotMatch(p.box.innerHTML,/data-video-all/);
+});
+test('an error in the middle of "add all" leaves the rest and says so',async()=>{
+ const p=page('en',['b','c'].map(id=>held({id:id.repeat(32),private:false,found:[],unnamed:true})));await p.ctx.HeldVideos.load();
+ const api=p.ctx.api;let calls=0;p.ctx.api=(path,body)=>body&&++calls===2?Promise.reject(Error('gone')):api(path,body);
+ await assert.rejects(press(p.box,{videoAll:''}),/gone/);
+ assert.equal(p.sent.length,1);assert.equal(p.asked.length,2,'the list is read again');
 });
 test('many times and many videos stay short',async()=>{
  const p=page('en',[held({found:Array.from({length:40},(_,n)=>({at:n*2,why:['document']}))})]);

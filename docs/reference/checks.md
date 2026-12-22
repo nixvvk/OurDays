@@ -101,6 +101,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `album/test_video_copies.py` | What the album makes from a video: date, place, poster, copy for watching, HDR, private tags, failures and restarts. | `python3 -m unittest test_video_copies` | Pillow packages; ffmpeg for the tests with real clips (skipped without) |
 | `album/test_video_frames.py` | The check of the pictures of a video: which frames, the same answer as for a photo, a check that does not work, stops. | `python3 -m unittest test_video_frames` | Pillow packages; ffmpeg for the tests with real clips (skipped without) |
 | `album/test_video_places.py` | Videos in events: which event, a trip that a person named, repeats, videos allowed later, undo, hiding a whole import. | `python3 -m unittest test_video_places` | Pillow packages |
+| `album/test_video_twins.py` | A likely copy of a video goes behind the first one: the rule, the stack, separating, a copy of a hidden video, undo. | `python3 -m unittest test_video_twins` | Pillow packages; ffmpeg for one test |
 | `album/test_admin_counts.cjs` | The totals on the Overview page: photos and videos apart, large numbers, an album without videos; both languages. | `node --test test_admin_counts.cjs` | Node |
 | `album/test_video_review.py`, `test_admin_videos.cjs` | The review of held videos: the list, the picture at a time, allow, set aside, undo, a discarded import; the page in both languages. | `python3 -m unittest test_video_review`; `node --test test_admin_videos.cjs` | Pillow packages; ffmpeg for one test; Node |
 | `album/test_video_progress.py` | What an app and an administrator see while the album works on videos. | `python3 -m unittest test_video_progress` | Pillow packages |
@@ -147,6 +148,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `scripts/rehearse-update.py` | Upgrade from the Preview 2 tag and rollback. | `album/.venv/bin/python scripts/rehearse-update.py` | album environment, git history with the tag |
 | `scripts/check-weekend.sh` | Swift client against a contract double (`check-weekend.mjs`). | `bash scripts/check-weekend.sh` | Swift, Node |
 | `scripts/check-journey.sh` | Swift client against the real service, real text recognition and Chrome rendering. | `PATH="$PWD/album/.venv/bin:$PATH" bash scripts/check-journey.sh` | Mac, Swift, Node, Chrome, tesseract with English data, album environment |
+| `scripts/check-videos.py` | The whole way of a video on an invented library, with the real Mac engine, privacy check, text recognition and FFmpeg, up to the player in Chrome. | `album/.venv/bin/python -B scripts/check-videos.py` | Mac, Swift, Node, Chrome, album environment with the readers |
 | `scripts/check-resume.py` | Interrupt and resume of 1,001 files. | `python3 scripts/check-resume.py` | Mac, Swift, album environment |
 | `swift run ImportChecks` | Mac importer: selection, SQLite compatibility, images. | in the repository root | Swift |
 | `dotnet run --project windows/Checks` | Windows importer engine checks plus (on Windows) automated 5-step WPF `OurDays.exe` UI walk-through (`DesktopUiCheck`: mid-import close, Resume, repeat, Ukrainian, scans panel gating). | in the repository root | .NET 10 |
@@ -154,7 +156,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `bash scripts/test-app-signing.sh` | Hardened runtime, Photos entitlement, ZIP and simulated signing service. | after build-app.sh | Mac |
 | `scripts/package-preview.sh --rehearse` | Packaging of the committed HEAD in isolation. | in the repository root | Apple Silicon Mac, Swift, .NET |
 
-Not run in any workflow: `demo/test.mjs`, `demo/test_scans.mjs`, `demo/test_scans.py`, `scripts/check-weekend.sh`, `scripts/test-stage-album.py`, `scripts/test-tv-stage.py`, `scripts/test-tv-launch.cjs`, `scripts/rehearse-update.py`, `scripts/package-preview.sh --rehearse`, `windows/check_service.py`.
+Not run in any workflow: `demo/test.mjs`, `demo/test_scans.mjs`, `demo/test_scans.py`, `scripts/check-videos.py` (needs the readers and more than two minutes), `scripts/check-weekend.sh`, `scripts/test-stage-album.py`, `scripts/test-tv-stage.py`, `scripts/test-tv-launch.cjs`, `scripts/rehearse-update.py`, `scripts/package-preview.sh --rehearse`, `windows/check_service.py`.
 
 ## What a check does not prove
 

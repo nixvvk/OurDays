@@ -1,6 +1,6 @@
 ---
 title: "Preview 5 plan: import contract v2.2"
-summary: The planned additions to the import contract for videos, resumable upload, single-kind batches and repeat imports. The album has its part. The apps do not send videos yet.
+summary: The planned additions to the import contract for videos, resumable upload, single-kind batches and repeat imports. The album has its part. The Mac app sends videos.
 type: reference
 audience: [developer, agent]
 sources: [album/IMPORT.md, album/hosting/uploads.py, album/hosting/import_queue.py, album/hosting/shared_edits.py]

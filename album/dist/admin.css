@@ -217,6 +217,7 @@
 .stack-frames{display:flex;flex-wrap:wrap;gap:10px}
 .stack-frame{position:relative;padding:0;border:0;background:transparent;cursor:pointer;border-radius:8px;overflow:hidden}
 .stack-frame img{display:block;height:min(34vh,260px);width:auto;max-width:100%}
+.stack-frame .video-badge{top:8px;bottom:auto}
 .stack-frame.shown{outline:4px solid var(--green-ok);outline-offset:-4px;cursor:default}
 .stack-frame strong{position:absolute;left:8px;bottom:8px;background:var(--green-ok);color:var(--ink-on-dark);padding:2px 10px;border-radius:999px;font-size:.8rem;font-weight:600}
 .stack-acts{display:flex;flex-wrap:wrap;gap:18px;margin-top:6px}

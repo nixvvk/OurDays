@@ -1051,6 +1051,7 @@ Shown:	Показано:
 . More will appear as you review these.	. Після перевірки з’являться інші.
 Documents and screenshots	Документи й знімки екрана
 Pet found by the app	Програма знайшла тварину
+Looks the same as a hidden video	Виглядає так само, як приховане відео
 Looks like a screenshot	Схоже на знімок екрана
 Short rounds for	Короткі раунди для
 Whole family	Усієї родини
@@ -1761,6 +1762,14 @@ Enter the day when this video was made.	Вкажіть день, коли зня
 Allowed. The album adds the video with its import.	Дозволено. Альбом додасть відео разом з його імпортом.
 Set aside. It stays out of the album, and its files are deleted after 30 days.	Відкладено. До альбому не потрапить, а його файли буде видалено через 30 днів.
 Step undone. The video waits again.	Крок скасовано. Відео знову чекає.
+Nobody is named in this video yet	На цьому відео ще нікого не названо
+Undo all (	Скасувати всі (
+Videos that wait until two family members are named in them:	Відео, які чекають, доки на них назвуть двох членів родини:
+. Their import asked for this, so there is nothing to decide here.	. Так вибрано під час їхнього імпорту, тож тут нічого вирішувати.
+In some videos nobody is named yet. The checks of their pictures found nothing. You can add them without names.	На деяких відео ще нікого не названо. Перевірка їхніх кадрів нічого не знайшла. Їх можна додати без імен.
+Add all on this page (	Додати всі на цій сторінці (
+Steps undone. The videos wait again.	Кроки скасовано. Відео знову чекають.
+Added. The videos appear in their events in a moment.	Додано. Відео з’являться у своїх подіях за мить.
 Allowed a held video	Дозволено затримане відео
 Set a held video aside	Відкладено затримане відео
 Preparing and checking videos	Готуємо й перевіряємо відео

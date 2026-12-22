@@ -95,7 +95,18 @@ Built in P5-B4: "The check of its pictures" in [the album service](../parts/albu
 
 - **Exact**: the same `sha256`. One video is kept, and the second library is recorded as another source of it.
 - **Likely**: the length differs by at most 0.5 seconds, the start by at most 2 seconds as moments in time, and frames at a tenth, a half and nine tenths of the video all look alike. The later one goes behind the first and appears in Similar photos, where a parent can separate them.
-- When a time is uncertain or missing, there is no automatic stack. The pair goes to Similar photos as a question.
+- Built in P5-R5 (`hosting/video_twins.py`). A likely copy of a hidden video waits for an administrator instead.
+- When a time is uncertain or missing, there is no automatic stack. The pair goes to Similar photos as a question (not built yet).
+
+### The question about a pair (proposal, not built)
+
+- **Which pairs:** both videos are in events and visible, their lengths and three pictures agree, and at least one has no sure time. Two sure times that differ by more than 2 seconds are an answer already. Three pictures of one even colour ask nothing. A pair is asked once.
+- **Where:** under Similar photos, "Review groups", above the photos, only when there is a pair. Both videos play there, each with its date, length and event.
+- **"The same video":** the later one moves to the event of the first and goes behind it. "Show all separately" ends that, and the video stays in that event.
+- **"Different videos":** nothing moves. The answer is kept in `event_series_choices`, so no table changes.
+- **A likely copy of a hidden video without a sure time** waits like one with a sure time, because it must not appear by itself.
+- `GET /api/admin/videos/alike?offset=` answers `{"total", "offset", "page", "pairs": [{"first": <video>, "second": <video>}]}` with `<video>` = `{"id", "event", "eventTitle", "date", "seconds", "sure", "preview", "play"}`.
+- `POST /api/admin/videos/alike/decide` takes `{"first", "second", "same": true | false}` and answers `{"ok"}`, or `409` when the pair has changed.
 
 ## 5. Placement and repeat imports
 
@@ -106,7 +117,7 @@ Built in P5-B4: "The check of its pictures" in [the album service](../parts/albu
 3. A video without a place on the days of a trip goes to **Photos to decide**.
 4. A new event is made only when no event covers the day.
 
-**Videos without names.** The apps mark them `recognize`. They wait privately until faces in video are read (P5-C1), and until a parent confirms a name or the person passes the check on videos (P5-C2). In the first trial month most videos may wait there, so the app and the admin page say how many and why. The "at least two family members" rule (P5-A3) is applied after recognition.
+**Videos without names.** The apps mark them `recognize`. They wait privately until an administrator adds them in "Videos to check", many at once, or until faces in video are read (P5-C1) and a parent confirms a name or the person passes the check on videos (P5-C2). A video that the privacy check held and an administrator allowed does not wait again. Names that come later are added, and the video stays in its event. In the first trial month most videos may wait there, so the app and the admin page say how many and why. The "at least two family members" rule (P5-A3) is applied after recognition: until then such videos wait, and the page says how many.
 
 **The family's run.** Update the album. On the first Mac: Videos only, one month, check the result, then the rest. Then the second Mac. Then the check on videos for each person.
 

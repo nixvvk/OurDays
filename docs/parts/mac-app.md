@@ -3,13 +3,13 @@ title: Mac import app
 summary: What the Mac app "Our Days" reads from a local folder, Apple Photos or a Google Photos Takeout export, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [Package.swift, Sources/AlbumCore/BackgroundImport.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/Takeout.swift, Sources/AlbumCore/TakeoutLibrary.swift, Sources/AlbumCore/TakeoutFolder.swift, Sources/AlbumCore/TakeoutZip.swift, Sources/ImportChecks/TakeoutZipChecks.swift, Sources/ImportChecks/TakeoutRepeatChecks.swift, Sources/ImportChecks/TakeoutChecks.swift, Sources/ImportChecks/TakeoutBoundaryChecks.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
+sources: [Package.swift, Sources/AlbumCore/VideoImport.swift, Sources/AlbumCore/FileVideos.swift, Sources/OurDays/VideoRules.swift, Sources/OurDays/AppleVideos.swift, Sources/AlbumCore/BackgroundImport.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/Takeout.swift, Sources/AlbumCore/TakeoutLibrary.swift, Sources/AlbumCore/TakeoutFolder.swift, Sources/AlbumCore/TakeoutZip.swift, Sources/ImportChecks/TakeoutZipChecks.swift, Sources/ImportChecks/TakeoutRepeatChecks.swift, Sources/ImportChecks/TakeoutChecks.swift, Sources/ImportChecks/TakeoutBoundaryChecks.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
 verified: bdb664e
 ---
 
 # Mac import app
 
-The Mac app is a window with five steps. It can read an ordinary photo folder, People cards from the System Photo Library or names in a local Google Photos Takeout export. Choose whose photos to share, review the selection and send copies to your family album. It speaks import contract 2 (see [album/IMPORT.md](../../album/IMPORT.md)). The app runs only on macOS 14 or newer.
+The Mac app is a window with five steps. It can read an ordinary photo folder, People cards from the System Photo Library or names in a local Google Photos Takeout export. Choose photos, videos or both, review the selection and send copies to your family album. It speaks import contract 2 (see [album/IMPORT.md](../../album/IMPORT.md)). The app runs only on macOS 14 or newer.
 
 ## Build on another Mac
 
@@ -38,13 +38,28 @@ This creates a local development build in `build/Our Days.app` with an ad hoc si
 
 ## What it does not do
 
-- It skips hidden Apple Photos items and detected screenshots. Ordinary files can lack those markers. It reads only still images. Videos are not listed.
+- It skips hidden Apple Photos items and detected screenshots. Ordinary files can lack those markers. Live Photos stay still images. The app skips their paired videos. In a folder or a Takeout export, a video of more than 10 seconds beside a photo of the same name counts as a video of its own.
 - It uses existing People labels from Apple or Google. It does not recognise faces on the Mac.
-- It does not send names, card IDs, rules, exclusions, face positions or library paths.
+- It does not send local card IDs, exclusion lists or library paths. The album can receive the chosen two-person minimum and approved member changes.
 - It does not screen documents or sensitive content. The album does that after it receives a file. The app says so on the Rules step.
 - Ordinary sending skips photos that are already in the album without changing them; adding missing names or source links to already-imported photos uses the separate administrator-approved **Check for changes** flow below. See [Import again](../flows/import-again.md).
 - It does not update the album when a photo's edit date is older than what the album knows.
 - It does not send face positions. The code to verify and compute them (`LinkedPositionReview`, `PeopleIndex.memberPositions`, `UprightPosition`) exists in the library `AlbumCore` and has tests, but the sending code passes no positions. Contract 2 has no field for them.
+
+## Import videos
+
+After selecting a library, choose **What to import** before the photo scan. New libraries start with **Photos and videos**. Libraries with older settings start with **Photos only**. Preview saves your choice. For a second pass choose **Videos only** to bypass the photo index, photo comparisons and photo transfers. The app uses video identifiers to check the selected System Photo Library. In files and ZIPs it checks still filenames to skip matching Live Photo videos without opening the pictures.
+
+1. Connect in Rules. The album needs to advertise video support under [import contract 2](../plans/preview-5-contract.md). Older albums can still receive photos. **At least two** also needs support for checking the minimum after recognition.
+2. To try a month, choose **Since a date** for the first day and **End on a date** for the last day. Both dates count. Undated items stay out when a date limit applies. Clips longer than ten minutes are off by default. Allow iCloud downloads if needed.
+3. Review the scope. Apple Photos name rules do not filter videos. Confirm that these videos may be shared. The album checks them privately. The app sends no names with a video, and the album cannot name people in videos yet, so each video waits in **Videos to check**, below the photos in Sort imports. An administrator adds them there, many at once. With **At least two** they wait until two people are named in them.
+4. Choose **Preview** for a dry run. The app compares source identifiers and edit times, without uploading media. It leaves out known items, earlier imports reported as `older` and revisions reported as `refused`. Check the duration, estimated bytes, iCloud count, long clips and available space. Sizes can be unknown before export. An edited clip can change size when rendered.
+5. Choose **Start** to send photo batches first and then one video at a time. The app copies the current Apple Photos file byte for byte, keeping its extension. If Photos has no file for the current edit or slow motion, the app renders an HEVC movie. The app reads local MOV, MP4 and M4V files in pieces. For Takeout, include every part. The app checks matching sidecars, skips archived and trashed clips, and leaves out missing or ambiguous metadata. It uses a temporary private file for one video at a time to check duration and copies.
+6. **Stop** pauses sending. Choose **Resume**, or reopen the same library, reconnect and preview the same selection. The app keeps the exported bytes and a checkpoint in its private Application Support folder through interrupted transfers. Keep space for one exported clip. A restarted transfer asks for the album’s saved offset and continues from there. If the saved copy is missing or damaged, the app prepares a fresh copy. It removes the temporary export after handing it off or if the album rejects its size. A change of source revision, destination or minimum can leave an earlier export on the Mac. The next video import removes it when it is a week old. A video that was edited in Photos after the album had it is not sent again and does not stop the rest.
+
+At Start, the app checks file stamps and reads Takeout metadata again. It checks each video’s contents as it prepares that file. Albums with background import can process one video while the Mac sends the next. After the last handoff the album can finish on its own. Otherwise keep the Mac awake while the album processes each video. There is no processing time limit.
+
+**Local copies** and **Library check** still apply to photos only.
 
 ## How it works
 
@@ -52,7 +67,7 @@ The app has two Swift targets. `OurDays` is the window. `AlbumCore` is the logic
 
 A run goes through these steps. The sidebar names them: Library, People, Privacy, Rules, Preview. A sixth state, "Local copies" or "Album import", shows the result.
 
-1. Library. For an export, use [Google Photos Takeout](#import-a-google-photos-takeout-folder). For Apple Photos, the first screen offers `Pictures/Photos Library.photoslibrary` as a starting point. Check that it is the System Photo Library. If it is elsewhere, open Photos → Settings → General → Show in Finder and drag the highlighted library into Our Days, or choose **Browse…** in the Apple Photos panel. The picker uses the registered Apple Photos library type, so the library can have a localised name. **Choose photo folder…** is for ordinary folders and skips Photos libraries. Choose **Use this library** and allow full Photos access. Both import and Library check try a read-only SQLite query first. If the suggested library cannot be opened, the picker appears once so macOS can grant access. Cancel returns to the first step. For an unreadable manual selection, use Browse to choose again. It opens `database/Photos.sqlite` inside the package read-only and reads People, pets and unnamed groups. It lists the visible still images through PhotoKit and joins them with the index by asset UUID.
+1. Library. For an export, use [Google Photos Takeout](#import-a-google-photos-takeout-folder). For Apple Photos, the first screen offers `Pictures/Photos Library.photoslibrary` as a starting point. Check that it is the System Photo Library. If it is elsewhere, open Photos → Settings → General → Show in Finder and drag the highlighted library into Our Days, or choose **Browse…** in the Apple Photos panel. The picker uses the registered Apple Photos library type, so the library can have a localised name. **Choose photo folder…** is for ordinary folders and skips Photos libraries. Choose **Use this library** and allow full Photos access. Both import and Library check try a read-only SQLite query first. If the suggested library cannot be opened, the picker appears once so macOS can grant access. Cancel returns to the first step. For an unreadable manual selection, use Browse to choose again. It opens `database/Photos.sqlite` inside the package read-only and reads People, pets and unnamed groups. When photos are selected, it lists the visible still images through PhotoKit and joins them with the index by asset UUID.
 2. People. The person sets a rule on each card. If a saved choice needs attention, **Review saved choices** opens first. A local label or a short ID helps identify the affected rule. Refresh after fixing it in Photos, or choose a replacement. For an included card, **Remove choice** drops that choice alone. A missing **Keep out** card pauses import. Restore it in Photos, replace it, or choose **This person is no longer in my photos**. Check other cards and unnamed groups before confirming removal of that one rule. **Go back** is the default. Every other missing card still needs a decision. Confirm a changed card only after checking who it represents. Recheck album matches and answer the privacy question again.
 3. Privacy. The person confirms that nobody who should stay out is still unnamed in Photos.
 4. Rules. The person sets the rules and, if wanted, connects to the album and matches cards to members. When the album supports sender labels, choose who is sending or leave **Rather not say**. The app remembers the choice locally for this album. Only administrators see the label. Changing it affects newly opened batches, including any needed after an interrupted import.
@@ -68,7 +83,7 @@ Review the names before **Send to album**. Creating members requires a compatibl
 
 Review one page at a time. Select the proposals you want and approve the displayed names and links together. History lists the album’s recent approvals, including those by other administrators. Match the approval code before confirming Undo. The photos stay in place. After an interrupted reply, retry the same approval or check History before trying again. Closing the sheet ends the private session. Use Send separately for new photos.
 
-The app checks the album, creates batches and uploads one file per request. With background import it hands each batch to the server and immediately sends the next. With older servers it waits and calls finish itself. The [import flow](../flows/import.md) describes what the album does with the files.
+For photos the app checks the album, creates batches and uploads one file per request. With background import it hands each batch to the server and immediately sends the next. With older servers it waits and calls finish itself. The [import flow](../flows/import.md) describes what the album does with the files.
 
 ### Import a folder without people labels
 
@@ -296,15 +311,15 @@ A photo that has no capture date in its file and none from Photos fails at the a
 - The [album service](album-service.md) answers `/api/import/*` and `/api/uploads/*` and does the checks and event placement. See [http-api](../reference/http-api.md).
 - The [admin page](admin-page.md) is where held photos are settled.
 - The [Windows app](windows-app.md) speaks the same contract. Its source types differ.
-- `scripts/check-weekend.sh` and `scripts/check-resume.py` build the Swift code and run it against a disposable album (see [scripts and demo](scripts-and-demo.md)).
+- `scripts/check-weekend.sh`, `scripts/check-resume.py` and `scripts/check-videos.py` build the Swift code and run it against a disposable album (see [scripts and demo](scripts-and-demo.md)).
 
 ## Limits
 
 - macOS 14 or newer. Apple Photos imports need full Photos access. The app is experimental and relies on a non-public Photos database layout. It recognises two layouts of the face tables and stops on any other layout instead of guessing.
 - For Apple Photos, use the active System Photo Library. If up to 1% of visible stills are missing from the People index, the app leaves those photos out of every selection and shows the count on People and Preview. Refresh after Photos finishes indexing. More than 1% missing, no matching stills or no matching People cards stops the scan.
-- The index must hold at least one named card or unnamed group, or the scan stops with "No named people found in visible still photos".
-- 40 MB per file, 300 files per batch, JPEG, PNG, HEIC, HEIF or WebP. The app takes the limits from `GET /api/uploads/status`. A larger file or an unsupported format fails that photo with a message, not the whole run.
-- Known check: 2,000 photos per request.
+- For Apple photo imports the index must hold at least one named card or unnamed group, or the scan stops with "No named people found in visible still photos".
+- Photo limits are 40 MB per file, 300 files per batch, JPEG, PNG, HEIC, HEIF or WebP. The app takes the limits from `GET /api/uploads/status`. A larger file or an unsupported format fails that photo with a message, not the whole run.
+- The known check compares up to 2,000 source revisions per request.
 - Network request timeout 60 seconds. After a lost connection, the app retries reads, file transfers and finishing a batch after 1, 2, 4 and 8 seconds. A temporary gateway error (408, 502, 503 or 504) during upload, polling or finish uses the same retry schedule. Before repeating a file transfer the app asks which files the album received. Creating a batch is never retried automatically. Stop cancels the wait.
 - The optional search recognises a species. Someone else’s dog can match. Review extra matches privately in Admin under **Pet found by the app**. An older service without this hold cannot receive scan-only selections.
 - The size of a library for the demo is 18,632 fictional photos.
@@ -329,6 +344,8 @@ A photo that has no capture date in its file and none from Photos fails at the a
 | `Sources/AlbumCore/PeopleIndex.swift` | `PeopleIndex.read`, `memberPositions`, `ImportProblem` |
 | `Sources/AlbumCore/Transfer.swift` | `Transfer`, `ImportItem`, `PendingBatch`, `TransferProgress`, `AlbumClient.limits/create/send` |
 | `Sources/AlbumCore/Finish.swift` | `Transfer.complete`, `poll` |
+| `Sources/OurDays/VideoRules.swift`, `AppleVideos.swift` | Media choice, local PhotoKit inspection and current-version export |
+| `Sources/AlbumCore/FileVideos.swift`, `VideoImport.swift` | File checks, video preview, checkpoints and transfer |
 | `Sources/AlbumCore/Known.swift` | `AlbumClient.known`, `LibraryComparison` |
 | `Sources/AlbumCore/History.swift` | `History`, `HistoryFile` |
 | `Sources/AlbumCore/AlbumClient.swift` | `AlbumAddress`, `AlbumClient`, `AlbumInfo`, `Member`, `TransferError` |
@@ -338,10 +355,13 @@ A photo that has no capture date in its file and none from Photos fails at the a
 
 ## Tests that cover it
 
+`Sources/ImportChecks/VideoChecks.swift` generates a clip and tests Takeout, Live Photo pairs across ZIP parts, date limits, a lost reply, insufficient space, resuming from disk and a private receipt. `WizardChecks` exercises the video-only path without a Photos library.
+
 | Check | How to run | Covers |
 |---|---|---|
 | `ImportChecks` | `swift run ImportChecks` | Name changes on direct HTTPS, exact local matches, exclusions, retry, history, Undo and zero image requests. Takeout fixture, replacement Mac, interrupted repeat transfer, split and damaged archives, changed ZIP parts, scope of mixed exports, locked subfolder, date and zone, file changes and exact-copy vetoes. The rule table in `Fixtures/Import-Cases.json`, demo and refresh, two People index layouts and an unknown layout, byte identity of local copies, destination safety, face position and fingerprint helpers |
 | `WeekendChecks` | `bash scripts/check-weekend.sh`, with `--service` for the real album | Sending a fictional weekend: library IDs, exclusions, pets, members, dates, locations, batch limit, repeat run |
+| `VideoJourney` | `album/.venv/bin/python scripts/check-videos.py` | Photos and videos of an invented Takeout to a real album: stop and resume, repeat, a smaller copy from a second library |
 | `ResumeChecks` | `python3 scripts/check-resume.py` | Interrupting a 1,001 file transfer, resuming, and replaying |
 | Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | Preview, saved archive switch, partial checks, immediate Stop and Resume after a failed drive check with synthetic files |
 | Demo run | `swift run OurDays --verify-demo` (debug build) | Wizard steps in the demo |
