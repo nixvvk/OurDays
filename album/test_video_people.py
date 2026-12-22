@@ -104,9 +104,9 @@ class Review(VideoAlbum):
         with closing(self.store.connect()) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM video_face WHERE member=?', (a,)).fetchone()[0], 2)
         self.assertNotEqual(self.as_admin(PATH, dict(action='place', video=video, names=[a]))[0], 200)
-        request(action='teach', face=two['id'], member=b)
-        self.assertEqual(self.as_admin(PATH, dict(action='place', video=video, names=[a]))[0], 409)
-        request(action='place', video=video, names=sorted([a, b]))
+        self.assertTrue(one['needsTwo'])
+        self.assertEqual(self.as_admin(PATH, dict(action='place', video=video, names=[a, b]))[0], 409)
+        self.assertFalse(request(action='teach', face=two['id'], member=b)['faces'])
         self.assertNotEqual(self.as_admin(PATH, dict(action='place', video=video, names=sorted([a, b])))[0], 200)
 
 

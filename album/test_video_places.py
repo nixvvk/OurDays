@@ -196,6 +196,30 @@ class PlaceTests(Placing):
         self.settled(private, 'published')
         self.assertEqual((self.state(plain)[0], self.waiting()['few']), ('similar', 1))
 
+    def test_second_distinct_confirmation_places_the_video_once(self):
+        from hosting import video_people as vp
+        from test_video_people import PATH, vector
+        batch = self.new_batch(library='LIB-2', minimumMembers=2)
+        video = self.ready(where=HOME, batch=batch)
+        self.added(self.finish(batch=batch, members=[], recognize=True), 0, 0, 1, 0)
+        with closing(self.store.connect()) as db, db:
+            vp.save(db, video, [(1, 100, vector(1), b'a', 1), (2, 200, vector(2), b'b', 2)])
+        first, second = self.admin(PATH)[1]['faces']
+        def confirm(face, member):
+            return self.admin(PATH, dict(action='teach', face=face['id'], member=member))[0]
+        self.assertEqual(confirm(first, self.member), 200)
+        self.assertEqual(confirm(second, self.member), 200)
+        self.assertEqual(self.where(video), [])
+        self.assertEqual(self.waiting()['few'], 1)
+        self.assertEqual(confirm(second, self.other), 200)
+        self.assertIn(self.state(video)[0], ('ready', 'published'))
+        self.settled(video, 'published')
+        event, = self.where(video)
+        item, = event['photos']
+        self.assertEqual(set(item['people']), {uploads.MEMBERS[self.member], uploads.MEMBERS[self.other]})
+        self.assertEqual(self.waiting()['few'], 0)
+        self.assertFalse(video_places.place_next(self.store))
+
     def test_a_pet_alone_is_enough(self):
         video = self.ready(where=HOME)
         self.added(self.finish(members=[], pet=True), 1, 0, 0, 0)

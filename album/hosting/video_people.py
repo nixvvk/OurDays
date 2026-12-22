@@ -241,16 +241,25 @@ def names_for(db, video):
     return sorted(names)
 
 
+def needs_two(db, video):
+    return bool(db.execute('SELECT 1 ' + WAITING +
+                           " AND f.id=? AND json_extract(b.payload,'$.import.minimumMembers')=2", (video,)).fetchone())
+
+
+def confirmed(db, video):
+    return sorted({name for name, in db.execute('SELECT member FROM video_face WHERE video=?', (video,)) if name})
+
+
 def place(db, video, members, approved):
     if not isinstance(video, str):
         raise ValueError('Invalid request')
     row = db.execute('SELECT f.details,b.payload ' + WAITING + ' AND f.id=?', (video,)).fetchone()
     if not row:
         raise FileExistsError
-    names = names_for(db, video)
+    minimum = json.loads(row[1]).get('import', {}).get('minimumMembers', 1)
+    names = confirmed(db, video) if minimum == 2 else names_for(db, video)
     if names != approved:
         raise FileExistsError
-    minimum = json.loads(row[1]).get('import', {}).get('minimumMembers', 1)
     if not set(names).issubset(members) or len(names) < max(1, minimum):
         raise ValueError('Invalid request')
     details = json.loads(row[0])
@@ -259,7 +268,7 @@ def place(db, video, members, approved):
     db.execute("UPDATE video_files SET status='ready',details=? WHERE id=?", (json.dumps(details), video))
 
 
-def teach(db, key, member):
+def teach(db, key, member, members):
     if type(key) is not int:
         raise ValueError('Invalid request')
     row = db.execute("""SELECT video,published,member,coalesce(question,track) FROM video_face JOIN review_video USING(video)
@@ -270,7 +279,13 @@ def teach(db, key, member):
     db.execute('UPDATE main.video_face SET member=? WHERE video=? AND coalesce(question,track)=?',
                (member or None, video, group))
     if not published:
-        return
+        if needs_two(db, video):
+            names = confirmed(db, video)
+            if len(names) >= 2 and set(names).issubset(members):
+                place(db, video, members, names)
+                db.execute('DELETE FROM review_video WHERE video=?', (video,))
+                return True
+        return False
     # Change only the labels on the existing timeline entry, never regroup a published video.
     remaining = {name for name, in db.execute('SELECT member FROM video_face WHERE video=?', (video,))}
     for ident, raw in db.execute('SELECT id,payload FROM upload_timeline'):
@@ -324,6 +339,7 @@ def summary(db, members, offset, reader, selected, results):
     for row in db.execute(fields + 'WHERE id IN (' + representatives + ') ORDER BY video,track LIMIT ? OFFSET ?', (PAGE, offset)):
         info = face_info(row)
         info['published'] = bool(db.execute('SELECT published FROM review_video WHERE video=?', (info['video'],)).fetchone()[0])
+        info['needsTwo'] = not info['published'] and needs_two(db, info['video'])
         info['automatic'] = automatic(db, row[0])
         info['names'] = names_for(db, info['video'])
         result['faces'].append(info)
@@ -349,10 +365,12 @@ def request(admin, payload):
         if member and member not in members:
             raise ValueError('Invalid member')
         review_scope(store, db)
+        placing = action == 'place'
         if action == 'teach':
-            teach(db, key, member)
+            placing = teach(db, key, member, members)
         elif action == 'place':
             place(db, payload.get('video'), members, payload.get('names'))
+            db.execute('DELETE FROM review_video WHERE video=?', (payload['video'],))
         elif action == 'start' and member:
             start(db, member)
         elif action == 'answer' and member:
@@ -364,6 +382,6 @@ def request(admin, payload):
         elif action != 'list':
             raise ValueError('Invalid request')
         result = summary(db, members, offset, reader, member, payload.get('results') is True)
-    if action == 'place':
+    if placing:
         store.videos.wake.set()
     return result

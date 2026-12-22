@@ -224,7 +224,7 @@ Training has separate entries for **People** and **Pets**. People needs the opti
 
 In Results, start a [separate video check](recognition.md#video-tracks) for a person when enough new matches are available. Answer Yes, No or Not sure. A passed photo check never turns on video names. After a successful video check, turn on names for that person if you want to use them on the checked group. You can turn them off again. Changing teaching examples resets video checks.
 
-In Teach, **Add this video to the album** shows all saved names for confirmation. A two-person import needs two different people. The video stays private until you confirm and the album places it in an event. Teaching examples stay with their videos after placement.
+In Teach, **Add this video to the album** shows all saved names for confirmation. For an import that requires two people, saving the second distinct name sends the video straight to event placement. Repeated appearances of one person count once. Teaching examples stay with their videos after placement.
 
 **Teach** opens the main rounds. After those rounds, the next visit opens **Results**. Choose **Teach** to continue with optional groups. The old Find a relative link opens **All groups**. Select a suggested name or **No name yet** there.
 
