@@ -41,7 +41,7 @@ A family member opens the album address on a phone or computer, finds an event, 
 1. **Person:** opens the Our Days app on the TV. **System:** the launcher checks the album is reachable and opens the TV page. If not, it says "The album is not reachable"; OK retries.
 2. **Person:** presses Up from the year row to the filter row, moves to a name with Left and Right, and presses OK. **System:** keeps only photos of that person. OK on more names adds them. "Only together" keeps photos with exactly those people.
 3. **Person:** presses Down to the year row and chooses a year, "All years" or "★ Surprise me". "Trips" in the filter row shows trips across all years.
-4. **Person:** presses Down to the grid, moves to an event and presses OK. **System:** plays the event and the events after it. OK pauses. Left and Right step. Back returns to the grid.
+4. **Person:** presses Down to the grid, moves to an event and presses OK. **System:** plays the event and the events after it. OK pauses. Left and Right step. Back returns to the grid. On a video, OK plays it with sound and Back leaves it.
 5. **Person:** presses "↻ Refresh" after photos were added or hidden. **System:** reloads the years, edits and people. The TV also refreshes when it wakes.
 
 ### Mark a favourite
@@ -111,6 +111,7 @@ sequenceDiagram
 | Prepare a download | `POST /api/download` | `Downloads.prepare` (`hosting/downloads.py`) |
 | Fetch the zip | `GET /api/download/<token>` | `Downloads.files`, `zip_stream`, `print_copy` |
 | One photo | `GET /api/download/photo/<id>` | `Downloads.photo`, `print_copy` |
+| Play a video on the TV | `GET /api/upload-media/<id>/play` | `Videos.play`; `album/dist/tv-video.js` |
 | TV data | `/api/library`, year addresses, `/api/album-edits`, `/api/settings` | `album/dist/tv.js` |
 | Play a video | `GET /api/upload-media/<id>/play` | `Videos.play`; `album/dist/album-video.js` |
 | Page logic | n/a | `album/dist/album-download.js`: `start`; `album/dist/app.js`: `toggleFavourite`, `loadFavourites`; `album/dist/tv.js`: `play`, `changeFilter` |

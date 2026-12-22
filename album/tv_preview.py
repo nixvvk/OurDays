@@ -12,7 +12,7 @@ import album_config
 PASS=re.compile(
  r'/(?:api/library(?:/year/(?:[0-9]{4}|unknown)|/trips)?|api/settings(?:\.js)?|api/album-edits|api/health'
  r'|api/on-this-day|api/highlights(?:/[a-f0-9]{16}(?:/audio/[a-f0-9]{32}|/video)?)?'
- r'|api/upload-media/[A-Za-z0-9_-]+/(?:full|preview|thumb)|media/[a-f0-9-]+\.jpg)')
+ r'|api/upload-media/[A-Za-z0-9_-]+/(?:full|preview|thumb|play)|media/[a-f0-9-]+\.jpg)')
 PAGES={'/index.html','/uk.html'}
 class Preview(SimpleHTTPRequestHandler):
  def __init__(self,*args,**kwargs):super().__init__(*args,directory=str(ROOT/'dist'),**kwargs)
@@ -28,7 +28,7 @@ class Preview(SimpleHTTPRequestHandler):
   if re.fullmatch(r'/api/on-this-day[?]date=[0-9-]{10}',self.path):path=self.path
   request=urllib.request.Request(self.server.album_url+path)
   # Forward only a media range. The album decides what the family can still see on every read.
-  if '/audio/' in path and self.headers.get('Range'):
+  if ('/audio/' in path or path.endswith('/play')) and self.headers.get('Range'):
    request.add_header('Range',self.headers['Range'])
   try:response=urllib.request.urlopen(request,timeout=20)
   except urllib.error.HTTPError as error:

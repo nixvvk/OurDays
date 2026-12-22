@@ -3,7 +3,7 @@ title: TV page and Samsung launcher
 summary: What the read-only TV page shows, how the remote works, what never appears there, and how the Samsung launcher connects a TV to the home album.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/tv.html, album/dist/tv.js, album/dist/on-this-day.js, album/dist/highlight-player.js, album/dist/highlight-player.css, album/dist/tv.css, album/dist/theme-tv.css, album/tv_preview.py, tv/index.html, tv/launch.js, tv/launch.css, tv/config.xml, tv/README.md, scripts/stage-tv.py, scripts/test-tv-stage.py, scripts/test-tv-launch.cjs, scripts/check-tv-browser.py, album/test_tv.cjs, album/test_theme_tokens.cjs, album/test_tv_themes.cjs, docs/TV-platforms.md, docs/TV-testing.md, docs/guides/build-a-tv-app.md]
+sources: [album/dist/tv.html, album/dist/tv.js, album/dist/tv-video.js, album/dist/album-video.js, album/dist/on-this-day.js, album/dist/highlight-player.js, album/dist/highlight-player.css, album/dist/tv.css, album/dist/theme-tv.css, album/tv_preview.py, tv/index.html, tv/launch.js, tv/launch.css, tv/config.xml, tv/README.md, scripts/stage-tv.py, scripts/test-tv-stage.py, scripts/test-tv-launch.cjs, scripts/check-tv-browser.py, album/test_tv.cjs, album/test_tv_video.cjs, album/test_theme_tokens.cjs, album/test_tv_themes.cjs, docs/TV-platforms.md, docs/TV-testing.md, docs/guides/build-a-tv-app.md]
 verified: cff8d0b
 ---
 
@@ -16,6 +16,7 @@ The TV page (`/tv.html` on the home album) is a read-only view made for a remote
 - Lists events as cards, newest first, for one year or for all years.
 - Filters to trips only, and by people groups (Family, Relatives, Friends, Pets) as the album does: Friends start off, photos without people stay in, and Down on a group opens its people for the remote. A mode button switches between "By groups", "Only selected" and "Only together". The choice is saved on that TV and shared with the album page opened in a browser on the same TV.
 - Plays a slideshow of an event and the events after it, with a title card at the start of each event.
+- Plays the videos of an event with sound when the person presses OK (see "Videos").
 - Offers "Surprise me", which picks an event and plays it.
 - The last button in the filter row switches between English and Ukrainian on this TV. It remembers the choice locally. A link ending in `/tv.html?lang=uk` or `?lang=en` overrides that choice for this visit. With no preference the album source language is used.
 - Reloads the album when the person presses "Refresh" or when the TV wakes, applying the family's chosen design template (`Light` calm light menus, `Dark` dark menus, or `Christmas` dark menus with gold accents, a fir branch and a still row of warm lights; slideshows always stay black with no decoration and zero running animations).
@@ -84,14 +85,15 @@ Press Up from the top of the event grid to reach Highlights. Move left or right 
 
 | Key | In the browse screen | In the slideshow |
 |---|---|---|
-| Left, Right | Move along the row or the grid. In the year row they also change the year, so the grid follows. | Previous or next photo |
+| Left, Right | Move along the row or the grid. In the year row they also change the year, so the grid follows. | Previous or next photo. In a playing video, 10 seconds back or forward |
 | Up | In the grid, up one row; from the first row to the year row. From the year row to the filter row. | Nothing |
 | Down | In the grid, down one row (the last row's key goes to the last card). From the filter row to the year row; from the year row to the grid. | Nothing |
-| OK (Enter, Space) | Filter row: apply the filter. Year row: open the grid, or on "★ Surprise me" start one; on a failed load, retry. Grid: play from that event. | Pause or continue |
-| Back | Grid to year row; filter row to year row; year row exits the app on a Samsung TV | Stop and return to the grid |
-| Play/Pause key | Start a repeating show in Highlights | Pause or continue |
+| OK (Enter, Space) | Filter row: apply the filter. Year row: open the grid, or on "★ Surprise me" start one; on a failed load, retry. Grid: play from that event. | Pause or continue. On the picture of a video, play it |
+| Back | Grid to year row; filter row to year row; year row exits the app on a Samsung TV | Stop and return to the grid. In a video, return to its picture |
+| Play/Pause key | Start a repeating show in Highlights | Same as OK |
+| Rewind, Fast forward | Nothing | In a playing video, 10 seconds back or forward |
 
-The Back key is recognised as the Samsung back key (`10009`), `XF86Back`, Escape, Backspace and key code `461`. The play/pause key is recognised as `10252`, `415`, `19` and `MediaPlayPause`; the page registers these media keys with the TV. A mouse or touch also works: clicking a filter, year or card does what OK does, and in the slideshow the left quarter of the screen goes back, the right quarter forward and the middle pauses.
+The Back key is recognised as the Samsung back key (`10009`), `XF86Back`, Escape, Backspace and key code `461`. The play/pause key is recognised as `10252`, `415`, `19` and `MediaPlayPause`, rewind as `412` and `MediaRewind`, fast forward as `417` and `MediaFastForward`; the page registers these media keys with the TV. Holding OK or Back in the slideshow counts as one press. A mouse or touch also works: clicking a filter, year or card does what OK does, and in the slideshow the left quarter of the screen goes back, the right quarter forward and the middle pauses.
 
 ### Filters
 
@@ -112,6 +114,17 @@ The line with the counts names photos and videos ("2 events · 8 photos, 1 video
 - Photos cross-fade. The next photo is loaded ahead. A photo that fails to load is skipped.
 - After the last photo of the last listed event the slideshow stops and returns to the grid. It continues into the following events of the grid otherwise.
 - "Surprise me": with no filter and a single year open, picks a year weighted by its number of events, then an event with at least five photos if there is one. With a filter, or with "All years" open, it picks from the events that are shown.
+
+### Videos
+
+A video lies among the photos of its event. In the slideshow it shows its picture for the same 6 seconds, with a play sign, its length and "OK to play".
+
+- OK or Play starts it with sound. Nothing of the video is loaded before that, and there is never more than one player.
+- OK pauses and continues. Left and Right move 10 seconds. Holding the key moves the time on the screen, and the video follows when the key rests. The time and the progress bar show for 3 seconds after a press, and all the time during a pause.
+- Back returns to the picture, and so does the end of the video. The next photo then waits until the person presses Right. After that the slideshow goes on.
+- When a video cannot play, or has not started after 30 seconds, "This video cannot be played right now." shows for 4 seconds and the next photo opens.
+- Leaving a video in any way ends its transfer and removes the player. Going to another app on the TV does so too.
+- Highlights do not play videos.
 
 ### Wake and refresh
 
@@ -160,12 +173,14 @@ The widget asks for two privileges: `internet` and `tv.inputdevice`. Background 
 
 - It reads the [album service](album-service.md) through the public read routes (see the [HTTP API reference](../reference/http-api.md)). It uses the same year data and edits as the [album pages](album-pages.md), and the same `album-core.js` and `family-filter.js` code.
 - Decisions on the [admin page](admin-page.md) reach the TV through the edits and the year data: hide, remove, restore and stack choices.
-- `refresh_static_frontend.py` builds `tv.html`, `tv.js` and `tv.css` into the site (see [Album pages](album-pages.md)).
-- `album/tv_preview.py` serves `dist/` on a computer and passes family read requests to the album service. It supports Trips, Old photos and Highlights, including music. It also passes approved MP4 downloads for the album pages. It never forwards administrator requests.
+- `refresh_static_frontend.py` builds `tv.html`, `tv.js`, `tv-video.js` and `tv.css` into the site (see [Album pages](album-pages.md)).
+- `album/tv_preview.py` serves `dist/` on a computer and passes family read requests to the album service. It supports Trips, Old photos and Highlights, including music. It also passes the videos of events, and approved MP4 downloads for the album pages. It never forwards administrator requests.
 - [Watch and share](../flows/watch-and-share.md) follows a family through the TV.
 
 ## Limits
 
+- Playing videos was tried only in Chrome on a computer, with the keys of a remote. No TV has played one yet.
+- The page needs a TV browser with Chromium 80 or newer. A test keeps newer JavaScript out of its scripts.
 - Tested on one Samsung TV running Tizen 10.0. The physical remote was checked on version 1.0.2. Other models, other brands and other remotes are untested.
 - That TV rejected a home certificate authority and a `.local` name. A certificate from a public authority worked, and so did a plain HTTP address on the home network (which is unencrypted).
 - A TV that cannot resolve or trust the album address cannot open it. The Mac's trust does not carry over.
@@ -182,6 +197,7 @@ The widget asks for two privileges: `internet` and `tv.inputdevice`. Background 
 | Page | `album/dist/tv.html`, `album/dist/tv.css`, `album/dist/theme-tv.css`, `album/dist/tv.js` |
 | Pure logic | `tv.js` exports `visibleEvents`, `moveInGrid`, `dateRange`, `keyName` (as `TvCore`) |
 | Screens and keys | `tv.js`: `browseKey`, `playerKey`, `play`, `show`, `surprise`, `changeFilter`, `memoryCard`, `start`, `resume` |
+| Videos | `album/dist/tv-video.js`: `open`, `key`, `close`; `tv.js`: `sign`, `playVideo`; the badge, the words and `release` from `album/dist/album-video.js` |
 | Launcher | `tv/index.html`, `tv/launch.js`, `tv/launch.css`, `tv/config.xml` |
 | Staging | `scripts/stage-tv.py`: `album_origin`, `stage`, `unsigned` |
 | Desktop preview | `album/tv_preview.py` |
@@ -189,6 +205,7 @@ The widget asks for two privileges: `internet` and `tv.inputdevice`. Background 
 ## Tests that cover it
 
 - `album/test_tv.cjs`: removed events and hidden photos never shown, newest first, grid movement, date ranges, key mapping, trips and people filters, filter before stacking, untagged photos.
+- `album/test_tv_video.cjs`: nothing of a video loads before OK, every way out ends the transfer, the keys, a video that cannot play, the slideshow waits afterwards, both languages.
 - `album/test_theme_tokens.cjs`, `album/test_tv_themes.cjs`: every colour in `album/dist/tv.css` and `theme-tv.css` comes from named custom properties with at least 4.5:1 contrast for sofa readability, zero running animations, and an untouched dark slideshow player.
 - `scripts/test-tv-stage.py`: the accepted and refused origins, the single origin in the package, only widget files.
 - `scripts/test-tv-launch.cjs`: the launcher's navigation, retry, failure message and Back.

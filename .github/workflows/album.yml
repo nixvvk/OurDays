@@ -77,7 +77,7 @@ jobs:
         run: python ../scripts/test-support-report.py
       - name: Page and script tests
         if: matrix.suite != 'installer'
-        run: node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_setup_code.cjs test_welcome.cjs test_admin_videos.cjs test_on_this_day.cjs test_album_video.cjs test_album_download.cjs test_tv.cjs test_admin_tokens.cjs test_theme_tokens.cjs test_dark_theme.cjs test_christmas_theme.cjs test_tv_themes.cjs
+        run: node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_setup_code.cjs test_welcome.cjs test_admin_videos.cjs test_on_this_day.cjs test_album_video.cjs test_album_download.cjs test_tv.cjs test_tv_video.cjs test_admin_tokens.cjs test_theme_tokens.cjs test_dark_theme.cjs test_christmas_theme.cjs test_tv_themes.cjs
       - name: Service tests
         if: matrix.suite != 'installer'
         # Strict: reading or writing text without naming its encoding is an error, because on Windows the default is not UTF-8.

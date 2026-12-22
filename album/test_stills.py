@@ -3,10 +3,12 @@ from contextlib import closing, suppress
 import io
 import json
 import sqlite3
+import threading
 import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
+import urllib.request
 import zipfile
 
 from PIL import Image
@@ -89,6 +91,18 @@ class FeatureTests(VideoAlbum):
             db.execute("DELETE FROM upload_events WHERE id='event'")
         covers = {event['id']: event['cover'] for event in self.request('/api/library/year/2020')[1]['events']}
         self.assertEqual(covers, {'event': 'photo-a', 'only-a-video': KEY})
+
+    def test_the_tv_preview_passes_a_part_of_a_video_on(self):
+        import tv_preview
+        with tv_preview.ThreadingHTTPServer(('127.0.0.1', 0), tv_preview.Preview) as preview:
+            preview.album_url = self.url
+            threading.Thread(target=preview.serve_forever, args=(.02,), daemon=True).start()
+            try:
+                ask = urllib.request.Request(f'http://127.0.0.1:{preview.server_port}{self.item["play"]}', headers={'Range': 'bytes=1-2'})
+                with urllib.request.urlopen(ask, timeout=10) as answer:
+                    self.assertEqual((answer.status, answer.read(), answer.headers['Content-Range']), (206, b'op', 'bytes 1-2/4'))
+            finally:
+                preview.shutdown()
 
     def test_counts_say_how_many_are_videos(self):
         year = lambda: next(y for y in self.request('/api/library')[1]['years'] if y['year'] == '2020')
