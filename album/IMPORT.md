@@ -259,7 +259,7 @@ The album compares the whole file with `sha256` in the background, one video at 
 The code of an `error`:
 
 - `checksum`: the bytes are not the ones the app named. `storage`: the album could not read or save the file. For both, the app starts the transfer again with the same `client`. The answer has a new `video` and `offset` 0.
-- `format`: not a MOV or MP4 video of at least half a second. `unreadable`: the video is damaged, or three tries to make its copy failed. The app does not send this file again.
+- `format`: not a MOV or MP4 video of at least half a second. `unreadable`: the video is damaged. `failed`: three tries to make its copy did not work on this computer, which can be too slow or have too little memory. The app does not send these files again by itself.
 
 Finish and the background queue take the same request as for photos, and the list keeps the name `photos`. Both answer `400` while a video of the batch is still `receiving`. Finish also waits for the checks. The queue takes the batch as soon as every video has arrived and finishes it after the checks. A batch that was finished or queued takes no more videos.
 

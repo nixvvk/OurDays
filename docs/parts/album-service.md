@@ -237,7 +237,8 @@ Not announced to apps yet. A thread of its own (`Videos.worker`) takes one video
 - **Poster:** the first frame of the first 10 seconds that is neither nearly black nor blurred, in the three sizes of a photo.
 - **Copy for watching:** H.264 and AAC in MP4, at most 1080 pixels on the short side, 1920 on the long side and 30 frames a second, about 60 MB a minute at most. It starts before it has loaded in full. It carries no tag, data track, subtitle or chapter of the original.
 - **HDR** becomes normal colour. When FFmpeg lacks the filters for that (`no-hdr`), the copy is paler and `details.pale` says so.
-- **Failures:** three tries, then `error`. A full disk, a busy database and a missing FFmpeg are not the fault of a video, so it waits without a limit.
+- **Memory:** FFmpeg gets at most 4 threads for each step, and 2 when the computer or the container has less than 4 GB. Each thread holds pictures of its own.
+- **Failures:** three tries, then `error` with the code `failed`. A full disk, a busy database and a missing FFmpeg are not the fault of a video, so it waits without a limit.
 - **Afterwards** the video stays `queued`, and no page gets its poster or copy. The check of its pictures for private things is not built yet.
 
 ## Limits

@@ -187,7 +187,7 @@ These separate SQLite files live next to the main database (or inside `recogniti
 | `received` | All bytes are here. The thread of `hosting/videos.py` compares the file with `sha256`. |
 | `queued` | The file is right. It waits for its copy, or, with `details.made`, for the check of its pictures, which does not exist yet. |
 | `processing` | The thread makes the poster and the copy for watching. After a stop it begins again. |
-| `error` | `details.code`: `checksum` (the file is not the one that was announced), `storage` (it is gone, or could not be read or saved), `format` (not a MOV or MP4 video) or `unreadable` (damaged). The file is removed. After the first two the sender can start again. |
+| `error` | `details.code`: `checksum` (the file is not the one that was announced), `storage` (it is gone, or could not be read or saved), `format` (not a MOV or MP4 video), `unreadable` (damaged) or `failed` (three tries to make its copy did not work on this computer). The file is removed. After the first two the sender can start again. |
 
 `duplicate` and `removed` can come at the start of a transfer or after its last byte, when the same bytes are on the album or were deleted for good. Then no file is kept. A backup leaves out rows that are `receiving`, `received`, `queued` or `processing`, because it does not hold their bytes.
 
