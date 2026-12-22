@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import shlex
 import shutil
 import subprocess
 import sys
@@ -23,18 +24,60 @@ from recognition.models import MODELS
 
 LOCK = HERE / "workers.lock"
 BASE = HERE.parent / "scripts/home_service/requirements.lock"
+PYTHONS = (3, 12), (3, 13), (3, 14)
 
 
 def supported(system, cpu, python, release, bits, free_threaded):
     """Where every pinned package of workers.lock has a wheel. Check this again when a pin changes; ONNX Runtime and
     OpenCV set the limits. The album itself also runs elsewhere, with --manual-readers."""
-    if bits != 64 or free_threaded or python not in ((3, 12), (3, 13), (3, 14)):
+    if bits != 64 or free_threaded or python not in PYTHONS:
         return False
     if system == "win32":
         return cpu in ("amd64", "x86_64")
     if system == "darwin":
         return release >= (15,) and (cpu == "arm64" or (cpu == "x86_64" and python <= (3, 13)))
     return system == "linux" and cpu in ("x86_64", "aarch64") and release >= (2, 28)
+
+
+def other_python(versions):
+    """The start of a command for the newest of these versions on this computer, or None. Nothing is installed."""
+    if sys.platform == "win32":
+        try:
+            listed = subprocess.run(["py", "--list"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                    timeout=20).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
+        tags = {line.split()[0].removeprefix("-V:").removeprefix("-") for line in listed.splitlines() if line.strip()}
+        return next((["py", f"-3.{minor}"] for _, minor in reversed(versions)
+                     if tags & {f"3.{minor}", f"3.{minor}-64", f"3.{minor}[-64]"}), None)
+    return next(([f"python3.{minor}"] for _, minor in reversed(versions) if shutil.which(f"python3.{minor}")), None)
+
+
+def wrong_python(versions):
+    """What to do when only the Python version is wrong: the same command, ready to copy, or where to get a Python."""
+    names = [f"{major}.{minor}" for major, minor in versions]
+    running, last = "{}.{}".format(*sys.version_info), names.pop()
+    wanted, needed = (f"{', '.join(names)} {word} {last}" if names else last for word in ("or", "або"))
+    english = f"This is Python {running}. The readers need {wanted}."
+    ukrainian = f"Це Python {running}. Зчитувачам потрібен {needed}."
+    other = other_python(versions)
+    if not other:
+        english += " Install one from https://www.python.org/downloads/ and run this command again with it."
+        ukrainian += " Встановіть його з https://www.python.org/downloads/ і повторіть цю команду з ним."
+    else:
+        quoted = subprocess.list2cmdline if sys.platform == "win32" else shlex.join
+        if sys.prefix != sys.base_prefix:
+            # The environment belongs to the wrong Python: it has to be made again first.
+            command = quoted([*other, "-m", "venv", "--clear", sys.prefix])
+            english += " Make the environment again with this command, then repeat the last one:"
+            ukrainian += " Створіть середовище заново цією командою, а потім повторіть попередню:"
+        else:
+            command = quoted([*other, *sys.orig_argv[1:]])
+            english += " Run this instead:"
+            ukrainian += " Виконайте натомість:"
+        ukrainian += f"\n\n    {command}\n"
+    return (f"{english}\n{ukrainian}\nOr add --manual-readers to provide the readers yourself. "
+            "/ Або додайте --manual-readers, щоб надати зчитувачі самостійно.")
 
 
 def check_platform():
@@ -48,12 +91,17 @@ def check_platform():
         # The interpreter decides which wheels fit, not the processor: x64 Python also runs on ARM.
         cpu = sysconfig.get_platform().lower().removeprefix("win-")
     release = tuple(int(part) for part in version.split(".")[:2] if part.isdigit())
-    if sys.implementation.name != "cpython" or not supported(
-            sys.platform, cpu, tuple(sys.version_info[:2]), release, sys.maxsize.bit_length() + 1,
-            bool(sysconfig.get_config_var("Py_GIL_DISABLED"))):
-        raise ValueError("The local readers have no packages for this computer or Python version. Use CPython 3.12 on a "
-                         "system named in SETUP.md, or add --manual-readers. / Для цього комп’ютера або версії Python "
-                         "немає пакетів зчитувачів. Скористайтеся CPython 3.12 або додайте --manual-readers.")
+    def fits(python):
+        return sys.implementation.name == "cpython" and supported(
+            sys.platform, cpu, python, release, sys.maxsize.bit_length() + 1,
+            bool(sysconfig.get_config_var("Py_GIL_DISABLED")))
+    if not fits(tuple(sys.version_info[:2])):
+        others = [python for python in PYTHONS if fits(python)]
+        if others:
+            raise ValueError(wrong_python(others))
+        raise ValueError("The local readers have no packages for this computer or this kind of Python. Use 64-bit CPython 3.12 on a "
+                         "system named in SETUP.md, or add --manual-readers. / Для цього комп’ютера або такого Python "
+                         "немає пакетів зчитувачів. Скористайтеся 64-бітним CPython 3.12 або додайте --manual-readers.")
 
 
 def sources():

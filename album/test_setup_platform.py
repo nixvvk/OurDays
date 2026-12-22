@@ -39,6 +39,41 @@ class SetupPlatformTests(unittest.TestCase):
             setup.main()
         install.assert_called_once()
 
+    def refusal(self, platform="linux", argv=(), prefix="/usr", **found):
+        """What a person with Python 3.15 reads, on a computer that is right otherwise."""
+        listed = subprocess.CompletedProcess([], 0, stdout=found.get("listed", ""))
+        with patch.object(setup.sys, "version_info", (3, 15, 0)), patch.object(setup.sys, "platform", platform), \
+                patch.object(setup, "supported", side_effect=lambda system, cpu, python, *_: python in setup.PYTHONS), \
+                patch.object(setup.platform, "libc_ver", return_value=("glibc", "2.41")), \
+                patch.object(setup.sysconfig, "get_config_var", return_value=0), \
+                patch.object(setup.sysconfig, "get_platform", return_value="win-amd64"), \
+                patch.object(setup.sys, "orig_argv", ["python3", *argv]), patch.object(setup.sys, "prefix", prefix), \
+                patch.object(setup.sys, "base_prefix", "/usr"), patch.object(subprocess, "run", return_value=listed), \
+                patch.object(setup.shutil, "which", side_effect=lambda name: name if name in found.get("path", ()) else None):
+            with self.assertRaises(ValueError) as stopped:
+                setup.check_platform()
+        text = str(stopped.exception)
+        self.assertTrue(text.startswith("This is Python 3.15. The readers need 3.12, 3.13 or 3.14."), text)
+        self.assertGreater(text.index("--manual-readers"), text.index("Зчитувачам потрібен 3.12, 3.13 або 3.14."))
+        return text
+
+    def test_a_wrong_python_version_gives_the_same_command_with_one_that_works(self):
+        command = ["scripts/album-service.py", "install", "--folder", "My album"]
+        self.assertIn("\n    python3.13 scripts/album-service.py install --folder 'My album'\n",
+                      self.refusal(argv=command, path=("python3.12", "python3.13")))
+        for listed in (" -V:3.15 *        Python 3.15 (64-bit)\n -V:3.14          Python 3.14 (64-bit)\n",
+                       "Tag           Name           Managed By  Version  Alias\n3.14[-64]     Python 3.14.2  PythonCore  3.14.2\n"):
+            self.assertIn('\n    py -3.14 scripts/album-service.py install --folder "My album"\n',
+                          self.refusal("win32", command, listed=listed))
+        # In the environment of the setup guide the environment itself has the wrong Python.
+        self.assertIn("\n    python3.12 -m venv --clear /made-up/.venv\n",
+                      self.refusal(argv=["setup_readers.py"], prefix="/made-up/.venv", path=("python3.12",)))
+
+    def test_a_wrong_python_version_says_where_to_get_one_that_works(self):
+        for text in (self.refusal(), self.refusal("win32", listed=" -V:3.15 *  Python 3.15\n -V:3.14-32  Python 3.14 (32-bit)\n")):
+            self.assertIn("https://www.python.org/downloads/", text)
+            self.assertNotIn("\n    ", text)
+
     def test_reader_files_are_saved_without_installing_and_used_without_network(self):
         data = b"fictional model"
         digest = hashlib.sha256(data).hexdigest()
