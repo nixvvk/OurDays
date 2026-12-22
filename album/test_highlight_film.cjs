@@ -106,7 +106,8 @@ for(const lang of ['','.uk'])test('the editor marks videos and counts them apart
  const src=fs.readFileSync('dist/highlight-editor'+lang+'.js','utf8'),uk=!!lang;
  const part=src.slice(src.indexOf(' const mark='),src.indexOf(' let visit=0'))+src.slice(src.indexOf(' function itemCard('),src.indexOf(' // While a video is made'));
  const words={photo:uk?'фото':'photos',video:uk?'відео':'videos'},count=(n,type)=>n+' '+words[type];
- const ctx={esc:String,fmt:String,button:(action,label)=>label,Locale:{content:String,count},photoWord:n=>count(n,'photo'),trackTime:n=>'0:'+String(Math.round(n)).padStart(2,'0')};
+ const Locale={content:String,locale:'en-GB',count};
+ const ctx={AdminCounts:vm.runInNewContext(fs.readFileSync('dist/admin-counts.js','utf8')+'AdminCounts',{Locale}),esc:String,fmt:String,button:(action,label)=>label,Locale,trackTime:n=>'0:'+String(Math.round(n)).padStart(2,'0')};
  vm.runInNewContext(part+';this.itemCard=itemCard;this.strip=strip;this.itemWords=itemWords',ctx);
  const still={photo:'p',thumb:'/p',date:'2020'},clip={...still,photo:'v',media:'video',seconds:10};
  assert.match(ctx.itemCard(clip,0,'',2),uk?/Дивитися з цього відео.*Відео · 0:10/s:/Watch from this video.*Video · 0:10/s);

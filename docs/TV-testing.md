@@ -24,7 +24,7 @@ node --test scripts/test-tv-launch.cjs album/test_tv.cjs
 python3 scripts/check-tv-browser.py
 ```
 
-The browser check uses an isolated Chrome profile and two temporary loopback ports. Set `CHROME` to an existing Chrome executable if it is outside the standard macOS location. The fixture has two fictional trips and a home day across two years, with the app icon as the only picture. Check that changing years, the person selection, exact matching and Surprise me all respect the same filters. No TV, real library, network share or Samsung account is needed for these checks.
+The browser check uses an isolated Chrome profile and two temporary loopback ports. Set `CHROME` to an existing Chrome executable if it is outside the standard macOS location. The fixture has two fictional trips and a home day across two years, with the app icon as the only picture. Check that changing years, the person selection, exact matching and Surprise me all respect the same filters. No TV, real library, network share or Samsung account is needed for these checks. The check takes a few seconds and also runs in CI. When it fails, it names the step where the page stopped. It also fails when the page asks for an address that the fixture does not answer, so a new request of the TV page needs an answer in the fixture.
 
 The offline case drops the first network probe and checks the rendered foreground, background and retry instructions. Keep the launcher CSS and JavaScript in separate files. The Tizen 10 widget blocked inline styles, leaving black text on a black screen. With the server available the second case checks navigation, playback, pause and Back.
 

@@ -6,7 +6,7 @@ name: Album tests
 
 on:
   pull_request:
-    paths: ['album/**', 'scripts/*support-report.py', 'scripts/*album-service.py', 'scripts/test-service-*.py', 'scripts/home_service/**', 'scripts/*run-tests.py', 'scripts/test_run_tests.py', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
+    paths: ['album/**', 'scripts/*support-report.py', 'scripts/*album-service.py', 'scripts/test-service-*.py', 'scripts/home_service/**', 'scripts/*run-tests.py', 'scripts/test_run_tests.py', 'scripts/check-tv-browser.py', 'scripts/stage-tv.py', 'tv/**', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
   push:
     branches: [main]
   workflow_dispatch:
@@ -79,7 +79,13 @@ jobs:
         run: python ../scripts/test-support-report.py
       - name: Page and script tests
         if: matrix.suite != 'installer'
-        run: node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_setup_code.cjs test_welcome.cjs test_admin_videos.cjs test_admin_space.cjs test_on_this_day.cjs test_album_video.cjs test_album_download.cjs test_highlight_film.cjs test_tv.cjs test_tv_video.cjs test_admin_tokens.cjs test_theme_tokens.cjs test_dark_theme.cjs test_christmas_theme.cjs test_tv_themes.cjs
+        run: node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_setup_code.cjs test_welcome.cjs test_admin_videos.cjs test_admin_space.cjs test_admin_counts.cjs test_on_this_day.cjs test_album_video.cjs test_album_download.cjs test_highlight_film.cjs test_tv.cjs test_tv_video.cjs test_admin_tokens.cjs test_theme_tokens.cjs test_dark_theme.cjs test_christmas_theme.cjs test_tv_themes.cjs
+      - name: The TV page and its launcher in a real Chrome, on one job
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.suite != 'installer'
+        timeout-minutes: 2
+        env:
+          CHROME: google-chrome      # GitHub's Linux machines have it
+        run: python ../scripts/check-tv-browser.py
       - name: Service tests
         if: matrix.suite != 'installer'
         # Strict: reading or writing text without naming its encoding is an error, because on Windows the default is not UTF-8.

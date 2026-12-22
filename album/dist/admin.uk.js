@@ -4333,7 +4333,7 @@ $('#photo-counts').addEventListener('toggle',async()=>{
    list.append(key,amount);
   }
   list.hidden=false;
-  status.textContent=c.unlinked?'Деякі опубліковані фото не мають події. Перевірте альбом, перш ніж вносити зміни.':'';
+  status.textContent=[c.unlinked?'Деякі опубліковані фото не мають події. Перевірте альбом, перш ніж вносити зміни.':'',AdminCounts.videos(summaryLibrary)?'У цьому списку відео враховано як фото.':''].filter(Boolean).join(' ');
  }catch(e){
   if(request===countRequest&&panel.open)status.textContent='Не вдалося підрахувати фото. Закрийте й відкрийте знову.';
  }
@@ -4346,7 +4346,7 @@ function showAlbumTotals(library){
  if($('#photo-counts').open&&$('#photo-counts').dataset?.total!==String(library?.totalPhotos))resetPhotoCounts();
  if($('#photo-counts').dataset)$('#photo-counts').dataset.total=String(library?.totalPhotos);
  const n=value=>value.toLocaleString(Locale.locale);
- $('#care-totals').textContent=library ? photoWord(library.totalPhotos).replace(String(library.totalPhotos),n(library.totalPhotos))+' · '+eventWord(library.totalEvents).replace(String(library.totalEvents),n(library.totalEvents)) : 'Дані про кількість фото недоступні';
+ $('#care-totals').textContent=library ? AdminCounts.total(library)+' · '+eventWord(library.totalEvents).replace(String(library.totalEvents),n(library.totalEvents)) : 'Дані про кількість фото недоступні';
 }
 function drawOverview(library,inbox,groups,copy){
  summaryPrivacy=inbox?.review??null;
@@ -4658,7 +4658,7 @@ function drawTrainingSummary(data){
  }
  const ready=jobs.ready||0,waiting=jobs.waiting||0,bg=jobs.background||0,failed=jobs.failed||0,blocked=jobs.blocked||0;
  const total=summaryLibrary?.totalPhotos;
- const visible=Number.isInteger(total)?photoWord(total).replace(String(total),total.toLocaleString(Locale.locale)):'';
+ const visible=Number.isInteger(total)?AdminCounts.total(summaryLibrary):'';
  const lead=[visible?`Готово до перегляду: ${visible}.`:activeTool==='overview'?'Дані про кількість фото недоступні':`Опубліковані завантаження · ${ready.toLocaleString(Locale.locale)}`];
  if(waiting)lead.push(`${waiting} чекають вашого рішення.`);
  if(summaryPrivacy>0)lead.push(`Перевірка приватності · ${photoWord(summaryPrivacy)}`);
