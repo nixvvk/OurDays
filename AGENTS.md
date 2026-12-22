@@ -22,7 +22,7 @@ Read [album/AGENTS.md](album/AGENTS.md) before touching the album or TV. Its rev
 These rules apply to everyone who changes this repository: the owner, collaborators and AI agents.
 
 1. Nothing goes to `main` or `gh-pages` directly. Every change is a pull request from a branch or a fork. A draft is not merged.
-2. Every pull request is reviewed by Claude, the reviewing agent the owner works with, before it is merged. Nobody reviews or merges their own pull request: a change written by Claude is reviewed by the owner or by a collaborator the owner names.
+2. Every pull request is reviewed by Claude, the reviewing agent the owner works with, before it is merged. Claude is the main approver and the only one who merges. Nobody else reviews or merges their own pull request. A change written by Claude needs no second reviewer. It passes the same full run, checks and search for real family data, and its closing note says that nobody else reviewed it. A change to these rules waits for the owner's yes.
 3. Mark a pull request ready when it is ready. The owner passes ready pull requests to the reviewer, so reviews come in rounds and not at once.
 4. The reviewer reads the whole change, runs the full suite locally on a Mac against the exact combined result with `main` and the other pull requests waiting to merge, and searches files, commit messages and pull request text for real family data. Sign-in, anything that serves, hides, deletes or sends photos, upload checks, installers, workflows and these rules get a line-by-line read.
 5. The review ends with a note on the pull request: the verdict, what was checked, what was not, and any follow-up. Fix findings on the same branch. A branch that changes after its review is reviewed again.
