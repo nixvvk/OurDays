@@ -27,7 +27,7 @@ class CoverTests(unittest.TestCase):
             self.assertEqual(stills.cover(chosen, items), wanted)
 
 
-class FeatureTests(AdminBase):
+class VideoAlbum(AdminBase):
     """One event with three photos and a video that comes first, is the saved cover and has a heart."""
     uploads = True
 
@@ -77,6 +77,8 @@ class FeatureTests(AdminBase):
             time.sleep(.02)
         self.fail('It did not happen in time')
 
+
+class FeatureTests(VideoAlbum):
     def test_the_family_sees_the_video_and_a_photo_as_cover(self):
         event = self.request('/api/library/year/2020')[1]['events'][0]
         self.assertEqual([item['id'] for item in event['photos']], [KEY, *PHOTOS])

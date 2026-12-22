@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """LAN family-album editing API. Bind to loopback and expose only through private nginx."""
-import argparse,contextlib,copy,datetime,getpass,hashlib,hmac,io,ipaddress,json,os,re,secrets,shutil,socket,sqlite3,struct,sys,tempfile,threading,time,unicodedata,zlib
+import argparse,contextlib,copy,datetime,getpass,hashlib,hmac,io,ipaddress,json,os,re,secrets,shutil,socket,sqlite3,sys,tempfile,threading,time,unicodedata
 from http.cookies import SimpleCookie
 import ssl
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import document_scan,error_log,photo_turns,privacy_scan,stills
+ from . import document_scan,downloads,error_log,photo_turns,privacy_scan,stills
  from .database import _readonly_db,_writable_db,now,opened
  from .backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 else:
- import document_scan,error_log,photo_turns,privacy_scan,stills
+ import document_scan,downloads,error_log,photo_turns,privacy_scan,stills
  from database import _readonly_db,_writable_db,now,opened
  from backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
@@ -29,11 +29,6 @@ REVIEW_KINDS=('document','sensitive')
 ADMIN_REQUEST_LIMITS={'/api/admin/homes/preview':524288,'/api/admin/homes/place':65536,'/api/admin/homes/apply':524288,'/api/admin/turns':524288,'/api/admin/import/members':32768,'/api/admin/import/update/apply':2*1024*1024,'/api/admin/import/update/preview':2*1024*1024,'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
 REVIEW_PAGE=120
 ADMIN_REQUEST_LIMITS['/api/admin/pets']=32768  # Up to 200 photo IDs in one review.
-DOWNLOAD_LIMIT=2000        # photos in one downloaded archive
-DOWNLOAD_BYTES=3*1024**3   # ... and its size as estimated beforehand
-DOWNLOAD_ROOM=4*1024**3-64*1024**2   # what a plain zip archive can hold; a photo that would not fit is left out and the archive says so
-DOWNLOAD_MINUTES=10        # how long a prepared archive can be fetched
-DOWNLOAD_PENDING=50        # prepared archives remembered at a time
 STACK_CHANCE=.15  # a group is stacked automatically when the chance that the family keeps more than one of its frames is at most this
 STACK_PAGE=24    # automatic stacks sent to the admin page at a time
 HELD_PAGE=24     # held uploads of the unsure kind sent to the admin page at a time
@@ -728,21 +723,6 @@ def print_copy(path):
    profile=image.info.get('icc_profile');image=ImageOps.exif_transpose(image).convert('RGB');target=io.BytesIO()
    image.save(target,'JPEG',quality=95,exif=b'',**({'icc_profile':profile} if profile else {}));return target.getvalue()
  except Exception:raise LookupError('Photo not found')
-def zip_stream(write,files):
- """Writes a plain zip archive (stored, not compressed: JPEGs do not shrink) to write(), one file at a time.
- files yields (name, bytes, (year, month, day, hour, minute, second)). Every header is complete, so it opens everywhere."""
- entries=[];offset=0
- for name,data,(y,mo,d,h,mi,s) in files:
-  raw=name.encode();crc=zlib.crc32(data);clock=h<<11|mi<<5|s//2;day=(min(max(y,1980),2107)-1980)<<9|mo<<5|d
-  head=struct.pack('<4sHHHHHIIIHH',b'PK\x03\x04',20,0x0800,0,clock,day,crc,len(data),len(data),len(raw),0)+raw
-  write(head);write(data);entries.append((raw,crc,len(data),clock,day,offset));offset+=len(head)+len(data)
- start=offset
- for raw,crc,size,clock,day,at in entries:
-  record=struct.pack('<4sHHHHHHIIIHHHHHII',b'PK\x01\x02',20,20,0x0800,0,clock,day,crc,size,size,len(raw),0,0,0,0,0,at)+raw;write(record);offset+=len(record)
- write(struct.pack('<4sHHHHIIH',b'PK\x05\x06',0,0,len(entries),len(entries),offset-start,start,0))
-def archive_title(text):
- """A safe file name for a downloaded archive, from the title the page shows."""
- text=''.join(c if c.isalnum() or c in '-_.,()·–' else ' ' for c in unicodedata.normalize('NFC',str(text)));return ' '.join(text.split())[:80].strip(' .') or 'photos'
 def archive_key(webroot,con):
  """Which copy of the first archive is in force: 'db:<when>' once it was folded into the database (archive-fold),
  else the album file the published page names."""
@@ -1806,7 +1786,7 @@ class Admin:
   self.scene_lock=threading.Lock();self.scene_progress={'busy':False}
   self.wider_cache = {}
   self.held_checks={};self.held_check_lock=threading.RLock();self.recheck_key=secrets.token_bytes(32)
-  self.held_cache=None;self.favourite_cache=None;self.downloads={};self.download_lock=threading.Lock()
+  self.held_cache=None;self.favourite_cache=None;self.downloads=downloads.Downloads(self,print_copy)
   try:from . import people_live
   except ImportError:import people_live
   people_live.reconcile_erased_faces(self.people)
@@ -2755,57 +2735,6 @@ class Admin:
   else:
    with contextlib.closing(self.store.connect()) as db,db:db.execute('DELETE FROM favourites WHERE photo=?',(photo,))
   return {'photo':photo,'on':on,'photos':self.favourites()}
- # --- downloads: photos as files, for printing; only what the album shows ----------------------------------------
- @staticmethod
- def download_stamp(p):
-  """(file name without extension, time) from the capture time: 2024-06-01_10-00-00."""
-  d=re.sub('[^0-9]','',str(p.get('date','')))
-  try:stamp=datetime.datetime(int(d[:4]),int(d[4:6]),int(d[6:8]),*(int(d[k:k+2]) for k in (8,10,12) if len(d)>=14))
-  except ValueError:return 'photo',(1980,1,1,0,0,0)
-  return stamp.strftime('%Y-%m-%d_%H-%M-%S' if len(d)>=14 else '%Y-%m-%d'),stamp.timetuple()[:6]
- def download_photo(self,photo):
-  found=self.album_index().get(photo)
-  if not found or found[2] or not stills.is_still(found[1]):raise LookupError('Photo not found')
-  return self.download_stamp(found[1])[0]+'.jpg',print_copy(self.print_file(found[1]))
- def print_file(self,p):
-  """The best file a photo can be printed from: the original as it was uploaded when the album kept it, else the album's largest copy."""
-  match=re.fullmatch('/api/upload-media/([a-f0-9]{32})/full',p['src']);uploads=getattr(self.store,'uploads',None)
-  return (match and uploads and uploads.original(match[1])) or self.file_of(p,'full')
- def download_prepare(self,payload):
-  """Remembers a list of photos for a few minutes and answers with the address their archive is fetched from."""
-  photos,title=payload.get('photos'),payload.get('title','')
-  if not isinstance(photos,list) or not photos or not isinstance(title,str) or len(title)>300 or not all(isinstance(i,str) and 0<len(i)<=200 for i in photos):raise ValueError('Invalid request')
-  if len(photos)>DOWNLOAD_LIMIT:raise ValueError('Too many photos for one download')
-  index=self.album_index();ids=[i for i in dict.fromkeys(photos) if i in index and not index[i][2] and stills.is_still(index[i][1])];size=0
-  for i in list(ids):
-   try:
-    file=self.print_file(index[i][1]);size+=file.stat().st_size*(1 if file.suffix=='.jpg' else 3)   # another format grows when it is redrawn as a JPEG
-   except (LookupError,OSError):ids.remove(i)
-  if not ids:raise LookupError('Photo not found')
-  if size>DOWNLOAD_BYTES:raise ValueError('Too many photos for one download')
-  token=secrets.token_urlsafe(18);clock=time.time()
-  with self.download_lock:
-   self.downloads={k:v for k,v in self.downloads.items() if v[0]>clock}
-   while len(self.downloads)>=DOWNLOAD_PENDING:self.downloads.pop(next(iter(self.downloads)))
-   self.downloads[token]=(clock+DOWNLOAD_MINUTES*60,ids,archive_title(title))
-  return {'url':'/api/download/'+token,'photos':len(ids),'bytes':size}
- def download_files(self,token):
-  """(archive name, the files of a prepared download). A photo hidden since it was prepared is left out."""
-  with self.download_lock:entry=self.downloads.get(token)
-  if not entry or entry[0]<time.time():raise LookupError('This download is no longer available. Start it again')
-  def files():
-   index=self.album_index();used={};room=DOWNLOAD_ROOM;left=0
-   for i in entry[1]:
-    found=index.get(i)
-    if not found or found[2]:continue
-    try:data=print_copy(self.print_file(found[1]))
-    except (LookupError,OSError):continue
-    if len(data)+1024>room:left+=1;continue
-    room-=len(data)+1024
-    name,stamp=self.download_stamp(found[1]);used[name]=used.get(name,0)+1
-    yield (name if used[name]==1 else f'{name}_{used[name]}')+'.jpg',data,stamp
-   if left:yield 'NOT-ALL-PHOTOS.txt',f'{left} photos did not fit into this archive. Download them as a second, smaller set.\n'.encode(),time.gmtime()[:6]
-  return entry[2],files()
  def held_key(self):
   """Changes whenever something that the sorting of held uploads depends on changes."""
   with contextlib.closing(self.store.uploads.connect()) as con:state=[tuple(r) for r in con.execute('SELECT status,count(*) FROM upload_files GROUP BY status ORDER BY status')]
@@ -4534,14 +4463,14 @@ class Handler(BaseHTTPRequestHandler):
    # Photos as files, for printing: only what the album shows, and without any descriptive data inside the files.
    try:
     match=re.fullmatch('/api/download/photo/([A-Za-z0-9_-]{1,160})',path)
-    if match:name,body=self.server.admin.download_photo(match[1]);return self.send_download('image/jpeg',name,name,body)
+    if match:name,body=self.server.admin.downloads.photo(match[1]);return self.send_download('image/jpeg',name,name,body)
     match=re.fullmatch('/api/download/([A-Za-z0-9_-]{20,40})',path)
     if not match:return self.reply(404,{'error':'Not found'})
-    title,files=self.server.admin.download_files(match[1])
+    title,files=self.server.admin.downloads.files(match[1])
    except LookupError as e:return self.reply(404,{'error':str(e)})
    self.send_download('application/zip',title+'.zip','photos.zip')
-   try:zip_stream(self.wfile.write,files)
-   except (BrokenPipeError,ConnectionResetError):pass   # the download was cancelled
+   try:downloads.zip_stream(self.wfile.write,files)
+   except OSError:pass   # the download was cancelled, or a file could not be read to its end
    return
   if path=='/api/highlights' or path.startswith('/api/highlights/'):
    # Approved highlights only, filtered again now: a photo hidden after approval is gone from the show.
@@ -4639,7 +4568,7 @@ class Handler(BaseHTTPRequestHandler):
     if not 0<size<=(1024 if path=='/api/favourites' else 131072):raise ValueError('Request too large')
     payload=json.loads(self._read_body(size))
     if not isinstance(payload,dict):raise ValueError('Invalid request')
-    return self.reply(200,self.server.admin.favourite(payload) if path=='/api/favourites' else self.server.admin.download_prepare(payload))
+    return self.reply(200,self.server.admin.favourite(payload) if path=='/api/favourites' else self.server.admin.downloads.prepare(payload))
    except LookupError as e:return self.reply(404,{'error':str(e)})
    except (json.JSONDecodeError,UnicodeDecodeError):return self.reply(400,{'error':'Invalid request'})
    except ValueError as e:return self.reply(400,{'error':str(e)})

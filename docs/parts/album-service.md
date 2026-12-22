@@ -11,7 +11,7 @@ verified: bdb664e
 
 The album service is one Python process that holds everything the family changes: edits to events, uploaded photos, favourites, administrators, backups and decisions. It answers the album pages, the upload page, import apps, the admin page and the TV view through an HTTP API on the home network.
 
-The service uses `album/hosting/shared_edits.py` (edits, admin, downloads, the HTTP handler), `album/hosting/backup.py` (the backup), `album/hosting/import_update.py` (private comparison and reversible name updates) and `album/hosting/uploads.py` (receiving, checking and publishing uploaded photos). The routes are listed in [the HTTP API](../reference/http-api.md). The tables are listed in [the data model](../reference/data-model.md).
+The service uses `album/hosting/shared_edits.py` (edits, admin, the HTTP handler), `album/hosting/downloads.py` (photos and videos as files), `album/hosting/backup.py` (the backup), `album/hosting/import_update.py` (private comparison and reversible name updates) and `album/hosting/uploads.py` (receiving, checking and publishing uploaded photos). The routes are listed in [the HTTP API](../reference/http-api.md). The tables are listed in [the data model](../reference/data-model.md).
 
 ## Choosing the family address
 
@@ -57,7 +57,7 @@ The service uses `album/hosting/shared_edits.py` (edits, admin, downloads, the H
 | `uploads.screening` | `PrivacyGate` | `uploads.py` | A child process that checks each upload for private content. Present when `OURDAYS_PRIVACY_DIR` (from `setup_readers.py`) or the folder `privacy/` is configured. |
 | the request | `Handler` | `shared_edits.py` | Routes, Host and Origin checks, sign-in cookie, JSON replies. |
 
-Other functions of note: `archive_key` and `archive_load` (where the first archive is read from), `archive_fold` (move it into the database), `print_copy` and `zip_stream` (downloads), `migrate_faces` (count or save face positions), `hash_password` and `check_password` (PBKDF2-SHA256, 600,000 rounds), `family_hosts` (the names the album answers to).
+Other functions of note: `archive_key` and `archive_load` (where the first archive is read from), `archive_fold` (move it into the database), `print_copy` (a photo without descriptive data), `migrate_faces` (count or save face positions), `hash_password` and `check_password` (PBKDF2-SHA256, 600,000 rounds), `family_hosts` (the names the album answers to).
 
 ### Request lifecycle
 
@@ -123,7 +123,7 @@ A photo deleted for good is listed in `admin_purged` and stays hidden wherever i
 | All-years compaction of similar photos | `Admin.scene_worker`, started by `POST /api/admin/stacks/compact` | One at a time. Progress is read with `GET /api/admin/stacks/compact`. |
 | Backup run | a thread from `Backup.begin` | When an administrator asks. |
 | Daily backup | `Backup.watch`, one daemon thread | Every 5 minutes it asks whether a run is due: 24 hours after the last good run, 1 hour after a failed one. Started by `shared_edits.py` and `home_album.py`. |
-| Prepared downloads | the memory of `Admin` | Forgotten after 10 minutes. |
+| Prepared downloads | the memory of `Downloads` | Forgotten after 10 minutes. |
 
 ### Concurrency and locking
 
@@ -132,7 +132,7 @@ A photo deleted for good is listed in `admin_purged` and stays hidden wherever i
 - `UploadStore.lock` (re-entrant) guards load of the archive, receiving a file, publishing and every upload-event change, so two of them cannot run together. The worker checks files outside the write transaction and uses the lock only to claim and to write the result.
 - Face work resumes automatically at the same position after a revision change. Earlier reader failures still count toward the three-attempt limit. Training reports the number of interruptions for each affected job. For a job already marked failed, use Retry in Training.
 - Two threads that see the same queued file race on an `UPDATE ... WHERE status='queued'`. Only the one whose update changed the row checks the file.
-- `Store.lock` guards settings writes. `Admin.lock` guards sessions and the wrong-password list. `PeopleReview.lock` guards the face review and the family list. `Backup.lock` is taken without waiting: a second run is refused ("A backup is already running"). `Admin.download_lock` guards the prepared downloads. `PrivacyGate.lock` makes one image go through the child process at a time.
+- `Store.lock` guards settings writes. `Admin.lock` guards sessions and the wrong-password list. `PeopleReview.lock` guards the face review and the family list. `Backup.lock` is taken without waiting: a second run is refused ("A backup is already running"). `Downloads.lock` guards the prepared downloads. `PrivacyGate.lock` makes one image go through the child process at a time.
 - Stale pages are detected by version numbers rather than by locks: an event `revision`, the `revision` token of the people review and the cover review, the `ticket` of the held list, and a fingerprint of the stack and decision tables checked before the compaction writes. A mismatch answers `409`.
 - Caches in memory (hidden ids, favourites, held list, look-alike groups, learned model, focus points) are keyed by a fingerprint of the tables they depend on, and are rebuilt when it changes.
 - Named sign-ins are in memory and in a small file beside the database (`sign_ins.py`), so a restart keeps them. Each request compares the sign-in with the account as it is now. `SignIns.lock` guards them. The file is only a convenience: what cannot be written is removed, and a sign-in with the shared setup password is never in it.
@@ -173,7 +173,7 @@ An administrator sets a folder on this computer or on a network folder this comp
 | Read the album's name and members | `GET /api/settings`, `GET /api/settings.js` | What every page needs before it draws. |
 | Read and save event edits | `GET /api/album-edits`, `POST /api/admin/events/<id>` | Title, place, notes, hide photos, remove an event, each with a version check. |
 | Favourite a photo | `GET`/`POST /api/favourites` | One heart list for the family. |
-| Download for printing | `POST /api/download`, `GET /api/download/<token>`, `GET /api/download/photo/<id>` | One photo or a zip of up to 2,000, without descriptive data. |
+| Download for printing | `POST /api/download`, `GET /api/download/<token>`, `GET /api/download/photo/<id>` | One photo or a zip of up to 2,000, without descriptive data. Videos only when asked for. |
 | Upload photos | `POST /api/uploads/batches`, `.../files`, `.../publish`, `GET .../plan`, `GET /api/uploads/batches/<id>` | Create a batch, send files, review the checks, publish into events. |
 | Tag people on uploaded photos | `POST /api/uploads/people` | Add members to published uploads. |
 | Reorganise uploaded events | `POST /api/uploads/events/<id>/merge`, `/move`, `/absorb`, `GET /api/uploads/events` | Merge events, move photos, fold events into a week or trip group. |
@@ -240,7 +240,7 @@ Not announced to apps yet. A thread of its own (`Videos.worker`) takes one video
 - **HDR** becomes normal colour. When FFmpeg lacks the filters for that (`no-hdr`), the copy is paler and `details.pale` says so.
 - **Memory:** FFmpeg gets at most 4 threads for each step, and 2 when the computer or the container has less than 4 GB. Each thread holds pictures of its own.
 - **Failures:** three tries, then `error` with the code `failed`. A full disk, a busy database and a missing FFmpeg are not the fault of a video, so it waits without a limit.
-- **Not a photo:** an event lists photos and videos together, and `src` of a video is its poster. Faces and names, similar photos, covers, turning, document and privacy rechecks, highlights, printing and downloads leave videos out. They ask `hosting/stills.py`, or use `Admin.live_stills`. A new feature that opens pictures must do the same. A video is the cover of an event only when the event shows no photo. Dates, places and favourites work for both.
+- **Not a photo:** an event lists photos and videos together, and `src` of a video is its poster. Faces and names, similar photos, covers, turning, document and privacy rechecks, highlights and printing leave videos out. A download has them only when the person asks. They ask `hosting/stills.py`, or use `Admin.live_stills`. A new feature that opens pictures must do the same. A video is the cover of an event only when the event shows no photo. Dates, places and favourites work for both.
 - **Afterwards** the video stays `queued`, and no page gets its poster or copy, until its pictures are checked.
 
 ### The check of its pictures
@@ -271,7 +271,7 @@ How far the videos are is the stage `video` of the import progress (`Videos.prog
 | Free disk needed to take a file | the file plus 512 MB |
 | Accepted types | JPEG, PNG, HEIC, HEIF, WebP (MPO read as JPEG); no animated images |
 | Text recognition and privacy check | 60 s and 30 s per file |
-| Photos in one download | 2,000 and about 3 GiB; an archive holds about 4 GiB, later photos are listed in `NOT-ALL-PHOTOS.txt` |
+| Photos in one download | 2,000 with the videos, and about 3 GiB of photos |
 | A prepared download | valid 10 minutes; 50 at a time |
 | Hidden photos in one event save | 20,000 |
 | Photos in a restore or delete request | 2,000 |
@@ -290,7 +290,7 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Where the code is
 
-- `album/hosting/shared_edits.py`: `Handler` (`allowed`, `do_GET`, `do_POST`, `admin_request`, `upload_request`), `serve`, `Store`, `Admin`, `PeopleReview`, `archive_key`, `archive_load`, `archive_fold`, `print_copy`, `zip_stream`, `migrate_faces`, the command block at the end of the file.
+- `album/hosting/shared_edits.py`: `Handler` (`allowed`, `do_GET`, `do_POST`, `admin_request`, `upload_request`), `serve`, `Store`, `Admin`, `PeopleReview`, `archive_key`, `archive_load`, `archive_fold`, `print_copy`, `migrate_faces`, the command block at the end of the file.
 - `album/hosting/backup.py`: `Backup`, `catalog_file`, `check_archive_copy`. `album/hosting/video_backup.py`: `choose`, which videos fit on the backup disk; `lost` and `bring_back`, a video that a restore could not bring and that an app sends again. `album/hosting/database.py`: `opened`, `now`. Their names can still be imported from `shared_edits.py`.
 - `album/hosting/uploads.py`: `UploadStore` (`receive`, `process_one`, `publish`, `_publish`, `events`, `auto_groups`, `import_finish`, `held*`, `remove_photo`, `trip_review`), `PrivacyGate`, `load_family`, `save_homes`, the checks (`read_document`, `capture_marker`, `similarity`, `same_rendering`), the trip rule (`trip_doubts`, `whereabouts`, `travellers`), the series and scene functions (`event_series`, `scene_candidates`, `fit_several`).
 - `album/hosting/known.py`: `answer`: which photos and videos of a library the album has received before.
@@ -299,6 +299,7 @@ The service is one process with one SQLite file. It is made for one family.
 - `album/hosting/video_frames.py`: `moments`, `changes`, `picture`, `reasons`: which frames of a video are checked, and what holds one. `UploadStore._inspect_claim` has the same rules for a photo: change both.
 - `album/hosting/video_review.py`: `listed`, `picture`, `decide`, `set_aside`, `give_back`: held videos, what an administrator decides, and undo. Discarding a blocked import sets its videos aside like its photos.
 - `album/hosting/video_places.py`: `place`, `place_next`, `imported`: videos in events, and the videos of one import.
+- `album/hosting/downloads.py`: `Downloads` (`prepare`, `files`, `photo`), `zip_stream`: a file from the disk is read in pieces, once for its checksum and once to send it.
 - `album/hosting/stills.py`: `is_still`, `stills`, `cover`: what is a photo and what is a video in the list of an event.
 - `album/hosting/ranges.py`: `parse`, `send`: a file in byte ranges, for videos and music.
 - `album/hosting/event_names.py`: the naming of events from facts. `store_suggestion` in `shared_edits.py` accepts its result. No route calls it.
@@ -322,6 +323,7 @@ From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup tes
 - `test_video_progress.py`: the stage `video` and the time left, for an app and for an administrator.
 - `test_video_backup.py`: which videos a backup holds, a deleted or lost video, the size before the first one, a disk that is too small, a restored album that plays a video, and a missing video that is sent again.
 - `test_kept_files.py`: no album code writes into a file that is already in `uploads/originals` or `uploads/video`. The larger suites import it, so it watches their tests too.
+- `test_downloads.py`: archives with photos and videos, also in the ZIP64 form.
 - `test_stills.py`: one event with three photos and a video, and each photo feature run on it.
 - `test_import.py`: the import exchange and the album settings.
 - `test_home_album.py`, `test_local_album.py`: the programs that start the service.

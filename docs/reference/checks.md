@@ -105,6 +105,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `album/test_video_progress.py` | What an app and an administrator see while the album works on videos. | `python3 -m unittest test_video_progress` | Pillow packages |
 | `album/test_video_backup.py` | The backup of an album with videos, that it comes back, and that a missing video can be sent again. | `python3 -m unittest test_video_backup` | Pillow packages |
 | `album/test_kept_files.py` | The album never writes into a kept original or a finished copy for watching. A full update relies on it. It also watches the suites that import it. | `python3 -m unittest test_kept_files` | none |
+| `album/test_downloads.py`, `test_album_download.cjs` | Archives with photos and videos: only what the album shows, in pieces, over 4 GB, and the question on the page. | `python3 -m unittest test_downloads` | Pillow packages |
 | `album/test_stills.py` | A video among the photos of an event: no photo feature takes its poster for a photo. | `python3 -m unittest test_stills` | Pillow packages |
 | `album/test_import.py` | The import contract: what an app is told and may send, which photos are known, how new photos are placed. | `python3 -m unittest test_import` | Pillow packages |
 | `album/test_local_album.py` | `local_album.py`: starts with placed events, serves pages, takes another family, can start empty. | `python3 -m unittest test_local_album` | Pillow packages |

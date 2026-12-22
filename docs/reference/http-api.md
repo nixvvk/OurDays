@@ -279,15 +279,15 @@ Downloads are for printing. They contain only what the album shows. Descriptive 
 Prepares an archive.
 
 - Who: anyone.
-- Request: `{"photos": ["<id>", ...], "title": "<text up to 300 characters>"}`. `photos` holds 1 to 2,000 ids (1 to 200 characters each).
-- Response: `{"url": "/api/download/<token>", "photos": <how many can be downloaded>, "bytes": <estimate>}`. Ids that are hidden, unknown or unreadable are dropped, and videos too.
-- Codes: `200`; `400` invalid, more than 2,000 photos, or an estimated size over 3 GiB; `404` no photo left.
+- Request: `{"photos": ["<id>", ...], "title": "<text up to 300 characters>", "videos": true or false}`. `photos` holds 1 to 2,000 ids of photos and videos (1 to 200 characters each). Without `videos`, or with `false`, the archive has no videos.
+- Response: `{"url": "/api/download/<token>", "photos": <how many can be downloaded>, "bytes": <estimate>, "videos": <how many>, "videoBytes": <their size>}`. Ids that are hidden, unknown or unreadable are dropped. `videos` and `videoBytes` count the videos of the list also when the archive leaves them out, so a page can ask.
+- Codes: `200`; `400` invalid, more than 2,000 photos, or photos with an estimated size over 3 GiB; `404` when nothing is left for the archive.
 - The token is valid for 10 minutes. The service remembers at most 50 prepared archives and forgets the oldest first.
 
 ### GET /api/download/<token>
 
 - Who: anyone with the token (20 to 40 characters of `A-Za-z0-9_-`).
-- Response: a zip archive, stored without compression, named from the title (`<title>.zip`). Files are named by capture time (`2026-07-04_18-30-00.jpg`; a repeat gets `_2`, `_3`). A photo hidden after the archive was prepared is left out. When the archive would pass about 4 GiB, later photos are left out and `NOT-ALL-PHOTOS.txt` says how many.
+- Response: a zip archive, stored without compression, named from the title (`<title>.zip`). Files are named by capture time (`2026-07-04_18-30-00.jpg`; a repeat gets `_2`, `_3`). A video is its copy for watching (`2026-07-04_18-30-00.mp4`). A photo or video hidden after the archive was prepared is left out. An archive over 4 GB uses ZIP64.
 - Codes: `200`; `404 {"error": "This download is no longer available. Start it again"}`.
 
 ### GET /api/download/photo/<photo id>
