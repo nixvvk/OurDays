@@ -28,7 +28,8 @@ static class VideoServiceCheck
         Check(videos.Long == 0, $"expected 0 long videos, got {videos.Long}");
         Check(videos.Review.Count == 2 && videos.Review.Blocked == 1,
             $"expected 2 videos and 1 blocked, got {videos.Review.Count} and {videos.Review.Blocked}");
-        Check(videos.Review.Reviewed().All(c => !c.Photo.Relative.Contains("kept-out", StringComparison.OrdinalIgnoreCase)),
+        Check(videoLib.Photos.Where(v => videos.Review.Get(v) != null)
+            .All(v => !v.Relative.Contains("kept-out", StringComparison.OrdinalIgnoreCase)),
             "kept-out video must not be selected");
         return (photos, videos);
     }
