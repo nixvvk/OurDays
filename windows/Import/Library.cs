@@ -9,147 +9,6 @@ namespace OurDays.Import;
 public sealed class ImportProblem(string message) : Exception(message);
 public sealed class UnreadablePhotoException(string message, Exception? inner = null) : Exception(message, inner);
 
-internal sealed class ZipArchivePool : IDisposable
-{
-    private sealed class CachedPart : IDisposable
-    {
-        public readonly object Gate = new();
-        public FileStream Stream;
-        public ZipArchive Archive;
-        public long Length;
-        public DateTime Modified;
-
-        public CachedPart(string path, long length, DateTime modified)
-        {
-            Length = length;
-            Modified = modified;
-            Stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            Archive = new ZipArchive(Stream, ZipArchiveMode.Read, leaveOpen: false);
-        }
-
-        public void Dispose()
-        {
-            try { Archive.Dispose(); } catch { }
-            try { Stream.Dispose(); } catch { }
-        }
-    }
-
-    private readonly object poolGate = new();
-    private readonly Dictionary<string, CachedPart> parts = new(StringComparer.OrdinalIgnoreCase);
-    private bool disposed;
-
-    public FileStream ExtractToTransientFile(ZipLocation zip, long expectedBytes, string extension)
-    {
-        var archiveFile = new FileInfo(zip.ArchivePath);
-        if (!Library.SafePath(archiveFile.Directory!) || !archiveFile.Exists || !Library.Visible(archiveFile)
-            || archiveFile.Length != zip.ArchiveBytes || archiveFile.LastWriteTimeUtc != zip.ArchiveModified)
-            throw Library.Changed();
-        if (expectedBytes <= 0 || expectedBytes > Library.MaxArchivePhotoBytes)
-            throw new UnreadablePhotoException("The archived photo exceeds the safety size limit.");
-
-        CachedPart part;
-        lock (poolGate)
-        {
-            if (disposed)
-                throw new ObjectDisposedException(nameof(ZipArchivePool));
-            if (parts.TryGetValue(zip.ArchivePath, out var existing))
-            {
-                if (existing.Length != zip.ArchiveBytes || existing.Modified != zip.ArchiveModified)
-                {
-                    existing.Dispose();
-                    parts.Remove(zip.ArchivePath);
-                    existing = null;
-                }
-            }
-            if (existing == null)
-            {
-                try
-                {
-                    existing = new CachedPart(zip.ArchivePath, zip.ArchiveBytes, zip.ArchiveModified);
-                }
-                catch (InvalidDataException ex)
-                {
-                    throw new UnreadablePhotoException("Could not read this photo from the archive.", ex);
-                }
-                // Let IOException (e.g. antivirus/sharing lock) propagate so AlbumClient retries and reports FileInUse.
-                parts[zip.ArchivePath] = existing;
-            }
-            part = existing;
-        }
-
-        string tempPath = Path.Combine(Path.GetTempPath(), $"ourdays-zip-{Guid.NewGuid():N}{extension}");
-        FileStream? temp = null;
-        try
-        {
-            lock (part.Gate)
-            {
-                if (part.Stream.Length != zip.ArchiveBytes
-                    || File.GetLastWriteTimeUtc(part.Stream.SafeFileHandle) != zip.ArchiveModified)
-                    throw Library.Changed();
-                var entry = part.Archive.GetEntry(zip.EntryName);
-                if (entry == null || entry.Length != expectedBytes || entry.Crc32 != zip.Crc32)
-                    throw new UnreadablePhotoException("Could not read this photo from the archive.");
-                // DeleteOnClose ensures zero extracted files remain on disk after preview, upload, or cancellation.
-                temp = new FileStream(tempPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
-                    65536, FileOptions.DeleteOnClose);
-                using var entryStream = entry.Open();
-                byte[] buffer = new byte[65536];
-                long copied = 0;
-                int read;
-                while ((read = entryStream.Read(buffer, 0, buffer.Length)) > 0)
-                {
-                    copied += read;
-                    if (copied > expectedBytes)
-                        throw new UnreadablePhotoException("Could not read this photo from the archive.");
-                    temp.Write(buffer, 0, read);
-                }
-                if (copied != expectedBytes)
-                    throw new UnreadablePhotoException("Could not read this photo from the archive.");
-            }
-            temp.Position = 0;
-            return temp;
-        }
-        catch (Exception ex)
-        {
-            temp?.Dispose();
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
-            if (ex is ImportProblem or UnreadablePhotoException) throw;
-            throw new UnreadablePhotoException("Could not read this photo from the archive.", ex);
-        }
-    }
-
-    public void Dispose()
-    {
-        lock (poolGate)
-        {
-            disposed = true;
-            foreach (var p in parts.Values) p.Dispose();
-            parts.Clear();
-        }
-    }
-}
-
-public sealed record ZipLocation(
-    string ArchivePath,
-    string EntryName,
-    long ArchiveBytes,
-    DateTime ArchiveModified,
-    uint Crc32)
-{
-    internal ZipArchivePool? Pool { get; init; }
-
-    public bool Equals(ZipLocation? other) =>
-        other is not null
-        && string.Equals(ArchivePath, other.ArchivePath, StringComparison.Ordinal)
-        && string.Equals(EntryName, other.EntryName, StringComparison.Ordinal)
-        && ArchiveBytes == other.ArchiveBytes
-        && ArchiveModified == other.ArchiveModified
-        && Crc32 == other.Crc32;
-
-    public override int GetHashCode() =>
-        HashCode.Combine(ArchivePath, EntryName, ArchiveBytes, ArchiveModified, Crc32);
-}
-
 public sealed record DuplicateConflict(
     string CanonicalRelative,
     string[] CopyRelatives,
@@ -170,9 +29,10 @@ public sealed record Photo(
     public string Format => Extension switch { ".jpg" or ".jpeg" => "JPEG", _ => Extension[1..].ToUpperInvariant() };
     public string Revision => Modified.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture);
 
-    public string ComputeSha256()
+    public string ComputeSha256(CancellationToken stop = default)
     {
         if (!string.IsNullOrEmpty(Sha256)) return Sha256;
+        if (Archive is { Pool: { } pool } zip && Library.IsVideoName(zip.EntryName)) return pool.Sha256(zip, Bytes, stop);
         using var stream = Open();
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
@@ -229,6 +89,13 @@ public sealed record Library(
     public bool IncompleteTakeout => IsTakeout
         && ((MissingParts is { Length: > 0 }) || (UnreadableParts is { Length: > 0 }) || CorruptEntries > 0 || CopiesNotRead > 0);
 
+    // The videos of a folder or export are a library of their own, in the place of its photos (Scan with videos: true).
+    // Labels, dates, copies and exclusions then follow the same rules.
+    public bool VideosOnly { get; init; }
+    // Moving parts of Live Photos lie beside their picture under the same name. They are never sent.
+    public int LivePhotoParts { get; init; }
+    private Dictionary<string, string>? Hashes { get; init; }
+
     internal const long MaxArchivePhotoBytes = 100 * 1024 * 1024;
 
     // Set only by CheckNothingLost on its own thread: the scan before a send counts what could not be read, without
@@ -253,7 +120,8 @@ public sealed record Library(
     internal static bool IsPhotoName(string name) => Path.GetExtension(name).ToLowerInvariant() is
         ".jpg" or ".jpeg" or ".png" or ".heic" or ".heif" or ".webp";
 
-    internal static bool IsPhoto(FileInfo file) => IsPhotoName(file.Name);
+    internal static bool IsVideoName(string name) => Path.GetExtension(name).ToLowerInvariant() is ".mov" or ".mp4" or ".m4v";
+    private static bool Wanted(string name, bool videos) => videos ? IsVideoName(name) : IsPhotoName(name);
 
     // Also omit cloud placeholders with RECALL_ON_OPEN or RECALL_ON_DATA_ACCESS.
     private const FileAttributes Skip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.Offline |
@@ -453,15 +321,17 @@ public sealed record Library(
         long Length,
         DateTime ModifiedUtc,
         uint Crc32,
-        DateOnly? ExifDay);
+        DateOnly? ExifDay,
+        double? Seconds = null);
 
     public static Library ScanArchives(
         IEnumerable<string> zipPaths,
         CancellationToken stop = default,
         IProgress<int>? progress = null,
         string? logicalRoot = null,
-        long maxTotalSidecarBytes = MaxTotalSidecarBytes) =>
-        ScanArchivesCore(zipPaths, stop, progress, logicalRoot, loosePhotosIgnored: 0, maxTotalSidecarBytes: maxTotalSidecarBytes, otherZipCount: 0);
+        long maxTotalSidecarBytes = MaxTotalSidecarBytes,
+        bool videos = false) =>
+        ScanArchivesCore(zipPaths, stop, progress, logicalRoot, loosePhotosIgnored: 0, maxTotalSidecarBytes: maxTotalSidecarBytes, videos: videos);
 
     internal static Library ScanArchivesCore(
         IEnumerable<string> zipPaths,
@@ -471,7 +341,9 @@ public sealed record Library(
         int loosePhotosIgnored,
         long maxTotalSidecarBytes,
         int otherZipCount = 0,
-        int foldersNotRead = 0)
+        int foldersNotRead = 0,
+        bool videos = false,
+        Dictionary<string, string>? hashes = null)
     {
         var files = zipPaths
             .Select(p => new FileInfo(Path.GetFullPath(p)))
@@ -491,6 +363,7 @@ public sealed record Library(
             : files[0].Directory!.FullName;
         var missingParts = DetectMissingZipParts(files.Select(f => f.FullName));
         var photos = new List<Photo>();
+        var live = new LivePhotos();
         var unreadableParts = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         int skipped = 0, corrupt = 0, otherProducts = 0;
         long totalSidecarBytes = 0;
@@ -525,7 +398,7 @@ public sealed record Library(
                     if (photosScope && normalized != null && !InPhotosScope(normalized))
                     {
                         // Never open, cache or count another product's files toward the sidecar limit or unreadable parts.
-                        if (IsPhotoName(normalized) || IsJsonName(normalized)) otherProducts++;
+                        if (Wanted(normalized, videos) || IsJsonName(normalized)) otherProducts++;
                         continue;
                     }
                     if (IsZipSymlink(entry) || IsZipHidden(entry))
@@ -545,27 +418,29 @@ public sealed record Library(
                     string name = slash >= 0 ? normalized[(slash + 1)..] : normalized;
                     if (Screenshot(name)) { skipped++; continue; }
 
-                    bool isPhoto = IsPhotoName(name);
+                    bool isPhoto = Wanted(name, videos);
                     bool isJson = IsJsonName(name);
-                    if (!isPhoto && !isJson) continue;
+                    if (!isPhoto && !isJson && !(videos && IsPhotoName(name))) continue;
 
                     if (isPhoto)
                     {
-                        if (entry.Length <= 0 || entry.Length > MaxArchivePhotoBytes) { skipped++; continue; }
+                        if (entry.Length <= 0 || (!videos && entry.Length > MaxArchivePhotoBytes)) { skipped++; continue; }
                         if (!seenPhotoPaths.Add(normalized)) { skipped++; continue; }
-                        var exif = countOnly ? null : ReadZipExifDate(entry);
+                        var movie = videos ? Movie.Read(entry.Open) : null;
+                        var exif = videos ? movie?.Day : countOnly ? null : ReadZipExifDate(entry);
                         var mod = entry.LastWriteTime.UtcDateTime;
                         var item = new ZipEntryRef(zipFile.FullName, archiveBytes, archiveMod,
-                            entry.FullName, normalized, dir, name, entry.Length, mod, entry.Crc32, exif);
+                            entry.FullName, normalized, dir, name, entry.Length, mod, entry.Crc32, exif, movie?.Seconds);
                         if (!byDir.TryGetValue(dir, out var list)) byDir[dir] = list = [];
                         list.Add(item);
                     }
-                    else if (isJson)
+                    else
                     {
                         var item = new ZipEntryRef(zipFile.FullName, archiveBytes, archiveMod,
                             entry.FullName, normalized, dir, name, entry.Length, entry.LastWriteTime.UtcDateTime, entry.Crc32, null);
                         if (!byDir.TryGetValue(dir, out var list)) byDir[dir] = list = [];
-                        if (entry.Length <= 0 || entry.Length > 2_097_152)
+                        // A photo beside the videos counts only by its name.
+                        if (!isJson || entry.Length <= 0 || entry.Length > 2_097_152)
                         {
                             // Keep oversized/empty JSON in the index as invalid so its paired photo sees Match.Invalid.
                             list.Add(item);
@@ -629,11 +504,12 @@ public sealed record Library(
                 () => jsonCache.TryGetValue((it.ArchivePath, it.EntryName), out var bytes)
                     ? new MemoryStream(bytes, writable: false)
                     : throw new InvalidDataException("Missing cached JSON"))).ToArray();
-            var index = new Takeout(sourceItems, stop, incompleteArchive);
+            var index = new Takeout(sourceItems, stop, incompleteArchive, videos);
+            live.Folder(videos ? items.Select(it => it.FileName) : []);
             foreach (var it in items)
             {
                 stop.ThrowIfCancellationRequested();
-                if (!IsPhotoName(it.FileName)) continue;
+                if (!Wanted(it.FileName, videos) || live.Holds(it.FileName, it.Length, it.Seconds)) continue;
                 var meta = index.Find(it.FileName);
                 var zipLoc = new ZipLocation(it.ArchivePath, it.EntryName, it.ArchiveBytes, it.ArchiveModified, it.Crc32) { Pool = pool };
                 string relative = it.NormalizedPath.Replace('/', Path.DirectorySeparatorChar);
@@ -641,9 +517,11 @@ public sealed record Library(
                 if (photos.Count % 100 == 0) progress?.Report(photos.Count);
             }
         }
+        live.Drop(photos);
         photos.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Relative, b.Relative));
         var rawCopy = photos.ToArray();
-        var (deduped, dupCount, conflicts, hashFailed) = countOnly ? (photos, 0, Array.Empty<DuplicateConflict>(), 0) : Deduplicate(photos, stop);
+        hashes ??= [];
+        var (deduped, dupCount, conflicts, hashFailed) = countOnly ? (photos, 0, Array.Empty<DuplicateConflict>(), 0) : Deduplicate(photos, stop, hashes);
         return new Library(root, true, deduped, skipped,
             missingParts.Length > 0 ? missingParts : null,
             corrupt,
@@ -657,14 +535,20 @@ public sealed record Library(
             OtherProductsNotRead: otherProducts,
             CopiesNotRead: foldersNotRead + hashFailed)
         {
-            ArchivePool = pool
+            ArchivePool = pool,
+            VideosOnly = videos,
+            LivePhotoParts = live.Count,
+            Hashes = hashes
         };
     }
 
-    public static Library Scan(string path, bool takeout, CancellationToken stop = default, IProgress<int>? progress = null)
+    public static Library Scan(string path, bool takeout, CancellationToken stop = default, IProgress<int>? progress = null, bool videos = false) =>
+        ScanCore(path, takeout, stop, progress, videos, []);
+
+    private static Library ScanCore(string path, bool takeout, CancellationToken stop, IProgress<int>? progress, bool videos, Dictionary<string, string> hashes)
     {
         if (takeout && File.Exists(path) && path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-            return ScanArchives([path], stop, progress, Path.GetDirectoryName(Path.GetFullPath(path)));
+            return ScanArchives([path], stop, progress, Path.GetDirectoryName(Path.GetFullPath(path)), videos: videos);
 
         var root = new DirectoryInfo(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
         ValidateLocalPath(root);
@@ -701,7 +585,7 @@ public sealed record Library(
                         {
                             if (IsTakeoutZipName(file.Name)) takeoutZips.Add(file.FullName);
                             else if (file.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)) otherZipCount++;
-                            else if (IsPhoto(file) && file.Length > 0) loosePhotoCount++;
+                            else if (Wanted(file.Name, videos) && file.Length > 0) loosePhotoCount++;
                         }
                     }
                 }
@@ -713,7 +597,7 @@ public sealed record Library(
                 }
             }
             if (takeoutZips.Count > 0)
-                return ScanArchivesCore(takeoutZips, stop, progress, root.FullName, loosePhotoCount, MaxTotalSidecarBytes, otherZipCount, probeNotRead);
+                return ScanArchivesCore(takeoutZips, stop, progress, root.FullName, loosePhotoCount, MaxTotalSidecarBytes, otherZipCount, probeNotRead, videos, hashes);
         }
 
         // A chosen Takeout folder (or its parent) can hold other Google products next to Google Photos.
@@ -723,6 +607,7 @@ public sealed record Library(
         var pending = new Stack<(DirectoryInfo Dir, bool InScope)>();
         pending.Push((root, !photosScope));
         var photos = new List<Photo>();
+        var live = new LivePhotos();
         int skipped = 0, notRead = 0;
         while (pending.TryPop(out var next))
         {
@@ -742,7 +627,7 @@ public sealed record Library(
                             skipped++;
                             // A hidden, system or cloud-only folder, photo or JSON file in Takeout may be a copy whose labels we cannot see.
                             // Dot names ("._x.jpg" left by a Mac, ".DS_Store") are never Takeout copies.
-                            if (!Screenshot(item.Name) && !item.Name.StartsWith('.') && (item is DirectoryInfo || (item is FileInfo f && (IsPhoto(f) || IsJsonName(f.Name))))) notRead++;
+                            if (!Screenshot(item.Name) && !item.Name.StartsWith('.') && (item is DirectoryInfo || (item is FileInfo f && (Wanted(f.Name, videos) || IsJsonName(f.Name))))) notRead++;
                         }
                         continue;
                     }
@@ -761,50 +646,55 @@ public sealed record Library(
             }
             if (!inScope)
             {
-                otherProducts += files.Count(f => IsPhoto(f) || IsJsonName(f.Name));
+                otherProducts += files.Count(f => Wanted(f.Name, videos) || IsJsonName(f.Name));
                 continue;
             }
 
-            var index = takeout ? new Takeout(files, stop) : null;
+            var index = takeout ? new Takeout(files, stop, videos) : null;
+            live.Folder(videos ? files.Select(f => f.Name) : []);
             foreach (var file in files)
             {
                 stop.ThrowIfCancellationRequested();
-                if (!IsPhoto(file) || file.Length == 0) continue;
+                if (!Wanted(file.Name, videos) || file.Length == 0) continue;
+                var movie = videos ? Movie.Read(file.OpenRead) : null;
+                if (movie != null && live.Holds(file.Name, file.Length, movie.Seconds)) continue;
                 var meta = index?.Find(file.Name) ?? Metadata.Empty(Match.Folder);
                 photos.Add(new Photo(file.FullName, Path.GetRelativePath(root.FullName, file.FullName),
-                    file.Length, file.LastWriteTimeUtc, meta, countOnly ? null : ExifDate.Read(file.FullName)));
+                    file.Length, file.LastWriteTimeUtc, meta, videos ? movie?.Day : countOnly ? null : ExifDate.Read(file.FullName)));
                 if (photos.Count % 100 == 0) progress?.Report(photos.Count);
             }
         }
 
+        live.Drop(photos);
         photos.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Relative, b.Relative));
         if (takeout)
         {
             var rawCopy = photos.ToArray();
-            var (deduped, dupCount, conflicts, hashFailed) = countOnly ? (photos, 0, Array.Empty<DuplicateConflict>(), 0) : Deduplicate(photos, stop);
+            var (deduped, dupCount, conflicts, hashFailed) = countOnly ? (photos, 0, Array.Empty<DuplicateConflict>(), 0) : Deduplicate(photos, stop, hashes);
             return new Library(root.FullName, takeout, deduped, skipped,
                 DuplicateCount: dupCount,
                 DuplicateConflicts: conflicts.Length > 0 ? conflicts : null,
                 RawPhotos: rawCopy,
                 OtherZipsIgnored: otherZipCount,
                 OtherProductsNotRead: otherProducts,
-                CopiesNotRead: notRead + hashFailed);
+                CopiesNotRead: notRead + hashFailed) { VideosOnly = videos, LivePhotoParts = live.Count, Hashes = hashes };
         }
-        return new Library(root.FullName, takeout, photos, skipped);
+        return new Library(root.FullName, takeout, photos, skipped) { VideosOnly = videos, LivePhotoParts = live.Count, Hashes = hashes };
     }
 
     private static bool IsYearFolder(string relative) =>
         Regex.IsMatch(relative.Replace('\\', '/'), @"(?:^|/)Photos from \d{4}/|(?:^|/)Year/", RegexOptions.IgnoreCase);
 
     internal static (List<Photo> Deduped, int DuplicateCount, DuplicateConflict[] Conflicts, int HashFailed) Deduplicate(
-        IReadOnlyList<Photo> photos, CancellationToken stop)
+        IReadOnlyList<Photo> photos, CancellationToken stop, Dictionary<string, string>? hashes = null)
     {
         var result = new List<Photo>(photos.Count);
         var conflicts = new List<DuplicateConflict>();
         int duplicateCount = 0, hashFailed = 0;
 
-        // Only hash files that share the exact byte length with at least one other photo.
-        foreach (var sizeBucket in photos.GroupBy(p => p.Bytes))
+        // Only hash files that share the exact byte length with at least one other photo. For a video in a ZIP part its
+        // checksum has to match too, and a video read once is not read again for the check before a send.
+        foreach (var sizeBucket in photos.GroupBy(p => (p.Bytes, IsVideoName(p.Extension) ? p.Archive?.Crc32 : null)))
         {
             stop.ThrowIfCancellationRequested();
             var list = sizeBucket.ToList();
@@ -818,7 +708,12 @@ public sealed record Library(
             {
                 stop.ThrowIfCancellationRequested();
                 string sha;
-                try { sha = p.ComputeSha256(); }
+                string? key = IsVideoName(p.Extension) ? string.Join('|', p.PathName, p.Bytes, p.Modified.Ticks, p.Archive?.Crc32, p.Archive?.ArchiveModified.Ticks) : null;
+                try
+                {
+                    if (key == null || hashes == null || !hashes.TryGetValue(key, out sha!)) sha = p.ComputeSha256(stop);
+                    if (key != null && hashes != null) hashes[key] = sha;
+                }
                 catch (Exception ex) when (ex is ImportProblem or UnreadablePhotoException or InvalidDataException or IOException or UnauthorizedAccessException)
                 {
                     // Unreadable copy stays untouched rather than merging blindly. It may be a copy of another photo here
@@ -908,14 +803,16 @@ public sealed record Library(
 
     public string Counts()
     {
-        var output = new StringBuilder().AppendLine($"Photos found   {Photos.Count}").AppendLine($"Files or folders skipped   {Skipped}");
+        string kind = VideosOnly ? "Videos" : "Photos";
+        var output = new StringBuilder().AppendLine($"{kind} found   {Photos.Count}").AppendLine($"Files or folders skipped   {Skipped}");
+        if (LivePhotoParts > 0) output.AppendLine($"Moving parts of Live Photos (not sent)   {LivePhotoParts}");
         if (IsTakeout)
         {
             foreach (var status in new[] { Match.Matched, Match.Missing, Match.Ambiguous, Match.Invalid })
                 output.AppendLine($"{status} sidecars   {Photos.Count(p => p.Data.Status == status)}");
-            output.AppendLine($"Photos with labels   {Photos.Count(p => p.Data.People.Length > 0)}");
-            output.AppendLine($"Photos with sidecar dates   {Photos.Count(p => p.Data.TakenAt != null)}");
-            output.AppendLine($"Photos with sidecar locations   {Photos.Count(p => p.Data.Location != null)}");
+            output.AppendLine($"{kind} with labels   {Photos.Count(p => p.Data.People.Length > 0)}");
+            output.AppendLine($"{kind} with sidecar dates   {Photos.Count(p => p.Data.TakenAt != null)}");
+            output.AppendLine($"{kind} with sidecar locations   {Photos.Count(p => p.Data.Location != null)}");
             int trashed = Photos.Count(p => p.Data.Trashed == true);
             int archived = Photos.Count(p => p.Data.Archived == true);
             int favorited = Photos.Count(p => p.Data.Favorited == true);
@@ -955,9 +852,7 @@ public sealed record Library(
         countOnly = true;
         try
         {
-            freshLib = ArchivePaths is { Length: > 0 }
-                ? ScanArchives(ArchivePaths, stop, logicalRoot: Root)
-                : Scan(Root, IsTakeout, stop);
+            freshLib = Again(stop);
         }
         finally { countOnly = false; }
         try
@@ -971,11 +866,13 @@ public sealed record Library(
         }
     }
 
+    private Library Again(CancellationToken stop) => ArchivePaths is { Length: > 0 }
+        ? ScanArchivesCore(ArchivePaths, stop, null, Root, loosePhotosIgnored: 0, MaxTotalSidecarBytes, videos: VideosOnly, hashes: Hashes)
+        : ScanCore(Root, IsTakeout, stop, null, VideosOnly, Hashes ?? []);
+
     internal void Recheck(IReadOnlyCollection<Choice> chosen, CancellationToken stop)
     {
-        var freshLib = ArchivePaths is { Length: > 0 }
-            ? ScanArchives(ArchivePaths, stop, logicalRoot: Root)
-            : Scan(Root, IsTakeout, stop);
+        var freshLib = Again(stop);
         try
         {
             var fresh = freshLib.Photos.ToDictionary(p => p.Relative, StringComparer.OrdinalIgnoreCase);

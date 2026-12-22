@@ -30,17 +30,18 @@ internal sealed class Takeout
     private readonly Dictionary<string, int> owners = new(StringComparer.OrdinalIgnoreCase);
     private readonly bool incompleteArchive;
 
-    internal Takeout(IEnumerable<FileInfo> files, CancellationToken stop)
-        : this(files.Select(f => new TakeoutSourceItem(f.Name, f.Length, f.OpenRead)), stop, incompleteArchive: false) { }
+    internal Takeout(IEnumerable<FileInfo> files, CancellationToken stop, bool videos = false)
+        : this(files.Select(f => new TakeoutSourceItem(f.Name, f.Length, f.OpenRead)), stop, incompleteArchive: false, videos) { }
 
-    internal Takeout(IEnumerable<TakeoutSourceItem> items, CancellationToken stop, bool incompleteArchive = false)
+    // Among videos a photo can own a shortened name too. Such a file then belongs to neither.
+    internal Takeout(IEnumerable<TakeoutSourceItem> items, CancellationToken stop, bool incompleteArchive = false, bool videos = false)
     {
         this.incompleteArchive = incompleteArchive;
         foreach (var item in items)
         {
             stop.ThrowIfCancellationRequested();
             string normalizedName = item.Name.Normalize(NormalizationForm.FormC);
-            if (Library.IsPhotoName(normalizedName))
+            if (Library.IsPhotoName(normalizedName) || (videos && Library.IsVideoName(normalizedName)))
             {
                 foreach (var (key, rank) in Variants(normalizedName))
                     if (rank < 10) owners[key] = owners.GetValueOrDefault(key) + 1;
