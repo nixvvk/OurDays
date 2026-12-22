@@ -4027,6 +4027,10 @@ function backupFailure(last){
  const previous=last.lastSuccess? 'Остання успішна резервна копія' + ': ' + new Date(last.lastSuccess).toLocaleString(Locale.locale):'У цій теці ще не було жодної успішної резервної копії.';
  return `Остання резервна копія не вдалася, ${failed}: ${Locale.error(last.error)} ${previous}`;
 }
+function missingVideos(last){
+ const v=last?.videosMissing;
+ return !v?'':(v.count?`Відео, яких немає в цій копії: ${v.count}, разом ${size(v.bytes)}. Фото збережено. На диску для копії бракує місця: ${size(v.space)}.`:'')+(v.lost?' '+'Відео, які не вдалося повернути під час відновлення: '+v.lost:'');
+}
 function drillFailed(b){return b?.drill?.current && b.drill.state==='failed'}
 function drillSummary(b){
  const report=b.drill;
@@ -4052,11 +4056,12 @@ function renderBackup(){
  else if(last.ok)text=`Остання резервна копія: ${at}. Файлів у копії: ${last.files} (${size(last.bytes)}), звірено з альбомом. Скопійовано цього разу: ${last.copied}.`;
  else text=backupFailure(last);
  if(b.folder&&!b.running&&last?.ok)text+=' '+drillSummary(b);
+ if(b.folder&&!b.running&&last?.videosMissing)text+=' '+missingVideos(last);
  if(!b.running&&drillFailed(b))text+=' '+'Збережіть оригінал альбому. Перевірте резервну копію перед відновленням.';
  if(b.firstVideos&&!b.running)text+=' '+`Наступна резервна копія вперше міститиме відео. Відео: ${b.firstVideos.count}, разом ${size(b.firstVideos.bytes)}. Перевірте, чи є на диску для копії стільки вільного місця. Копіювання може тривати кілька годин.`;
  const recNote=forgetRecoveryNote(b.recovery);
  if(recNote)text+=' '+recNote;
- const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&(!last.ok||!!drillFailed(b))));
+ const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&(!last.ok||!!last.videosMissing?.count||!!drillFailed(b))));
  const w=$('#backup-warning'),unknown=b.folder&&b.sameDisk==null;w.hidden=!b.sameDisk&&!unknown;w.textContent=unknown&&b.container?CONTAINER_DISK:unknown?'Збережіть теку резервних копій ще раз, щоб перевірити, на якому вона диску.':b.sameDisk?'Ця тека на тому самому диску, що й альбом. Якщо диск вийде з ладу, пропаде і альбом, і копія. Виберіть теку на іншому диску або на іншому комп’ютері.':'';
  const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
  if(n)held.querySelector('p').textContent=`Файлів у копії, яких уже немає в альбомі: ${n}. Це більше, ніж зазвичай, тому їх залишено.`;
@@ -4242,12 +4247,13 @@ function carePlan(library, inbox, groups, copy, checked=false){
  else if(copy.last && !copy.last.ok){backupTask.label='Не вдалося створити копію';backupTask.description=backupFailure(copy.last)}
  else if(drillFailed(copy)){backupTask.label='Помилка перевірки відновлення';backupTask.description=drillSummary(copy)}
  else if(copy.drill?.current&&copy.drill.state==='incomplete'){backupTask.label='Перевірку не завершено';backupTask.description=drillSummary(copy)}
+ else if(copy.last?.videosMissing?.count){backupTask.label='Бракує відео';backupTask.description=missingVideos(copy.last)}
  else if(copy.sameDisk==null&&!copy.container)backupTask.label='Стан невідомий';
  else if(copy.sameDisk)backupTask.label='Той самий диск';
  else if(copy.last?.heldRemovals)backupTask.label='Перевірити файли';
  else if(!copy.last)backupTask.label='Очікування';
  else backupTask.label='Копію збережено';
- backupTask.done=!!copy?.folder&&!!copy.last?.ok&&(copy.sameDisk===false||(copy.sameDisk==null&&!!copy.container))&&!copy.running&&!copy.last.heldRemovals&&!drillFailed(copy)&&!(copy.drill?.current&&copy.drill.state==='incomplete');
+ backupTask.done=!!copy?.folder&&!!copy.last?.ok&&(copy.sameDisk===false||(copy.sameDisk==null&&!!copy.container))&&!copy.running&&!copy.last.heldRemovals&&!copy.last.videosMissing?.count&&!drillFailed(copy)&&!(copy.drill?.current&&copy.drill.state==='incomplete');
  const stack=groups?.progress?.busy?busy:groups?.compact?questions:grouping;
  if(groups?.compact){
   const n=groups.compact.rounds||0;
@@ -4393,6 +4399,7 @@ function normalizeReady(payload){
   if((raw.id==='waiting'||raw.id==='originals'||raw.id==='archive')&&Number.isInteger(raw.count)&&raw.count>=0)item.count=raw.count;
   if(raw.id==='archive'&&raw.waiting===true)item.waiting=true;
   if(raw.id==='backupDisk'&&raw.container===true)item.container=true;
+  if(raw.id==='backupDisk'&&Number.isInteger(raw.missingVideos)&&Number.isFinite(raw.missingSpace))Object.assign(item,{missingVideos:raw.missingVideos,missingSpace:raw.missingSpace});
   if(raw.id==='secure'&&state==='needs'&&typeof raw.expires==='string'&&Number.isFinite(Date.parse(raw.expires)))item.expires=raw.expires;
   if(raw.id==='restoreCheck'&&typeof raw.at==='string'&&raw.at.trim())item.at=raw.at.trim();
   byId.set(raw.id,item);
@@ -4413,7 +4420,7 @@ function readyInfo(point){
   secure:{title:'Захищене з’єднання',href:'/https-guide.txt',external:true,action:'Відкрити інструкцію HTTPS',done:'Використовується зашифроване з’єднання HTTPS.',needs:point.expires?`Оновіть сертифікат HTTPS до ${fmtDate(point.expires)}. Після оновлення перезапустіть альбом.`:'Відкрийте альбом через HTTPS, щоб паролі залишалися приватними.',off:'На цьому з’єднанні HTTPS не використовується.',unknown:'Зараз не вдалося перевірити.'},
   callers:{title:'Лише пристрої з дому',done:'Зараз не вдалося перевірити.',needs:'Зараз не вдалося перевірити.',off:'Вимкнено',unknown:'У Docker альбом не може бути певен, що пристрій справді вдома. Ніколи не відкривайте його порт на роутері.'},
   space:{title:'Вільне місце на диску',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Достатньо вільного місця для фото й резервних копій.',needs:'На диску закінчується вільне місце.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
-  backupDisk:{title:'Резервна копія на іншому диску',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Резервні копії зберігаються на окремому диску.',needs:'Виберіть теку резервних копій на іншому диску.',off:'Резервне копіювання вимкнено.',unknown:point.container?CONTAINER_DISK:'Зараз не вдалося перевірити.'},
+  backupDisk:{title:'Резервна копія на іншому диску',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Резервні копії зберігаються на окремому диску.',needs:point.missingVideos?`Відео, які не вміщаються на диск для копії: ${n(point.missingVideos)}. Бракує місця: ${size(point.missingSpace)}. Виберіть більший диск.`:'Виберіть теку резервних копій на іншому диску.',off:'Резервне копіювання вимкнено.',unknown:point.container?CONTAINER_DISK:'Зараз не вдалося перевірити.'},
   restoreCheck:{title:'Остання перевірка відновлення',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:point.at?`Остання перевірка: ${fmtDate(point.at)}`:'Остання резервна копія пройшла перевірку відновлення.',needs:point.at?`Потрібна перевірка. Остання перевірка: ${fmtDate(point.at)}`:'Запустіть перевірку відновлення останньої резервної копії.',off:'Ще немає резервної копії для перевірки.',unknown:'Зараз не вдалося перевірити.'},
   waiting:{title:'Файли ще очікують',href:'#admin-held',action:'Відкрити «Розібрати імпорти»',done:'Немає завантажених файлів, що очікують завершення.',needs:typeof point.count==='number'?`Файлів ще не збережено в альбомі: ${n(point.count)}`:'Деякі завантажені файли ще не завершили обробку.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
   originals:{title:'Відсутні оригінали',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Кожне додане фото має збережений оригінал.',needs:typeof point.count==='number'?`Доданих фото без збереженого оригіналу: ${n(point.count)}`:'У деяких доданих фото відсутній файл оригіналу.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},

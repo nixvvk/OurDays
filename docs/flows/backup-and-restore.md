@@ -3,7 +3,7 @@ title: Backup and restore
 summary: What the album's backup copies, how it checks itself, how to rehearse a restore with restore_check.py, what a mismatch means and how a real restore works, with one command or by hand.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/backup.py, album/hosting/shared_edits.py, album/restore_check.py, album/restore.py, album/home_album.py, album/SETUP.md, album/hosting/README.md, docs/First-install.md, docs/Preview-3.md, album/test_home_album.py, album/hosting/processing_backup.py]
+sources: [album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/shared_edits.py, album/restore_check.py, album/restore.py, album/home_album.py, album/SETUP.md, album/hosting/README.md, docs/First-install.md, docs/Preview-3.md, album/test_home_album.py, album/hosting/processing_backup.py]
 verified: a408428
 ---
 
@@ -59,6 +59,7 @@ The copy holds every photo and the administrators' password hashes. Choose a pri
 |---|---|
 | `album` | The text `family photo album backup`. |
 | `albumId` | Random identity shared by this album database and its backup. When switching disks or upgrading from an older marker with no identity, preserve the old copy and choose a new empty folder. Never edit the marker. Older backups can still be rehearsed. |
+| `missingVideos` | Number of videos whose files are not in this backup, because the disk was too small or an earlier restore did not have them. Absent when there are none. |
 | `pendingUploads` | Number of unfinished transfers omitted from this copy. Resend them from the source library after recovery. |
 | `missingOriginals` | Earlier uploads published without a recorded original. Their three display copies are still backed up. A recorded original or archive file missing from disk stops the backup. Restore missing files from a previous backup before trying again. Delete affected photos only if you intend to lose them. |
 | `at` | Start time of the run. |
@@ -101,7 +102,11 @@ After recovery, resend the unfinished files from their original libraries. The a
 
 The backup is due 24 hours after the last good run. A failed run is repeated after 1 hour. The service checks every 5 minutes. "Back up now" starts a run at once.
 
-**The first backup with videos** can need much space and many hours. As long as no backup in the folder holds a video, the admin page shows how many videos come and how large they are. The daily run does not wait for an answer. When the space is not enough, the run stops before it copies a file, and the last complete backup stays. While files are copied the page shows the gigabytes, and a stopped album ends the run in the middle of a file.
+**The first backup with videos** can need much space and many hours. As long as no backup in the folder holds a video, the admin page shows how many videos come and how large they are. The daily run does not wait for an answer. While files are copied the page shows the gigabytes, and a stopped album ends the run in the middle of a file.
+
+**A disk that is too small for all videos** still gets the database, the photos and the posters. Of the videos it gets as many as fit, the smallest first. Videos leave some space free for the photos and database copies of the next months: 5 GB, or a twentieth of a disk below 100 GB, and eight times the database. The admin page, the overview and "Is everything ready?" say how many videos are not in the backup and how much space is missing. The next run tries them again. When there is not enough space for the photos, the run stops as before.
+
+The saved database keeps the list of the videos that are missing. A restore with the command prints their names and days, and the restored album shows their posters. Its own backups do not stop at these files. The app of a library does not send such a video again by itself, because the album still knows it.
 
 ## What stops a backup
 
@@ -115,7 +120,7 @@ A run stops with a message on the admin page and writes nothing more. The overvi
 | No folder set | No backup folder is set. |
 | The folder is not connected (no marker, or the folder was on another disk when saved and is now on the album's disk) | The backup folder is not connected. To start a new backup there, save the folder again. |
 | Folder inside the album's own folders, or an `album-backup` this album did not make, or not writable | Refused when the folder is saved. |
-| Not enough free space on the album computer or in the backup | A message with the needed and free size. |
+| Not enough free space on the album computer, or in the backup for the database and the photos | A message with the needed and free size. |
 | The database copy fails the integrity check, or differs after copying | The backup was stopped. |
 | The album catalog or a year file is missing, unreadable or changed during the run | A catalog message. Pause updates and try again. |
 | The private family file cannot be read | Cannot back up the private family settings. |
