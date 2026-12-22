@@ -21,6 +21,7 @@ DerivedData/
 *.heic
 *.png
 !docs/demo.png
+!docs/tv.png
 *.mov
 *.mp4
 *.tiff
