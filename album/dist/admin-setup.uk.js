@@ -17,7 +17,7 @@ async function createFirstAdministrator(ev){
  button.disabled=true;
  try{
   await api('/api/admin/setup',{code:field.code.value,name:field.name.value,password:field.password.value});
-  form.reset();form.hidden=true;byName=true;
+  form.reset();form.hidden=true;byName=true;Welcome.restart();
   await load();
  }catch(err){error.textContent=err.message}
  finally{button.disabled=false}

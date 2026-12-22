@@ -132,6 +132,8 @@ The first start:
 2. prints the album's address, for example `http://192.168.0.23:8770/`;
 3. prints a **setup code** of eight digits. Open the admin page, enter the code, and choose a name and a password of at least 10 characters. This makes the first **administrator**: the person who looks at held photos, hides or returns photos and changes settings. Choose a parent. The code works once; keep it to yourself until then.
 
+After the first sign-in the album asks for its name, the people and pets, and the town you live in. You can skip each question and change everything later on the admin page.
+
 On a Mac, the system may ask whether Python may accept incoming connections. Allow it, or other devices cannot open the album. On Windows, Windows Security asks the same: allow it for private networks, and check that your home network is set as a private network in the Windows network settings.
 
 Leave the program running. Stop it with Ctrl+C. Start it again with the same command: the album is kept.

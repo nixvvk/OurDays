@@ -1700,3 +1700,23 @@ Setup code	Код налаштування
 Create administrator	Створити адміністратора
 The passwords differ. Type the same password twice.	Паролі не збігаються. Введіть двічі той самий пароль.
 This album has no administrator yet. Enter the setup code shown where the album was started: in the terminal or in the container log.	Цей альбом ще не має адміністратора. Введіть код налаштування, показаний там, де запускали альбом: у терміналі або в журналі контейнера.
+Welcome to your album	Вітаємо у вашому альбомі
+Three short questions. You can skip each one and change everything later.	Три короткі запитання. Кожне можна пропустити, а все змінити пізніше.
+What is the album called?	Як називається альбом?
+Save and continue	Зберегти й продовжити
+Save and finish	Зберегти й завершити
+Skip	Пропустити
+Who is in your family?	Хто у вашій родині?
+People and pets help the album name and find photos. Later: Family.	Люди й улюбленці допомагають альбому підписувати й знаходити фото. Пізніше: «Родина».
+Where is home?	Де ваш дім?
+Photos taken away from home become trips. Only administrators see the town. Later: Events & trips.	Фото, зроблені далеко від дому, стають поїздками. Місто бачать лише адміністратори. Пізніше: «Події та поїздки».
+The town you live in	Місто, де ви живете
+Step 	Крок 
+Pet	Улюбленець
+Person	Людина
+ (optional)	 (необов’язково)
+Home	Дім
+Enter each name in the album’s main language too.	Введіть кожне ім’я також основною мовою альбому.
+No such place in the album’s list. Try a larger town nearby.	Такого місця немає у списку альбому. Спробуйте більше місто поруч.
+Choose your town from the list.	Виберіть своє місто зі списку.
+Your home would move photos to other events. Skip this step and set it in Events & trips, where you can see the changes first.	Через це місце фото перейшли б до інших подій. Пропустіть цей крок і вкажіть дім у розділі «Події та поїздки», де спершу видно зміни.
