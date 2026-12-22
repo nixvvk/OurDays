@@ -1957,7 +1957,7 @@ class Admin:
  def member_photos(self,live=None):
   """{member id: {tagged, confirmed, found, waiting}} as sets of photo ids: distinct photos in events that were not removed, hidden photos
   included, so a person who is on any photo is never offered for removal. tagged: names from photo libraries or uploads.
-  confirmed: confirmed by an administrator (pets: named pets). found: named by the album (accuracy check passed, or an
+  confirmed: confirmed by an administrator, also on a face in a video (pets: named pets). found: named by the album (accuracy check passed, or an
   approved name update), without photos already tagged or confirmed. waiting: found by the album but not named yet,
   because that person's accuracy check has not passed."""
   uploads=getattr(self.store,'uploads',None)
@@ -1968,9 +1968,10 @@ class Admin:
   for e in events:
    if e.get('deleted'):continue
    for p in e.get('photos',[]):tags[p['id']]={person_key(s) for s in p.get('people',[])+p.get('selections',[])}
-  try:from . import face_audit
-  except ImportError:import face_audit
+  try:from . import face_audit,video_people
+  except ImportError:import face_audit,video_people
   with contextlib.closing(self.store.connect()) as db:
+   films=video_people.origins(db)
    confirm=db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
    named=confirm+db.execute("SELECT photo,member FROM person_choice WHERE action='pet'").fetchall()+list(self.store.pet_labels(db).items())
    found=list(face_audit.visible_assignments(db,events,confirm))+list(self.store.visible_approved_names(db))
@@ -1983,11 +1984,12 @@ class Admin:
    for photo,member in rows:
     if photo in tags:out.setdefault(member,set()).add(photo)
    return out
+  named+=[k for k,sure in films.items() if sure];found+=[k for k,sure in films.items() if not sure]
   named,found,waiting=by_member(named),by_member(found),by_member(waiting)
   counts={}
   for m in live['members']:
    keys={person_key(a) for a in m['aliases']}
-   tagged={p for p,k in tags.items() if k&keys}
+   tagged={p for p,k in tags.items() if k&keys and (p,m['id']) not in films}
    mine=named.get(m['id'],set())-tagged
    seen=tagged|mine
    more=found.get(m['id'],set())-seen
@@ -2073,9 +2075,9 @@ class Admin:
   found={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action IN ('confirm','pet')")}
   found.update(self.store.pet_labels(db).values());found.update(m for _,m in self.store.approved_names(db))
   tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-  for table in ('person_system','person_audit'):
+  for table in ('person_system','person_audit','video_face','video_check'):
    if table in tables:found|={m for m, in db.execute(f'SELECT DISTINCT member FROM {table}')}
-  return found
+  return found-{None}
  def check_links(self,db,members,before):
   """Refuse a family list that would orphan decisions: a removed member, or a person turned into a pet or back,
   who still has confirmed faces, names found by the album (active or paused, visible or not) or approved names.
@@ -2088,6 +2090,7 @@ class Admin:
   pets_kept={m['id'] for m in members if m.get('kind')=='pet'}|({m['id'] for m in before}-touched)
   linked={m for m, in db.execute("SELECT DISTINCT member FROM person_choice WHERE action='confirm'")}
   tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+  if 'video_face' in tables:linked|={m for m, in db.execute('SELECT DISTINCT member FROM video_face')}
   found=set()
   for table in ('person_system','person_audit'):
    if table in tables:found|={m for m, in db.execute(f'SELECT DISTINCT member FROM {table}')}

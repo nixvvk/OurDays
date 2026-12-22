@@ -53,6 +53,39 @@ class FaceList(Placing):
         self.ask_faces(400, action='list', view='all')
         self.ask_faces(409, action='aside', face=999)
 
+    def test_a_name_from_a_video_is_confirmed_and_no_library_tag(self):
+        video = self.film('v-1', 9, 5)
+        self.decide('allow', video)
+        self.settled(video, 'published')
+        first, second = self.faces()
+        self.ask_faces(action='teach', face=first['id'], member=self.member)
+
+        def views(member):
+            pages = {view: self.admin(f'/api/admin/recognition/results/{member}?view={view}') for view in ('confirmed', 'found', 'tagged')}
+            return {view: [(card['photo'], card['fixIn']) for card in data['photos']] for view, (_, data) in pages.items()}
+        mine = {'confirmed': [('upload-' + video, 'videos')], 'found': [], 'tagged': []}
+        self.assertEqual(views(self.member), mine)
+        self.assertEqual(views(self.other), {'confirmed': [], 'found': [], 'tagged': []})
+        with closing(self.store.connect()) as db, db:       # a check that passed gives the second face its name
+            db.execute("INSERT INTO video_check(member,state,total,planned,enabled) VALUES(?,'passed',1,1,1)", (self.other,))
+            db.execute('INSERT INTO video_draw(member,face,video,position) VALUES(?,?,?,0)', (self.other, second['id'], video))
+        self.assertEqual(views(self.other)['found'], [('upload-' + video, 'videos')])
+        self.assertEqual(views(self.member), mine)
+        self.ask_faces(action='teach', face=first['id'], member='')
+        self.assertEqual(views(self.member)['confirmed'], [])
+
+    def test_a_member_named_in_a_video_cannot_be_removed(self):
+        self.film('v-1', 9)
+        face, = self.faces()
+        self.ask_faces(action='teach', face=face['id'], member=self.member)
+        family = self.server.admin.members()
+        self.assertTrue(next(m for m in family['members'] if m['id'] == self.member)['linked'])
+        rest = [{key: m[key] for key in ('id', 'name', 'aliases', 'group')} for m in family['members'] if m['id'] != self.member]
+        with self.assertRaisesRegex(ValueError, 'confirmed faces'):
+            self.server.admin.save_members(rest)
+        self.ask_faces(action='teach', face=face['id'], member='')
+        self.server.admin.save_members(rest)
+
     def test_a_crowded_video_does_not_fill_the_first_page(self):
         crowd = self.film('v-1', *[60] * 20)
         others = [self.film(f'v-{n}', 12) for n in range(2, 8)]

@@ -34,7 +34,7 @@ const HeldVideos=(()=>{
   node.innerHTML=`<h3>Videos to check (${total})</h3><p class="muted">The album checks pictures of each video, not its sound. Watch a video before you allow it. The files of a video that you set aside are deleted after 30 days. Until then you can undo the step.</p>${
    last?`<p><small>${last.allowed?'Last step: allowed.':'Last step: set aside.'}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">${steps(last.step).length>1?`Undo all (${together.length})`:'Undo'}</button></p>`:''}${
    unnamed?`<p>In some videos nobody is named yet. The checks of their pictures found nothing. You can add them without names.</p><p><button type="button" class="primary" data-video-all>Add all on this page (${unnamed})</button></p>`:''}${
-   few?`<p>Videos that wait until two family members are named in them: ${few}. Their import asked for this. ${two?'They come after all others. You can add them, but then the album does not check the rule of two for them.':'The album cannot name people in videos yet.'}</p><p>${pairs?`<button type="button" class="held-pairs" data-video-pairs>Add those on this page that wait for two names (${pairs})</button> `:''}<button type="button" class="text-button" data-video-two>${two?'Do not show them':'Show them'}</button></p>`:''}
+   few?`<p>Videos that wait until two family members are named in them: ${few}. Their import asked for this. ${two?'They come after all others. You can add them, but then the album does not check the rule of two for them.':'Name them in People & pets, under “Faces in videos”.'}</p><p>${pairs?`<button type="button" class="held-pairs" data-video-pairs>Add those on this page that wait for two names (${pairs})</button> `:''}<button type="button" class="text-button" data-video-two>${two?'Do not show them':'Show them'}</button></p>`:''}
    <div class="admin-grid held-video-grid">${videos.map(card).join('')}</div>${pages}`;
  }
  const steps=last=>together.at(-1)===last?together:[last];
@@ -98,5 +98,5 @@ const HeldVideos=(()=>{
 })();
 // A video among the results of a person, with its label already escaped. It plays there and loads nothing before that.
 function videoResult(p,label){
- return `<video class="result-photo" controls playsinline preload="none" poster="${esc(p.thumb)}" src="${esc(p.play)}" aria-label="${'Video'}, ${AlbumVideo.spoken(p.seconds)}, ${label}"></video><small>${'Video'} ${AlbumVideo.clock(p.seconds)} · ${label}</small>`;
+ return `<video class="result-photo" controls playsinline preload="none" poster="${esc(p.thumb)}" src="${esc(p.play)}" aria-label="${'Video'}, ${AlbumVideo.spoken(p.seconds)}, ${label}"></video><small>${'Video'} ${AlbumVideo.clock(p.seconds)} · ${label}</small>${p.fixIn==='videos'?`<small>${'Correct this name under Teach → Faces in videos.'}</small>`:''}`;
 }

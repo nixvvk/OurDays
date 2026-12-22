@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Names from videos count as confirmed
+
+- **What:** A person named in a video counts as confirmed on the page of that person, not as a library tag. A family member who is named only in a video can no longer be removed by mistake. The apps, the page Videos to check and the guides say how people in videos are named. The check of the whole way of a video now uses the real face reader and two drawn people.
+- **Why:** The album can name people in videos now, and its texts still said that it cannot.
+- **Checked:** The album and page tests and the checks of the Mac app. od-dev ran the whole way with the real face reader on a Mac: 7 to 10 seconds for each minute of video, 385 MB at most. **Not checked:** faces from a real camera, a small computer, the changed texts in the Windows window and in a browser.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The list of faces in videos gets shorter as you work
 
 - **What:** Faces in videos has four lists: waiting to be named, with a name, not a family member, and videos to add. A face leaves the first list when it has its name. A stranger can be put aside and taken back. Most answers can be undone. The faces that are seen longest come first. A video allowed under Videos to check keeps the names that were saved for it, and a video without a day is no longer lost between the lists.
