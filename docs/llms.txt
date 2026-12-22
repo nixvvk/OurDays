@@ -34,7 +34,7 @@ Rules for changing this repository: ../AGENTS.md. Setting up an album for a fami
 
 ## Parts
 
-- [Start the album automatically](Home-service.md): Install a new home album at sign-in, verify it, update it safely, and remove its startup job.
+- [Start the album automatically](Home-service.md): Install a new home album at sign-in, or bring one back from a backup, verify it, update it safely, and remove its startup job.
 - [Admin page](parts/admin-page.md): Every section and button of the admin page (admin.html), what each one changes, whether it can be undone, and what needs sign-in.
 - [Album pages](parts/album-pages.md): What the family sees and can do on the album website (timeline, filters, places, event window, viewer, favourites, downloads, series, languages) and how those pages are built and translated.
 - [The album service](parts/album-service.md): What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
