@@ -53,9 +53,9 @@ Before sending, both apps call `POST /api/import/known` with the source type, th
 - The file's status is one of: published, similar, document, duplicate, dismissed, removed, deleted. That means the album read the file and decided something about it: placed, waiting for a parent, a copy, set aside, or removed for good.
 - The stored edit time is equal to or newer than the one asked about.
 
-A photo is not known when its file failed (`error`), when it was never received, when its batch was never finished, when the library ID or source differs, or when the photo was edited since (a newer edit time). The app then sends it.
+A photo is not known when its file failed (`error`), when it was never received, when its batch was never finished, when the library ID or source differs, or when the photo was edited since (a newer edit time). An older album may then receive it again. With detailed replies, the Mac skips items reported as `older` or `refused` without recording a successful receipt for those bytes.
 
-The record is created only for files sent with the source ID and edit time headers (`X-Source-Id`, `X-Source-Rev`). The Mac app and the Windows app send them. The browser page and the upload helper do not, so they leave no such record.
+Video imports send the source ID and edit time when starting the transfer. Photo imports use the source ID and edit time headers (`X-Source-Id`, `X-Source-Rev`). The Mac app and the Windows app send them. The browser page and the upload helper do not, so they leave no such record.
 
 Known photos are counted "Already handled by the album". The album stores no file for them and does not touch them. Both apps ask in groups of 2,000.
 
@@ -76,7 +76,7 @@ A close but not identical picture is `similar` and is held. When the optional pr
 - A different library ID. The library ID is a random value that each import app creates. A Mac makes one per history file. A new Mac, a deleted history file, a library copied to another disk, or a library whose package was recreated gets a new library ID. The Windows app makes the library ID from its random key, the source type and the full folder path, so a different PC, a lost key, or a different path or drive letter is a different library. The album then does not know the photos. Layers 3 and 4 still compare the files after they arrive, so nothing is added twice when the bytes or the pixels match, but every file is uploaded again.
 - A different source type (`apple-photos`, `google-takeout`, `windows-folder`). The same photo imported once from Apple Photos and once from a Takeout export is two different records.
 - A different route. A photo added through the browser page or the upload helper has no source record. A later app import of the same photo is not known and is compared by bytes and pixels only.
-- An edited photo. A newer edit time is a new picture. If its bytes differ, it is added as a second photo. The earlier one stays until a parent removes it.
+- On albums without detailed replies, an edited photo with a newer edit time is a new picture. If its bytes differ, it is added as a second photo. The earlier one stays until a parent removes it.
 - Windows: a moved or renamed file (the photo ID comes from the relative path), or a file whose modified time is newer.
 - A photo whose copy was exported with different bytes and different pixels: for example a smaller version, a crop, or another compression. That is `similar` at best, never `duplicate`.
 - Identity of people. The album never checks who is in a photo. It stores the names the app sent.

@@ -98,13 +98,14 @@ extension Wizard {
 
     func send(allowUnchecked: Bool = false) {
         guard !busy, !exporting, allowed, mapped, needsNaming == false, let source, let store,
-              let album, !plan.ready.isEmpty, history.address == address else { return }
+              let album, hasTransfer, history.address == address else { return }
         guard !comparing, allowUnchecked || uncheckedFiles == 0 else { return }
-        let approved = plan.ready, transferSelection = toSend
-        guard !transferSelection.isEmpty else { return }
+        let approved = plan.ready, transferSelection = videoOnly ? [] : toSend
+        let clips = videoEnabled && videoConsent ? (videos?.ready ?? []) : []
         guard policy == history.policy else { message = TransferError.changed.localizedDescription; return }
         let people = library.people, settings = policy, network = download
-        if source.takeout != nil {
+        let videoFiles = fileVideos, input = fileSource
+        if source.takeout != nil && !transferSelection.isEmpty {
             do { history = try store.beginTakeout(transferSelection, expected: history, album: album) }
             catch { message = error.localizedDescription; return }
         }
@@ -124,13 +125,40 @@ extension Wizard {
                   saved.sender(for: album) == reviewed.sender(for: album),
                   saved.takeoutZone == reviewed.takeoutZone,
                   saved.policy == settings, saved.sameTransfer(as: reviewed) else { throw TransferError.changed }
-            try source.verify(selection: approved, people: people, policy: settings, history: reviewed)
-            try Task.checkCancellation()
-            var session = Transfer(client: client, store: store, history: saved, read: { shot in
-                try source.image(shot, network: network, includingArchived: settings.includesArchived)
-            }, update: update)
-            session.allowBackground = true
-            return try await session.run(transferSelection, expected: album)
+            var result = TransferProgress()
+            if !transferSelection.isEmpty {
+                try source.verify(selection: approved, people: people, policy: settings, history: reviewed)
+                try Task.checkCancellation()
+                var session = Transfer(client: client, store: store, history: saved, read: { shot in
+                    try source.image(shot, network: network, includingArchived: settings.includesArchived)
+                }, update: update)
+                session.allowBackground = clips.isEmpty
+                result = try await session.run(transferSelection, expected: album)
+            }
+            guard !clips.isEmpty else { return result }
+            let photos = result
+            let checkedFiles: FileVideos?
+            if let input {
+                guard videoFiles != nil else { throw TransferError.changed }
+                let current = try await FileVideos.scan(input, history: saved)
+                let byID = Dictionary(uniqueKeysWithValues: current.clips.map { ($0.sourceID,$0) })
+                guard clips.allSatisfy({ byID[$0.sourceID] == $0 }) else { throw TransferError.changed }
+                checkedFiles = current
+            } else {
+                try AppleVideos.checkLibrary(clips.map(\.sourceID), package: source.package)
+                checkedFiles = nil
+            }
+            let transfer = VideoTransfer(client: client, store: store, expected: album, update: update)
+            return try await transfer.run(clips, history: saved, progress: result, validate: {
+                if checkedFiles == nil { _ = try AppleVideos.validate($0) }
+            }, export: { clip, file in
+                if let checkedFiles { return try checkedFiles.export(clip, to: file) }
+                try await AppleVideos.export(clip, to: file, network: network) { fraction in
+                    var status = photos
+                    status.phase = "iCloud · \(Int(fraction * 100))%"
+                    update(status)
+                }
+            })
         }
         observe(work, store: store, reviewed: reviewed)
     }

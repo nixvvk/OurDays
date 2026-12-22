@@ -60,7 +60,11 @@ public enum TakeoutSource: Sendable {
     }
 
     static let formats = Set(["jpeg","jpg","heif","heic","png","webp"])
-    static func limit(_ ext: String) -> Int { ext == "json" ? 2_097_152 : 128 * 1_024 * 1_024 }
+    static let videoFormats: Set<String> = ["mov","mp4","m4v"]
+    static func limit(_ ext: String) -> Int {
+        if videoFormats.contains(ext) { return 4 * 1024 * 1024 * 1024 }
+        return ext == "json" ? 2_097_152 : 128 * 1_024 * 1_024
+    }
 
     func entries(skipping: inout Set<String>, pool: ZipHandlePool? = nil) throws -> [Entry] {
         switch self {
@@ -273,7 +277,7 @@ public struct TakeoutLibrary: Sendable {
         return String(decoding: chars, as: UTF8.self)
     }
 
-    private static func key(_ bytes: Data, _ secret: Data) -> String {
+    static func key(_ bytes: Data, _ secret: Data) -> String {
         hex(HMAC<SHA256>.authenticationCode(for: bytes, using: SymmetricKey(data: secret)))
     }
 

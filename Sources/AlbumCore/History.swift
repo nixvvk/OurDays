@@ -20,6 +20,7 @@ public struct History: Codable, Sendable {
         }
         takeoutZone = zone.identifier
     }
+    public var videoResults: [String: Receipt]?
     public var pending: PendingBatch?
     var delivery: Delivery?
     public var processingOnAlbum: Bool { delivery?.sealed == true }
@@ -71,6 +72,7 @@ public struct History: Codable, Sendable {
         let generation: Int?
         let aliases: [String:String]
         let receipts: [String:Receipt]
+        let videos: [String:Receipt]?
         let selection: Policy?
         let labels: [String:Person]?
     }
@@ -98,7 +100,7 @@ public struct History: Codable, Sendable {
         if !same {
             if let id = albumId, id != album.albumId {
                 if otherAlbums == nil { otherAlbums = [:] }
-                otherAlbums?[id] = Memory(generation: generation, aliases: policy.aliases, receipts: receipts,
+                otherAlbums?[id] = Memory(generation: generation, aliases: policy.aliases, receipts: receipts, videos: videoResults,
                                           selection: policy, labels: includedCards)
             }
             if albumId != nil || (!address.isEmpty && address != newAddress) { clearPermission() }
@@ -112,9 +114,11 @@ public struct History: Codable, Sendable {
                 }
                 policy.aliases = memory.aliases.filter { policy.rules[$0.key]?.selected == true }
                 receipts = memory.receipts
+                videoResults = memory.videos
             } else {
                 policy.aliases.removeAll()
                 receipts.removeAll()
+                videoResults = nil
             }
         }
         address = newAddress
@@ -130,6 +134,7 @@ public struct History: Codable, Sendable {
             generation = nil
             policy.aliases.removeAll()
             receipts.removeAll()
+            videoResults = nil
             pending = nil
             delivery = nil
             takeoutSelection = nil
@@ -161,7 +166,7 @@ public struct History: Codable, Sendable {
 }
 
 public struct HistoryFile: Sendable {
-    private let file: URL
+    let file: URL
     private let takeout: Bool
     public init(package: URL, root: URL? = nil, takeout: Bool = false, photoFolder: Bool = false) throws {
         self.takeout = takeout || photoFolder
@@ -213,6 +218,7 @@ public struct HistoryFile: Sendable {
             return result
         } catch CocoaError.fileReadNoSuchFile {
             var result = History()
+            result.policy.media = .both
             if file.lastPathComponent.hasPrefix("folder-") { result.photoFolder = true }
             if takeout { result.takeoutKey = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
             return result

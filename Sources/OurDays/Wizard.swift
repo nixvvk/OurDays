@@ -47,6 +47,7 @@ final class Wizard: ObservableObject {
     }
     @Published var album: AlbumInfo? {
         didSet {
+            if album == nil { videoConsent = false; videos = nil; fileVideos = nil }
             clearComparison()
             repeatCheck = TakeoutRepeat()
             if policy.minimum == 2 && policy.includeUnlabelled == true &&
@@ -117,6 +118,12 @@ final class Wizard: ObservableObject {
     @Published var groupsShown = 0
     @Published var query = ""
     @Published var needsNaming: Bool?
+    @Published var choosingMedia = false
+    @Published var videoConsent = false
+    @Published var videos: VideoPreview?
+    var videoScan: Task<(VideoPreview, FileVideos?), Error>?
+    var fileSource: TakeoutSource?
+    var fileVideos: FileVideos?
     @Published var download = false
     @Published var busy = false
     @Published var message: String?
@@ -142,7 +149,7 @@ final class Wizard: ObservableObject {
     var shown: [Person] {
         library.people.filter { !$0.unnamed && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
     }
-    var plainFolder: Bool { source?.takeout?.source.isPhotoFolder == true }
+    var plainFolder: Bool { fileSource?.isPhotoFolder == true || source?.takeout?.source.isPhotoFolder == true }
     var includeUnlabelled: Binding<Bool> {
         Binding(get: { self.policy.includeUnlabelled == true },
                 set: { self.policy.includeUnlabelled = $0 })
@@ -172,13 +179,15 @@ final class Wizard: ObservableObject {
     }
 
     var allowed: Bool {
-        !scanningPets && (stage != .preview || source?.takeout?.transferIssue(for: policy) == nil)
+        if videoOnly { return videoEnabled && videoConsent && !history.unfinished }
+        return (!videoEnabled || videoConsent || history.unfinished) && !scanningPets && (stage != .preview || source?.takeout?.transferIssue(for: policy) == nil)
             && issues.isEmpty && !plan.paused && policy.conflicts.isEmpty && (participantCount >= policy.minimum || acceptsUnlabelled)
     }
 
     // After repairing an inclusion, let the owner reach Rules to adjust a
     // two-person minimum. Keep the saved threshold in force until then.
     var canAdvance: Bool {
+        if choosingMedia { return true }
         if stage == .people || stage == .privacy {
             return issues.isEmpty && !plan.paused && (participantCount > 0 || wantsUnlabelled)
         }
@@ -188,6 +197,11 @@ final class Wizard: ObservableObject {
     func reset() {
         guard !busy && !exporting else { return }
         library = Catalog(people: [], shots: [])
+        choosingMedia = false
+        videoConsent = false
+        videos = nil
+        fileSource = nil
+        fileVideos = nil
         source = nil
         store = nil
         expected = [:]
@@ -282,7 +296,8 @@ final class Wizard: ObservableObject {
             return
         }
         source = SourceLibrary(package: url)
-        await load()
+        if history.unfinished { await load() }
+        else { choosingMedia = true; stage = .rules }
     }
 
     func setGoogleKind(_ card: String, pet: Bool?) {
@@ -345,11 +360,18 @@ final class Wizard: ObservableObject {
             } else if !history.unfinished {
                 policy.includeUnlabelled = nil
             }
-            await readExport(photoFolder ? .photos(url) : archives ? .archives(picker.urls) : .folder(url), at: url)
+            let input: TakeoutSource = photoFolder ? .photos(url) : archives ? .archives(picker.urls) : .folder(url)
+            fileSource = input
+            if history.unfinished { await readExport(input, at: url) }
+            else {
+                source = SourceLibrary(package: url)
+                choosingMedia = true
+                stage = .rules
+            }
         } catch { message = error.localizedDescription }
     }
 
-    private func readExport(_ input: TakeoutSource, at url: URL) async {
+    func readExport(_ input: TakeoutSource, at url: URL) async {
         guard let zone = TimeZone(identifier: takeoutZone) else { return }
         busy = true
         readingExport = input.isPhotoFolder ? previewText("Reading photos…", "Читаємо фото…") : previewText("Reading Takeout…", "Читаємо Takeout…")
@@ -471,11 +493,15 @@ final class Wizard: ObservableObject {
     func preview() async {
         guard allowed, needsNaming == false else { return }
         history.policy = policy
-        history.rememberIncluded(in: library)
+        if !videoOnly { history.rememberIncluded(in: library) }
         do { try store?.save(history) }
         catch { message = previewText("Your settings could not be saved. Check Application Support and try again.", "Не вдалося зберегти налаштування. Перевірте папку Application Support і повторіть спробу."); return }
+        videos = nil
+        if videoEnabled && !history.unfinished {
+            guard await previewVideos() else { return }
+        }
         stage = .preview
-        guard let source, policy.scansPets, plan.petCandidates > 0 else { return }
+        guard !videoOnly, let source, policy.scansPets, plan.petCandidates > 0 else { return }
         let current = library, settings = policy, network = download
         let run = UUID()
         petRun = run

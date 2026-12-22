@@ -36,6 +36,9 @@ public struct Member: Codable, Identifiable, Hashable, Sendable {
 }
 
 public struct AlbumInfo: Codable, Equatable, Sendable {
+    public let video: VideoLimits?
+    public let videoUnavailable: String?
+    public let knownDetails: Bool?
     public let contract: Int
     public let album: String
     public let members: [Member]

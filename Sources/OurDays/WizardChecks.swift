@@ -11,6 +11,7 @@ struct WizardChecks {
         let input = base.appendingPathComponent("Google Photos")
         try FileManager.default.createDirectory(at: input, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: base) }
+        try await checkVideoChoice(base)
         try firstImport(base)
         try checkUnlabelled(base)
         let store = try HistoryFile(package: input, root: base, takeout: true)
@@ -80,6 +81,31 @@ struct WizardChecks {
         precondition(trashed.totals.trashed == 1 && trashed.totals.archived == 0)
         print("Wizard archive recovery, merged copies and Trash precedence passed")
         try await interruptedSend(base)
+    }
+
+    @MainActor static func checkVideoChoice(_ base: URL) async throws {
+        let wizard = Wizard()
+        // This package has no photo index. Videos only must bypass the photo scan.
+        wizard.source = SourceLibrary(package: base.appendingPathComponent("Example.photoslibrary"))
+        wizard.policy.media = .videos
+        wizard.choosingMedia = true
+        wizard.stage = .rules
+        await wizard.chooseMedia()
+        precondition(wizard.videoOnly && !wizard.choosingMedia && wizard.library.shots.isEmpty)
+        precondition(wizard.message == nil && wizard.stage == .rules && wizard.needsNaming == false)
+        let old = Data(#"{"contract":2,"members":[],"album":"Example"}"#.utf8)
+        wizard.album = try JSONDecoder().decode(AlbumInfo.self, from: old)
+        precondition(!wizard.allowed && !wizard.videoEnabled && !wizard.hasTransfer)
+        let new = Data(#"{"contract":2,"members":[],"album":"Example","video":{"version":1,"formats":["mov"],"maxBytes":1024,"maxBatch":1,"chunkBytes":8,"freeBytes":1024}}"#.utf8)
+        wizard.album = try JSONDecoder().decode(AlbumInfo.self, from: new)
+        precondition(wizard.videoEnabled && !wizard.allowed)
+        wizard.videoConsent = true
+        precondition(wizard.allowed)
+        wizard.policy.minimum = 2
+        precondition(!wizard.allowed)
+        wizard.reset()
+        precondition(!wizard.videoConsent && !wizard.videoOnly)
+        print("Videos only bypasses the photo index and requires album support and confirmation")
     }
 
     @MainActor static func checkUnlabelled(_ base: URL) throws {

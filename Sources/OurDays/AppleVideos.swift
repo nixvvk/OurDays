@@ -1,0 +1,149 @@
+import AlbumCore
+import AVFoundation
+import Photos
+import SQLite3
+
+// Cancelling a Swift task must also stop the underlying PhotoKit request.
+private final class VideoRequest: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    private var request: PHImageRequestID?
+
+    func remember(_ id: PHImageRequestID) {
+        lock.lock()
+        request = id
+        let stop = cancelled
+        lock.unlock()
+        if stop { PHImageManager.default().cancelImageRequest(id) }
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let id = request
+        lock.unlock()
+        if let id { PHImageManager.default().cancelImageRequest(id) }
+    }
+}
+
+enum AppleVideos {
+    static func validate(_ clip: Clip) throws -> PHAsset {
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
+              let asset = PHAsset.fetchAssets(withLocalIdentifiers: [clip.sourceID], options: nil).firstObject,
+              asset.mediaType == .video, !asset.isHidden,
+              (asset.modificationDate ?? asset.creationDate) == clip.revision
+        else { throw TransferError.changed }
+        return asset
+    }
+
+    private static func inspect(_ asset: PHAsset) async -> (Int?, Bool?) {
+        let options = PHVideoRequestOptions()
+        options.version = .current
+        options.isNetworkAccessAllowed = false
+        let request = VideoRequest()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                request.remember(PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { video, _, info in
+                    var bytes: Int?
+                    if let url = (video as? AVURLAsset)?.url, url.isFileURL {
+                        bytes = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                    }
+                    #if compiler(>=6.4)
+                    if #available(macOS 27, *), bytes == nil {
+                        let resources = PHAssetResource.assetResources(for: asset)
+                        bytes = (resources.first { $0.type == .fullSizeVideo } ??
+                                 resources.first { $0.type == .video })?.dataSize.map { Int($0) }
+                    }
+                    #endif
+                    let cloud = video != nil ? false : info?[PHImageResultIsInCloudKey] as? Bool
+                    continuation.resume(returning: (bytes, cloud))
+                })
+            }
+        } onCancel: { request.cancel() }
+    }
+
+    // A user-picked package may differ from the System Photo Library.
+    // Look up just the fetched video IDs, without enumerating the photo index.
+    static func checkLibrary(_ ids: [String], package: URL) throws {
+        guard !ids.isEmpty else { return }
+        var database: OpaquePointer?
+        defer { sqlite3_close(database) }
+        let path = package.appendingPathComponent("database/Photos.sqlite").path
+        guard sqlite3_open_v2(path, &database, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
+              sqlite3_exec(database, "PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; BEGIN", nil, nil, nil) == SQLITE_OK
+        else { throw ImportProblem.unavailable }
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_prepare_v2(database, "SELECT 1 FROM ZASSET WHERE ZUUID=? LIMIT 1", -1, &statement, nil) == SQLITE_OK
+        else { throw ImportProblem.unsupported }
+        for id in ids {
+            try Task.checkCancellation()
+            let key = id.prefix(while: { $0 != "/" }).uppercased()
+            let matched = key.withCString { pointer in
+                defer { sqlite3_reset(statement); sqlite3_clear_bindings(statement) }
+                return sqlite3_bind_text(statement, 1, pointer, -1, nil) == SQLITE_OK && sqlite3_step(statement) == SQLITE_ROW
+            }
+            guard matched else { throw ImportProblem.mismatch }
+        }
+    }
+
+    static func scan(_ policy: Policy, package: URL) async throws -> [Clip] {
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { throw ImportProblem.access }
+        let options = PHFetchOptions()
+        options.includeHiddenAssets = false
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
+        // A Live Photo is an image. Never request its paired resource.
+        let assets = PHAsset.fetchAssets(with: .video, options: options)
+        var clips = [Clip]()
+        for index in 0..<assets.count {
+            try Task.checkCancellation()
+            let asset = assets.object(at: index)
+            guard !asset.isHidden, policy.includesDate(asset.creationDate),
+                  !policy.favoritesOnly || asset.isFavorite,
+                  let revision = asset.modificationDate ?? asset.creationDate else { continue }
+            let (bytes, cloud) = await inspect(asset)
+            let location = asset.location.map { "\($0.coordinate.latitude),\($0.coordinate.longitude)" }
+            clips.append(Clip(id: asset.localIdentifier, revision: revision, taken: asset.creationDate,
+                              seconds: asset.duration, bytes: bytes, cloud: cloud, location: location))
+        }
+        try Task.checkCancellation()
+        try checkLibrary(clips.map(\.sourceID), package: package)
+        return clips
+    }
+
+    static func export(_ clip: Clip, to file: URL, network: Bool,
+                       progress: @escaping @Sendable (Double) -> Void) async throws {
+        let asset = try validate(clip)
+        let options = PHVideoRequestOptions()
+        options.version = .current
+        options.deliveryMode = .highQualityFormat
+        options.isNetworkAccessAllowed = network
+        options.progressHandler = { value, _, _, _ in progress(value) }
+        let request = VideoRequest()
+        let session: AVAssetExportSession = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                request.remember(PHImageManager.default().requestExportSession(
+                    forVideo: asset, options: options, exportPreset: AVAssetExportPresetHighestQuality
+                ) { session, info in
+                    if let session { continuation.resume(returning: session) }
+                    else if info?[PHImageCancelledKey] as? Bool == true { continuation.resume(throwing: CancellationError()) }
+                    else { continuation.resume(throwing: ImportProblem.notLocal) }
+                })
+            }
+        } onCancel: { request.cancel() }
+        try Task.checkCancellation()
+        guard session.supportedFileTypes.contains(.mov) else { throw TransferError.contract }
+        if #available(macOS 15, *) {
+            try await session.export(to: file, as: .mov)
+        } else {
+            session.outputURL = file
+            session.outputFileType = .mov
+            await withTaskCancellationHandler {
+                await session.export()
+            } onCancel: { session.cancelExport() }
+            guard session.status == .completed else { throw session.error ?? ImportProblem.unavailable }
+        }
+        try Task.checkCancellation()
+        _ = try validate(clip)
+    }
+}

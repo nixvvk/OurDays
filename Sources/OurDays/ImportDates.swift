@@ -28,6 +28,14 @@ struct ImportDates: View {
                                "Раніші фото та фото без дати знімання буде пропущено."))
                     .foregroundStyle(.secondary)
             }
+            Toggle(datesText("End on a date", "До дати включно"), isOn: Binding(
+                get: { model.policy.endDate != nil },
+                set: { model.policy.endDate = $0 ? Date() : nil }))
+            if model.policy.endDate != nil {
+                DatePicker(datesText("Taken through", "Знято до включно"), selection: Binding(
+                    get: { model.policy.endDate ?? Date() },
+                    set: { model.policy.endDate = calendar.startOfDay(for: $0) }), displayedComponents: .date)
+            }
             if let suggestion, model.policy.startDate != suggestion {
                 let day = suggestion.formatted(date: .abbreviated, time: .omitted)
                 Text(datesText("This Mac has no import history for this album, so starting 30 days before its newest photo gives you some overlap.",

@@ -8,19 +8,38 @@ extension AlbumClient {
         let photos: [Photo]
     }
 
-    private struct KnownReply: Decodable { let known: [String] }
+    private struct KnownReply: Decodable {
+        struct Refusal: Decodable { let id, reason: String }
+        let known: [String]
+        let older: [String]?
+        let refused: [Refusal]?
+    }
 
     func known<T: SourceRevision>(_ library: String, source: String, _ candidates: [T]) async throws -> Set<String> {
-        var result = Set<String>()
+        try await knownDetails(library, source: source, candidates).all
+    }
+
+    struct Matches {
+        var current = Set<String>()
+        var older = Set<String>()
+        var refused = Set<String>()
+        var all: Set<String> { current.union(older).union(refused) }
+    }
+
+    func knownDetails<T: SourceRevision>(_ library: String, source: String, _ candidates: [T]) async throws -> Matches {
+        var result = Matches()
         for start in stride(from: 0, to: candidates.count, by: 2_000) {
             let slice = candidates[start...].prefix(2_000)
             let query = KnownRequest(source: source, library: library, photos: slice.map {
                 .init(id: $0.sourceID, rev: $0.rev)
             })
             let data = try await request("import/known", body: JSONEncoder().encode(query))
-            let ids = try decode(KnownReply.self, data).known
-            guard Set(ids).isSubset(of: Set(slice.map(\.sourceID))) else { throw TransferError.contract }
-            result.formUnion(ids)
+            let response = try decode(KnownReply.self, data)
+            let ids = response.known + (response.older ?? []) + (response.refused ?? []).map(\.id)
+            guard Set(ids).count == ids.count, Set(ids).isSubset(of: Set(slice.map(\.sourceID))) else { throw TransferError.contract }
+            result.current.formUnion(response.known)
+            result.older.formUnion(response.older ?? [])
+            result.refused.formUnion((response.refused ?? []).map(\.id))
         }
         return result
     }

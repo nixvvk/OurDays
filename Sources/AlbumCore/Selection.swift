@@ -132,6 +132,9 @@ public struct Policy: Codable, Sendable, Equatable {
         return result
     }
     public var startDate: Date?
+    public var endDate: Date?
+    public var media: MediaChoice?
+    public var longVideos: Bool?
     public var rules = [String: Rule]() { didSet { pruneMemberChoices() } }
     public var aliases = [String: String]() { didSet { pruneMemberChoices() } }
     // Local to the saved policy for this album. A missing field in older
