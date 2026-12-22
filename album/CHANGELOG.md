@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The automatic start can set the backup folder
+- **What:** `install --backup-folder DIR` sets the folder for automatic backups. It is checked before the questions and the downloads, and a disk that is gone at the end does not stop the finished album.
+- **Why:** A family had to remember to choose a backup folder after the installation.
+- **Checked:** All album, page, service, installer and reader tests on the exact combined result on a Mac, and the scan for private data. A complete new album with a made-up download and registration. **Not checked:** A real external disk and a real installation.
+- **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The automatic start checks and asks before it downloads
 - **What:** The automatic start checks the computer and asks for the first administrator before it downloads anything. It can install without questions, and the reader files can be prepared in advance. With a Python version that does not fit, it names one that does and gives the command to copy.
 - **Why:** The installer downloaded for a long time and could then stop because of something it could have known at the start.
