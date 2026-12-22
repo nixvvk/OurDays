@@ -3,7 +3,7 @@ title: Backup and restore
 summary: What the album's backup copies, how it checks itself, how to rehearse a restore with restore_check.py, what a mismatch means and how a real restore starts.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/restore_check.py, album/home_album.py, album/SETUP.md, album/hosting/README.md, docs/First-install.md, docs/Preview-3.md, album/test_home_album.py]
+sources: [album/hosting/shared_edits.py, album/restore_check.py, album/home_album.py, album/SETUP.md, album/hosting/README.md, docs/First-install.md, docs/Preview-3.md, album/test_home_album.py, album/hosting/processing_backup.py]
 verified: a408428
 ---
 

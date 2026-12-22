@@ -13,7 +13,7 @@ Start with [the setup playbook](docs/Agent-setup.md). It covers a disposable dem
 
 Read [the Preview 3 release checklist](docs/Preview-3.md). There is no feature freeze: `main` keeps being built. Nothing is tagged, released or given to another family until the maintainer has tested `main` and gives the green light. Keep branches on a separate fictional test instance. The family installation follows reviewed main only, after the owner approves an update.
 
-Find the part you are changing in [the documentation](docs/README.md): each page names the code it describes. A change in behavior updates its page in the same pull request. Run `python3 scripts/check-docs.py --write` before you push.
+Find the part you are changing in [the documentation](docs/README.md): each page names the code it describes, and `python3 scripts/check-docs.py --for <file>` lists the pages for a file. A change in behavior updates its page in the same pull request. Run `python3 scripts/check-docs.py --write` before you push.
 
 Read [album/AGENTS.md](album/AGENTS.md) before touching the album or TV. Its review, privacy, testing, change-record and localization rules apply there. Keep examples and test fixtures fictional. A guide should work for a new household from a clean checkout, without relying on the maintainer's machine, SSH aliases or domain.
 
