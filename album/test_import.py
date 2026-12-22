@@ -746,7 +746,7 @@ class ImportHTTPTests(unittest.TestCase):
   ImportHTTPTests.startServer(self)
  def startServer(self):
   self.server=serve(self.web,self.db,0,uploads=True);self.store=self.server.uploads;self.store.available=True;self.store.ocr_function=NOT_A_DOCUMENT
-  self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
+  self.thread=threading.Thread(target=self.server.serve_forever,args=(.02,),daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
   for _ in range(200):
    if self.store.index_ready:break
    time.sleep(.05)

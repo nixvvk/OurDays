@@ -28,7 +28,7 @@ class LocalAlbumTests(unittest.TestCase):
   for server,thread in self.servers:self.stop(server,thread)
   self.tmp.cleanup()
  def start(self,**options):
-  server,facts=local_album.build(self.folder,port=0,**options);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+  server,facts=local_album.build(self.folder,port=0,**options);thread=threading.Thread(target=server.serve_forever,args=(.02,),daemon=True);thread.start()
   self.servers.append((server,thread));return server,facts
  def stop(self,server,thread):
   server.shutdown();server.server_close();server.uploads.close();thread.join()
@@ -362,7 +362,7 @@ class LSHAndCatalogProjectionTests(unittest.TestCase):
   db_path=self.root/'cache.sqlite3'
   server=shared_edits.serve(self.web,db_path,0,hosts={'127.0.0.1','localhost'},uploads=True)
   server.uploads.ocr_function=lambda p:{'suspected':False,'reason':''};server.uploads.available=True
-  thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+  thread=threading.Thread(target=server.serve_forever,args=(.02,),daemon=True);thread.start()
   self.addCleanup(lambda:(server.shutdown(),server.server_close(),server.uploads.close(),thread.join()))
   port=server.server_address[1]
   admin=server.admin;store=server.store;uploads=server.uploads
@@ -480,7 +480,7 @@ class LSHAndCatalogProjectionTests(unittest.TestCase):
   shared_edits.Handler.header_timeout=0.3
   self.addCleanup(lambda:setattr(shared_edits.Handler,'header_timeout',orig_hdr))
   server=shared_edits.serve(self.web,db_path,0,hosts={'127.0.0.1','localhost'},uploads=True)
-  thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+  thread=threading.Thread(target=server.serve_forever,args=(.02,),daemon=True);thread.start()
   self.addCleanup(lambda:(server.shutdown(),server.server_close(),server.uploads.close(),thread.join()))
   port=server.server_address[1]
 

@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Test servers stop at once
+- **What:** Tests no longer wait for their servers to stop.
+- **Why:** More than half of the longest suite was waiting.
+- **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** Tests only.
+- **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Which pages describe a file, and today's speed
 - **What:** `check-docs.py --for FILE` lists the pages about a file. The speed page has new measurements.
 - **Why:** Builders find the right page without searching, and the old numbers were too slow.

@@ -267,7 +267,7 @@ class SiteSettingsTests(unittest.TestCase):
         import shared_edits, threading, urllib.request
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp); (root / 'assets').mkdir(); (root / 'index.html').write_text('<html data-album-url="/assets/index.json">', encoding='utf-8'); (root / 'assets/index.json').write_text(json.dumps({'years': []}), encoding='utf-8')
-            server = shared_edits.serve(tmp, Path(tmp) / 'db.sqlite3', port=0); thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+            server = shared_edits.serve(tmp, Path(tmp) / 'db.sqlite3', port=0); thread = threading.Thread(target=server.serve_forever, args=(.02,), daemon=True); thread.start()
             try:
                 with urllib.request.urlopen(f'http://127.0.0.1:{server.server_address[1]}/api/settings.js') as response:
                     body = response.read().decode(); kind = response.headers['Content-Type']

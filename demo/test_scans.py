@@ -23,7 +23,7 @@ from hosting import uploads
 def disposable_album():
     with tempfile.TemporaryDirectory(prefix='ourdays-scans-album-') as root:
         server, _ = local_album.build(root, empty=True, port=0, document_check=lambda _: {'suspected': False})
-        thread = threading.Thread(target=server.serve_forever)
+        thread = threading.Thread(target=server.serve_forever, args=(.02,))
         thread.start()
         try:
             yield server
