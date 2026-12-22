@@ -100,6 +100,8 @@ def main():
     create.add_argument("--folder", type=Path, default=Path.home() / "OurDaysAlbum")
     create.add_argument("--admin", metavar="NAME", help="first administrator (default: asked in the terminal)")
     create.add_argument("--password-stdin", action="store_true", help="read the password as one line from a private pipe")
+    create.add_argument("--backup-folder", type=Path, metavar="DIR",
+                        help="existing folder for automatic backups, on another disk (default: set later in Admin)")
     create.add_argument("--port", type=int, help="local listener port (default 8770 or the direct HTTPS port)")
     create.add_argument("--proxy-url", help="family HTTPS address on this computer’s reverse proxy")
     create.add_argument("--cert-file", type=Path, help="existing full certificate chain in PEM format")
@@ -152,6 +154,7 @@ def main():
             family = None  # a new album with built-in settings
         preflight.runtime(root, args.manual_readers, (Path(config["folder"]), preflight.EMPTY_ALBUM))
         install(root, config, family, args.boot, administrator=(args.admin, args.password_stdin),
+                backup_folder=args.backup_folder,
                 prepare=partial(stage, manual_readers=args.manual_readers, readers_folder=args.readers_folder))
     else:
         with exclusive(root):

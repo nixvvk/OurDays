@@ -44,11 +44,11 @@ class SetupChecks(unittest.TestCase):
         self.download = Mock(side_effect=AssertionError("downloaded"))
         self.registered = Mock(side_effect=AssertionError("registered"))
 
-    def install(self, administrator=("Mum", True), stdin=SECRET + "\n", family=FAMILY, boot=False):
+    def install(self, administrator=("Mum", True), stdin=SECRET + "\n", family=FAMILY, boot=False, backup=None):
         with patch.object(sys, "stdin", io.StringIO(stdin) if isinstance(stdin, str) else stdin), \
                 patch.object(sys, "stderr", io.StringIO()) as self.shown:
             manager.install(self.root, self.config, family, boot, self.download, self.registered,
-                            administrator=administrator)
+                            administrator=administrator, backup_folder=backup)
 
     def nothing_happened(self):
         self.download.assert_not_called()
@@ -70,6 +70,55 @@ class SetupChecks(unittest.TestCase):
             self.install(family=broken)
         check.assert_not_called()
         self.nothing_happened()
+
+    def test_a_wrong_backup_folder_stops_before_the_questions_and_the_download(self):
+        disk, taken, inside = self.base / "disk", self.base / "taken", self.base / "outer/album-backup/album"
+        disk.mkdir()
+        (taken / "album-backup").mkdir(parents=True)
+        (taken / "album-backup/photo").write_bytes(b"kept")
+        inside.mkdir(parents=True)
+        cases = [(self.base / "unplugged", "connect the disk"), (taken, "already holds"),
+                 (ROOT / "album", "outside the album"), (preflight.ALBUM.parent, "outside the album")]
+        link = self.base / "link"
+        try:
+            link.symlink_to(disk, target_is_directory=True)
+            cases.append((link, "not a link"))
+        except OSError:
+            pass        # Windows accounts without that right
+        with patch.object(native, "check") as check, patch.object(preflight, "administrator") as asked:
+            for folder, message in cases:
+                with self.subTest(folder=folder), self.assertRaisesRegex(ValueError, message):
+                    self.install(backup=folder)
+            with patch.object(preflight.tempfile, "NamedTemporaryFile", side_effect=PermissionError), \
+                    self.assertRaisesRegex(ValueError, "cannot write"):
+                self.install(backup=disk)
+            check.assert_not_called()
+            asked.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "outside the album"):
+            preflight.backup_folder(self.base / "outer", inside)
+        self.nothing_happened()
+        self.assertEqual((taken / "album-backup/photo").read_bytes(), b"kept")
+        self.assertEqual(list(disk.iterdir()), [])
+        with patch.object(sys, "stderr", io.StringIO()) as shown:
+            self.assertEqual(preflight.backup_folder(disk, self.folder)[0], str(disk))
+        self.assertIn("own disk", shown.getvalue())
+
+    def test_a_backup_disk_that_changed_meanwhile_does_not_stop_the_album(self):
+        sys.path.insert(0, str(ROOT / "scripts/home_service"))
+        self.addCleanup(sys.path.remove, str(ROOT / "scripts/home_service"))
+        import runner
+        disk, backup = self.base / "disk", Mock()
+        disk.mkdir()
+        with patch.object(sys, "stderr", io.StringIO()) as shown:
+            place = preflight.backup_folder(disk)
+            runner.first_backup(backup, place)
+            backup.set_folder.assert_called_once_with(str(disk))
+            self.assertEqual(shown.getvalue(), "")
+            runner.first_backup(backup, [place[0], place[1], place[2] + 1])
+            disk.rmdir()
+            runner.first_backup(backup, place)
+        self.assertEqual(backup.set_folder.call_count, 1)
+        self.assertEqual(shown.getvalue().count("No backup folder was set"), 2)
 
     def test_wrong_administrator_input_stops_before_the_download(self):
         with patch.object(native, "check"):
@@ -123,7 +172,8 @@ class SetupChecks(unittest.TestCase):
         return install
 
     def test_the_command_checks_the_computer_the_disk_and_the_port_first(self):
-        arguments = ("install", "--family", FAMILY, "--port", self.port, "--admin", "Mum", "--password-stdin")
+        arguments = ("install", "--family", FAMILY, "--port", self.port, "--admin", "Mum", "--password-stdin",
+                     "--backup-folder", self.base)
         with patch.object(preflight, "readers_fit", side_effect=ValueError("no packages for this computer")):
             with self.assertRaisesRegex(ValueError, "no packages"):
                 self.command(*arguments)
@@ -132,6 +182,7 @@ class SetupChecks(unittest.TestCase):
                 self.command(*arguments)
             install = self.command(*arguments, "--manual-readers")
         self.assertEqual(install.call_args.kwargs["administrator"], ("Mum", True))
+        self.assertEqual(install.call_args.kwargs["backup_folder"], self.base)
         with socket.socket() as busy:
             busy.bind(("127.0.0.1", self.port))
             busy.listen()
@@ -192,8 +243,10 @@ class SetupChecks(unittest.TestCase):
                 return release
             self.download.side_effect = staged
             self.registered.side_effect = helper.start
+            disk = self.base / "disk"
+            disk.mkdir()
             with patch.object(manager.subprocess, "run", wraps=subprocess.run) as runs:
-                self.install()
+                self.install(backup=disk)
             for call in runs.call_args_list:
                 self.assertNotIn(SECRET, str(call.args) + str(call.kwargs.get("env")))
         for path in self.root.glob("*.json"):
@@ -203,6 +256,9 @@ class SetupChecks(unittest.TestCase):
             self.assertEqual(name, "Mum")
             self.assertRegex(stored, r"^pbkdf2_sha256\$")
             self.assertEqual(db.execute("SELECT value FROM settings WHERE key='setup.finished'").fetchone(), ("true",))
+            chosen, = db.execute("SELECT value FROM settings WHERE key='backup.folder'").fetchone()
+            self.assertEqual(json.loads(chosen), str(disk))
+        self.assertTrue((disk / "album-backup/ALBUM-BACKUP.json").is_file())
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
         with closing(connection):
             connection.request("POST", "/api/admin/login", json.dumps({"name": "Mum", "password": SECRET}),

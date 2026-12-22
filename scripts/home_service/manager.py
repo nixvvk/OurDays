@@ -303,7 +303,8 @@ class Manager:
         shutil.rmtree(scratch)
 
 
-def install(root, config, family, boot, prepare=stage, register=native.register, *, administrator=None):
+def install(root, config, family, boot, prepare=stage, register=native.register, *, administrator=None,
+            backup_folder=None):
     """`administrator` is (name, password from standard input) as the command line gives them. Everything that can stop
     an installation is asked before `prepare` downloads anything. None leaves the question to the staged release."""
     check_python()
@@ -316,6 +317,7 @@ def install(root, config, family, boot, prepare=stage, register=native.register,
     if administrator is not None:
         if family is not None:
             preflight.family_file(family)
+        backup = preflight.backup_folder(backup_folder, folder, root) if backup_folder is not None else None
         native.check(root, boot)
         administrator = preflight.administrator(*administrator)
     root.mkdir(mode=0o700)
@@ -341,7 +343,7 @@ def install(root, config, family, boot, prepare=stage, register=native.register,
             else:
                 # On a private pipe: never in the command line, the environment or a file.
                 subprocess.run([*command, "--initial-admin"], check=True,
-                               input=json.dumps(administrator).encode("ascii"))
+                               input=json.dumps({"administrator": administrator, "backup": backup}).encode("ascii"))
         finally:
             setup.unlink(missing_ok=True)
         manager = Manager(root)

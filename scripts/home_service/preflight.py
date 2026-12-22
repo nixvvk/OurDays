@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
+import tempfile
 import warnings
 
 ALBUM = Path(__file__).resolve().parents[2] / "album"
@@ -49,6 +50,38 @@ def family_file(path):
     album_modules()
     import album_config
     album_config.load(path)
+
+
+def backup_folder(path, *private):
+    """The place for automatic backups as [folder, disk, folder number]: the staged release compares it after the
+    downloads, so a disk that was unplugged meanwhile is not taken for an empty folder. The album makes its own checks
+    (Backup.check) when it takes the folder."""
+    path = path.expanduser().absolute()
+    if path.is_symlink() or path.is_junction() or not path.is_dir() or len(str(path)) > 500 or not str(path).isprintable():
+        raise ValueError(f"--backup-folder {path}: connect the disk and choose a folder that exists, not a link "
+                         "/ Підключіть диск і виберіть наявну теку, не посилання")
+    path = path.resolve()
+    target = path / "album-backup"      # BACKUP_FOLDER of the album
+    for own in (*private, ALBUM.parent, Path.home() / ".ourdays-readers"):
+        own = own.resolve()
+        if path.is_relative_to(own) or own.is_relative_to(target):
+            raise ValueError("Choose a --backup-folder outside the album, the service and the checkout "
+                             "/ Виберіть теку для копій поза альбомом, службою та кодом")
+    if target.is_symlink() or target.is_junction() or (
+            target.exists() and (not target.is_dir() or any(target.iterdir()))):
+        raise ValueError(f"{target} already holds something, perhaps the backup of another album. Choose another folder "
+                         "/ Тут уже щось є, можливо, копія іншого альбому. Виберіть іншу теку")
+    try:
+        with tempfile.NamedTemporaryFile(dir=path) as probe:
+            probe.write(b"ok")
+    except OSError:
+        raise ValueError(f"--backup-folder {path}: this account cannot write there "
+                         "/ Цей обліковий запис не може туди записувати") from None
+    info = path.stat()
+    if any(next(p for p in (own, *own.parents) if p.exists()).stat().st_dev == info.st_dev for own in private):
+        print("The backup folder is on the album's own disk. It does not help if that disk fails. "
+              "/ Тека для копій на тому самому диску, що й альбом. Якщо диск зламається, копія не допоможе.", file=sys.stderr)
+    return [str(path), info.st_dev, info.st_ino]
 
 
 def typed_password():
