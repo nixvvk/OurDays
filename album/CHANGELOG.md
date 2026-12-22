@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Prepare Preview 4.4 for the album and both import apps
+- **What:** The album, the Windows app and the Mac build report Preview 4.4. The known limits name it and say what Docker cannot check. The release script can take the Windows ZIP that GitHub built from the same commit, so the release Mac needs no .NET SDK.
+- **Why:** The owner decided to release "Easy start" now, with unsigned apps. Videos stay out: they need a newer database version.
+- **Checked:** see the pull request. No real photos.
+- **Requested by:** owner. **Done by:** ODlead.
+- **Deployed:** not yet.
+
 ## 2026-12-22 — The automatic start can begin from a backup
 - **What:** `python3 scripts/album-service.py install --restore BACKUP` installs the automatic start and brings the album back, with its settings and administrators. It checks the computer, the space and the backup before any download, and registers the service only after the restore. If the old album used HTTPS, it asks how to open the new one and does not drop HTTPS silently.
 - **Why:** Most families without Docker use the automatic start, and after a broken computer they had to restore by hand.
