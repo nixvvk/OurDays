@@ -185,7 +185,11 @@ class Review(VideoAlbum):
             self.assertEqual(self.as_admin(PATH, dict(action='scan'))[0], 400)
             self.assertEqual(len(read()), 1)
             with closing(self.store.connect()) as db, db:
-                vp.clear(db)
+                vp.clear(db, 'a')
             self.assertEqual(read(), [])
+            with closing(self.store.connect()) as db, db:
+                vp.clear(db)
             with self.assertRaises(FileExistsError):
                 vp.scan(self.store, reader, video, 0)
+            self.assertEqual(read()[0]['at'], 1.75)
+            self.assertEqual(len(read()), 1)

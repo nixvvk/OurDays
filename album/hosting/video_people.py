@@ -44,6 +44,7 @@ def eligible(store, db, unread=False, *, background=False, deferred=()):
             revisions = tuple((k, v) for k, v in db.execute("""SELECT key,value FROM settings
                 WHERE key IN ('generation','revision.uploads','revision.grouping','revision.edits',
                               'revision.holds','revision.purged') ORDER BY key"""))
+            revisions = (db.execute('SELECT revision FROM video_epoch').fetchone()[0], revisions)
             idle = store.videos.face_idle
             if idle and idle[0] == revisions and time.monotonic() < idle[1]:
                 return
@@ -111,6 +112,8 @@ def clear(db, member=None):
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_face'").fetchone():
         db.execute('PRAGMA secure_delete=ON')
         db.execute('UPDATE video_epoch SET revision=revision+1')
+        if member is None:
+            db.execute('DELETE FROM video_read')
         # An unlabelled track could be the forgotten person. Preserve other named examples.
         db.execute('DELETE FROM video_face WHERE ? IS NULL OR member IS NULL OR member=?', (member, member))
         db.execute('DELETE FROM video_check')

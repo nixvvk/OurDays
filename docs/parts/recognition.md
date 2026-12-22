@@ -105,7 +105,7 @@ The private `video_tracks` table holds the copy stem, track number, first and la
 
 Results freezes the candidates and draws a random sample without replacement. The check uses the photo audit’s sample size and one-sided upper error bound but separate tables and permission. At least 100 answers, all correct, and a bound of at most 1% are required. A negative or unsure answer prevents a pass. Tested videos are excluded from a repeat draw. Checking an answer never teaches the reader. A pass permits opt-in for that person and that fixed group only. New videos get no permission from an earlier group.
 
-Changing a teaching label resets the checks. Forgetting a person clears their tracks and unlabelled tracks that could belong to them, retains other confirmed examples and blocks a late worker result. The album remembers which copies it already read. This prevents a forgotten face from being read again from the same waiting copy.
+Changing a teaching label resets the checks. Forgetting a person clears their tracks and unlabelled tracks that could belong to them, retains other confirmed examples and blocks a late worker result. Forgetting one person preserves read receipts so the same copy cannot immediately teach that face again. Forgetting everyone clears those receipts and lets the worker read eligible videos again.
 
 ### Modules
 
