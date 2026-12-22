@@ -60,6 +60,35 @@ class CheckPrivate(unittest.TestCase):
         self.assertNotIn('quillfeather', out.casefold())
         self.assertNotIn('location', out)            # an old line was read when it came in
 
+    def test_a_birthday_is_found_in_every_usual_form(self):
+        for entry in ('1985-03-04', '04.03.1985'):
+            self.list(entry)
+            for text in ('1985-03-04T10:00', '4.3.1985', '04/03/1985', '3/4/1985', '4 March 1985', '4th of March, 1985',
+                         'Mar 4, 1985', '4 березня 1985 року'):
+                self.write('a.md', text + '\n')
+                self.assertIn('a.md:1: word 2', self.run_check()[1], text)
+            for text in ('1985-03-05', '14.03.1985', '1985-03-041', 'March 1985', '4 March 1986'):
+                self.write('a.md', text + '\n')
+                self.assertNotIn('a.md', self.run_check()[1], text)
+        self.list('1985-02-30')
+        code, out = self.run_check()
+        self.assertEqual(code, 2)
+        self.assertIn('line 2 of the word list is not a real date', out)
+
+    def test_a_phone_number_is_found_with_any_spaces_and_without_the_country(self):
+        self.list('+44 20 7946 0958')
+        for text in ('+442079460958', '020 7946 0958', '(020) 7946-0958'):
+            self.write('a.md', text + '\n')
+            self.assertIn('a.md:1: word 2', self.run_check()[1], text)
+        self.write('a.md', '020 7946 0959 and 20794609581\n')
+        self.assertNotIn('a.md', self.run_check()[1])
+
+    def test_the_new_list_has_only_notes(self):
+        new = self.words.with_name('new.txt')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(private.main(['--init', '--words', str(new)]), 0)
+        self.assertEqual(private.read_words(new), [])
+
     def test_case_endings_line_breaks_file_names_and_allowed_files(self):
         self.list('Quillfeather | old.md', 'Морськ*', 'Sandy  Cove')
         self.assertEqual(self.run_check()[0], 0)

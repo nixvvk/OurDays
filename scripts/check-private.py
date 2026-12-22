@@ -17,20 +17,45 @@ import re
 import subprocess
 import sys
 import unicodedata
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WORDS = Path.home() / '.ourdays-private' / 'words.txt'
-START = """# Private words of the family, one on each line. This file stays on this computer.
+START = """# PRIVATE WORDS OF YOUR FAMILY
 #
-#   Seaside            the whole word, in any case
-#   Seasid*            every word that starts like this. Use it for Ukrainian word endings.
-#   Hillview | docs/guides/*.md, album/test_import.py
-#                      allowed in these files, because there it is not about the family
+# Before anything goes to the public project, a program looks for these words and stops if it finds one.
+# This file stays on this computer. It is never sent or published.
 #
-# Good to list: first and last names and nicknames, the names of pets, home towns, streets, schools and trip places,
-# the names of computers and home networks, domains, and private mail addresses.
+# HOW TO FILL IT IN: write under each heading, one entry on a line, then save.
+# Lines that start with # are notes. The examples are invented. Skip a heading you do not need.
+
+
+# 1. NAMES: first names, last names and nicknames of family, friends and pets.
+#    Example:  Bramblewick
+#    Example:  Оленчук*     (the star finds every ending: Оленчука, Оленчуком)
+
+
+# 2. HOME ADDRESSES: the street, and the postcode. No house number alone. Cities only if you want them private.
+#    Example:  Hillview Street
+
+
+# 3. CONTACTS: phone numbers and mail addresses. Spaces in a number do not matter.
+#    Example:  +44 20 7946 0000
+
+
+# 4. BIRTHDAYS: year-month-day. Other ways to write the same date are found too.
+#    Example:  1985-03-14
+
+
+# 5. ANYTHING ELSE: the name of your home server or Wi-Fi, a school, your own web address.
+
+
+# If a word is found where it is not about your family, allow it in that file:  Hillview | docs/guides/*.md
 """
+MONTHS = tuple(zip(
+    'january february march april may june july august september october november december'.split(),
+    'січня лютого березня квітня травня червня липня серпня вересня жовтня листопада грудня'.split()))
 MEDIA = {'.jpg', '.jpeg', '.png', '.heic', '.heif', '.webp', '.gif', '.tif', '.tiff', '.mov', '.mp4', '.m4v', '.mp3',
          '.m4a', '.wav', '.db', '.sqlite', '.sqlite3', '.zip', '.p12', '.pem', '.key', '.crt'}
 # General signs of private data. They run on the lines a change adds: older lines were read when they came in.
@@ -55,6 +80,30 @@ def outside_git(path):
     return not any((f / '.git').exists() for f in (folder, *folder.parents))
 
 
+def date_pattern(word):
+    """A birthday in the usual ways to write it, or None when the word is not a date."""
+    found = re.fullmatch(r'(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})\.(\d{1,2})\.(\d{4})', word)
+    if not found:
+        return None
+    year, month, day = map(int, found.groups()[:3] if found[1] else found.groups()[:2:-1])
+    date(year, month, day)  # refuses a day that does not exist
+    english, ukrainian = MONTHS[month - 1]
+    name = rf'(?:{english}|{english[:3]}|{ukrainian})\.?'
+    d, m, sign = rf'0?{day}', rf'0?{month}', r'\s*[-./]\s*'
+    ways = (year, m, d), (d, m, year), (m, d, year)
+    texts = [sign.join(map(str, way)) for way in ways]
+    texts += [rf'{d}(?:st|nd|rd|th)?\s+(?:of\s+)?{name},?\s+{year}', rf'{name}\s+{d}(?:st|nd|rd|th)?,?\s+{year}']
+    return re.compile(rf'(?<!\d)(?:{"|".join(texts)})(?!\d)')
+
+
+def phone_pattern(word):
+    """A phone number with any spaces or signs in it, also without the country code. None when it is not one."""
+    digits = re.sub(r'\D', '', word)
+    if not re.fullmatch(r'\+?[\d\s()./-]+', word) or len(digits) < 7:
+        return None
+    return re.compile((r'(?<!\d)' if len(digits) <= 9 else '') + r'[\s()./-]*'.join(digits[-9:]) + r'(?!\d)')
+
+
 def read_words(path):
     """[(number, pattern, allowed files)]. The number is the line in the file."""
     words = []
@@ -63,6 +112,13 @@ def read_words(path):
             continue
         word, _, allowed = line.partition('|')
         word = plain(word.strip())
+        try:
+            special = date_pattern(word) or phone_pattern(word)
+        except ValueError:
+            raise ValueError(f'line {number} of the word list is not a real date') from None
+        if special:
+            words.append((number, special, [a.strip() for a in allowed.split(',') if a.strip()]))
+            continue
         start, tail = word.rstrip('*').strip(), word.endswith('*')
         if len(start) < 2:
             raise ValueError(f'line {number} of the word list is too short to search for')
