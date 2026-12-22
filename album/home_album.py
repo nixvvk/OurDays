@@ -384,7 +384,7 @@ def main():
         if not a.name: p.error(f'add-admin needs a name: {add}')
         if not db.is_file(): sys.exit(f'No album in {folder} yet. Start it once first: {me}{where}')
         sys.exit(0 if add_admin(db, a.name) else 1)
-    if a.restore:
+    if a.restore is not None:           # also an empty name, from a script with an unset variable
         import restore
         if a.family or a.catalog: p.error('--restore takes the family settings and the catalog from the backup')
         sys.exit(restore.main(a.restore, folder, 'docker compose up -d' if a.container else f'{me}{where}', bool(a.container)))

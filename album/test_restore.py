@@ -178,6 +178,34 @@ class RestoreTests(unittest.TestCase):
         self.assertIn('by hand', said)
         self.assertFalse((self.base / 'album').exists())
 
+    def test_an_empty_name_never_starts_an_album(self):
+        backup, _, _ = self.build_backup('unnamed')
+        for given in (['--restore', ''], ['--restore='], ['--restore', ' ']):
+            with self.subTest(given):
+                album = self.base / 'album'
+                done = subprocess.run([sys.executable, '-B', str(home_album.ROOT / 'home_album.py'), *given, '--folder', str(album)],
+                                      cwd=backup, capture_output=True, timeout=60, env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn('No backup folder was named', done.stdout.decode('utf-8'))
+                self.assertFalse(album.exists())
+
+    @unittest.skipIf(os.name == 'nt', 'Windows has no such modes')
+    def test_a_folder_that_was_there_is_closed_before_the_photos_arrive(self):
+        backup, _, _ = self.build_backup('open')
+        album = self.base / 'album'
+        album.mkdir()
+        album.chmod(0o755)
+        real, modes = os.replace, []
+
+        def replace(source, target):
+            modes.append(album.stat().st_mode & 0o777)
+            return real(source, target)
+        with mock.patch.object(restore.os, 'replace', replace):
+            code, said = self.run_main(backup, album)
+        self.assertEqual(code, 0, said)
+        self.assertEqual(set(modes), {0o700})
+        self.assertEqual(album.stat().st_mode & 0o777, 0o700)
+
     def test_the_command_and_its_hint_for_https(self):
         backup, _, _ = self.build_backup('command')
         family = backup / 'private/family.json'
@@ -205,9 +233,10 @@ class ContainerTests(unittest.TestCase):
               mock.patch.object(container, 'ALBUM', Path(folder)), mock.patch.object(container.os.path, 'ismount', return_value=True),
               mock.patch.object(container, 'prepare') as prepare, mock.patch.object(container.os, 'execv') as execv,
               mock.patch.object(container.signal, 'signal'), mock.patch.dict(os.environ, {'OURDAYS_HOME_ADDRESS': 'wrong'})):
-            container.main(['--restore', '/data/backup'])
+            for given in (['--restore', '/data/backup'], ['--restore', ''], ['--restore=']):      # the empty ones are refused there
+                container.main(given)
+                self.assertEqual(execv.call_args.args[1][-3 - len(given):], [folder, '--container', 'published', *given])
         prepare.assert_not_called()
-        self.assertEqual(execv.call_args.args[1][-5:], [folder, '--container', 'published', '--restore', '/data/backup'])
 
 
 if __name__ == '__main__':
