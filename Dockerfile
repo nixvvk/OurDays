@@ -29,4 +29,3 @@ HEALTHCHECK --interval=60s --timeout=10s --retries=3 --start-period=60m --start-
     CMD ["python", "container.py", "--health"]
 
 ENTRYPOINT ["python", "container.py"]
-CMD ["--address", "http://localhost:8770"]

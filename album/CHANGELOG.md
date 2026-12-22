@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — An album in Docker can serve the home network
+- **What:** One line in a file `.env`, the computer's address at home, opens the album to the other devices. HTTPS and another port are one line each. On a Linux computer the album can use the computer's own network and then checks that callers are at home. Elsewhere the log and the admin page say that it cannot be sure.
+- **Why:** An album that only one computer can open is no family album. Docker hides who calls, so the album must say what it cannot check.
+- **Checked:** All album, page, service and installer tests on the exact combined result on a Mac, and the scan for private data. By od-dev in real Docker on an ARM Mac with made-up data: the home address, another port, HTTPS, wrong settings, and the Linux file inside Colima's Linux. **Not checked:** Docker Desktop, WSL, a second device at home.
+- **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The album can run in Docker on one computer
 - **What:** `docker compose up -d` builds the image and starts an album at `http://localhost:8770`, for this computer only. The first start downloads the photo readers and shows a page meanwhile. The album opens only when the privacy check works.
 - **Why:** People who run a home server asked for Docker. It is the shortest way in for them.

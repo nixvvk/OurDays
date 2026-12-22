@@ -1921,6 +1921,7 @@ class Admin:
   ends=getattr(self,'certificate_ends',None)      # only of a certificate that the album itself serves
   if secure=='done' and ends is not None and ends-time.time()<=30*86400:add('secure','needs',expires=datetime.datetime.fromtimestamp(ends,datetime.timezone.utc).isoformat())
   else:add('secure',secure)
+  if getattr(self,'callers_unknown',False):add('callers','unknown')
   uploads=getattr(self.store,'uploads',None)
   paths=[Path(self.store.db).parent]
   if uploads:paths.append(uploads.root)
@@ -1935,7 +1936,7 @@ class Admin:
    same=backup.get('sameDisk')
    last=backup.get('last') or {}
    bad=backup.get('stalled') or last.get('ok') is False
-   add('backupDisk','needs' if bad or same else 'unknown' if same is None else 'done')
+   add('backupDisk','needs' if bad or same else 'unknown' if same is None else 'done',**({'container':True} if backup.get('container') else {}))
    report=backup.get('drill') or {}
    passed=last.get('ok') and report.get('current') and report.get('state')=='passed'
    add('restoreCheck','done' if passed else 'needs',**({'at':report['at']} if report else {}))

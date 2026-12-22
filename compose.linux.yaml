@@ -1,0 +1,9 @@
+# Only for Docker on a Linux computer, together with compose.yaml (see its first lines).
+# The album uses the computer's own network: it sees the real address of every caller and answers only the home network.
+# Needs Docker Compose 2.24 or newer.
+services:
+  album:
+    network_mode: host
+    ports: !reset []
+    environment:
+      OURDAYS_NETWORK: host

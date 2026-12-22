@@ -137,6 +137,7 @@ class Backup:
  Settings and the result of the last run are kept in the album database and are shown to administrators only."""
  def __init__(self,store):
   self.store=store;self.lock=threading.Lock();self.stop=threading.Event();self.progress=None;self.thread=None;self.activity=None
+  self.container=False      # set when the album runs in Docker, where paths and disks are not the ones of the computer
   self.defer_lock=threading.Lock();self.copying_files=False;self.deferred_unlinks=set();self.deferred_music=set()
  def unlink_music(self,path):
   with self.defer_lock:
@@ -185,6 +186,7 @@ class Backup:
   path=Path(os.path.expanduser(folder))
   if path.is_symlink() or (hasattr(path,'is_junction') and path.is_junction()):
    raise ValueError('Use a private backup folder without symbolic links')
+  if self.container and not path.is_dir():raise ValueError('This folder does not exist in the container. Write /data/backup, the backup folder of compose.yaml')
   if not path.is_dir():raise ValueError('This folder does not exist on the computer that runs the album. Connect the disk or the network folder first')
   path=path.resolve()
   own=[Path(self.store.db).resolve().parent,Path(self.store.webroot).resolve()]+[p.resolve() for _,p,_ in self.sources()]
@@ -194,7 +196,9 @@ class Backup:
   try:
    backup_directory(root)
    with tempfile.NamedTemporaryFile(dir=root) as probe:probe.write(b'ok')
-  except OSError:raise ValueError('The album cannot write to this folder. Check that the disk is connected and that the album service is allowed to use it')
+  except OSError:
+   if self.container:raise ValueError('The album cannot write to this folder. In Docker, user 1000 needs the right to write there, and Docker must be allowed to use the folder. Check both, then start the album again')
+   raise ValueError('The album cannot write to this folder. Check that the disk is connected and that the album service is allowed to use it')
   return path
  def disk_check(self,path):
   # Compare the selected destination with every data volume, including
@@ -270,7 +274,9 @@ class Backup:
   home=self.read('backup.home')
   if home is not False:return True if home is True else None
   # Older versions only checked the database. Repeat the test on the next run.
-  return self.read('backup.shared')
+  shared=self.read('backup.shared')
+  # In a container two folders of one disk can look like two disks. Only "the same" is certain there.
+  return None if self.container and not shared else shared
  def connected(self):
   """The backup's own folder, when the backup that was started there can be reached. Saving the folder made its mark;
   a run never makes one. A folder that was on another disk when it was saved and is on the album's disk now is the
@@ -348,7 +354,7 @@ class Backup:
   note=getattr(self.store,'recognition_block',None) or getattr(self.store,'recognition_note',None)
   return {**({'recovery':note} if note else {}),'folder':folder,'drill':self.drill_status(proof if last and last.get('ok') else None) if folder else None,
           'running':self.lock.locked(),'startedAt':current[0] if current else None,'stalled':self.stalled(),
-          'progress':self.progress,'last':last,'sameDisk':self.shared_disk() if folder else False,'everyHours':BACKUP_EVERY//3600}
+          'progress':self.progress,'last':last,'sameDisk':self.shared_disk() if folder else False,**({'container':True} if self.container else {}),'everyHours':BACKUP_EVERY//3600}
  # --- one run ------------------------------------------------------------------------------------------------
  def check_sources(self,root):
   # A disconnected mount can leave an empty directory or no directory at all.

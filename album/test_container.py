@@ -133,6 +133,82 @@ class ContainerTests(unittest.TestCase):
                            (["--https", "--address", "https://album.local"], None)):
             self.assertEqual(container.page_port(args), port, args)
 
+    def test_one_address_for_the_port_and_the_album(self):
+        base = ["--container", "published"]
+        for env, expected in (
+                ({}, ["--address", "http://localhost:8770", "--port", "8770"]),
+                ({"OURDAYS_HOME_ADDRESS": "", "OURDAYS_PORT": "", "OURDAYS_HTTPS": ""}, ["--address", "http://localhost:8770", "--port", "8770"]),
+                ({"OURDAYS_HOME_ADDRESS": "192.168.1.20", "OURDAYS_PORT": "8771"}, ["--address", "http://192.168.1.20:8771", "--port", "8771"]),
+                ({"OURDAYS_HOME_ADDRESS": "192.168.1.20", "OURDAYS_HTTPS": "1"},
+                 ["--address", "https://192.168.1.20:8770", "--port", "8770", "--https"])):
+            self.assertEqual(container.options([], env), base + expected, env)
+        self.assertEqual(container.options(["--renew-https"], {"OURDAYS_HTTPS": "1"})[-2:], ["--https", "--renew-https"])
+        own = ["--address", "http://album.local:8770"]
+        self.assertEqual(container.options(own, {"OURDAYS_PORT": "9000"}), base + own, "options written by hand win")
+
+    def test_wrong_settings_stop_the_start_and_name_themselves(self):
+        for name, values in {"OURDAYS_HOME_ADDRESS": ("8.8.8.8", "0.0.0.0", "album.local", "192.168.1", "192.168.1.20:8770"),
+                             "OURDAYS_PORT": ("80", "0", "70000", "x", "-1"), "OURDAYS_HTTPS": ("yes", "2")}.items():
+            for value in values:
+                with self.subTest(name=name, value=value), self.assertRaisesRegex(SystemExit, name):
+                    container.options([], {name: value})
+
+    def test_the_computers_own_network_is_believed_only_where_it_is_true(self):
+        own = self.patch(container, "own_network", return_value=True)
+        self.assertEqual(container.options([], {"OURDAYS_NETWORK": "host"}), ["--container", "host", "--port", "8770"])
+        own.return_value = False
+        with self.assertRaisesRegex(SystemExit, "compose.linux.yaml"):
+            container.options([], {"OURDAYS_NETWORK": "host"})
+
+    def test_own_network_needs_a_real_card_and_no_docker_desktop(self):
+        for release, cards, answer in (("6.12.0-generic", ["eth0"], True), ("6.12.0-generic", [], False),
+                                       ("6.10.14-linuxkit", ["eth0"], False), ("5.15.0-microsoft-standard-WSL2", ["eth0"], False)):
+            with self.subTest(release=release, cards=cards), \
+                    mock.patch.object(container.os, "uname", create=True, return_value=mock.Mock(release=release)), \
+                    mock.patch.object(container.Path, "glob", return_value=iter(cards)):
+                self.assertIs(container.own_network(), answer)
+
+    def test_the_log_names_only_addresses_that_work(self):
+        facts = {"album": "Lia's album", "address": "http://localhost:8770", "photos": 0, "events": 0, "waiting": 0,
+                 "documentCheck": "on", "admins": []}
+        here = container.welcome(facts, "1234 5678", "published")
+        self.assertIn("Open it on this computer:  http://localhost:8770/", here)
+        self.assertIn("1234 5678", here)
+        self.assertNotIn("any device", here)
+        home = container.welcome({**facts, "address": "http://192.168.1.20:8770", "admins": ["Mum"]}, None, "published")
+        self.assertIn("Open it on any device at home:  http://192.168.1.20:8770/", home)
+        self.assertIn("connect the Our Days app to http://192.168.1.20:8770", home)
+        self.assertIn("cannot be sure that a caller is at home", home)
+        self.assertNotIn("Setup code", home)
+        linux = container.welcome({**facts, "address": "https://192.168.1.20:8770", "tls": {"expires": "soon", "fingerprint": "AB"}},
+                                  None, "host")
+        self.assertIn("Only devices on the home network are answered", linux)
+        self.assertIn("ca.crt", linux)
+        self.assertNotIn("not encrypted", linux)
+        for text in (here, home, linux):
+            self.assertIn("Never forward this port on your router", text)
+            self.assertNotIn("Ctrl+C", text)
+
+    def test_an_album_behind_a_port_knows_what_it_cannot_check(self):
+        members, aliases = uploads.MEMBERS, uploads.ALIASES
+        self.addCleanup(lambda: (setattr(uploads, "MEMBERS", members), setattr(uploads, "ALIASES", aliases)))
+        for n, (kind, address, unknown) in enumerate((("published", "http://192.168.1.20", True), ("published", "http://localhost", False),
+                                                      ("host", "http://192.168.1.20", False), (None, "http://192.168.1.20", False))):
+            port = self.free_port()
+            server, facts = home_album.build(self.folder / f"album-{n}", home_album.ROOT / "fixtures/lantern-bay-family.json",
+                                             port=port, address=f"{address}:{port}", container=kind,
+                                             document_check=lambda path: {"suspected": False, "reason": ""})
+            try:
+                points = {p["id"]: p["state"] for p in server.admin.readiness("needs")["points"]}
+                self.assertEqual(points.get("callers"), "unknown" if unknown else None, (kind, address))
+                self.assertEqual(server.backup.container, bool(kind))
+                if kind == "published":
+                    self.assertEqual(facts["numbers"], facts["address"])
+                    self.assertNotIn(home_album.socket.gethostname().lower(), server.hosts)
+            finally:
+                server.server_close()
+                server.uploads.close()
+
     def test_healthy_only_while_the_album_answers(self):
         members, aliases = uploads.MEMBERS, uploads.ALIASES
         self.addCleanup(lambda: (setattr(uploads, "MEMBERS", members), setattr(uploads, "ALIASES", aliases)))
@@ -177,7 +253,7 @@ class ContainerTests(unittest.TestCase):
         self.assertEqual([call[0] for call in order.mock_calls], ["prepare", "execv"])
         command = order.execv.call_args.args[1]
         self.assertEqual(command[2:], [str(home_album.ROOT / "home_album.py"), "--folder", str(container.ALBUM),
-                                       "--address", "http://localhost:8770"])
+                                       "--container", "published", "--address", "http://localhost:8770"])
 
 
 class ImageTests(unittest.TestCase):
@@ -202,13 +278,19 @@ class ImageTests(unittest.TestCase):
 
     def test_compose_opens_the_album_to_this_computer_only_and_without_rights(self):
         lines = self.lines("compose.yaml")
-        self.assertEqual([line for line in lines if re.search(r"\d+:\d+", line)], ['- "127.0.0.1:8770:8770"'])
+        port = "${OURDAYS_PORT:-8770}"
+        self.assertEqual(lines[lines.index("ports:") + 1], '- "${OURDAYS_HOME_ADDRESS:-127.0.0.1}:' + f'{port}:{port}"')
+        self.assertEqual(lines[lines.index("ports:") + 2], "volumes:", "one port only")
         text = "\n".join(lines)
         for promise in ("read_only: true", "init: true", "cap_drop:\n- ALL", "- no-new-privileges:true",
                         "create_host_path: false"):
             self.assertIn(promise, text)
         for refused in ("privileged: true", "network_mode", "docker.sock", "cap_add"):
             self.assertNotIn(refused, text)
+
+    def test_the_linux_file_changes_the_network_and_nothing_else(self):
+        self.assertEqual(self.lines("compose.linux.yaml"), ["services:", "album:", "network_mode: host", "ports: !reset []",
+                                                            "environment:", "OURDAYS_NETWORK: host"])
 
 
 if __name__ == "__main__":

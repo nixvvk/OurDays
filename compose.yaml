@@ -5,7 +5,18 @@
 #   docker compose logs -f album      the first start takes a while, then shows the setup code
 #
 # Then open http://localhost:8770/admin.html on this computer and enter the code.
-# Never forward this port on your router: the album is for your home only.
+#
+# NEVER FORWARD THIS PORT ON YOUR ROUTER: the album is for your home only.
+#
+# For the other devices at home, make a file named .env beside this one, and start again:
+#
+#   OURDAYS_HOME_ADDRESS=192.168.1.20      this computer's address at home. Let the router keep it the same.
+#   OURDAYS_HTTPS=1                        optional: encrypted, with a certificate that the album makes itself
+#   OURDAYS_PORT=8771                      optional: when another program already uses 8770
+#
+# Docker on a Linux computer: add this line to .env. The album then sees who calls it, and answers only your home.
+#
+#   COMPOSE_FILE=compose.yaml:compose.linux.yaml
 name: ourdays
 
 services:
@@ -13,9 +24,13 @@ services:
     build: .
     image: ourdays-album:local
     restart: unless-stopped
-    # Only this computer can open the album.
+    # One address for the port and for the album. Without .env only this computer can open it.
+    environment:
+      OURDAYS_HOME_ADDRESS: "${OURDAYS_HOME_ADDRESS:-}"
+      OURDAYS_PORT: "${OURDAYS_PORT:-8770}"
+      OURDAYS_HTTPS: "${OURDAYS_HTTPS:-0}"
     ports:
-      - "127.0.0.1:8770:8770"
+      - "${OURDAYS_HOME_ADDRESS:-127.0.0.1}:${OURDAYS_PORT:-8770}:${OURDAYS_PORT:-8770}"
     volumes:
       - album:/data/album
       - readers:/data/readers

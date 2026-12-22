@@ -232,9 +232,10 @@ def select_catalog(web, db, catalog):
         raise SystemExit('Check the recorded album catalog and year files before starting.') from None
 
 
-def build(folder, family, port=None, address=None, this_computer_only=False, client_check=home_address, document_check=None, https=False, renew_https=False, catalog=None, rehearsal=False, proxy_url=None, cert_file=None, key_file=None):
+def build(folder, family, port=None, address=None, this_computer_only=False, client_check=home_address, document_check=None, https=False, renew_https=False, catalog=None, rehearsal=False, proxy_url=None, cert_file=None, key_file=None, container=None):
     """Make or open the album in `folder` for the family in `family` and return (server, facts). The server is ready but
-    not yet serving: call serve_forever(). `family` None: see settings_source."""
+    not yet serving: call serve_forever(). `family` None: see settings_source. `container`: how the album is reached inside
+    Docker, 'published' (through a published port) or 'host' (the network of the computer itself)."""
     from hosting import shared_edits, uploads
     folder = Path(folder); web = folder / 'web'; db = folder / 'album.sqlite3'
     first_start = not db.exists()
@@ -306,6 +307,7 @@ def build(folder, family, port=None, address=None, this_computer_only=False, cli
     catalog = select_catalog(web, db, catalog)
     local.build_pages(folder / 'pages-build', web, settings_file, catalog)
     hosts = shared_edits.family_hosts(web) | own_names() | {network}
+    if container == 'published': hosts = shared_edits.family_hosts(web)      # the container's own name and address mean nothing at home
     if proxy_url or cert_file:
         hosts = {h.lower() for h in settings.server_hosts}
     server = shared_edits.serve(web, db, port, hosts=hosts, uploads=True, bind=bind, rehearsal=rehearsal)
@@ -314,6 +316,9 @@ def build(folder, family, port=None, address=None, this_computer_only=False, cli
     server.backup.family_path = settings_file.resolve()
     server.proxy_url = proxy_url
     server.own_certificate = bool(cert_file)
+    server.backup.container = bool(container)
+    # Behind a published port every caller can look like home. A port of this computer only needs no such check.
+    server.admin.callers_unknown = container == 'published' and urlsplit(address).hostname not in ('localhost', '127.0.0.1')
     if https:
         import ssl
         server.admin.certificate_ends = ssl.cert_time_to_seconds(details['expires'])
@@ -329,7 +334,7 @@ def build(folder, family, port=None, address=None, this_computer_only=False, cli
     totals = store.catalog(); port = server.server_address[1]
     # The album's name and members as they are now: what was changed on the admin page replaces what the file says.
     live = server.store.site_settings(); source = settings.source_language; name = lambda labels: labels.get(source) or next(iter(labels.values()), '')
-    facts = {'address': address, 'numbers': address if https or proxy_url else f'http://{network}:{port}', 'here': address if proxy_url or cert_file else f'{scheme}://127.0.0.1:{port}', 'homeNetwork': bind != '127.0.0.1',
+    facts = {'address': address, 'numbers': address if https or proxy_url or container == 'published' else f'http://{network}:{port}', 'here': address if proxy_url or cert_file else f'{scheme}://127.0.0.1:{port}', 'homeNetwork': bind != '127.0.0.1',
              'album': ' · '.join(filter(None, (name(live['site']['title']), name(live['site']['caption'])))),
              'members': [name(m['name']) for m in live['members']], 'photos': totals['totalPhotos'], 'events': totals['totalEvents'],
              'waiting': len(server.admin.held_sorted(fresh=True) or []), 'documentCheck': checks,
@@ -343,6 +348,12 @@ def add_admin(db, name):
     """Create an administrator or set a new password for one. The password is asked for in the terminal by the service's
     own command and goes nowhere else. Returns True when it was stored."""
     return subprocess.run([sys.executable, '-B', str(ROOT / 'hosting/shared_edits.py'), 'add-admin', name, '--db', str(db)]).returncode == 0
+
+
+def serve(server):
+    server.backup.watch()
+    try: server.serve_forever()
+    except KeyboardInterrupt: print()
 
 
 def main():
@@ -361,6 +372,7 @@ def main():
     p.add_argument('--https', action='store_true', help='serve only HTTPS with an album-specific certificate')
     p.add_argument('--renew-https', action='store_true', help='replace the local certificate and CA, requiring new trust on devices')
     p.add_argument('--address', help='the address the family types, such as http://album.local:8770')
+    p.add_argument('--container', choices=['published', 'host'], help=argparse.SUPPRESS)      # container.py says how Docker reaches the album
     a = p.parse_args()
     folder = Path(a.folder).expanduser().resolve(); db = folder / 'album.sqlite3'
     # Commands as the person has to type them: the same Python, the same script, the same folder.
@@ -379,7 +391,7 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     import readers
     readers.activate()
-    try: server, facts = build(folder, Path(a.family).expanduser() if a.family is not None else None, a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https, catalog=a.catalog, proxy_url=a.proxy_url, cert_file=a.cert_file, key_file=a.key_file)
+    try: server, facts = build(folder, Path(a.family).expanduser() if a.family is not None else None, a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https, catalog=a.catalog, proxy_url=a.proxy_url, cert_file=a.cert_file, key_file=a.key_file, container=a.container)
     except OSError as e:
         if e.errno == 13:
             sys.exit('This account cannot bind the port. Use --proxy-url https://photos.example.org '
@@ -390,6 +402,11 @@ def main():
         # Only here, where somebody can read it: the automatic start (runner.py) shows no output and makes no code.
         code = server.admin.setup.make()
         address = facts['address']
+        if a.container:
+            import container
+            print(container.welcome(facts, code, a.container), flush=True)
+            serve(server)
+            return
         print(f"\n{facts['album']} is running.")
         if a.proxy_url:
             print("  HTTPS through the local proxy. Check the proxy from a second home device.")
@@ -419,9 +436,7 @@ def main():
             print('  photos, hides or returns photos and changes settings. The code works once. A restart makes a new one.')
             print(f'  Or add the administrator in a terminal: {add}\n')
         print(('Only devices on the home network are answered. ' if facts['homeNetwork'] else '') + 'Stop with Ctrl+C; start again with the same command.', flush=True)
-        server.backup.watch()
-        try: server.serve_forever()
-        except KeyboardInterrupt: print()
+        serve(server)
     finally:
         server.backup.stop.set()
         server.server_close()
