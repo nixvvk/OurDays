@@ -100,6 +100,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Search in a year | Anyone | Album page | [Album pages](parts/album-pages.md) | none, in the page |
 | See places on a map | Anyone | "Places" | [Album pages](parts/album-pages.md) | none, in the page |
 | View a photo, step through a series | Anyone | Viewer | [Album pages](parts/album-pages.md) | `GET /api/upload-media/<id>/<size>` |
+| Play a video | Anyone | Viewer | [Album pages](parts/album-pages.md#videos) | `GET /api/upload-media/<id>/play` |
 | Mark a favourite | Anyone | Viewer | [Watch and share](flows/watch-and-share.md) | `POST /api/favourites` |
 | Download photos for print | Anyone | Event, favourites, viewer | [Watch and share](flows/watch-and-share.md) | `POST /api/download` |
 | Switch between English and Ukrainian | Anyone | Every page | [Album pages](parts/album-pages.md) | none, in the page |

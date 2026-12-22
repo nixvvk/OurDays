@@ -3,7 +3,7 @@ title: Album pages
 summary: What the family sees and can do on the album website (timeline, filters, places, event window, viewer, favourites, downloads, series, languages) and how those pages are built and translated.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/on-this-day.js, album/hosting/on_this_day.py, album/dist/highlight-player.js, album/dist/highlight-player.css, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/dist/theme-dark.css, album/dist/theme-christmas.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_theme_tokens.cjs, album/test_dark_theme.cjs, album/test_christmas_theme.cjs]
+sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/on-this-day.js, album/dist/album-video.js, album/hosting/on_this_day.py, album/dist/highlight-player.js, album/dist/highlight-player.css, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/dist/theme-dark.css, album/dist/theme-christmas.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_album_video.cjs, album/test_theme_tokens.cjs, album/test_dark_theme.cjs, album/test_christmas_theme.cjs]
 verified: 6aa58bb
 ---
 
@@ -18,7 +18,7 @@ The album pages are the website the family opens on a phone or a computer: `/` i
 - Filters by kind (trips or everyday moments), by country or place, by family members, by favourites, and by a search text.
 - Shows a world map of places and a small map inside each event.
 - Opens an event in a window with its story, photos by day, route and facts.
-- Opens a photo full size in a viewer with next and previous.
+- Opens a photo full size in a viewer with next and previous, and plays videos there.
 - Groups near-identical photos behind one shown photo (a series) and opens the whole series on request.
 - Lets anyone edit an event's title, place and description, hide photos and remove an event (see "Editing an event without signing in").
 - Keeps one shared list of favourite photos for the whole family.
@@ -112,6 +112,17 @@ The viewer shows the preview first and swaps in the full-size image when it has 
 
 Photos tucked behind a series' shown photo are skipped when moving through an event. They appear when the series window is opened on purpose.
 
+### Videos
+
+A video lies among the photos of its event. Its tile, and its card in "On this day", carry a sign with the length. A screen reader hears "Open video, 1 minute 5 seconds".
+
+- The viewer plays the copy for watching, with the browser's own controls and with sound. It never starts by itself, and nothing of the copy is loaded before somebody presses play.
+- Going to another photo, closing the viewer and Back stop the video and its transfer.
+- The arrow keys move through the event until the player has the focus. Then they belong to the player. A swipe moves on too, except over the lower part of the player, where its time slider is, and in full screen.
+- When a video cannot play, its picture stays with the sentence "This video cannot be played right now." The next photo opens as usual.
+- The position, the date and the heart work as for a photo. The download button saves the copy for watching, named by the time of the video.
+- The counts of photos include the videos. "Download photos" leaves the videos out, and is not there when an event has only videos.
+
 ### Series (expandable stacks)
 
 A series is a group of near-identical photos. The album shows one of them and keeps the others behind it. Nothing is hidden. The shown photo carries a badge with the number of photos in the series. The badge opens "Similar photos · N photos": every photo of the series, with the shown one labelled "Shown in the album". The viewer opened inside this window walks that series only. For a series of two the badge reads "Show both photos"; for more it reads "Show all N similar photos". A link "Choose the photo to show" goes to the admin page.
@@ -152,7 +163,7 @@ A heart on a photo belongs to the whole family, not to a person. It is stored on
 |---|---|
 | "Download photos" in an event window | One zip archive with the photos the event shows now: the current filters applied, one photo per series. |
 | "Download these photos" with the Favourites chip on | One zip archive of the hearted photos of the open year, one per series. |
-| The download button in the viewer | One JPEG of that photo. |
+| The download button in the viewer | One JPEG of that photo. For a video, its copy for watching (MP4). |
 
 How it works: the page sends the list of photo ids to `/api/download`. The service keeps the list for 10 minutes and answers with a one-time address. The browser fetches it as a stream. Up to 2,000 photos and an estimated 3 GiB go into one archive; other formats count three times their size in the estimate. If a zip would pass its size limit, the photos that do not fit are left out and a file `NOT-ALL-PHOTOS.txt` says how many. A photo hidden after the list was made is left out.
 
@@ -248,6 +259,7 @@ For the translation rules and the other word lists, see [album/locales/README.md
 |---|---|
 | Page structure | `album/dist/index.html`, `album/dist/uk.html` (generated) |
 | Page logic | `album/dist/app.js`: `render`, `renderEvent`, `openStack`, `openLight`, `updateEvent`, `downloadSet`, `loadFavourites`, `toggleFavourite`, `paintMap` |
+| Videos | `album/dist/album-video.js`: `badge`, `label`, `show`, `stop`, `owns`, `save` |
 | On this day | `album/dist/on-this-day.js`: `cards`, `ago`, `render`; `album/hosting/on_this_day.py`: `find`, `answer`, `reply` |
 | Pure rules | `album/dist/album-core.js`: `visible`, `urlState`, `searchState`, `countYear`, `cardTitle`, `stackTiles`, `tucked`, `cropPosition` |
 | People filter | `album/dist/family-filter.js`: `create`, `matches`, `fromSettings` |
@@ -259,6 +271,7 @@ For the translation rules and the other word lists, see [album/locales/README.md
 ## Tests that cover it
 
 - `album/test_album_core.js`: address round trip, year counts, card titles, place fallback, stacks, crop position.
+- `album/test_album_video.cjs`: a video waits for the person, leaving it ends its transfer, a video that cannot play, the keys and swipes of the player, the saved file, both languages.
 - `album/test_on_this_day.py`, `album/test_on_this_day.cjs`: the right days around New Year and 29 February, only visible photos, a hidden photo disappears at once, the words in both languages.
 - `album/test_family_filter.cjs`: any and all-together matching, aliases, hidden photos and removed events.
 - `album/test_locales.cjs`: Ukrainian plurals, language switch, stored text translation, service messages, generated pages are current.

@@ -32,7 +32,7 @@ A family member opens the album address on a phone or computer, finds an event, 
 3. **Person:** picks a year with the year buttons, "Newer" or "Older", or the year list. **System:** loads that year's events and shows them by month. The month rail jumps to a month.
 4. **Person:** narrows the view: "Trips" or "Moments", a place under "Where we have been", people under "Who is in the photo", or words in the search box. **System:** shows only matching photos and events, with counts. The address changes, so the view can be sent to someone as a link.
 5. **Person:** presses an event card. **System:** opens the event window with the story, the photos by day, a map and facts.
-6. **Person:** presses a photo. **System:** opens the viewer. The person moves with the arrows, a swipe or the buttons, and closes it with the cross or Esc.
+6. **Person:** presses a photo. **System:** opens the viewer. The person moves with the arrows, a swipe or the buttons, and closes it with the cross or Esc. A tile with a play sign and a length is a video: it plays in the viewer after the person presses play.
 7. **Person:** presses the number sign on a tile. **System:** opens the series window with every near-identical photo.
 8. **Person (optional):** opens the "Places" tab. **System:** shows the map and the places; a pin opens its event.
 
@@ -112,6 +112,7 @@ sequenceDiagram
 | Fetch the zip | `GET /api/download/<token>` | `Admin.download_files`, `zip_stream`, `print_copy` |
 | One photo | `GET /api/download/photo/<id>` | `Admin.download_photo`, `print_copy` |
 | TV data | `/api/library`, year addresses, `/api/album-edits`, `/api/settings` | `album/dist/tv.js` |
+| Play a video | `GET /api/upload-media/<id>/play` | `Videos.play`; `album/dist/album-video.js` |
 | Page logic | n/a | `album/dist/app.js`: `downloadSet`, `toggleFavourite`, `loadFavourites`; `album/dist/tv.js`: `play`, `changeFilter` |
 
 See [Album pages](../parts/album-pages.md), [TV page](../parts/tv.md) and the [HTTP API reference](../reference/http-api.md).
