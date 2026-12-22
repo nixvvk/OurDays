@@ -10,6 +10,7 @@ The [base requirements](album/hosting/requirements.txt) install the two Python p
 | --- | --- | --- |
 | [Pillow](https://pypi.org/project/pillow/) | Reading, resizing and exporting pictures | MIT-CMU |
 | [pillow-heif](https://pypi.org/project/pillow-heif/) | Reading HEIF | BSD-3-Clause for the wrapper. The underlying [libheif library](https://github.com/strukturag/libheif/blob/master/COPYING) uses the LGPL. Codecs can have separate terms. |
+| [Python image](https://hub.docker.com/_/python), [Debian](https://www.debian.org/legal/licenses/) and Debian's [FFmpeg](https://packages.debian.org/trixie/ffmpeg) | Only in the Docker image that a household builds with the [Dockerfile](Dockerfile) | Python: PSF. Debian packages keep their own terms, in `/usr/share/doc` of the image. This FFmpeg build uses the GPL. |
 | [Tesseract](https://github.com/tesseract-ocr/tesseract/blob/main/LICENSE) and [tessdata](https://github.com/tesseract-ocr/tessdata/blob/main/LICENSE) | Optional local document checks | Apache-2.0 for the linked projects. Check any additional language data you obtain. |
 
 ### Place names
