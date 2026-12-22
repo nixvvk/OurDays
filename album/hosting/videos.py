@@ -20,7 +20,7 @@ import time
 import uuid
 
 try:
-    from . import error_log, ffmpeg_tools, ranges, video_backup, video_copies, video_frames, video_places, video_review
+    from . import error_log, ffmpeg_tools, ranges, video_backup, video_copies, video_frames, video_places, video_review, video_twins
 except ImportError:
     import error_log
     import ffmpeg_tools
@@ -30,6 +30,7 @@ except ImportError:
     import video_frames
     import video_places
     import video_review
+    import video_twins
 
 MAX_BYTES = 4 * 1024 ** 3               # one video; `video.maxBytes` in the settings table replaces it
 MAX_BATCH = 20
@@ -694,7 +695,7 @@ class Videos:
             work.mkdir()
             details = json.loads(row['details'])
             if self.look(ident, details, work / 'frame.jpg'):
-                self.decide(ident, details['look']['found'])
+                self.decide(ident, details['look']['found'], self.prints(ident, details, work / 'frame.jpg'))
                 self.postponed.pop(ident, None)
                 return True
         except video_copies.Stopped:
@@ -768,7 +769,14 @@ class Videos:
         self.postponed[ident] = [tries, time.monotonic() + min(600, 30 * 2 ** tries)]
         return False
 
-    def decide(self, ident, found):
+    def prints(self, ident, details, frame):
+        """What the video looks like, to find a likely copy of it. Without that it only is not compared."""
+        try:
+            return video_twins.prints(self.tools().get('ffmpeg'), self.target(ident, 'play'), details['seconds'], frame, self.uploads.stop)
+        except (video_copies.Failed, OSError):
+            return None
+
+    def decide(self, ident, found, prints=None):
         """All pictures are checked. One that would hold a photo holds the video."""
         why = {reason for item in found for reason in item['why']}
         with closing(self.uploads.connect()) as db, db:
@@ -778,6 +786,8 @@ class Videos:
                 return
             details = json.loads(row['details'])
             details['frames'] = len(details.pop('look')['times'])
+            if prints:
+                details['prints'] = prints
             status, more = self.known_copy(db, row)         # the same video may have been added or removed since
             if not status:
                 more = {'privacy': 'hold' if 'private' in why else 'unavailable' if 'unavailable' in why else 'clear', **({'found': found} if found else {})}

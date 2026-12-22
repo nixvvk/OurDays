@@ -48,7 +48,7 @@ def listed(uploads, members, offset=0):
     for row in rows:
         said, base = json.loads(row['details']), f"/api/admin/held-media/{row['id']}/"
         cards.append({'id': row['id'], 'sender': senders.get(row['batch']), 'date': said.get('date', ''), 'seconds': said.get('seconds', 0),
-                      'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear',
+                      'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear', 'likeHidden': bool(said.get('likeHidden')),
                       'found': said.get('found', []), 'preview': base + 'preview', 'play': f"/api/admin/upload-media/{row['id']}/play"})
     return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'last': dict(last) if last else None}
 
