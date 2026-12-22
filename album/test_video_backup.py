@@ -348,6 +348,27 @@ class VideoBackupTests(BackupAlbum):
         with mock.patch.object(os, 'rmdir', side_effect=PermissionError('busy')), self.assertRaises(PermissionError):
             restore.remove(folder)
 
+    def test_videos_set_aside_long_ago_leave_the_backup_without_a_question(self):
+        kept = self.video('kept')
+        aside = [self.video(f'n{number}', 'similar') for number in range(8)]        # 24 pictures: more than go without a question
+        self.assertTrue(self.back_up()['ok'])
+        fresh = self.video('fresh')
+        for video in aside:
+            self.change("UPDATE video_files SET status='dismissed',details=json_set(details,'$.held',json('{\"batch\":\"held-1\",\"as\":\"similar\",\"at\":1}')) WHERE id=?", video)
+        copy = shutil.copyfileobj
+
+        def expiring(source, target, length):
+            self.store.videos.expire()
+            copy(source, target, length)
+        with mock.patch.object(backup.shutil, 'copyfileobj', expiring):         # the snapshot still has them
+            result = self.back_up()
+        self.assertEqual((result['ok'], result['removed']), (True, 0), result)
+        self.assertEqual([self.row(video)['status'] for video in aside], ['removed'] * 8)
+        self.assertFalse(any(self.store.videos.target(video, 'play').exists() for video in aside), 'they go when the backup is done')
+        result = self.back_up()
+        self.assertEqual((result['ok'], result['removed'], result['heldRemovals'], result['videos']), (True, 40, 0, 2), result)
+        self.assertEqual(self.saved(), {part: {kept, fresh} for part in PARTS})
+
 
 class ReturnTests(BackupAlbum):
     """A video that a restore could not bring, and the app that sends it again. No ffmpeg: `make` is replaced."""
@@ -456,6 +477,13 @@ class ReturnTests(BackupAlbum):
         self.assertEqual(list((self.root / 'uploads/video').glob('.work-*')), [])
         self.assertEqual(self.start(VIDEO + b'two', client='v-10')[1]['state'], 'received')
         self.assertEqual(self.made, 1)
+
+    def test_a_missing_video_that_was_deleted_is_not_missing_any_more(self):
+        video = self.restored()
+        for status, wanted in (('similar', {video}), ('deleted', set()), ('removed', set())):
+            self.change('UPDATE video_files SET status=? WHERE id=?', status, video)
+            with closing(self.store.connect()) as db:
+                self.assertEqual(video_backup.lost(self.store.videos, db), wanted, status)
 
     def test_wrong_bytes_do_not_take_its_place(self):
         video = self.restored()

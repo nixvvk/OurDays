@@ -2,7 +2,8 @@
 administrator allow a video or set it aside. An allowed video is `ready`; `video_places.py` puts it into an event.
 
 A decision is one step, with the receipt `details.held` in the form of a held photo: `batch` names the step and `as` is
-the status before it. `UploadStore.held_return` takes a step back, for photos and videos.
+the status before it. `UploadStore.held_return` takes a step back, for photos and videos. The files of a video that was
+set aside are deleted after 30 days.
 """
 from contextlib import closing
 import datetime as dt
@@ -11,6 +12,7 @@ import re
 import shutil
 import tempfile
 import threading
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -21,6 +23,7 @@ except ImportError:
     import video_frames
 
 PAGE = 12
+ASIDE_DAYS = 30                             # to undo; the page says this number too
 # A video of which nobody has said who is in it is `similar` too, but there is nothing to decide about it here.
 HELD = "status IN ('similar','document') AND json_type(details,'$.awaitPeople') IS NULL"
 GONE = 'This video is no longer waiting. Refresh the page.'
@@ -72,7 +75,23 @@ def picture(uploads, ident, at):
 
 
 def receipt(step, before, **more):
-    return {'batch': step, 'as': before, **more}
+    return {'batch': step, 'as': before, 'at': int(time.time()), **more}
+
+
+def forget_old(uploads):
+    """Delete the videos that were set aside long ago: a file can have 4 GB, and the backup holds it too. The row stays
+    without place and date, so the same video stays out later. A held or allowed video is never touched."""
+    old = "status='dismissed' AND json_extract(details,'$.held.at')<?"
+    before = time.time() - ASIDE_DAYS * 86400
+    with closing(uploads.connect()) as db, db:
+        if not db.execute(f'SELECT 1 FROM video_files WHERE {old}', (before,)).fetchone():
+            return
+        db.execute('BEGIN IMMEDIATE')           # against Undo
+        gone = [row['id'] for row in db.execute(f'SELECT id FROM video_files WHERE {old}', (before,)).fetchall()]
+        for ident in gone:
+            db.execute("UPDATE video_files SET status='removed',details='{}' WHERE id=?", (ident,))
+            db.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?', (ident,))
+    uploads.videos.unlink(gone)
 
 
 def decide(uploads, action, ident, checked=False, date=''):

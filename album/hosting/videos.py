@@ -20,7 +20,7 @@ import time
 import uuid
 
 try:
-    from . import error_log, ffmpeg_tools, ranges, video_backup, video_copies, video_frames, video_places
+    from . import error_log, ffmpeg_tools, ranges, video_backup, video_copies, video_frames, video_places, video_review
 except ImportError:
     import error_log
     import ffmpeg_tools
@@ -29,6 +29,7 @@ except ImportError:
     import video_copies
     import video_frames
     import video_places
+    import video_review
 
 MAX_BYTES = 4 * 1024 ** 3               # one video; `video.maxBytes` in the settings table replaces it
 MAX_BATCH = 20
@@ -108,6 +109,13 @@ def backup_files(copy):
     return names, deleted, {'count': count, 'bytes': size}
 
 
+def removed_ids(copy):
+    """Videos that the album deleted by itself, long after somebody set them aside. A backup removes them without a question."""
+    if copy.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_files'").fetchone():
+        return {row[0] for row in copy.execute("SELECT id FROM video_files WHERE status='removed'")}
+    return set()
+
+
 def disk_is_full(error):
     return (isinstance(error, OSError) and error.errno in (errno.ENOSPC, getattr(errno, 'EDQUOT', errno.ENOSPC))
             or isinstance(error, sqlite3.Error) and getattr(error, 'sqlite_errorcode', 0) & 255 == sqlite3.SQLITE_FULL)
@@ -147,6 +155,7 @@ class Videos:
         self.wake = threading.Event()       # a file has arrived in full
         self.postponed = {}                 # video id -> [failed tries, when to try again]
         self.thread = None
+        self.unlink = uploads.unlink_deleted_files      # the album waits here while a backup copies these files
 
     # --- what the album tells ---------------------------------------------------------------------------------------
 
@@ -439,6 +448,7 @@ class Videos:
         family's library still has them, and `known` does not name them, so a later import sends them again."""
         self.sweep("status='receiving' AND touched<?", time.time() - KEEP_DAYS * 86400)
         self.sweep(ABANDONED, time.time() - KEEP_UNFINISHED * 86400)
+        video_review.forget_old(self.uploads)
 
     def sweep(self, where=DISCARDED, *values):
         with closing(self.uploads.connect()) as db:
@@ -454,6 +464,9 @@ class Videos:
                 return
             self.expire()
             self.sweep()
+            with closing(self.uploads.connect()) as db:         # the copy for watching is the last file to go
+                self.unlink([row['id'] for row in db.execute("SELECT id FROM video_files WHERE status='removed'")
+                             if self.target(row['id'], 'play').is_file()])
             sizes = {path.name[:32]: path.stat().st_size for path in raw.glob('*.video.part')
                      if re.fullmatch(r'[0-9a-f]{32}\.video\.part', path.name) and path.is_file() and not path.is_symlink()}
             for work in (self.uploads.root / 'video').glob('.work-*'):

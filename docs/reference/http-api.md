@@ -1004,7 +1004,7 @@ The videos that the check of their pictures holds, oldest first, 12 at a time. Q
 The JPEG of one picture that holds this video. The album makes it with FFmpeg when it is asked for and does not keep it. `404` when the video is not held or `at` is not one of its times in `found`; `400` when the picture cannot be made now.
 
 #### POST /api/admin/videos/decide
-Request `{"action": "allow" | "dismiss", "video": "<file id>", "privacyChecked"?: true, "date"?: "YYYY-MM-DD"}`. A video with `private` needs `privacyChecked`, and one without a date needs `date`. Response `{"ok", "batch"}`; the `batch` can be undone. An allowed video becomes `ready`. Placing it into an event is not built yet.
+Request `{"action": "allow" | "dismiss", "video": "<file id>", "privacyChecked"?: true, "date"?: "YYYY-MM-DD"}`. A video with `private` needs `privacyChecked`, and one without a date needs `date`. Response `{"ok", "batch"}`; the `batch` can be undone. An allowed video becomes `ready` and goes into an event when its import is finished. One that is set aside can be undone for 30 days; then its files are deleted.
 
 ### Similar photos: series and stacks
 
