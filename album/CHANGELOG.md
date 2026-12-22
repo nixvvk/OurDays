@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Plan Preview 5: import contract v2.2, videos, repeat imports and Docker
+- **What:** Two new pages describe what Preview 5 will add: resumable video upload, batches of photos or of videos, how videos are stored, checked, played and placed, importing a library again without second copies, and the album in Docker. Nothing in them is built yet, and both pages say so.
+- **Why:** The import contract and the database change, so the design comes before the code. Several people can then build at once.
+- **Checked:** The documentation check, the album, page and service tests on the combined tree, and the whole change read for family data. The owner's privacy scanner did not run: the owner allowed this merge without it. Nobody else reviewed it, and nothing was tried in code.
+- **Requested by:** maintainer. **Done by:** Claude.
+- **Deployed:** not needed, documentation only.
+
 ## 2026-12-22 — Claude is the main approver and merges passed pull requests during Preview 5
 - **What:** Claude is the only one who merges, and a change written by Claude needs no second reviewer. For Preview 5 the owner's yes to merges is given in advance: a pull request is merged once the review, the full local Mac run, the checks and the search for real family data have passed. Tags, releases, website changes and family updates still need the owner's word each time.
 - **Why:** The owner asked for it, so that passed work does not wait.

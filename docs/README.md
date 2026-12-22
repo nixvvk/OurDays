@@ -67,6 +67,13 @@ Exact facts, complete by rule: `scripts/check-docs.py` fails when a route, table
 - [Export photos from Google Photos (Google Takeout)](guides/google-takeout.md)
 - [Fresh-agent rehearsal and owner test script](guides/rehearsal-and-test.md)
 
+## Plans in progress
+
+Not in the album yet. Each page says so at the top, and shrinks as its parts are built.
+
+- [Preview 5: videos, repeat imports and Docker](plans/preview-5-design.md)
+- [Preview 5: import contract v2.2](plans/preview-5-contract.md)
+
 ## Guides and plans written earlier
 
 These stay where they are. Where one describes a plan, the page itself says so.
