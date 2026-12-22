@@ -24,7 +24,7 @@ globalThis.VideoPeople=(()=>{
    <div class="admin-photo-body">${picture(f)}
    ${f.automatic?`<strong>Автоматичне ім’я у відео · ${esc(Locale.member(f.automatic))}</strong>`:''}
    ${f.needsTwo?'<strong>Коли ви збережете ім’я другої людини, відео потрапить до альбому.</strong>':''}
-   ${f.suggested&&!f.member?`<p>Це справді ця людина? · ${esc(Locale.member(f.suggested))} <button type="button" data-choice="suggested" data-suggested="${esc(f.suggested)}">Так</button></p>`:''}
+   ${f.suggested&&!f.member?`<p>Це справді ця людина? · ${esc(Locale.member(f.suggested))}</p><button type="button" class="admin-restore" data-choice="suggested" data-suggested="${esc(f.suggested)}">Так</button>`:''}
    <label>Хто це? <select><option value="">${f.member?'Без імені':'Виберіть людину'}</option>${options}</select></label>
    <button type="button" class="admin-restore" data-choice="teach">${f.published?'Зберегти ім’я в альбомі':'Зберегти ім’я у відео'}</button>
    <button type="button" class="text-button" data-choice="${aside?'reopen':'aside'}">${aside?'Перевірити знову':'Не з родини'}</button></div></article>`;

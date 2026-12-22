@@ -226,7 +226,7 @@ The list gets shorter as you work. Four tabs show their numbers:
 
 | Tab | What is in it |
 | --- | --- |
-| **Waiting to be named** | The faces that still need an answer. Those seen longest come first, and one crowded video does not fill the first pages. |
+| **Waiting to be named** | The faces that still need an answer. Those seen longest come first, and one crowded video does not fill the first pages. When the album thinks that it knows the person, it asks **Is this the right person?** and **Yes** saves the name. It needs examples of that person from three events or videos. |
 | **With a name** | Saved names, and names from a passed video check. Choose another person or **No name** to correct one. |
 | **Not a family member** | The faces put aside with this button. Such a face teaches nothing, gets no suggestion and is not one of the two people that an import can ask for. **Return to review** takes it back. |
 | **Videos to add** | Videos with a name that are not in the album yet. |

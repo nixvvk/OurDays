@@ -8,10 +8,11 @@ import time
 from pathlib import Path
 
 try:
-    from . import uploads as photos, video_checks as checks
+    from . import uploads as photos, video_checks as checks, video_matching as matching
 except ImportError:
     import uploads as photos
     import video_checks as checks
+    import video_matching as matching
 
 
 WAITING = """FROM video_files f JOIN upload_batches b ON b.id=f.batch
@@ -85,6 +86,7 @@ def create(db):
     db.execute('CREATE TABLE IF NOT EXISTS video_epoch(id INTEGER PRIMARY KEY, revision INTEGER)')
     db.execute('INSERT OR IGNORE INTO video_epoch VALUES(1,0)')
     checks.create(db)
+    matching.create(db)
     db.execute('DROP TRIGGER IF EXISTS video_erase_DELETE')
     db.execute('DROP TRIGGER IF EXISTS video_erase_UPDATE')
     for event, condition in [('DELETE', ''), ('UPDATE OF status', "WHEN NEW.status NOT IN ('similar','ready','published')")]:
@@ -108,6 +110,7 @@ def clear(db, member=None):
         # An unlabelled track could be the forgotten person. Preserve other named examples.
         db.execute('DELETE FROM video_face WHERE ? IS NULL OR member IS NULL OR member=?', (member, member))
         db.execute('DELETE FROM video_check')
+        matching.clear(db)
         db.execute('DELETE FROM video_used WHERE ? IS NULL OR member=?', (member, member))
 
 
@@ -122,7 +125,14 @@ def save(db, video, rows):
                    (video, track, ms, vector, crop, question, *(seen or [0])))
 
 
-def read_next(store, reader):
+def family(admin, db):
+    """{id: True} for the people that a face in a video can be."""
+    return {m['id']: True for m in admin.store.site_settings(db)['members']
+            if m.get('kind') != 'pet' and m.get('album', True) and m['id'] in photos.MEMBERS}
+
+
+def read_next(store, reader, admin=None):
+    """One step in the background: read a video, or find out who the faces could be. False when there is nothing to do."""
     # The photo processing loop calls this only after running out of eligible work.
     if (not reader or not store.available or not store.index_ready or store.stop.is_set()
             or getattr(getattr(store, 'edits_store', None), 'recognition_block', None)
@@ -136,6 +146,13 @@ def read_next(store, reader):
                                                 (time.time(),))}
             pending = eligible(store, db, unread=True, background=True, deferred=deferred)
             video = next((v for v, _ in pending if v not in deferred), None)
+            match = admin and matching.due(store, db, bool(video))
+        if match:
+            try:
+                matching.refresh(store, reader, admin, review_scope, family)
+            except (InterruptedError, FileExistsError):
+                return False
+            return True
         if not video:
             return False
         try:
@@ -176,9 +193,6 @@ def scan(store, reader, video, epoch):
                 raise FileExistsError
             save(db, video, source.execute("""SELECT track,play_ms,vector,crop,question,end_ms-start_ms+500
                 FROM video_tracks WHERE video=?""", (video,)))
-            review_scope(store, db)
-            for member, in db.execute("SELECT DISTINCT member FROM video_check WHERE state='passed'").fetchall():
-                checks.cover(db, member)
 
 
 def names_for(db, video):
@@ -336,6 +350,7 @@ def summary(db, members, offset, reader, selected, results, view='todo'):
         info['published'] = bool(db.execute('SELECT published FROM review_video WHERE video=?', (info['video'],)).fetchone()[0])
         info['needsTwo'] = not info['published'] and needs_two(db, info['video'])
         info['automatic'] = name
+        info['suggested'] = matching.suggested(db, key, members) if view == 'todo' else None
         result['faces'].append(info)
     return result
 
@@ -355,8 +370,7 @@ def request(admin, payload):
         db.execute('BEGIN' if action == 'list' else 'BEGIN IMMEDIATE')
         if getattr(admin.store, 'recognition_block', None):
             raise FileExistsError
-        members = {m['id']: True for m in admin.store.site_settings(db)['members']
-                   if m.get('kind') != 'pet' and m.get('album', True) and m['id'] in photos.MEMBERS}
+        members = family(admin, db)
         if member and member not in members:
             raise ValueError('Invalid member')
         review_scope(store, db)
@@ -372,7 +386,6 @@ def request(admin, payload):
             if not db.execute('SELECT 1 FROM video_face WHERE id=?', (key,)).fetchone():
                 raise FileExistsError
             checks.answer(db, member, key, payload.get('answer'))
-            checks.cover(db, member)
         elif action == 'toggle' and member:
             checks.toggle(db, member, payload.get('on'))
         elif action != 'list':
