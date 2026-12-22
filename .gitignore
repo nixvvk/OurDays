@@ -32,6 +32,8 @@ manifest.json
 imports/
 private/
 data/
+# The backup folder of compose.yaml.
+/backup/
 
 OurDays-Check*.json
 
