@@ -51,7 +51,7 @@ The `person_forgotten` table uses face number, photo and position together. Rest
 |---|---|---|---|---|
 | `upload_batches` | A group of files published together. | `id` (32 hex digits), `created`, `payload` (JSON: `title`, `place`, `notes`, `target`, `kind`; for an import app also `import` {`source`, `library`, `newEvents`}; after publishing also `publication`, `publications`), `published` (0 or 1) | `create`, `create_import`, `_publish`, `import_finish` | Never |
 | `upload_files` | One row per received file, with its checks. | `id` (32 hex digits), `batch`, `client` (the sender's id; unique within the batch), `name`, `sha` (SHA-256 of the bytes), `status` (see below), `payload` (JSON: what the checks found) | `receive`, the worker (`process_one`), publish, held steps, delete for good | Never |
-| `video_files` | One row per video of an import app, from the first byte on. No app sends videos yet: see "Videos" in [IMPORT.md](../../album/IMPORT.md). | `id` (32 hex digits), `batch`, `client` (the sender's id; unique within the batch), `name`, `sha256` and `size` (what the app says about the file), `offset` (bytes that are safely on the disk), `status` (see below), `details` (JSON: `seconds`, `taken` with its offset, `duplicateOf`), `created`, `touched` (Unix time of the last new byte) | `hosting/videos.py` | Never. A transfer that is still receiving is deleted after 7 days without a new byte. |
+| `video_files` | One row per video of an import app, from the first byte on. No app sends videos yet: see "Videos" in [IMPORT.md](../../album/IMPORT.md). | `id` (32 hex digits), `batch`, `client` (the sender's id; unique within the batch), `name`, `sha256` and `size` (what the app says about the file), `offset` (bytes that are safely on the disk), `status` (see below), `details` (JSON: `seconds`, `taken` with its offset, `duplicateOf`, `code` of an error), `created`, `touched` (Unix time of the last new byte) | `hosting/videos.py` | Never. A transfer that is still receiving is deleted after 7 days without a new byte. |
 | `photo_dates`, `date_undo` | Date and event corrections above the original files | source, photo, destination, precise or partial day, one guarded Undo | Administrator date actions, year and backup reads | Older readers omit corrections. Undo before a downgrade. |
 | `trip_questions` | Unresolved trip choices, including questions on events that later became protected | photo ID, option and reason JSON, deferred, visible and current flags | Saved album changes and explicit admin decisions | Resolved or removed photo. Hidden rows stay private. |
 | `trip_question_state` | Private list freshness and undo for a deferral | singleton, source digest, list version and deferred receipt | Trip inbox | Replaced on regroup or placement |
@@ -184,9 +184,11 @@ These separate SQLite files live next to the main database (or inside `recogniti
 | Status | Meaning |
 |---|---|
 | `receiving` | Bytes are missing. `offset` says how many are here. |
-| `received` | All bytes are here. Nothing works on them yet. |
+| `received` | All bytes are here. The thread of `hosting/videos.py` compares the file with `sha256`. |
+| `queued` | The file is right. Nothing works on it yet. |
+| `error` | `details.code`: `checksum` (the file is not the one that was announced) or `storage` (it is gone, or could not be read five times). The file is removed, and the sender can start again. |
 
-`duplicate` and `removed` can come at the start of a transfer, when the same bytes are on the album or were deleted for good. Then no file is kept. A backup leaves out rows that are `receiving`, `received`, `queued` or `processing`, because it does not hold their bytes.
+`duplicate` and `removed` can come at the start of a transfer or after its last byte, when the same bytes are on the album or were deleted for good. Then no file is kept. A backup leaves out rows that are `receiving`, `received`, `queued` or `processing`, because it does not hold their bytes.
 
 ```mermaid
 stateDiagram-v2
@@ -305,7 +307,7 @@ After checking, the JSON holds: `date`, `dateFrom`, `lat`, `lon`, `placeFrom`, `
 | Path | Content |
 |---|---|
 | `uploads/raw/<id>` | Received bytes awaiting checks. After a storage failure, the latest verified copy waits here for retry. A read failure preserves the staged file until it can be checked. A successful resend clears it. |
-| `uploads/raw/<id>.video.part` | A video that is arriving, or has arrived. The album removes one without a row in `video_files` when it starts. |
+| `uploads/raw/<id>.video.part` | A video that is arriving, or waits for its checks. When the album starts, it removes one that no waiting row of `video_files` needs. |
 | `uploads/images/<id>-full.jpg`, `-preview.jpg`, `-thumb.jpg` | The three sizes the album shows. Fresh JPEGs without EXIF, profile or comment. Served through `/api/upload-media/`. |
 | `uploads/originals/<id>.<jpg\|png\|heic\|webp>` | The file as it was received, kept for photos that reached `ready`, `document` or `similar`. May hold location data. Never served as it is. Only a download for printing reads it, and strips it first. Photos uploaded before originals were kept have none. |
 | `recognition-history/forget-<sha256>.sqlite3` | Private ledger of requests to forget faces, stored separately from backups. This folder does not enable screening. |

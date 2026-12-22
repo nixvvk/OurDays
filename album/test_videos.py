@@ -154,8 +154,8 @@ class VideoTests(unittest.TestCase):
         self.send(video, first=PIECE)
         self.assertEqual(self.file(video).read_bytes(), VIDEO)
         self.assertEqual(self.start(), (200, {'video': video, 'state': 'received', 'offset': len(VIDEO)}))
-        row = self.row(video)
-        self.assertEqual((row['status'], json.loads(row['details'])), ('received', {'seconds': 62.4, 'taken': '2026-07-04T20:30:00-05:00'}))
+        row = self.checked(video)
+        self.assertEqual((row['status'], json.loads(row['details'])), ('queued', {'seconds': 62.4, 'taken': '2026-07-04T20:30:00-05:00'}))
         with closing(self.store.connect()) as db:
             hint = db.execute('SELECT * FROM upload_hints WHERE file=?', (video,)).fetchone()
         self.assertEqual((hint['asset'], hint['taken'], hint['lat'], hint['lon']), ('D4/L0/001', '2026-07-04T20:30:00', .5, -30.5))
@@ -247,7 +247,8 @@ class VideoTests(unittest.TestCase):
         for sender in senders: sender.start()
         for sender in senders: sender.join()
         self.assertEqual(self.file(mine).read_bytes(), self.file(theirs).read_bytes())
-        self.assertEqual((self.row(mine)['status'], self.row(theirs)['status']), ('received', 'received'))
+        for video in (mine, theirs):
+            self.checked(video)
 
     def test_a_copy_costs_no_upload_and_the_answer_does_not_tell_why(self):
         video = self.start()[1]['video']
@@ -359,6 +360,127 @@ class VideoTests(unittest.TestCase):
         self.file(self.start(client='gone')[1]['video']).unlink()       # while the album runs
         self.refused(self.piece(self.start(client='gone')[1]['video'], 0), 'gone', 404)
         self.assertEqual(self.start(client='gone')[0], 201)
+
+    # --- the whole file, and the batch
+
+    def listed(self, batch=None):
+        status, answer = self.ask(f'/api/uploads/batches/{batch or self.batch}')
+        self.assertEqual(status, 200, answer)
+        return {item.pop('id'): item for item in answer['files']}
+
+    def checked(self, video, status='queued'):
+        self.until(lambda: self.row(video)['status'] == status)
+        return self.row(video)
+
+    def finish(self, *clients, batch=None):
+        return self.ask(f'/api/import/batches/{batch or self.batch}/finish', self.manifest(*clients))
+
+    @staticmethod
+    def manifest(*clients, **more):
+        return {'photos': [{'id': client, 'members': [], 'recognize': True} for client in clients], **more}
+
+    def test_a_video_that_arrived_right_waits_for_the_next_step(self):
+        video = self.start()[1]['video']
+        self.send(video)
+        self.checked(video)
+        self.assertEqual(self.file(video).read_bytes(), VIDEO)
+        self.assertEqual(self.listed(), {'v-1': {'file': video, 'name': 'clip.mov', 'status': 'queued'}})
+        self.assertEqual(self.start(), (200, {'video': video, 'state': 'received', 'offset': len(VIDEO)}))
+
+    def test_a_wrong_checksum_is_found_and_the_same_file_can_be_sent_again(self):
+        said = hashlib.sha256(VIDEO).hexdigest()
+        other = VIDEO[:-1] + bytes([VIDEO[-1] ^ 1])
+        video = self.start(id='D4/L0/001', rev='2026-07-04T18:30:00Z')[1]['video']
+        self.send(video, other)
+        self.checked(video, 'error')
+        self.until(lambda: not self.file(video).exists())
+        item = self.listed()['v-1']
+        self.assertEqual((item['status'], item['code']), ('error', 'checksum'))
+        self.assertTrue(item['reason'])
+        status, answer = self.start(id='D4/L0/001', rev='2026-07-04T18:30:00Z')
+        self.assertEqual((status, answer['state'], answer['offset']), (201, 'receiving', 0))
+        self.send(answer['video'])
+        self.assertEqual(self.checked(answer['video'])['sha256'], said)
+        self.assertEqual(list(self.listed()), ['v-1'])
+        with closing(self.store.connect()) as db:
+            self.assertEqual([row[0] for row in db.execute('SELECT file FROM upload_hints')], [answer['video']])
+
+    def test_a_restart_during_the_check_begins_it_again(self):
+        with patch.object(self.store.videos, 'digest', return_value=''):       # as when the album stops in the middle
+            video = self.start()[1]['video']
+            self.send(video)
+            self.stop()
+        self.open_album()
+        self.checked(video)
+
+    def test_the_same_video_from_two_libraries_is_kept_once(self):
+        other = self.new_batch(library='LIB-2')
+        first, second = self.start()[1]['video'], self.start(batch=other)[1]['video']
+        self.send(first)
+        self.checked(first)
+        self.change("UPDATE video_files SET status='ready' WHERE id=?", first)
+        self.send(second, batch=other)
+        self.assertEqual(json.loads(self.checked(second, 'duplicate')['details'])['duplicateOf'], first)
+        self.until(lambda: not self.file(second).exists())
+        self.assertEqual(self.listed(other), {'v-1': {'file': second, 'status': 'duplicate'}})
+        third = self.start(client='v-3')[1]['video']
+        self.assertEqual(self.row(third)['status'], 'duplicate')
+
+    def test_a_file_that_cannot_be_read_is_tried_again_and_then_asked_for_again(self):
+        self.enterContext(patch('hosting.error_log.report'))
+        checks, digest = self.store.videos, self.store.videos.digest
+        with patch.object(checks, 'digest', side_effect=OSError('disk')) as read:
+            video = self.start()[1]['video']
+            self.send(video)
+            self.until(lambda: video in checks.postponed)
+            self.assertEqual(self.row(video)['status'], 'received')
+            self.assertFalse(checks.check_next(), 'not at once')
+            for tries in range(2, videos.TRIES + 1):
+                self.assertEqual(checks.postponed[video][0], tries - 1)
+                checks.postponed[video][1] = 0
+                self.assertTrue(checks.check_next())
+            self.assertEqual(read.call_count, videos.TRIES)
+        self.assertEqual(self.listed()['v-1']['code'], 'storage')
+        self.assertEqual(self.start()[0], 201)
+
+    def test_a_stored_file_that_is_gone_at_the_start_is_asked_for_again(self):
+        video = self.start()[1]['video']
+        self.send(video)
+        self.checked(video)
+        self.stop()
+        self.file(video).unlink()
+        self.open_album()
+        self.assertEqual(self.listed()['v-1']['code'], 'storage')
+
+    def test_finish_and_the_queue_wait_for_every_video(self):
+        run = 'ab' * 16
+        video = self.start()[1]['video']
+        self.assertEqual(self.listed()['v-1'], {'file': video, 'name': 'clip.mov', 'status': 'receiving', 'offset': 0})
+        queue = lambda: self.ask(f'/api/import/batches/{self.batch}/queue', self.manifest('v-1', run=run))
+        for answer in (self.finish('v-1'), queue()):
+            self.assertEqual(answer, (400, {'error': 'Wait until all videos have arrived'}))
+        self.send(video)
+        self.checked(video)
+        self.assertEqual(self.finish('v-1'), (400, {'error': 'Wait until all files have been checked'}))
+        self.assertEqual(queue()[0], 202)
+        self.assertEqual(self.start(client='v-2')[0], 400, 'the batch is closed')
+        self.assertFalse(self.store.dispatch.step(self.store, self.server.admin.import_finish))
+        progress = lambda: self.ask('/api/import/runs/status', {'run': run})[1]
+        self.assertEqual((progress()['total'], progress()['checked'], progress()['added']), (1, 0, 0))
+        self.change("UPDATE video_files SET status='duplicate' WHERE id=?", video)
+        self.store.wake.set()
+        self.until(lambda: progress()['alreadyInAlbum'] == 1)
+        self.assertEqual(progress()['checked'], 1)
+
+    def test_finish_counts_what_became_of_each_video(self):
+        clients = {'copy': 'duplicate', 'gone': 'removed', 'bad': 'error', 'held': 'similar'}
+        for client, status in clients.items():
+            self.change('UPDATE video_files SET status=? WHERE id=?', status, self.start(client=client)[1]['video'])
+        counts = {'added': 0, 'alreadyInAlbum': 2, 'waiting': 1, 'failed': 2, 'events': []}
+        self.assertEqual(self.finish(*clients, 'never-sent'), (200, counts))
+        self.assertEqual(self.finish(*clients, 'never-sent'), (200, counts), 'asking again changes nothing')
+        self.assertEqual({item.get('name') for item in self.listed().values()}, {None})
+        self.assertEqual(self.start(client='late')[0], 400)
 
     # --- the rest of the album
 

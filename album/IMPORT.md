@@ -243,6 +243,22 @@ Content-Range: bytes 8388608-16777215/734003200
 - When the connection is lost in the middle of a piece, the whole piece is sent again. The new call does not wait for the old one.
 - The last piece answers `"state": "received"`.
 
+### After the last piece
+
+The album compares the whole file with `sha256` in the background, one video at a time. `GET /api/uploads/batches/<batch>` lists the videos of the batch in `files`, each with `id` (the app's `client`), `file`, `status` and, while the batch is open, `name`:
+
+| Status | Meaning |
+|---|---|
+| `receiving` | Bytes are missing. `offset` says how many arrived. |
+| `received` | All bytes arrived. The check of the whole file is next. |
+| `queued` | The file is right. It waits for the checks of its content. |
+| `duplicate`, `removed` | As for photos. The same video can also be added or deleted while this one is on its way. |
+| `error` | `code` says what to do, `reason` is a sentence. |
+
+The code of an `error` is `checksum` (the bytes are not the ones the app named) or `storage` (the album could not read its file). For both, the app starts the transfer again with the same `client`. The answer has a new `video` and `offset` 0.
+
+Finish and the background queue take the same request as for photos, and the list keeps the name `photos`. Both answer `400` while a video of the batch is still `receiving`. Finish also waits for the checks. The queue takes the batch as soon as every video has arrived and finishes it after the checks. A batch that was finished or queued takes no more videos.
+
 ### Give up
 
 `POST /api/import/batches/<batch>/videos/<video>/cancel` with `{}` deletes the partial file and answers `{"ok": true}`. Use it when the person removes a video from an import that is still sending. A video that has arrived in full cannot be cancelled this way (`400`).
@@ -265,7 +281,7 @@ A refusal without a `code` is a fault in the request, such as a missing field or
 
 ### What the app must do
 
-- **Keep the exported file until the album says `received`.** Exporting the same video again can give different bytes, and then the transfer cannot continue.
+- **Keep the exported file until the album says `received`,** and if possible until its `status` is `queued`. Exporting the same video again can give different bytes, and then the transfer cannot continue.
 - Never hold a whole video in memory. Read and hash it from disk.
 - Send one video at a time. Wait 5, 10, 20, 40 and then 60 seconds between tries when the connection is lost.
 

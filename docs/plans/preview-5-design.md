@@ -67,7 +67,7 @@ Deleting a video for good removes all its files. It also records the file's `sha
 
 A separate **video worker** handles one video at a time, at low priority. The photo worker never waits for it.
 
-1. **Whole-file check** against `sha256`.
+1. **Whole-file check** against `sha256`. Built.
 2. **Probe.** Accept MOV and MP4 containers with one usable picture track, at least 0.5 seconds long. Anything else is `format` or `unreadable`.
 3. **Date and place**, below.
 4. **Poster**: the first sharp frame that is not nearly black, within the first 10 seconds.

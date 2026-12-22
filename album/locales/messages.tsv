@@ -271,3 +271,4 @@ Check the size and the Content-Range of this piece	Перевірте розмі
 Continue the video from the place the album names	Продовжуйте відео з місця, яке назвав альбом
 This video has already arrived. It can no longer be cancelled.	Це відео вже надійшло. Його вже не можна скасувати.
 Send the bytes as application/octet-stream	Надсилайте байти як application/octet-stream
+Wait until all videos have arrived	Зачекайте, доки надійдуть усі відео

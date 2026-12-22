@@ -477,8 +477,10 @@ Not announced yet: `hosting/videos.py` has the routes, and they answer `400` wit
 | `POST /api/import/batches/<batch>/videos` | `201`, or `200` for a transfer that has already begun: `{"video": "<32 hex digits>", "state": "receiving" \| "received", "offset": <bytes on the disk>}` |
 | `POST /api/import/batches/<batch>/videos/<video>/bytes` | One piece with `Content-Range`. `202 {"state", "offset"}` |
 | `POST /api/import/batches/<batch>/videos/<video>/cancel` | `200 {"ok": true}`. The partial file is deleted. |
+| `GET /api/uploads/batches/<batch>` | The videos are in `files`: `id`, `file`, `status`, `name` while the batch is open, `offset` while bytes are missing, `code` and `reason` for an `error`. |
 
 - Who: anyone.
+- Queue and finish answer `400` while a video of the batch is still arriving. Finish also waits until every video is checked.
 - A refusal adds `code` to `error`: `offset` (`409`), `gone` (`404`), and `changed`, `space`, `size`, `kind` or `off` (`400`).
 
 ### POST /api/import/batches/<batch>/queue
