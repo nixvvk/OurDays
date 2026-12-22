@@ -23,7 +23,8 @@ public struct History: Codable, Sendable {
     public var videoResults: [String: Receipt]?
     public var pending: PendingBatch?
     var delivery: Delivery?
-    public var processingOnAlbum: Bool { delivery?.sealed == true }
+    var videoQueue: Delivery?
+    public var processingOnAlbum: Bool { delivery?.sealed == true || delivery?.videoSources != nil }
     public func sameTransfer(as other: History) -> Bool {
         pending == other.pending && delivery == other.delivery && takeoutSelection == other.takeoutSelection
     }
@@ -98,6 +99,7 @@ public struct History: Codable, Sendable {
         let same = matches(album) && (albumId != nil || newAddress == address)
         guard !unfinished || same else { throw TransferError.changed }
         if !same {
+            videoQueue = nil
             if let id = albumId, id != album.albumId {
                 if otherAlbums == nil { otherAlbums = [:] }
                 otherAlbums?[id] = Memory(generation: generation, aliases: policy.aliases, receipts: receipts, videos: videoResults,
@@ -135,6 +137,7 @@ public struct History: Codable, Sendable {
             policy.aliases.removeAll()
             receipts.removeAll()
             videoResults = nil
+            videoQueue = nil
             pending = nil
             delivery = nil
             takeoutSelection = nil

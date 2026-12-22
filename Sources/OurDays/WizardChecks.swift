@@ -84,6 +84,21 @@ struct WizardChecks {
     }
 
     @MainActor static func checkVideoChoice(_ base: URL) async throws {
+        struct Resource: VideoResourceWriter {
+            let originalFilename = "example.MP4"
+            let bytes = Data(0..<128)
+            func writeVideo(to file: URL, network: Bool, progress: @escaping @Sendable (Double) -> Void) async throws {
+                precondition(network)
+                try bytes.write(to: file)
+                progress(1)
+            }
+        }
+        let resource = Resource()
+        let destination = base.appendingPathComponent("original.mp4")
+        precondition(AppleVideos.format(resource) == "mp4")
+        try await AppleVideos.write(resource, to: destination, network: true) { _ in }
+        let written = try Data(contentsOf: destination)
+        precondition(written == resource.bytes)
         let wizard = Wizard()
         // This package has no photo index. Videos only must bypass the photo scan.
         wizard.source = SourceLibrary(package: base.appendingPathComponent("Example.photoslibrary"))

@@ -26,7 +26,45 @@ private final class VideoRequest: @unchecked Sendable {
     }
 }
 
+protocol VideoResourceWriter {
+    var originalFilename: String { get }
+    func writeVideo(to file: URL, network: Bool, progress: @escaping @Sendable (Double) -> Void) async throws
+}
+
+extension PHAssetResource: VideoResourceWriter {
+    func writeVideo(to file: URL, network: Bool, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let options = PHAssetResourceRequestOptions()
+        options.isNetworkAccessAllowed = network
+        options.progressHandler = progress
+        do {
+            try await PHAssetResourceManager.default().writeData(for: self, toFile: file, options: options)
+        } catch let error as NSError where error.domain == PHPhotosErrorDomain &&
+            error.code == PHPhotosError.networkAccessRequired.rawValue {
+            throw ImportProblem.notLocal
+        }
+    }
+}
+
 enum AppleVideos {
+    private static func currentResource(_ asset: PHAsset) -> PHAssetResource? {
+        let resources = PHAssetResource.assetResources(for: asset)
+        if let edited = resources.first(where: { $0.type == .fullSizeVideo }) { return edited }
+        guard !asset.hasAdjustments, !asset.mediaSubtypes.contains(.videoHighFrameRate) else { return nil }
+        return resources.first { $0.type == .video }
+    }
+
+    static func format(_ resource: VideoResourceWriter?) -> String {
+        guard let resource else { return "mov" }
+        return (resource.originalFilename as NSString).pathExtension.lowercased()
+    }
+
+    static func write(_ resource: VideoResourceWriter, to file: URL, network: Bool,
+                      progress: @escaping @Sendable (Double) -> Void) async throws {
+        try Task.checkCancellation()
+        try await resource.writeVideo(to: file, network: network, progress: progress)
+        try Task.checkCancellation()
+    }
+
     static func validate(_ clip: Clip) throws -> PHAsset {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
               let asset = PHAsset.fetchAssets(withLocalIdentifiers: [clip.sourceID], options: nil).firstObject,
@@ -104,7 +142,8 @@ enum AppleVideos {
             let (bytes, cloud) = await inspect(asset)
             let location = asset.location.map { "\($0.coordinate.latitude),\($0.coordinate.longitude)" }
             clips.append(Clip(id: asset.localIdentifier, revision: revision, taken: asset.creationDate,
-                              seconds: asset.duration, bytes: bytes, cloud: cloud, location: location))
+                              seconds: asset.duration, bytes: bytes, cloud: cloud, location: location,
+                              format: format(currentResource(asset))))
         }
         try Task.checkCancellation()
         try checkLibrary(clips.map(\.sourceID), package: package)
@@ -114,6 +153,14 @@ enum AppleVideos {
     static func export(_ clip: Clip, to file: URL, network: Bool,
                        progress: @escaping @Sendable (Double) -> Void) async throws {
         let asset = try validate(clip)
+        let resource = currentResource(asset)
+        guard format(resource) == clip.format else { throw TransferError.changed }
+        if let resource {
+            try await write(resource, to: file, network: network, progress: progress)
+            _ = try validate(clip)
+            return
+        }
+        // Render only when no file represents the current edit or time mapping.
         let options = PHVideoRequestOptions()
         options.version = .current
         options.deliveryMode = .highQualityFormat
@@ -123,7 +170,7 @@ enum AppleVideos {
         let session: AVAssetExportSession = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 request.remember(PHImageManager.default().requestExportSession(
-                    forVideo: asset, options: options, exportPreset: AVAssetExportPresetHighestQuality
+                    forVideo: asset, options: options, exportPreset: AVAssetExportPresetHEVCHighestQuality
                 ) { session, info in
                     if let session { continuation.resume(returning: session) }
                     else if info?[PHImageCancelledKey] as? Bool == true { continuation.resume(throwing: CancellationError()) }

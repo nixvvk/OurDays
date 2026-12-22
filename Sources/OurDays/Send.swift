@@ -139,8 +139,8 @@ extension Wizard {
             let photos = result
             let checkedFiles: FileVideos?
             if let input {
-                guard videoFiles != nil else { throw TransferError.changed }
-                let current = try await FileVideos.scan(input, history: saved)
+                guard let videoFiles else { throw TransferError.changed }
+                let current = try await FileVideos.scan(input, history: saved, verifying: videoFiles)
                 let byID = Dictionary(uniqueKeysWithValues: current.clips.map { ($0.sourceID,$0) })
                 guard clips.allSatisfy({ byID[$0.sourceID] == $0 }) else { throw TransferError.changed }
                 checkedFiles = current
@@ -304,6 +304,7 @@ struct AlbumResult: View {
         switch key {
         case "documents": return previewText("Documents and screenshots", "Документи й знімки екрана")
         case "nudity": return previewText("Privacy", "Приватність")
+        case "video": return previewText("Video processing", "Обробка відео")
         case "faces": return previewText("Face recognition", "Розпізнавання облич")
         case "series": return previewText("Similar photos", "Схожі фото")
         default: return previewText("Event covers", "Обкладинки подій")

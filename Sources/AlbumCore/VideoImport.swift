@@ -173,6 +173,29 @@ public struct VideoTransfer {
         }
     }
 
+    private func queue(_ item: VideoCheckpoint, saved: inout History) async throws {
+        struct Receipt: Decodable { let accepted: Int }
+        guard let batch = item.batch else { throw TransferError.changed }
+        if saved.videoQueue == nil {
+            saved.videoQueue = Delivery()
+            saved.videoQueue?.videoSources = [:]
+            try store.save(saved)
+        }
+        guard let run = saved.videoQueue?.run else { throw TransferError.changed }
+        let body = try JSONSerialization.data(withJSONObject: [
+            "run": run,
+            "photos": [["id": item.client.uuidString, "members": [String](), "pet": false, "recognize": true] as [String:Any]]
+        ])
+        let receipt = try await retry {
+            try client.decode(Receipt.self, await client.request("import/batches/\(batch)/queue", body: body, expected: 202))
+        }
+        guard receipt.accepted == 1 else { throw TransferError.contract }
+        saved.videoQueue?.videoSources?[item.client.uuidString] = item.sourceID
+        saved.videoQueue?.sent[item.sourceID] = item.revision
+        saved.videoQueue?.batches.append(batch)
+        try store.save(saved)
+    }
+
     private func finish(_ item: VideoCheckpoint) async throws -> History.Result {
         struct State: Decodable {
             struct File: Decodable { let id, status: String }
@@ -180,7 +203,7 @@ public struct VideoTransfer {
         }
         struct Summary: Decodable { let added, waiting, alreadyInAlbum, failed: Int }
         guard let batch = item.batch else { throw TransferError.changed }
-        for _ in 0..<600 {
+        while true {
             let state = try await retry {
                 try client.decode(State.self, await client.request("uploads/batches/" + batch))
             }
@@ -203,7 +226,6 @@ public struct VideoTransfer {
             guard counts.allSatisfy({ (0...1).contains($0) }), counts.reduce(0,+) == 1 else { throw TransferError.contract }
             return result.waiting == 1 ? .waiting : result.failed == 1 ? .failed : .confirmed
         }
-        throw TransferError.connection
     }
 
 
@@ -218,8 +240,8 @@ public struct VideoTransfer {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    private func deliver(_ clip: Clip, _ saved: History, _ limits: VideoLimits,
-                         _ progress: TransferProgress, _ export: Export) async throws -> History.Result {
+    private func deliver(_ clip: Clip, _ saved: inout History, _ limits: VideoLimits,
+                         _ progress: TransferProgress, _ export: Export) async throws -> History.Result? {
         let key = [saved.library, saved.address, saved.albumId ?? "", String(saved.generation ?? -1),
                    clip.sourceID, clip.rev, String(saved.policy.minimum), saved.sender(for: expected) ?? ""]
         let suffix = SHA256.hash(data: try JSONEncoder().encode(key)).map { String(format: "%02x", $0) }.joined()
@@ -227,19 +249,22 @@ public struct VideoTransfer {
         let fm = FileManager.default
         try fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let record = folder.appendingPathComponent("checkpoint.json")
-        let file = folder.appendingPathComponent("clip.mov")
+        let file = folder.appendingPathComponent("clip." + clip.format)
         func save(_ item: VideoCheckpoint) throws {
             try JSONEncoder().encode(item).write(to: record, options: .atomic)
         }
         var item: VideoCheckpoint
-        if fm.fileExists(atPath: record.path) {
-            item = try JSONDecoder().decode(VideoCheckpoint.self, from: Data(contentsOf: record))
-            guard item.sourceID == clip.sourceID, item.revision == clip.revision,
-                  item.batch.map({ $0.count == 32 && $0.allSatisfy(\.isHexDigit) }) ?? true,
-                  try digest(file) == item.sha256 else { throw TransferError.changed }
+        func clearExport() throws {
+            for path in [record, file] where fm.fileExists(atPath: path.path) { try fm.removeItem(at: path) }
+        }
+        let cached = try? JSONDecoder().decode(VideoCheckpoint.self, from: Data(contentsOf: record))
+        if let cached, cached.sourceID == clip.sourceID, cached.revision == clip.revision,
+           cached.batch.map({ $0.count == 32 && $0.allSatisfy(\.isHexDigit) }) ?? true,
+           fm.fileExists(atPath: file.path), try digest(file) == cached.sha256 {
+            item = cached
         } else {
-            // No transfer can have started until the checkpoint is durable.
-            if fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) }
+            try Task.checkCancellation()
+            try clearExport()
             do {
                 try await export(clip, file)
                 let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
@@ -269,10 +294,17 @@ public struct VideoTransfer {
                     item.sent = true
                     try save(item)
                 }
+                if progress.sendingAhead {
+                    try await queue(item, saved: &saved)
+                    try clearExport()
+                    return nil
+                }
                 let result = try await finish(item)
-                try fm.removeItem(at: record)
-                try fm.removeItem(at: file)
+                try clearExport()
                 return result
+            } catch Restart.oversized {
+                try clearExport()
+                throw Restart.oversized
             } catch Restart.expired where attempt == 0 {
                 item = VideoCheckpoint(sourceID: clip.sourceID, revision: clip.revision, client: UUID(),
                                        size: item.size, sha256: item.sha256)
@@ -295,11 +327,18 @@ public struct VideoTransfer {
         let matches = try await retry { try await client.knownDetails(saved.library, source: saved.source, clips) }
         let known = matches.all
         var progress = initial
+        progress.sendingAhead = current.backgroundImport == true && expected.backgroundImport == true
+        guard saved.videoQueue == nil || progress.sendingAhead else { throw TransferError.changed }
+        progress.finishedBeforeQueue = initial.received
         progress.total += clips.count
         progress.batchSize = 0
         progress.checking = false
         for (index, clip) in clips.enumerated() {
             try Task.checkCancellation()
+            if let revision = saved.videoQueue?.sent[clip.sourceID] {
+                guard revision == clip.revision else { throw TransferError.changed }
+                continue
+            }
             if matches.refused.contains(clip.sourceID) { progress.failed += 1; continue }
             if known.contains(clip.sourceID) { progress.already += 1; continue }
             guard saved.policy.includesDate(clip.taken), saved.policy.longVideos == true || clip.seconds <= 600,
@@ -309,7 +348,14 @@ public struct VideoTransfer {
             progress.phase = transferText("Preparing video", "Підготовка відео") + " \(index + 1)/\(clips.count)"
             update(progress)
             let result: History.Result
-            do { result = try await deliver(clip, saved, limits, progress, export) }
+            do {
+                guard let outcome = try await deliver(clip, &saved, limits, progress, export) else {
+                    progress.received += 1
+                    update(progress)
+                    continue
+                }
+                result = outcome
+            }
             catch ImportProblem.notLocal { progress.unavailable += 1; continue }
             catch Restart.oversized {
                 progress.issue = transferText("Skipped a video over the album size limit.", "Пропущено відео завеликого розміру.")
@@ -326,6 +372,15 @@ public struct VideoTransfer {
             case .failed: progress.failed += 1
             }
             update(progress)
+        }
+        if let queue = saved.videoQueue, !queue.sent.isEmpty {
+            saved.delivery = queue
+            saved.videoQueue = nil
+            try store.save(saved)
+            var watcher = Transfer(client: client, store: store, history: saved,
+                                   read: { _ in throw TransferError.changed }, update: update)
+            watcher.progress = progress
+            return try await watcher.follow(includeProcessing: current.processingProgress == true)
         }
         return progress
     }

@@ -8,13 +8,14 @@ private actor VideoAlbum {
     var id = ""
     var received = Data()
     var attempts = 0
+    var polls = 0
     var started = 0
     var space = 0
     var full = false
     var digest = ""
     func setSpace(_ bytes: Int) { space = bytes }
     func check(_ expected: Data) {
-        precondition(received == expected && started == 1 && attempts == 5)
+        precondition(received == expected && started == 1 && attempts == 5 && polls == 601)
     }
 
     func exchange(_ request: URLRequest) throws -> (Data, Int) {
@@ -28,7 +29,7 @@ private actor VideoAlbum {
         switch path {
         case "/api/import/info":
             return try reply(["contract":2, "album":"Example", "members":[], "knownDetails":true,
-                "video":["version":1,"formats":["mov"],"chunkBytes":4,"maxBatch":1,"freeBytes":space,"maxBytes":1024]])
+                "video":["version":1,"formats":["mov","mp4"],"chunkBytes":4,"maxBatch":1,"freeBytes":space,"maxBytes":1024]])
         case "/api/import/known":
             let rows = try body()["photos"] as! [[String:String]]
             let ids = Set(rows.map { $0["id"]! })
@@ -43,6 +44,7 @@ private actor VideoAlbum {
             return try reply(["id":batch],201)
         case "/api/import/batches/\(batch)/videos":
             let spec = try body()
+            precondition(spec["name"] as? String == "clip.mp4")
             let client = spec["client"] as! String
             precondition(id.isEmpty || id == client)
             id = client
@@ -64,7 +66,8 @@ private actor VideoAlbum {
             return try reply(["offset":received.count,"state":full ? "received" : "receiving"],202)
         case "/api/uploads/batches/\(batch)":
             precondition(full && SHA256.hash(data:received).map { String(format:"%02x",$0) }.joined() == digest)
-            return try reply(["files":[["id":id,"status":"ready"]]])
+            polls += 1
+            return try reply(["files":[["id":id,"status":polls > 600 ? "ready" : "processing"]]])
         case "/api/import/batches/\(batch)/finish":
             let rows = try body()["photos"] as! [[String:Any]]
             precondition(rows.count == 1 && rows[0]["id"] as? String == id && rows[0]["recognize"] as? Bool == true)
@@ -92,7 +95,7 @@ func checkVideos() async throws {
     try store.save(saved)
     let items = ["known","edited","bad","long","cloud","outside","new"].map { id in
         Clip(id:id,revision:day,taken:day.addingTimeInterval(id == "outside" ? 100000 : 60),
-             seconds:id == "long" ? 601 : 600,bytes:10,cloud:id == "cloud",location:nil)
+             seconds:id == "long" ? 601 : 600,bytes:10,cloud:id == "cloud",location:nil,format:"mp4")
     }
     let preview = try await VideoPreview.check(items,history:saved,album:album,client:client,network:false)
     precondition(preview.known == 2 && preview.refused == 1 && preview.long == 1 && preview.unavailable == 1)
@@ -111,12 +114,14 @@ func checkVideos() async throws {
             await server.setSpace(1024)
         }
     }
-    let restarted = VideoTransfer(client:client,store:store,expected:album,update:{ _ in })
+    var restarted = VideoTransfer(client:client,store:store,expected:album,update:{ _ in })
+    restarted.pause = { delay in precondition(delay == .seconds(2)) }
     let result = try await restarted.run(preview.ready,history:store.load(),progress:TransferProgress(),
         validate:{ _ in },export:{ _,_ in preconditionFailure("Must resume from saved export") })
     let history = try store.load()
     precondition(result.waiting == 1 && history.policy.media == .videos && history.videoResults?["new"]?.result == .waiting)
     await server.check(bytes)
+    try await checkVideoQueue(store, temp, day)
     print("Video preview, dates, known details, full disk, lost reply, offset, restart and waiting receipt passed")
 }
 
@@ -160,11 +165,17 @@ func checkFileVideos() async throws {
     try metadata.write(to:json)
     let local = try await FileVideos.scan(.folder(folder),history:history)
     precondition(local.clips.count == 1 && local.clips[0].seconds == 1)
+    let validated = try await FileVideos.scan(.folder(folder),history:history,verifying:local)
+    precondition(validated.clips == local.clips)
     let copy = base.appendingPathComponent("copy.mov")
     try local.export(local.clips[0],to:copy)
     precondition(fm.contentsEqual(atPath:movie.path,andPath:copy.path))
     for flag in ["archived","trashed"] {
         try JSONSerialization.data(withJSONObject:["title":"sample.mov",flag:true]).write(to:json)
+        do {
+            _ = try await FileVideos.scan(.folder(folder),history:history,verifying:local)
+            preconditionFailure("Changed sidecar must invalidate preview")
+        } catch ImportProblem.changed {}
         let hidden = try await FileVideos.scan(.folder(folder),history:history)
         precondition(hidden.clips.isEmpty)
     }
@@ -185,4 +196,82 @@ func checkFileVideos() async throws {
     let multipart = try await FileVideos.scan(.archives(parts),history:history)
     precondition(multipart.clips.isEmpty)
     print("Generated movie, folder, archive, trash and cross-part Live Photo exclusions passed")
+}
+
+private actor QueueAlbum {
+    var clients = Set<String>()
+    var queued = [String:String]()
+    var run: String?
+    var sealed = false
+    func exchange(_ request: URLRequest) throws -> (Data, Int) {
+        let path = request.url!.path
+        let body = try request.httpBody.map { try JSONSerialization.jsonObject(with:$0) as! [String:Any] } ?? [:]
+        func reply(_ fields: [String:Any], _ code: Int = 200) throws -> (Data, Int) {
+            (try JSONSerialization.data(withJSONObject:fields),code)
+        }
+        let batch = request.url!.deletingLastPathComponent().lastPathComponent
+        switch path {
+        case "/api/import/info":
+            return try reply(["contract":2,"album":"Example","members":[],"backgroundImport":true,"knownDetails":true,
+                "video":["version":1,"formats":["mov","mp4"],"chunkBytes":4,"maxBatch":1,"freeBytes":1024,"maxBytes":1024]])
+        case "/api/import/known": return try reply(["known":[],"older":[],"refused":[]])
+        case "/api/import/batches": return try reply(["id":String(format:"%032x",clients.count+1)],201)
+        case "/api/import/batches/\(batch)/videos":
+            precondition(clients.insert(body["client"] as! String).inserted)
+            if clients.count < 3 { return try reply(["code":"space","error":"Full"],400) }
+            if clients.count == 5 { return try reply(["code":"size"],400) }
+            return try reply(["video":batch,"state":"received","offset":10],201)
+        case "/api/import/batches/\(batch)/queue":
+            let rows = body["photos"] as! [[String:Any]]
+            let client = rows[0]["id"] as! String
+            precondition(rows.count == 1 && clients.contains(client) && rows[0]["recognize"] as? Bool == true)
+            let identifier = body["run"] as! String
+            precondition(run == nil || run == identifier)
+            run = identifier
+            queued[batch] = client
+            return try reply(["accepted":1],202)
+        case "/api/import/runs/status":
+            precondition(queued.count == 2 && body["seal"] as? Int == 2 && body["run"] as? String == run)
+            sealed = true
+            return try reply(["state":"complete","total":2,"checked":2,"added":1,"alreadyInAlbum":0,
+                              "waiting":1,"failed":0,"blocked":0])
+        default:
+            precondition(sealed && path.hasPrefix("/api/uploads/batches/"))
+            let key = request.url!.lastPathComponent
+            return try reply(["files":[["id":queued[key]!,"status":key.hasSuffix("3") ? "published" : "document"]]])
+        }
+    }
+}
+
+private func checkVideoQueue(_ store: HistoryFile, _ root: URL, _ day: Date) async throws {
+    let server = QueueAlbum()
+    let client = try AlbumClient("https://album.invalid") { try await server.exchange($0) }
+    let album = try await client.info()
+    let transfer = VideoTransfer(client:client,store:store,expected:album,update:{ _ in })
+    let clips = ["one","two","large"].map {
+        Clip(id:$0,revision:day,taken:day,seconds:10,bytes:10,cloud:false,location:nil,format:"mp4")
+    }
+    let fm = FileManager.default
+    func files(_ name: String) -> [URL] {
+        fm.enumerator(at:root,includingPropertiesForKeys:nil)!.compactMap { item in
+            guard let url = item as? URL, url.lastPathComponent == name else { return nil }
+            return url
+        }
+    }
+    for pass in 0...2 {
+        do {
+            let result = try await transfer.run(clips,history:store.load(),progress:TransferProgress(),
+                validate:{ _ in },export:{ _,url in try Data(repeating:UInt8(pass),count:10).write(to:url) })
+            let history = try store.load()
+            precondition(pass == 2 && result.added == 1 && result.waiting == 1 && result.failed == 1)
+            precondition(history.videoResults?["one"]?.result == .confirmed && history.videoResults?["two"]?.result == .waiting)
+            precondition(files("checkpoint.json").isEmpty && files("clip.mp4").isEmpty)
+        } catch TransferError.server {
+            let copies = files("clip.mp4")
+            precondition(pass < 2 && copies.count == 1)
+            if pass == 0 { try fm.removeItem(at:copies[0]) }
+            else { try Data(repeating:9,count:10).write(to:copies[0]) }
+        }
+    }
+    print("Video queue, receipts, missing and corrupt exports, and size rejection passed")
 }

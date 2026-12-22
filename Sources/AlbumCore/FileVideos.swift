@@ -8,6 +8,12 @@ public struct FileVideos: Sendable {
     public let clips: [Clip]
     private let files: [String:TakeoutSource.Entry]
     private let secret: Data
+    private struct Snapshot: Equatable, Sendable {
+        var stamps = [String:TakeoutFolder.Stamp]()
+        var metadata = [String:Data]()
+        var names = Set<String>()
+    }
+    private let snapshot: Snapshot
 
     private static func copy(_ entry: TakeoutSource.Entry, to url: URL, secret: Data) throws -> String {
         guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
@@ -38,12 +44,15 @@ public struct FileVideos: Sendable {
         else { throw ImportProblem.changed }
     }
 
-    public static func scan(_ source: TakeoutSource, history: History) async throws -> Self {
+    public static func scan(_ source: TakeoutSource, history: History, verifying preview: Self? = nil) async throws -> Self {
+        var snapshot = Snapshot()
         guard let secret = history.takeoutKey, history.isPhotoFolder == source.isPhotoFolder else { throw ImportProblem.changed }
         var skipped = Set<String>()
         let entries: [TakeoutSource.Entry]
         switch source {
-        case .archives(let parts): entries = try TakeoutZip.entries(parts, videos: true)
+        case .archives(let parts):
+            for url in parts { snapshot.stamps[url.path] = try TakeoutFolder.zipStamp(url) }
+            entries = try TakeoutZip.entries(parts, videos: true)
         case .photos(let url): entries = try TakeoutFolder.entries(url, skipping: &skipped, plain: true, videos: true)
         case .folder(let url): entries = try TakeoutFolder.entries(url, skipping: &skipped, videos: true)
         }
@@ -52,6 +61,8 @@ public struct FileVideos: Sendable {
         var metadataBytes = 0
         for entry in entries {
             try Task.checkCancellation()
+            snapshot.names.insert(entry.path)
+            snapshot.stamps[entry.path] = entry.stamp
             let path = entry.path as NSString
             let ext = path.pathExtension.lowercased()
             if TakeoutSource.formats.contains(ext) {
@@ -60,10 +71,17 @@ public struct FileVideos: Sendable {
                 movies.append(entry)
             } else if ext == "json" {
                 let bytes = try entry.load()
+                snapshot.metadata[entry.path] = Data(SHA256.hash(data: bytes))
                 metadataBytes += bytes.count
                 guard metadataBytes <= 256 * 1024 * 1024 else { throw TakeoutIssue.tooLarge }
                 sidecars.append(.init(path:entry.path,bytes:bytes))
             }
+        }
+        if let preview {
+            // Validate the entire selection, including changed trash and archive flags.
+            // Export still checks the keyed hash of each movie as it is copied.
+            guard preview.secret == secret, preview.snapshot == snapshot else { throw ImportProblem.changed }
+            return preview
         }
         let labels = Takeout(paths: entries.map(\.path).filter { !$0.lowercased().hasSuffix(".json") }, sidecars: sidecars)
         var veto = Set<String>(), files = [String:TakeoutSource.Entry](), clips = [Clip]()
@@ -103,6 +121,6 @@ public struct FileVideos: Sendable {
             files[id] = item
         }
         try Task.checkCancellation()
-        return Self(clips:clips.filter { !veto.contains($0.sourceID) },files:files,secret:secret)
+        return Self(clips:clips.filter { !veto.contains($0.sourceID) },files:files,secret:secret,snapshot:snapshot)
     }
 }
