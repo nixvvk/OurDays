@@ -16,6 +16,7 @@ import re
 import secrets
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -120,7 +121,7 @@ class Album:
 
     def __init__(self, folder, project, port, family=None):
         self.folder, self.project, self.port, self.family = folder, project, port, family
-        self.host, self.cookie, self.extra = "localhost", None, []
+        self.host, self.cookie, self.extra, self.tls = "localhost", None, [], None
         folder.mkdir()
         (folder / "backup").mkdir()
         (folder / "backup").chmod(0o777)     # on Linux the album's user 1000 is not the user of this check
@@ -157,9 +158,10 @@ class Album:
         name = f"{host or self.host}:{self.port}"
         headers = {"Host": name, **({"Cookie": self.cookie} if self.cookie else {})}
         if payload is not None:
-            headers |= {"Origin": f"http://{name}", "Content-Type": "application/json"}
-        connection = http.client.HTTPConnection(host or self.host, self.port, timeout=60,
-                                                source_address=(source, 0) if source else None)
+            headers |= {"Origin": f"{'https' if self.tls else 'http'}://{name}", "Content-Type": "application/json"}
+        options = {"timeout": 60, "source_address": (source, 0) if source else None}
+        connection = (http.client.HTTPSConnection(host or self.host, self.port, context=self.tls, **options) if self.tls
+                      else http.client.HTTPConnection(host or self.host, self.port, **options))
         with contextlib.closing(connection):
             connection.request("GET" if payload is None else "POST", path, headers=headers,
                                body=None if payload is None else json.dumps(payload).encode())
@@ -175,6 +177,21 @@ class Album:
         expect(status == 200, f"{path} answered {status}: {body[:300].decode('utf-8', 'replace')}")
         return json.loads(body)
 
+    def state(self):
+        return json.loads(self.compose("ps", "-a", "--format", "json", "album").splitlines()[0])
+
+    def healthy(self):
+        """Wait until Docker's own health check of the image says so."""
+        begun = time.monotonic()
+        while (health := self.state()["Health"]) != "healthy":
+            expect(health == "starting" and time.monotonic() - begun < WORK, f"Docker calls the album \"{health}\"")
+            time.sleep(2)
+
+    def trust(self):
+        """HTTPS from now on, with the certificate a family fetches for its devices."""
+        self.compose("cp", "album:/data/album/https/ca.crt", self.folder / "ca.crt")
+        self.tls = ssl.create_default_context(cafile=self.folder / "ca.crt")
+
     def start(self, *options):
         """`docker compose up`, then wait. Until the album is open, only the page "still preparing" may answer."""
         begun = time.monotonic()
@@ -189,7 +206,7 @@ class Album:
                     return json.loads(body)
                 expect(status == 503, f"Before the start was done the album answered {status}")
                 waited = True
-            state = json.loads(self.compose("ps", "-a", "--format", "json", "album").splitlines()[0])["State"]
+            state = self.state()["State"]
             expect(state not in ("exited", "dead", "restarting"), f"The container is {state}")
             time.sleep(2)
         raise Failed("The album did not open in time")
@@ -338,8 +355,15 @@ def journey(work, name, port, old, linux, outside, made):
     second.start()
     same(facts, second.facts(), "After an ordinary start of the restored album")
 
+    say(f"7. Another port ({port + 1})")
+    second.port = port + 1
+    os.environ["OURDAYS_PORT"] = str(second.port)
+    second.start()
+    second.healthy()
+    same(facts, second.facts(), "On another port")
+
     if linux:
-        say("7. The network of a Linux computer (compose.linux.yaml)")
+        say("8. The network of a Linux computer (compose.linux.yaml)")
         second.compose("down")
         second.extra, second.host = ["compose.linux.yaml"], outward_address()
         second.start()
@@ -348,6 +372,18 @@ def journey(work, name, port, old, linux, outside, made):
             status, _ = second.ask("/api/health", source=outside)
             expect(status == 403, f"A caller with a public address got {status}, not 403")
             say("A caller with a public address is refused.")
+        second.compose("down")
+        second.extra, second.host = [], "localhost"
+
+    say("9. HTTPS")                          # the last step, because an album keeps it
+    os.environ["OURDAYS_HTTPS"] = "1"
+    second.compose("up", "-d", quiet=False)
+    second.healthy()
+    second.trust()
+    second.cookie = None
+    second.get("/api/admin/login", {"name": person, "password": password})
+    same(facts, second.facts(), "With HTTPS")
+    second.closed(hidden)
 
 
 def main():
@@ -364,9 +400,10 @@ def main():
     for name in [name for name in os.environ if name.startswith(("OURDAYS_", "COMPOSE_"))]:
         del os.environ[name]
     os.environ["OURDAYS_PORT"] = str(args.port)
-    with contextlib.closing(socket.socket()) as probe:
-        if not probe.connect_ex(("127.0.0.1", args.port)):
-            parser.error(f"Port {args.port} is in use. Choose another with --port.")
+    for port in (args.port, args.port + 1):
+        with contextlib.closing(socket.socket()) as probe:
+            if not probe.connect_ex(("127.0.0.1", port)):
+                parser.error(f"Port {port} is in use. Choose another with --port.")
     old = args.previous or previous()
     name, made, begun = "ourdays-check-" + secrets.token_hex(3), [], time.monotonic()
     # Docker on a Mac sees the home folder, but not always the system's temporary folder.
