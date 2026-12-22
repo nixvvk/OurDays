@@ -128,7 +128,7 @@ test('the count beside a person names photos and videos in both languages',()=>{
  for(const name of ['app.js','app.uk.js']){
   const uk=name==='app.uk.js',{ctx,nodes}=viewer(uk?'uk':'en'),app=fs.readFileSync('dist/'+name,'utf8'),AlbumCore=require('./dist/album-core.js');
   ctx.document.querySelectorAll=()=>[];
-  const any=()=>({innerHTML:'',textContent:'',setAttribute(){},classList:{toggle(){}}}),member={id:'anna',label:'Anna'},group={id:'family',label:'Family'};
+  const any=()=>({innerHTML:'',textContent:'',setAttribute(){},addEventListener(){},classList:{toggle(){}}}),member={id:'anna',label:'Anna'},group={id:'family',label:'Family'};
   Object.assign(ctx,{$:key=>nodes[key]||=any(),esc:text=>String(text),yearLabel:text=>text,groupLabels:{},familyIsAll:()=>true,eventCount:String,visible:e=>e.photos,itemCount:items=>AlbumCore.itemWords(items,uk?'uk':'en'),
    state:{family:['anna'],match:'any',place:'all',query:'',year:'2026',expandedGroups:new Set(),events:[{photos:[{people:['anna']},{people:['anna'],media:'video'},{people:[],media:'video'}]}]},
    FamilyFilter:{members:[member],unhidden:e=>e.photos,people:p=>p.people,nonEmptyGroups:()=>[group],groupMembers:()=>[member],groups:[group],groupState:()=>'all'}});
