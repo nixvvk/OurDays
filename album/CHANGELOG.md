@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Large source files stop growing
+- **What:** A source file has at most 1,000 lines and 64 KB. The 15 larger ones have a ceiling of their own in `scripts/size-limits.txt`, with a little room for fixes. `check-size.py` runs on every pull request that changes source files.
+- **Why:** Reading one of the largest files costs an agent about 90,000 tokens, and two people often change the same file.
+- **Checked:** Together with the other changes of this batch: 807 album tests, 247 page tests, 40 service tests, 84 recognition tests, the fictional weekend with Chrome, 1,001 resumed uploads, the Mac build with its import and signing checks, and the documentation check. The owner's private words are not in it. **Not checked:** Nothing known.
+- **Requested by:** maintainer. **Done by:** Claude. Nobody else reviewed it.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The demo album has nine invented years to look at
 - **What:** The demo that a person starts has 118 drawn pictures in 32 events from 2018 to 2026, with every member of the family always drawn alike. Tests keep the short set.
 - **Why:** Fifteen pictures in four events did not show what the album is for.

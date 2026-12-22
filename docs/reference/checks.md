@@ -3,7 +3,7 @@ title: Checks reference
 summary: Every test suite and GitHub workflow of the repository, what each covers, how to run it, what it needs, which jobs run on a pull request and on main, and what is run locally before a merge.
 type: reference
 audience: [developer, agent]
-sources: [.github/workflows/album.yml, .github/workflows/docs.yml, .github/workflows/home-service.yml, .github/workflows/importers.yml, .github/workflows/installation.yml, .github/workflows/journey.yml, .github/workflows/readers.yml, album/AGENTS.md, AGENTS.md, CONTRIBUTING.md, docs/Preview-3.md, docs/First-install.md, docs/Update-drill.md, docs/Package-preview.md, docs/TV-testing.md, album/recognition/README.md, scripts/, demo/, album/test_readers.py, album/test_restore_guide.py, album/test_admin.py, album/test_config.py, album/test_home_album.py, album/test_https_client.py, album/test_import.py, album/test_local_album.py, album/test_shared_edits.py, album/test_uploads.py]
+sources: [.github/workflows/album.yml, .github/workflows/docs.yml, .github/workflows/size.yml, .github/workflows/home-service.yml, .github/workflows/importers.yml, .github/workflows/installation.yml, .github/workflows/journey.yml, .github/workflows/readers.yml, album/AGENTS.md, AGENTS.md, CONTRIBUTING.md, docs/Preview-3.md, docs/First-install.md, docs/Update-drill.md, docs/Package-preview.md, docs/TV-testing.md, album/recognition/README.md, scripts/, demo/, album/test_readers.py, album/test_restore_guide.py, album/test_admin.py, album/test_config.py, album/test_home_album.py, album/test_https_client.py, album/test_import.py, album/test_local_album.py, album/test_shared_edits.py, album/test_uploads.py]
 verified: bdb664e
 ---
 
@@ -33,12 +33,13 @@ To repeat the Linux documentation checks locally, use a checkout with full Git h
 
 ## Workflows
 
-All seven workflows have read-only permissions (`contents: read`). Code workflows exclude Markdown-only edits (`!**/*.md`), while `docs.yml` runs specifically when Markdown files or the documentation checker change. The table shows when each runs.
+All eight workflows have read-only permissions (`contents: read`). Code workflows exclude Markdown-only edits (`!**/*.md`), while `docs.yml` runs specifically when Markdown files or the documentation checker change. The table shows when each runs.
 
 | Workflow (file) | Jobs | Runs on a pull request when these paths change | Runs on a push to main | By hand |
 |---|---|---|---|---|
 | "Album tests" (`album.yml`) | `test`, `recognition` | `album/**`, `scripts/*support-report.py`, `scripts/*album-service.py`, `scripts/home_service/**`, `scripts/check-docs.py`, `scripts/test_check_docs.py`, `.github/workflows/album.yml` (excluding `**/*.md`) | always | yes |
 | "Documentation checks" (`docs.yml`) | `docs` | `**/*.md`, `scripts/check-docs.py`, `scripts/test_check_docs.py`, `scripts/check-private.py`, `scripts/test_check_private.py`, `.github/workflows/docs.yml` | covered by `album.yml` | yes |
+| "File size" (`size.yml`) | `size` | source files of every kind (`**/*.py`, `**/*.js`, `**/*.swift`, `**/*.cs` and the others in the workflow), `scripts/size-limits.txt`, `.github/workflows/size.yml` | no | yes |
 | "Import apps" (`importers.yml`) | `mac`, `windows` | `Sources/**`, `Resources/**`, `Package.swift`, `windows/**`, `scripts/*app*`, `scripts/check-resume.py`, `scripts/package-preview.sh` | only when those paths or the workflow file changed | yes |
 | "Offline readers on Ubuntu" (`readers.yml`) | `readers` | none | weekly, with verified downloads cached by checksum | yes |
 | "Home service rehearsal" (`home-service.yml`) | `native` | `scripts/*album-service.py`, `scripts/home_service/**`, `.github/workflows/home-service.yml` | same paths | yes |
@@ -56,6 +57,7 @@ The matrix expressions test `github.event_name == 'pull_request'` and pick one o
 | `test` (`album.yml`) | `ubuntu-latest` with Python 3.12 and 3.15; `windows-latest` with Python 3.15. (`windows-latest` with 3.12 is excluded.) 3 jobs. | `ubuntu-latest`, `macos-latest`, `windows-latest`, each with 3.12 and 3.15. 6 jobs. |
 | `recognition` (`album.yml`) | `ubuntu-latest`, `windows-latest`, Python 3.12. | Those two and `macos-latest`. |
 | `docs` (`docs.yml`) | `ubuntu-latest`, Python 3.12 (`timeout-minutes: 5`, full git history `fetch-depth: 0`). | by hand (`workflow_dispatch`) |
+| `size` (`size.yml`) | `ubuntu-latest`, Python 3.12 (`timeout-minutes: 5`). | by hand (`workflow_dispatch`) |
 | `native` (`home-service.yml`) | `macos-latest`, `ubuntu-latest`, Python 3.12. | same |
 | `setup` (`installation.yml`) | `ubuntu-latest`, Python 3.12. | `macos-latest` and `ubuntu-latest`, Python 3.12. |
 | `mac` (`importers.yml`) | `macos-latest`, Python 3.12 | same |
@@ -102,6 +104,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `scripts/check-readers.py` | Offline end-to-end verification of provisioned `~/.ourdays-readers` and Tesseract OCR against a loopback album (`readers.yml`). | `python3 scripts/check-readers.py` | `setup_readers.py` + `tesseract` |
 | `scripts/test_check_private.py` | `check-private.py`: family words, general signs such as tokens and precise locations, commit messages, lines taken out again, new pictures, and that no word is printed. | `python3 scripts/test_check_private.py` | git |
 | `scripts/test_run_tests.py` | `run-tests.py`: every test runs once, failures and missing tests fail the run, a group that passes only alone is named. | `python3 scripts/test_run_tests.py` | nothing |
+| `scripts/test_check_size.py` | `check-size.py`: the limit for a new file, joined lines, the ceiling of a large file, that `--write` only lowers it, and generated pages. | `python3 scripts/test_check_size.py` | git |
 | `scripts/test_check_docs.py` | `check-docs.py` rules: route headings, `CREATE TABLE` coverage across `album/hosting/*.py`, `OURDAYS_*` env-var coverage, repo-wide Markdown links/anchors, `verified` revisions, front matter headers and `--for`. | `python3 scripts/test_check_docs.py` | git |
 | `scripts/test-stage-album.py` | The isolated test album: refuses a used state folder, starts, passes `check-install.py`, leaves nothing. | `python3 scripts/test-stage-album.py` | album environment |
 | `scripts/test-tv-stage.py` | `stage-tv.py`: allowed origins, one origin for probe and navigation, only widget files. | `python3 scripts/test-tv-stage.py [SOURCE]` | none |
