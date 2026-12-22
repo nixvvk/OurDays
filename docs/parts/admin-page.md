@@ -496,7 +496,7 @@ Below that sits a table of the last 200 recorded actions: time, administrator, w
 
 ## Tests that cover it
 
-- `album/test_admin.py`: sign-in and limits, hidden list, restore and delete, review, held uploads, series and stacks, covers, family, settings, backup, accounts, and the generated admin pages.
+- `album/test_admin.py`: sign-in and limits, hidden list, restore and delete, review, held uploads, series and stacks, covers, family, settings, accounts, and the generated admin pages.
 - `album/test_uploads.py`: held uploads, removal records and later uploads.
 - `album/test_locales.cjs`: the Ukrainian admin page matches its source.
 - `album/test_admin_tokens.cjs`: no hardcoded colours outside the `.admin-page` token block in `admin.css` or inline SVG colours in `admin.html`, every colour variable defined, and default Light text/background pairs meet 4.5:1 contrast.
