@@ -193,7 +193,7 @@ class StateTests(Checking):
         self.store.videos.wake.set()
         for _ in range(videos.MAKE_TRIES + 3):
             self.again(video)
-        self.until(lambda: self.store.videos.postponed.get(video, [0, 0])[1] > 0)
+        self.until(lambda: self.store.videos.postponed.get(video, [0, 0])[1] > 0 and self.row(video)['status'] == 'queued')
         self.assertEqual((self.looked[:3], set(self.looked[3:]), self.row(video)['status']), ([0, 2, 4], {4}, 'queued'))
         self.answers = {}
         self.again(video)
