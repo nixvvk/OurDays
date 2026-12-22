@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A video plays from any place, and can be deleted for good
+- **What:** The album sends the copy of a video in parts, as Safari and TVs ask for it. The family gets only a video that is in the album and not hidden. Deleting it for good removes every file, and the same video stays out later.
+- **Why:** Players jump inside a video, and a deleted one must leave nothing behind.
+- **Checked:** parts of a file, who may see a video in each state, deletion and a stop in the middle of it. **Not checked:** Safari, a TV, and deleting on Windows while somebody watches.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — A video gets its date, a poster and a copy every browser can play
 - **What:** The album reads when and where a video was made, takes the first clear picture as its poster, and makes a copy in ordinary colours at up to 1080p. The copy holds no place, date or camera name. FFmpeg runs at low priority with at most 4 threads, 2 on a small computer. Videos stay switched off.
 - **Why:** Phones record formats that many browsers and TVs cannot play.

@@ -424,6 +424,76 @@ class VideoTests(VideoAlbum):
         self.assertEqual({item.get('name') for item in self.listed().values()}, {None})
         self.assertEqual(self.start(client='late')[0], 400)
 
+    # --- playing and deleting
+
+    def arrived(self, client='v-1'):
+        video = self.start(client=client)[1]['video']
+        self.send(video)
+        self.checked(video)
+        return video
+
+    def test_a_video_plays_from_any_place(self):
+        video = self.arrived()
+        item = self.in_album(video)
+        shown = json.loads(self.fetch('/api/library/year/2026')[1])['events'][0]['photos'][0]
+        self.assertEqual({key: shown.get(key) for key in ('media', 'seconds', 'play')}, {key: item[key] for key in ('media', 'seconds', 'play')})
+        status, body, headers = self.fetch(item['play'])
+        self.assertEqual((status, body, headers['Content-Type'], headers['Accept-Ranges']), (200, b'0123456789', 'video/mp4', 'bytes'))
+        self.assertEqual(headers['Cache-Control'], 'private, no-store')
+        for asked, wanted, place in (('bytes=0-1', b'01', 'bytes 0-1/10'), ('bytes=7-', b'789', 'bytes 7-9/10'), ('bytes=-2', b'89', 'bytes 8-9/10'),
+                                     ('bytes=4-99', b'456789', 'bytes 4-9/10')):
+            status, body, headers = self.fetch(item['play'], {'Range': asked})
+            self.assertEqual((status, body, headers['Content-Range']), (206, wanted, place))
+        for wrong in ('bytes=10-', 'bytes=5-2', 'bytes=-0', 'bytes=0-1,4-5', 'words'):
+            self.assertEqual(self.fetch(item['play'], {'Range': wrong})[:2], (416, b''), wrong)
+        self.assertEqual(self.fetch(item['thumb'])[:2], (200, b'thumb'))
+        self.assertEqual(self.fetch(item['src'].replace('full', 'print'))[0], 404, 'a poster is no photo to print')
+
+    def test_who_may_see_a_video(self):
+        video = self.arrived()
+        item = self.in_album(video)
+        private = item['play'].replace('/api/', '/api/admin/')
+        family = lambda: (self.fetch(item['play'])[0], self.fetch(item['thumb'])[0], self.fetch(item['play'] + '?batch=' + self.batch)[0])
+        admin = lambda: (self.as_admin(private)[0], self.as_admin(private.replace('play', 'thumb'))[0])
+        self.assertEqual((family(), admin(), self.fetch(private)[0]), ((200, 200, 200), (200, 200), 401))
+        for status, wanted in (('similar', 200), ('ready', 200), ('document', 200), ('dismissed', 200), ('queued', 404), ('processing', 404),
+                               ('received', 404), ('error', 404), ('deleted', 404), ('removed', 404)):
+            self.change('UPDATE video_files SET status=? WHERE id=?', status, video)
+            self.assertEqual((family(), admin()), ((404, 404, 404), (wanted, wanted)), status)
+        self.change("UPDATE video_files SET status='published' WHERE id=?", video)
+        self.assertEqual(self.as_admin('/api/admin/events/day-1', {'hiddenPhotos': [item['id']], 'revision': 0})[0], 200)
+        self.assertEqual((family(), admin()), ((404, 404, 404), (200, 200)), 'hidden by a parent')
+        self.store.videos.target(video, 'play').unlink()
+        self.assertEqual(self.as_admin(private)[0], 404)
+
+    def test_deleted_for_good_leaves_nothing_and_stays_out(self):
+        video = self.arrived()
+        item = self.in_album(video)
+        self.change("INSERT OR REPLACE INTO upload_hints VALUES(?,'asset-1','1','2026-07-04T20:30:00',.5,-30.5)", video)
+        self.assertEqual(self.as_admin('/api/admin/events/day-1', {'hiddenPhotos': [item['id']], 'revision': 0})[0], 200)
+        status, body, _ = self.as_admin('/api/admin/delete', {'photo': item['id'], 'confirm': item['id']})
+        self.assertEqual(status, 200, body)
+        self.assertEqual([str(path) for path in (self.root / 'uploads').rglob(f'*{video}*') if '.part' not in path.name], [])
+        self.assertEqual((self.row(video)['status'], self.row(video)['details']), ('deleted', '{}'))
+        with closing(self.store.connect()) as db:
+            self.assertEqual(tuple(db.execute('SELECT taken,lat,lon FROM upload_hints WHERE file=?', (video,)).fetchone()), (None, None, None))
+        self.assertEqual(self.as_admin(item['play'].replace('/api/', '/api/admin/'))[0], 404)
+        again = self.start(client='v-2', batch=self.new_batch(library='LIB-2'))[1]
+        self.assertEqual((again['state'], self.row(again['video'])['status']), ('received', 'removed'))
+        self.change('DELETE FROM video_files')          # the record outlives the row
+        again = self.start(client='v-3')[1]
+        self.assertEqual(self.row(again['video'])['status'], 'removed')
+
+    def test_deletion_is_finished_after_a_stop(self):
+        video = self.arrived()
+        item = self.in_album(video)
+        self.as_admin('/api/admin/events/day-1', {'hiddenPhotos': [item['id']], 'revision': 0})
+        with patch.object(self.store, 'unlink_deleted_files'):
+            self.assertEqual(self.as_admin('/api/admin/delete', {'photo': item['id'], 'confirm': item['id']})[0], 200)
+        self.assertTrue(self.store.videos.target(video, 'play').exists())
+        self.restart()
+        self.assertEqual(list((self.root / 'uploads').rglob(f'*{video}*')), [])
+
     # --- the rest of the album
 
     def test_memory_stays_small(self):

@@ -3,7 +3,7 @@ title: The album service
 summary: What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
 type: part
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/ranges.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
 verified: bdb664e
 ---
 
@@ -147,7 +147,7 @@ A photo deleted for good is listed in `admin_purged` and stays hidden wherever i
 - **Setup code.** Anyone at home can open a new album first, so the page alone does not make an administrator. `home_album.py` prints eight random digits; the service keeps only their SHA-256 hash, in memory. Each wrong code waits one second, ten cancel it, and a restart makes a new one. The setting `setup.finished` is written together with the first administrator, so the code never returns, also when every administrator is removed. The automatic start (`runner.py`) makes no code: its output is not shown, and its installer asks in the terminal.
 - **Sessions.** A random token in an `HttpOnly`, `SameSite=Strict` cookie scoped to `/api/admin/`. 12 hours. The service stores a hash of the token.
 - **What the public never gets.** A hidden photo, a removed event and a photo held for review are never served to the album pages: the year routes and `/api/upload-media/` leave them out. After completion, held and hidden pictures require an administrator. During an upload the sender can preview its own batch subject to private screening. For older archives served as static files, a managed host must protect those files separately. The service controls only requests that reach it. A new empty album has no legacy static archive. The home places (`grouping.homes`) and birthdays are never sent to a browser. The original file of an upload is never served. Downloads are redrawn or stripped of place, camera and date.
-- **Deleted for good is erased.** The upload's three images and original, its favourite mark, face points, cover votes and `person_*` rows go. A record of its hash and fingerprint (no pixels) stays so the same picture cannot be added again.
+- **Deleted for good is erased.** The upload's three images and original, a video's copy for watching, its favourite mark, face points, cover votes and `person_*` rows go. A record of its hash and fingerprint (no pixels) stays so the same picture cannot be added again.
 - **Uploads are re-encoded.** The album shows fresh JPEGs without metadata. Names, comments and OCR text are never kept.
 - **An unexpected error leaves one line on the error output, with no private text.** `error_log.report` writes the type of the error and the file and line in the album's code, never the message, because a message can hold a path or a name. The same error at the same place is written once in 10 minutes, with a count. The request handlers and both background workers use it. The automatic start keeps these lines, and nothing else of this output, in [`recent-errors.txt`](../Home-service.md#when-status-cannot-reach-the-album).
 - **The log holds ids, not content.** `admin_log` records the action, the ids and the administrator's name. It never records texts, folder names or where home is.
@@ -169,6 +169,7 @@ An administrator sets a folder on this computer or on a network folder this comp
 |---|---|---|
 | Read the album | `GET /api/library`, `GET /api/library/year/<year>` | Years with counts, then the events of one year, without hidden photos. |
 | See photos | `GET /api/upload-media/<id>/<size>` | The three clean sizes of an uploaded photo. |
+| Watch a video | `GET /api/upload-media/<id>/play` | The copy of a video, whole or in byte ranges. |
 | Read the album's name and members | `GET /api/settings`, `GET /api/settings.js` | What every page needs before it draws. |
 | Read and save event edits | `GET /api/album-edits`, `POST /api/admin/events/<id>` | Title, place, notes, hide photos, remove an event, each with a version check. |
 | Favourite a photo | `GET`/`POST /api/favourites` | One heart list for the family. |
@@ -275,6 +276,7 @@ The service is one process with one SQLite file. It is made for one family.
 - `album/hosting/uploads.py`: `UploadStore` (`receive`, `process_one`, `publish`, `_publish`, `events`, `auto_groups`, `import_finish`, `held*`, `remove_photo`, `trip_review`), `PrivacyGate`, `load_family`, `save_homes`, the checks (`read_document`, `capture_marker`, `similarity`, `same_rendering`), the trip rule (`trip_doubts`, `whereabouts`, `travellers`), the series and scene functions (`event_series`, `scene_candidates`, `fit_several`).
 - `album/hosting/videos.py`: `Videos` (`start`, `receive`, `cancel`, `expire`, `recover`, `check_next`, `listed`, `finish`), `Refusal`: videos that arrive in pieces, and the check of the whole file in a thread of its own.
 - `album/hosting/video_copies.py`: `probe`, `taken`, `place`, `poster`, `copy`, `make`: everything that opens a video with FFmpeg.
+- `album/hosting/ranges.py`: `parse`, `send`: a file in byte ranges, for videos and music.
 - `album/hosting/event_names.py`: the naming of events from facts. `store_suggestion` in `shared_edits.py` accepts its result. No route calls it.
 - `album/hosting/agent_upload.py`: the helper an assistant runs on a family member's computer.
 - `album/hosting/README.md`: operation notes (backup, restore drill, privacy worker, administrators). `album/IMPORT.md`: the import contract.
@@ -287,7 +289,7 @@ From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup tes
 - `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, favourites, downloads, originals, focus points, archive fold. It shares `test_admin_base.py` with the two backup suites.
 - `test_backup.py`: what a backup holds, when it stops, what it never removes. `test_backup_restore.py`: the album after a restore, and `restore_check.py`. `test_restore.py`: the restore with one command.
 - `test_uploads.py`: the document and screenshot checks, upload and publish over HTTP, the trip rule, copies of deleted photos, the look-alike model.
-- `test_videos.py`: videos in pieces: restart, repeated and misplaced pieces, a full disk, copies, cancel, the 7 days, memory, a wrong checksum, finish and the queue.
+- `test_videos.py`: videos in pieces: restart, repeated and misplaced pieces, a full disk, copies, cancel, the 7 days, memory, a wrong checksum, finish and the queue. Also playing, who may see a video, and deleting it for good.
 - `test_video_copies.py`: facts, poster and copy of generated clips, HDR, failures and restarts. It shares `test_videos_base.py` with `test_videos.py`.
 - `test_import.py`: the import exchange and the album settings.
 - `test_home_album.py`, `test_local_album.py`: the programs that start the service.
