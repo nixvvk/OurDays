@@ -85,7 +85,7 @@ An item is in at most one list. A transfer that never finished is in none.
 ```json
 {"client": "v-0001", "name": "clip.mov", "size": 734003200, "sha256": "<64 hex digits>",
  "id": "D4/L0/001", "rev": "2026-07-04T18:30:00Z",
- "taken": "2026-07-04T20:30:00+01:00", "location": "38.7000,-9.1000", "seconds": 62.4}
+ "taken": "2026-07-04T20:30:00-05:00", "location": "0.5000,-30.5000", "seconds": 62.4}
 ```
 
 | Field | Rule |
