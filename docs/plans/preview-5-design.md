@@ -117,7 +117,7 @@ Built in P5-B4: "The check of its pictures" in [the album service](../parts/albu
 3. A video without a place on the days of a trip goes to **Photos to decide**.
 4. A new event is made only when no event covers the day.
 
-**Videos without names.** The apps mark them `recognize`. They wait privately until faces in video are read (P5-C1), and until a parent confirms a name or the person passes the check on videos (P5-C2). In the first trial month most videos may wait there, so the app and the admin page say how many and why. The "at least two family members" rule (P5-A3) is applied after recognition.
+**Videos without names.** The apps mark them `recognize`. They wait privately until an administrator adds them in "Videos to check", many at once, or until faces in video are read (P5-C1) and a parent confirms a name or the person passes the check on videos (P5-C2). A video that the privacy check held and an administrator allowed does not wait again. Names that come later are added, and the video stays in its event. In the first trial month most videos may wait there, so the app and the admin page say how many and why. The "at least two family members" rule (P5-A3) is applied after recognition: until then such videos wait, and the page says how many.
 
 **The family's run.** Update the album. On the first Mac: Videos only, one month, check the result, then the rest. Then the second Mac. Then the check on videos for each person.
 

@@ -2786,7 +2786,9 @@ class Admin:
   held={'copy':0,'frame':0,'unsure':0}
   for item in self.held_for_review() or []:held[item['group']]+=1
   if getattr(self.store,'uploads',None):
-   with contextlib.closing(self.store.uploads.connect()) as db:films=db.execute("SELECT count(*) FROM video_files WHERE status IN ('similar','document')").fetchone()[0]
+   try:from . import video_review
+   except ImportError:import video_review
+   with contextlib.closing(self.store.uploads.connect()) as db:films=video_review.waiting(db)
    if films:held['video']=films
   result={'review':review,'held':held,'total':review+sum(held.values())}
   with opened(self.store.db,timeout=10) as db:

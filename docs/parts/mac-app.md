@@ -52,7 +52,7 @@ After selecting a library, choose **What to import** before the photo scan. New 
 
 1. Connect in Rules. The album needs to advertise video support under [import contract 2](../plans/preview-5-contract.md). Older albums can still receive photos. **At least two** also needs support for checking the minimum after recognition.
 2. To try a month, choose **Since a date** for the first day and **End on a date** for the last day. Both dates count. Undated items stay out when a date limit applies. Clips longer than ten minutes are off by default. Allow iCloud downloads if needed.
-3. Review the scope. Apple Photos name rules do not filter videos. Confirm that these videos may be shared. The album checks them privately and may keep them in **Sort imports** until people are identified.
+3. Review the scope. Apple Photos name rules do not filter videos. Confirm that these videos may be shared. The album checks them privately. The app sends no names with a video, and the album cannot name people in videos yet, so each video waits in **Videos to check**, below the photos in Sort imports. An administrator adds them there, many at once. With **At least two** they wait until two people are named in them.
 4. Choose **Preview** for a dry run. The app compares source identifiers and edit times, without uploading media. It leaves out known items, earlier imports reported as `older` and revisions reported as `refused`. Check the duration, estimated bytes, iCloud count, long clips and available space. Sizes can be unknown before export. An edited clip can change size when rendered.
 5. Choose **Start** to send photo batches first and then one video at a time. The app copies the current Apple Photos file byte for byte, keeping its extension. If Photos has no file for the current edit or slow motion, the app renders an HEVC movie. The app reads local MOV, MP4 and M4V files in pieces. For Takeout, include every part. The app checks matching sidecars, skips archived and trashed clips, and leaves out missing or ambiguous metadata. It uses a temporary private file for one video at a time to check duration and copies.
 6. **Stop** pauses sending. Choose **Resume**, or reopen the same library, reconnect and preview the same selection. The app keeps the exported bytes and a checkpoint in its private Application Support folder through interrupted transfers. Keep space for one exported clip. A restarted transfer asks for the album’s saved offset and continues from there. If the saved copy is missing or damaged, the app prepares a fresh copy. It removes the temporary export after handing it off or if the album rejects its size. A change of source revision, destination or minimum can leave an earlier export on the Mac. The next video import removes it when it is a week old. A video that was edited in Photos after the album had it is not sent again and does not stop the rest.
@@ -311,7 +311,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 - The [album service](album-service.md) answers `/api/import/*` and `/api/uploads/*` and does the checks and event placement. See [http-api](../reference/http-api.md).
 - The [admin page](admin-page.md) is where held photos are settled.
 - The [Windows app](windows-app.md) speaks the same contract. Its source types differ.
-- `scripts/check-weekend.sh` and `scripts/check-resume.py` build the Swift code and run it against a disposable album (see [scripts and demo](scripts-and-demo.md)).
+- `scripts/check-weekend.sh`, `scripts/check-resume.py` and `scripts/check-videos.py` build the Swift code and run it against a disposable album (see [scripts and demo](scripts-and-demo.md)).
 
 ## Limits
 
@@ -361,6 +361,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 |---|---|---|
 | `ImportChecks` | `swift run ImportChecks` | Name changes on direct HTTPS, exact local matches, exclusions, retry, history, Undo and zero image requests. Takeout fixture, replacement Mac, interrupted repeat transfer, split and damaged archives, changed ZIP parts, scope of mixed exports, locked subfolder, date and zone, file changes and exact-copy vetoes. The rule table in `Fixtures/Import-Cases.json`, demo and refresh, two People index layouts and an unknown layout, byte identity of local copies, destination safety, face position and fingerprint helpers |
 | `WeekendChecks` | `bash scripts/check-weekend.sh`, with `--service` for the real album | Sending a fictional weekend: library IDs, exclusions, pets, members, dates, locations, batch limit, repeat run |
+| `VideoJourney` | `album/.venv/bin/python scripts/check-videos.py` | Photos and videos of an invented Takeout to a real album: stop and resume, repeat, a smaller copy from a second library |
 | `ResumeChecks` | `python3 scripts/check-resume.py` | Interrupting a 1,001 file transfer, resuming, and replaying |
 | Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | Preview, saved archive switch, partial checks, immediate Stop and Resume after a failed drive check with synthetic files |
 | Demo run | `swift run OurDays --verify-demo` (debug build) | Wizard steps in the demo |

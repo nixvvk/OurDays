@@ -148,6 +148,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `scripts/rehearse-update.py` | Upgrade from the Preview 2 tag and rollback. | `album/.venv/bin/python scripts/rehearse-update.py` | album environment, git history with the tag |
 | `scripts/check-weekend.sh` | Swift client against a contract double (`check-weekend.mjs`). | `bash scripts/check-weekend.sh` | Swift, Node |
 | `scripts/check-journey.sh` | Swift client against the real service, real text recognition and Chrome rendering. | `PATH="$PWD/album/.venv/bin:$PATH" bash scripts/check-journey.sh` | Mac, Swift, Node, Chrome, tesseract with English data, album environment |
+| `scripts/check-videos.py` | The whole way of a video on an invented library, with the real Mac engine, privacy check, text recognition and FFmpeg, up to the player in Chrome. | `album/.venv/bin/python -B scripts/check-videos.py` | Mac, Swift, Node, Chrome, album environment with the readers |
 | `scripts/check-resume.py` | Interrupt and resume of 1,001 files. | `python3 scripts/check-resume.py` | Mac, Swift, album environment |
 | `swift run ImportChecks` | Mac importer: selection, SQLite compatibility, images. | in the repository root | Swift |
 | `dotnet run --project windows/Checks` | Windows importer engine checks plus (on Windows) automated 5-step WPF `OurDays.exe` UI walk-through (`DesktopUiCheck`: mid-import close, Resume, repeat, Ukrainian, scans panel gating). | in the repository root | .NET 10 |
@@ -155,7 +156,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `bash scripts/test-app-signing.sh` | Hardened runtime, Photos entitlement, ZIP and simulated signing service. | after build-app.sh | Mac |
 | `scripts/package-preview.sh --rehearse` | Packaging of the committed HEAD in isolation. | in the repository root | Apple Silicon Mac, Swift, .NET |
 
-Not run in any workflow: `demo/test.mjs`, `demo/test_scans.mjs`, `demo/test_scans.py`, `scripts/check-weekend.sh`, `scripts/test-stage-album.py`, `scripts/test-tv-stage.py`, `scripts/test-tv-launch.cjs`, `scripts/rehearse-update.py`, `scripts/package-preview.sh --rehearse`, `windows/check_service.py`.
+Not run in any workflow: `demo/test.mjs`, `demo/test_scans.mjs`, `demo/test_scans.py`, `scripts/check-videos.py` (needs the readers and more than two minutes), `scripts/check-weekend.sh`, `scripts/test-stage-album.py`, `scripts/test-tv-stage.py`, `scripts/test-tv-launch.cjs`, `scripts/rehearse-update.py`, `scripts/package-preview.sh --rehearse`, `windows/check_service.py`.
 
 ## What a check does not prove
 

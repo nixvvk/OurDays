@@ -277,7 +277,7 @@ The code of an `error`:
 
 Finish and the background queue take the same request as for photos, and the list keeps the name `photos`. Both answer `400` while a video of the batch is still `receiving`. Finish also waits for the checks. The queue takes the batch as soon as every video has arrived and finishes it after the checks. A batch that was finished or queued takes no more videos.
 
-**Where a video goes.** At finish, each `ready` video goes into an event by the rules for photos ("What the album does at finish"). The answer has the same counts and `events`. A video without names (`recognize`) counts as `waiting` and stays out of sight. A video that an administrator allows after finish goes into its event by itself, with the people that finish named. Two copies that waited together become one video.
+**Where a video goes.** At finish, each `ready` video goes into an event by the rules for photos ("What the album does at finish"). The answer has the same counts and `events`. A video without names (`recognize`) counts as `waiting` and stays out of sight until an administrator adds it in **Videos to check**. With `"minimumMembers": 2` it waits until two members are named in it. The album cannot name people in videos yet. A video that an administrator allows after finish goes into its event by itself, with the people that finish named. Two copies that waited together become one video.
 
 ### The progress of a run with videos
 
