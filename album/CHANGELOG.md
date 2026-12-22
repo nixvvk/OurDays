@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — An import with videos reports its progress and the time left
+- **What:** An app and the Overview page see how many videos are ready and, once the album has measured its own speed, how long the rest takes. Imports of photos answer as before.
+- **Why:** On a small home computer a video can take many minutes, and a silent import looks broken.
+- **Checked:** the counts, the time left and a check that does not work. **Not checked:** a real app, the Overview page in a browser.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — An administrator reviews the videos that the check holds
 - **What:** Sort imports lists each held video with its player, the reason and the times to look at. "Allow this video" and "Set aside" can both be undone. A private video needs a tick, and one without a date needs a day.
 - **Why:** The check makes mistakes, and only a person can decide.

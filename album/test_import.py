@@ -505,16 +505,16 @@ class ProcessingProgressTests(unittest.TestCase):
  def test_admin_counts_only_open_photos_once_per_stage(self):
   import sqlite3
   from types import SimpleNamespace
-  from hosting import import_queue as queue
+  from hosting import import_queue as queue, videos
   db=sqlite3.connect(':memory:');self.addCleanup(db.close)
-  queue.initialize(db)
+  queue.initialize(db);videos.create_table(db)
   db.executescript("""
    CREATE TABLE upload_files(id,batch,status);
    CREATE TABLE processing_item(job,position,photo);
    CREATE TABLE processing_job(id,module,state,cursor,total,resume_after,kind);
    INSERT INTO upload_files VALUES ('one','box','published'),('two','box','similar'),('three','box','document'),('four','box','error');
   """)
-  store=SimpleNamespace(processing_rates=queue.Throughput())
+  store=SimpleNamespace(processing_rates=queue.Throughput(),videos=SimpleNamespace(progress=lambda db,run:None))
   def state():return queue.processing_status(db,store)
   # Four completed passes must not be reported as four times as many photos.
   for job,mod in enumerate(('covers','covers','covers','covers','faces','nudity','documents','series')):
@@ -539,9 +539,9 @@ class ProcessingProgressTests(unittest.TestCase):
  def test_only_my_work_counts_and_no_guesses_on_restart_or_failure(self):
   import sqlite3
   from types import SimpleNamespace
-  from hosting import import_queue as queue
+  from hosting import import_queue as queue, videos
   db=sqlite3.connect(':memory:');self.addCleanup(db.close)
-  queue.initialize(db)
+  queue.initialize(db);videos.create_table(db)
   db.executescript("""
    CREATE TABLE upload_files(id,batch,status);
    CREATE TABLE processing_item(job,position,photo);
@@ -551,7 +551,7 @@ class ProcessingProgressTests(unittest.TestCase):
    INSERT INTO processing_item VALUES (7,0,'upload-one'),(7,1,'upload-three'),(7,2,'upload-two'),(8,0,'upload-three');
    INSERT INTO processing_job VALUES (7,'faces','working',1,3,0,'index-new'),(8,'series','queued',0,1,0,'index-new');
   """)
-  store=SimpleNamespace(processing_rates=queue.Throughput())
+  store=SimpleNamespace(processing_rates=queue.Throughput(),videos=SimpleNamespace(progress=lambda db,run:None))
   def state(run=None):return queue.processing_status(db,store,run)
   self.assertEqual(state('a')['state'],'processing')
   self.assertIsNone(state('a')['secondsRemaining'])

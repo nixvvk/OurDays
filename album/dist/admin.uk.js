@@ -394,7 +394,7 @@ function renderProcessing(p){
   if(ev.target.closest('a')?.getAttribute('href')==='#admin-held'){heldKind='all';heldOffset=0;heldSelected.clear()}
  };
  const stages=$('#processing-stages');
- const labels={documents:'Перевіряємо, чи є документи та знімки екрана',nudity:'Перевіряємо приватність фото',privacy:'Перевіряємо приватність фото',faces:'Шукаємо обличчя',series:'Порівнюємо схожі фото',covers:'Перевіряємо фото для обкладинок подій'};
+ const labels={video:'Готуємо й перевіряємо відео',documents:'Перевіряємо, чи є документи та знімки екрана',nudity:'Перевіряємо приватність фото',privacy:'Перевіряємо приватність фото',faces:'Шукаємо обличчя',series:'Порівнюємо схожі фото',covers:'Перевіряємо фото для обкладинок подій'};
  const stageHtml=(p.state==='complete'?[]:stageList).map(s=>{
   const label=labels[s.module];
   if(!label||!(s.total>0)||(!s.failed&&s.done>=s.total))return '';
