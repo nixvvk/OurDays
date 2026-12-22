@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hosting import backup
+from hosting import backup, video_backup
 import restore
 import restore_check
 from test_videos_base import VIDEO, VideoAlbum
@@ -165,6 +165,105 @@ class VideoBackupTests(VideoAlbum):
             self.assertEqual(self.back_up()['error'], 'The backup was stopped')
         self.keeper.stop.clear()
         self.assertEqual(list((self.folder / 'album-backup').rglob('*.part')), [])
+
+    def small_disk(self, free):
+        """A backup disk with this many free bytes. Nothing is kept back for later, unless a test says so."""
+        self.enterContext(mock.patch.object(video_backup, 'reserve', lambda total, database: 0))
+        disk = mock.Mock(total=10 ** 12, free=free)
+        self.enterContext(mock.patch.object(backup.shutil, 'disk_usage', lambda path: disk))
+        return disk
+
+    def room_for(self, videos):
+        """Free bytes for the database, the pictures and this many bytes of videos."""
+        database = (self.root / 'album.sqlite3').stat().st_size
+        pictures = sum(path.stat().st_size for part in ('uploads/images', 'web/assets') for path in (self.root / part).rglob('*') if path.is_file())
+        return video_backup.SPARE + database + pictures + videos
+
+    def two_sizes(self):
+        """A small and a large video. Returns their ids and the bytes of each."""
+        small, large = self.video('one'), self.video('two')
+        self.store.videos.target(large, 'play').write_bytes(b'x' * 500_000)
+        return small, large, len(VIDEO) + len(COPY), len(VIDEO) + 500_000
+
+    def test_a_small_disk_gets_the_photos_and_the_videos_that_fit(self):
+        small, large, first, second = self.two_sizes()
+        disk = self.small_disk(self.room_for(second))       # room for each of them, not for both
+        result = self.back_up()
+        self.assertTrue(result['ok'], result)
+        missing = result['videosMissing']
+        self.assertEqual((result['videos'], missing['count'], missing['bytes'], missing['lost']), (1, 1, second, 0))
+        self.assertAlmostEqual(missing['space'], first, delta=8192)      # the pages of the database copy
+        self.assertEqual(self.saved(), {'uploads/images': {small, large}, 'uploads/originals': {small}, 'uploads/video': {small}})
+        root = self.folder / 'album-backup'
+        mark = json.loads((root / 'ALBUM-BACKUP.json').read_text(encoding='utf-8'))
+        self.assertEqual(mark['missingVideos'], 1)
+        self.assertNotIn(large, json.dumps(mark))
+        with backup.opened(root / 'database' / mark['database']) as db:
+            self.assertEqual(video_backup.missing_ids(db), {large})
+        with mock.patch.object(self.keeper, 'shared_disk', return_value=False):
+            point = next(p for p in json.loads(self.as_admin('/api/admin/ready')[1])['points'] if p['id'] == 'backupDisk')
+        self.assertEqual((point['state'], point['missingVideos']), ('needs', 1))
+        self.assertNotIn('firstVideos', self.keeper.status())
+        # The next day the disk is still too small. What is there stays.
+        disk.free = self.room_for(0)
+        result = self.back_up()
+        self.assertEqual((result.get('videosMissing') or {}).get('count'), 1, result)
+        self.assertEqual(self.saved()['uploads/video'], {small})
+        disk.free = 10 ** 12
+        result = self.back_up()
+        self.assertEqual((result['ok'], result['copied'], result['videos']), (True, 2, 2), result)
+        self.assertNotIn('videosMissing', result)
+        self.assertEqual(self.saved(), {part: {small, large} for part in PARTS})
+        with backup.opened(max((root / 'database').glob('*.sqlite3'))) as db:
+            self.assertEqual(video_backup.missing_ids(db), set())
+
+    def test_without_room_for_a_video_the_photos_are_saved_and_without_room_for_them_nothing_is(self):
+        small, large, first, second = self.two_sizes()
+        self.store.videos.target(small, 'full').write_bytes(b'x' * 3_000_000)
+        disk = self.small_disk(self.room_for(0) - 2_500_000)
+        self.assertIn('Not enough free space', self.back_up()['error'])
+        disk.free = self.room_for(0)
+        result = self.back_up()
+        self.assertEqual((result['ok'], result['videos'], result['videosMissing']['count']), (True, 0, 2), result)
+        self.assertEqual(self.saved()['uploads/images'], {small, large})
+        self.assertNotIn('firstVideos', self.keeper.status(), 'the page says already what is missing')
+
+    def test_room_is_left_for_the_photos_of_the_next_months(self):
+        self.assertEqual(video_backup.reserve(10 ** 12, 10 ** 6), 5e9 + 8e6)
+        self.assertEqual(video_backup.reserve(10 ** 10, 0), 5e8, 'a twentieth of a small disk')
+        self.video('one')
+        with mock.patch.object(backup.shutil, 'disk_usage', lambda path: mock.Mock(total=10 ** 12, free=5 * 10 ** 9)):
+            self.assertEqual(self.back_up()['videosMissing']['count'], 1)
+
+    def test_a_restore_names_the_videos_that_are_missing_and_its_own_backup_goes_on(self):
+        small, large, first, second = self.two_sizes()
+        details = json.loads(self.row(large)['details'])
+        self.change('UPDATE video_files SET name=?,details=? WHERE id=?', 'sea.mov', json.dumps({**details, 'date': '2026-07-04T20:30:00'}), large)
+        self.as_admin('/api/admin/backup')
+        self.small_disk(self.room_for(second))
+        self.assertTrue(self.back_up()['ok'])
+        restore_check.rehearse(self.folder / 'album-backup', self.base)
+        new = self.base / 'new'
+        with mock.patch('builtins.print') as said:
+            self.assertEqual(restore.main(self.folder, new, 'START'), 0)
+        said = '\n'.join(str(call.args[0]) for call in said.call_args_list)
+        self.assertIn('Videos that were not in this backup: 1.', said)
+        self.assertIn('Відео, яких не було в цій копії: 1.', said)
+        self.assertIn('2026-07-04 sea.mov', said)
+        self.stop()
+        self.root, self.web = new, new / 'web'
+        self.open_album()
+        self.assertEqual(self.fetch(f'/api/upload-media/{small}/play')[0], 200)
+        self.assertEqual(self.fetch(f'/api/upload-media/{large}/play')[0], 404)
+        self.assertEqual(self.fetch(f'/api/upload-media/{large}/thumb')[0], 200)
+        with mock.patch.object(backup.shutil, 'disk_usage', lambda path: mock.Mock(total=10 ** 12, free=10 ** 12)):
+            result = self.back_up()
+            self.assertEqual((result['ok'], result['videos'], result['videosMissing']), (True, 1, {'count': 0, 'bytes': 0, 'space': 0, 'lost': 1}), result)
+            point = next(p for p in json.loads(self.as_admin('/api/admin/ready')[1])['points'] if p['id'] == 'backupDisk')
+            self.assertNotIn('missingVideos', point, 'no larger disk helps here')
+            # Only the files that the restore could not bring may be missing.
+            self.store.videos.target(small, 'play').unlink()
+            self.assertIn('Missing source files · 1', self.back_up()['error'])
 
     def test_the_restored_album_plays_the_video(self):
         video = self.video('one')

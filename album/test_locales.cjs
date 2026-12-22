@@ -348,6 +348,12 @@ for(const lang of ['en','uk']){
   const firstVideos={count:12,bytes:34.5e9};
   assert.match(shown({firstVideos}),uk?/Відео: 12, разом 34\.5 ГБ\. Перевірте.*кілька годин\.$/:/Videos: 12, together 34\.5 GB\. Check.*take hours\.$/);
   assert.doesNotMatch(shown({}),uk?/відео/i:/video/i);
+  const last={at:'2026-07-04T10:00:00Z',ok:true,files:9,bytes:5e9,copied:9,videosMissing:{count:3,bytes:12e9,space:8.1e9,lost:0}};
+  assert.match(shown({last}),uk?/Відео, яких немає в цій копії: 3, разом 12\.0 ГБ\. Фото збережено\. На диску для копії бракує місця: 8\.1 ГБ\./:/Videos not in this backup: 3, together 12\.0 GB\. The photos are saved\. .* more space: 8\.1 GB\./);
+  const lost=shown({last:{...last,videosMissing:{count:0,bytes:0,space:0,lost:2}}});
+  assert.match(lost,uk?/під час відновлення: 2/:/could not bring back: 2/);assert.doesNotMatch(lost,/12\.0/);
+  const point=ctx.normalizeReady({points:[{id:'backupDisk',state:'needs',missingVideos:3}]}).find(p=>p.id==='backupDisk');
+  assert.equal(ctx.readyInfo(point).needs,uk?'Відео, які не вміщаються на диск для копії: 3. Виберіть більший диск.':'Videos that do not fit on the backup disk: 3. Choose a larger disk.');
   const copying=shown({firstVideos,running:true,progress:{step:'photos',done:3,of:40,bytes:1.25e9,ofBytes:34.5e9}});
   assert.equal(copying,uk?'Копіюю файли: 3 з 40 · 1.3 ГБ / 34.5 ГБ':'Copying files: 3 of 40 · 1.3 GB / 34.5 GB');
   assert.equal(shown({running:true,progress:{step:'photos',done:3,of:40,bytes:5,ofBytes:9e6}}),uk?'Копіюю файли: 3 з 40':'Copying files: 3 of 40');
@@ -421,6 +427,11 @@ for(const lang of ['en','uk']){
   copy.stalled=false;
   assert.equal(plan().next.key,'album');
   copy.running=false;
+  copy.last={ok:true,at:'2025-03-01T10:00:00Z',videosMissing:{count:3,bytes:2e9,space:1e9,lost:0}};
+  assert.equal(plan().next.key,'backup');
+  assert.equal(plan().next.label,lang==='uk'?'Бракує відео':'Videos missing');
+  copy.last.videosMissing={count:0,bytes:0,space:0,lost:3};
+  assert.equal(plan().next.key,'album');
   copy.last={ok:false,at:'2026-03-01T10:00:00Z',error:'The backup was stopped'};
   assert.equal(plan().next.key,'backup');
   assert.match(plan().next.description,lang==='uk'?/жодної успішної/:/No backup has ever completed/);

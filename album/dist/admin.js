@@ -4027,6 +4027,10 @@ function backupFailure(last){
  const previous=last.lastSuccess? 'Last successful backup' + ': ' + new Date(last.lastSuccess).toLocaleString(Locale.locale):'No backup has ever completed in this folder.';
  return `The last backup failed, ${failed}: ${Locale.error(last.error)} ${previous}`;
 }
+function missingVideos(last){
+ const v=last?.videosMissing;
+ return !v?'':(v.count?`Videos not in this backup: ${v.count}, together ${size(v.bytes)}. The photos are saved. The backup disk needs this much more space: ${size(v.space)}.`:'')+(v.lost?' '+'Videos that a restore could not bring back: '+v.lost:'');
+}
 function drillFailed(b){return b?.drill?.current && b.drill.state==='failed'}
 function drillSummary(b){
  const report=b.drill;
@@ -4052,11 +4056,12 @@ function renderBackup(){
  else if(last.ok)text=`Last backup: ${at}. Files in the backup: ${last.files} (${size(last.bytes)}), checked against the album. Copied this time: ${last.copied}.`;
  else text=backupFailure(last);
  if(b.folder&&!b.running&&last?.ok)text+=' '+drillSummary(b);
+ if(b.folder&&!b.running&&last?.videosMissing)text+=' '+missingVideos(last);
  if(!b.running&&drillFailed(b))text+=' '+'Keep the original album. Check the backup before restoring.';
  if(b.firstVideos&&!b.running)text+=' '+`The next backup copies the videos for the first time. Videos: ${b.firstVideos.count}, together ${size(b.firstVideos.bytes)}. Check that the backup disk has this much free space. The copy can take hours.`;
  const recNote=forgetRecoveryNote(b.recovery);
  if(recNote)text+=' '+recNote;
- const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&(!last.ok||!!drillFailed(b))));
+ const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&(!last.ok||!!last.videosMissing?.count||!!drillFailed(b))));
  const w=$('#backup-warning'),unknown=b.folder&&b.sameDisk==null;w.hidden=!b.sameDisk&&!unknown;w.textContent=unknown&&b.container?CONTAINER_DISK:unknown?'Save the backup folder again to check which disk it uses.':b.sameDisk?'This folder is on the same disk as the album. If that disk fails, both are lost. Choose a folder on another disk or on another computer.':'';
  const held=$('#backup-held'),n=last&&!b.running?last.heldRemovals:0;held.hidden=!n;
  if(n)held.querySelector('p').textContent=`Files in the backup that are no longer in the album: ${n}. That is more than usual, so they were kept.`;
@@ -4242,12 +4247,13 @@ function carePlan(library, inbox, groups, copy, checked=false){
  else if(copy.last && !copy.last.ok){backupTask.label='Backup failed';backupTask.description=backupFailure(copy.last)}
  else if(drillFailed(copy)){backupTask.label='Restore check failed';backupTask.description=drillSummary(copy)}
  else if(copy.drill?.current&&copy.drill.state==='incomplete'){backupTask.label='Restore check incomplete';backupTask.description=drillSummary(copy)}
+ else if(copy.last?.videosMissing?.count){backupTask.label='Videos missing';backupTask.description=missingVideos(copy.last)}
  else if(copy.sameDisk==null&&!copy.container)backupTask.label='Status unavailable';
  else if(copy.sameDisk)backupTask.label='Same drive';
  else if(copy.last?.heldRemovals)backupTask.label='Check files';
  else if(!copy.last)backupTask.label='Waiting';
  else backupTask.label='Last copy saved';
- backupTask.done=!!copy?.folder&&!!copy.last?.ok&&(copy.sameDisk===false||(copy.sameDisk==null&&!!copy.container))&&!copy.running&&!copy.last.heldRemovals&&!drillFailed(copy)&&!(copy.drill?.current&&copy.drill.state==='incomplete');
+ backupTask.done=!!copy?.folder&&!!copy.last?.ok&&(copy.sameDisk===false||(copy.sameDisk==null&&!!copy.container))&&!copy.running&&!copy.last.heldRemovals&&!copy.last.videosMissing?.count&&!drillFailed(copy)&&!(copy.drill?.current&&copy.drill.state==='incomplete');
  const stack=groups?.progress?.busy?busy:groups?.compact?questions:grouping;
  if(groups?.compact){
   const n=groups.compact.rounds||0;
@@ -4393,6 +4399,7 @@ function normalizeReady(payload){
   if((raw.id==='waiting'||raw.id==='originals'||raw.id==='archive')&&Number.isInteger(raw.count)&&raw.count>=0)item.count=raw.count;
   if(raw.id==='archive'&&raw.waiting===true)item.waiting=true;
   if(raw.id==='backupDisk'&&raw.container===true)item.container=true;
+  if(raw.id==='backupDisk'&&Number.isInteger(raw.missingVideos))item.missingVideos=raw.missingVideos;
   if(raw.id==='secure'&&state==='needs'&&typeof raw.expires==='string'&&Number.isFinite(Date.parse(raw.expires)))item.expires=raw.expires;
   if(raw.id==='restoreCheck'&&typeof raw.at==='string'&&raw.at.trim())item.at=raw.at.trim();
   byId.set(raw.id,item);
@@ -4413,7 +4420,7 @@ function readyInfo(point){
   secure:{title:'Secure connection',href:'/https-guide.txt',external:true,action:'Open HTTPS guide',done:'Encrypted HTTPS is in use.',needs:point.expires?`Renew the HTTPS certificate by ${fmtDate(point.expires)}. Restart the album after renewal.`:'Open the album over HTTPS to keep passwords private.',off:'Not using HTTPS on this connection.',unknown:'Could not check right now.'},
   callers:{title:'Only callers from home',done:'Could not check right now.',needs:'Could not check right now.',off:'Off',unknown:'In Docker the album cannot be sure that a caller is at home. Never forward its port on the router.'},
   space:{title:'Free disk space',href:'#admin-backup',action:'Open Backup',done:'Enough free space for photos and backups.',needs:'Disk space is running low.',off:'Off',unknown:'Could not check right now.'},
-  backupDisk:{title:'Backup on another disk',href:'#admin-backup',action:'Open Backup',done:'Backups are stored on a separate disk.',needs:'Choose a backup folder on another disk.',off:'Backups are switched off.',unknown:point.container?CONTAINER_DISK:'Could not check right now.'},
+  backupDisk:{title:'Backup on another disk',href:'#admin-backup',action:'Open Backup',done:'Backups are stored on a separate disk.',needs:point.missingVideos?`Videos that do not fit on the backup disk: ${n(point.missingVideos)}. Choose a larger disk.`:'Choose a backup folder on another disk.',off:'Backups are switched off.',unknown:point.container?CONTAINER_DISK:'Could not check right now.'},
   restoreCheck:{title:'Last restore check',href:'#admin-backup',action:'Open Backup',done:point.at?`Last checked: ${fmtDate(point.at)}`:'The latest backup passed its restore check.',needs:point.at?`Check needed. Last checked: ${fmtDate(point.at)}`:'Run a restore check on the latest backup.',off:'No backup to check yet.',unknown:'Could not check right now.'},
   waiting:{title:'Files still waiting',href:'#admin-held',action:'Open Sort imports',done:'No uploaded files are waiting to finish.',needs:typeof point.count==='number'?`Files not safely in the album yet: ${n(point.count)}`:'Some uploaded files have not finished yet.',off:'Off',unknown:'Could not check right now.'},
   originals:{title:'Missing originals',href:'#admin-backup',action:'Open Backup',done:'Every published upload has its original stored.',needs:typeof point.count==='number'?`Published uploads missing an original: ${n(point.count)}`:'Some published uploads are missing their original file.',off:'Off',unknown:'Could not check right now.'},

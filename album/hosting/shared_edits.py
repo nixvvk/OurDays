@@ -1940,8 +1940,8 @@ class Admin:
   else:
    same=backup.get('sameDisk')
    last=backup.get('last') or {}
-   bad=backup.get('stalled') or last.get('ok') is False
-   add('backupDisk','needs' if bad or same else 'unknown' if same is None else 'done',**({'container':True} if backup.get('container') else {}))
+   bad=backup.get('stalled') or last.get('ok') is False;left=(last.get('videosMissing') or {}).get('count',0)
+   add('backupDisk','needs' if bad or same or left else 'unknown' if same is None else 'done',**({'container':True} if backup.get('container') else {}),**({'missingVideos':left} if left else {}))
    report=backup.get('drill') or {}
    passed=last.get('ok') and report.get('current') and report.get('state')=='passed'
    add('restoreCheck','done' if passed else 'needs',**({'at':report['at']} if report else {}))
