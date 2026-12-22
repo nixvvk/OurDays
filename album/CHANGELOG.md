@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The web album plays videos
+- **What:** A video has a play sign with its length in an event, in "On this day" and among the favourites. The photo viewer plays it with the browser's own controls. Nothing is loaded before somebody presses play, and leaving the video ends its transfer. The download button saves the copy for watching.
+- **Why:** The page showed only the first picture of a video.
+- **Checked:** Chrome in a phone-wide and a desktop window, in both languages, with a short clip, a long one and one whose file is missing. **Not checked:** Safari, a real phone, full screen, Windows by hand.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Videos that were set aside do not fill the disk
 - **What:** The files of a video that an administrator sets aside are deleted after 30 days, and the next backup drops them too. Undo works until then. The review page and the question before an import is dismissed say so. The same video stays out later. A video that was missing after a restore and then deleted for good is not offered again.
 - **Why:** Such a video kept its original and its copies, up to 4 GB each, in the album and in the backup.

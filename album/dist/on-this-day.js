@@ -21,7 +21,7 @@
  function cards(data,visible){
   return (data?.events||[]).map(event=>{
    const photos=visible(event);
-   return {event,photo:photos.find(p=>p.id===event.cover)||photos[0],count:photos.length};
+   return {event,photo:photos.find(p=>p.id===event.cover)||photos.find(p=>p.media!=='video')||photos[0],count:photos.length};
   }).filter(card=>card.photo);
  }
  async function load(day=today()){
@@ -34,7 +34,7 @@
   if(!page)return;
   const uk=page.lang==='uk',list=cards(data,page.visible),section=document.getElementById('on-this-day');
   const day=p=>new Date(String(p.date).slice(0,10)+'T12:00:00').toLocaleDateString(uk?'uk-UA':'en-GB',{day:'numeric',month:'long',year:'numeric'});
-  const html=list.map(({event,photo},i)=>`<button type="button" data-memory="${i}">${page.image(photo,'')}<b>${esc(ago(event.yearsAgo,uk))}</b><strong>${esc(page.title(event))}</strong><small>${esc(day(photo))}</small></button>`).join('');
+  const html=list.map(({event,photo},i)=>`<button type="button" data-memory="${i}">${page.image(photo,'')}${root.AlbumVideo?.badge(photo,true)||''}<b>${esc(ago(event.yearsAgo,uk))}</b><strong>${esc(page.title(event))}</strong><small>${esc(day(photo))}</small></button>`).join('');
   section.hidden=!list.length;
   document.getElementById('on-this-day-label').textContent=heading(data?.near,uk);
   if(html===shown)return;

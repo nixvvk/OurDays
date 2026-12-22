@@ -79,6 +79,8 @@ A video that ends as `error` appears in Sort imports.
 
 Built in P5-B2; see [the HTTP API](../reference/http-api.md#get-apiupload-mediaidplay). `GET /api/upload-media/<id>/play` sends the copy for watching and supports byte ranges, which Safari and TVs need. Music already does this, and both use the same code. A held or hidden video follows the same rules as a held or hidden photo.
 
+The web album plays it (built in P5-B5a): "Videos" in [the album pages](../parts/album-pages.md#videos).
+
 ## 3. Privacy and documents
 
 Built in P5-B4: "The check of its pictures" in [the album service](../parts/album-service.md), and "Videos to check" in [the admin page](../parts/admin-page.md).

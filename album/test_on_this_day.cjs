@@ -14,10 +14,13 @@ test('an event without a photo for this viewer has no card, and a cover the view
  const shown=day.cards(data,e=>e.photos.filter(p=>p.who==='y'));
  assert.deepEqual(shown.map(c=>[c.event.id,c.photo.id,c.count]),[['a','2',1]]);
  assert.deepEqual(day.cards(null,()=>[]),[]);
+ // Without its cover, a day shows a photo before a video.
+ const mixed={events:[{id:'a',cover:'gone',photos:[{id:'v',media:'video'},{id:'p'}]},{id:'b',cover:'gone',photos:[{id:'v',media:'video'}]}]};
+ assert.deepEqual(day.cards(mixed,e=>e.photos).map(c=>c.photo.id),['p','v']);
 });
-function page(answers){
+function page(answers,more={}){
  const nodes={'on-this-day':{hidden:true},'on-this-day-label':{},'on-this-day-cards':{innerHTML:'',buttons:[],querySelectorAll(){return this.buttons=[...this.innerHTML.matchAll(/data-memory/g)].map(()=>({}))}}};
- const ctx={console,Intl,Date,setInterval(){},addEventListener(){},document:{hidden:false,getElementById:id=>nodes[id]},
+ const ctx={...more,console,Intl,Date,setInterval(){},addEventListener(){},document:{hidden:false,getElementById:id=>nodes[id]},
   fetch:async()=>{const a=answers.shift();if(!a)throw Error('offline');return {ok:true,json:async()=>a}}};
  ctx.window=ctx;vm.createContext(ctx);vm.runInContext(fs.readFileSync('dist/on-this-day.js','utf8'),ctx);
  return {nodes,api:ctx.OnThisDay};
@@ -41,4 +44,10 @@ test('nothing is shown when no photo is left, or when an older server has no ans
   await settle();
   assert.equal(nodes['on-this-day'].hidden,true);
  }
+});
+test('a card with a video says so, with its length',async()=>{
+ const {nodes,api}=page([{date:'2026-06-12',near:false,events:[{id:'a',title:'Boat',yearsAgo:6,cover:'v',photos:[{id:'v',media:'video',seconds:65,date:'2020-06-12T10:00:00'}]}]}],{AlbumVideo:require('./dist/album-video.js')});
+ api.start({visible:e=>e.photos,title:e=>e.title,lang:'en',image:()=>'<img>',observe(){},open(){}});
+ await settle();
+ assert.match(nodes['on-this-day-cards'].innerHTML,/aria-hidden="true">.*1:05<\/span><span class="sr-only">Video, 1 minute 5 seconds<\/span><b>6 years ago/);
 });

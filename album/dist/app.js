@@ -23,7 +23,7 @@ const heart='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-
 const favMark=p=>favourites?.has(p.id)?`<span class="fav-mark" title="In favourites">${heart}</span>`:'';
 const activePrefs=()=>state.match==='groups'&&!state.fromLink?state.prefs:null;
 const visible=e=>{const p=AlbumCore.visible(e,state.family,state.place,state.match,activePrefs());return state.fav&&favourites?p.filter(x=>favourites.has(x.id)):p};
-const cover=e=>{const p=visible(e);return p.find(p=>p.id===e.cover)||p[0]};
+const cover=e=>{const p=visible(e);return p.find(p=>p.id===e.cover)||p.find(p=>!AlbumVideo.is(p))||p[0]};
 const familyIsAll=()=>state.family.length===FamilyFilter.members.length;
 const plural=(n,a,b,c)=>n%10===1&&n%100!==11?a:n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?b:c;
 const photoCount=n=>Locale.count(n,'photo');
@@ -213,8 +213,8 @@ const seriesIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" 
 const seriesLabel=n=>n>2?`Show all ${n} similar photos`:'Show both photos';
 function eventTile({photo,others,stack},e,p,day){
  const sign=others?`<button type="button" class="stack-badge" data-stack="${esc(stack)}" aria-label="${seriesLabel(others.length+1)}" title="${seriesLabel(others.length+1)}">${seriesIcon}${others.length+1}</button>`:'';
- const dl=fmt(day),alt=Locale.eventTitle(e)+(dl?', '+dl:''),label=dl?`Open photo, ${esc(dl)}`:esc(Locale.eventTitle(e));
- return `<div class="photo-tile"><button class="photo-open" data-photo="${esc(photo.id)}" aria-label="${label}">${imageHTML(photo,alt,'tile')}</button>${sign}${favMark(photo)}${readOnly?'':`<div class="photo-tools"><button data-cover="${esc(photo.id)}">${photo.id===p.id?'✓ Cover':'Set as cover'}</button><button data-hide="${esc(photo.id)}">Remove from event</button></div>`}</div>`;
+ const dl=fmt(day),alt=Locale.eventTitle(e)+(dl?', '+dl:''),label=AlbumVideo.is(photo)?esc(AlbumVideo.label(photo,dl)):dl?`Open photo, ${esc(dl)}`:esc(Locale.eventTitle(e));
+ return `<div class="photo-tile"><button class="photo-open" data-photo="${esc(photo.id)}" aria-label="${label}">${imageHTML(photo,alt,'tile')}${AlbumVideo.badge(photo)}</button>${sign}${favMark(photo)}${readOnly?'':`<div class="photo-tools"><button data-cover="${esc(photo.id)}">${photo.id===p.id?'✓ Cover':'Set as cover'}</button><button data-hide="${esc(photo.id)}">Remove from event</button></div>`}</div>`;
 }
 function openStack(id){
  const e=state.current,tile=AlbumCore.stackTiles(visible(e),e.stacks).find(t=>t.stack===id);if(!tile)return;
@@ -237,7 +237,7 @@ async function downloadSet(ids,title,button){
  button.disabled=false
 }
 function renderEvent(){
- $('#download-event').hidden=!canDownload||!visible(state.current).length;
+ $('#download-event').hidden=!canDownload||visible(state.current).every(AlbumVideo.is);
  const reviewLink = $('#review-event-series');
  reviewLink.hidden = !readOnly || !canEdit || state.current.deleted;
  const adminPage = Locale.lang === 'uk' ? '/admin-uk.html' : '/admin.html';
@@ -351,16 +351,17 @@ async function retryFullPhoto(current,reload,failed,attempt){
 let lightVersion=0;
 function openLight(id,series){const all=visible(state.current),tucked=AlbumCore.tucked(all,state.current.stacks);state.lightPhotos=series||(tucked.has(id)?all:all.filter(p=>!tucked.has(p.id)));state.lightIndex=state.lightPhotos.findIndex(p=>p.id===id);$('#lightbox').showModal();renderLight()}
 function renderLight(){
- const p=state.lightPhotos[state.lightIndex],version=++lightVersion,img=$('#light-image'),dl=photoDateLabel(p),fullDate=photoFullDate(p);img.alt=Locale.eventTitle(state.current)+(dl?', '+dl:'');img.src=p.preview||p.thumb||p.src;$('#light-status').textContent='Loading photo…';
+ const p=state.lightPhotos[state.lightIndex],version=++lightVersion,img=$('#light-image'),dl=photoDateLabel(p),fullDate=photoFullDate(p);img.alt=Locale.eventTitle(state.current)+(dl?', '+dl:'');
+ if(!AlbumVideo.show(p,img.alt)){img.src=p.preview||p.thumb||p.src;$('#light-status').textContent='Loading photo…';
  const full=new Image();full.decoding='async';full.onload=()=>{if(version!==lightVersion||!$('#lightbox').open)return;img.src=p.src;$('#light-status').textContent='';for(const offset of [-1,1]){const next=state.lightPhotos[state.lightIndex+offset];if(next){const preload=new Image();preload.src=next.src}}};let attempts=0;
  const current=()=>version===lightVersion&&$('#lightbox').open;
  full.onerror=()=>retryFullPhoto(current,()=>{full.src=p.src},()=>{
   $('#light-status').textContent='The full photo did not load. Check your connection.';
  },attempts++);
- full.src=p.src;
+ full.src=p.src}
  $('.light-caption').textContent=`${state.lightIndex+1} / ${state.lightPhotos.length}${fullDate?' · '+fullDate:''}`;
- const save=$('.light-download');save.hidden=!canDownload;save.href='/api/download/photo/'+encodeURIComponent(p.id);
- const b=$('.light-fav'),on=!!favourites?.has(p.id),label=on?'Remove from favourites':'Add to favourites';b.hidden=!favourites;b.setAttribute('aria-pressed',String(on));b.setAttribute('aria-label',label);b.title=label;
+ const save=$('.light-download');save.hidden=!canDownload;AlbumVideo.save(save,p);
+ $('.light-fav').hidden=!favourites;renderLightHeart();
 }
 // A heart on a photo is the whole family's: it is saved on the home server and shows on every device.
 async function loadFavourites(repaint=false){
@@ -472,8 +473,8 @@ $('#close-event').onclick=()=>closeEvent();$('#close-stack').onclick=()=>$('#sta
 
 $('#edit-event').onclick=openEdit;$('#close-edit').onclick=()=>$('#edit-dialog').close();
 $('.light-close').onclick=()=>{lightVersion++;$('#lightbox').close();afterLight()};$('.light-prev').onclick=()=>stepLight(-1);$('.light-next').onclick=()=>stepLight(1);$('.light-fav').onclick=toggleFavourite;$('#download-event').onclick=e=>downloadSet(shownPhotos(state.current),Locale.eventTitle(state.current),e.currentTarget);$('#fav-filter').onclick=()=>{state.fav=!state.fav;syncURL(true);updateKindButtons();render()};
-$('#lightbox').onkeydown=e=>{if(e.key==='ArrowRight')stepLight(1);if(e.key==='ArrowLeft')stepLight(-1);if(e.key==='f'||e.key==='F')toggleFavourite()};
-let touchStart=null;$('#lightbox').addEventListener('touchstart',e=>{touchStart=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null},{passive:true});$('#lightbox').addEventListener('touchend',e=>{if(!touchStart||!e.changedTouches.length)return;const dx=e.changedTouches[0].clientX-touchStart.x,dy=e.changedTouches[0].clientY-touchStart.y;touchStart=null;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5)stepLight(dx<0?1:-1)},{passive:true});
+$('#lightbox').onkeydown=e=>{if(AlbumVideo.owns(e))return;if(e.key==='ArrowRight')stepLight(1);if(e.key==='ArrowLeft')stepLight(-1);if(e.key==='f'||e.key==='F')toggleFavourite()};
+let touchStart=null;$('#lightbox').addEventListener('touchstart',e=>{touchStart=e.touches.length===1&&!AlbumVideo.owns(e)?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null},{passive:true});$('#lightbox').addEventListener('touchend',e=>{if(!touchStart||!e.changedTouches.length)return;const dx=e.changedTouches[0].clientX-touchStart.x,dy=e.changedTouches[0].clientY-touchStart.y;touchStart=null;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5)stepLight(dx<0?1:-1)},{passive:true});
 $('#edit-form').onsubmit=async e=>{e.preventDefault();const button=e.submitter;button.disabled=true;const payload=Object.fromEntries(new FormData(e.target));for(const key of ['title','place','notes'])if(payload[key]===editValue(state.current,key))delete payload[key];if(placeChoice!==undefined&&(placeChoice||state.current.placeAt))payload.placeAt=placeChoice;if(canRemovePhotos)payload.hiddenPhotos=[...editHidden];if(canRemoveEvents)payload.deleted=editDeleted;const ok=await updateEvent(payload);button.disabled=false;if(ok){$('#edit-dialog').close();if(state.current.deleted){closeEvent();toast('Event removed. An administrator can restore it.')}else toast('Memory saved')}else $('#save-error').textContent=sharedEditError||'Could not save. Check your connection.'};
 function applyEventRedirect(){if(!location.hash.startsWith('#event='))return;const redirect=state.eventRedirects[decodeURIComponent(location.hash.slice(7))];if(redirect)state.year=redirect.year}
 async function restoreLocation(){
