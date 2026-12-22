@@ -2856,6 +2856,9 @@ class Admin:
   with contextlib.closing(self.store.connect()) as db:review=db.execute("SELECT count(*) FROM review_items WHERE state='open'").fetchone()[0]
   held={'copy':0,'frame':0,'unsure':0}
   for item in self.held_for_review() or []:held[item['group']]+=1
+  if getattr(self.store,'uploads',None):
+   with contextlib.closing(self.store.uploads.connect()) as db:films=db.execute("SELECT count(*) FROM video_files WHERE status IN ('similar','document')").fetchone()[0]
+   if films:held['video']=films
   result={'review':review,'held':held,'total':review+sum(held.values())}
   with opened(self.store.db,timeout=10) as db:
    waiting=db.execute('''SELECT count(*) FROM training_question q JOIN training_round r ON q.round=r.id
@@ -4972,6 +4975,10 @@ class Handler(BaseHTTPRequestHandler):
     if not uploads:raise ValueError('Uploaded photos are unavailable')
     try:return self.reply(200,uploads.dispatch.resolve_blocked(admin,uploads,payload),robots)
     except FileExistsError:return self.reply(409,{'error':'The blocked imports changed. Refresh the page and try again.'},robots)
+   if path.startswith('/api/admin/videos/'):
+    try:from . import video_review
+    except ImportError:import video_review
+    return video_review.route(self,admin,method,path,payload,robots)
    if method=='GET' and path=='/api/admin/held':
     offset=parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
     limit=parse_qs(urlsplit(self.path).query).get('limit',[''])[0]

@@ -3,7 +3,7 @@ title: The album service
 summary: What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
 type: part
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/ranges.py, album/hosting/stills.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/video_review.py, album/hosting/ranges.py, album/hosting/stills.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
 verified: bdb664e
 ---
 
@@ -286,6 +286,7 @@ The service is one process with one SQLite file. It is made for one family.
 - `album/hosting/videos.py`: `Videos` (`start`, `receive`, `cancel`, `expire`, `recover`, `check_next`, `listed`, `finish`), `Refusal`: videos that arrive in pieces, and the check of the whole file in a thread of its own.
 - `album/hosting/video_copies.py`: `probe`, `taken`, `place`, `poster`, `copy`, `make`: the facts, the poster and the copy of a video.
 - `album/hosting/video_frames.py`: `moments`, `changes`, `picture`, `reasons`: which frames of a video are checked, and what holds one. `UploadStore._inspect_claim` has the same rules for a photo: change both.
+- `album/hosting/video_review.py`: `listed`, `picture`, `decide`, `set_aside`, `give_back`: held videos, what an administrator decides, and undo. Discarding a blocked import sets its videos aside like its photos.
 - `album/hosting/stills.py`: `is_still`, `stills`, `cover`: what is a photo and what is a video in the list of an event.
 - `album/hosting/ranges.py`: `parse`, `send`: a file in byte ranges, for videos and music.
 - `album/hosting/event_names.py`: the naming of events from facts. `store_suggestion` in `shared_edits.py` accepts its result. No route calls it.
@@ -294,7 +295,7 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Tests that cover it
 
-From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_videos test_video_copies test_video_frames test_video_backup test_kept_files test_stills test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
+From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_videos test_video_copies test_video_frames test_video_review test_video_backup test_kept_files test_stills test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
 
 - `test_shared_edits.py`: schema steps and refusal of a newer database, event saves and versions, health, the certificate route.
 - `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, favourites, downloads, originals, focus points, archive fold. It shares `test_admin_base.py` with the two backup suites.
@@ -303,6 +304,7 @@ From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup tes
 - `test_videos.py`: videos in pieces: restart, repeated and misplaced pieces, a full disk, copies, cancel, the 7 days, memory, a wrong checksum, finish and the queue. Also playing, who may see a video, and deleting it for good.
 - `test_video_copies.py`: facts, poster and copy of generated clips, HDR, failures and restarts. It shares `test_videos_base.py` with `test_videos.py`.
 - `test_video_frames.py`: which frames are checked, that a frame and a photo get the same answer, a check that does not work, stops, and what each answer leads to.
+- `test_video_review.py`: the list of held videos, the picture at a time, each decision and its undo, a discarded import, and who may ask.
 - `test_video_backup.py`: which videos a backup holds, a deleted or lost video, the size before the first one, a disk that is too small, and a restored album that plays a video.
 - `test_kept_files.py`: no album code writes into a file that is already in `uploads/originals` or `uploads/video`. The larger suites import it, so it watches their tests too.
 - `test_stills.py`: one event with three photos and a video, and each photo feature run on it.

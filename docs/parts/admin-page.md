@@ -3,7 +3,7 @@ title: Admin page
 summary: Every section and button of the admin page (admin.html), what each one changes, whether it can be undone, and what needs sign-in.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin-setup.js, album/dist/admin-welcome.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py]
+sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin-setup.js, album/dist/admin-welcome.js, album/dist/admin-videos.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/video_review.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py]
 verified: cc7e665
 ---
 
@@ -165,6 +165,8 @@ In **All waiting**, use **Add to Old photos** directly on a cleared print or sel
 For a folder of prints, open **Sort imports → Old photos**. The server suggests undated prints using the existing face index and colour samples. These clues can also match modern photos. Use **Other undated photos** for colour prints and during indexing. Select only old family pictures, check the previews, then confirm **Add to Old photos**. The selection covers the current page. Leave other pictures unchecked. Use **Undo this step** to return the last group to the inbox.
 
 Names are optional. To add one later, open **Fix dates → Without a date**, select uploaded photos from the same event and choose **Add name**. You can also give a picture a year or an exact date when you learn it.
+
+**Videos to check** appears below the photos when the album holds a video. The import apps do not send videos yet. Each card says why the video is held and lists the times to look at. Opening a time shows that picture and moves the player to two seconds before it. The album checks pictures only, not the sound, so watch the whole video. **Allow this video** needs a tick for a private one, and a day for one without a date. **Set aside** keeps it out of the album. The last step can be undone.
 
 Open **Private review** to see private thumbnails and compare saved exposure results. Every tab, **All waiting** included, shows private thumbnails directly. Viewing photos never approves them. Choose **Resume cleared imports** to return eligible pictures across all pages in one confirmation. See [Privacy check](privacy-check.md#recheck-earlier-imports).
 
@@ -483,7 +485,7 @@ Below that sits a table of the last 200 recorded actions: time, administrator, w
 
 | Item | Path and names |
 |---|---|
-| Page | `album/dist/admin.html`, `album/dist/admin-setup.js` (the setup-code form), `album/dist/admin-welcome.js` (the welcome page), `album/dist/admin.js` (`openTool`, `renderHeld`, `renderReview`, `renderSeries`, `confirmAction`, `confirmMany`, `askAdmin`, `carePlan`) |
+| Page | `album/dist/admin.html`, `album/dist/admin-setup.js` (the setup-code form), `album/dist/admin-welcome.js` (the welcome page), `album/dist/admin-videos.js` (held videos), `album/dist/admin.js` (`openTool`, `renderHeld`, `renderReview`, `renderSeries`, `confirmAction`, `confirmMany`, `askAdmin`, `carePlan`) |
 | Sign-in and routes | `album/hosting/shared_edits.py`: `Handler.admin_request`, `Admin.verify`, `login`, `guard` |
 | Hide, restore, delete | `Admin.listing`, `restore`, `restore_event`, `restore_many`, `delete`, `delete_many`, `restore_removed_event` |
 | Held uploads | `Admin.held_list`, `held_decide`, `held_add`, `held_add_many`, `held_undo`; `album/hosting/uploads.py`: `held_dismiss`, `held_add_behind`, `held_return` |
