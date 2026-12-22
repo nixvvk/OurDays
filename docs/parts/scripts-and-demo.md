@@ -94,6 +94,12 @@ The demo households:
 | `scripts/check-weekend-service.py` | The weekend against the real service with text recognition. |
 | `scripts/check-journey.sh` | The same with Chrome rendering of the pages. |
 
+### The album in Docker
+
+| File | What it gives |
+|---|---|
+| `scripts/check-docker.py` | A first start, made-up photos, a backup, the update from the previous version and a restore into an empty album, all through `docker compose`. |
+
 ### Tests of helpers
 
 | File | What it gives |
