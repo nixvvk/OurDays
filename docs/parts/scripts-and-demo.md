@@ -39,6 +39,7 @@ The demo households:
 |---|---|---|
 | The Smith family: Anna, Ben, Mia, Leo and Zoe, with homes in Bristol and Porto | `album/config/family.example.json` | The demo album, tests, the example family for a first look. |
 | The drawn starting photos | `local_album.starting_photos` | Sixteen pictures: a week at home, a trip of five photos with one photo taken at home meanwhile, three near-identical frames of one moment, a garden photo, and a picture that looks like an invoice. Sent through the import routes, so the album places them as it places any import. |
+| The invented years | `demo_photos.more_photos` in `album/demo_photos.py` | About a hundred more drawn pictures from 2018 to 2026: twelve trips and sixteen weeks at home, each member of the family always drawn alike. Only the demo that a person starts (`local_album.py`, `try-demo.py`) has them; tests and `try-demo.py --check` start with the short set above. |
 | Lantern Bay | `album/fixtures/lantern-bay-family.json` | The family of the upgrade drill. |
 | A weekend at Lantern Bay | `demo/weekend.mjs` | Nine drawn PNG files and `weekend.json`: members Ivy, Kit and the pet Pip; two cameras; a trip to Lantern Bay and home days at Acorn Quay; three similar frames at a lookout; one frame that arrives late. Both places are fictional and offshore. |
 | Made-up scanned paper photos | `demo/scans.mjs` | Six drawn PNG files across two subfolders (`box-1994/`, `loose-prints/`) and `scans.json`: three with a scanner's EXIF date (`2026`), two with no EXIF date, and one with a real old date (`1994`). |
@@ -133,6 +134,7 @@ Options, exit codes and what each command changes are in [commands](../reference
 
 - `scripts/*` and `demo/*` as listed above.
 - `album/local_album.py`: `build`, `build_pages`, `starting_photos`, `picture`, `paper`.
+- `album/demo_photos.py`: `more_photos`, `photo`, `scene`.
 - `album/config/family.example.json` and `album/fixtures/lantern-bay-family.json`.
 
 ## Tests that cover it

@@ -62,9 +62,10 @@ def jpeg(im, when, place):
     out = io.BytesIO(); im.save(out, 'JPEG', quality=90, exif=exif); return out.getvalue()
 
 
-def starting_photos(family, geometry=None):
+def starting_photos(family, geometry=None, draw=None):
     """What a local album starts with: a week at home, a trip with one photo taken at home meanwhile, a second trip
-    with three frames of one moment, and a paper. Returns [(name, bytes, member ids)]."""
+    with three frames of one moment, and a paper. Returns [(name, bytes, member ids)]. `draw(name, seed, people, shift)`
+    draws them in another way; `people` are places in the list of members."""
     home = family.homes[-1] if family.homes else {'lat': 41.15, 'lon': -8.61}
     here = (home['lat'], home['lon']); away = (here[0] - 0.75, here[1] + 4.9); second = (here[0] + 3.69, here[1] + 8.03)
     ids = [m['id'] for m in family.members]; who = lambda *n: sorted({ids[i % len(ids)] for i in n})
@@ -78,7 +79,7 @@ def starting_photos(family, geometry=None):
             ('garden', 32, '2026-08-16T11:20:00', second, who(0))]
     def render(name, seed, when, place, people, shift=0):
         points = []
-        content = picture(seed, when, place, len(people), shift, points)
+        content = jpeg(draw(name, seed, [ids.index(m) for m in people], shift), when, place) if draw else picture(seed, when, place, len(people), shift, points)
         if geometry is not None:
             geometry.append(dict(photo=name, event=when[:10], faces=[dict(pt, person=m) for pt,m in zip(points,people)]))
         return name, content, people
@@ -349,10 +350,11 @@ def build_pages(work, web, family, catalog='/assets/manifest.json'):
     shutil.rmtree(work, ignore_errors=True)
 
 
-def build(folder, family=None, empty=False, port=PORT, document_check=None):
+def build(folder, family=None, empty=False, port=PORT, document_check=None, full=False):
     """Build the album in `folder` (pages, settings, database, starting photos) and return (server, facts). The server
     is ready but not yet serving: call serve_forever(). `document_check`: a stand-in for text recognition, given a
-    picture's path; left out, the album uses tesseract, or holds nothing back as a document where it is not installed."""
+    picture's path; left out, the album uses tesseract, or holds nothing back as a document where it is not installed.
+    `full`: also the invented years of demo_photos.py, for people who look at the demo; tests start with the short set."""
     folder = Path(folder); web = folder / 'web'; db = folder / 'album.sqlite3'
     family = Path(family).resolve() if family else ROOT / 'config/family.example.json'
     sys.path.insert(0, str(ROOT))
@@ -375,7 +377,11 @@ def build(folder, family=None, empty=False, port=PORT, document_check=None):
     wait(lambda: store.index_ready, 'the album index')
     with store.connect() as con: fresh = con.execute('SELECT count(*) FROM upload_files').fetchone()[0] == 0
     if fresh and not empty:
-        batch = store.create_import({'source': 'local-album', 'library': 'made-up'})['id']; photos = starting_photos(settings)
+        batch = store.create_import({'source': 'local-album', 'library': 'made-up'})['id']; photos = []
+        if full:
+            import demo_photos
+            photos = starting_photos(settings, draw=demo_photos.first_look) + demo_photos.more_photos(settings, jpeg)
+        else: photos = starting_photos(settings)
         for name, content, people in photos:
             store.receive(batch, name, name + '.jpg', io.BytesIO(content), len(content), uploads.clean_hints(name + '/made-up', '2026-09-01T00:00:00Z'))
         wait(lambda: not any(f['status'] in ('queued', 'processing') for f in store.batch(batch)['files']), 'the starting photos')
@@ -441,7 +447,7 @@ def main():
     def stop(*_): raise KeyboardInterrupt      # a plain stop request ends it as Ctrl+C does, so the folder is removed
     signal.signal(signal.SIGTERM, stop)
     try:
-        try: server, facts = build(folder, a.family, a.empty, a.port)
+        try: server, facts = build(folder, a.family, a.empty, a.port, full=True)
         except OSError as e:
             if e.errno in (48, 98): sys.exit(f'Port {a.port} is taken. Stop the other album, or pass --port with another number.')
             raise
