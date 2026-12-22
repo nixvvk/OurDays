@@ -39,7 +39,7 @@ Two additions to `GET /api/import/info`. The field `video` is built and stays of
 |---|---|
 | `knownDetails` | `known` also answers `older` and `refused` (section 2). |
 | `video` | Present only when the album can take videos now: FFmpeg passed its check, the privacy check is on, and originals can be kept. |
-| `video.maxBytes` | Limit for one video. 4 GiB by default, set by the administrator. |
+| `video.maxBytes` | Limit for one video. 4 GB by default. |
 | `video.maxBatch` | Videos in one batch. |
 | `video.chunkBytes` | The largest piece the album takes in one call. |
 | `video.freeBytes` | Space the album can still use for new videos, after its own reserve. For the check before sending. It is an estimate. |

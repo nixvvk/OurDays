@@ -233,7 +233,7 @@ Run as `python shared_edits.py <command>` by whoever runs the album. Commands wi
 |---|---|
 | One uploaded file | 40 MB; a decoded size of 60 million pixels |
 | Files in one batch | 300 photos, or 20 videos |
-| One video (not announced to apps yet) | 4 GB in pieces of up to 8 MB; at the start its size, room for the copy for watching and 2 GB must be free; deleted after 7 days without a new byte |
+| One video (not announced to apps yet) | 4 GB in pieces of up to 8 MB; at the start its size, room for the copy for watching and 2 GB must be free; deleted after 7 days without a new byte, or 30 days after the last byte of a batch that is never finished |
 | Free disk needed to take a file | the file plus 512 MB |
 | Accepted types | JPEG, PNG, HEIC, HEIF, WebP (MPO read as JPEG); no animated images |
 | Text recognition and privacy check | 60 s and 30 s per file |

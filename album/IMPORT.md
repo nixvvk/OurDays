@@ -275,7 +275,7 @@ The body keeps `error` and adds a `code` an app can act on:
 | `size` | 400 | Larger than `maxBytes`. Skip the video and list it. |
 | `kind` | 400 | A fault in the app: wrong batch for this file. |
 | `off` | 400 | The album takes no videos now. Read `info` again. |
-| `gone` | 404 | The transfer expired. Start it again from zero. |
+| `gone` | 404 | The transfer expired, or its import was discarded. Start it again from zero. |
 
 A refusal without a `code` is a fault in the request, such as a missing field or a piece that is too large.
 
@@ -286,6 +286,8 @@ A refusal without a `code` is a fault in the request, such as a missing field or
 - Send one video at a time. Wait 5, 10, 20, 40 and then 60 seconds between tries when the connection is lost.
 
 A transfer with no new bytes for **7 days** is deleted. Photo uploads keep their 24 hours.
+
+Videos that arrived in full wait for finish or the queue. When neither comes and the batch gets no new bytes for **30 days**, the album deletes them. Nobody has seen them yet, and `known` does not name them, so a later import sends them again. A transfer into an import that an administrator discarded is deleted at once, and its next piece gets code `gone`.
 
 ## What the album keeps about a file
 

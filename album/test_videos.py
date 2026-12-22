@@ -472,6 +472,61 @@ class VideoTests(unittest.TestCase):
         self.until(lambda: progress()['alreadyInAlbum'] == 1)
         self.assertEqual(progress()['checked'], 1)
 
+    def discard(self, run):
+        """The administrator gives up an import that could not be finished five times."""
+        run = hashlib.sha256(run.encode()).hexdigest()
+        with closing(self.store.connect()) as db:
+            shown = self.store.dispatch.snapshot(db, run, admin_view=True)
+        return self.store.dispatch.resolve_blocked(self.server.admin, self.store, {
+            'action': 'dismiss', 'dispatchId': shown['dispatchId'], 'ticket': shown['dispatchTicket'], 'confirmed': True})
+
+    def test_transfers_of_a_discarded_import_go_at_once(self):
+        run, checks = 'cd' * 16, self.store.videos
+        late, done = self.start()[1]['video'], self.start(client='v-2')[1]['video']
+        self.piece(late, 0)
+        self.send(done)
+        self.checked(done)
+        row, other = self.row(late), self.start(batch=self.new_batch())[1]['video']
+        self.change("UPDATE video_files SET status='error' WHERE id=?", late)       # the queue takes a batch only when all arrived
+        self.assertEqual(self.ask(f'/api/import/batches/{self.batch}/queue', self.manifest('v-1', 'v-2', run=run))[0], 202)
+        self.change("UPDATE video_files SET status='receiving' WHERE id=?", late)
+        self.change('UPDATE import_dispatch SET attempts=5')
+        with self.assertRaisesRegex(ValueError, 'have been checked'):
+            self.discard(run)
+        self.change("UPDATE video_files SET status='similar' WHERE id=?", done)
+        with patch.object(checks, 'sweep'):                     # the album stops before it has removed them
+            self.discard(run)
+        self.refused(self.piece(late, PIECE), 'gone', 404)
+        self.assertEqual(self.start()[0], 404)
+        self.assertTrue(self.file(late).exists())
+        self.restart()
+        self.assertEqual((self.row(late), self.file(late).exists()), (None, False))
+        self.assertEqual((self.row(done)['status'], self.row(other)['status']), ('similar', 'receiving'))
+        self.change('UPDATE import_dispatch SET result=NULL')   # once more, without the stop
+        self.change("UPDATE upload_batches SET published=0,payload=json_remove(payload,'$.discarded')")
+        self.change(f"INSERT INTO video_files VALUES({','.join('?' * len(row))})", *row)
+        self.file(late).write_bytes(VIDEO[:PIECE])
+        self.change('UPDATE import_dispatch SET attempts=5')
+        self.discard(run)
+        self.assertEqual((self.row(late), self.file(late).exists()), (None, False))
+
+    def test_videos_of_a_batch_nobody_finishes_are_deleted_after_thirty_days(self):
+        run, batches = 'ef' * 16, {name: self.new_batch() for name in ('left', 'fresh', 'queued')}
+        kept = {name: self.start(batch=batch)[1]['video'] for name, batch in batches.items()}
+        for name, video in kept.items():
+            self.send(video, batch=batches[name])
+            self.checked(video)
+        self.assertEqual(self.ask(f"/api/import/batches/{batches['queued']}/queue", self.manifest('v-1', run=run))[0], 202)
+        second = self.start(client='v-2', batch=batches['fresh'])[1]['video']
+        for video in kept.values():
+            self.change('UPDATE video_files SET touched=? WHERE id=?', time.time() - 30.01 * 86400, video)
+        self.change('UPDATE video_files SET touched=? WHERE id=?', time.time() - 6 * 86400, second)
+        self.store.videos.expire()
+        self.assertEqual((self.row(kept['left']), self.file(kept['left']).exists()), (None, False))
+        for name in ('fresh', 'queued'):
+            self.assertTrue(self.row(kept[name]) and self.file(kept[name]).exists(), name)
+        self.assertEqual(self.start(batch=batches['left'])[1]['state'], 'receiving', 'the app can begin again')
+
     def test_finish_counts_what_became_of_each_video(self):
         clients = {'copy': 'duplicate', 'gone': 'removed', 'bad': 'error', 'held': 'similar'}
         for client, status in clients.items():

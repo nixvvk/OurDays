@@ -32,6 +32,7 @@ RESERVE = 2 * 1024 ** 3                 # stays free when a transfer starts
 RESERVE_LATE = 512 * 1024 ** 2          # stays free while pieces arrive, as for photos
 COPY_RATE = 1_000_000                   # bytes for each second of the copy for watching: about 60 MB a minute
 KEEP_DAYS = 7                           # a transfer without new bytes
+KEEP_UNFINISHED = 30                    # days for videos that arrived, when the app never finishes their batch
 TRIES = 5                               # to read a file for its check, before the app has to send it again
 LONGEST = 48 * 3600                     # seconds an app may say
 FORMATS = ('mov', 'mp4', 'm4v')
@@ -40,6 +41,10 @@ SETTLED = ('ready', 'published', 'similar', 'document', 'dismissed', 'removed', 
 # Not settled yet: the bytes wait in `uploads/raw`, and a batch cannot be placed.
 WAITING = ('receiving', 'received', 'queued', 'processing')
 WAITING_SQL = "('" + "','".join(WAITING) + "')"
+# Two reasons to delete a video that no batch has placed: an administrator discarded the import, or the app gave it up.
+DISCARDED = "status='receiving' AND batch IN (SELECT id FROM upload_batches WHERE json_extract(payload,'$.discarded'))"
+ABANDONED = """status IN ('received','queued') AND batch IN (SELECT id FROM upload_batches b WHERE published=0
+    AND NOT EXISTS(SELECT 1 FROM import_dispatch WHERE batch=b.id) AND (SELECT max(touched) FROM video_files WHERE batch=b.id)<?)"""
 # What the sender of a video reads when it has to send the file again.
 REASONS = {'checksum': 'The video that arrived is not the one that was sent. Send it again.',
            'storage': 'The album could not read the stored video. Send it again.'}
@@ -244,7 +249,7 @@ class Videos:
     def open_batch(db, batch):
         row = db.execute('SELECT published,payload FROM upload_batches WHERE id=?', (batch,)).fetchone()
         spec = json.loads(row['payload']) if row else {}
-        if 'import' not in spec:
+        if 'import' not in spec or spec.get('discarded'):
             raise LookupError('Batch not found')
         if spec['import'].get('media') != 'video':
             raise Refusal('This batch takes photos only', 'kind')
@@ -263,7 +268,7 @@ class Videos:
         return '', {}
 
     def find(self, db, batch, ident):
-        row = db.execute('SELECT * FROM video_files WHERE id=? AND batch=?', (ident, batch)).fetchone()
+        row = db.execute(f'SELECT * FROM video_files WHERE id=? AND batch=? AND NOT ({DISCARDED})', (ident, batch)).fetchone()
         if not row:
             raise Refusal('This transfer has expired. Start it again.', 'gone', 404)
         return row
@@ -364,16 +369,15 @@ class Videos:
         self.drop([ident])
         return {'ok': True}
 
-    def drop(self, idents, before=None):
-        """Forget transfers that are still receiving, and their bytes. `before`: only without new bytes since then."""
+    def drop(self, idents, where="status='receiving'", *values):
+        """Forget videos and their bytes. `where` is asked again for each one: it may have moved on meanwhile."""
         for ident in idents:
             lock, turn = self.take_turn(ident)
             try:
                 with lock:
                     with closing(self.uploads.connect()) as db, db:
                         db.execute('BEGIN IMMEDIATE')
-                        gone = db.execute("DELETE FROM video_files WHERE id=? AND status='receiving' AND touched<?",
-                                          (ident, math.inf if before is None else before)).rowcount
+                        gone = db.execute(f'DELETE FROM video_files WHERE id=? AND {where}', (ident, *values)).rowcount
                         if gone:
                             db.execute('DELETE FROM upload_hints WHERE file=?', (ident,))
                     if gone:
@@ -385,11 +389,15 @@ class Videos:
                         del self.turns[ident]
 
     def expire(self):
-        """Delete transfers without a new byte for seven days."""
-        before = time.time() - KEEP_DAYS * 86400
+        """Delete transfers without a new byte for seven days, and videos whose app never came back to finish. The
+        family's library still has them, and `known` does not name them, so a later import sends them again."""
+        self.sweep("status='receiving' AND touched<?", time.time() - KEEP_DAYS * 86400)
+        self.sweep(ABANDONED, time.time() - KEEP_UNFINISHED * 86400)
+
+    def sweep(self, where=DISCARDED, *values):
         with closing(self.uploads.connect()) as db:
-            old = [row['id'] for row in db.execute("SELECT id FROM video_files WHERE status='receiving' AND touched<?", (before,))]
-        self.drop(old, before)
+            found = [row['id'] for row in db.execute(f'SELECT id FROM video_files WHERE {where}', values)]
+        self.drop(found, where, *values)
 
     def recover(self):
         """At the start of the album, when nothing arrives yet: rows and files must agree. A piece that was cut off is
@@ -399,6 +407,7 @@ class Videos:
             if self.uploads.root.is_symlink() or raw.is_symlink() or raw.resolve().parent != self.uploads.root.resolve():
                 return
             self.expire()
+            self.sweep()
             sizes = {path.name[:32]: path.stat().st_size for path in raw.glob('*.video.part')
                      if re.fullmatch(r'[0-9a-f]{32}\.video\.part', path.name) and path.is_file() and not path.is_symlink()}
             with closing(self.uploads.connect()) as db:

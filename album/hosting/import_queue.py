@@ -378,7 +378,8 @@ def resolve_blocked(admin, store, body):
                 if not row or row[2] is not None or row[1] < 5:
                     raise LookupError('This import batch is no longer blocked. Refresh the page.')
                 if db.execute("SELECT 1 FROM upload_files WHERE batch=? AND status IN ('queued','processing')",
-                              (b,)).fetchone():
+                              (b,)).fetchone() or db.execute(
+                        "SELECT 1 FROM video_files WHERE batch=? AND status IN ('received','queued','processing')", (b,)).fetchone():
                     raise ValueError('Wait until all files have been checked')
                 rows[b] = row[0]
             has_err = _has_dispatch_error_table(db)
@@ -413,6 +414,7 @@ def resolve_blocked(admin, store, body):
                 admin.log(log_action, '', b, 'import')
         if action == 'dismiss':
             admin.held_cache = None
+            store.videos.sweep()
     if action == 'retry':
         store.wake.set()
         return {'ok': True, 'action': action, 'batches': len(batches), 'files': sum(rows.values())}
