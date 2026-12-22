@@ -68,33 +68,12 @@ Deleting a video for good removes all its files. It also records the file's `sha
 A separate **video worker** handles one video at a time, at low priority. The photo worker never waits for it.
 
 1. **Whole-file check** against `sha256`. Built.
-2. **Probe.** Accept MOV and MP4 containers with one usable picture track, at least 0.5 seconds long. Anything else is `format` or `unreadable`.
-3. **Date and place**, below.
-4. **Poster**: the first sharp frame that is not nearly black, within the first 10 seconds.
-5. **Copies**, section 4.
-6. **Frame checks**, section 3.
-7. **Copy for watching**: H.264 and AAC in MP4, at most 1080p on the short side and 30 frames per second, ready to play before it has loaded in full. HDR becomes normal colour.
-8. **Ready.** A video never shows before every step has passed.
+2. **Probe, date, place, poster and copy for watching.** Built: "What the album makes from a video" in [the album service](../parts/album-service.md). After it the video stays `queued` and hidden.
+3. **Copies**, section 4.
+4. **Frame checks**, section 3.
+5. **Ready.** A video never shows before every step has passed.
 
-If the album stops in the middle, it repeats the unfinished step. After three failures the video becomes `error` and appears in Sort imports.
-
-**FFmpeg reads files strangers made**, so every call:
-
-- names the container itself and allows local files only, never the network;
-- has a time limit that grows with the length of the video, and is stopped at shutdown;
-- drops every tag, data track, subtitle and chapter from the copy. No place, date or camera name may stay in it. A test looks for them.
-
-**Date.** Use the first that exists:
-
-1. Apple's creation date in the file. It has the local time and its offset.
-2. The time the app sent.
-3. The container's creation time. It is in UTC, so convert it with the album computer's time zone and mark the date as uncertain: a video from a trip can be hours off.
-
-The album keeps the clock time as written, as for photos.
-
-**Place.** The location in the file, then the one the app sent. `0,0` counts as missing.
-
-**Space.** Before a transfer starts, the album needs room for the rest of every open transfer, about 60 MB for each minute of the copy for watching, and 2 GB in reserve. Otherwise the answer is `space`.
+A video that ends as `error` appears in Sort imports.
 
 ### Playing
 

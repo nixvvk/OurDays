@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A video gets its date, a poster and a copy every browser can play
+- **What:** The album reads when and where a video was made, takes the first clear picture as its poster, and makes a copy in ordinary colours at up to 1080p. The copy holds no place, date or camera name. FFmpeg runs at low priority with at most 4 threads, 2 on a small computer. Videos stay switched off.
+- **Why:** Phones record formats that many browsers and TVs cannot play.
+- **Checked:** generated clips: turned, HDR, black at the start, damaged, without sound, a full disk and a stop in the middle. A 4K HDR clip needs about 0.7 GB of memory instead of 1.5 GB. **Not checked:** videos from real phones, a computer that runs out of memory, Windows by hand.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The album checks a whole video after its last piece
 - **What:** The album compares every video that arrived with the checksum its app named, in the background and at half speed, so a weak computer can go on showing photos. A wrong or lost file is asked for again. Finish and the queue wait for every video. Transfers of a discarded import go at once.
 - **Deletes by itself:** videos that arrived but whose import was never finished, 30 days after the last new byte. Nobody has seen them, the person's own library still has them, and a later import sends them again. Imports in the queue are never touched.
