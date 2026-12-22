@@ -965,6 +965,9 @@ class UploadStore:
   try:from . import import_queue
   except ImportError:import import_queue
   self.dispatch=import_queue
+  try:from . import videos
+  except ImportError:import videos
+  self.videos=videos.Videos(self)
   self.processing_rates=import_queue.Throughput()
   self.finish_in_background=None
   self.webroot=Path(webroot);self.db=Path(db);self.root=self.db.parent/'uploads'
@@ -1042,6 +1045,7 @@ class UploadStore:
    try:from . import processing
    except ImportError:import processing
    self.dispatch.initialize(con)
+   videos.create_table(con)
    processing.observe(con)
    try:from . import people_generation
    except ImportError:import people_generation
@@ -1065,7 +1069,7 @@ class UploadStore:
   self.unsaved={}  # Photos this service claimed but could not finish: id -> [tries, when to try again, or None while it runs]
   self.sweep_deleted_files()
   if start_worker:
-   self.clear_old_transfers()
+   self.clear_old_transfers();self.videos.recover()
    self.thread=threading.Thread(target=self.worker,daemon=True);self.thread.start()
  def unlink_deleted_files(self,idents):
   for ident in idents:
@@ -1304,6 +1308,7 @@ class UploadStore:
   item=con.execute('SELECT published,payload FROM upload_batches WHERE id=?',(batch,)).fetchone()
   meta=json.loads(item[1]) if item else {}
   if meta.get('discarded') or not (meta.get('privateDraft') or 'import' in meta):raise LookupError('Batch not found')
+  self.videos.photo_only(meta)
   if item[0] or con.execute('SELECT 1 FROM import_dispatch WHERE batch=?',(batch,)).fetchone():
    raise ValueError('This batch has already been published. Create a new one.')
   prior=con.execute('SELECT id,status,payload,sha FROM upload_files WHERE batch=? AND client=?',(batch,client)).fetchone()
@@ -2589,7 +2594,7 @@ class UploadStore:
   """Open a batch for an import app. It names where the photos come from: the kind of library and an id the app made
   for that library. Nobody types a title: finishing the batch places the photos into events."""
   if not self.available:raise ValueError('Document recognition is not enabled yet')
-  if not isinstance(payload,dict) or set(payload)-{'source','library','sender','scans','minimumMembers'}:raise ValueError('Invalid batch')
+  if not isinstance(payload,dict) or set(payload)-{'source','library','sender','scans','minimumMembers','media'}:raise ValueError('Invalid batch')
   if 'minimumMembers' in payload and (type(payload['minimumMembers']) is not int or payload['minimumMembers']!=2):raise ValueError('Invalid batch')
   source,library=payload.get('source'),payload.get('library')
   if not isinstance(source,str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,30}',source) or not isinstance(library,str) or not re.fullmatch(r'[A-Za-z0-9._:-]{1,100}',library):raise ValueError('Check the name of the photo library')
@@ -2597,6 +2602,7 @@ class UploadStore:
   store=getattr(self,'edits_store',None)
   if 'scans' in payload:spec['import']['scans']=self.scans(payload['scans'])
   if 'minimumMembers' in payload:spec['import']['minimumMembers']=2
+  if self.videos.batch_kind(payload)=='video':spec['import']['media']='video'
   if store and isinstance(payload.get('sender'),str):
    label=self.import_sender(payload,store.site_settings()['members'])
    if label and 'id' in label:spec['import']['sender']=label['id']

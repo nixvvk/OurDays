@@ -45,7 +45,7 @@ Every request, `GET` or `POST`, is checked first by `Handler.allowed`.
 
 ### Request bodies
 
-- Every `POST` that carries data sends `Content-Type: application/json`. Anything else gets `415 {"error": "JSON required"}`. Two routes use other formats. The upload file route sends raw bytes (see "Upload a file"). Adding music sends `multipart/form-data`.
+- Every `POST` that carries data sends `Content-Type: application/json`. Anything else gets `415 {"error": "JSON required"}`. Three routes use other formats. The upload file route and the video route send raw bytes (see "Upload a file" and "Videos in pieces"). Adding music sends `multipart/form-data`.
 - The body must be a JSON object. Otherwise `400`.
 - `Content-Length` must be present and greater than 0. A missing or zero length gets `400` with "Request too large" or "Invalid request size".
 - Limits in bytes:
@@ -57,6 +57,8 @@ Every request, `GET` or `POST`, is checked first by `Handler.allowed`.
 | `POST /api/import/known` | 1,048,576 |
 | Other upload and import JSON routes | 262,144 |
 | `POST /api/uploads/batches/<batch>/files` | the file, 1 byte to 40 MB (41,943,040 bytes) |
+| `POST /api/import/batches/<batch>/videos/<video>/bytes` | one piece, 1 byte to 8 MB (8,388,608 bytes) |
+| `POST /api/import/batches/<batch>/videos`, `.../cancel` | 65,536 |
 | `POST /api/admin/import/update/preview`, `/api/admin/import/update/apply` | 2,097,152 |
 | `POST /api/admin/turns` | 524,288 |
 | `POST /api/admin/held/add-many` | 196,608 |
@@ -75,7 +77,7 @@ Every request, `GET` or `POST`, is checked first by `Handler.allowed`.
 | Group | 400 | 403 | 404 | 409 | Other |
 |---|---|---|---|---|---|
 | Event saves, favourites, download | a value is wrong | not allowed for a non-administrator | unknown event, photo or token | event changed by someone else (`/api/admin/events/`) | `415` not JSON; `500` unexpected |
-| Uploads and import | a value is wrong, or the album cannot do it now | Host or Origin | unknown batch, event or photo | none | `415`, `500`; GET routes: `503` for any other failure |
+| Uploads and import | a value is wrong, or the album cannot do it now | Host or Origin | unknown batch, event, photo or video transfer | a piece of a video starts at the wrong place; the answer has the right `offset` | `415`, `500`; GET routes: `503` for any other failure |
 | Administrator | a value is wrong (`ValueError`, `TypeError`) | wrong password; not from the home network | unknown or no longer waiting | the data changed since the page loaded; the answer text is always "The event has just been changed. Refresh the page and try again." | `401` not signed in; `415`; `429` too many wrong passwords; `503` sign-in not set up or the photo index is still being prepared; `500` |
 
 ### Sign-in cookie
@@ -464,6 +466,20 @@ Any signed-in administrator can undo a receipt in this generation, even after th
 - If `scans` is true on discovery, include `"scans":{"year":1975,"folder":"Rainy days"}` to ignore scanner dates. The year is an integer from 1000 to 9999 or null for unknown. Optional folder titles default to Old photos. Use 1–160 printable characters without slashes, backslashes or colons.
 - If `minimumMembers` is true on discovery, `"minimumMembers": 2` adds photos without names only when at least two different family members in them are named. `2` is the only value; anything else returns 400.
 - These batches do not appear in `GET /api/uploads/batches`.
+- `"media": "video"` opens a batch for videos. Without it, or with `"photo"`, the batch takes photos.
+
+### Videos in pieces
+
+Not announced yet: `hosting/videos.py` has the routes, and they answer `400` with code `off` until the album can also check and play a video. [The import contract](../../album/IMPORT.md) has every field, rule and refusal code.
+
+| Route | Answer |
+|---|---|
+| `POST /api/import/batches/<batch>/videos` | `201`, or `200` for a transfer that has already begun: `{"video": "<32 hex digits>", "state": "receiving" \| "received", "offset": <bytes on the disk>}` |
+| `POST /api/import/batches/<batch>/videos/<video>/bytes` | One piece with `Content-Range`. `202 {"state", "offset"}` |
+| `POST /api/import/batches/<batch>/videos/<video>/cancel` | `200 {"ok": true}`. The partial file is deleted. |
+
+- Who: anyone.
+- A refusal adds `code` to `error`: `offset` (`409`), `gone` (`404`), and `changed`, `space`, `size`, `kind` or `off` (`400`).
 
 ### POST /api/import/batches/<batch>/queue
 

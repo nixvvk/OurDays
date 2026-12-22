@@ -1,0 +1,413 @@
+"""A video on its way to the album (hosting/videos.py): pieces, lost connections, restarts, refusals. The bytes are
+random: nothing here looks inside a video."""
+from contextlib import closing
+import errno
+import hashlib
+import http.client
+import io
+import json
+import os
+from pathlib import Path
+import random
+import shutil
+import socket
+import sqlite3
+import tempfile
+import threading
+import time
+import tracemalloc
+import unittest
+from unittest.mock import patch
+
+from hosting import shared_edits, videos
+from hosting.shared_edits import serve
+
+NOT_A_DOCUMENT = lambda path: {'suspected': False, 'reason': ''}
+PIECE = 40_000
+VIDEO = random.Random(5).randbytes(3 * PIECE + 1234)
+
+
+class VideoTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.root = self.base / 'album'
+        self.web = self.root / 'web'
+        (self.web / 'assets').mkdir(parents=True)
+        (self.web / 'index.html').write_text('<html data-album-url="/assets/manifest.json">', encoding='utf-8')
+        (self.web / 'assets/manifest.json').write_text(json.dumps({'schema': 2, 'years': []}), encoding='utf-8')
+        self.server = None
+        self.addCleanup(self.stop)
+        self.open_album()
+        self.batch = self.new_batch()
+
+    def open_album(self):
+        self.server = serve(self.web, self.root / 'album.sqlite3', 0, hosts={'127.0.0.1'}, uploads=True)
+        self.store = self.server.uploads
+        self.store.available, self.store.ocr_function = True, NOT_A_DOCUMENT
+        self.store.videos.enabled = True
+        self.thread = threading.Thread(target=self.server.serve_forever, args=(.02,), daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        if self.server:
+            self.server.shutdown()
+            self.thread.join(timeout=10)
+            self.server.server_close()
+            self.store.close()
+            self.server = None
+
+    def restart(self):
+        self.stop()
+        self.open_album()
+
+    def ask(self, path, payload=None, headers=None, method=None):
+        with closing(http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=20)) as connection:
+            body = payload if isinstance(payload, bytes) or payload is None else json.dumps(payload).encode()
+            connection.request(method or ('GET' if payload is None else 'POST'), path, body,
+                               headers or ({} if payload is None else {'Content-Type': 'application/json'}))
+            answer = connection.getresponse()
+            return answer.status, json.loads(answer.read())
+
+    def new_batch(self, media='video', library='LIB-1'):
+        status, answer = self.ask('/api/import/batches', {'source': 'apple-photos', 'library': library, 'media': media})
+        self.assertEqual(status, 201, answer)
+        return answer['id']
+
+    def start(self, content=VIDEO, batch=None, **more):
+        said = {'client': 'v-1', 'name': 'clip.mov', 'size': len(content), 'sha256': hashlib.sha256(content).hexdigest(), **more}
+        return self.ask(f'/api/import/batches/{batch or self.batch}/videos', said)
+
+    def piece(self, video, first, content=VIDEO, length=PIECE, batch=None, said=None):
+        part = content[first:first + length]
+        return self.ask(f'/api/import/batches/{batch or self.batch}/videos/{video}/bytes', part, {
+            'Content-Type': 'application/octet-stream',
+            'Content-Range': f'bytes {first}-{first + len(part) - 1}/{len(content)}' if said is None else said})
+
+    def cancel(self, video):
+        return self.ask(f'/api/import/batches/{self.batch}/videos/{video}/cancel', {})
+
+    def send(self, video, content=VIDEO, first=0, batch=None):
+        while first < len(content):
+            status, answer = self.piece(video, first, content, batch=batch)
+            self.assertEqual(status, 202, answer)
+            first = answer['offset']
+        self.assertEqual(answer, {'state': 'received', 'offset': len(content)})
+
+    def half_a_piece(self, video, first=0):
+        """A connection that sends a part of a piece and then nothing more. The caller closes it."""
+        connection = socket.create_connection(('127.0.0.1', self.server.server_port), timeout=20)
+        self.addCleanup(connection.close)
+        head = (f'POST /api/import/batches/{self.batch}/videos/{video}/bytes HTTP/1.1\r\nHost: 127.0.0.1\r\n'
+                f'Content-Type: application/octet-stream\r\nContent-Length: {PIECE}\r\n'
+                f'Content-Range: bytes {first}-{first + PIECE - 1}/{len(VIDEO)}\r\n\r\n')
+        self.enterContext(patch.object(videos, 'BLOCK', 1000))
+        connection.sendall(head.encode() + b'\0' * (PIECE // 2))       # wrong bytes: none of them may stay
+        self.until(lambda: video in self.store.videos.turns and self.file(video).stat().st_size > first)
+        return connection
+
+    def until(self, ready):
+        for _ in range(1000):
+            if ready():
+                return
+            time.sleep(.01)
+        self.fail('It did not happen in time')
+
+    def file(self, video):
+        return self.root / f'uploads/raw/{video}.video.part'
+
+    def row(self, video):
+        with closing(self.store.connect()) as db:
+            return db.execute('SELECT * FROM video_files WHERE id=?', (video,)).fetchone()
+
+    def change(self, sql, *values):
+        with closing(self.store.connect()) as db, db:
+            db.execute(sql, values)
+
+    def refused(self, answer, code, status=400):
+        self.assertEqual((answer[0], answer[1].get('code')), (status, code), answer)
+        self.assertTrue(answer[1]['error'])
+
+    # --- the ordinary way
+
+    def test_while_videos_are_off_nothing_is_announced_or_taken(self):
+        self.store.videos.enabled = False
+        self.assertNotIn('video', self.ask('/api/import/info')[1])
+        self.refused(self.ask('/api/import/batches', {'source': 'apple-photos', 'library': 'L', 'media': 'video'}), 'off')
+        self.refused(self.start(), 'off')
+        self.refused(self.piece('0' * 32, 0), 'off')
+        self.new_batch('photo')
+
+    def test_a_video_arrives_in_pieces(self):
+        told = self.ask('/api/import/info')[1]
+        self.assertEqual(told['contract'], 2)
+        self.assertEqual({key: told['video'][key] for key in ('version', 'maxBytes', 'maxBatch', 'chunkBytes', 'formats')},
+                         {'version': 1, 'maxBytes': 4 * 1024 ** 3, 'maxBatch': 20, 'chunkBytes': 8 * 1024 ** 2, 'formats': ['mov', 'mp4', 'm4v']})
+        self.assertGreaterEqual(told['video']['freeBytes'], 0)
+        status, answer = self.start(id='D4/L0/001', rev='2026-07-04T18:30:00Z', taken='2026-07-04T20:30:00-05:00',
+                                    location='0.5000,-30.5000', seconds=62.4)
+        video = answer['video']
+        self.assertEqual((status, answer), (201, {'video': video, 'state': 'receiving', 'offset': 0}))
+        self.assertEqual(self.piece(video, 0), (202, {'state': 'receiving', 'offset': PIECE}))
+        self.assertEqual(self.start(), (200, {'video': video, 'state': 'receiving', 'offset': PIECE}))
+        self.send(video, first=PIECE)
+        self.assertEqual(self.file(video).read_bytes(), VIDEO)
+        self.assertEqual(self.start(), (200, {'video': video, 'state': 'received', 'offset': len(VIDEO)}))
+        row = self.row(video)
+        self.assertEqual((row['status'], json.loads(row['details'])), ('received', {'seconds': 62.4, 'taken': '2026-07-04T20:30:00-05:00'}))
+        with closing(self.store.connect()) as db:
+            hint = db.execute('SELECT * FROM upload_hints WHERE file=?', (video,)).fetchone()
+        self.assertEqual((hint['asset'], hint['taken'], hint['lat'], hint['lon']), ('D4/L0/001', '2026-07-04T20:30:00', .5, -30.5))
+        self.assertEqual(self.store.videos.turns, {})
+
+    def test_a_piece_out_of_place_gets_the_right_place(self):
+        video = self.start()[1]['video']
+        self.piece(video, 0)
+        for first in (0, 2 * PIECE):            # a lost answer, and a piece too early
+            answer = self.piece(video, first)
+            self.refused(answer, 'offset', 409)
+            self.assertEqual(answer[1]['offset'], PIECE)
+        self.send(video, first=PIECE)
+        self.assertEqual(self.file(video).read_bytes(), VIDEO)
+        # The answer to the last piece was lost: the album says again that it has everything.
+        self.assertEqual(self.piece(video, 3 * PIECE), (202, {'state': 'received', 'offset': len(VIDEO)}))
+
+    def test_a_refused_piece_of_full_size_still_gets_its_answer(self):
+        """The app is still sending when the album knows the answer. A closed connection would lose it."""
+        content = bytes(2 * videos.CHUNK)
+        video = self.start(content)[1]['video']
+        for _ in range(3):
+            self.refused(self.piece(video, videos.CHUNK, content, videos.CHUNK), 'offset', 409)
+
+    def test_wrong_pieces_are_refused(self):
+        video = self.start()[1]['video']
+        size = len(VIDEO)
+        for said in ('', 'bytes 0-1/2', f'bytes 1-{PIECE + 1}/{size}', f'bytes 0-{PIECE - 1}/*', f'bytes {size}-{size + PIECE - 1}/{size}'):
+            with self.subTest(said):
+                self.assertEqual(self.piece(video, 0, said=said)[0], 400)
+        self.refused(self.piece(video, 0, VIDEO + b'more'), 'changed')
+        with patch.object(videos, 'CHUNK', PIECE - 1):
+            self.assertEqual(self.piece(video, 0)[0], 400)
+        self.assertEqual(self.ask(f'/api/import/batches/{self.batch}/videos/{video}/bytes', {})[0], 415)
+        self.assertEqual(self.ask(f'/api/import/batches/{self.batch}/videos/{video}/other', {})[0], 404)
+        self.refused(self.piece(video, 0, batch='0' * 32), 'gone', 404)
+        self.assertEqual(self.row(video)['offset'], 0)
+
+    def test_the_details_of_a_video_are_checked(self):
+        for wrong in ({'client': 'a b'}, {'client': None}, {'name': ' '}, {'size': 0}, {'size': True}, {'size': '5'}, {'sha256': 'A' * 64},
+                      {'id': 'A'}, {'id': 5, 'rev': '2026-07-04T18:30:00Z'}, {'location': '95,0'}, {'taken': 'today'},
+                      {'seconds': -1}, {'seconds': '62'}, {'seconds': 10 ** 9}, {'title': 'Seaside'}):
+            with self.subTest(wrong):
+                self.assertEqual(self.start(**wrong)[0], 400)
+        self.assertEqual(self.ask(f'/api/import/batches/{self.batch}/videos', b'{"seconds": NaN}', {'Content-Type': 'application/json'})[0], 400)
+        self.assertEqual(self.start(batch='0' * 32)[0], 404)
+        self.assertEqual(list((self.root / 'uploads/raw').iterdir()), [])
+
+    # --- when something breaks
+
+    def test_a_restart_in_the_middle_of_a_piece(self):
+        video = self.start()[1]['video']
+        self.piece(video, 0)
+        self.half_a_piece(video, PIECE).close()
+        self.restart()
+        self.assertEqual(self.start(), (200, {'video': video, 'state': 'receiving', 'offset': PIECE}))
+        self.send(video, first=PIECE)
+        self.assertEqual(self.file(video).read_bytes(), VIDEO)
+
+    def test_a_phone_that_comes_back_does_not_wait_for_its_old_connection(self):
+        video = self.start()[1]['video']
+        old = self.half_a_piece(video)
+        self.send(video)
+        old.sendall(b'\0' * (PIECE - PIECE // 2))           # it wakes up, too late
+        self.assertIn(b' 400 ', old.recv(100))
+        self.assertEqual(self.file(video).read_bytes(), VIDEO)
+
+    def test_a_changed_file_needs_a_new_client_id(self):
+        video = self.start()[1]['video']
+        other = VIDEO[:-1] + b'?'
+        self.refused(self.start(other), 'changed')
+        self.refused(self.start(VIDEO + b'?'), 'changed')
+        status, answer = self.start(other, client='v-2')
+        self.assertEqual(status, 201)
+        self.assertNotEqual(answer['video'], video)
+
+    def test_two_apps_at_once(self):
+        answers = []
+        apps = [threading.Thread(target=lambda: answers.append(self.start())) for _ in range(6)]
+        for app in apps: app.start()
+        for app in apps: app.join()
+        self.assertEqual(sorted(status for status, _ in answers), [200] * 5 + [201])
+        self.assertEqual(len({answer['video'] for _, answer in answers}), 1)
+        # The same video from a second library travels on its own. Nobody waits for the other's connection.
+        second = self.new_batch(library='LIB-2')
+        mine, theirs = answers[0][1]['video'], self.start(batch=second)[1]['video']
+        self.assertNotEqual(mine, theirs)
+        senders = [threading.Thread(target=self.send, args=(mine,)), threading.Thread(target=self.send, args=(theirs, VIDEO, 0, second))]
+        for sender in senders: sender.start()
+        for sender in senders: sender.join()
+        self.assertEqual(self.file(mine).read_bytes(), self.file(theirs).read_bytes())
+        self.assertEqual((self.row(mine)['status'], self.row(theirs)['status']), ('received', 'received'))
+
+    def test_a_copy_costs_no_upload_and_the_answer_does_not_tell_why(self):
+        video = self.start()[1]['video']
+        self.send(video)
+        for number, status in enumerate(('received', *videos.SETTLED)):
+            self.change('UPDATE video_files SET status=? WHERE id=?', status, video)
+            code, answer = self.start(client=f'copy-{number}')
+            with self.subTest(status):
+                if status == 'received':        # not checked yet: nobody knows whether those bytes are right
+                    self.assertEqual(answer['state'], 'receiving')
+                    self.cancel(answer['video'])
+                    continue
+                self.assertEqual((code, answer), (201, {'video': answer['video'], 'state': 'received', 'offset': len(VIDEO)}))
+                self.assertFalse(self.file(answer['video']).exists())
+                self.assertEqual(self.row(answer['video'])['status'], 'removed' if status in ('removed', 'deleted') else 'duplicate')
+        self.change('DELETE FROM video_files')
+        self.change("INSERT INTO removed_photos(id,sha,at) VALUES('upload-x',?,'')", hashlib.sha256(VIDEO).hexdigest())
+        self.assertEqual(self.start()[1]['state'], 'received')
+
+    def test_a_full_disk_stops_videos_and_the_transfer_continues_later(self):
+        def free(amount):
+            return patch.object(videos.shutil, 'disk_usage', return_value=shutil._ntuple_diskusage(0, 0, amount))
+        needed = videos.RESERVE + len(VIDEO) + 62 * videos.COPY_RATE
+        with free(needed - 1):
+            self.refused(self.start(seconds=62), 'space')
+        self.assertEqual(list((self.root / 'uploads/raw').iterdir()), [])
+        with free(needed):
+            video = self.start(seconds=62)[1]['video']
+            # The next video must also leave room for the rest of this one and for its copy.
+            self.assertEqual(self.ask('/api/import/info')[1]['video']['freeBytes'], 0)
+            self.refused(self.start(client='v-2', seconds=1), 'space')
+        with free(videos.RESERVE_LATE):
+            self.refused(self.piece(video, 0), 'space')
+        with patch.object(videos.os, 'fsync', side_effect=OSError(errno.ENOSPC, 'No space left on device')):
+            self.refused(self.piece(video, 0), 'space')
+        self.assertEqual(self.row(video)['offset'], 0)
+        self.send(video)
+        self.assertEqual(self.file(video).read_bytes(), VIDEO)
+
+    # --- batches and limits
+
+    def test_a_batch_takes_one_kind(self):
+        photos = self.new_batch('photo')
+        self.refused(self.start(batch=photos), 'kind')
+        self.refused(self.ask(f'/api/uploads/batches/{self.batch}/files', b'photo', {'X-Upload-Id': 'p-1'}), 'kind')
+        older = self.ask('/api/import/batches', {'source': 'apple-photos', 'library': 'L'})[1]['id']
+        self.refused(self.start(batch=older), 'kind')
+        for wrong in ('both', None, 1):
+            self.assertEqual(self.ask('/api/import/batches', {'source': 'apple-photos', 'library': 'L', 'media': wrong})[0], 400)
+        self.change('UPDATE upload_batches SET published=1 WHERE id=?', self.batch)
+        self.assertEqual(self.start()[0], 400)
+
+    def test_limits(self):
+        self.refused(self.start(size=videos.MAX_BYTES + 1), 'size')
+        self.change("INSERT INTO settings VALUES('video.maxBytes',?,'')", str(len(VIDEO) - 1))
+        self.assertEqual(self.ask('/api/import/info')[1]['video']['maxBytes'], len(VIDEO) - 1)
+        self.refused(self.start(), 'size')
+        self.change("DELETE FROM settings WHERE key='video.maxBytes'")
+        for number in range(videos.MAX_BATCH):
+            self.assertEqual(self.start(client=f'n-{number}')[0], 201)
+        self.assertEqual(self.start()[0], 400)
+        self.assertEqual(self.start(client='n-0')[0], 200)
+
+    def test_cancel_removes_the_bytes_also_while_they_arrive(self):
+        video = self.start(id='D4/L0/001', rev='2026-07-04T18:30:00Z')[1]['video']
+        old = self.half_a_piece(video)
+        self.assertEqual(self.cancel(video), (200, {'ok': True}))
+        old.sendall(b'\0' * (PIECE - PIECE // 2))
+        self.assertIn(b' 400 ', old.recv(100))
+        self.assertIsNone(self.row(video))
+        if os.name != 'nt':                     # Windows keeps it until the next start of the album
+            self.assertFalse(self.file(video).exists())
+        self.refused(self.piece(video, 0), 'gone', 404)
+        self.refused(self.cancel(video), 'gone', 404)
+        with closing(self.store.connect()) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM upload_hints').fetchone()[0], 0)
+        whole = self.start()[1]['video']
+        self.send(whole)
+        self.assertEqual(self.cancel(whole)[0], 400)
+        self.assertTrue(self.file(whole).exists())
+
+    def test_a_transfer_without_new_bytes_is_deleted_after_seven_days(self):
+        old, fresh, done = (self.start(client=name)[1]['video'] for name in ('old', 'fresh', 'done'))
+        self.send(done)
+        for video, days in ((old, 7.01), (fresh, 6.9), (done, 30)):
+            self.change('UPDATE video_files SET touched=? WHERE id=?', time.time() - days * 86400, video)
+        self.start(client='next')
+        self.refused(self.piece(old, 0), 'gone', 404)
+        self.assertFalse(self.file(old).exists())
+        self.assertEqual(self.piece(fresh, 0)[0], 202)
+        self.assertTrue(self.file(done).exists())
+
+    def test_a_start_puts_rows_and_files_in_order(self):
+        kept, short, lost = (self.start(client=name)[1]['video'] for name in ('kept', 'short', 'lost'))
+        for video in (kept, short, lost):
+            self.piece(video, 0)
+        self.stop()
+        os.truncate(self.file(short), PIECE - 1)
+        self.file(lost).unlink()
+        orphan, other = self.file('f' * 32), self.root / 'uploads/raw/notes.video.part'
+        orphan.write_bytes(b'x')
+        other.write_bytes(b'x')
+        self.open_album()
+        self.assertFalse(orphan.exists())
+        self.assertTrue(other.exists(), 'not a name of ours')
+        self.refused(self.piece(short, PIECE), 'gone', 404)
+        self.refused(self.piece(lost, PIECE), 'gone', 404)
+        self.send(kept, first=PIECE)
+        self.file(self.start(client='gone')[1]['video']).unlink()       # while the album runs
+        self.refused(self.piece(self.start(client='gone')[1]['video'], 0), 'gone', 404)
+        self.assertEqual(self.start(client='gone')[0], 201)
+
+    # --- the rest of the album
+
+    def test_memory_stays_small(self):
+        size = videos.CHUNK
+
+        class Endless(io.RawIOBase):
+            largest = 0
+
+            def read(self, count=-1):
+                Endless.largest = max(Endless.largest, count)
+                return bytes(count)
+        video = self.start(size=3 * size)[1]['video']
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        for first in (0, size, 2 * size):
+            self.store.videos.receive(self.batch, video, f'bytes {first}-{first + size - 1}/{3 * size}', Endless(), size)
+        self.assertLess(tracemalloc.get_traced_memory()[1], 2 * 1024 ** 2)
+        self.assertEqual(Endless.largest, videos.BLOCK)
+        self.assertEqual(self.row(video)['status'], 'received')
+
+    def test_an_older_album_gets_the_table_and_an_older_version_refuses_the_new_database(self):
+        path = self.root / 'older.sqlite3'
+        with patch.object(shared_edits, 'SCHEMA_VERSION', 17):
+            shared_edits.Store(self.web, path)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertFalse(db.execute("SELECT 1 FROM sqlite_master WHERE name='video_files'").fetchone())
+        shared_edits.Store(self.web, path)
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 18)
+            self.assertEqual(db.execute('SELECT count(*) FROM video_files').fetchone()[0], 0)
+        with patch.object(shared_edits, 'SCHEMA_VERSION', 17), self.assertRaisesRegex(RuntimeError, 'database version 18'):
+            shared_edits.Store(self.web, path)
+
+    def test_a_backup_does_not_promise_bytes_it_does_not_have(self):
+        open_, ready = self.start(id='A', rev='2026-07-04T18:30:00Z')[1]['video'], self.start(client='v-2')[1]['video']
+        self.change("UPDATE video_files SET status='ready' WHERE id=?", ready)
+        disk = self.base / 'disk'
+        disk.mkdir()
+        self.server.backup.family_path = Path(__file__).resolve().parent / 'fixtures/lantern-bay-family.json'
+        self.server.backup.set_folder(str(disk))
+        result = self.server.backup.run()
+        self.assertTrue(result['ok'], result)
+        mark = json.loads((disk / 'album-backup/ALBUM-BACKUP.json').read_text(encoding='utf-8'))
+        with closing(sqlite3.connect(disk / 'album-backup/database' / mark['database'])) as db:
+            self.assertEqual(db.execute('SELECT id FROM video_files').fetchall(), [(ready,)])
+            self.assertEqual(db.execute('SELECT count(*) FROM upload_hints').fetchone()[0], 0)
+        self.assertEqual(self.row(open_)['status'], 'receiving', 'the album itself goes on')
+
+
+if __name__ == '__main__':
+    unittest.main()
