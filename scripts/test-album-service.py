@@ -747,26 +747,7 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
         empty_family = self.base / "empty-family.json"
         write(empty_family, dict(read(FAMILY), members=[]))
 
-        def prepare_empty(root, https):
-            release = self.release("first")
-            with (release / "album/home_album.py").open("a", encoding="utf-8") as file:
-                file.write("""
-original = build
-def build(*args, **kwargs):
-    from hosting import shared_edits
-    kwargs['document_check'] = lambda p: {'suspected': False, 'reason': ''}
-    server, facts = original(*args, **kwargs)
-    if not facts['admins']:
-        stamp = shared_edits.now()
-        with server.store.connect() as con:
-            con.execute('INSERT INTO admins VALUES(?,?,?,?,?)',
-                        ('tester', 'Tester', shared_edits.hash_password('fictional-test-only'), stamp, stamp))
-        facts['admins'] = ['Tester']
-    return server, facts
-""")
-            return release
-
-        manager.install(self.root, self.config, empty_family, False, prepare_empty, self.start)
+        manager.install(self.root, self.config, empty_family, False, self.prepare_empty, self.start)
         service = manager.Manager(self.root)
         service.pause()
         service.request("exit")
@@ -786,6 +767,46 @@ def build(*args, **kwargs):
         with patch("builtins.input", return_value="ERASE"):
             self.assertTrue(erase(service))
         self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_install_without_a_settings_file_makes_a_new_album(self):
+        with self.assertRaisesRegex(RuntimeError, "--family"):
+            manager.install(self.root, self.config, self.base / "gone.json", False, self.prepare_empty, self.start)
+        self.assertFalse(self.root.exists() or self.folder.exists())
+        manager.install(self.root, self.config, None, False, self.prepare_empty, self.start)
+        self.assertFalse((self.root / "initial.json").exists())
+        kept = read(self.folder / "family.json")
+        self.assertEqual((kept["members"], kept["homes"], kept["site"]["title"]["en"]), ([], [], "Our Days"))
+        # The next start reads the album's own file, as for every installed album.
+        service = manager.Manager(self.root)
+        service.pause()
+        service.activate("first")
+        self.assertEqual(read(self.folder / "family.json"), kept)
+
+    def test_install_uses_the_checkouts_settings_file_only_when_it_exists(self):
+        import runpy
+        cli = ROOT / "scripts/album-service.py"
+        checkout = self.base / "checkout"
+        config = checkout / "album/config/family.json"
+        config.parent.mkdir(parents=True)
+        named = self.base / "gone.json"
+
+        def chosen(*flags):
+            with (patch.object(manager, "install", side_effect=StopIteration) as install,
+                  patch.object(Path, "home", return_value=self.base),
+                  patch.object(sys, "argv", [str(cli), "install", "--port", str(self.port), *flags]),
+                  patch("os.umask"), patch("os.geteuid", return_value=1000, create=True),
+                  patch.object(sys, "path", sys.path.copy())):
+                main = runpy.run_path(str(cli))["main"]
+                main.__globals__["SOURCE"] = checkout
+                main.__globals__["listener"] = lambda args, parser: self.config
+                with self.assertRaises(StopIteration):
+                    main()
+            return install.call_args.args[2]
+
+        self.assertIsNone(chosen())
+        self.assertEqual(chosen("--family", str(named)), named)
+        write(config, read(FAMILY))
+        self.assertEqual(chosen(), config)
 
     def test_retire_with_wal_sidecars_and_uncheckpointed_backup_proof(self):
         import hashlib
@@ -880,6 +901,25 @@ def build(*args, **kwargs):
             server.backup.set_folder(str(destination))
             if not server.backup.run()['ok']:
                 raise RuntimeError("Backup failed")
+    return server, facts
+""")
+        return release
+
+    def prepare_empty(self, root, https):
+        release = self.release("first")
+        with (release / "album/home_album.py").open("a", encoding="utf-8") as file:
+            file.write("""
+original = build
+def build(*args, **kwargs):
+    from hosting import shared_edits
+    kwargs['document_check'] = lambda p: {'suspected': False, 'reason': ''}
+    server, facts = original(*args, **kwargs)
+    if not facts['admins']:
+        stamp = shared_edits.now()
+        with server.store.connect() as con:
+            con.execute('INSERT INTO admins VALUES(?,?,?,?,?)',
+                        ('tester', 'Tester', shared_edits.hash_password('fictional-test-only'), stamp, stamp))
+        facts['admins'] = ['Tester']
     return server, facts
 """)
         return release

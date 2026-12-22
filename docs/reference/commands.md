@@ -54,7 +54,7 @@ Starts the lasting family album on this computer: the service and the pages, kep
 | Form or option | Meaning |
 |---|---|
 | `home_album.py` | Start the album. The first start makes it and asks for an administrator in a terminal. |
-| `--family FILE` | The family settings file. Default `config/family.json`. A missing file stops the program. |
+| `--family FILE` | The family settings file. A missing file stops the program. Without the option: `config/family.json`, then the album folder's own `family.json`, then built-in settings for a new album (see [settings](settings.md#which-file-is-used)). |
 | `--folder DIR` | The album folder. Default `OurDaysAlbum` in the home folder. A folder that holds other files and no album is refused. |
 | `--port N` | Listening port. Default 8770. |
 | `--this-computer-only` | Bind 127.0.0.1 only. |

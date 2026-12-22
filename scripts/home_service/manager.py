@@ -303,8 +303,8 @@ def install(root, config, family, boot, prepare=stage, register=native.register)
     if (root.exists() or folder.exists() or root in folder.parents or folder in root.parents
             or root == folder or SOURCE in folder.parents or folder == SOURCE):
         raise RuntimeError("Use a new private album folder outside the checkout")
-    if not family.is_file():
-        raise RuntimeError("Prepare family.json first (album/SETUP.md)")
+    if family is not None and not family.is_file():
+        raise RuntimeError(f"{family}: not found. Check --family, or leave it out to start without a settings file")
     root.mkdir(mode=0o700)
     # Nothing has been registered or written into the album yet. Move a
     # failed stage aside so the exact same install command is safe to repeat.
@@ -318,12 +318,13 @@ def install(root, config, family, boot, prepare=stage, register=native.register)
         write(root / "registration.json", {"python": sys._base_executable, "boot": boot})
         shutil.copyfile(release / "scripts/home_service/host.py", root / "host.py")
         setup = root / "initial.json"
-        shutil.copyfile(family, setup)
+        if family is not None:
+            shutil.copyfile(family, setup)
         try:
             subprocess.run([read(release / "python.json"), "-I", "-B",
                             str(release / "scripts/home_service/runner.py"), "--setup"], check=True)
         finally:
-            setup.unlink()
+            setup.unlink(missing_ok=True)
         manager = Manager(root)
         manager.request("pause")
         register(root, sys._base_executable, boot)

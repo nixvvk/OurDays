@@ -4,8 +4,8 @@ This starts a family album on a computer at home. Phones, computers and the TV o
 
 **Try it first.** For a temporary fictional album only, run `python3 scripts/try-demo.py --install` from the repository root (`py scripts\try-demo.py --install` on Windows). This installs the declared image packages temporarily. Stop with Ctrl+C. For a persistent family album, choose how it should start **before** creating any album folder:
 
-- **Automatic background service (starts at sign-in or boot):** Prepare `config/family.json` ([Step 2](#2-describe-your-family)), then go directly to [Start Our Days automatically](../docs/Home-service.md) and run `python3 scripts/album-service.py install` from the repository root. **Do not run `home_album.py` first** — `album-service.py install` provisions its own isolated runtime and readers and refuses an existing non-empty `OurDaysAlbum` folder.
-- **Foreground manual run (start and stop in a terminal):** Follow Steps 1–3 below (`setup_readers.py`, `config/family.json`, then `home_album.py`).
+- **Automatic background service (starts at sign-in or boot):** Prepare `config/family.json` if you want one ([Step 2](#2-describe-your-family)), then go directly to [Start Our Days automatically](../docs/Home-service.md) and run `python3 scripts/album-service.py install` from the repository root. **Do not run `home_album.py` first** — `album-service.py install` provisions its own isolated runtime and readers and refuses an existing non-empty `OurDaysAlbum` folder.
+- **Foreground manual run (start and stop in a terminal):** Follow Steps 1–3 below (`setup_readers.py`, `config/family.json` if you want one, then `home_album.py`).
 
 **Before signing in**, use the loopback address on the album computer or a trusted HTTPS endpoint. The default uses unencrypted HTTP. [Built-in HTTPS](#built-in-https) is optional. A person on the network may see passwords or photos. Keep this on a trusted network, with no public port.
 
@@ -78,6 +78,8 @@ Optional: install ffmpeg to save highlights as videos. It comes with ffprobe; th
 After adding Tesseract or ffmpeg, repeat setup and restart the album. Check **Admin → Is everything ready?** before importing. If a reader fails, the album still starts. A failed privacy reader keeps new uploads waiting. Without OCR, text is unchecked even though the visual and screenshot checks can still run. The server works offline after setup. To repair an installation repeat setup from this same virtual environment, then restart.
 
 ## 2. Describe your family
+
+**You can skip this step.** A new album starts without a settings file, with the name "Our Days", no people and no homes. Add them later on the admin page. Without a home the album cannot tell a trip from a week at home, so add it before the first import. Write the file when you prefer to prepare everything first, or when you need a setting that only the file has.
 
 ```sh
 test -e config/family.json || cp config/family.example.json config/family.json
@@ -163,7 +165,7 @@ After an admin edit, press **Up** from the years, go left to **Refresh** and pre
 
 - **Start again after a restart of the computer:** the same command as in step 3. To start it automatically, run that command from your system's own start-up mechanism (a launchd agent on a Mac, a systemd unit on Linux, Task Scheduler on Windows). The system's ordinary stop signal stops it cleanly, as Ctrl+C does.
 - **Update** — Verify a restorable backup, record the installed revision, stop the album and check for uncommitted changes. For an unmodified main checkout use `git pull --ff-only`. Review dependency changes. Restart with the same folder and family file and repeat [the checks](../docs/Agent-setup.md#3-check-the-installation). Managed hosts use their administrator’s procedure.
-- **Change the family file:** edit `config/family.json`, then stop and start the album. One exception: once you have changed the album's name or the family members on the admin page, the album goes by what you set there, and later edits of that part of the file have no effect. Keep changing it on the admin page.
+- **Change the family file:** edit `config/family.json`, then stop and start the album. Without that file the album uses its own copy, `family.json` in the album folder. One exception: once you have changed the album's name or the family members on the admin page, the album goes by what you set there, and later edits of that part of the file have no effect. Keep changing it on the admin page.
 - **Another administrator, or a forgotten password:** `.venv/bin/python home_album.py add-admin NAME`, in a terminal (add `--folder DIR` if you used a custom album folder). It takes effect at once, also while the album runs. Without a terminal, give the password twice on standard input, one per line.
 - **Another place for the album:** `--folder DIR`, a new or empty folder. **Another port:** `--port 8771`. **This computer only:** `--this-computer-only`. Pass the same options when restarting the album; for `add-admin`, only `--folder DIR` applies.
 

@@ -23,7 +23,7 @@ The family settings file is one JSON file that says who is in the family, where 
 
 | Program | Used file |
 |---|---|
-| `home_album.py` | The file given with `--family`, default `config/family.json`. A missing file stops it. It never falls back to the example. |
+| `home_album.py`, and `album-service.py install` for a new album | First match: the file given with `--family` (a missing one stops the start); `config/family.json` when it exists; `<album folder>/family.json` from an earlier start; for a new album, built-in settings: the title "Our Days", the caption "Family album", English and Ukrainian, no members, no homes. An album whose settings are gone stops and asks for `--family`. It never falls back to the example. |
 | `local_album.py` | The file given with `--family`, default the example family. |
 | Any other program that calls `album_config.load()` without a path | The file named by `ALBUM_CONFIG`, else `config/family.json`, else the example family. |
 | The album service started from a checkout | `<web folder>/family-settings.json` (written by the page build), else `config/family.json`, else the example family. |

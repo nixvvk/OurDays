@@ -107,7 +107,10 @@ def run():
     if setup:
         config["this_computer_only"] = True
     family = folder / "family.json"
-    server, facts = home_album.build(folder, ROOT / "initial.json" if setup else family, **config)
+    if setup:
+        # The installer leaves a copy of the family's file here. Without one a new album starts with built-in settings.
+        family = ROOT / "initial.json" if (ROOT / "initial.json").is_file() else None
+    server, facts = home_album.build(folder, family, **config)
     try:
         if setup:
             if not facts["admins"]:
