@@ -2,6 +2,7 @@
 administrator allow a video or set it aside. An allowed video is `ready`; `video_places.py` puts it into an event.
 
 A video waits because the check of its pictures holds it, or because nobody has said who is in it (`awaitPeople`).
+The page counts those whose import asked for two family members (`FEW`), and lists them only when somebody asks.
 
 A decision is one step, with the receipt `details.held` in the form of a held photo: `batch` names the step and `as` is
 the status before it. `UploadStore.held_return` takes a step back, for photos and videos. The files of a video that was
@@ -27,9 +28,11 @@ except ImportError:
 PAGE = 12
 ASIDE_DAYS = 30                             # to undo; the page says this number too
 # An import can ask for two family members in each video. Its videos without names wait for the names, not for a decision.
+# An administrator can still add them: the list shows them after all others when the page asks.
 FEW = """status='similar' AND json_type(details,'$.awaitPeople') IS NOT NULL AND
     EXISTS(SELECT 1 FROM upload_batches b WHERE b.id=video_files.batch AND json_extract(b.payload,'$.import.minimumMembers')>1)"""
-HELD = f"status IN ('similar','document') AND NOT ({FEW})"
+ALL = "status IN ('similar','document')"
+HELD = f"{ALL} AND NOT ({FEW})"
 # Only the names are missing: the check found nothing, and it is no copy of a hidden video. The page can add many of these at once.
 UNNAMED = """(status='similar' AND json_type(details,'$.awaitPeople') IS NOT NULL AND json_type(details,'$.likeHidden') IS NULL
     AND coalesce(json_extract(details,'$.privacy'),'')='clear' AND coalesce(json_extract(details,'$.date'),'')!='')"""
@@ -41,13 +44,15 @@ def waiting(db):
     return db.execute(f'SELECT count(*) FROM video_files WHERE {HELD}').fetchone()[0]
 
 
-def listed(uploads, members, offset=0):
-    """What waits, and the last step that can be undone. What needs a careful look comes first, then the oldest."""
+def listed(uploads, members, offset=0, few=False):
+    """What waits, and the last step that can be undone. What needs a careful look comes first, then the oldest. With `few`
+    also the videos that wait for two family members, after all others."""
     with closing(uploads.connect()) as db:
         total = waiting(db)
-        offset = max(0, min(offset, total - 1)) // PAGE * PAGE
-        rows = db.execute(f'SELECT id,batch,status,details,{UNNAMED} unnamed FROM video_files WHERE {HELD} ORDER BY unnamed,rowid LIMIT ? OFFSET ?', (PAGE, offset)).fetchall()
-        few = db.execute(f'SELECT count(*) FROM video_files WHERE {FEW}').fetchone()[0]
+        two = db.execute(f'SELECT count(*) FROM video_files WHERE {FEW}').fetchone()[0]
+        offset = max(0, min(offset, total + (two if few else 0) - 1)) // PAGE * PAGE
+        rows = db.execute(f"""SELECT id,batch,status,details,{UNNAMED} unnamed,({FEW}) few FROM video_files WHERE {ALL if few else HELD}
+            ORDER BY few,unnamed,rowid LIMIT ? OFFSET ?""", (PAGE, offset)).fetchall()
         senders = {batch: uploads.import_sender(json.loads(said).get('import', {}), members) for batch in {row['batch'] for row in rows}
                    for said, in db.execute('SELECT payload FROM upload_batches WHERE id=?', (batch,))}
         last = db.execute("""SELECT json_extract(details,'$.held.batch') step,count(*) videos,sum(status!='dismissed') allowed FROM video_files
@@ -56,15 +61,15 @@ def listed(uploads, members, offset=0):
     for row in rows:
         said, base = json.loads(row['details']), f"/api/admin/held-media/{row['id']}/"
         cards.append({'id': row['id'], 'sender': senders.get(row['batch']), 'date': said.get('date', ''), 'seconds': said.get('seconds', 0),
-                      'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear', 'likeHidden': bool(said.get('likeHidden')), 'unnamed': bool(row['unnamed']),
+                      'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear', 'likeHidden': bool(said.get('likeHidden')), 'unnamed': bool(row['unnamed']), 'few': bool(row['few']),
                       'found': said.get('found', []), 'preview': base + 'preview', 'play': f"/api/admin/upload-media/{row['id']}/play"})
-    return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'few': few, 'last': dict(last) if last else None}
+    return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'few': two, 'last': dict(last) if last else None}
 
 
 def picture(uploads, ident, at):
     """The JPEG of one picture that held the video. It is made now and not kept."""
     with closing(uploads.connect()) as db:
-        row = db.execute(f'SELECT details FROM video_files WHERE id=? AND {HELD}', (ident,)).fetchone()
+        row = db.execute(f'SELECT details FROM video_files WHERE id=? AND {ALL}', (ident,)).fetchone()
     play = uploads.videos.target(ident, 'play')
     if not row or at not in [item['at'] for item in json.loads(row['details']).get('found', [])] or not play.is_file():
         raise LookupError(GONE)
@@ -109,7 +114,7 @@ def decide(uploads, action, ident, checked=False, date=''):
     step = 'held-' + dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
     with uploads.lock, closing(uploads.connect()) as db, db:
         db.execute('BEGIN IMMEDIATE')
-        row = db.execute(f'SELECT status,sha256,details FROM video_files WHERE id=? AND {HELD}', (ident,)).fetchone()
+        row = db.execute(f'SELECT status,sha256,details FROM video_files WHERE id=? AND {ALL}', (ident,)).fetchone()
         if not row:
             raise LookupError(GONE)
         details = json.loads(row['details'])
@@ -163,7 +168,7 @@ def route(handler, admin, method, path, payload, headers):
         return handler.reply(404, {'error': 'Not found'}, headers)
     if method == 'GET' and path == '/api/admin/videos/held':
         offset = asked.get('offset', ['0'])[0]
-        return handler.reply(200, listed(uploads, admin.store.site_settings()['members'], int(offset) if re.fullmatch('[0-9]{1,6}', offset) else 0), headers)
+        return handler.reply(200, listed(uploads, admin.store.site_settings()['members'], int(offset) if re.fullmatch('[0-9]{1,6}', offset) else 0, asked.get('few') == ['1']), headers)
     if method == 'GET' and frame:
         at = asked.get('at', [''])[0]
         body = picture(uploads, frame[1], float(at) if re.fullmatch(r'\d{1,6}(\.\d{1,3})?', at) else -1)

@@ -38,8 +38,8 @@ class Reviewing(VideoAlbum):
     def decide(self, action, video, **more):
         return self.admin('/api/admin/videos/decide', {'action': action, 'video': video, **more})
 
-    def waiting(self):
-        status, answer = self.admin('/api/admin/videos/held')
+    def waiting(self, asked=''):
+        status, answer = self.admin('/api/admin/videos/held' + asked)
         self.assertEqual(status, 200, answer)
         return answer
 
