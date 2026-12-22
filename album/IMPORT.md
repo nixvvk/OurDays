@@ -197,7 +197,7 @@ Homes and distances come from the family settings, stored in the service with `s
 
 ## Videos
 
-**Built, but not announced yet.** The album refuses all of this with code `off` until it can place a video into an event. An app sends videos only when `GET /api/import/info` has the field `video`. An older album refuses unknown fields.
+**Built, but not announced yet.** The album refuses all of this with code `off` until videos are switched on (P5-R3). An app sends videos only when `GET /api/import/info` has the field `video`. An older album refuses unknown fields.
 
 ```json
 "video": {"version": 1, "maxBytes": 4294967296, "maxBatch": 20, "chunkBytes": 8388608,
@@ -276,6 +276,8 @@ The code of an `error`:
 - `format`: not a MOV or MP4 video of at least half a second. `unreadable`: the video is damaged. `failed`: three tries to make its copy did not work on this computer, which can be too slow or have too little memory. The app does not send these files again by itself.
 
 Finish and the background queue take the same request as for photos, and the list keeps the name `photos`. Both answer `400` while a video of the batch is still `receiving`. Finish also waits for the checks. The queue takes the batch as soon as every video has arrived and finishes it after the checks. A batch that was finished or queued takes no more videos.
+
+**Where a video goes.** At finish, each `ready` video goes into an event by the rules for photos ("What the album does at finish"). The answer has the same counts and `events`. A video without names (`recognize`) counts as `waiting` and stays out of sight. A video that an administrator allows after finish goes into its event by itself, with the people that finish named. Two copies that waited together become one video.
 
 ### The progress of a run with videos
 

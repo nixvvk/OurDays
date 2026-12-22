@@ -1,0 +1,126 @@
+"""Put videos into events. A video goes where the album would put a photo of the same time and place: `auto_groups`
+chooses the event and `_into_events` writes it, for both. Nothing is regrouped, so an event that a person changed keeps
+its title, dates, kind and cover.
+
+`finish` places what is ready. What an administrator allows later is placed by the worker of `videos.py`.
+"""
+from contextlib import closing
+import json
+
+try:
+    from . import error_log, uploads as photos
+except ImportError:
+    import error_log
+    import uploads as photos
+
+LATE = """FROM video_files f JOIN upload_batches b ON b.id=f.batch WHERE f.status='ready' AND b.published=1
+    AND json_extract(b.payload,'$.discarded') IS NULL AND json_type(f.details,'$.asked') IS NOT NULL"""
+
+
+def remember(db, batch, asked):
+    """Keep who is in each video, also for one that waits for a decision."""
+    for row in db.execute("SELECT id,client,details FROM video_files WHERE batch=? AND status IN ('ready','similar','document')", (batch,)).fetchall():
+        details = json.loads(row['details'])
+        if row['client'] in asked and 'asked' not in details:
+            details['asked'] = {key: asked[row['client']][key] for key in ('members', 'pet', 'recognize')}
+            db.execute('UPDATE video_files SET details=? WHERE id=?', (json.dumps(details), row['id']))
+
+
+def settle(db, batch):
+    """Take out what does not go into an event now. Returns the ids whose files are of no use any more."""
+    gone = []
+    for row in db.execute("SELECT * FROM video_files WHERE batch=? AND status='ready' ORDER BY rowid", (batch,)).fetchall():
+        details = json.loads(row['details'])
+        if 'asked' not in details:
+            continue
+        # Two copies that were held at the same time can both be allowed.
+        twin = db.execute("""SELECT id FROM video_files WHERE sha256=? AND size=? AND id!=? AND (status='published' OR
+            status='ready' AND batch=? AND rowid<(SELECT rowid FROM video_files WHERE id=?) AND json_type(details,'$.asked') IS NOT NULL)
+            ORDER BY rowid LIMIT 1""", (row['sha256'], row['size'], row['id'], batch, row['id'])).fetchone()
+        if db.execute('SELECT 1 FROM removed_photos WHERE sha=?', (row['sha256'],)).fetchone():
+            status = 'removed'
+        elif twin:
+            status = 'duplicate'
+            details['duplicateOf'] = twin['id']
+        elif details['asked']['recognize']:
+            status = 'similar'                      # nobody has said who is in it, so it waits, out of sight
+            details['awaitPeople'] = True
+        else:
+            continue
+        if status != 'similar':
+            gone.append(row['id'])
+        db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', (status, json.dumps(details), row['id']))
+    return gone
+
+
+def item(row, spec, names, nowhere):
+    """One video as an event lists it."""
+    details, base = json.loads(row['details']), f"/api/upload-media/{row['id']}/"
+    return {'src': base + 'full', 'preview': base + 'preview', 'thumb': base + 'thumb', 'media': 'video', 'play': base + 'play',
+            **{key: details[key] for key in ('seconds', 'width', 'height', 'lat', 'lon') if key in details},
+            'id': 'upload-' + row['id'], 'date': details['date'], 'people': [names[member] for member in details['asked']['members']],
+            'selections': [], 'country': spec['place'] or nowhere, 'place': spec['place'],
+            **({'pet': True} if details['asked']['pet'] else {})}
+
+
+def place(uploads, batch):
+    """Put the ready videos of one batch into events. The caller holds `uploads.lock`. Each is placed once."""
+    with closing(uploads.connect()) as db, db:
+        db.execute('BEGIN IMMEDIATE')
+        gone = settle(db, batch)
+    for ident in gone:
+        uploads.videos.remove_files(ident)
+    ready = "SELECT * FROM video_files WHERE batch=? AND status='ready' AND json_type(details,'$.asked') IS NOT NULL ORDER BY rowid"
+    with closing(uploads.connect()) as db:
+        rows = db.execute(ready, (batch,)).fetchall()
+        spec = json.loads(db.execute('SELECT payload FROM upload_batches WHERE id=?', (batch,)).fetchone()[0])
+    if not rows:
+        return
+    off = set()
+    for attempt in range(6):
+        inferred, items = set(), [item(row, spec, photos.MEMBERS, photos.NO_LOCATION) for row in rows]
+        # A new trip has the tag of its batch in its id, so what is allowed later needs a tag of its own.
+        groups = uploads.auto_groups([dict(video) for video in items], rows[0]['id'], off, inferred=inferred)
+        try:
+            with closing(uploads.connect()) as db, db:
+                db.execute('BEGIN IMMEDIATE')
+                if [row['id'] for row in db.execute(ready, (batch,))] != [row['id'] for row in rows]:
+                    raise ValueError('The videos of this import have changed. Finish it again.')
+                before = {event['id']: event for event in uploads.events(db)}
+                told = uploads._into_events(db, spec, items, groups, before, inferred=inferred)
+                db.executemany("UPDATE video_files SET status='published' WHERE id=?", [(row['id'],) for row in rows])
+                spec['import']['newEvents'] = sorted(set(spec['import'].get('newEvents', [])) | {event['id'] for event in told} - set(before))
+                db.execute('UPDATE upload_batches SET payload=? WHERE id=?', (json.dumps(spec), batch))
+            return
+        except photos.TripDoubt as doubt:
+            if attempt == 5:
+                raise
+            off |= {'upload-' + ident for ident in doubt.photos}
+
+
+def place_next(uploads):
+    """Place what an administrator allowed after its import was finished. Returns whether something was placed. An
+    import that fails is reported and tried again later: it holds up neither the others nor the next copies."""
+    if not uploads.index_ready:
+        return False
+    with closing(uploads.connect()) as db:
+        batches = [row[0] for row in db.execute(f'SELECT DISTINCT f.batch {LATE}')]
+    placed = False
+    for batch in batches:
+        try:
+            with uploads.lock:
+                place(uploads, batch)
+            placed = True
+        except Exception as error:
+            error_log.report(error)
+    return placed
+
+
+def imported(db, batch):
+    """For "Hide everything from this import": the videos of one import that are in the album, as {photo id: SHA-256},
+    and those of them that another finished import sent too."""
+    own = {'upload-' + ident: sha for ident, sha in db.execute("SELECT id,sha256 FROM video_files WHERE batch=? AND status='published'", (batch,))}
+    twins = db.execute("""SELECT f.sha256,json_extract(f.details,'$.duplicateOf') FROM video_files f JOIN upload_batches b ON b.id=f.batch
+        WHERE f.batch<>? AND b.published=1 AND f.status IN ('published','duplicate') AND json_extract(b.payload,'$.discarded') IS NULL""", (batch,)).fetchall() if own else ()
+    known = {sha for sha, _ in twins} | {'upload-' + of for _, of in twins if of}
+    return own, {ident for ident, sha in own.items() if ident in known or sha in known}

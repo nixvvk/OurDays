@@ -2945,7 +2945,7 @@ class Admin:
     counts=dict(db.execute("SELECT batch,count(*) FROM upload_files WHERE status='published' GROUP BY batch"))
     rows=db.execute("SELECT id,created,json_extract(payload,'$.import') FROM upload_batches WHERE "+where+" ORDER BY created DESC,id").fetchall()
     return {**({'background':runs} if runs else {}),'imports':[{'batch':b,'created':at,'sender':uploads.import_sender(json.loads(spec),members),
-                        'photos':counts.get(b,0),'undo':undo.get(b)} for b,at,spec in rows]}
+                        'photos':counts.get(b,0),'undo':undo.get(b),**self.import_videos(db,b)} for b,at,spec in rows]}
    total=db.execute("SELECT count(*) FROM upload_batches WHERE "+where).fetchone()[0]
    rows=db.execute("SELECT id,created,json_extract(payload,'$.import') FROM upload_batches WHERE "+where+" ORDER BY created DESC,id LIMIT ? OFFSET ?",(limit,offset)).fetchall()
    batch_ids=[b for b,_,_ in rows]
@@ -2956,13 +2956,20 @@ class Admin:
    else:
     undo={};counts={}
    page=[{'batch':b,'created':at,'sender':uploads.import_sender(json.loads(spec),members),
-          'photos':counts.get(b,0),'undo':undo.get(b)} for b,at,spec in rows]
+          'photos':counts.get(b,0),'undo':undo.get(b),**self.import_videos(db,b)} for b,at,spec in rows]
    end=offset+len(page)
    return {**({'background':runs} if runs else {}),'imports':page,'total':total,'hasMore':end<total,'nextOffset':end}
+ @staticmethod
+ def import_videos(db,batch):
+  try:from . import video_places
+  except ImportError:import video_places
+  count=len(video_places.imported(db,batch)[0]);return {'videos':count} if count else {}
  def change_import(self,action,body):
   if action=='preview':return self._change_import(action,body)
   with self.import_review_lock:return self._change_import(action,body)
  def _change_import(self,action,body,*,retry=3):
+  try:from . import video_places
+  except ImportError:import video_places
   batch=body.get('batch');uploads=getattr(self.store,'uploads',None)
   if not uploads or not isinstance(batch,str) or not re.fullmatch('[a-f0-9]{32}',batch):raise ValueError('Invalid request')
   with opened(self.store.db,timeout=10) as db:
@@ -2976,7 +2983,7 @@ class Admin:
    if undo and (not existing or body.get('undo')!=next(iter(existing.values()))):raise FileExistsError
    if not undo and existing:raise FileExistsError
    own={('upload-'+f):sha for f,sha in db.execute("SELECT id,sha FROM upload_files WHERE batch=? AND status='published'",(batch,))}
-   shared=set()
+   films,shared=video_places.imported(db,batch)
    if not undo:
     hashes={}
     for p,sha in own.items():
@@ -2989,6 +2996,7 @@ class Admin:
      if other:shared.add('upload-'+other.removeprefix('upload-'))
     for raw, in db.execute('SELECT links FROM import_operations WHERE undone=0'):
      shared.update(link[2] for link in json.loads(raw))
+   own|=films
    events=self.store.events();purged=self.store.purged(db);hidden=purged.copy();live=set()
    for e in events:
     if not e.get('deleted'):live.update(p['id'] for p in e['photos'])
