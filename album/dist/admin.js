@@ -1952,6 +1952,7 @@ function renderHeld(){
    ${p.printKind?`<strong>${p.printKind==='mono'?'Possible old print · face and black-and-white tones':p.printKind==='sepia'?'Possible old print · face and sepia tones':'Undated photo'}</strong>${p.printProof?'':'<small>Old photos can be shared without a date or names.</small>'}`:p.awaitPeople&&!p.private&&!p.document?'<strong>Imported without names</strong><small>Choose who is here or check suggestions in Confirm people. Until a name is confirmed or verified, this photo stays private.</small>':''}
    ${p.petLabel?`<small>Pet label · ${esc(labels.get(p.petLabel)||'')}</small>`:''}
    ${p.petFound?'<strong class="paper-alert">Pet found by the app</strong>':''}
+   ${p.needPeople?'<small>The sender asked for photos with at least two family members</small>':''}
    ${p.screenshot?'<strong class="paper-alert">Looks like a screenshot</strong>':p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'No exposure flagged':held.recheck&&heldKind==='unverified'?'Needs a manual check':p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small data-private-note>${heldKind==='recheck'?'Review here or resume cleared imports above.':'Review individually before sharing.'}</small><button type="button" class="held-confirm" data-held-confirm hidden>Safe to share · select</button>`:''}
    ${archiveChoice(p)?'<button type="button" class="admin-restore" data-print-document disabled>Add to Old photos</button><small>Rephotographed print? You can leave the year and names unknown.</small>':''}
    ${!p.date&&!p.printProof?'<label>Capture date<input type="date" data-held-date></label>':''}
@@ -2931,7 +2932,7 @@ function drawCheckCard(state){
  pick.innerHTML=personOptions(Object.keys(state.examples).filter(m=>m!==state.card.member&&!f.assigned.includes(m)),'Choose a person');
  pick.value='';
  const grid=$('#people-grid'),box=document.createElement('article');
- const date=f.awaitPeople&&!f.date?'Undated import · approve sharing in Sort imports':f.awaitPeople?'Private import · confirming a name adds this photo to the album':photoMeta(f.date,f.place,f.datePrecision)+(f.event&&f.event!==f.place?' · '+Locale.content(f.event):'');
+ const date=f.awaitPeople&&!f.date?'Undated import · approve sharing in Sort imports':f.needPeople?'Private import · two named family members add this photo to the album':f.awaitPeople?'Private import · confirming a name adds this photo to the album':photoMeta(f.date,f.place,f.datePrecision)+(f.event&&f.event!==f.place?' · '+Locale.content(f.event):'');
  const path=peoplePath+'/'+f.id;
  const full=document.createElement('button');
  full.type='button';full.className='text-button';full.textContent='View full photo';
@@ -3137,7 +3138,7 @@ function drawPeople(state){
  title.textContent=done?(name||'Not a family member'):name?'Is this '+name+'?':'Who is this?';
  for(const f of card.faces){
   const tile=document.createElement('article');
-  const label=f.awaitPeople&&!f.date?'Undated import · approve sharing in Sort imports':f.awaitPeople?'Private import · confirming a name adds this photo to the album':photoMeta(f.date,f.place,f.datePrecision)+(f.event&&f.event!==f.place?' · '+Locale.content(f.event):'');
+  const label=f.awaitPeople&&!f.date?'Undated import · approve sharing in Sort imports':f.needPeople?'Private import · two named family members add this photo to the album':f.awaitPeople?'Private import · confirming a name adds this photo to the album':photoMeta(f.date,f.place,f.datePrecision)+(f.event&&f.event!==f.place?' · '+Locale.content(f.event):'');
   tile.innerHTML='<label><img alt=""><input type="checkbox" checked><span></span></label><button type="button" class="text-button">View full photo</button>';
   const input=tile.querySelector('input'),img=tile.querySelector('img');
   input.value=f.id;
