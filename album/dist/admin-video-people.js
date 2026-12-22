@@ -1,7 +1,7 @@
 // Private video tracks in People. The photo queue owns its own requests and state.
 globalThis.VideoPeople=(()=>{
  const path='/api/admin/people/videos';
- let revision=0;
+ let revision=0,view='todo',last=null;       // last: the face of the last answer and its name before, for Undo
  const panel=()=>$('#video-people');
  function clear(){
   revision++;
@@ -13,19 +13,29 @@ globalThis.VideoPeople=(()=>{
  }
  function picture(f){
   const time=Math.floor(f.at);
-  return `<img width="96" height="96" alt="Face in video" src="data:image/jpeg;base64,${esc(f.crop)}">
+  return `<img class="video-face" alt="Face in video" src="data:image/jpeg;base64,${esc(f.crop)}">
    <button type="button" class="text-button" data-play="${f.at}">Play from here · ${Math.floor(time/60)}:${String(time%60).padStart(2,'0')}</button>
    <video controls playsinline preload="none" hidden src="/api/admin/upload-media/${esc(f.video)}/play"></video>`;
  }
  function card(f,members){
   const options=members.map(id=>`<option value="${esc(id)}"${id===f.member?' selected':''}>${esc(Locale.member(id))}</option>`).join('');
-  return `<article class="admin-photo held-video" data-face="${f.id}" data-video="${esc(f.video)}" data-names="${esc(JSON.stringify(f.names))}">
+  const aside=view==='aside';
+  return `<article class="admin-photo held-video" data-face="${f.id}">
    <div class="admin-photo-body">${picture(f)}
    ${f.automatic?`<strong>Automatic video name · ${esc(Locale.member(f.automatic))}</strong>`:''}
    ${f.needsTwo?'<strong>Saving a second distinct name adds this video to the album.</strong>':''}
-   <label>Who is this? <select><option value="">No name</option>${options}</select></label>
-   <button type="button" data-choice="teach">${f.published?'Save name in album':'Save video name'}</button>
-   <button type="button" data-choice="place"${f.published||f.needsTwo?' hidden':''}${f.names.length?'':' disabled'}>Add this video to the album</button></div></article>`;
+   ${f.suggested&&!f.member?`<p>Is this the right person? · ${esc(Locale.member(f.suggested))} <button type="button" data-choice="suggested" data-suggested="${esc(f.suggested)}">Yes</button></p>`:''}
+   <label>Who is this? <select><option value="">${f.member?'No name':'Choose a person'}</option>${options}</select></label>
+   <button type="button" class="admin-restore" data-choice="teach">${f.published?'Save name in album':'Save video name'}</button>
+   <button type="button" class="text-button" data-choice="${aside?'reopen':'aside'}">${aside?'Return to review':'Not a family member'}</button></div></article>`;
+ }
+ // A video with names that waits for the administrator. Its faces left the list with their names.
+ function waiting(v){
+  return `<article class="admin-photo held-video" data-video="${esc(v.id)}" data-names="${esc(JSON.stringify(v.names))}">
+   <video controls playsinline preload="none" poster="${esc(v.preview)}" src="/api/admin/upload-media/${esc(v.id)}/play"></video>
+   <div class="admin-photo-body"><strong>${v.names.map(id=>esc(Locale.member(id))).join(', ')}</strong>
+   ${v.left?`<small>Faces without a name in this video: ${v.left}</small>`:''}
+   <button type="button" class="admin-restore" data-choice="place">Add this video to the album</button></div></article>`;
  }
  function check(row,question){
   const name=esc(Locale.member(row.member));
@@ -51,13 +61,16 @@ globalThis.VideoPeople=(()=>{
  function render(box,d,results,member){
   if(!d.waiting){box.hidden=true;box.replaceChildren();return}
   box.hidden=false;
-  const end=d.offset+d.faces.length;
-  const teach=`<p>Videos for review · ${d.waiting} · Unchecked videos · ${d.unread}</p>
-   ${d.unread?(d.reader?'':'<p>Set up face recognition in Album settings.</p>'):''}
+  const end=d.offset+(d.videos||d.faces).length;
+  const tabs=results?[]:[['todo','Waiting to be named'],['named','With a name'],['aside','Not a family member'],['ready','Videos to add']];
+  const cards=results?[]:view==='ready'?(d.videos||[]).map(waiting):d.faces.map(f=>card(f,d.members));
+  const teach=results?'':`<div class="people-tabs" role="group" aria-label="Faces in videos">${tabs.map(([key,title])=>`<button type="button" data-view="${key}" aria-pressed="${key===view}">${title} <b>${d.counts[key]}</b></button>`).join('')}</div>
+   ${last?`<p role="status">${last.add?'Saved. You can add the video under “Videos to add”.':'Saved.'} <button type="button" class="text-button" data-choice="undo">Undo</button></p>`:''}
+   ${d.unread?`<p>Videos the album still has to read: ${d.unread}</p>`+(d.reader?'':'<p>Set up face recognition in Album settings.</p>'):''}
    ${(d.failed||[]).map(id=>`<details class="held-video"><summary>This video could not be read.</summary>
     <video controls playsinline preload="none" src="/api/admin/upload-media/${esc(id)}/play"></video></details>`).join('')}
-   <p>Save names before adding a video. Changing the teaching examples resets video checks.</p>
-   <div class="admin-grid held-video-grid">${d.faces.map(f=>card(f,d.members)).join('')}</div>
+   <p>${view==='ready'?'These videos have a name and are not in the album yet. Name the other faces first if you want to.':'After a name is saved, the face leaves this list. Changing the teaching examples resets video checks.'}</p>
+   ${cards.length?`<div class="admin-grid held-video-grid">${cards.join('')}</div>`:'<p>Nothing here</p>'}
    ${d.offset?'<button type="button" data-choice="previous">Previous</button>':''}
    ${end<d.total?'<button type="button" data-choice="next">Next</button>':''}`;
   box.innerHTML=`<h3>Faces in videos</h3>${results?
@@ -72,14 +85,15 @@ globalThis.VideoPeople=(()=>{
   const host=standalone?$('#people-work'):$('#people-report');
   if(tabs&&host)host.before(box);
   const current=revision;
-  let offset=0,busy=false;
-  async function load(body){
+  last=null;
+  let offset=0,busy=false,faces=[];
+  async function load(body,done){
    if(busy)return;
    busy=true;
    box.setAttribute('aria-busy','true');
    try{
-    const d=await api(path,results?{...body,results:true}:body,tabSignal());
-    if(current===revision){offset=d.offset;render(box,d,results,body?.member);
+    const d=await api(path,results?{...body,results:true}:{...body,view},tabSignal());
+    if(current===revision){offset=d.offset;faces=d.faces||[];last=done||null;render(box,d,results,body?.member);
      if(standalone&&!box.hidden)box.insertAdjacentHTML('afterbegin','<button type="button" data-choice="switch">'+(results?'Teach':'Results')+'</button>')}
    }catch(error){
     if(current===revision&&!isAbortError(error)&&error.status!==404)toast(error.message);
@@ -102,18 +116,32 @@ globalThis.VideoPeople=(()=>{
    const item=b.closest('[data-face]'),face=Number(item?.dataset.face);
    const member=b.closest('[data-member]')?.dataset.member;
    const action=b.dataset.choice;
+   if(b.dataset.view){view=b.dataset.view;return load({action:'list',offset:0})}
    if(action==='switch')return open(!results,true);
    if(action==='previous'||action==='next'){
     offset=Math.max(0,offset+(action==='next'?8:-8));
     return load({action:'list',offset});
    }
    if(action==='place'){
-    const names=JSON.parse(item.dataset.names);
+    const film=b.closest('[data-video]').dataset,names=JSON.parse(film.names);
     if(!confirm('Add this video with its saved names to the family album?'+'\n'+names.map(id=>Locale.member(id)).join(', ')))return;
     offset=0;
-    return load({action,video:item.dataset.video,names});
+    return load({action,video:film.video,names});
    }
-   if(action==='teach')return load({action,face,member:item.querySelector('select').value,offset});
+   const shown=faces.find(f=>f.id===face);
+   // The second name of an import that asks for two adds the video. Its faces are then no longer here to be changed.
+   const before={face,member:shown?.member||'',aside:view==='aside'};
+   if(action==='teach'||action==='suggested'){
+    const name=action==='teach'?item.querySelector('select').value:b.dataset.suggested;
+    if(!name&&!shown?.member)return toast('Choose a person');
+    return load({action:'teach',face,member:name,offset},shown?.needsTwo?null:{...before,add:name&&!shown?.published});
+   }
+   if(action==='aside')return load({action,face,offset},before);
+   if(action==='reopen')return load({action:'teach',face,member:'',offset},before);
+   if(action==='undo'){
+    const {face,member,aside}=last;
+    return load(aside?{action:'aside',face,offset}:{action:'teach',face,member,offset});
+   }
    if(['yes','no','unsure'].includes(action))return load({action:'answer',member,face,answer:action});
    return load({action:action==='resume'?'list':action,member,on:b.dataset.on==='true',offset});
   };

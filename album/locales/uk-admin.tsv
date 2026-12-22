@@ -1797,14 +1797,20 @@ Video check did not pass.	Перевірку відео не пройдено.
 New matching videos	Нові відео зі збігами
 Start video check	Почати перевірку відео
 This video could not be read.	Не вдалося прочитати це відео.
-Videos for review	Відео для перевірки
 Saving a second distinct name adds this video to the album.	Коли ви збережете ім’я другої людини, відео потрапить до альбому.
 Save name in album	Зберегти ім’я в альбомі
-Unchecked videos	Неперевірені відео
 Set up face recognition in Album settings.	Налаштуйте розпізнавання облич у налаштуваннях альбому.
-Save names before adding a video. Changing the teaching examples resets video checks.	Збережіть імена перед додаванням відео. Зміна навчальних прикладів скидає перевірки відео.
 Previous	Назад
 Next	Далі
 Faces in videos	Обличчя у відео
 Video names need a separate check for each person. Use at least two teaching videos per person.	Імена у відео потребують окремої перевірки для кожної людини. Використайте принаймні два навчальні відео на людину.
 Add this video with its saved names to the family album?	Додати це відео зі збереженими іменами до родинного альбому?
+With a name	З іменем
+Videos to add	Можна додати
+Saved.	Збережено.
+Saved. You can add the video under “Videos to add”.	Збережено. Відео можна додати на вкладці «Можна додати».
+Videos the album still has to read:	Відео, які альбом ще має переглянути:
+Faces without a name in this video:	Облич без імені в цьому відео:
+These videos have a name and are not in the album yet. Name the other faces first if you want to.	На цих відео вже когось названо, але їх ще немає в альбомі. За бажання спершу назвіть інші обличчя.
+After a name is saved, the face leaves this list. Changing the teaching examples resets video checks.	Коли ім’я збережено, обличчя зникає з цього списку. Зміна навчальних прикладів скидає перевірки відео.
+Nothing here	Тут нічого немає

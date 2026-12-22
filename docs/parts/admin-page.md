@@ -220,11 +220,24 @@ Proposals made by the checks that run on the home server: "Possible documents" a
 
 Training has separate entries for **People** and **Pets**. People needs the optional private face index. The settings show “Off” or “No faces indexed” when the index is unavailable. See [Recognition](recognition.md).
 
-**Faces in videos** includes cleared videos waiting for names and visible unnamed videos already in events. **Save name in album** updates a published video where it is. Hidden videos are excluded. Teach shows how many videos are left. After three failed reads it lists the affected videos separately for playback. The album reads them in the background after photos. Clear repeat appearances in one video share one question. Use **Play from here** to see a face in context, then select the person and save the name. Keep at least two examples from different videos for each person you want to check. A video without a usable face stays private.
+**Faces in videos** includes cleared videos waiting for names and visible unnamed videos already in events. **Save name in album** updates a published video where it is. Hidden videos are excluded. Teach shows how many videos the album still has to read. After three failed reads it lists the affected videos separately for playback. The album reads them in the background after photos. Clear repeat appearances in one video share one question. Use **Play from here** to see a face in context, then select the person and save the name.
+
+The list gets shorter as you work. Four tabs show their numbers:
+
+| Tab | What is in it |
+| --- | --- |
+| **Waiting to be named** | The faces that still need an answer. Those seen longest come first, and one crowded video does not fill the first pages. |
+| **With a name** | Saved names, and names from a passed video check. Choose another person or **No name** to correct one. |
+| **Not a family member** | The faces put aside with this button. Such a face teaches nothing, gets no suggestion and is not one of the two people that an import can ask for. **Return to review** takes it back. |
+| **Videos to add** | Videos with a name that are not in the album yet. |
+
+**Undo** beside "Saved." takes back the last answer. A second name that adds the video to the album has no Undo here.
+
+Keep at least two examples from different videos for each person you want to check. A video without a usable face stays private.
 
 In Results, start a [separate video check](recognition.md#video-tracks) for a person when enough new matches are available. Answer Yes, No or Not sure. A passed photo check never turns on video names. After a successful video check, turn on names for that person if you want to use them on the checked group. You can turn them off again. Changing teaching examples resets video checks.
 
-In Teach, **Add this video to the album** shows all saved names for confirmation. For an import that requires two people, saving the second distinct name sends the video straight to event placement. Repeated appearances of one person count once. Teaching examples stay with their videos after placement.
+In **Videos to add**, **Add this video to the album** shows all saved names for confirmation. A video without a day is not listed there: **Videos to check** in Sort imports asks for the day. A video that is allowed there also gets its saved names. For an import that requires two people, saving the second distinct name sends the video straight to event placement. Repeated appearances of one person count once. Teaching examples stay with their videos after placement.
 
 **Teach** opens the main rounds. After those rounds, the next visit opens **Results**. Choose **Teach** to continue with optional groups. The old Find a relative link opens **All groups**. Select a suggested name or **No name yet** there.
 

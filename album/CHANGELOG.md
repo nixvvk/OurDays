@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The list of faces in videos gets shorter as you work
+
+- **What:** Faces in videos has four lists: waiting to be named, with a name, not a family member, and videos to add. A face leaves the first list when it has its name. A stranger can be put aside and taken back. Most answers can be undone. The faces that are seen longest come first. A video allowed under Videos to check keeps the names that were saved for it, and a video without a day is no longer lost between the lists.
+- **Why:** An administrator should see what is still to do.
+- **Checked:** The album and page tests, and the page in Chrome at phone and desktop width, in both languages, with drawn pictures. **Not checked:** Safari, a real phone, faces from a real video.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — People filters, pages and the TV count videos rightly
 
 - **What:** The count beside a person names photos and videos apart. On a person’s page for administrators a video plays. On the TV, an event keeps a photo as its cover while one is left. A name that is added or taken away later changes all of them.

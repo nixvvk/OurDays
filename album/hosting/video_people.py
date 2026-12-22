@@ -24,6 +24,7 @@ WAITING = """FROM video_files f JOIN upload_batches b ON b.id=f.batch
 PUBLISHED = """FROM video_files f WHERE f.status='published'
     AND (coalesce(json_array_length(f.details,'$.asked.members'),0)=0 OR f.id IN (SELECT video FROM video_read))"""
 PAGE = 8
+VIEWS = {'todo': 'state=0', 'named': 'state=1', 'aside': 'state=2'}     # of the faces; 'ready' lists videos
 
 
 def visible(store, db):
@@ -84,6 +85,9 @@ def create(db):
         db.execute(sql)
     if 'question' not in {row[1] for row in db.execute('PRAGMA table_info(video_face)')}:
         db.execute('ALTER TABLE video_face ADD COLUMN question INTEGER')
+    for name in ('seen', 'aside'):          # how long the face is in the picture (ms); 1 for a face outside the family
+        if name not in {row[1] for row in db.execute('PRAGMA table_info(video_face)')}:
+            db.execute(f'ALTER TABLE video_face ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0')
     db.execute('CREATE INDEX IF NOT EXISTS video_draw_face ON video_draw(face)')
     db.execute('CREATE INDEX IF NOT EXISTS video_face_member ON video_face(member)')
     db.execute('CREATE TABLE IF NOT EXISTS video_epoch(id INTEGER PRIMARY KEY, revision INTEGER)')
@@ -136,7 +140,7 @@ def candidates(db, member):
         return {}
     best = {}
     for key, video, raw in db.execute("""SELECT id,video,vector FROM video_face
-            WHERE member IS NULL AND video NOT IN (SELECT video FROM video_face WHERE member IS NOT NULL)
+            WHERE member IS NULL AND NOT aside AND video NOT IN (SELECT video FROM video_face WHERE member IS NOT NULL)
             AND video NOT IN (SELECT video FROM video_used WHERE member=?) ORDER BY id""", (member,)):
         vector = unit(raw)
         scores, rival = {}, 0
@@ -198,12 +202,12 @@ def toggle(db, member, on):
 def save(db, video, rows):
     db.execute('DELETE FROM video_read_failure WHERE video=?', (video,))
     db.execute('INSERT INTO video_read VALUES(?)', (video,))
-    for track, ms, vector, crop, question in rows:
+    for track, ms, vector, crop, question, *seen in rows:
         unit(vector)
         if not crop or len(crop) > 200000 or ms < 0:
             raise ValueError('Invalid request')
-        db.execute('INSERT INTO video_face(video,track,play,vector,crop,question) VALUES(?,?,?,?,?,?)',
-                   (video, track, ms, vector, crop, question))
+        db.execute('INSERT INTO video_face(video,track,play,vector,crop,question,seen) VALUES(?,?,?,?,?,?,?)',
+                   (video, track, ms, vector, crop, question, *(seen or [0])))
 
 
 def read_next(store, reader):
@@ -258,7 +262,8 @@ def scan(store, reader, video, epoch):
                 raise FileExistsError
             if not any(v == video for v, _ in eligible(store, db, unread=True)):
                 raise FileExistsError
-            save(db, video, source.execute('SELECT track,play_ms,vector,crop,question FROM video_tracks WHERE video=?', (video,)))
+            save(db, video, source.execute("""SELECT track,play_ms,vector,crop,question,end_ms-start_ms+500
+                FROM video_tracks WHERE video=?""", (video,)))
 
 
 def automatic(db, face):
@@ -271,6 +276,10 @@ def names_for(db, video):
     names = {name or automatic(db, key) for key, name in db.execute('SELECT id,member FROM video_face WHERE video=?', (video,))}
     names.discard(None)
     return sorted(names)
+
+
+def dated(db, video):
+    return bool(db.execute("SELECT 1 FROM video_files WHERE id=? AND coalesce(json_extract(details,'$.date'),'')!=''", (video,)).fetchone())
 
 
 def needs_two(db, video):
@@ -295,12 +304,23 @@ def place(db, video, members, approved):
     if not set(names).issubset(members) or len(names) < max(1, minimum):
         raise ValueError('Invalid request')
     details = json.loads(row[0])
+    if not details.get('date'):
+        raise ValueError('Enter the day when this video was made')
     details.pop('awaitPeople')
     details['asked'].update(recognize=False, members=sorted(names))
     db.execute("UPDATE video_files SET status='ready',details=? WHERE id=?", (json.dumps(details), video))
 
 
-def teach(db, key, member, members):
+def void(db, video, group):
+    """A face that is put aside leaves the checks. One that is running, or that counted this face, no longer holds."""
+    faces = '(SELECT id FROM main.video_face WHERE video=? AND coalesce(question,track)=?)'
+    db.execute(f"""DELETE FROM video_check WHERE state!='failed' AND member IN (SELECT d.member FROM video_draw d
+        WHERE d.face IN {faces} AND (d.answer IS NOT NULL OR video_check.state='running'))""", (video, group))
+    db.execute(f'DELETE FROM video_draw WHERE face IN {faces} OR member NOT IN (SELECT member FROM video_check)', (video, group))
+
+
+def teach(db, key, member, members, aside=False):
+    """Give a face its name, take the name away, or put the face aside as one outside the family."""
     if type(key) is not int:
         raise ValueError('Invalid request')
     row = db.execute("""SELECT video,published,member,coalesce(question,track) FROM video_face JOIN review_video USING(video)
@@ -308,12 +328,16 @@ def teach(db, key, member, members):
     if not row:
         raise FileExistsError
     video, published, previous, group = row
-    db.execute('UPDATE main.video_face SET member=? WHERE video=? AND coalesce(question,track)=?',
-               (member or None, video, group))
+    db.execute('UPDATE main.video_face SET member=?,aside=? WHERE video=? AND coalesce(question,track)=?',
+               (member or None, int(aside), video, group))
+    if aside:
+        void(db, video, group)
+    if not member and not previous:
+        return False
     if not published:
         if needs_two(db, video):
             names = confirmed(db, video)
-            if len(names) >= 2 and set(names).issubset(members):
+            if len(names) >= 2 and set(names).issubset(members) and dated(db, video):
                 place(db, video, members, names)
                 db.execute('DELETE FROM review_video WHERE video=?', (video,))
                 return True
@@ -341,7 +365,32 @@ def face_info(row):
     return dict(id=key, video=video, at=play / 1000, crop=base64.b64encode(crop).decode('ascii'), member=member)
 
 
-def summary(db, members, offset, reader, selected, results):
+def sort_faces(db):
+    """One row for each question. `state` is 0 for a face that still needs an answer, 1 with a name and 2 put aside.
+
+    The faces that are seen longest come first. The second face of a video counts with half of its time, the third with
+    a third, and so on, so that one crowded video does not fill the first pages. Names do not change the order."""
+    db.execute("""CREATE TEMP TABLE review_face AS
+        WITH face AS (SELECT min(id) AS id,video,coalesce(question,track) AS part,sum(seen) AS seen,max(member) AS member,max(aside) AS aside
+                      FROM video_face GROUP BY 2,3),
+             auto AS (SELECT f.video,coalesce(question,track) AS part,min(d.member) AS name FROM video_face f JOIN video_draw d ON d.face=f.id
+                      JOIN video_check c ON c.member=d.member AND c.state='passed' AND c.enabled=1
+                      GROUP BY 1,2 HAVING count(DISTINCT d.member)=1)
+        SELECT face.id,face.video,CASE WHEN face.aside THEN 2 WHEN face.member IS NOT NULL OR auto.part IS NOT NULL THEN 1 ELSE 0 END AS state,
+               CASE WHEN face.member IS NULL THEN auto.name END AS automatic,
+               1.0*face.seen/row_number() OVER (PARTITION BY face.video ORDER BY face.seen DESC,face.id) AS weight
+        FROM face LEFT JOIN auto ON auto.video=face.video AND auto.part=face.part""")
+
+
+def ready(db):
+    """Videos with names that an administrator can add, and how many of their faces still have none.
+
+    One without a day is not among them: "Videos to check" asks for the day and adds it with its names."""
+    return [(video, left) for video, left in db.execute("""SELECT video,sum(state=0) FROM review_face JOIN review_video USING(video)
+        WHERE NOT published GROUP BY video HAVING sum(state=1) ORDER BY min(id)""").fetchall() if not needs_two(db, video) and dated(db, video)]
+
+
+def summary(db, members, offset, reader, selected, results, view='todo'):
     waiting, unread = db.execute('SELECT count(*),sum(video NOT IN (SELECT video FROM video_read)) FROM review_video').fetchone()
     failed = [v for v, in db.execute('''SELECT video FROM video_read_failure JOIN review_video USING(video)
                                        WHERE attempts>=3 ORDER BY video''')]
@@ -367,15 +416,21 @@ def summary(db, members, offset, reader, selected, results):
     if results:
         result['total'] = 0
         return result
-    representatives = 'SELECT min(id) FROM video_face GROUP BY video,coalesce(question,track)'
-    result['total'] = db.execute('SELECT count(*) FROM (' + representatives + ')').fetchone()[0]
+    sort_faces(db)
+    videos = ready(db)
+    result['counts'] = {name: db.execute('SELECT count(*) FROM review_face WHERE ' + state).fetchone()[0] for name, state in VIEWS.items()}
+    result['counts']['ready'] = len(videos)
+    result['view'], result['total'] = view, result['counts'][view]
     result['offset'] = offset = min(offset, max(0, result['total'] - 1) // PAGE * PAGE)
-    for row in db.execute(fields + 'WHERE id IN (' + representatives + ') ORDER BY video,track LIMIT ? OFFSET ?', (PAGE, offset)):
-        info = face_info(row)
+    if view == 'ready':
+        result['videos'] = [dict(id=video, names=names_for(db, video), left=left, preview=f'/api/admin/held-media/{video}/preview')
+                            for video, left in videos[offset:offset + PAGE]]
+        return result
+    for key, name in db.execute(f'SELECT id,automatic FROM review_face WHERE {VIEWS[view]} ORDER BY weight DESC,id LIMIT ? OFFSET ?', (PAGE, offset)).fetchall():
+        info = face_info(db.execute(fields + 'WHERE id=?', (key,)).fetchone())
         info['published'] = bool(db.execute('SELECT published FROM review_video WHERE video=?', (info['video'],)).fetchone()[0])
         info['needsTwo'] = not info['published'] and needs_two(db, info['video'])
-        info['automatic'] = automatic(db, row[0])
-        info['names'] = names_for(db, info['video'])
+        info['automatic'] = name
         result['faces'].append(info)
     return result
 
@@ -388,7 +443,8 @@ def request(admin, payload):
     action = payload.get('action', 'list')
     member, key = payload.get('member', ''), payload.get('face')
     offset = payload.get('offset', 0)
-    if type(offset) is not int or not 0 <= offset <= 10000000 or not isinstance(member, str):
+    view = payload.get('view', 'todo')
+    if type(offset) is not int or not 0 <= offset <= 10000000 or not isinstance(member, str) or view not in (*VIEWS, 'ready'):
         raise ValueError('Invalid request')
     with admin.people.lock, store.lock, closing(store.connect()) as db, db:
         db.execute('BEGIN' if action == 'list' else 'BEGIN IMMEDIATE')
@@ -402,6 +458,8 @@ def request(admin, payload):
         placing = action == 'place'
         if action == 'teach':
             placing = teach(db, key, member, members)
+        elif action == 'aside':
+            teach(db, key, '', members, aside=True)
         elif action == 'place':
             place(db, payload.get('video'), members, payload.get('names'))
             db.execute('DELETE FROM review_video WHERE video=?', (payload['video'],))
@@ -415,7 +473,7 @@ def request(admin, payload):
             toggle(db, member, payload.get('on'))
         elif action != 'list':
             raise ValueError('Invalid request')
-        result = summary(db, members, offset, reader, member, payload.get('results') is True)
+        result = summary(db, members, offset, reader, member, payload.get('results') is True, view)
     if placing:
         store.videos.wake.set()
     return result
