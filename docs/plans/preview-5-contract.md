@@ -1,6 +1,6 @@
 ---
 title: "Preview 5 plan: import contract v2.2"
-summary: The planned additions to the import contract for videos, resumable upload, single-kind batches and repeat imports. Not in the album yet.
+summary: The planned additions to the import contract for videos, resumable upload, single-kind batches and repeat imports. Partly built, not announced by the album yet.
 type: reference
 audience: [developer, agent]
 sources: [album/IMPORT.md, album/hosting/uploads.py, album/hosting/import_queue.py, album/hosting/shared_edits.py]
@@ -9,7 +9,7 @@ verified: c1a00c7
 
 # Preview 5 plan: import contract v2.2
 
-**Planned, not built.** The album does none of this today. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. Each pull request that builds a part of this page moves that part into `IMPORT.md` and removes it from here.
+**Planned, partly built.** The album does not announce any of this yet, so no app uses it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. Each pull request that builds a part of this page moves that part into `IMPORT.md` and removes it from here.
 
 The reasons and the server side are in [the Preview 5 design notes](preview-5-design.md).
 
@@ -27,7 +27,7 @@ The reasons and the server side are in [the Preview 5 design notes](preview-5-de
 
 ## 1. What the album announces
 
-Two additions to `GET /api/import/info`:
+Two additions to `GET /api/import/info`. The field `video` is built and stays off until the album can also check and play a video (P5-B2):
 
 ```json
 {"contract": 2, "knownDetails": true,
@@ -64,86 +64,14 @@ An item is in at most one list. A transfer that never finished is in none.
 
 ## 3. Batches of one kind
 
-`POST /api/import/batches` takes an optional `media`:
+Built, not announced yet: "Videos" in [album/IMPORT.md](../../album/IMPORT.md). Two rules for the apps stay here until they send videos:
 
-```json
-{"source": "apple-photos", "library": "8E1C6A0C-…", "media": "video"}
-```
-
-- `photo` or `video`. Without the field the batch is `photo`, as today.
-- The album refuses a photo in a `video` batch and a video in a `photo` batch, before it takes any bytes.
 - There is no `both`. **Photos and videos** in the app means photo batches and video batches in the same run. A batch is placed only when all its files are checked, so one long video in a mixed batch would hold back every photo beside it.
 - Apps send photo batches first.
-- Send `media` only when `video` is announced. An older album refuses unknown fields.
 
 ## 4. Sending one video
 
-### Start or find a transfer
-
-`POST /api/import/batches/<batch>/videos`
-
-```json
-{"client": "v-0001", "name": "clip.mov", "size": 734003200, "sha256": "<64 hex digits>",
- "id": "D4/L0/001", "rev": "2026-07-04T18:30:00Z",
- "taken": "2026-07-04T20:30:00-05:00", "location": "0.5000,-30.5000", "seconds": 62.4}
-```
-
-| Field | Rule |
-|---|---|
-| `client`, `name`, `size`, `sha256` | Required. `sha256` and `size` describe the exact file the app will send. |
-| `id`, `rev` | The library id and edit time. Sent together, or not at all. |
-| `taken`, `location`, `seconds` | Optional. `taken` is local time with its offset. |
-
-The answer is `201` for a new transfer and `200` for one the album already has:
-
-```json
-{"video": "<32 hex digits>", "state": "receiving", "offset": 0}
-```
-
-- `state` is `receiving`, or `received` when no bytes are needed.
-- **An exact copy costs no upload.** If a finished video with the same `sha256` and `size` is already on the album, the answer is `received` at once. The answer is the same whether that video is visible, waiting or removed, so it tells the sender nothing about a private review.
-- The same call with the same `client`, `size` and `sha256` returns the current `offset`. This is how an app resumes.
-- The same `client` with a different `size` or `sha256` is refused with code `changed`. The app uses a new client id for a new export.
-
-### Send the bytes
-
-`POST /api/import/batches/<batch>/videos/<video>/bytes`, body `application/octet-stream`:
-
-```
-Content-Range: bytes 8388608-16777215/734003200
-```
-
-- Pieces go in order, one at a time, each at most `chunkBytes`.
-- `202 {"state": "receiving", "offset": 16777216}`. An offset in an answer is safely on the album's disk. It survives a restart.
-- A piece that starts anywhere else gets `409` with the right `offset`. The app continues from there.
-- A lost answer is harmless: the app sends the piece again, gets `409` with the next offset, and goes on.
-- The last piece answers `"state": "received"`. The album then checks the whole file against `sha256`.
-
-### Give up
-
-`POST /api/import/batches/<batch>/videos/<video>/cancel` deletes the partial file. Use it when the person removes a video from an import that is still sending. A received video cannot be cancelled this way.
-
-### Refusals
-
-The body keeps `error` and adds a `code` an app can act on:
-
-| Code | Status | What the app does |
-|---|---|---|
-| `offset` | 409 | Continue from `offset` in the answer. |
-| `changed` | 400 | Start again with a new client id. |
-| `space` | 400 | Stop sending videos, show the sentence, keep the queue. Photos may continue. |
-| `size` | 400 | Skip the video and list it. |
-| `kind` | 400 | A fault in the app: wrong batch for this file. |
-| `off` | 400 | Videos were turned off or FFmpeg is missing. Read `info` again. |
-| `gone` | 404 | The transfer expired. Start it again from zero. |
-
-### What the app must do
-
-- **Keep the exported file until the album says `received`.** Exporting the same video again can give different bytes, and then the transfer cannot continue.
-- Never hold a whole video in memory. Read and hash it from disk.
-- Send one video at a time. Wait 5, 10, 20, 40 and then 60 seconds between tries when the connection is lost.
-
-A transfer with no new bytes for **7 days** is deleted. Photo uploads keep today's 24 hours.
+Built, not announced yet: "Videos" in [album/IMPORT.md](../../album/IMPORT.md), with the pieces, the refusal codes and what the app must do. Still missing is the check of the whole file against `sha256` after the last piece.
 
 ## 5. State of a batch and finish
 

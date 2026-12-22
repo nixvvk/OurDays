@@ -402,6 +402,9 @@ class Backup:
      unfinished=PENDING_UPLOADS
      copy.execute('DELETE FROM upload_hints WHERE file IN (SELECT id FROM upload_files WHERE '+unfinished+')')
      pending=copy.execute('DELETE FROM upload_files WHERE '+unfinished).rowcount
+     try:from . import videos
+     except ImportError:import videos
+     videos.forget_unfinished(copy)
      uploads_obj=getattr(self.store,'uploads',None)
      img_root=(uploads_obj.root/'images') if uploads_obj else None
      orig_root=(uploads_obj.root/'originals') if uploads_obj else None

@@ -9800,7 +9800,7 @@ class SqliteWalIndexesAndLocksTests(AdminBase):
  def test_secondary_indexes_present_without_schema_bump_or_proof_change(self):
   from contextlib import closing
   from hosting import shared_edits,processing_backup
-  self.assertEqual(shared_edits.SCHEMA_VERSION,17)
+  self.assertEqual(shared_edits.SCHEMA_VERSION,18)
   expected_store={'idx_admin_log_action_id','idx_photo_stacks_event','idx_photo_stacks_batch',
                   'idx_review_items_state_kind','idx_event_series_choices_event'}
   expected_uploads={'idx_upload_files_status','idx_upload_files_sha','idx_removed_photos_sha'}
@@ -9809,7 +9809,7 @@ class SqliteWalIndexesAndLocksTests(AdminBase):
    self.assertTrue(expected_store<=indexes,indexes)
    if HAVE_IMAGES:self.assertTrue(expected_uploads<=indexes,indexes)
    proof_with=processing_backup.proof(db)
-  # Simulate an existing version-17 DB missing the 5 Store indexes: proof matches and Store recreates them.
+  # Simulate an existing version-18 DB missing the 5 Store indexes: proof matches and Store recreates them.
   copy_db=self.root/'v17_no_idx.sqlite3'
   with opened(self.server.store.db) as src,opened(copy_db) as dst:src.backup(dst)
   with opened(copy_db) as db:
