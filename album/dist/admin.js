@@ -4399,6 +4399,7 @@ function normalizeReady(payload){
   const item={id:raw.id,state};
   if((raw.id==='waiting'||raw.id==='originals'||raw.id==='archive')&&Number.isInteger(raw.count)&&raw.count>=0)item.count=raw.count;
   if(raw.id==='archive'&&raw.waiting===true)item.waiting=true;
+  if(raw.id==='space')Object.assign(item,window.AdminSpace?.facts(raw));
   if(raw.id==='backupDisk'&&raw.container===true)item.container=true;
   if(raw.id==='backupDisk'&&Number.isInteger(raw.missingVideos)&&Number.isFinite(raw.missingSpace))Object.assign(item,{missingVideos:raw.missingVideos,missingSpace:raw.missingSpace});
   if(raw.id==='secure'&&state==='needs'&&typeof raw.expires==='string'&&Number.isFinite(Date.parse(raw.expires)))item.expires=raw.expires;
@@ -4420,7 +4421,7 @@ function readyInfo(point){
   signIn:{title:'Administrator sign-in',href:'#admin-accounts',action:'Open Administrators',done:'Protected by an administrator password.',needs:'Set up an administrator password.',off:'Off',unknown:'Could not check right now.'},
   secure:{title:'Secure connection',href:'/https-guide.txt',external:true,action:'Open HTTPS guide',done:'Encrypted HTTPS is in use.',needs:point.expires?`Renew the HTTPS certificate by ${fmtDate(point.expires)}. Restart the album after renewal.`:'Open the album over HTTPS to keep passwords private.',off:'Not using HTTPS on this connection.',unknown:'Could not check right now.'},
   callers:{title:'Only callers from home',done:'Could not check right now.',needs:'Could not check right now.',off:'Off',unknown:'In Docker the album cannot be sure that a caller is at home. Never forward its port on the router.'},
-  space:{title:'Free disk space',href:'#admin-backup',action:'Open Backup',done:'Enough free space for photos and backups.',needs:'Disk space is running low.',off:'Off',unknown:'Could not check right now.'},
+  space:{title:'Free disk space',href:'#admin-backup',action:'Open Backup',done:'Enough free space for photos and backups.',needs:'Disk space is running low.',off:'Off',unknown:'Could not check right now.',...(point.id==='space'&&window.AdminSpace?.words(point))},
   backupDisk:{title:'Backup on another disk',href:'#admin-backup',action:'Open Backup',done:'Backups are stored on a separate disk.',needs:point.missingVideos?`Videos that do not fit on the backup disk: ${n(point.missingVideos)}. Space missing: ${size(point.missingSpace)}. Choose a larger disk.`:'Choose a backup folder on another disk.',off:'Backups are switched off.',unknown:point.container?CONTAINER_DISK:'Could not check right now.'},
   restoreCheck:{title:'Last restore check',href:'#admin-backup',action:'Open Backup',done:point.at?`Last checked: ${fmtDate(point.at)}`:'The latest backup passed its restore check.',needs:point.at?`Check needed. Last checked: ${fmtDate(point.at)}`:'Run a restore check on the latest backup.',off:'No backup to check yet.',unknown:'Could not check right now.'},
   waiting:{title:'Files still waiting',href:'#admin-held',action:'Open Sort imports',done:'No uploaded files are waiting to finish.',needs:typeof point.count==='number'?`Files not safely in the album yet: ${n(point.count)}`:'Some uploaded files have not finished yet.',off:'Off',unknown:'Could not check right now.'},
