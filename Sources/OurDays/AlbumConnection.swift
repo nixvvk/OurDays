@@ -3,6 +3,7 @@ import SwiftUI
 
 extension Wizard {
     var selectedCards: [Person] {
+        if videoOnly { return [] }
         let ids = policy.included
         return library.people.filter { ids.contains($0.id) && (!$0.pet || policy.includePets) }
     }
@@ -24,7 +25,7 @@ extension Wizard {
             let info = try await client.info()
             var next = history
             next.policy = policy
-            next.rememberIncluded(in: library)
+            if !videoOnly { next.rememberIncluded(in: library) }
             do {
                 try next.connect(client.address.url.absoluteString, album: info)
             } catch {
@@ -41,11 +42,13 @@ extension Wizard {
             }
             try store?.save(next)
             history = next
-            if let export = source?.takeout { library = next.applying(to: next.policy.typed(export.catalog)) }
+            if !videoOnly, let export = source?.takeout { library = next.applying(to: next.policy.typed(export.catalog)) }
+            let media = policy.media
             policy = next.policy
+            if mediaImport { policy.media = media }
             address = next.address
             album = info
-            if switched {
+            if switched && !videoOnly {
                 skippedCards = [:]
                 reviewDestination()
             }

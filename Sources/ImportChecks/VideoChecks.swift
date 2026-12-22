@@ -1,0 +1,303 @@
+import AlbumCore
+import Foundation
+import CryptoKit
+
+private actor VideoAlbum {
+    let batch = String(repeating: "a", count: 32)
+    let video = String(repeating: "b", count: 32)
+    var id = ""
+    var received = Data()
+    var attempts = 0
+    var polls = 0
+    var started = 0
+    var space = 0
+    var full = false
+    var digest = ""
+    func setSpace(_ bytes: Int) { space = bytes }
+    func check(_ expected: Data) {
+        precondition(received == expected && started == 1 && attempts == 5 && polls == 601)
+    }
+
+    func exchange(_ request: URLRequest) throws -> (Data, Int) {
+        let path = request.url!.path
+        func reply(_ fields: [String:Any], _ code: Int = 200) throws -> (Data, Int) {
+            (try JSONSerialization.data(withJSONObject: fields), code)
+        }
+        func body() throws -> [String:Any] {
+            try JSONSerialization.jsonObject(with: request.httpBody!) as! [String:Any]
+        }
+        switch path {
+        case "/api/import/info":
+            return try reply(["contract":2, "album":"Example", "members":[], "knownDetails":true,
+                "video":["version":1,"formats":["mov","mp4"],"chunkBytes":4,"maxBatch":1,"freeBytes":space,"maxBytes":1024]])
+        case "/api/import/known":
+            let rows = try body()["photos"] as! [[String:String]]
+            let ids = Set(rows.map { $0["id"]! })
+            precondition(!ids.contains("outside"))
+            return try reply(["known":ids.contains("known") ? ["known"] : [],
+                              "older":ids.contains("edited") ? ["edited"] : [],
+                              "refused":ids.contains("bad") ? [["id":"bad","reason":"format"]] : []])
+        case "/api/import/batches":
+            let spec = try body()
+            precondition(spec["media"] as? String == "video" && spec["minimumMembers"] == nil)
+            started += 1
+            return try reply(["id":batch],201)
+        case "/api/import/batches/\(batch)/videos":
+            let spec = try body()
+            precondition(spec["name"] as? String == "clip.mp4")
+            let client = spec["client"] as! String
+            precondition(id.isEmpty || id == client)
+            id = client
+            digest = spec["sha256"] as! String
+            return try reply(["video":video,"state":full ? "received" : "receiving","offset":received.count],201)
+        case "/api/import/batches/\(batch)/videos/\(video)/bytes":
+            attempts += 1
+            let bytes = request.httpBody!
+            let range = request.value(forHTTPHeaderField:"Content-Range")!
+            if attempts == 2 {
+                precondition(range == "bytes 0-3/10")
+                return try reply(["code":"offset","offset":4],409)
+            }
+            if attempts == 3 { return try reply(["code":"space","error":"Full"],400) }
+            precondition(bytes.count <= 4 && range == "bytes \(received.count)-\(received.count+bytes.count-1)/10")
+            received.append(bytes)
+            if attempts == 1 { throw TransferError.connection }
+            full = received.count == 10
+            return try reply(["offset":received.count,"state":full ? "received" : "receiving"],202)
+        case "/api/uploads/batches/\(batch)":
+            precondition(full && SHA256.hash(data:received).map { String(format:"%02x",$0) }.joined() == digest)
+            polls += 1
+            return try reply(["files":[["id":id,"status":polls > 600 ? "ready" : "processing"]]])
+        case "/api/import/batches/\(batch)/finish":
+            let rows = try body()["photos"] as! [[String:Any]]
+            precondition(rows.count == 1 && rows[0]["id"] as? String == id && rows[0]["recognize"] as? Bool == true)
+            return try reply(["added":0,"waiting":1,"failed":0,"alreadyInAlbum":0])
+        default: fatalError("unexpected video route")
+        }
+    }
+}
+
+func checkVideos() async throws {
+    let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: temp) }
+    let store = try HistoryFile(package:temp,root:temp)
+    var saved = try store.load()
+    precondition(saved.policy.media == .both)
+    let server = VideoAlbum()
+    let client = try AlbumClient("https://album.invalid") { try await server.exchange($0) }
+    let album = try await client.info()
+    try saved.connect(client.address.url.absoluteString, album:album)
+    saved.policy.media = .videos
+    let day = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1600000000))
+    saved.policy.startDate = day
+    saved.policy.endDate = day
+    try store.save(saved)
+    let items = ["known","edited","bad","long","cloud","outside","new"].map { id in
+        Clip(id:id,revision:day,taken:day.addingTimeInterval(id == "outside" ? 100000 : 60),
+             seconds:id == "long" ? 601 : 600,bytes:10,cloud:id == "cloud",location:nil,format:"mp4")
+    }
+    let preview = try await VideoPreview.check(items,history:saved,album:album,client:client,network:false)
+    precondition(preview.known == 2 && preview.refused == 1 && preview.long == 1 && preview.unavailable == 1)
+    precondition(preview.ready.map(\.sourceID) == ["new"])
+    let started = await server.started
+    precondition(started == 0)
+    let bytes = Data(0..<10)
+    var transfer = VideoTransfer(client:client,store:store,expected:album,update:{ _ in })
+    transfer.pause = { delay in precondition(delay == .seconds(5)) }
+    for pass in 0...1 {
+        do {
+            _ = try await transfer.run(preview.ready,history:saved,progress:TransferProgress(),validate:{ _ in },
+                export:{ _, url in precondition(pass == 0); try bytes.write(to:url) })
+            preconditionFailure("Must pause on a full disk")
+        } catch TransferError.server {
+            await server.setSpace(1024)
+        }
+    }
+    var restarted = VideoTransfer(client:client,store:store,expected:album,update:{ _ in })
+    restarted.pause = { delay in precondition(delay == .seconds(2)) }
+    let result = try await restarted.run(preview.ready,history:store.load(),progress:TransferProgress(),
+        validate:{ _ in },export:{ _,_ in preconditionFailure("Must resume from saved export") })
+    let history = try store.load()
+    precondition(result.waiting == 1 && history.policy.media == .videos && history.videoResults?["new"]?.result == .waiting)
+    await server.check(bytes)
+    try await checkVideoQueue(store, temp, day)
+    print("Video preview, dates, known details, full disk, lost reply, offset, restart and waiting receipt passed")
+}
+
+import AVFoundation
+
+// A solid colour, no Photos permission or external encoder.
+private func sampleMovie(_ url: URL, seconds: Int64 = 1) async throws {
+    let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+        AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64
+    ])
+    let adapter = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+    writer.add(input)
+    guard writer.startWriting() else { throw writer.error ?? ImportProblem.unavailable }
+    writer.startSession(atSourceTime: .zero)
+    var pixel: CVPixelBuffer?
+    guard CVPixelBufferCreate(nil,64,64,kCVPixelFormatType_32BGRA,nil,&pixel) == kCVReturnSuccess, let pixel
+    else { throw ImportProblem.unavailable }
+    CVPixelBufferLockBaseAddress(pixel, [])
+    memset(CVPixelBufferGetBaseAddress(pixel), 128, CVPixelBufferGetDataSize(pixel))
+    CVPixelBufferUnlockBaseAddress(pixel, [])
+    guard adapter.append(pixel,withPresentationTime:.zero) else { throw ImportProblem.unavailable }
+    writer.endSession(atSourceTime: CMTime(value:seconds,timescale:1))
+    input.markAsFinished()
+    await writer.finishWriting()
+    guard writer.status == .completed else { throw writer.error ?? ImportProblem.unavailable }
+}
+
+func checkFileVideos() async throws {
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let folder = base.appendingPathComponent("Google Photos")
+    try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+    defer { try? fm.removeItem(at:base) }
+    let movie = folder.appendingPathComponent("sample.mov")
+    try await sampleMovie(movie)
+    let store = try HistoryFile(package:folder,root:base,takeout:true)
+    let history = try store.load()
+    let json = movie.appendingPathExtension("json")
+    let metadata = Data(#"{"title":"sample.mov"}"#.utf8)
+    try metadata.write(to:json)
+    let local = try await FileVideos.scan(.folder(folder),history:history)
+    precondition(local.clips.count == 1 && local.clips[0].seconds == 1)
+    let validated = try await FileVideos.scan(.folder(folder),history:history,verifying:local)
+    precondition(validated.clips == local.clips)
+    let copy = base.appendingPathComponent("copy.mov")
+    try local.export(local.clips[0],to:copy)
+    precondition(fm.contentsEqual(atPath:movie.path,andPath:copy.path))
+    for flag in ["archived","trashed"] {
+        try JSONSerialization.data(withJSONObject:["title":"sample.mov",flag:true]).write(to:json)
+        do {
+            _ = try await FileVideos.scan(.folder(folder),history:history,verifying:local)
+            preconditionFailure("Changed sidecar must invalidate preview")
+        } catch ImportProblem.changed {}
+        let hidden = try await FileVideos.scan(.folder(folder),history:history)
+        precondition(hidden.clips.isEmpty)
+    }
+    try metadata.write(to:json)
+    try Data().write(to:folder.appendingPathComponent("sample.HEIC"))
+    let live = try await FileVideos.scan(.folder(folder),history:history)
+    precondition(live.clips.isEmpty)
+    // A camera can give a photo and a long video the same number. That video is one of its own.
+    let camera = base.appendingPathComponent("Camera")
+    try fm.createDirectory(at:camera,withIntermediateDirectories:true)
+    try await sampleMovie(camera.appendingPathComponent("IMG_0012.MOV"),seconds:11)
+    try Data().write(to:camera.appendingPathComponent("IMG_0012.JPG"))
+    let numbered = try HistoryFile(package:camera,root:base,photoFolder:true).load()
+    let long = try await FileVideos.scan(.photos(camera),history:numbered)
+    precondition(long.clips.count == 1 && long.clips[0].seconds == 11)
+    let plain = try HistoryFile(package:folder,root:base,photoFolder:true).load()
+    let paired = try await FileVideos.scan(.photos(folder),history:plain)
+    precondition(paired.clips.isEmpty)
+    let parts = ["part-001.zip","part-002.zip","part-003.zip"].map { base.appendingPathComponent($0) }
+    let prefix = "Takeout/Google Photos/sample"
+    try sampleZip(prefix+".mov",Data(contentsOf:movie)).write(to:parts[0])
+    try sampleZip(prefix+".mov.json",metadata).write(to:parts[1])
+    try sampleZip(prefix+".jpg",Data([1])).write(to:parts[2])
+    let zip = try await FileVideos.scan(.archives(Array(parts.prefix(2))),history:history)
+    precondition(zip.clips == local.clips)
+    let multipart = try await FileVideos.scan(.archives(parts),history:history)
+    precondition(multipart.clips.isEmpty)
+    print("Generated movie, folder, archive, trash and cross-part Live Photo exclusions passed")
+}
+
+private actor QueueAlbum {
+    var clients = Set<String>()
+    var queued = [String:String]()
+    var run: String?
+    var sealed = false
+    func exchange(_ request: URLRequest) throws -> (Data, Int) {
+        let path = request.url!.path
+        let body = try request.httpBody.map { try JSONSerialization.jsonObject(with:$0) as! [String:Any] } ?? [:]
+        func reply(_ fields: [String:Any], _ code: Int = 200) throws -> (Data, Int) {
+            (try JSONSerialization.data(withJSONObject:fields),code)
+        }
+        let batch = request.url!.deletingLastPathComponent().lastPathComponent
+        switch path {
+        case "/api/import/info":
+            return try reply(["contract":2,"album":"Example","members":[],"backgroundImport":true,"knownDetails":true,
+                "video":["version":1,"formats":["mov","mp4"],"chunkBytes":4,"maxBatch":1,"freeBytes":1024,"maxBytes":1024]])
+        case "/api/import/known": return try reply(["known":[],"older":[],"refused":[]])
+        case "/api/import/batches": return try reply(["id":String(format:"%032x",clients.count+1)],201)
+        case "/api/import/batches/\(batch)/videos":
+            precondition(clients.insert(body["client"] as! String).inserted)
+            if clients.count < 3 { return try reply(["code":"space","error":"Full"],400) }
+            if clients.count == 5 { return try reply(["code":"size"],400) }
+            return try reply(["video":batch,"state":"received","offset":10],201)
+        case "/api/import/batches/\(batch)/queue":
+            let rows = body["photos"] as! [[String:Any]]
+            let client = rows[0]["id"] as! String
+            precondition(rows.count == 1 && clients.contains(client) && rows[0]["recognize"] as? Bool == true)
+            let identifier = body["run"] as! String
+            precondition(run == nil || run == identifier)
+            run = identifier
+            queued[batch] = client
+            return try reply(["accepted":1],202)
+        case "/api/import/runs/status":
+            precondition(queued.count == 2 && body["seal"] as? Int == 2 && body["run"] as? String == run)
+            sealed = true
+            return try reply(["state":"complete","total":2,"checked":2,"added":1,"alreadyInAlbum":0,
+                              "waiting":1,"failed":0,"blocked":0])
+        default:
+            precondition(sealed && path.hasPrefix("/api/uploads/batches/"))
+            let key = request.url!.lastPathComponent
+            return try reply(["files":[["id":queued[key]!,"status":key.hasSuffix("3") ? "published" : "document"]]])
+        }
+    }
+}
+
+private func checkVideoQueue(_ store: HistoryFile, _ root: URL, _ day: Date) async throws {
+    let server = QueueAlbum()
+    let client = try AlbumClient("https://album.invalid") { try await server.exchange($0) }
+    let album = try await client.info()
+    let transfer = VideoTransfer(client:client,store:store,expected:album,update:{ _ in })
+    var clips = ["one","two","large"].map {
+        Clip(id:$0,revision:day,taken:day,seconds:10,bytes:10,cloud:false,location:nil,format:"mp4")
+    }
+    let fm = FileManager.default
+    func files(_ name: String) -> [URL] {
+        fm.enumerator(at:root,includingPropertiesForKeys:nil)!.compactMap { item in
+            guard let url = item as? URL, url.lastPathComponent == name else { return nil }
+            return url
+        }
+    }
+    // An export nobody came back for goes after a week. A fresh one, and anything with another name, stays.
+    let parts = root.appendingPathComponent("OurDays")
+    let old = parts.appendingPathComponent("video-" + String(repeating:"a",count:64))
+    let fresh = parts.appendingPathComponent("video-" + String(repeating:"b",count:64))
+    let other = parts.appendingPathComponent("video-notes")
+    for folder in [old,fresh,other] {
+        try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+        let file = folder.appendingPathComponent("clip.mov")
+        try Data([1]).write(to:file)
+        if folder != fresh { try fm.setAttributes([.modificationDate:Date(timeIntervalSinceNow:-8*86400)],ofItemAtPath:file.path) }
+    }
+    for pass in 0...3 {
+        // The third pass stops when the album has the first video. That one is then edited in Photos, and the import still goes on.
+        if pass == 3 { clips[0] = Clip(id:"one",revision:day.addingTimeInterval(60),taken:day,seconds:10,bytes:10,cloud:false,location:nil,format:"mp4") }
+        do {
+            let result = try await transfer.run(clips,history:store.load(),progress:TransferProgress(),
+                validate:{ clip in if pass == 2, clip.sourceID == "two" { throw ImportProblem.changed } },
+                export:{ _,url in try Data(repeating:UInt8(pass),count:10).write(to:url) })
+            let history = try store.load()
+            precondition(pass == 3 && result.added == 1 && result.waiting == 1 && result.failed == 1)
+            precondition(history.videoResults?["one"]?.result == .confirmed && history.videoResults?["two"]?.result == .waiting)
+            precondition(files("checkpoint.json").isEmpty && files("clip.mp4").isEmpty)
+        } catch ImportProblem.changed {
+            precondition(pass == 2)
+        } catch TransferError.server {
+            let copies = files("clip.mp4")
+            precondition(pass < 2 && copies.count == 1)
+            if pass == 0 { try fm.removeItem(at:copies[0]) }
+            else { try Data(repeating:9,count:10).write(to:copies[0]) }
+        }
+    }
+    precondition(!fm.fileExists(atPath:old.path) && fm.fileExists(atPath:fresh.path) && fm.fileExists(atPath:other.path))
+    for folder in [fresh,other] { try fm.removeItem(at:folder) }
+    print("Video queue, receipts, missing and corrupt exports, and size rejection passed")
+}

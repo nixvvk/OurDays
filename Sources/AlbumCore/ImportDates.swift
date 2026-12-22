@@ -26,8 +26,10 @@ extension AlbumInfo {
 
 extension Policy {
     public func includesDate(_ date: Date?) -> Bool {
-        guard let startDate else { return true }
-        return date.map { $0 >= startDate } ?? false
+        guard let date else { return startDate == nil && endDate == nil }
+        if let startDate, date < startDate { return false }
+        if let endDate, Calendar.current.compare(date, to: endDate, toGranularity: .day) == .orderedDescending { return false }
+        return true
     }
 }
 

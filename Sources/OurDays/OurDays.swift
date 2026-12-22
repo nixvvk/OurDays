@@ -83,7 +83,7 @@ struct WizardView: View {
                         .tracking(1.7).font(.caption.bold()).foregroundStyle(rust)
                     Spacer()
                     if model.stage != .start {
-                        Label(model.demo ? previewText("Demo · fictional library", "Демо · вигадана медіатека") : model.source?.takeout == nil ? previewText("Apple Photos · this Mac", "Фото Apple · цей Mac") : model.plainFolder ? previewText("Local folder", "Локальна папка") : "Google Photos Takeout",
+                        Label(model.demo ? previewText("Demo · fictional library", "Демо · вигадана медіатека") : model.fileSource == nil && model.source?.takeout == nil ? previewText("Apple Photos · this Mac", "Фото Apple · цей Mac") : model.plainFolder ? previewText("Local folder", "Локальна папка") : "Google Photos Takeout",
                               systemImage: model.demo ? "sparkles" : "photo.on.rectangle")
                             .foregroundStyle(muted)
                     }
@@ -104,7 +104,7 @@ struct WizardView: View {
                     Spacer()
                     if !model.readingExport.isEmpty {
                         ProgressView(model.readingExport)
-                        Button(previewText("Stop", "Зупинити")) { model.exportTask?.cancel() }
+                        Button(previewText("Stop", "Зупинити")) { model.exportTask?.cancel(); model.videoScan?.cancel() }
                     } else { ProgressView(previewText("Reading the local People index…", "Читання локального індексу людей…")).frame(maxWidth: .infinity) }
                     Spacer()
                 } else {
@@ -123,8 +123,18 @@ struct WizardView: View {
                         } else if model.issues.isEmpty { people }
                         else { CardRepairView(model: model) }
                     case .privacy: ScrollView { VStack(alignment: .leading, spacing: 16) { privacy } }
-                    case .rules: ScrollView { VStack(alignment: .leading, spacing: 16) { rules } }
-                    case .preview: ScrollView { VStack(alignment: .leading, spacing: 16) { preview } }
+                    case .rules: ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            if model.mediaImport { VideoRules(model: model) }
+                            if !model.choosingMedia && !model.videoOnly { rules }
+                        }
+                    }
+                    case .preview: ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            if let videos = model.videos { VideoSummary(preview: videos) }
+                            if !model.videoOnly { preview }
+                        }
+                    }
                     case .result:
                         if let progress = model.sending { ScrollView { AlbumResult(model: model, progress: progress) } }
                         else { result }
@@ -233,7 +243,7 @@ struct WizardView: View {
 
     private var start: some View {
         Group {
-            title(previewText("Choose which photos to share.", "Якими фото поділитися?"),
+            title(previewText("Choose what to share.", "Чим поділитися?"),
                   previewText("Start with a folder, Apple Photos or Google Takeout. Preview before sending.",
                               "Виберіть папку, Фото Apple або Google Takeout. Перегляньте фото перед надсиланням."))
             if let recent = HistoryFile.recent() {
@@ -696,7 +706,7 @@ struct WizardView: View {
                 Button(previewText("Start over", "Почати спочатку")) { model.reset() }.buttonStyle(.plain)
             }
             Spacer()
-            if model.stage != .start && model.stage != .result && model.stage != .people {
+            if model.stage != .start && model.stage != .result && model.stage != .people && !model.choosingMedia && !(model.videoOnly && model.stage == .rules) {
                 Button(previewText("Back", "Назад")) { model.stage = Stage.allCases[model.stage.number - 2] }
             }
             switch model.stage {
@@ -714,14 +724,17 @@ struct WizardView: View {
                 }
             case .preview:
                 if model.album != nil {
-                    Button(!model.history.unfinished ? previewText("Send to album", "Надіслати до альбому") : previewText("Resume import", "Продовжити імпорт")) { model.confirmSend() }
+                    Button(!model.history.unfinished ? (model.videos == nil ? previewText("Send to album", "Надіслати до альбому") : previewText("Start", "Почати")) : previewText("Resume import", "Продовжити імпорт")) { model.confirmSend() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(model.history.processingOnAlbum || model.comparing || !model.allowed || model.memberProblem != nil || model.toSend.isEmpty)
+                        .disabled(model.history.processingOnAlbum || model.comparing || !model.allowed || model.memberProblem != nil || !model.hasTransfer)
                 }
-                Button(model.demo ? previewText("Run simulation", "Змоделювати") : previewText("Local copies…", "Локальні копії…")) { model.startExport() }
-                    .disabled(model.plan.ready.isEmpty || !model.allowed)
+                if !model.videoOnly {
+                    Button(model.demo ? previewText("Run simulation", "Змоделювати") : previewText("Local copies…", "Локальні копії…")) { model.startExport() }
+                        .disabled(model.plan.ready.isEmpty || !model.allowed)
+                }
             default:
-                Button(model.stage == .rules ? previewText("Preview", "Попередній перегляд") : previewText("Continue", "Далі")) {
+                Button(model.stage == .rules && !model.choosingMedia ? previewText("Preview", "Попередній перегляд") : previewText("Continue", "Далі")) {
+                    if model.choosingMedia { Task { await model.chooseMedia() }; return }
                     if model.stage == .rules { Task { await model.preview() }; return }
                     model.stage = Stage.allCases[model.stage.number]
                 }
