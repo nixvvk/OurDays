@@ -3,7 +3,7 @@ title: Start the album automatically
 summary: Install a new home album at sign-in, verify it, update it safely, and remove its startup job.
 type: part
 audience: [family, developer, agent]
-sources: [scripts/album-service.py, scripts/home_service/erase.py, scripts/home_service/manager.py, scripts/home_service/recovery.py, scripts/home_service/metadata.py, scripts/home_service/maintenance.py, scripts/home_service/native.py, scripts/home_service/host.py, scripts/home_service/runner.py, scripts/test-album-service.py, album/setup_readers.py, album/readers.py]
+sources: [scripts/album-service.py, scripts/home_service/preflight.py, scripts/home_service/erase.py, scripts/home_service/manager.py, scripts/home_service/recovery.py, scripts/home_service/metadata.py, scripts/home_service/maintenance.py, scripts/home_service/native.py, scripts/home_service/host.py, scripts/home_service/runner.py, scripts/test-album-service.py, album/setup_readers.py, album/readers.py]
 verified: bdb664e
 ---
 
@@ -16,11 +16,11 @@ Preview for a **new album on one computer**. One installation per operating-syst
 
 ## First install
 
-Read the [reader requirements and license note](../album/SETUP.md#1-get-the-code) first. Use CPython 3.12 for a new server. Install Tesseract with English. Both `install` and `update` provision the pinned readers before switching the service. They need a network connection on first setup. The service itself never downloads models. On a download failure, repeat the same command. Verified downloads remain in `~/.ourdays-readers/downloads`. Failed first stages are set aside beside the service folder. A failed update leaves the current album running. Use `--manual-readers` for installations where you provide the readers separately. Check all three reader states before adding photos.
+Read the [reader requirements and license note](../album/SETUP.md#1-get-the-code) first. Use 64-bit CPython 3.12 for a new server. Install Tesseract with English. The readers have packages for CPython 3.12 to 3.14 on Linux (x64 or arm64, glibc 2.28 or newer), Windows x64 and Apple Silicon with macOS 15 or newer; on an Intel Mac for CPython 3.12 and 3.13. On Python 3.15 the installer stops at once and prints the same command for an older Python that is already on the computer, or says where to get one. Elsewhere use `--manual-readers`. Both `install` and `update` provision the pinned readers before switching the service. They need a network connection on first setup, unless you [prepared the reader files](#prepare-the-reader-files-for-later). The service itself never downloads models. On a download failure, repeat the same command. Verified downloads remain in `~/.ourdays-readers/downloads`. Failed first stages are set aside beside the service folder. A failed update leaves the current album running. Use `--manual-readers` for installations where you provide the readers separately. Check all three reader states before adding photos.
 
 1. Use a regular user account with private local storage. Install Git and CPython 3.12+ with venv and pip. Use a reviewed checkout. Run commands from the repository root. Check `git status --short --branch` and `git rev-parse --short HEAD`. Prepare [your family settings](../album/SETUP.md#2-describe-your-family) locally. Keep a separate copy of the settings and a separate backup disk.
 2. Select a startup mode below. This changes persistent settings on this computer. Get the owner's permission before registering a job, downloading packages or changing certificate trust.
-3. For the first trial, use **one** of these commands. The default installation is accessible only on this computer at `http://127.0.0.1:8770`. HTTP is unencrypted. The installer asks the owner to set an administrator name and password privately in the terminal.
+3. For the first trial, use **one** of these commands. The default installation is accessible only on this computer at `http://127.0.0.1:8770`. HTTP is unencrypted. The installer first checks the computer, the free space (4,224 MiB, or 640 MiB with `--manual-readers`), the port, the settings file and whether this account may register a service. Then it asks the owner for an administrator name and password privately in the terminal. Only after that does it download anything, so nobody has to come back to the terminal. If a check fails, nothing was written: correct it and repeat the same command. To install without questions, add `--admin NAME --password-stdin` and pipe the password as one line from a secret manager. Never put a password in a command, a chat, a log or the shell history.
 
 | System | Install | Update from the reviewed checkout |
 | --- | --- | --- |
@@ -45,6 +45,16 @@ The default job starts at sign-in. Append `--boot` at install time for an always
 - macOS uses a [launchd agent or daemon](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) named `dev.ourdays.album`. Boot mode prompts for administrator approval to install the system definition. The job still runs under the installing user. Never run the whole installer with sudo.
 - Linux uses `systemctl --user` and `ourdays.service`. Boot mode checks for [lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html) on this user. An administrator can enable it beforehand with `loginctl enable-linger USER`. This affects all user services. Do not change it without agreement.
 - Windows registers a [scheduled task](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/new-scheduledtasktrigger) named `OurDays-` followed by the user's SID. Boot mode may require an elevated terminal under the same account. The task runs with limited privileges and [S4U logon](https://learn.microsoft.com/en-us/windows/win32/taskschd/principal-logontype) without a stored password. This mode cannot access network shares or EFS-encrypted files. Use sign-in mode for those.
+
+### Prepare the reader files for later
+
+On a connected computer with the same system, processor type and Python version:
+
+```sh
+python3 scripts/album-service.py readers-only --readers-folder DIR
+```
+
+This saves and checks the packages and models, about 2 GB of space, and creates no service and no album. Copy the folder to the album computer and add `--readers-folder DIR` to `install` or `update`. The readers then come only from that folder. A missing or damaged file stops the setup. The folder fits only the version of Our Days that filled it.
 
 ## Verify
 

@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The automatic start checks and asks before it downloads
+- **What:** The automatic start checks the computer and asks for the first administrator before it downloads anything. It can install without questions, and the reader files can be prepared in advance. With a Python version that does not fit, it names one that does and gives the command to copy.
+- **Why:** The installer downloaded for a long time and could then stop because of something it could have known at the start.
+- **Checked:** All album, page, service, installer and reader tests on the exact combined result on a Mac, and the scan for private data. The message for a wrong Python version on a real Python 3.15. **Not checked:** A real service registration, `py --list` on a real Windows computer, and a real `readers-only` download.
+- **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — A new album asks three questions after the first sign-in
 - **What:** After the first sign-in, a new album asks for its name, the people and pets, and the home town. Every question can be skipped.
 - **Why:** A new family had to find three different pages before the album knew who they are.

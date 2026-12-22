@@ -14,8 +14,7 @@ from home_service.native import LABEL
 
 
 def answer_setup(command, *, timeout=90):
-    # Wait until the second process is reading stdin. Otherwise the first
-    # interpreter can buffer the password while reading the account name.
+    # Answer each prompt only after it is shown, as a person does. The questions come before any download.
     with subprocess.Popen(command, env={**os.environ, "LANGUAGE": "en"}, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, start_new_session=True) as proc:
         try:

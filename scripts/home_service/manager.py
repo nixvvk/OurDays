@@ -17,7 +17,7 @@ import venv
 import zipfile
 
 from .host import read, write
-from . import maintenance, metadata, native, recovery
+from . import maintenance, metadata, native, preflight, recovery
 
 SOURCE = Path(__file__).resolve().parents[2]
 
@@ -62,18 +62,19 @@ def extract(root, https):
     return release
 
 
-def stage(root, https, *, manual_readers=False):
-    return prepare_runtime(extract(root, https), manual_readers)
+def stage(root, https, *, manual_readers=False, readers_folder=None):
+    return prepare_runtime(extract(root, https), manual_readers, readers_folder)
 
 
-def prepare_runtime(release, manual_readers):
+def prepare_runtime(release, manual_readers, readers_folder=None):
     env = release / "runtime"
     venv.EnvBuilder(with_pip=True).create(env)
     python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if manual_readers:
         install_images(python, release)
     else:
-        subprocess.run([python, "-I", "-B", release / "album/setup_readers.py"], check=True)
+        offline = ["--readers-folder", readers_folder] if readers_folder else []
+        subprocess.run([python, "-I", "-B", release / "album/setup_readers.py", *offline], check=True)
     write(release / "python.json", str(python))
     write(release / "reader-mode.json", manual_readers)
     return release
@@ -141,7 +142,7 @@ def probe(config, release, *, diagnostics=None):
     return catalog["totalPhotos"], catalog["totalEvents"]
 
 
-def update_checkout(manager, *, manual_readers=False, proxy_url=None, full=False):
+def update_checkout(manager, *, manual_readers=False, readers_folder=None, proxy_url=None, full=False):
     """Stage trusted Git content before deciding whether runtime work is needed."""
     prior = manager.active()
     recovery.say("Online · Comparing releases / Альбом працює · Порівняння версій")
@@ -159,7 +160,12 @@ def update_checkout(manager, *, manual_readers=False, proxy_url=None, full=False
                 shutil.rmtree(candidate)
             return
     recovery.say("Online · Preparing runtime / Альбом працює · Підготовка середовища")
-    prepare_runtime(candidate, manual_readers)
+    try:
+        preflight.runtime(manager.root, manual_readers)
+    except BaseException:
+        shutil.rmtree(candidate)
+        raise
+    prepare_runtime(candidate, manual_readers, readers_folder)
     manager.update(candidate.name, proxy_url=proxy_url)
 
 
@@ -297,7 +303,9 @@ class Manager:
         shutil.rmtree(scratch)
 
 
-def install(root, config, family, boot, prepare=stage, register=native.register):
+def install(root, config, family, boot, prepare=stage, register=native.register, *, administrator=None):
+    """`administrator` is (name, password from standard input) as the command line gives them. Everything that can stop
+    an installation is asked before `prepare` downloads anything. None leaves the question to the staged release."""
     check_python()
     folder = Path(config["folder"])
     if (root.exists() or folder.exists() or root in folder.parents or folder in root.parents
@@ -305,6 +313,11 @@ def install(root, config, family, boot, prepare=stage, register=native.register)
         raise RuntimeError("Use a new private album folder outside the checkout")
     if family is not None and not family.is_file():
         raise RuntimeError(f"{family}: not found. Check --family, or leave it out to start without a settings file")
+    if administrator is not None:
+        if family is not None:
+            preflight.family_file(family)
+        native.check(root, boot)
+        administrator = preflight.administrator(*administrator)
     root.mkdir(mode=0o700)
     # Nothing has been registered or written into the album yet. Move a
     # failed stage aside so the exact same install command is safe to repeat.
@@ -321,8 +334,14 @@ def install(root, config, family, boot, prepare=stage, register=native.register)
         if family is not None:
             shutil.copyfile(family, setup)
         try:
-            subprocess.run([read(release / "python.json"), "-I", "-B",
-                            str(release / "scripts/home_service/runner.py"), "--setup"], check=True)
+            command = [read(release / "python.json"), "-I", "-B",
+                       str(release / "scripts/home_service/runner.py"), "--setup"]
+            if administrator is None:
+                subprocess.run(command, check=True)
+            else:
+                # On a private pipe: never in the command line, the environment or a file.
+                subprocess.run([*command, "--initial-admin"], check=True,
+                               input=json.dumps(administrator).encode("ascii"))
         finally:
             setup.unlink(missing_ok=True)
         manager = Manager(root)
