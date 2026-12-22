@@ -233,7 +233,7 @@ Run as `python shared_edits.py <command>` by whoever runs the album. Commands wi
 |---|---|
 | One uploaded file | 40 MB; a decoded size of 60 million pixels |
 | Files in one batch | 300 photos, or 20 videos |
-| One video (not announced to apps yet) | 4 GB in pieces of up to 8 MB; at the start its size, room for the copy for watching and 2 GB must be free; deleted after 7 days without a new byte |
+| One video (not announced to apps yet) | 4 GB in pieces of up to 8 MB; at the start its size, room for the copy for watching and 2 GB must be free; deleted after 7 days without a new byte, or 30 days after the last byte of a batch that is never finished |
 | Free disk needed to take a file | the file plus 512 MB |
 | Accepted types | JPEG, PNG, HEIC, HEIF, WebP (MPO read as JPEG); no animated images |
 | Text recognition and privacy check | 60 s and 30 s per file |
@@ -259,7 +259,7 @@ The service is one process with one SQLite file. It is made for one family.
 - `album/hosting/shared_edits.py`: `Handler` (`allowed`, `do_GET`, `do_POST`, `admin_request`, `upload_request`), `serve`, `Store`, `Admin`, `PeopleReview`, `archive_key`, `archive_load`, `archive_fold`, `print_copy`, `zip_stream`, `migrate_faces`, the command block at the end of the file.
 - `album/hosting/backup.py`: `Backup`, `catalog_file`, `check_archive_copy`. `album/hosting/database.py`: `opened`, `now`. Their names can still be imported from `shared_edits.py`.
 - `album/hosting/uploads.py`: `UploadStore` (`receive`, `process_one`, `publish`, `_publish`, `events`, `auto_groups`, `import_finish`, `held*`, `remove_photo`, `trip_review`), `PrivacyGate`, `load_family`, `save_homes`, the checks (`read_document`, `capture_marker`, `similarity`, `same_rendering`), the trip rule (`trip_doubts`, `whereabouts`, `travellers`), the series and scene functions (`event_series`, `scene_candidates`, `fit_several`).
-- `album/hosting/videos.py`: `Videos` (`start`, `receive`, `cancel`, `expire`, `recover`), `Refusal`: videos that arrive in pieces.
+- `album/hosting/videos.py`: `Videos` (`start`, `receive`, `cancel`, `expire`, `recover`, `check_next`, `listed`, `finish`), `Refusal`: videos that arrive in pieces, and the check of the whole file in a thread of its own.
 - `album/hosting/event_names.py`: the naming of events from facts. `store_suggestion` in `shared_edits.py` accepts its result. No route calls it.
 - `album/hosting/agent_upload.py`: the helper an assistant runs on a family member's computer.
 - `album/hosting/README.md`: operation notes (backup, restore drill, privacy worker, administrators). `album/IMPORT.md`: the import contract.
@@ -272,7 +272,7 @@ From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup tes
 - `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, favourites, downloads, originals, focus points, archive fold. It shares `test_admin_base.py` with the two backup suites.
 - `test_backup.py`: what a backup holds, when it stops, what it never removes. `test_backup_restore.py`: the album after a restore, and `restore_check.py`. `test_restore.py`: the restore with one command.
 - `test_uploads.py`: the document and screenshot checks, upload and publish over HTTP, the trip rule, copies of deleted photos, the look-alike model.
-- `test_videos.py`: videos in pieces: restart, repeated and misplaced pieces, a full disk, copies, cancel, the 7 days, memory.
+- `test_videos.py`: videos in pieces: restart, repeated and misplaced pieces, a full disk, copies, cancel, the 7 days, memory, a wrong checksum, finish and the queue.
 - `test_import.py`: the import exchange and the album settings.
 - `test_home_album.py`, `test_local_album.py`: the programs that start the service.
 
