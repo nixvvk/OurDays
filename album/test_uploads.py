@@ -1,5 +1,6 @@
 import io,json,re,shutil,sqlite3,tempfile,unittest,hashlib,threading,urllib.request,urllib.error,time
 from pathlib import Path
+import test_kept_files  # refuses writes into kept originals from here on
 from PIL import Image,ImageDraw,ImageFont
 from hosting.uploads import UploadStore,document_signals,MAX_FILE,family
 from hosting.shared_edits import serve
