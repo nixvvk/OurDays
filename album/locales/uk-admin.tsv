@@ -1199,6 +1199,8 @@ Private photos you confirmed for everyone	Приватних фото, які в
 Imported without names	Імпортовано без імен
 Choose who is here or check suggestions in Confirm people. Until a name is confirmed or verified, this photo stays private.	Виберіть, хто тут є, або перегляньте пропозиції в розділі підтвердження людей. До підтвердження або перевірки імені фото залишиться приватним.
 Private import · confirming a name adds this photo to the album	Приватний імпорт · підтвердження імені додасть фото до альбому
+Private import · two named family members add this photo to the album	Приватний імпорт · фото потрапить до альбому, коли на ньому буде підписано двох членів родини
+The sender asked for photos with at least two family members	Відправник просив фото, де є щонайменше двоє членів родини
 A separate random check must pass for each person. One confirmed error pauses automatic naming.	Кожна людина потребує окремої вибіркової перевірки. Одна підтверджена помилка призупиняє автоназивання.
 Updating suggestions…	Оновлюємо підказки…
 No more training groups right now	Зараз немає інших груп для навчання

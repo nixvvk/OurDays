@@ -86,7 +86,7 @@ def awaiting(admin):
         return {}
     result = {}
     with closing(store.connect()) as db:
-        rows = db.execute("""SELECT f.id,json_extract(f.payload,'$.date')
+        rows = db.execute("""SELECT f.id,json_extract(f.payload,'$.date'),json_extract(b.payload,'$.import.minimumMembers')
                FROM upload_files f JOIN upload_batches b ON b.id=f.batch
                WHERE f.status='similar' AND b.published=1 AND json_type(b.payload,'$.import')='object'
                  AND json_type(f.payload,'$.awaitPeople')='true'
@@ -96,11 +96,13 @@ def awaiting(admin):
                  AND NOT coalesce(json_extract(f.payload,'$.petFound'),0)
                  AND NOT EXISTS(SELECT 1 FROM photo_hold WHERE photo='upload-'||f.id AND released IS NULL)
                  AND NOT EXISTS(SELECT 1 FROM admin_purged WHERE photo='upload-'||f.id)""")
-        for ident, date in rows:
+        for ident, date, need in rows:
             key = 'upload-' + ident
             # Group one source day for independent evidence, including undated scans.
             event = dict(id='pending-'+(date or '')[:10],title='')
             photo = dict(id=key,date=date or '',src='/api/upload-media/'+ident+'/full',awaitPeople=True)
+            if need:
+                photo['needPeople'] = need
             result[key] = (event,photo)
     return result
 

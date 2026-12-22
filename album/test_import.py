@@ -70,6 +70,16 @@ class ImportTests(unittest.TestCase):
   self.assertEqual(self.counts(store.import_finish(other,dict(photos=[dict(blank,id='copy',recognize=True)]))),(0,1,0,0))
   self.assertEqual(len(store.held({})),1)
 
+ def test_minimum_members_is_two_or_absent(self):
+  spec=dict(source='apple-photos',library='LIB-1')
+  for bad in (1,3,0,True,'2',2.0,None):
+   with self.subTest(bad),self.assertRaises(ValueError):self.store.create_import(dict(spec,minimumMembers=bad))
+  batch=self.store.create_import(dict(spec,minimumMembers=2))['id']
+  for i in (0,1):self.send(batch,str(i),base.photo_at(15+21*i,'2018-06-01T10:00:00',self.HOME))
+  # The rule is about photos without names. The app has already counted the named ones.
+  body=dict(photos=[dict(id='0',members=self.ids[:1]),dict(id='1',members=[],recognize=True)])
+  self.assertEqual(self.counts(self.store.import_finish(batch,body)),(1,0,1,0))
+
  def test_unlabelled_mixed_batch_interrupted_after_publication(self):
   from unittest.mock import patch
   store=self.store

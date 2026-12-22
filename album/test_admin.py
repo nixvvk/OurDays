@@ -6738,7 +6738,7 @@ class HeldInboxTests(AdminBase):
   counts=self.server.admin.count_placements(events,set('abcdefg'),{'b','d'})
   self.assertEqual(counts,dict(published=7,purged=2,hidden=1,removed=1,unlinked=1,
                                other=1,distinct=3,repeated=1,totalPhotos=4))
- def pending_import(self,undated=False):
+ def pending_import(self,undated=False,**rule):
   from test_uploads import photo_at,photo
   from hosting import screening
   store=self.server.uploads
@@ -6746,7 +6746,7 @@ class HeldInboxTests(AdminBase):
    def check(self,path):return screening.admission(self.values)
    def close(self):pass
   store.screening=reader=Reader()
-  batch=store.create_import({'source':'photo-folder','library':'TestBox'})['id']
+  batch=store.create_import({'source':'photo-folder','library':'TestBox',**rule})['id']
   ids=[]
   for n,scores in enumerate(({},dict(paper=.94),dict(FEMALE_BREAST_EXPOSED=.8))):
    reader.values={**dict.fromkeys(screening.FIELDS,0.),**scores}
@@ -6777,12 +6777,12 @@ class HeldInboxTests(AdminBase):
   self.assertNotIn(key,people_input.awaiting(admin))
   self.assertIn(key,admin.album_index())
 
- def recognition_fixture(self,automatic=False,undated=False):
+ def recognition_fixture(self,automatic=False,undated=False,**rule):
   import struct
   from hosting import people_input,people_live,people_generation as gen
   from hosting.people_worker import Reader,VERSION
   admin=self.server.admin
-  a,b,c=self.pending_import(undated)
+  a,b,c=self.pending_import(undated,**rule)
   self.login()
   key='upload-'+a
   reader=Reader(admin.store.db,self.root/'python',self.root/'models')
@@ -7228,6 +7228,46 @@ class HeldInboxTests(AdminBase):
    db.commit()
    live.checked_imports=None
    self.assertTrue(live.place_imports(db,generation.revision,generation.token))
+  self.assertIn(key,admin.album_index())
+  self.assertFalse(people_input.awaiting(admin))
+
+ def test_unlabelled_waits_for_two_different_family_members(self):
+  from hosting import people_input
+  admin=self.server.admin
+  self.assertIs(self.request('/api/import/info')[1]['minimumMembers'],True)
+  live,key,b,c,source,result,install=self.recognition_fixture(minimumMembers=2)
+  first=install()
+  self.assertEqual(admin.people.state()['card']['faces'][0]['needPeople'],2)
+  card=next(p for p in self.request('/api/admin/held')[1]['unsure'] if 'upload-'+p['id']==key)
+  self.assertEqual(card['needPeople'],2)
+  pet='fern-pet'
+  family=self.request('/api/admin/members')[1]
+  members=[{k:m[k] for k in ('id','name','aliases','kind','group') if k in m} for m in family['members']]
+  members.append(dict(id=pet,kind='pet',group='pets',aliases=['Fern'],name={'en':'Fern','uk':'Ферн'}))
+  self.assertEqual(self.request('/api/admin/members',{'members':members,'revision':family['revision']})[0],200)
+  def confirmed(*names):
+   """The index as it is after an administrator named one face for each of these."""
+   with opened(admin.store.db) as db:
+    db.execute("DELETE FROM person_choice");db.execute("DELETE FROM person_face_link")
+    for n,name in enumerate(names):
+     db.execute("INSERT INTO person_choice VALUES(?,?,?,?,1,'Test','2026-01-01','')",(faces[n],key,'pet' if name==pet else 'confirm',name))
+     db.execute("INSERT INTO person_face_link(photo,face,saved) VALUES(?,?,?)",(key,faces[n],str(n+1)))
+    # Naming starts a new round of reading. Here the same reading stays valid.
+    db.execute('UPDATE people_generation SET revision=?,ready=?',(first.revision,first.revision))
+    db.commit()
+    live.checked_imports=None
+    return live.place_imports(db,first.revision,first.token)
+  with opened(first.path) as index:
+   row=dict(zip([d[0] for d in index.execute('SELECT * FROM face').description],index.execute('SELECT * FROM face').fetchone()))
+   faces=[row['id'],row['id']+100001,row['id']+100002]
+   for n in faces[1:]:
+    index.execute(f"INSERT INTO face({','.join(row)}) VALUES({','.join('?'*len(row))})",list({**row,'id':n}.values()))
+   index.commit()
+  self.assertFalse(confirmed('ben'))
+  self.assertFalse(confirmed('ben',pet))  # a pet does not count
+  self.assertNotIn(key,admin.album_index())
+  self.assertIn(key,people_input.awaiting(admin))
+  self.assertTrue(confirmed('ben','anna'))
   self.assertIn(key,admin.album_index())
   self.assertFalse(people_input.awaiting(admin))
 
