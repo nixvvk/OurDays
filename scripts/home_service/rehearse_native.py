@@ -39,6 +39,26 @@ def answer_setup(command, *, timeout=90):
                 proc.kill()
 
 
+# Runs with the Python of the installed release, which has Pillow. Makes the backup of the album's own restore tests.
+BACKUP = """
+import shutil, sys
+sys.path.insert(0, sys.argv[1])
+import test_restore_guide
+maker = test_restore_guide.RestoreGuideTests()
+maker.setUp()
+try:
+    shutil.copytree(maker.build_backup("made-up")[0], sys.argv[2])
+finally:
+    maker.tearDown()
+"""
+
+
+def made_up_backup(python, disk):
+    """A backup of a made-up album with two photos in two events. Returns the folder an administrator would choose."""
+    subprocess.run([python, "-B", "-c", BACKUP, str(SOURCE / "album"), str(disk / "album-backup")], check=True, timeout=120)
+    return disk
+
+
 def rehearse():
     if (os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("RUNNER_ENVIRONMENT") != "github-hosted"
             or sys.platform not in ("darwin", "linux") or os.getuid() == 0):
@@ -101,9 +121,27 @@ def rehearse():
         subprocess.run(cli + ["remove"], check=True, timeout=270)
     assert not job.exists() and read(root / "job.json")["mode"] == "exit"
     assert (folder / "album.sqlite3").is_file() and (folder / "family.json").is_file()
-    with socket.socket() as sock:
-        assert sock.connect_ex(("127.0.0.1", int(port))) != 0
-    print("Native job removed, private album retained")
+    def closed():
+        with socket.socket() as sock:
+            assert sock.connect_ex(("127.0.0.1", int(port))) != 0
+    closed()
+    print("Native job removed, private album retained", flush=True)
+
+    # A broken computer: a new installation begins from the backup. The two old folders are renamed, as the guide says.
+    disk = made_up_backup(read(root / "releases" / release / "python.json"), home / "backup-disk")
+    root.rename(root.with_name(root.name + "-old"))
+    folder.rename(folder.with_name(folder.name + "-old"))
+    try:
+        subprocess.run([*cli, "install", "--manual-readers", "--restore", str(disk), "--port", port], check=True,
+                       stdin=subprocess.DEVNULL, timeout=270)
+        manager = Manager(root)
+        subprocess.run(cli + ["status"], check=True, timeout=30)
+        assert probe(manager.config, manager.active()) == (2, 2)
+        print("The album came back from its backup with a real startup job", flush=True)
+    finally:
+        subprocess.run(cli + ["remove"], check=True, timeout=270)
+    assert not job.exists() and (folder / "album.sqlite3").is_file()
+    closed()
 
 
 if __name__ == "__main__":
