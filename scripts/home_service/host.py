@@ -6,6 +6,13 @@ import re
 import subprocess
 import time
 
+# The only running-time line that is kept: what album/hosting/error_log.py writes, a type and a place in the
+# album's code. Any other output can hold a private path and is dropped.
+ERROR_LINE = re.compile(rb"Unexpected error: [A-Za-z_][A-Za-z0-9_]{0,63} at "
+                        rb"(?:[A-Za-z0-9_]{1,64}\.py:[0-9]{1,6}|unknown place)"
+                        rb"(?: \([0-9]{1,9} more since the last line\))?")
+KEEP_ERRORS = 100  # lines, about 15 KB
+
 
 def read(path):
     # A Windows reader can briefly lose access during an atomic replacement.
@@ -36,6 +43,19 @@ def write(path, value):
             time.sleep(.04)
 
 
+def keep_error(path, line):
+    """Add one recognized line with its time, and drop the oldest ones. A full disk must not stop the album."""
+    tmp = path.with_suffix(".tmp")
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+        lines = lines[-(KEEP_ERRORS - 1):] + [time.strftime("%Y-%m-%dT%H:%M:%SZ ", time.gmtime()) + line.decode("ascii")]
+        with open(tmp, "w", encoding="utf-8", opener=lambda name, flags: os.open(name, flags, 0o600)) as out:
+            out.write("\n".join(lines) + "\n")
+        os.replace(tmp, path)
+    except (OSError, ValueError):
+        pass
+
+
 def run_child(root, command):
     """Keep only recognized error categories. A traceback may contain a private path."""
     from collections import deque
@@ -47,6 +67,9 @@ def run_child(root, command):
         with subprocess.Popen(command, cwd=root, stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as child:
             while line := child.stderr.readline(2048):
+                if ERROR_LINE.fullmatch(line.rstrip(b"\r\n")):
+                    keep_error(root / "recent-errors.txt", line.rstrip(b"\r\n"))
+                    continue
                 kind = line.partition(b":")[0].strip().split(b".")[-1]
                 if kind in (b"RuntimeError", b"ImportError", b"ModuleNotFoundError", b"PermissionError",
                             b"FileNotFoundError", b"OperationalError", b"ValueError", b"OSError",
