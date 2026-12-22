@@ -35,6 +35,7 @@ class FeatureTests(AdminBase):
         super().setUp()
         self.admin, self.store = self.server.admin, self.server.uploads
         self.wait(lambda: self.store.index_ready)
+        self.store.available, self.store.ocr_function = True, lambda path: {'suspected': False, 'reason': ''}      # no Tesseract needed
         for size in ('full', 'preview', 'thumb'):
             (self.store.root / f'images/{VIDEO}-{size}.jpg').write_bytes(album_jpeg('v'))
         (self.store.root / 'video').mkdir(exist_ok=True)
