@@ -374,7 +374,7 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
             target.write_bytes(before + b"\n")
             self.assertIsNone(manager.metadata.compatible(active, source, False), part)
             target.write_bytes(before)
-        with patch.object(manager, "extract", return_value=source), patch.object(
+        with patch.object(manager, "extract", return_value=source), patch.object(manager.preflight, "runtime"), patch.object(
                 manager, "prepare_runtime") as prepare, patch.object(service, "update") as update:
             manager.update_checkout(service, full=True)
             manager.update_checkout(service, proxy_url="https://photos.example.org")
