@@ -481,7 +481,7 @@ Any signed-in administrator can undo a receipt in this generation, even after th
 
 ### Videos in pieces
 
-Not announced yet: `hosting/videos.py` has the routes, and they answer `400` with code `off` until the album can also check the pictures of a video. [The import contract](../../album/IMPORT.md) has every field, rule and refusal code.
+`hosting/videos.py` has the routes. They answer `400` with code `off` in an album without FFmpeg or without the local privacy check. [The import contract](../../album/IMPORT.md) has every field, rule and refusal code.
 
 | Route | Answer |
 |---|---|

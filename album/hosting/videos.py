@@ -149,7 +149,6 @@ class Videos:
 
     def __init__(self, uploads):
         self.uploads = uploads              # the UploadStore: its database and folder
-        self.enabled = False                # until the album can place a video into an event
         self.guard = threading.Lock()
         self.turns = {}                     # video id -> [lock, the request that may write now]
         self.wake = threading.Event()       # a file has arrived in full
@@ -160,15 +159,25 @@ class Videos:
     # --- what the album tells ---------------------------------------------------------------------------------------
 
     def info(self):
-        """For GET /api/import/info. Nothing while videos are off: an app then behaves as with an older album."""
-        if not self.enabled:
-            return {}
-        if self.tools()['state'] == 'missing':
-            return {'videoUnavailable': 'This album needs FFmpeg to take videos. See the setup page.'}
+        """For GET /api/import/info: what an app may send, or why the album takes no videos now."""
+        reason = self.lacks()
+        if reason:
+            return {'videoUnavailable': reason}
         with closing(self.uploads.connect()) as db:
             free = shutil.disk_usage(self.uploads.root).free - RESERVE - self.promised(db)
             return {'video': {'version': 1, 'maxBytes': self.limit(db), 'maxBatch': MAX_BATCH, 'chunkBytes': CHUNK,
                               'freeBytes': max(0, free), 'formats': list(FORMATS)}}
+
+    def screened(self):
+        """Whether this album has the local privacy check. An album from before it takes photos without one, never videos."""
+        return bool(self.uploads.screening)
+
+    def lacks(self):
+        if not self.screened():
+            return 'This album needs its privacy check to take videos. See the setup page.'
+        if self.tools()['state'] == 'missing':
+            return 'This album needs FFmpeg to take videos. See the setup page.'
+        return ''
 
     @staticmethod
     def limit(db):
@@ -189,7 +198,7 @@ class Videos:
                    for row in db.execute(f"SELECT size,offset,details FROM video_files WHERE status IN {WAITING_SQL} AND json_extract(details,'$.made') IS NULL"))
 
     def check_on(self):
-        if not self.enabled or self.tools()['state'] == 'missing':
+        if self.lacks():
             raise Refusal('This album does not take videos now', 'off')
 
     # --- batches of one kind ----------------------------------------------------------------------------------------
@@ -507,6 +516,10 @@ class Videos:
 
     def worker(self):
         tidy = time.monotonic() + 3600
+        try:
+            self.lacks()                    # the first check of FFmpeg can take a while: before an app asks for it
+        except Exception as error:
+            error_log.report(error)
         while not self.uploads.stop.is_set():
             try:
                 if time.monotonic() >= tidy:

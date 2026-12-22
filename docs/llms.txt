@@ -12,7 +12,7 @@ Rules for changing this repository: ../AGENTS.md. Setting up an album for a fami
 - [Glossary](glossary.md): The words this documentation, the code and the pages use, with one meaning each.
 - [Product overview](overview.md): What Our Days is, who uses it, what its parts are and what it promises a family.
 - [Easy start plan: a shorter way in, and signed apps](plans/easy-start.md): How a family will start an album without editing a settings file, and how the Mac and Windows apps get signed. What is built already is marked.
-- [Preview 5 plan: videos, repeat imports and Docker](plans/preview-5-design.md): How Preview 5 will store, check, play and place videos, import a library again without duplicates, and run the album in Docker. Not in the album yet.
+- [Preview 5 plan: videos, repeat imports and Docker](plans/preview-5-design.md): How Preview 5 will store, check, play and place videos, import a library again without duplicates, and run the album in Docker. Partly in the album.
 - [Roadmap: from a home album to an album for every family](roadmap.md): The next six milestones in order, what each one gives a family, what has to be true before it starts, and what the platforms allow. Plans, not promises.
 
 ## Flows
@@ -50,7 +50,7 @@ Rules for changing this repository: ../AGENTS.md. Setting up an album for a fami
 - [Code signing policy](code-signing.md): Which downloads of Our Days are signed and by whom, how a signed Windows build is made from the public source, who approves it, what the app sends, and how to remove it.
 - [Build an Our Days TV app for another brand](guides/build-a-tv-app.md): Self-contained guide for building, securing, installing and testing an Our Days TV launcher for Android TV / Google TV, LG webOS, Fire TV and other TV platforms.
 - [Run the long macOS checks on your own Mac](guides/home-mac-runner.md): Optional. Register a household Mac as a self-hosted GitHub Actions runner for the long macOS jobs, keep it off the home network, and switch it on or off with one repository variable.
-- [Preview 5 plan: import contract v2.2](plans/preview-5-contract.md): The planned additions to the import contract for videos, resumable upload, single-kind batches and repeat imports. Partly built, not announced by the album yet.
+- [Preview 5 plan: import contract v2.2](plans/preview-5-contract.md): The planned additions to the import contract for videos, resumable upload, single-kind batches and repeat imports. The album has its part. The apps do not send videos yet.
 - [Checks reference](reference/checks.md): Every test suite and GitHub workflow of the repository, what each covers, how to run it, what it needs, which jobs run on a pull request and on main, and what is run locally before a merge.
 - [Commands reference](reference/commands.md): Every command a person or agent can run in the repository, with purpose, options, whether it changes data, dry run, undo and exit codes.
 - [Data model of the album service](reference/data-model.md): The SQLite tables, JSON shapes, folders, upload statuses and settings keys that the album service creates and uses.
