@@ -47,6 +47,12 @@ if (args.Length == 2)
     return;
 }
 
+if (args.Length == 5 && args[0] == "--video-service")
+{
+    await VideoServiceCheck.Run(int.Parse(args[1]), args[2], args[3], args[4]);
+    return;
+}
+
 foreach (var url in new[] { "https://album.test", "http://10.2.3.4:8000", "http://172.31.0.1", "http://127.0.0.1:8080/" })
     Check(AlbumClient.Origin(url).Port > 0, "valid origin");
 foreach (var url in new[] { "http://album.test", "http://172.32.0.1", "http://8.8.8.8", "http://127.1", "http://2130706433",
