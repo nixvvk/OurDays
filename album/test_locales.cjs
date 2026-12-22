@@ -945,7 +945,7 @@ for(const lang of ['en','uk']){
    if(url==='/api/admin/hidden')return {ok:true,status:200,json:async()=>({years:[],total:0,removedEvents:[],log:[]})};
    return {ok:true,status:200,json:async()=>({})};
   };
-  ctx.setTimeout=fn=>1;ctx.clearTimeout=()=>{};
+  ctx.setTimeout=fn=>1;ctx.clearTimeout=()=>{};ctx.HeldVideos={load:async()=>{}};
   await ctx.loadHeld();
   const heldHtml=node('#held-unsure').innerHTML;
   assert.match(heldHtml,lang==='uk'?/Надіслано: Анна/:/Sent by Anna/);

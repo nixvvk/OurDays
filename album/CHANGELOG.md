@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — An administrator reviews the videos that the check holds
+- **What:** Sort imports lists each held video with its player, the reason and the times to look at. "Allow this video" and "Set aside" can both be undone. A private video needs a tick, and one without a date needs a day.
+- **Why:** The check makes mistakes, and only a person can decide.
+- **Checked:** each decision and its undo, a discarded import, and the page in Chrome at phone and computer width in both languages. **Not checked:** Safari and a real phone.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The album checks the pictures of a video before anyone sees it
 - **What:** The album takes one picture every 2 seconds and one at each change of the scene, at most 300 for one video, and checks each like a photo. One picture that would hold a photo holds the video. When a check does not work, the video waits. New photos go first. Videos are not switched on yet.
 - **Why:** A private moment or a document in a video must not reach the family by accident.

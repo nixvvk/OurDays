@@ -2454,10 +2454,13 @@ class UploadStore:
  def held_return(self,batch,keep=frozenset()):
   """Undo one step on the held list. Uploads set aside in it are held again. Frames it added behind a photo leave the
   album and their stacks and are held again, except those in `keep` (photos an administrator has hidden since)."""
+  try:from . import video_review
+  except ImportError:import video_review
   with self.lock:
    restored_hashes=[]
    with closing(self.connect()) as con,con:
     con.execute('BEGIN IMMEDIATE')
+    films=video_review.give_back(con,batch)
     reopened=[r[0] for r in con.execute(
      "SELECT DISTINCT batch FROM upload_files WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=? AND coalesce(json_extract(payload,'$.held.discardedBatch'),0)=1",
      (batch,))]
@@ -2502,7 +2505,7 @@ class UploadStore:
        if isinstance(target,_BandHashDict):target.add_hex(ident,hval)
        else:target[ident]=int(hval,16)
     except MemoryError:self.match_hashes=None
-  return {'returned':back,'taken':len(ids)}
+  return {'returned':back+films,'taken':len(ids)}
  def held_add(self,ident,members,prefer='',*,privacy_checked=False,date=''):
   """An administrator adds one held photo to the album, naming the people in it. It goes into the event that already
   holds photos of its day nearby. Without coordinates it goes into the only event of that day, or into `prefer` (the
