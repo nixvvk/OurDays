@@ -10,6 +10,11 @@ import secrets
 import time
 from contextlib import closing
 
+try:
+    from . import stills
+except ImportError:
+    import stills
+
 VIEWS = ('confirmed', 'found', 'waiting', 'tagged')
 LIMITS = (24, 48, 96)
 
@@ -198,7 +203,9 @@ def detail(admin, member, view, offset=0, limit=48):
                         crop=f'/api/admin/people/{face}/crop' if face is not None and view != 'tagged' else None,
                         date=str(photo.get('date', '')), datePrecision=photo.get('datePrecision', ''),
                         dateFrom=photo.get('dateFrom', ''), place=place_of(event, photo),
-                        event=event.get('title', '')))
+                        event=event.get('title', ''),
+                        **({} if stills.is_still(photo) else dict(media='video', seconds=photo.get('seconds', 0),
+                                                                  play=f"/api/admin/upload-media/{photo['id'].removeprefix('upload-')}/play"))))
     return dict(revision=rev, member=member, view=view, total=len(rows), offset=offset, limit=limit, photos=out)
 
 

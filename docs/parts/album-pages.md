@@ -92,7 +92,7 @@ Only the family endpoints are used here. If the server has no highlights, the ti
 
 With nobody selected nothing matches, and the page says "Select the people you want to see in the photo." The filter summary line shows the active choices. "Reset filters" clears everything, including the kind and the search.
 
-Filtering works per photo. An event shows only the photos that match, and an event with no matching photo disappears. The cover is the chosen cover if it matches, otherwise the first matching photo. When someone publishes photos on `/upload.html` that would be hidden by the browser's current group filter (for example a photo of Friends only or an unnamed pet when Pets are off), the publish summary offers a "Show added photos" link that opens the album with those people or groups included.
+Filtering works per photo. An event shows only the photos that match, and an event with no matching photo disappears. The cover is the chosen cover if it matches, otherwise the first matching photo. A video is found by the people in it in the same way, but it is the cover only when no photo matches. When someone publishes photos on `/upload.html` that would be hidden by the browser's current group filter (for example a photo of Friends only or an unnamed pet when Pets are off), the publish summary offers a "Show added photos" link that opens the album with those people or groups included.
 
 ### Places view
 

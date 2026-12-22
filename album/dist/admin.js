@@ -2315,7 +2315,7 @@ const pauseWarning='Correcting an automatic name can pause all automatic names f
 const resultPath='/api/admin/recognition/results';
 const resultLabels={confirmed:'Confirmed by you',found:'Found by the album',waiting:'Awaiting review',tagged:'Library tags'};
 function resetRecognition(){
- if(typeof VideoPeople!=='undefined')VideoPeople.clear();
+ globalThis.VideoPeople?.clear();
  const r=recognition;
  if(!r)return;
  recognition=null;
@@ -2345,7 +2345,7 @@ function startRecognition(kind,results){
 function selectRecognitionTab(r,results){
  closeViewer();
  if(r.kind==='people')resetFacesTraining();
- if(r.kind==='people'&&typeof VideoPeople!=='undefined')VideoPeople.open(results);
+ if(r.kind==='people')globalThis.VideoPeople?.open(results);
  r.pageVersion++;
  r.results=results;r.detail=null;r.auditMember='';
  r.teach.hidden=results;r.report.hidden=!results;
@@ -2494,6 +2494,7 @@ function resultPage(m,view,offset,page){
   const label=esc(resultPhotoLabel(p));
   const image=`<button type="button" class="result-photo" data-open-full aria-label="${label}"><img src="${esc(p.crop||p.thumb)}" data-full="${esc(p.full)}" loading="lazy" alt="${label}"></button>`;
   const correct=resultAction(p,i,view,name);
+  if(p.media==='video')return `<article>${videoResult(p,label)}${correct}</article>`;
   return `<article>${image}<small>${label}</small>${correct}</article>`;
  }).join('');
  const end=offset+page.photos.length;
@@ -2714,7 +2715,7 @@ async function openPeople(version){
   unavailable.querySelector('span').textContent=$('#admin-status').textContent||
    'Check face recognition in Album settings. You can still review pets and edit profiles.';
   unavailable.hidden=false;
-  if(typeof VideoPeople!=='undefined')VideoPeople.open(request==='results',true);
+  globalThis.VideoPeople?.open(request==='results',true);
   return;
  }
  const same=saved&&resumeCard(saved,state);

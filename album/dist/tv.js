@@ -20,7 +20,7 @@
    if(!matches.length)continue;
    const photos=album.stackTiles(matches,e.stacks||[]).map(tile=>tile.photo);
    const stacked=matches.length-photos.length;
-   const cover=photos.find(p=>p.id===e.cover)||photos[0];
+   const cover=photos.find(p=>p.id===e.cover)||photos.find(p=>!album.isVideo(p))||photos[0];
    out.push(Object.assign(e,{photos,stacked,totalPhotos:matches.length,coverPhoto:cover}));
   }
   return out.sort((a,b)=>{
