@@ -60,6 +60,13 @@ jobs:
           if ($info.ProductName -cne 'Our Days') { throw "Product name: $($info.ProductName)" }
           if ($info.CompanyName -cne 'Our Days project') { throw "Company name: $($info.CompanyName)" }
           if ($info.ProductVersion -cne $env:APP_VERSION) { throw "Product version: $($info.ProductVersion)" }
+      - name: TEMPORARY look at the SDK packs
+        run: |
+          Get-ChildItem "$env:DOTNET_ROOT" | Select-Object Name
+          Get-ChildItem "$env:DOTNET_ROOT/packs/Microsoft.NETCore.App.Host.win-x64" -Recurse -Depth 2 | Select-Object FullName | Format-Table -Wrap
+          Get-ChildItem "$env:DOTNET_ROOT/packs/Microsoft.NETCore.App.Host.win-x64" -Recurse -File | Select-Object FullName | Format-Table -Wrap
+          (Get-Content windows/Desktop/obj/project.assets.json | ConvertFrom-Json).project.frameworks.'net10.0-windows7.0'.downloadDependencies | Format-Table
+          Get-Content windows/Desktop/obj/project.assets.json | Select-String -Pattern 'win-x64' | Select-Object -First 12
       - run: python -B scripts/package-windows.py --published build/windows --out build/assets
       - name: Record the source of the build
         run: |
