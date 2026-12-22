@@ -18,7 +18,7 @@ Open the address it prints, and add `/tv.html` for the TV view. `Ctrl+C` stops t
 
 [Set it up at home](#quick-start) · [Known limits](album/dist/known-limits.txt) · [Roadmap](docs/roadmap.md) · [Ask or report](https://github.com/nixvvk/OurDays/issues)
 
-**How it is made:** one person decides what the album should be, and a team of AI agents writes, tests and reviews the code. The rules they follow are in [AGENTS.md](AGENTS.md).
+**How it is made:** people design the album, review the work and check the result. A team of AI agents writes and tests the code, by the rules in [AGENTS.md](AGENTS.md).
 
 > **This is a preview.** It shows photos; [videos and Docker come next](docs/roadmap.md#2-preview-5-videos-and-docker). Before you use real photos, read the [known limits](album/dist/known-limits.txt), [what stays private](PRIVACY.md) and the [third-party notices](THIRD-PARTY-NOTICES.md), which include a licensing note on the optional screening detector. Keep your original libraries, and test a backup restore first.
 
