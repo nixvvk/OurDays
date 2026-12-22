@@ -16,6 +16,7 @@ from unittest.mock import patch
 import privacy_worker as worker
 import readers
 import setup_readers as setup
+from hosting import ffmpeg_tools as tools
 from hosting.shared_edits import Admin
 from hosting.uploads import PrivacyGate
 
@@ -182,6 +183,219 @@ class SetupTests(unittest.TestCase):
         readers.activate(self.marker)
         self.assertEqual(os.environ["OURDAYS_FACE_STATE"], "failed")
         self.assertEqual(os.environ["OURDAYS_PRIVACY_STATE"], "failed")
+
+
+# A stand-in for ffmpeg and ffprobe. SPEC says what the made-up build offers and what really works in it.
+FAKE = """import sys, time
+SPEC = {spec!r}
+args = sys.argv[1:]
+if SPEC.get("slow"): time.sleep(6)
+if SPEC.get("broken"): sys.exit(1)
+if "-version" in args: print("fake version 1")
+elif "-encoders" in args:
+    print(" V..... = Video")
+    for name in SPEC["h264"]: print(f" V....D {{name:<20}} Made-up encoder (codec h264)")
+    print(" A....D aac                  AAC (Advanced Audio Coding)")
+elif "-decoders" in args:
+    for name in SPEC["decoders"]: print(f" VFS..D {{name:<20}} Made-up decoder")
+elif "-filters" in args:
+    print("  T.. = Timeline support")
+    for name in SPEC["filters"]: print(f" .S. {{name:<17}} V->V       Made-up filter.")
+elif "-c:v" in args or "-c:a" in args:
+    if args[args.index("-c:v" if "-c:v" in args else "-c:a") + 1] not in SPEC["works"]: sys.exit(1)
+    with open(args[-1], "wb") as out: out.write(b"clip")
+elif "null" in args and SPEC.get("unreadable"): sys.exit(1)
+"""
+FULL = {"h264": ["h264_nvenc", "libx264", "libx264rgb"], "works": ["libx264", "aac"],
+        "decoders": ["h264", "hevc"], "filters": ["zscale", "tonemap"]}
+
+
+class VideoToolsTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        for patcher in (patch.dict(os.environ, {"PATH": str(self.root / "path")}), patch.object(tools, "USUAL", ()),
+                        patch.object(tools, "SUFFIX", ".cmd" if os.name == "nt" else ""),
+                        patch.dict(tools._known, clear=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        os.environ.pop("OURDAYS_FFMPEG", None)
+
+    def program(self, folder, name="ffmpeg", **spec):
+        folder = self.root / folder
+        folder.mkdir(parents=True, exist_ok=True)
+        script = folder / f"{name}.py"
+        script.write_text(FAKE.format(spec={**FULL, **spec}), encoding="utf-8")
+        path = folder / (name + tools.SUFFIX)
+        line = f'"{sys.executable}" -I -S "{script}"'
+        path.write_text(f"@{line} %*\n" if os.name == "nt" else f'#!/bin/sh\nexec {line} "$@"\n', encoding="utf-8")
+        path.chmod(0o700)
+        return str(path)
+
+    def pair(self, folder, **spec):
+        return self.program(folder, **spec), self.program(folder, "ffprobe")
+
+    def same(self, found, expected):
+        self.assertEqual([p and os.path.normcase(p) for p in found], [p and os.path.normcase(p) for p in expected])
+
+    def said(self, action):
+        out = io.StringIO()
+        with patch.object(sys, "stdout", out):
+            result = action()
+        return result, out.getvalue()
+
+    def test_pair_is_found_in_order_recorded_path_usual(self):
+        self.same(tools.find(), (None, None))
+        usual = self.pair("usual")
+        with patch.object(tools, "USUAL", (str(self.root / "usual"),)):
+            self.same(tools.find(), usual)
+            on_path = self.pair("path")
+            self.same(tools.find(), on_path)
+            recorded = self.pair("recorded")
+            os.environ["OURDAYS_FFMPEG"] = recorded[0]
+            self.same(tools.find(), recorded)
+            # ffprobe comes from elsewhere only when there is none beside ffmpeg.
+            Path(recorded[1]).unlink()
+            self.same(tools.find(), (recorded[0], on_path[1]))
+            # A recorded program that is gone does not hide the others.
+            Path(recorded[0]).unlink()
+            self.same(tools.find(), on_path)
+
+    def test_highlights_and_music_use_the_same_pair(self):
+        from hosting import highlight_video, music
+        pair = self.pair("usual")
+        with patch.object(tools, "USUAL", (str(self.root / "usual"),)):
+            self.same([highlight_video.ffmpeg_path(), music._binary("ffmpeg"), music._binary("ffprobe")], (pair[0], *pair))
+
+    @unittest.skipIf(os.name == "nt", "Homebrew and its links are on Mac and Linux")
+    def test_homebrew_upgrade_keeps_an_old_marker_and_a_new_one_working(self):
+        self.pair("brew/Cellar/ffmpeg/8.0/bin")
+        opt, linked = self.root / "brew/opt/ffmpeg", self.root / "path"
+        opt.parent.mkdir()
+        opt.symlink_to(self.root / "brew/Cellar/ffmpeg/8.0")
+        linked.mkdir()
+        for name in ("ffmpeg", "ffprobe"):
+            (linked / name).symlink_to(opt / "bin" / name)
+        # Setup records the lasting link and not the folder of one version.
+        path, _ = self.said(readers.video)
+        self.assertEqual(path, str(linked / "ffmpeg"))
+        # The upgrade removes 8.0. A marker of an earlier release names it.
+        self.pair("brew/Cellar/ffmpeg/9.0/bin")
+        for old in (self.root / "brew/Cellar/ffmpeg/8.0/bin").iterdir():
+            old.unlink()
+        opt.unlink()
+        opt.symlink_to(self.root / "brew/Cellar/ffmpeg/9.0")
+        marker = self.root / "marker.json"
+        marker.write_text(json.dumps({"directory": str(self.root), "ocr": None,
+                                      "ffmpeg": str(self.root / "brew/Cellar/ffmpeg/8.0/bin/ffmpeg")}), encoding="utf-8")
+        os.environ["PATH"] = ""
+        with patch.object(readers, "probe", return_value=True):
+            self.said(lambda: readers.activate(marker))
+        self.assertEqual(tools.find(), (str(opt / "bin/ffmpeg"), str(opt / "bin/ffprobe")))
+
+    def test_full_build_is_ready_and_lists_its_encoders(self):
+        pair = self.pair("path")
+        result = tools.check(*pair)
+        self.assertEqual(result, dict(state="ready", missing=[], ffmpeg=pair[0], ffprobe=pair[1],
+                                      h264Encoders=["libx264", "h264_nvenc"], h264Works=["libx264"]))
+        path, text = self.said(readers.video)
+        self.same([path], [pair[0]])
+        self.assertIn("ffmpeg is ready / Відео: ffmpeg готовий", text.replace(".", ""))
+        self.assertNotIn("brew install", text)
+
+    def test_missing_parts_are_named(self):
+        for spec, state, missing in (
+                (dict(filters=["tonemap"]), "no-hdr", ["zscale"]),
+                (dict(filters=[]), "no-hdr", ["zscale", "tonemap"]),
+                (dict(works=["aac"]), "missing", ["h264-encode"]),
+                (dict(h264=[], decoders=["hevc"]), "missing", ["h264-decode", "h264-encode"]),
+                (dict(works=["libx264"], decoders=["h264"]), "missing", ["hevc-decode", "aac-encode"]),
+                (dict(unreadable=True), "missing", ["h264-decode"])):
+            with self.subTest(spec=spec):
+                result = tools.check(*self.pair("path", **spec))
+                self.assertEqual((result["state"], result["missing"]), (state, missing))
+                path, text = self.said(readers.video)
+                self.assertTrue(path)
+                for part in missing:
+                    for words in readers.PARTS[part]:
+                        self.assertIn(words, text)
+                for command in ("brew install ffmpeg-full", "sudo apt install ffmpeg", "winget install Gyan.FFmpeg"):
+                    self.assertIn(command, text)
+
+    def test_other_h264_encoder_is_not_refused_but_highlights_are_explained(self):
+        result = tools.check(*self.pair("path", h264=["libopenh264"], works=["libopenh264", "aac"]))
+        self.assertEqual((result["state"], result["h264Works"]), ("ready", ["libopenh264"]))
+        self.assertIn("needs the libx264 encoder", self.said(readers.video)[1])
+
+    def test_absent_broken_and_slow_programs(self):
+        path, text = self.said(readers.video)
+        self.assertIsNone(path)
+        self.assertIn("not found", text)
+        self.assertEqual(tools.check(None, None)["missing"], ["ffmpeg", "ffprobe"])
+        _, probe = self.pair("path", broken=True)
+        path, text = self.said(readers.video)
+        self.assertIsNone(path)
+        self.assertIn("does not run", text)
+        self.program("path", "ffprobe", broken=True)
+        self.assertEqual(tools.check(self.program("path"), probe)["missing"], ["ffprobe"])
+        started = tools.time.monotonic()
+        with patch.object(tools, "TIMEOUT", 0.5):
+            result = tools.check(self.program("path", slow=True), None)
+        self.assertEqual((result["state"], result["missing"]), ("missing", ["ffmpeg", "ffprobe"]))
+        self.assertLess(tools.time.monotonic() - started, 5)
+
+    def test_setup_prefers_the_more_capable_build(self):
+        # Homebrew's plain ffmpeg is on PATH without the HDR filters. ffmpeg-full is installed but kept off PATH.
+        self.pair("path", filters=["tonemap"])
+        full = self.pair("full")
+        with patch.object(tools, "USUAL", (str(self.root / "full"),)):
+            self.same([self.said(readers.video)[0]], [full[0]])
+
+    def test_status_is_kept_until_a_program_changes_or_a_failure_is_old(self):
+        self.pair("path")
+        with patch.object(tools, "check", wraps=tools.check) as check:
+            first = tools.status()
+            first["missing"].append("changed by a caller")
+            self.assertEqual(tools.status()["missing"], [])
+            self.assertEqual(check.call_count, 1)
+            self.program("path", works=["aac"])
+            (self.root / "path" / ("ffmpeg" + tools.SUFFIX)).touch()
+            os.utime(self.root / "path" / ("ffmpeg" + tools.SUFFIX), (1, 1))
+            self.assertEqual(tools.status()["state"], "missing")
+            self.assertEqual(tools.status()["state"], "missing")
+            self.assertEqual(check.call_count, 2)
+            tools._known["at"] -= tools.RETRY + 1
+            tools.status()
+            self.assertEqual(check.call_count, 3)
+
+    def test_setup_finishes_and_records_with_and_without_ffmpeg(self):
+        def install(marker):
+            with patch.object(setup, "sources", return_value=[]), patch.object(setup, "packages"), \
+                    patch.object(setup.venv.EnvBuilder, "create"), patch.object(readers, "probe", return_value=True), \
+                    patch.object(readers, "ocr", return_value=None):
+                self.said(lambda: setup.install(self.root / "models", marker, workers_only=True))
+            return json.loads(marker.read_bytes())["ffmpeg"]
+        self.assertIsNone(install(self.root / "without.json"))
+        pair = self.pair("path")
+        self.same([install(self.root / "with.json")], [pair[0]])
+
+
+class RealVideoToolsTests(unittest.TestCase):
+    def test_real_ffmpeg_when_available(self):
+        ffmpeg, ffprobe = tools.find()
+        if not (ffmpeg and ffprobe):
+            # CI installs ffmpeg on one job and sets this flag there, so this check cannot be skipped by accident.
+            if os.environ.get("OURDAYS_REQUIRE_FFMPEG") == "1":
+                self.fail("OURDAYS_REQUIRE_FFMPEG is set but ffmpeg or ffprobe is missing")
+            self.skipTest("needs ffmpeg and ffprobe")
+        result = tools.check(ffmpeg, ffprobe)
+        if os.environ.get("OURDAYS_REQUIRE_FFMPEG") == "1":
+            # Ubuntu's build has everything.
+            self.assertEqual((result["state"], result["missing"]), ("ready", []), result)
+            self.assertIn("libx264", result["h264Works"])
+        else:
+            self.assertNotIn("ffmpeg", result["missing"])
 
 
 class _FakeArray:
