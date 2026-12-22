@@ -7,9 +7,9 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import document_scan,photo_turns,privacy_scan
+ from . import document_scan,error_log,photo_turns,privacy_scan
 else:
- import document_scan,photo_turns,privacy_scan
+ import document_scan,error_log,photo_turns,privacy_scan
 PUBLIC_CA=Path('/etc/family-album-public/ca.crt')
 # Admin password hashes, one per line (created by the administrator with `shared_edits.py hash-password`).
 ADMIN_PASSWORD_FILE=Path(os.environ.get('FAMILY_ALBUM_ADMIN_PASSWORD_FILE','/etc/family-album/admin-password'))
@@ -5185,7 +5185,8 @@ class Handler(BaseHTTPRequestHandler):
    except LookupError as e:
     if getattr(self,'_headers_flushed',False):self.close_connection=True;return
     return self.reply(404,{'error':str(e)})
-   except Exception:
+   except Exception as e:
+    error_log.report(e)
     self.close_connection=True
     if getattr(self,'_headers_flushed',False):return
     return self.reply(503,{'error':'The album is temporarily unavailable. Please try again.'})
@@ -5604,7 +5605,8 @@ class Handler(BaseHTTPRequestHandler):
   except FileExistsError:self.reply(409,{'error':'The event has just been changed. Refresh the page and try again.'},robots)
   except LookupError as e:self.reply(404,{'error':str(e)},robots)
   except (ValueError,TypeError) as e:self.reply(400,{'error':str(e)},robots)
-  except Exception:
+  except Exception as e:
+   error_log.report(e)
    self.close_connection=True
    if not getattr(self,'_headers_flushed',False):
     self.reply(500,{'error':'Could not complete the action. Please try again later.'},robots)
@@ -5652,7 +5654,7 @@ class Handler(BaseHTTPRequestHandler):
   except LookupError as e:self.reply(404,{'error':str(e)})
   # A refusal by the trip rule names the photos, so the upload page can ask about each of them.
   except (ValueError,TypeError) as e:self.reply(400,{'error':str(e),**({'tripDoubt':e.photos} if hasattr(e,'photos') else {})})
-  except Exception:self.reply(500,{'error':'Could not receive the file. Please try again.'})
+  except Exception as e:error_log.report(e);self.reply(500,{'error':'Could not receive the file. Please try again.'})
 def family_hosts(webroot):
  """The names this album answers to, from the family settings. Requests for any other Host are refused."""
  data=family_file(webroot);server=data.get('server',{})
