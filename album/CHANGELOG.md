@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The Windows app can find and send videos
+
+- **What:** The Windows engine finds videos in folders and Google Takeout exports and sends them in pieces, one at a time, and an interrupted one goes on where it stopped. No screen offers them yet. A video of at most 10 seconds beside a photo of the same name counts as part of a Live Photo and is left out.
+- **Why:** Families without a Mac have videos too. The engine comes first, so that the screen can be the same as on the Mac.
+- **Checked:** The Windows checks on GitHub, and a run against the real album server with two invented clips that was stopped in the middle. **Not checked:** a real Takeout export with videos, a file of several gigabytes, the app by hand.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The Mac app sends videos
 
 - **What:** "What to import" asks for photos, videos or both, for Apple Photos, Google Takeout and folders. Videos go one at a time and in pieces, and an interrupted one goes on where it stopped. The file from Photos is copied byte for byte, so HDR stays. An album with the background queue works on one video while the Mac sends the next.
