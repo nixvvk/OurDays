@@ -185,12 +185,18 @@ internal static class DesktopUiCheck
             var (videos, photos) = VideoChoiceChecks.Albums(background: !uk);
             using var server = new Loopback(new VideoChoiceChecks.Both(videos, photos));
             string[] language = uk ? ["--uk"] : [];
-            var r9 = RunDesktop(exePath,
-                ["--verify-ui", "--url", server.Url, "--folder", mixed, "--state-dir", Path.Combine(parentRoot, "p4-state-videos-" + uk), "--mode", "videos", "--takeout", "false", .. language],
-                Path.Combine(parentRoot, $"p4-result-videos-{uk}.json"));
+            UiResult Walk(string mode, string result) => RunDesktop(exePath,
+                ["--verify-ui", "--url", server.Url, "--folder", mixed, "--state-dir", Path.Combine(parentRoot, "p4-state-videos-" + uk), "--mode", mode, "--takeout", "false", .. language],
+                Path.Combine(parentRoot, $"p4-result-{result}-{uk}.json"));
+            var r9 = Walk("videos", "videos");
             Assert(r9.Ok && r9.Steps.Contains("videos-finished"), $"P4 run 9 (photos and videos) failed: {r9.Error}");
             Assert(r9.Details?.Contains(uk ? "Відео: додано 1" : "Videos: 1 added", StringComparison.Ordinal) == true, $"Expected one video added, got: {r9.Details}");
             Assert(photos.TotalUploads == 1 && videos.Files.Length == 1, "Expected one photo and one video in the album");
+            foreach (string expected in new[] { "2", "1" })
+            {
+                var again = Walk("videos-again", "again-" + expected);
+                Assert(again.Ok && again.Details == expected, $"Expected to start with choice {expected}, got: {again.Details} {again.Error}");
+            }
         }
     }
 

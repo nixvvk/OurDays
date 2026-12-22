@@ -62,6 +62,7 @@ static class VideoChoiceChecks
         string root = Path.Combine(parent, "video-choice");
         CheckScan(Path.Combine(root, "scan"));
         await CheckRules(Path.Combine(root, "rules"));
+        CheckRemembered(Path.Combine(root, "remembered"));
         await CheckPreview(Path.Combine(root, "preview"));
         await CheckOrder(Path.Combine(root, "order"), background: true);
         await CheckOrder(Path.Combine(root, "order-old"), background: false);
@@ -84,6 +85,26 @@ static class VideoChoiceChecks
         var found = Library.Scan(folder, takeout: false);
         Check(found.Photos.Count == 0 && found.VideoFiles == 1 && found.Counts().Contains("Video files (you can choose them after connecting)   1", StringComparison.Ordinal), "a folder with videos only is not empty");
         Check(Library.Scan(folder, takeout: false, videos: true) is { VideoFiles: 0 } videos && videos.Photos.Single().Seconds == 4.5, "the length of a video");
+    }
+
+    private static void CheckRemembered(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "p.jpg"), "photo");
+        var album = new Destination(new Uri("https://remembered.test/"), new AlbumInfo(2, "Paper Coast", [], AlbumId: "alb-remembered", Generation: 1), PhotoLimits);
+        var store = new StateStore(folder + "-state");
+        SavedAlbumState? Saved() => store.Load(album.Address, "alb-remembered", 1);
+        var photos = new Selection(Library.Scan(folder, takeout: false), album);
+        Check(MediaChoice.For(Saved()) == MediaChoice.Both, "a new import starts with photos and videos");
+        store.Save(photos.ExportState());
+        Check(Saved() is { Media: null } old && MediaChoice.For(old) == MediaChoice.Photos, "an import from before the choice stays with photos");
+        foreach (string media in new[] { MediaChoice.Videos, MediaChoice.Both, MediaChoice.Photos })
+        {
+            store.Save(photos.ExportState(Saved()) with { Media = media });
+            store.Save(photos.ExportState(Saved()));        // as the sending of photos saves it
+            Check(MediaChoice.For(Saved()) == media, "remembered: " + media);
+        }
+        Check(MediaChoice.For(photos.ExportState() with { Media = "sounds" }) == MediaChoice.Photos, "an unknown word is no choice for videos");
     }
 
     private static readonly Limits PhotoLimits = new(true, true, true, 5_000_000, 100, ["JPEG", "PNG"]);

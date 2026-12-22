@@ -1,5 +1,13 @@
 namespace OurDays.Import;
 
+// "What to import", remembered for each album. A new import starts with both. One that was set up before the app knew
+// videos stays with photos, so nobody sends videos without having chosen it.
+public static class MediaChoice
+{
+    public const string Photos = "photos", Videos = "videos", Both = "both";
+    public static string For(SavedAlbumState? saved) => saved == null ? Both : saved.Media is Videos or Both ? saved.Media : Photos;
+}
+
 // The videos to send, chosen by the same dates, labels and exclusions as the photos. Long: over ten minutes, or of a length
 // that could not be read, and left out for that.
 public sealed record VideoChoice(Selection Review, int Long)

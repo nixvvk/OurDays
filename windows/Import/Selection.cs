@@ -626,7 +626,8 @@ public sealed class Selection
             IncludePets,
             IncludeUnlabelled,
             existing?.Delivery,
-            Minimum);
+            Minimum,
+            existing?.Media);
     }
 
     public void RestoreFrom(SavedAlbumState saved)

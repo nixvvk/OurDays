@@ -162,13 +162,13 @@ Address rules (`AlbumClient.Origin`): `https` with any host, or `http` only for 
 ### What it remembers on the PC
 
 - `%LOCALAPPDATA%\OurDays\import.key`: 32 random bytes created on the first album comparison or send, restricted to the current Windows user. It feeds the library ID and the photo IDs. If the key is lost or the folder path changes, the album sees a different library and the photos are sent again.
-- `%LOCALAPPDATA%\OurDays\album-<hash>.json`: one JSON file per album address (atomic write via temporary file with `WriteThrough` flush + move, restricted to the current Windows user). It holds the saved source type, folder path, label rules, manual photo choices, previously seen file paths (so newly added files in the same folder still follow your rules while earlier manual choices stay intact), Takeout time zone choices, any unfinished batch checkpoint (saved when a batch begins and cleared when it ends), and earlier per-photo receipts. It holds no photo bytes or passwords.
+- `%LOCALAPPDATA%\OurDays\album-<hash>.json`: one JSON file per album address (atomic write via temporary file with `WriteThrough` flush + move, restricted to the current Windows user). It holds the saved source type, folder path, label rules, manual photo choices, what to import, previously seen file paths (so newly added files in the same folder still follow your rules while earlier manual choices stay intact), Takeout time zone choices, any unfinished batch checkpoint (saved when a batch begins and cleared when it ends), and earlier per-photo receipts. It holds no photo bytes or passwords.
 
 ### Videos
 
 The engine finds and sends videos by the rules of [album/IMPORT.md](../../album/IMPORT.md#videos).
 
-**What to import** on the People step offers "Photos only" (the start), "Videos only" and "Photos and videos", with the words of the [Mac app](mac-app.md#import-videos).
+**What to import** on the People step offers "Photos only", "Videos only" and "Photos and videos", with the words of the [Mac app](mac-app.md#import-videos). A new import starts with both when the folder has videos and the album takes them. Otherwise it starts with photos and says nothing. The choice is remembered for each album. An import from before the app knew videos stays with "Photos only".
 
 1. When the choice includes videos, the app asks whether the album takes them, and then searches the same folder or export. An album without videos, or one that cannot count people for "At least two", still gets the photos.
 2. The start date, the archived choice and, in Takeout, the rules for labels also apply to videos. Labels that only videos carry join the list. A video without labels goes without names. In a plain folder all videos do, because tags are only for photos.
@@ -177,7 +177,7 @@ The engine finds and sends videos by the rules of [album/IMPORT.md](../../album/
 5. Photos go first. When the album finishes them in the background, the videos do not wait for that. The page shows the bytes of the current video. "Safe to close" appears only when everything has arrived.
 6. An unfinished photo import has to be finished before videos can be chosen. An unfinished video goes on when the same folder and videos are chosen again.
 
-Videos without names wait in the album under "Videos to check", where an administrator adds them. The choice is not remembered between imports.
+Videos without names wait in the album under "Videos to check", where an administrator adds them.
 
 
 - **Finding.** `Library.Scan(…, videos: true)` gives a library of its own that holds only MOV, MP4 and M4V files. Labels, sidecar dates, places, copies and Keep out follow the same rules as for photos. The scan for photos does not change. The moving part of a Live Photo is left out: a video of at most 10 seconds with the name of a photo in the same folder, and its copies in other folders. A longer one is a video of its own, because some cameras number photos and videos together. When the length cannot be read, as in a packed ZIP entry with its index at the end, a file of at most 40 MB counts as a moving part.

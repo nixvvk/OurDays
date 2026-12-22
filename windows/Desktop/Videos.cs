@@ -10,12 +10,15 @@ namespace OurDays.Desktop;
 public partial class MainWindow
 {
     private const int PhotosOnly = 0, OnlyVideos = 1;
+    private static readonly string[] MediaNames = [MediaChoice.Photos, MediaChoice.Videos, MediaChoice.Both];       // in the order of the list
     private Library? videoLibrary;
     private VideoOffer? videoOffer;
     private VideoChoice? videoChoice;
     private VideoPreview? videoPreview;
     private ImportRun? importRun;
     private bool syncingMedia;
+    private string wantedMedia = MediaChoice.Both;      // what the person chose for this album, also when the album takes no videos now
+    private bool mediaStarted;
 
     private bool WantsVideos => MediaPicker.SelectedIndex > PhotosOnly;
     private bool VideosOnly => MediaPicker.SelectedIndex == OnlyVideos;
@@ -32,6 +35,7 @@ public partial class MainWindow
         videoLibrary?.ReleaseArchives();
         videoLibrary = null;
         videoOffer = null;
+        mediaStarted = false;
         SetMedia(PhotosOnly);
         LongVideosCheck.IsChecked = false;
     }
@@ -54,15 +58,29 @@ public partial class MainWindow
         if (unfinished && WantsVideos) SetMedia(PhotosOnly);
         MediaPicker.IsEnabled = !unfinished;
         UpdateVideoNotes();
-        // A folder with videos only: the choice for photos has nothing to offer.
-        if (!unfinished && !WantsVideos && library is { Photos.Count: 0, VideoFiles: > 0 })
-            Dispatcher.BeginInvoke(() => { if (step == 2 && active == null) MediaPicker.SelectedIndex = OnlyVideos; });
+        if (!unfinished && !mediaStarted && library is { VideoFiles: > 0 }) Dispatcher.BeginInvoke(StartMedia);
+    }
+
+    // Once after connecting: the remembered choice, or both. A folder without videos needs no question and no second search.
+    private async void StartMedia()
+    {
+        if (mediaStarted || step != 2 || active != null || library == null || selection == null) return;
+        mediaStarted = true;
+        bool nothingElse = library.Photos.Count == 0;       // the choice for photos has nothing to offer
+        int start = nothingElse ? OnlyVideos : Array.IndexOf(MediaNames, wantedMedia);
+        if (start == PhotosOnly || !await FindVideos()) return;
+        // Nobody asked for videos here. When the album takes none or the folder has only Live Photo parts, it stays with photos.
+        if (nothingElse || (videoLibrary is { Photos.Count: > 0 } && VideoChoice.Allowed(selection))) SetMedia(start);
+        UpdateVideoNotes();
     }
 
     private async void MediaPicked(object sender, SelectionChangedEventArgs e)
     {
         if (syncingMedia || selection == null || step != 2 || active != null) return;
+        mediaStarted = true;
         SetMedia(MediaPicker.SelectedIndex);
+        wantedMedia = MediaNames[MediaPicker.SelectedIndex];
+        SaveChoices();
         if (WantsVideos && (videoLibrary == null || videoOffer?.Limits == null) && !await FindVideos()) SetMedia(PhotosOnly);
         UpdateVideoNotes();
     }

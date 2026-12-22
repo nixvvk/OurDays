@@ -171,9 +171,9 @@ internal static class UiSelfCheck
             }
             steps.Add("step-2-rules-configured");
 
-            if (mode == "videos")
+            if (mode is "videos" or "videos-again")
             {
-                string result = await ImportPhotosAndVideos(window, steps);
+                string result = mode == "videos" ? await ImportPhotosAndVideos(window, steps) : await ChangeWhatToImport(window, steps);
                 window.Close();
                 WriteResult(resultFile, new CheckResult(true, mode, [.. steps], result, null));
                 return 0;
@@ -329,12 +329,18 @@ internal static class UiSelfCheck
     // "Photos and videos": the search, the box that must be ticked, one tagged photo, the preview and the import itself.
     private static async Task<string> ImportPhotosAndVideos(MainWindow window, List<string> steps)
     {
+        await WaitUntil(() => !window.IsBusy && window.VideoConsentCheck.Visibility == Visibility.Visible, "videos found without a question");
+        Check(window.MediaPicker.SelectedIndex == 2, $"Expected to start with photos and videos, got {window.MediaPicker.SelectedIndex}");
+        window.MediaPicker.SelectedIndex = 0;
         Check(window.VideoOptions.Visibility == Visibility.Collapsed, "Expected no questions about videos for photos only");
         window.MediaPicker.SelectedIndex = 2;
-        await WaitUntil(() => !window.IsBusy && window.VideoConsentCheck.Visibility == Visibility.Visible, "videos found");
+        await WaitUntil(() => !window.IsBusy && window.VideoConsentCheck.Visibility == Visibility.Visible, "videos chosen again");
         steps.Add("step-2-videos-found");
+        // A press works a moment later (WPF puts it in its queue), so wait for the words.
         Click(window.Next);
-        Check(window.CurrentStep == 2 && window.Feedback.Text.Length > 0, "Expected to stay until the videos are confirmed");
+        await WaitUntil(() => window.Feedback.Text.Length > 0 || window.CurrentStep != 2, "an answer to Next without the tick");
+        Check(window.CurrentStep == 2, "Expected to stay until the videos are confirmed");
+        Check(window.Feedback.Text.Contains(window.VideoConsentCheck.Content.ToString()!, StringComparison.Ordinal), $"Expected the name of the box, got: {window.Feedback.Text}");
         window.VideoConsentCheck.IsChecked = true;
         Click(window.Next);
         await WaitUntil(() => window.CurrentStep == 3 && !window.IsBusy, "Step 3 review visible for videos");
@@ -350,6 +356,17 @@ internal static class UiSelfCheck
         Check(string.IsNullOrEmpty(window.Feedback.Text), $"Unexpected feedback after videos: '{window.Feedback.Text}'");
         steps.Add("videos-finished");
         return window.Details.Text;
+    }
+
+    // A later start: which choice it begins with, and another one for the next start.
+    private static async Task<string> ChangeWhatToImport(MainWindow window, List<string> steps)
+    {
+        await WaitUntil(() => !window.IsBusy && window.VideoConsentCheck.Visibility == Visibility.Visible, "the remembered choice");
+        string began = window.MediaPicker.SelectedIndex.ToString(CultureInfo.InvariantCulture);
+        steps.Add("began-with-" + began);
+        window.MediaPicker.SelectedIndex = 1;
+        await WaitUntil(() => !window.IsBusy && window.VideoOptions.Visibility == Visibility.Visible, "videos only");
+        return began;
     }
 
     private static void ConfigurePeopleRules(MainWindow window, string? keepOutLabel)
