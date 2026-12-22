@@ -158,7 +158,7 @@ public static class SkippedReport
 
 public sealed record SendOutcome(Summary Summary, ResumeReport Resume, SkippedFile[] Skipped, string? Warning = null, Summary? EarlierRun = null);
 
-public sealed class StateStore
+public sealed partial class StateStore
 {
     private readonly string directory;
     private readonly Action<string>? protectFile;
@@ -263,15 +263,17 @@ public sealed class StateStore
     {
         var origin = AlbumClient.Origin(state.Address);
         var normalized = state with { Version = SavedAlbumState.CurrentVersion, Address = origin.AbsoluteUri };
-        byte[] payload = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(normalized, Json));
+        Write(PathFor(origin, normalized.AlbumId), Encoding.UTF8.GetBytes(JsonSerializer.Serialize(normalized, Json)));
+    }
 
+    private void Write(string target, byte[] payload)
+    {
         Directory.CreateDirectory(directory);
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         else
             protectFile?.Invoke(directory);
 
-        string target = PathFor(origin, normalized.AlbumId);
         string temp = Path.Combine(directory, $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp");
         try
         {
