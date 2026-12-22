@@ -23,8 +23,8 @@ const VideoPeople=(()=>{
    <div class="admin-photo-body">${picture(f)}
    ${f.automatic?`<strong>Автоматичне ім’я у відео · ${esc(Locale.member(f.automatic))}</strong>`:''}
    <label>Хто це? <select><option value="">Без імені</option>${options}</select></label>
-   <button type="button" data-choice="teach">Зберегти ім’я у відео</button>
-   <button type="button" data-choice="place"${f.names.length?'':' disabled'}>Додати це відео до альбому</button></div></article>`;
+   <button type="button" data-choice="teach">${f.published?'Зберегти ім’я в альбомі':'Зберегти ім’я у відео'}</button>
+   <button type="button" data-choice="place"${f.published?' hidden':''}${f.names.length?'':' disabled'}>Додати це відео до альбому</button></div></article>`;
  }
  function check(row,question){
   const name=esc(Locale.member(row.member));
@@ -51,7 +51,7 @@ const VideoPeople=(()=>{
   if(!d.waiting){box.hidden=true;box.replaceChildren();return}
   box.hidden=false;
   const end=d.offset+d.faces.length;
-  const teach=`<p>Відео в очікуванні · ${d.waiting} · Неперевірені відео · ${d.unread}</p>
+  const teach=`<p>Відео для перевірки · ${d.waiting} · Неперевірені відео · ${d.unread}</p>
    ${d.unread?(d.reader?'':'<p>Налаштуйте розпізнавання облич у налаштуваннях альбому.</p>'):''}
    <p>Збережіть імена перед додаванням відео. Зміна навчальних прикладів скидає перевірки відео.</p>
    <div class="admin-grid held-video-grid">${d.faces.map(f=>card(f,d.members)).join('')}</div>

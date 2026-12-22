@@ -104,8 +104,7 @@ class Review(VideoAlbum):
         request(action='teach', face=two['id'], member=b)
         self.assertEqual(self.as_admin(PATH, dict(action='place', video=video, names=[a]))[0], 409)
         request(action='place', video=video, names=sorted([a, b]))
-        self.assertNotIn(video, str(request()['faces']))
-        self.assertNotEqual(self.as_admin(PATH, dict(action='teach', face=one['id'], member=b))[0], 200)
+        self.assertNotEqual(self.as_admin(PATH, dict(action='place', video=video, names=sorted([a, b])))[0], 200)
 
 
     def test_worker_reads_only_clear_waiting_copy_and_forget_blocks_late_results(self):

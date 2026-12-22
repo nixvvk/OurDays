@@ -133,6 +133,28 @@ class PlaceTests(Placing):
         self.assertEqual((self.state(other)[0], self.where(other)), ('ready', []))
         self.assertFalse(video_places.place_next(self.store))
 
+    def test_video_names_follow_the_existing_event(self):
+        from hosting import video_people as vp
+        from test_video_people import PATH, vector
+        video = self.ready(where=HOME)
+        self.finish(members=[], recognize=True)
+        self.decide('allow', video)
+        self.settled(video, 'published')
+        event, = self.where(video)
+        self.assertEqual(self.admin(PATH)[1]['unread'], 1)
+        with closing(self.store.connect()) as db, db:
+            vp.save(db, video, [(1, 200, vector(1), b'crop')])
+        face, = self.admin(PATH)[1]['faces']
+        self.assertTrue(face['published'])
+        self.assertEqual(self.admin(PATH, dict(action='teach', face=face['id'], member=self.member))[0], 200)
+        after, = self.where(video)
+        self.assertEqual(after['photos'][0]['people'], [uploads.MEMBERS[self.member]])
+        after['photos'][0]['people'] = []
+        self.assertEqual(after, event)
+        self.change("UPDATE upload_timeline SET payload=? WHERE id=?", json.dumps(dict(event, hiddenPhotos=['upload-'+video])), event['id'])
+        self.assertFalse(self.admin(PATH)[1]['faces'])
+        self.assertEqual(self.admin(PATH, dict(action='teach', face=face['id'], member=self.other))[0], 409)
+
     def test_a_video_without_names_waits_until_an_administrator_adds_it(self):
         video = self.ready(where=HOME)
         self.added(self.finish(members=[], recognize=True), 0, 0, 1, 0)

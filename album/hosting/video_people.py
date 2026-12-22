@@ -21,7 +21,37 @@ WAITING = """FROM video_files f JOIN upload_batches b ON b.id=f.batch
     AND json_type(f.details,'$.awaitPeople')='true' AND json_type(f.details,'$.asked.recognize')='true'
     AND json_type(f.details,'$.likeHidden') IS NULL
     AND json_extract(f.details,'$.made')=1 AND json_extract(f.details,'$.privacy')='clear'"""
+PUBLISHED = """FROM video_files f WHERE f.status='published'
+    AND (coalesce(json_array_length(f.details,'$.asked.members'),0)=0 OR f.id IN (SELECT video FROM video_read))"""
 PAGE = 8
+
+
+def visible(store, db):
+    return {item['id'][7:]: item for event in store.events(db) if not event.get('deleted')
+            for item in event['photos'] if item.get('media') == 'video'
+            and item['id'] not in event.get('hiddenPhotos', ())}
+
+
+def eligible(store, db, unread=False):
+    missing = ' AND f.id NOT IN (SELECT video FROM video_read)' if unread else ''
+    for key, in db.execute('SELECT f.id ' + WAITING + missing + ' ORDER BY f.rowid'):
+        yield key, False
+    published = [v for v, in db.execute('SELECT f.id ' + PUBLISHED + missing + ' ORDER BY f.rowid')]
+    if published:
+        shown = visible(store, db)
+        read = set() if unread else {v for v, in db.execute('SELECT video FROM video_read')}
+        for key in published:
+            if key in shown and (key in read or not shown[key].get('people')):
+                yield key, True
+
+
+def review_scope(store, db):
+    # Limit every review query, including the candidate pool, to this transaction's visible tracks.
+    db.execute('CREATE TEMP TABLE review_video(video TEXT PRIMARY KEY,published INTEGER)')
+    db.executemany('INSERT INTO review_video VALUES(?,?)', eligible(store, db))
+    db.execute("""CREATE TEMP VIEW video_face AS SELECT * FROM main.video_face
+                  WHERE video IN (SELECT video FROM review_video)""")
+
 
 
 def create(db):
@@ -46,7 +76,8 @@ def create(db):
         condition = 'OLD.member IS NOT NEW.member' if event.startswith('UPDATE') else side + '.member IS NOT NULL'
         db.execute(f"""CREATE TRIGGER IF NOT EXISTS video_gallery_{event.split()[0]} AFTER {event} ON video_face
             WHEN {condition} BEGIN DELETE FROM video_check; DELETE FROM video_draw; END""")
-    for event, condition in [('DELETE', ''), ('UPDATE OF status', "WHEN NEW.status!='similar'")]:
+    db.execute('DROP TRIGGER IF EXISTS video_erase_UPDATE')
+    for event, condition in [('DELETE', ''), ('UPDATE OF status', "WHEN NEW.status NOT IN ('similar','ready','published')")]:
         db.execute(f"""CREATE TRIGGER IF NOT EXISTS video_erase_{event.split()[0]} AFTER {event} ON video_files
             {condition} BEGIN
             DELETE FROM video_check WHERE state='running' AND member IN (SELECT member FROM video_draw WHERE video=OLD.id);
@@ -163,9 +194,8 @@ def read_next(store, reader):
         retry = store.videos.face_retry
         with closing(store.connect()) as db:
             epoch = db.execute('SELECT revision FROM video_epoch').fetchone()[0]
-            rows = db.execute('SELECT f.id ' + WAITING +
-                              ' AND f.id NOT IN (SELECT video FROM video_read) ORDER BY f.rowid')
-            video = next((v for v, in rows if retry.get(v, 0) <= time.monotonic()), None)
+            rows = eligible(store, db, unread=True)
+            video = next((v for v, _ in rows if retry.get(v, 0) <= time.monotonic()), None)
         if not video:
             return False
         try:
@@ -192,7 +222,7 @@ def scan(store, reader, video, epoch):
             db.execute('BEGIN IMMEDIATE')
             if epoch != db.execute('SELECT revision FROM video_epoch').fetchone()[0]:
                 raise FileExistsError
-            if not db.execute('SELECT 1 ' + WAITING + ' AND f.id=?', (video,)).fetchone():
+            if not any(v == video for v, _ in eligible(store, db, unread=True)):
                 raise FileExistsError
             save(db, video, source.execute('SELECT track,play_ms,vector,crop FROM video_tracks WHERE video=?', (video,)))
 
@@ -227,13 +257,42 @@ def place(db, video, members, approved):
     db.execute("UPDATE video_files SET status='ready',details=? WHERE id=?", (json.dumps(details), video))
 
 
+def teach(db, key, member):
+    if type(key) is not int:
+        raise ValueError('Invalid request')
+    row = db.execute("""SELECT video,published,member FROM video_face JOIN review_video USING(video)
+                        WHERE id=?""", (key,)).fetchone()
+    if not row:
+        raise FileExistsError
+    video, published, previous = row
+    db.execute('UPDATE main.video_face SET member=? WHERE id=?', (member or None, key))
+    if not published:
+        return
+    # Change only the labels on the existing timeline entry, never regroup a published video.
+    remaining = {name for name, in db.execute('SELECT member FROM video_face WHERE video=?', (video,))}
+    for ident, raw in db.execute('SELECT id,payload FROM upload_timeline'):
+        event = json.loads(raw)
+        for item in event['photos']:
+            if item['id'] != 'upload-' + video:
+                continue
+            names = list(item.get('people', []))
+            if previous and previous not in remaining and photos.MEMBERS.get(previous) in names:
+                names.remove(photos.MEMBERS[previous])
+            if member and photos.MEMBERS[member] not in names:
+                names.append(photos.MEMBERS[member])
+            item['people'] = names
+            db.execute('UPDATE upload_timeline SET payload=? WHERE id=?', (json.dumps(event), ident))
+            return
+    raise FileExistsError
+
+
 def face_info(row):
     key, video, play, crop, member = row
     return dict(id=key, video=video, at=play / 1000, crop=base64.b64encode(crop).decode('ascii'), member=member)
 
 
 def summary(db, members, offset, reader, selected, results):
-    waiting, unread = db.execute("""SELECT count(*),sum(f.id NOT IN (SELECT video FROM video_read)) """ + WAITING).fetchone()
+    waiting, unread = db.execute('SELECT count(*),sum(video NOT IN (SELECT video FROM video_read)) FROM review_video').fetchone()
     result = dict(members=list(members), waiting=waiting, unread=unread or 0, reader=bool(reader),
                   faces=[], checks=[], offset=offset)
     fields = 'SELECT id,video,play,crop,member FROM video_face '
@@ -241,7 +300,8 @@ def summary(db, members, offset, reader, selected, results):
         key = question(db, selected)
         if key:
             row = db.execute(fields + 'WHERE id=?', (key,)).fetchone()
-            result['question'] = face_info(row)
+            if row:
+                result['question'] = face_info(row)
     for member in members if results else ():
         check = db.execute('SELECT state,planned,enabled FROM video_check WHERE member=?', (member,)).fetchone()
         taught = db.execute('SELECT count(DISTINCT video) FROM video_face WHERE member=?', (member,)).fetchone()[0]
@@ -259,6 +319,7 @@ def summary(db, members, offset, reader, selected, results):
     result['offset'] = offset = min(offset, max(0, result['total'] - 1) // PAGE * PAGE)
     for row in db.execute(fields + 'ORDER BY video,track LIMIT ? OFFSET ?', (PAGE, offset)):
         info = face_info(row)
+        info['published'] = bool(db.execute('SELECT published FROM review_video WHERE video=?', (info['video'],)).fetchone()[0])
         info['automatic'] = automatic(db, row[0])
         info['names'] = names_for(db, info['video'])
         result['faces'].append(info)
@@ -283,14 +344,16 @@ def request(admin, payload):
                    if m.get('kind') != 'pet' and m.get('album', True) and m['id'] in photos.MEMBERS}
         if member and member not in members:
             raise ValueError('Invalid member')
+        review_scope(store, db)
         if action == 'teach':
-            if type(key) is not int or not db.execute('UPDATE video_face SET member=? WHERE id=?', (member or None, key)).rowcount:
-                raise FileExistsError
+            teach(db, key, member)
         elif action == 'place':
             place(db, payload.get('video'), members, payload.get('names'))
         elif action == 'start' and member:
             start(db, member)
         elif action == 'answer' and member:
+            if not db.execute('SELECT 1 FROM video_face WHERE id=?', (key,)).fetchone():
+                raise FileExistsError
             answer(db, member, key, payload.get('answer'))
         elif action == 'toggle' and member:
             toggle(db, member, payload.get('on'))

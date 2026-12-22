@@ -23,8 +23,8 @@ const VideoPeople=(()=>{
    <div class="admin-photo-body">${picture(f)}
    ${f.automatic?`<strong>Automatic video name · ${esc(Locale.member(f.automatic))}</strong>`:''}
    <label>Who is this? <select><option value="">No name</option>${options}</select></label>
-   <button type="button" data-choice="teach">Save video name</button>
-   <button type="button" data-choice="place"${f.names.length?'':' disabled'}>Add this video to the album</button></div></article>`;
+   <button type="button" data-choice="teach">${f.published?'Save name in album':'Save video name'}</button>
+   <button type="button" data-choice="place"${f.published?' hidden':''}${f.names.length?'':' disabled'}>Add this video to the album</button></div></article>`;
  }
  function check(row,question){
   const name=esc(Locale.member(row.member));
@@ -51,7 +51,7 @@ const VideoPeople=(()=>{
   if(!d.waiting){box.hidden=true;box.replaceChildren();return}
   box.hidden=false;
   const end=d.offset+d.faces.length;
-  const teach=`<p>Waiting videos · ${d.waiting} · Unchecked videos · ${d.unread}</p>
+  const teach=`<p>Videos for review · ${d.waiting} · Unchecked videos · ${d.unread}</p>
    ${d.unread?(d.reader?'':'<p>Set up face recognition in Album settings.</p>'):''}
    <p>Save names before adding a video. Changing the teaching examples resets video checks.</p>
    <div class="admin-grid held-video-grid">${d.faces.map(f=>card(f,d.members)).join('')}</div>
