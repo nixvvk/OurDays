@@ -4375,7 +4375,7 @@ function drawOverview(library,inbox,groups,copy){
  }
 }
 const READY_ORDER=['signIn','secure','space','backupDisk','restoreCheck','waiting','originals','documents','privacy'];
-const READY_KNOWN=new Set([...READY_ORDER,'faces']);
+const READY_KNOWN=new Set([...READY_ORDER,'archive','faces']);
 const READY_STATES=new Set(['done','needs','off','unknown']);
 function normalizeReady(payload){
  if(!payload||typeof payload!=='object'||!Array.isArray(payload.points))return null;
@@ -4384,11 +4384,13 @@ function normalizeReady(payload){
   if(!raw||typeof raw!=='object'||typeof raw.id!=='string'||!READY_KNOWN.has(raw.id))continue;
   const state=typeof raw.state==='string'&&READY_STATES.has(raw.state)?raw.state:'unknown';
   const item={id:raw.id,state};
-  if((raw.id==='waiting'||raw.id==='originals')&&Number.isInteger(raw.count)&&raw.count>=0)item.count=raw.count;
+  if((raw.id==='waiting'||raw.id==='originals'||raw.id==='archive')&&Number.isInteger(raw.count)&&raw.count>=0)item.count=raw.count;
   if(raw.id==='restoreCheck'&&typeof raw.at==='string'&&raw.at.trim())item.at=raw.at.trim();
   byId.set(raw.id,item);
  }
  const list=READY_ORDER.map(id=>byId.get(id)||{id,state:'unknown'});
+ // Sent only when pictures of the first archive could not be read.
+ if(byId.has('archive'))list.splice(READY_ORDER.indexOf('originals')+1,0,byId.get('archive'));
  if(byId.has('faces'))list.push(byId.get('faces'));
  return list;
 }
@@ -4403,6 +4405,7 @@ function readyInfo(point){
   restoreCheck:{title:'Остання перевірка відновлення',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:point.at?`Остання перевірка: ${fmtDate(point.at)}`:'Остання резервна копія пройшла перевірку відновлення.',needs:point.at?`Потрібна перевірка. Остання перевірка: ${fmtDate(point.at)}`:'Запустіть перевірку відновлення останньої резервної копії.',off:'Ще немає резервної копії для перевірки.',unknown:'Зараз не вдалося перевірити.'},
   waiting:{title:'Файли ще очікують',href:'#admin-held',action:'Відкрити «Розібрати імпорти»',done:'Немає завантажених файлів, що очікують завершення.',needs:typeof point.count==='number'?`Файлів ще не збережено в альбомі: ${n(point.count)}`:'Деякі завантажені файли ще не завершили обробку.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
   originals:{title:'Відсутні оригінали',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Кожне додане фото має збережений оригінал.',needs:typeof point.count==='number'?`Доданих фото без збереженого оригіналу: ${n(point.count)}`:'У деяких доданих фото відсутній файл оригіналу.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
+  archive:{title:'Архівні фото, які не вдалося прочитати',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Кожне архівне фото можна порівняти з новими.',needs:typeof point.count==='number'?`Пропущено фото: ${n(point.count)}. Альбом не впізнає їхніх нових копій. Відновіть файли цих фото з резервної копії та перезапустіть альбом.`:'Деякі архівні фото не вдалося прочитати, тому альбом не впізнає їхніх нових копій.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
   documents:{title:'Перевірка документів і знімків екрана',href:'#admin-training',action:'Відкрити Навчання',done:'Активно. Перевіряє нові завантаження на документи й знімки екрана.',needs:'Недоступно. Перевірте, що Tesseract з англійською мовою працює на цьому комп’ютері, і перезапустіть альбом.',off:'Не встановлено. Встановіть Tesseract з англійською мовою й перезапустіть альбом.',unknown:'Ще не перевірено. Перевіряйте завантаження на документи самостійно, доки не перевірите роботу.'},
   privacy:{title:'Перевірка приватного вмісту',href:'#admin-training',action:'Відкрити Навчання',done:'Активно. Перевіряє нові завантаження на приватний вміст.',needs:'Недоступно. Запустіть setup_readers.py, щоб відновити зчитувач приватного вмісту, і перезапустіть альбом.',off:'Не встановлено. Запустіть setup_readers.py у середовищі альбому й перезапустіть альбом.',unknown:'Ще не перевірено. Запустіть setup_readers.py або перевіряйте завантаження самостійно, доки не перевірите роботу.'},
   faces:{title:'Розпізнавання облич',href:'#admin-training',action:'Відкрити Навчання',done:'Активно. Локально розпізнає обличчя й пропонує рідних.',needs:'Недоступно. Запустіть setup_readers.py, щоб відновити зчитувач облич, і перезапустіть альбом.',off:'Не встановлено. Запустіть setup_readers.py у середовищі альбому й перезапустіть альбом.',unknown:'Ще не перевірено. Перевірте налаштування зчитувача облич і перезапустіть альбом.'}

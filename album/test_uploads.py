@@ -713,6 +713,40 @@ class UploadTests(unittest.TestCase):
   return self.store.receive(batch,client,'image.jpg',io.BytesIO(content),len(content),hints)['id']
  def status(self,batch):return [f['status'] for f in self.store.batch(batch)['files']]
 
+ def archive(self,count,damaged=()):
+  # An archive of `count` pictures. The damaged ones are cut short, as after a bad copy of the disk.
+  photos=[]
+  for i in range(count):
+   data=photo(50+i);(self.web/f'media/a{i}.jpg').write_bytes(data[:len(data)//3] if i in damaged else data)
+   photos.append({**self.event['photos'][0],'id':f'a{i}','src':f'/media/a{i}.jpg','thumb':f'/media/a{i}.jpg'});photos[-1].pop('preview',None)
+  (self.web/'assets/year.json').write_text(json.dumps({'events':[{**self.event,'cover':'a0','photos':photos}]}),encoding='utf-8')
+  (self.web/'assets/second.json').write_text(json.dumps({'schema':2,'years':[{'year':'2025','url':'/assets/year.json'}]}),encoding='utf-8')
+  (self.web/'index.html').write_text('<html data-album-url="/assets/second.json">',encoding='utf-8')
+ def test_one_unreadable_archive_picture_is_counted_and_does_not_stop_uploads(self):
+  import contextlib
+  from unittest.mock import patch
+  from hosting import error_log
+  store=self.store;log=io.StringIO();self.archive(4,{1,2});(self.web/'media/a2.jpg').unlink()
+  with patch.dict(error_log._seen,clear=True),contextlib.redirect_stderr(log):store.rebuild_index()
+  self.assertTrue(store.index_ready);self.assertEqual(store.index_skipped,2)
+  self.assertIn(' at uploads.py:',log.getvalue());self.assertNotIn('a1',log.getvalue())
+  # Pictures after the damaged ones are still compared, and new photos are checked.
+  batch=self.batch();self.add(batch,photo(53),'copy');self.add(batch,photo(90),'new')
+  self.assertEqual(self.status(batch)[0],'duplicate');self.assertNotIn(self.status(batch)[1],('queued','processing','error'))
+  # A repaired file is read at the next start.
+  for i in (1,2):(self.web/f'media/a{i}.jpg').write_bytes(photo(50+i))
+  store.rebuild_index();self.assertEqual(store.index_skipped,0)
+  self.add(batch,photo(51),'again');self.assertEqual(self.status(batch)[-1],'duplicate')
+ def test_a_missing_picture_folder_still_holds_uploads(self):
+  self.archive(8)
+  for i in range(8):(self.web/f'media/a{i}.jpg').unlink()
+  with self.assertRaises(OSError):self.store.rebuild_index()
+  self.assertFalse(self.store.index_ready)
+ def test_a_picture_deleted_for_good_is_not_counted_as_unreadable(self):
+  self.archive(2,{1})
+  with self.store.connect() as con:con.execute("INSERT INTO removed_photos VALUES('a1',NULL,NULL,'')")
+  self.store.rebuild_index();self.assertEqual(self.store.index_skipped,0)
+
  def test_a_photo_returns_to_the_queue_when_its_result_cannot_be_saved(self):
   from unittest.mock import patch
   store=self.store;batch=self.batch();content=photo(41);connect=store.connect;refusing=False
