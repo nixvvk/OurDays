@@ -40,7 +40,7 @@ Start from a clean checkout of `main` in a temporary workspace with 64-bit CPyth
    ```sh
    album/.venv/bin/python scripts/rehearse-install.py
    ```
-3. Start a persistent made-up album in a fresh private folder using `album/config/family.example.json` (on loopback; start once first to create the album folder — or create the throwaway admin at the interactive first-run prompt — then add an admin in non-interactive runs via `album/.venv/bin/python album/home_album.py add-admin <name> --folder <folder>`).
+3. Start a persistent made-up album in a fresh private folder using `album/config/family.example.json` (on loopback; start once first to create the album folder — or create the throwaway admin on the admin page with the setup code it prints — then add an admin in non-interactive runs via `album/.venv/bin/python album/home_album.py add-admin <name> --folder <folder>`).
 4. Stop the album, restart it with the same folder, sign in to `/admin.html`, and confirm `/api/health`, `/api/admin/ready`, `/`, and `/tv.html` all answer cleanly. Confirm `/api/admin/ready` reports `documents`, `privacy`, and `faces` as `done` (active), and `/api/admin/training` reports `readerState: "done"` on those modules plus `startingParameters: true` on shipped modules before local rounds.
 
 ### 2. Made-up family groups, Takeout preview and first import

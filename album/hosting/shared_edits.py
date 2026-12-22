@@ -2397,6 +2397,9 @@ class Admin:
   self.highlight_changes=HighlightChanges()
   self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self._hidden_lock=threading.RLock();self.cache_key=None;self.cache=frozenset();self.live_photos=frozenset();self.actor=threading.local()
   self._projection_lock=threading.RLock();self._projection_stamp=None;self._projection_bytes={}
+  try:from . import setup_code
+  except ImportError:import setup_code
+  self.setup=setup_code.SetupCode(self,now)
   self.people=PeopleReview(self)
   self.turns=photo_turns.Review(self)
   self.privacy_scan=privacy_scan.Scan(self)
@@ -2445,6 +2448,13 @@ class Admin:
  def new_password(password):
   if not isinstance(password,str) or not 10<=len(password)<=1000:raise ValueError('The new password must be at least 10 characters')
   return hash_password(password)
+ @staticmethod
+ def account_name(name):
+  name=' '.join(name.split()) if isinstance(name,str) else ''
+  if not re.fullmatch(r"[^\W_][\w .'-]{0,29}",name):raise ValueError('Administrator name: up to 30 characters; letters, digits, space, full stop, hyphen')
+  return name
+ def insert_account(self,db,name,stored,moment):
+  db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',(person_key(name),name,stored,moment,moment));self.setup.finish(db)
  def account_list(self):
   accounts=self.accounts()
   return {'me':getattr(self.actor,'name',''),'shared':not accounts,'accounts':[{k:a[k] for k in ('name','created','updated')} for a in accounts]}
@@ -2455,12 +2465,11 @@ class Admin:
   """Add an administrator. Asks for the acting administrator's own password again. The first account replaces the
   shared setup password: from then on everyone signs in by name."""
   me=getattr(self.actor,'name','');self.verify(me,current,'Wrong current password')
-  name=' '.join(name.split()) if isinstance(name,str) else ''
-  if not re.fullmatch(r"[^\W_][\w .'-]{0,29}",name):raise ValueError('Administrator name: up to 30 characters; letters, digits, space, full stop, hyphen')
+  name=self.account_name(name)
   stored=self.new_password(password);first=not self.accounts()
   with self.store.lock,contextlib.closing(self.store.connect()) as db,db:
    if db.execute('SELECT 1 FROM admins WHERE key=?',(person_key(name),)).fetchone():raise ValueError('An administrator with this name already exists')
-   moment=now();db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',(person_key(name),name,stored,moment,moment))
+   self.insert_account(db,name,stored,now())
   self.log('admin-added',name)
   if first:self.drop_sessions()
   return {'ok':True,'signedOut':first,**self.account_list()}
@@ -2742,7 +2751,9 @@ class Admin:
   with contextlib.closing(self.store.connect()) as db,db:db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),action,photo,event,kind,getattr(self.actor,'name','') or ''))
  def login(self,password,name=None):
   if not self.configured():raise RuntimeError('Administrator sign-in is not set up yet. Ask the person who installed the album to create an administrator.')
-  who=self.verify(name,password);token=secrets.token_urlsafe(32)
+  return self.open_session(self.verify(name,password))
+ def open_session(self,who):
+  token=secrets.token_urlsafe(32)
   with self.lock:
    moment=time.monotonic();self.sessions={k:v for k,v in self.sessions.items() if v[0]>moment};self.sessions[hashlib.sha256(token.encode()).hexdigest()]=(moment+ADMIN_SESSION_SECONDS,who)
   self.actor.name=who;self.log('login');return token
@@ -5250,7 +5261,7 @@ class Handler(BaseHTTPRequestHandler):
    if name_route or member_route:
     if not self.secure_request() or self.headers.get_all('Origin')!=['https://'+self.headers.get('Host','')]:
      return self.reply(403,{'error':'Invalid request origin'},robots)
-   if method=='GET' and path=='/api/admin/session':return self.reply(200,{'configured':admin.configured(),'authenticated':signed_in,'accounts':bool(admin.accounts()),'name':name or '',**({'waiting':admin.inbox(session=True)['total']} if signed_in else {})},robots)
+   if method=='GET' and path=='/api/admin/session':return self.reply(200,{'configured':admin.configured(),'authenticated':signed_in,'accounts':bool(admin.accounts()),'name':name or '',**({'setup':True} if admin.setup.open() else {}),**({'waiting':admin.inbox(session=True)['total']} if signed_in else {})},robots)
    if method=='POST' and path=='/api/admin/music':
     if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
     expected=('https://' if self.secure_request() else 'http://')+self.headers.get('Host','')
@@ -5266,8 +5277,8 @@ class Handler(BaseHTTPRequestHandler):
     if not 0<size<=limit:raise ValueError('Invalid request size')
     payload=json.loads(self._read_body(size))
     if not isinstance(payload,dict):raise ValueError('Invalid request')
-   if method=='POST' and path=='/api/admin/login':
-    token=admin.login(payload.get('password'),payload.get('name'));secure='; Secure' if self.secure_request() else ''
+   if method=='POST' and path in ('/api/admin/login','/api/admin/setup'):
+    token=admin.setup.sign_up(self,payload) if path=='/api/admin/setup' else admin.login(payload.get('password'),payload.get('name'));secure='; Secure' if self.secure_request() else ''
     return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{ADMIN_COOKIE}={token}; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age={ADMIN_SESSION_SECONDS}{secure}')])
    if method=='POST' and path=='/api/admin/logout':
     if signed_in:admin.logout(token)
@@ -5811,7 +5822,7 @@ if __name__=='__main__':
   if a.command=='list-admins':print('\n'.join(x['name'] for x in admin.accounts()) or 'No administrators: the shared set-up password applies, if one is set.');sys.exit(0)
   if not a.name:sys.exit('Give the administrator name')
   if a.command=='remove-admin':
-   with contextlib.closing(store.connect()) as db,db:removed=db.execute('DELETE FROM admins WHERE key=?',(key,)).rowcount
+   with contextlib.closing(store.connect()) as db,db:removed=db.execute('DELETE FROM admins WHERE key=?',(key,)).rowcount;admin.setup.finish(db,removed)
    sys.exit(0 if removed else 'Administrator not found')
   name=' '.join(a.name.split())
   if not re.fullmatch(r"[^\W_][\w .'-]{0,29}",name):sys.exit('Administrator name: up to 30 characters; letters, digits, space, full stop, hyphen')
@@ -5820,7 +5831,7 @@ if __name__=='__main__':
   if first!=second or len(first)<10:sys.exit('The passwords differ or are shorter than 10 characters')
   moment=now()
   with contextlib.closing(store.connect()) as db,db:
-   if db.execute('UPDATE admins SET hash=?,updated_at=? WHERE key=?',(hash_password(first),now(),key)).rowcount==0:db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',(key,name,hash_password(first),moment,moment))
+   if db.execute('UPDATE admins SET hash=?,updated_at=? WHERE key=?',(hash_password(first),now(),key)).rowcount==0:admin.insert_account(db,name,hash_password(first),moment)
   print('Done: administrator',name);sys.exit(0)
  if sys.argv[1:2]==['homes-set']:
   # Tell the album service where home is, for the trip rule (photos taken at home stay out of trips).

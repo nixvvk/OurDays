@@ -385,14 +385,8 @@ def main():
         if e.errno in (48, 98, 10048, 10013) or getattr(e, 'winerror', None) in (10048, 10013): sys.exit(f'Port {a.port} is taken. Stop the other album, or pass --port with another number.')
         raise
     try:
-        if not facts['admins'] and sys.stdin.isatty():
-            print('The album needs an administrator: the person who signs in to the admin page to look at held photos, hide or return photos and change settings.')
-            name = input('Administrator name (for example your first name): ').strip()
-            for attempt in range(3):                # a mistyped password gets another try
-                if not name or add_admin(db, name): break
-                if attempt < 2: print('Once more.')
-            facts['admins'] = [account['name'] for account in server.admin.accounts()]
-            if not facts['admins']: print(f'No administrator was made. Add one later: {add}')
+        # Only here, where somebody can read it: the automatic start (runner.py) shows no output and makes no code.
+        code = server.admin.setup.make()
         address = facts['address']
         print(f"\n{facts['album']} is running.")
         if a.proxy_url:
@@ -413,10 +407,15 @@ def main():
         print(f"  Photos:                          {facts['photos']} in {facts['events']} events; {facts['waiting']} waiting on the admin page")
         print(f"  Add photos with the app:         connect the Our Days app to {facts['numbers'] if address.startswith('http://') else address}")
         print(f"  Add photos in a browser:         {address}/upload.html")
-        print(f"  Admin page:                      {address}/admin.html   " + (f"(administrators: {', '.join(facts['admins'])})" if facts['admins'] else f'(closed until you add an administrator: {add})'))
+        print(f"  Admin page:                      {address}/admin.html   " + (f"(administrators: {', '.join(facts['admins'])})" if facts['admins'] else '(needs its first administrator: see below)' if code else f'(closed until you add an administrator: {add})'))
         print(f"  TV view:                         {address}/tv.html")
         print('  Document check:                  ' + {'on': 'on: photos of documents are held back for an administrator', 'a stand-in': 'a stand-in'}.get(facts['documentCheck'], 'limited: text recognition is unavailable. Some documents may be missed (SETUP.md, step 1)'))
         print(f"  Kept in:                         {facts['folder']}   (set a backup folder on the admin page)")
+        if code:
+            print(f"\n  Setup code:                      {code}")
+            print('  Open the admin page and enter this code to become the first administrator: the person who looks at held')
+            print('  photos, hides or returns photos and changes settings. The code works once. A restart makes a new one.')
+            print(f'  Or add the administrator in a terminal: {add}\n')
         print(('Only devices on the home network are answered. ' if facts['homeNetwork'] else '') + 'Stop with Ctrl+C; start again with the same command.', flush=True)
         server.backup.watch()
         try: server.serve_forever()
