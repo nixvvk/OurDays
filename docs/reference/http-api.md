@@ -678,6 +678,8 @@ An administrator sends a numeric `revision` and a unique string `retry` of 1–1
 #### GET /api/admin/backup
 Response `{"folder", "running", "startedAt", "stalled", "progress", "last", "sameDisk", "drill", "everyHours": 24}`. It never touches the backup folder. With a folder set, `sameDisk` is true if the backup shares the database, uploads or site data volume, false if the check found no shared volume, or null until the check is available. In Docker the response has `container: true`, and `sameDisk` is true or `null`, never false.
 
+`firstVideos` is `{"count", "bytes"}` of the album's finished videos (original and copy for watching). It is there only while a folder is set and no backup in it holds a video yet. `last.videos` is their number in the last good copy. `progress` is `null` or `{"step", "done", "of"}`; while files are copied (`step` is `photos`) it also has `bytes` and `ofBytes`.
+
 `drill` is null without a readable, valid private report or a configured backup folder. Otherwise it contains the check time `at`, `state` (passed, failed, incomplete or unverified), a list of mismatched categories `checks`, and `current`. Only a passed result with `current` true verifies this copy. The private digest stays on the server.
 
 #### POST /api/admin/backup

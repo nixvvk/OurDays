@@ -114,7 +114,7 @@ A **track** is one person followed through neighbouring frames. For each track t
 
 ## 7. Backup, space and highlights
 
-- The backup includes `uploads/video`. The copy for watching could be made again, but that can take days, so it is saved too. The first backup with videos shows its size before it starts.
+- Built in P5-B6; see [backup and restore](../flows/backup-and-restore.md). The backup includes `uploads/video`. The copy for watching could be made again, but that can take days, so it is saved too. The first backup with videos shows its size before it starts.
 - **A full update copies the whole album beside itself first**, so today it needs as much free space again. With videos that can be hundreds of gigabytes. P5-B6 must leave out files that an update never changes, such as originals and copies for watching, and still check that they are intact. Until then the update refuses early when there is not enough space.
 - Overview shows photos, videos and music separately, and warns before the disk is full.
 - Highlights use at most 10 seconds of a video, without its sound when music plays.

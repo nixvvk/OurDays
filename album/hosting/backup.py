@@ -68,7 +68,7 @@ To restore by hand, for a managed server or an older backup:
    Older records need an independent comparison of counts and visibility before recovery.
 4. Restore the marked database into a new private folder as edits.sqlite3 (quick start uses album.sqlite3).
    Restore private/family.json outside the web folder. Disconnect the backup before startup.
-   Copy uploads/images/, uploads/originals/ and uploads/music/ (if present) into the data folder under the same names.
+   Copy uploads/images/, uploads/originals/, uploads/video/ and uploads/music/ (if present) into the data folder under the same names.
    Copy site/media/ and site/assets/ into the site folder.
 5. Rebuild with the verified path in files mode. Quick start accepts --catalog PATH on the first launch.
    Check the isolated album, access controls and media before reopening it. Verify the backup destination.
@@ -89,7 +89,8 @@ def tree(folder,keep=None,advance=None):
  if not folder.is_dir():return found
  # An inaccessible subtree is never evidence that its files were deleted.
  def stop(error):raise error
- for base,_,names in os.walk(folder,onerror=stop):
+ for base,folders,names in os.walk(folder,onerror=stop):
+  folders[:]=[f for f in folders if not f.startswith('.work-')] # a video is being made there, and it can vanish at any time
   for name in names:
    if name.endswith('.part') or (keep and not keep(name)):continue
    path=Path(base)/name
@@ -98,6 +99,11 @@ def tree(folder,keep=None,advance=None):
    found[path.relative_to(folder).as_posix()]=(info.st_size,int(info.st_mtime))
    if advance:advance()
  return found
+class Copying:
+ """A file on its way into the backup. A video can take an hour on a slow network, so every block is a sign of life."""
+ def __init__(self,file,block):self.file=file;self.block=block
+ def read(self,length):
+  data=self.file.read(length);self.block(len(data));return data
 def file_sha256(path,advance=None):
  value=hashlib.sha256()
  with path.open('rb') as f:
@@ -181,7 +187,7 @@ class Backup:
   """What is copied: (name in the backup, folder, which file names). The pages themselves come from the project and are not copied."""
   uploads=getattr(self.store,'uploads',None);web=Path(self.store.webroot);parts=[]
   if uploads:parts.append(('uploads/images',uploads.root/'images',None));parts.append(('uploads/originals',uploads.root/'originals',None))
-  if uploads:parts.append(('uploads/music',uploads.root/'music',None))
+  if uploads:parts.append(('uploads/video',uploads.root/'video',None));parts.append(('uploads/music',uploads.root/'music',None))
   parts.append(('site/media',web/'media',None));parts.append(('site/assets',web/'assets',lambda name:name.endswith('.json')))
   return parts
  def check(self,folder):
@@ -351,13 +357,20 @@ class Backup:
    current=row['proof']==proof
    return {'at':at.isoformat(),'state':row['state'],'checks':checks,'current':current}
   except (OSError,ValueError,TypeError,KeyError,RuntimeError):return None
+ def first_videos(self,last):
+  """{'count','bytes'} of the videos while no backup in this folder holds any: the first one can take hours and much space."""
+  if (last or {}).get('videos'):return None
+  try:from . import videos
+  except ImportError:import videos
+  with contextlib.closing(self.store.connect()) as db:found=videos.backup_files(db)[2]
+  return found if found['count'] else None
  def status(self):
   # Never stat the destination from a status request. A stalled network
   # mount can block that call just as long as it blocks the copy.
-  folder=self.folder();current=self.activity;last=self.read('backup.last')
+  folder=self.folder();current=self.activity;last=self.read('backup.last');first=self.first_videos(last) if folder else None
   proof=last.pop('drillProof',None) if last else None
   note=getattr(self.store,'recognition_block',None) or getattr(self.store,'recognition_note',None)
-  return {**({'recovery':note} if note else {}),'folder':folder,'drill':self.drill_status(proof if last and last.get('ok') else None) if folder else None,
+  return {**({'recovery':note} if note else {}),**({'firstVideos':first} if first else {}),'folder':folder,'drill':self.drill_status(proof if last and last.get('ok') else None) if folder else None,
           'running':self.lock.locked(),'startedAt':current[0] if current else None,'stalled':self.stalled(),
           'progress':self.progress,'last':last,'sameDisk':self.shared_disk() if folder else False,**({'container':True} if self.container else {}),'everyHours':BACKUP_EVERY//3600}
  # --- one run ------------------------------------------------------------------------------------------------
@@ -365,7 +378,7 @@ class Backup:
   # A disconnected mount can leave an empty directory or no directory at all.
   # Allow an unused folder on a new album. Never infer a purge from a lost drive.
   sources=self.sources()
-  for name in ('uploads/images','uploads/originals','uploads/music','site/media','site/assets'):
+  for name in ('uploads/images','uploads/originals','uploads/video','uploads/music','site/media','site/assets'):
    source=next((path for key,path,_ in sources if key==name),None)
    if (root/name).is_dir() and (source is None or not source.is_dir()):
     if any(tree(root/name,advance=self.advance)):raise ValueError(MISSING_SOURCE)
@@ -380,7 +393,7 @@ class Backup:
    def copied(status,remaining,total):
     if status in (sqlite3.SQLITE_OK,sqlite3.SQLITE_DONE):self.advance()
    with opened(self.store.db,timeout=30) as src,opened(snapshot) as dst:src.backup(dst,pages=512,progress=copied)
-   required={'uploads/music':set(),'uploads/images':set(),'uploads/originals':set(),'site/media':set()};deleted=set();pending=0
+   required={'uploads/music':set(),'uploads/images':set(),'uploads/originals':set(),'uploads/video':set(),'site/media':set()};deleted=set();pending=0;self._videos=0
    self._retained_tombstones={'uploads/images':set(),'uploads/originals':set()}
    with opened(snapshot) as copy:
     copy.execute('PRAGMA journal_mode=DELETE')
@@ -406,6 +419,9 @@ class Backup:
      try:from . import videos
      except ImportError:import videos
      videos.forget_unfinished(copy)
+     files,gone,found=videos.backup_files(copy)
+     deleted|=gone;self._videos=found['count']
+     for name in files:required[name]|=files[name]
      uploads_obj=getattr(self.store,'uploads',None)
      img_root=(uploads_obj.root/'images') if uploads_obj else None
      orig_root=(uploads_obj.root/'originals') if uploads_obj else None
@@ -457,7 +473,7 @@ class Backup:
  def _locked_run(self,removals):
   """Stage the snapshot before replacing files. Approval covers pending removals only.
   Missing sources and required files always block the run."""
-  last=self.read('backup.last') or {}
+  last=self.read('backup.last') or {};videos_before=last.get('videos',0)
   previous=last.get('at') if last.get('ok') else last.get('lastSuccess')
   started=time.time();result={'at':self.activity[0],'ok':False,'files':0,'bytes':0,'copied':0,'removed':0,'heldRemovals':0,'databases':0,'error':''}
   staged=[];part=None;preserved_map={}
@@ -516,7 +532,11 @@ class Backup:
     raise ValueError(f'Missing source files · {missing_count}. Restore them from a backup or delete the affected photos on the admin page')
    need=sum(have[f][0] for _,_,todo,_,have,_ in plan for f in todo);free=shutil.disk_usage(root).free
    if free<need+50*1024*1024:raise ValueError(f'Not enough free space in the backup folder: {need/1e9:.1f} GB needed, {free/1e9:.1f} GB free')
-   total=sum(len(todo) for _,_,todo,_,_,_ in plan);done=0
+   total=sum(len(todo) for _,_,todo,_,_,_ in plan);done=0;sent=0
+   def block(length):
+    nonlocal sent
+    if self.stop.is_set():raise ValueError('The backup was stopped')
+    sent+=length;self.advance();self.progress={'step':'photos','done':done,'of':total,'bytes':sent,'ofBytes':need}
    prepared=set()
    for source,dest,todo,extra,have,there in plan:
     for f in todo:
@@ -533,10 +553,10 @@ class Backup:
       info=(source/f).stat()
       with (source/f).open('rb') as src,tempfile.NamedTemporaryFile(dir=out.parent,suffix='.part',delete=False) as dst:
        tmp=Path(dst.name);staged.append((tmp,out))
-       shutil.copyfileobj(src,dst,1024*1024)
+       shutil.copyfileobj(Copying(src,block),dst,1024*1024)
       os.utime(tmp,ns=(info.st_atime_ns,info.st_mtime_ns))
      except FileNotFoundError:raise ValueError(MISSING_SOURCE) from None
-     done+=1;result['copied']+=1;self.advance();self.progress={'step':'photos','done':done,'of':total}
+     done+=1;result['copied']+=1;block(0)
    # Validate every source before installing any new file or removing any old one.
    # Ignore arrivals after the snapshot. A disappeared source aborts even a confirmed prune.
    for (name,source,keep),(_,dest,todo,extra,have,there) in zip(sources,plan):
@@ -576,7 +596,7 @@ class Backup:
    backup_write(root/BACKUP_MARK,evidence)
    for old in copies[:-BACKUP_DATABASES]:
     if old!=target:old.unlink()
-   result['ok']=True
+   result['ok']=True;result['videos']=self._videos
   except ValueError as e:result['error']=str(e)
   except sqlite3.Error:result['error']='The local database copy failed. Check free space and retry when the album is idle'
   except OSError:result['error']='The backup folder could not be read or written. Check that the disk or the network folder is connected'
@@ -597,6 +617,7 @@ class Backup:
     with contextlib.suppress(OSError):tmp.unlink(missing_ok=True)
   result['seconds']=round(time.time()-started)
   result['lastSuccess']=result['at'] if result['ok'] else previous
+  result.setdefault('videos',videos_before)
   # Persist the proof with its result in one write. Never include it in a response.
   stored={**result,'drillProof':hashlib.sha256(evidence).hexdigest()} if result['ok'] else result
   self.write('backup.last',stored);return result

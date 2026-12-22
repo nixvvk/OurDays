@@ -323,6 +323,9 @@ Backup folder changed	Змінено теку резервної копії
 Backup started by hand	Резервне копіювання запущено вручну
 Copying files: 	Копіюю файли: 
  of 	 з 
+The next backup copies the videos for the first time. Videos: 	Наступна резервна копія вперше міститиме відео. Відео: 
+, together 	, разом 
+. Check that the backup disk has this much free space. The copy can take hours.	. Перевірте, чи є на диску для копії стільки вільного місця. Копіювання може тривати кілька годин.
 Backing up…	Роблю резервну копію…
 Files to resend after restoring	Файлів для повторного надсилання після відновлення
 Photos without a saved original	Фото без збереженого оригіналу

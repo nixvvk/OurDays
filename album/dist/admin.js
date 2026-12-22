@@ -4046,13 +4046,14 @@ function renderBackup(){
  $('#backup-run').hidden=!b.folder;$('#backup-run').disabled=b.running;
  let text;
  if(b.stalled)text=stalledBackup(b);
- else if(b.running)text=b.progress&&b.progress.step==='photos'?`Copying files: ${b.progress.done} of ${b.progress.of}`:'Backing up…';
+ else if(b.running)text=b.progress&&b.progress.step==='photos'?`Copying files: ${b.progress.done} of ${b.progress.of}`+(b.progress.ofBytes>=1e9?` · ${size(b.progress.bytes)} / ${size(b.progress.ofBytes)}`:''):'Backing up…';
  else if(!b.folder)text='The album has no backup folder set here. If someone else manages backups, check with them first.';
  else if(!last)text='No backup has ever completed in this folder. The first one starts automatically within a few minutes.';
  else if(last.ok)text=`Last backup: ${at}. Files in the backup: ${last.files} (${size(last.bytes)}), checked against the album. Copied this time: ${last.copied}.`;
  else text=backupFailure(last);
  if(b.folder&&!b.running&&last?.ok)text+=' '+drillSummary(b);
  if(!b.running&&drillFailed(b))text+=' '+'Keep the original album. Check the backup before restoring.';
+ if(b.firstVideos&&!b.running)text+=' '+`The next backup copies the videos for the first time. Videos: ${b.firstVideos.count}, together ${size(b.firstVideos.bytes)}. Check that the backup disk has this much free space. The copy can take hours.`;
  const recNote=forgetRecoveryNote(b.recovery);
  if(recNote)text+=' '+recNote;
  const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&(!last.ok||!!drillFailed(b))));

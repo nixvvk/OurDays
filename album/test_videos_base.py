@@ -82,7 +82,7 @@ class VideoAlbum(unittest.TestCase):
         base = f'/api/upload-media/{video}/'
         item = {'id': 'upload-' + video, 'src': base + 'full', 'preview': base + 'preview', 'thumb': base + 'thumb', 'media': 'video',
                 'seconds': 62.4, 'play': base + 'play', 'date': '2026-07-04T20:30:00', 'people': [], 'selections': []}
-        self.change("UPDATE video_files SET status='published',details=? WHERE id=?", json.dumps({'made': 1, 'seconds': 62.4, 'lat': .5}), video)
+        self.change("UPDATE video_files SET status='published',details=? WHERE id=?", json.dumps({'made': 1, 'seconds': 62.4, 'lat': .5, 'kind': 'mp4', 'playBytes': len(content)}), video)
         self.change('INSERT INTO upload_events(id,payload) VALUES(?,?)', event, json.dumps(
             {'id': event, 'title': 'Seaside', 'place': 'Seaside', 'start': '2026-07-04', 'end': '2026-07-04', 'kind': 'day',
              'cover': item['id'], 'photos': [item], 'hiddenPhotos': []}))

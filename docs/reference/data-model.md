@@ -345,7 +345,7 @@ The service writes only inside `<folder>/album-backup/`. It requests owner-only 
 |---|---|
 | `ALBUM-BACKUP.json` | The album identity, file counts, database copy, pending transfers and counts for the restore check. Written last. |
 | `database/edits-<time>.sqlite3` | The newest 7 database copies, each checked. |
-| `uploads/images/`, `uploads/originals/` | Copies of the upload folders. |
+| `uploads/images/`, `uploads/originals/`, `uploads/video/`, `uploads/music/` | Copies of the upload folders, without the files of unfinished videos. |
 | `site/media/`, `site/assets/` | Copies of the first archive (assets: JSON files only). |
 | `private/family.json` | The private family settings, when configured. |
 | `README.txt` | Restore steps. |
