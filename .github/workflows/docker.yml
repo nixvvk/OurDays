@@ -4,7 +4,7 @@ name: Album in Docker
 
 on:
   pull_request:
-    paths: ['Dockerfile', '.dockerignore', 'compose*.yaml', 'album/container.py', 'album/setup_readers.py', 'album/readers.py', 'album/workers.lock', 'album/home_album.py', 'album/restore_check.py', 'album/hosting/backup.py', 'scripts/home_service/requirements.lock', 'scripts/check-docker.py', '.github/workflows/docker.yml']
+    paths: ['Dockerfile', '.dockerignore', 'compose*.yaml', 'album/container.py', 'album/setup_readers.py', 'album/readers.py', 'album/workers.lock', 'album/home_album.py', 'album/restore_check.py', 'album/restore.py', 'album/hosting/backup.py', 'scripts/home_service/requirements.lock', 'scripts/check-docker.py', '.github/workflows/docker.yml']
   push:
     branches: [main]
     paths: ['Dockerfile', '.dockerignore', 'compose*.yaml', 'album/**', 'scripts/home_service/requirements.lock', 'scripts/check-docker.py', '.github/workflows/docker.yml', '!**/*.md']

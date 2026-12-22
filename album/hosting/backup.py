@@ -52,7 +52,11 @@ uploads/originals/  uploaded photos as they were received; prints are made from 
 site/media/      the photos of the first archive
 site/assets/     the album files of the first archive
 
-To restore on the computer that runs the album:
+The short way, for the home setup: this puts the backup into a new, empty album and checks it on the way.
+   From album/ run python home_album.py --restore "/path/to/album-backup" --folder "/path/to/a new folder"
+   In Docker: docker compose run --rm album --restore /data/backup
+
+To restore by hand, for a managed server or an older backup:
 1. Stop the album service.
 2. Keep the backup read-only and use separate private scratch storage. Follow hosting/README.md.
    From album/ run python restore_check.py --backup "/path/to/album-backup" --scratch "/path/to/scratch"

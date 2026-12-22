@@ -46,6 +46,7 @@ def totals(db, port):
 
 COUNTS = ('stacks', 'answers', 'administrators', 'birthdays', 'totalPhotos', 'totalEvents')
 SETS = ('visibleSHA256', 'hiddenSHA256')
+PARTS = ('uploads/images', 'uploads/originals', 'uploads/music', 'site/assets', 'site/media')
 
 
 class DrillFailure(ValueError):
@@ -209,6 +210,21 @@ def work_folder(path, root, kind, needed):
         raise DrillFailure(f'Cannot write to the {kind} folder. Check access and free space.') from None
 
 
+def read_marker(root, raw):
+    """The marker of a backup and the bytes that a copy of it needs."""
+    record = json.loads(raw)
+    if not isinstance(record, dict) or type(record.get('bytes')) is not int or record['bytes'] < 0:
+        raise BackupFault('Invalid backup size.')
+    name = record.get('database')
+    if not isinstance(name, str) or not re.fullmatch(r'edits-[0-9-]+\.sqlite3', name):
+        raise BackupFault('Invalid backup database name.')
+    try:
+        return record, (record['bytes'] + (root / 'database' / name).stat().st_size
+                        + (root / 'private/family.json').stat().st_size)
+    except FileNotFoundError:
+        raise BackupFault('The backup is missing its database or private settings.') from None
+
+
 def rehearse(source, scratch, catalog=None, report_dir=None, verify_media=False):
     root = source.resolve(strict=True)
     mark = root / 'ALBUM-BACKUP.json'
@@ -221,17 +237,7 @@ def rehearse(source, scratch, catalog=None, report_dir=None, verify_media=False)
         if target.is_symlink() or (target.exists() and not target.is_file()):
             raise DrillFailure('Choose a private report folder with a replaceable report file.')
     try:
-        record = json.loads(raw)
-        if not isinstance(record, dict) or type(record.get('bytes')) is not int or record['bytes'] < 0:
-            raise BackupFault('Invalid backup size.')
-        name = record.get('database')
-        if not isinstance(name, str) or not re.fullmatch(r'edits-[0-9-]+\.sqlite3', name):
-            raise BackupFault('Invalid backup database name.')
-        try:
-            required = (record['bytes'] + (root / 'database' / name).stat().st_size
-                        + (root / 'private/family.json').stat().st_size)
-        except FileNotFoundError:
-            raise BackupFault('The backup is missing its database or private settings.') from None
+        record, required = read_marker(root, raw)
         scratch = work_folder(scratch, root, 'scratch', required + 50 * 1024 * 1024)
         counts = check_copy(root, scratch, catalog, mark, raw, record, verify_media)
     except (BackupFault, json.JSONDecodeError, UnicodeDecodeError) as exc:
@@ -255,6 +261,14 @@ def rehearse(source, scratch, catalog=None, report_dir=None, verify_media=False)
 
 
 def check_copy(root, scratch, catalog, mark, raw, record, verify_media=False):
+    with tempfile.TemporaryDirectory(dir=scratch) as fresh:
+        folder = Path(fresh)
+        return try_copy(folder, record, *take_copy(root, folder, catalog, mark, raw, record, verify_media))
+
+
+def take_copy(root, folder, catalog, mark, raw, record, verify_media=False, progress=None):
+    """Copy the backup into an empty folder, laid out as an album, and check every part of the copy against the marker.
+    The backup is only read. Returns (catalog path or None, its database version, its processing proof) for `try_copy`."""
     if verify_media:
         from hosting.shared_edits import media_entry, media_list
         if 'version' not in record or 'mediaSHA256' not in record:
@@ -265,82 +279,93 @@ def check_copy(root, scratch, catalog, mark, raw, record, verify_media=False):
               'byte total. Many small files or slow disks can take longer.', file=sys.stderr, flush=True)
         media = []
     archive = archive_choice(record, catalog)
-    name = record['database']
-    with tempfile.TemporaryDirectory(dir=scratch) as fresh:
-        folder = Path(fresh)
-        db, family = folder / 'album.sqlite3', folder / 'family.json'
-        for path, target, key in [(root / 'database' / name, db, 'databaseSHA256'),
-                                  (root / 'private/family.json', family, 'familySHA256')]:
-            if path.resolve(strict=True) != path:
-                raise BackupFault('Linked file')
-            shutil.copyfile(path, target)
-            if digest(target) != record.get(key):
-                raise BackupFault('Database or family file digest mismatch.')
-        with contextlib.closing(sqlite3.connect(db)) as con, con:
-            if con.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
-                raise BackupFault('Damaged database')
-            source_schema = con.execute('PRAGMA user_version').fetchone()[0]
-            proof = verify_processing(con, record)
-            folded = con.execute("SELECT 1 FROM settings WHERE key='archive.folded'").fetchone() is not None
-            identity = con.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()
-            if identity or 'albumId' in record:
-                if not identity or json.loads(identity[0]) != record.get('albumId'):
-                    raise BackupFault('Backup and database belong to different albums.')
-            con.execute("DELETE FROM settings WHERE key LIKE 'backup.%'")
-            if (con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_files'").fetchone()
-                    and con.execute("SELECT 1 FROM upload_files WHERE status IN ('queued','processing')").fetchone()):
-                raise BackupFault('Unfinished uploads')
-        count = size = 0
-        for part in ('uploads/images', 'uploads/originals', 'uploads/music', 'site/assets', 'site/media'):
-            tree = root / part
-            if tree.resolve() != tree:
-                raise BackupFault('Linked folder')
-            dest = folder / part.replace('site/', 'web/')
-            for entry in tree.rglob('*'):
-                if entry.is_symlink() or entry.resolve() != entry:
-                    raise BackupFault('Linked entry')
-                if entry.is_dir() or entry.name.endswith('.part'):
-                    continue
-                target = dest / entry.relative_to(tree)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                if verify_media and target.exists():
-                    raise DrillFailure('File names collide on the scratch disk.')
-                shutil.copyfile(entry, target)
-                if verify_media and part != 'site/assets':
-                    media.append(media_entry(entry.relative_to(root).as_posix(), digest(target)))
-                size += target.stat().st_size
-                count += 1
-        catalog = check_catalog(folder / 'web', archive, folded, 'version' not in record)
-        if mark.read_bytes() != raw:
-            raise ValueError('Changing backup')
-        if verify_media and media_list(media) != record['mediaSHA256']:
-            raise BackupFault('Media digest mismatch. Check the backup before restoring.')
-        if (count, size) != (record.get('files'), record['bytes']):
-            raise BackupFault('Backup file count or size mismatch.')
-        # The worker must exit before deleting its data. Windows locks live SQLite handles.
-        command = ('import sys; sys.path.insert(0,sys.argv[1]); '
-                   'from restore_check import inspect_copy, Path, json; '
-                   'print(json.dumps(inspect_copy(Path(sys.argv[2]), sys.argv[3] or None, int(sys.argv[4]))))')
-        child = subprocess.run([sys.executable, '-I', '-B', '-c', command,
-                                str(Path(__file__).resolve().parent), str(folder), catalog or '', str(source_schema if proof else 0)],
-                               capture_output=True, timeout=600)
-        if child.returncode:
-            raise ValueError('Restored service did not start')
-        try:
-            result = json.loads(child.stdout)
-        except ValueError:
-            raise ValueError('Unexpected restore response') from None
-        if proof and isinstance(result, dict):
-            check_digests(proof, result.pop('processing', {}))
-        if (not isinstance(result, dict) or set(result) != set(COUNTS + SETS)
-                or not all(type(result[key]) is int for key in COUNTS)
-                or not all(re.fullmatch('[a-f0-9]{64}', result[key]) for key in SETS)):
-            raise ValueError('Unexpected restore response')
-        if 'version' in record:
-            compare(record, result)
-        else:
-            print('Older backup. No saved counts or visibility checks. Verify both independently.', file=sys.stderr)
-        return {key: result[key] for key in COUNTS}
+    db, _ = take_settings(root, folder, record)
+    with contextlib.closing(sqlite3.connect(db)) as con, con:
+        if con.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+            raise BackupFault('Damaged database')
+        source_schema = con.execute('PRAGMA user_version').fetchone()[0]
+        proof = verify_processing(con, record)
+        folded = con.execute("SELECT 1 FROM settings WHERE key='archive.folded'").fetchone() is not None
+        identity = con.execute("SELECT value FROM settings WHERE key='albumId'").fetchone()
+        if identity or 'albumId' in record:
+            if not identity or json.loads(identity[0]) != record.get('albumId'):
+                raise BackupFault('Backup and database belong to different albums.')
+        con.execute("DELETE FROM settings WHERE key LIKE 'backup.%'")
+        if (con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='upload_files'").fetchone()
+                and con.execute("SELECT 1 FROM upload_files WHERE status IN ('queued','processing')").fetchone()):
+            raise BackupFault('Unfinished uploads')
+    count = size = 0
+    for part in PARTS:
+        tree = root / part
+        if tree.resolve() != tree:
+            raise BackupFault('Linked folder')
+        dest = folder / part.replace('site/', 'web/')
+        for entry in tree.rglob('*'):
+            if entry.is_symlink() or entry.resolve() != entry:
+                raise BackupFault('Linked entry')
+            if entry.is_dir() or entry.name.endswith('.part'):
+                continue
+            target = dest / entry.relative_to(tree)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if verify_media and target.exists():
+                raise DrillFailure('File names collide on the scratch disk.')
+            shutil.copyfile(entry, target)
+            if verify_media and part != 'site/assets':
+                media.append(media_entry(entry.relative_to(root).as_posix(), digest(target)))
+            size += target.stat().st_size
+            count += 1
+            if progress:
+                progress(size)
+    catalog = check_catalog(folder / 'web', archive, folded, 'version' not in record)
+    if mark.read_bytes() != raw:
+        raise ValueError('Changing backup')
+    if verify_media and media_list(media) != record['mediaSHA256']:
+        raise BackupFault('Media digest mismatch. Check the backup before restoring.')
+    if (count, size) != (record.get('files'), record['bytes']):
+        raise BackupFault('Backup file count or size mismatch.')
+    return catalog, source_schema, proof
+
+
+def take_settings(root, folder, record):
+    """The database and the family's settings of the backup, as they were saved."""
+    db, family = folder / 'album.sqlite3', folder / 'family.json'
+    for path, target, key in [(root / 'database' / record['database'], db, 'databaseSHA256'),
+                              (root / 'private/family.json', family, 'familySHA256')]:
+        if path.resolve(strict=True) != path:
+            raise BackupFault('Linked file')
+        shutil.copyfile(path, target)
+        if digest(target) != record.get(key):
+            raise BackupFault('Database or family file digest mismatch.')
+    return db, family
+
+
+def try_copy(folder, record, catalog, source_schema, proof):
+    """Open the copy as an album, on this computer only, and compare what it shows with the marker. This changes its
+    database, as the first start after a restore does. Returns the counts."""
+    # The worker must exit before deleting its data. Windows locks live SQLite handles.
+    command = ('import sys; sys.path.insert(0,sys.argv[1]); '
+               'from restore_check import inspect_copy, Path, json; '
+               'print(json.dumps(inspect_copy(Path(sys.argv[2]), sys.argv[3] or None, int(sys.argv[4]))))')
+    child = subprocess.run([sys.executable, '-I', '-B', '-c', command,
+                            str(Path(__file__).resolve().parent), str(folder), catalog or '', str(source_schema if proof else 0)],
+                           capture_output=True, timeout=600)
+    if child.returncode:
+        raise ValueError('Restored service did not start')
+    try:
+        result = json.loads(child.stdout)
+    except ValueError:
+        raise ValueError('Unexpected restore response') from None
+    if proof and isinstance(result, dict):
+        check_digests(proof, result.pop('processing', {}))
+    if (not isinstance(result, dict) or set(result) != set(COUNTS + SETS)
+            or not all(type(result[key]) is int for key in COUNTS)
+            or not all(re.fullmatch('[a-f0-9]{64}', result[key]) for key in SETS)):
+        raise ValueError('Unexpected restore response')
+    if 'version' in record:
+        compare(record, result)
+    else:
+        print('Older backup. No saved counts or visibility checks. Verify both independently.', file=sys.stderr)
+    return {key: result[key] for key in COUNTS}
 
 
 def inspect_copy(folder, catalog=None, source_schema=0):
