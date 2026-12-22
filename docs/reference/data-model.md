@@ -169,7 +169,7 @@ These separate SQLite files live next to the main database (or inside `recogniti
 | `document` | Held for a person: it looks like a document or a screenshot. |
 | `duplicate` | The same bytes as an earlier file, or the same decoded pixels as a photo already in the album or uploads. Nothing is kept. |
 | `removed` | The same picture, or a near copy, as one deleted for good. It can never be published. Nothing is kept. |
-| `error` | Could not be read, its original or the result of its checks could not be saved, or was left without a capture date when an import finished. `payload.reason` says why. |
+| `error` | Could not be read, its original or the result of its checks could not be saved, or was left without a capture date when an import finished. `payload.reason` says why. A file that failed its checks keeps no display pictures. |
 | `published` | In an event of the album. |
 | `dismissed` | Set aside by an administrator, or by an import that finished. The file stays on disk. It can be put back with the undo of that step. |
 | `deleted` | Deleted for good by an administrator. The images and the original are erased. |

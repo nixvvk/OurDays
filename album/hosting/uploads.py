@@ -1684,8 +1684,11 @@ class UploadStore:
    except OSError:
     retry=True;status='error'
     data={'reason':'Could not store the original. Check storage and try again.','retryStorage':True}
-    for size in ('full','preview','thumb'):
-     with suppress(OSError):(self.root/'images'/f'{ident}-{size}.jpg').unlink(missing_ok=True)
+  if status in ('duplicate','error'):
+   # Nothing shows these files: a copy is never placed, and a second send makes the pictures again.
+   for size in ('full','preview','thumb'):
+    with suppress(OSError):(self.root/'images'/f'{ident}-{size}.jpg').unlink(missing_ok=True)
+   for address in ('src','preview','thumb'):data.pop(address,None)
   if json.loads(row['payload']).get('petFound'):
    data['petFound']=True
    if status=='ready':status='similar'
