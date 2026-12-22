@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — Automatic names in videos stay, and new videos get them
+
+- **What:** After an administrator answered at least 100 questions about one person without a mistake, that person can be named in videos by the album. More names no longer end such a check, and new videos are covered while the answers still prove the limit of 1%. The names can be turned off at once. A corrected mistake pauses them for that person.
+- **Why:** Before, one more name for anybody took all automatic names in videos away.
+- **Checked:** The album and page tests with invented faces, and the page in Chrome in both languages. **Not checked:** a passed check with the real face reader, which needs 100 videos of one person; real faces; Safari.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Names from videos count as confirmed
 
 - **What:** A person named in a video counts as confirmed on the page of that person, not as a library tag. A family member who is named only in a video can no longer be removed by mistake. The apps, the page Videos to check and the guides say how people in videos are named. The check of the whole way of a video now uses the real face reader and two drawn people.

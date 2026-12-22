@@ -1813,5 +1813,7 @@ Saved. You can add the video under “Videos to add”.	Збережено. Ві
 Videos the album still has to read:	Відео, які альбом ще має переглянути:
 Faces without a name in this video:	Облич без імені в цьому відео:
 These videos have a name and are not in the album yet. Name the other faces first if you want to.	На цих відео вже когось названо, але їх ще немає в альбомі. За бажання спершу назвіть інші обличчя.
-After a name is saved, the face leaves this list. Changing the teaching examples resets video checks.	Коли ім’я збережено, обличчя зникає з цього списку. Зміна навчальних прикладів скидає перевірки відео.
+After a name is saved, the face leaves this list. Taking back a name ends the video checks that learned from it.	Коли ім’я збережено, обличчя зникає з цього списку. Якщо забрати ім’я, перевірки відео, які на ньому навчалися, скасуються.
+The last check does not cover these. A new check adds them, and the names it gave stay.	Остання перевірка їх не охоплює. Нова перевірка їх додасть, а вже надані імена залишаться.
+Videos covered by a check:	Відео, які охоплює перевірка:
 Nothing here	Тут нічого немає
