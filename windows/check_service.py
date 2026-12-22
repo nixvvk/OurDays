@@ -79,6 +79,7 @@ def _write_sidecar(media_path, stamp, lat, lon, names):
 
 
 def run_photos(root):
+    root.mkdir(parents=True, exist_ok=True)
     folder = root / 'weekend'
     subprocess.run(['node', str(ROOT / 'demo/weekend.mjs'), str(folder)], check=True)
     weekend = json.loads((folder / 'weekend.json').read_text(encoding='utf-8'))
@@ -138,6 +139,7 @@ def run_photos(root):
 
 
 def run_videos(root):
+    root.mkdir(parents=True, exist_ok=True)
     tools = ffmpeg_tools.status()
     if tools['state'] == 'missing' or not tools.get('ffmpeg'):
         raise RuntimeError(f"Real FFmpeg is required for the Windows video service check: {tools}")
