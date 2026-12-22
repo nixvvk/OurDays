@@ -4,12 +4,15 @@ using System.Text;
 
 namespace OurDays.Import;
 
-// The moving part of a Live Photo is a file with the name of its picture, in the same folder. A copy of it can lie in an
-// album folder without the picture, so the same name and size count too.
+// The moving part of a Live Photo is a short file with the name of its picture, in the same folder. A copy of it can lie
+// in an album folder without the picture, so the same name and size count too. Some cameras number photos and videos
+// together, so a longer video with the name of a photo is a video of its own.
 internal sealed class LivePhotos
 {
+    private const double MostSeconds = 10;
+    private const long MostBytes = 40L * 1024 * 1024;     // when the length cannot be read
     private readonly HashSet<string> stills = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<(string Name, long Bytes)> parts = [];
+    private readonly HashSet<(string Name, long Bytes)> parts = [], whole = [];
     internal int Count { get; private set; }
 
     internal void Folder(IEnumerable<string> names)
@@ -18,16 +21,25 @@ internal sealed class LivePhotos
         foreach (var name in names.Where(Library.IsPhotoName)) stills.Add(Path.GetFileNameWithoutExtension(name));
     }
 
-    internal bool Holds(string name, long bytes)
+    internal static bool Short(long bytes, double? seconds) => seconds is { } known ? known <= MostSeconds : bytes <= MostBytes;
+
+    internal bool Holds(string name, long bytes, double? seconds)
     {
+        if (!Short(bytes, seconds))
+        {
+            whole.Add((name.ToUpperInvariant(), bytes));
+            return false;
+        }
         if (!stills.Contains(Path.GetFileNameWithoutExtension(name))) return false;
         parts.Add((name.ToUpperInvariant(), bytes));
         Count++;
         return true;
     }
 
+    // Another file with the same name and size that is known to be long keeps them all: rather one too many than one lost.
     internal void Drop(List<Photo> videos)
     {
+        parts.ExceptWith(whole);
         if (parts.Count > 0)
             Count += videos.RemoveAll(v => parts.Contains((Path.GetFileName(v.Relative).ToUpperInvariant(), v.Bytes)));
     }

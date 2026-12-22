@@ -321,7 +321,8 @@ public sealed record Library(
         long Length,
         DateTime ModifiedUtc,
         uint Crc32,
-        DateOnly? ExifDay);
+        DateOnly? ExifDay,
+        double? Seconds = null);
 
     public static Library ScanArchives(
         IEnumerable<string> zipPaths,
@@ -425,10 +426,11 @@ public sealed record Library(
                     {
                         if (entry.Length <= 0 || (!videos && entry.Length > MaxArchivePhotoBytes)) { skipped++; continue; }
                         if (!seenPhotoPaths.Add(normalized)) { skipped++; continue; }
-                        var exif = countOnly ? null : videos ? Movie.Read(entry.Open).Day : ReadZipExifDate(entry);
+                        var movie = videos ? Movie.Read(entry.Open) : null;
+                        var exif = videos ? movie?.Day : countOnly ? null : ReadZipExifDate(entry);
                         var mod = entry.LastWriteTime.UtcDateTime;
                         var item = new ZipEntryRef(zipFile.FullName, archiveBytes, archiveMod,
-                            entry.FullName, normalized, dir, name, entry.Length, mod, entry.Crc32, exif);
+                            entry.FullName, normalized, dir, name, entry.Length, mod, entry.Crc32, exif, movie?.Seconds);
                         if (!byDir.TryGetValue(dir, out var list)) byDir[dir] = list = [];
                         list.Add(item);
                     }
@@ -507,7 +509,7 @@ public sealed record Library(
             foreach (var it in items)
             {
                 stop.ThrowIfCancellationRequested();
-                if (!Wanted(it.FileName, videos) || live.Holds(it.FileName, it.Length)) continue;
+                if (!Wanted(it.FileName, videos) || live.Holds(it.FileName, it.Length, it.Seconds)) continue;
                 var meta = index.Find(it.FileName);
                 var zipLoc = new ZipLocation(it.ArchivePath, it.EntryName, it.ArchiveBytes, it.ArchiveModified, it.Crc32) { Pool = pool };
                 string relative = it.NormalizedPath.Replace('/', Path.DirectorySeparatorChar);
@@ -653,10 +655,12 @@ public sealed record Library(
             foreach (var file in files)
             {
                 stop.ThrowIfCancellationRequested();
-                if (!Wanted(file.Name, videos) || file.Length == 0 || live.Holds(file.Name, file.Length)) continue;
+                if (!Wanted(file.Name, videos) || file.Length == 0) continue;
+                var movie = videos ? Movie.Read(file.OpenRead) : null;
+                if (movie != null && live.Holds(file.Name, file.Length, movie.Seconds)) continue;
                 var meta = index?.Find(file.Name) ?? Metadata.Empty(Match.Folder);
                 photos.Add(new Photo(file.FullName, Path.GetRelativePath(root.FullName, file.FullName),
-                    file.Length, file.LastWriteTimeUtc, meta, countOnly ? null : videos ? Movie.Read(file.OpenRead).Day : ExifDate.Read(file.FullName)));
+                    file.Length, file.LastWriteTimeUtc, meta, videos ? movie?.Day : countOnly ? null : ExifDate.Read(file.FullName)));
                 if (photos.Count % 100 == 0) progress?.Report(photos.Count);
             }
         }

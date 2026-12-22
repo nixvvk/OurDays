@@ -60,6 +60,7 @@ static class VideoChecks
         CheckMovie();
         CheckFolder(Path.Combine(root, "folder"));
         CheckTakeout(Path.Combine(root, "takeout"));
+        CheckSameName(Path.Combine(root, "same-name"));
         await Limited(() => CheckTransfer(Path.Combine(root, "send")), "send");
         await Limited(() => CheckResume(Path.Combine(root, "resume")), "resume");
         await Limited(() => CheckRefusals(Path.Combine(root, "refusals")), "refusals");
@@ -166,6 +167,50 @@ static class VideoChecks
             Check(library.Photos.Single(p => p.Extension == ".mov").Data.TakenAt == null, "no card, no date");
             Check(Library.Scan(source, true).Photos.Count == 1, "the photos of the same export");
         }
+    }
+
+    // Some cameras number photos and videos together, so a real video can have the name of a photo.
+    private static void CheckSameName(string folder)
+    {
+        byte[] large = Clip(20, noise: 41 * 1024 * 1024);      // 4.5 seconds, with its index at the end
+        (string Name, byte[] Bytes, bool OpenSent, bool PackedSent)[] files =
+        [
+            ("ten.mov", Clip(21, seconds: 10, indexFirst: true), false, false),
+            ("longer.mov", Clip(22, seconds: 10.1, indexFirst: true), true, true),
+            ("large.mov", large, false, true),                 // packed, its length cannot be read, so its size decides
+            ("small.mov", Clip(23, seconds: 600), true, false) // the same, and it is small
+        ];
+        const string year = "Takeout/Google Photos/Photos from 2026/", album = "Takeout/Google Photos/Summer/";
+        string open = Path.Combine(folder, "open"), zips = Path.Combine(folder, "zips");
+        Directory.CreateDirectory(zips);
+        using (var zip = ZipFile.Open(Path.Combine(zips, "takeout-20260705T100000Z-001.zip"), ZipArchiveMode.Create))
+            foreach (var (name, bytes, _, _) in files)
+                foreach (var (path, content) in new[] { (year + Path.ChangeExtension(name, ".jpg"), Encoding.UTF8.GetBytes(name)), (year + name, bytes), (album + name, bytes) })
+                {
+                    Put(open, path, content);
+                    using var entry = zip.CreateEntry(path, CompressionLevel.Fastest).Open();
+                    entry.Write(content);
+                }
+        foreach (bool packed in new[] { false, true })
+        {
+            string[] wanted = [.. files.Where(f => packed ? f.PackedSent : f.OpenSent).Select(f => f.Name).Order(StringComparer.Ordinal)];
+            // As plain folders both places stay in the list; an export joins its copies.
+            foreach (bool takeout in packed ? new[] { true } : [false, true])
+            {
+                var library = Library.Scan(packed ? zips : open, takeout, videos: true);
+                string[] found = [.. library.Photos.Select(p => Path.GetFileName(p.Relative.Replace('\\', '/'))).Order(StringComparer.Ordinal)];
+                string[] expected = takeout ? wanted : [.. wanted.SelectMany(name => new[] { name, name })];
+                Check(found.SequenceEqual(expected) && library.LivePhotoParts == 2 * (files.Length - wanted.Length),
+                    $"videos with the name of a photo, packed {packed}, export {takeout}: {string.Join(", ", found)}, {library.LivePhotoParts}");
+            }
+        }
+        // The same name and size, but another, longer video: neither is dropped as a copy of the moving part.
+        string other = Path.Combine(folder, "other");
+        Put(other, "a/walk.jpg", "picture"u8.ToArray());
+        Put(other, "a/walk.mov", Clip(24, seconds: 3));
+        Put(other, "b/walk.mov", Clip(25, seconds: 300));
+        var kept = Library.Scan(other, false, videos: true);
+        Check(Names(kept).SequenceEqual(["b/walk.mov"]) && kept.LivePhotoParts == 1, "a longer video is no copy of a moving part");
     }
 
     private sealed record Setup(string Folder, StateStore Store, VideoAlbum Server, List<VideoProgress> Seen)
