@@ -51,7 +51,7 @@ The `person_forgotten` table uses face number, photo and position together. Rest
 |---|---|---|---|---|
 | `upload_batches` | A group of files published together. | `id` (32 hex digits), `created`, `payload` (JSON: `title`, `place`, `notes`, `target`, `kind`; for an import app also `import` {`source`, `library`, `newEvents`}; after publishing also `publication`, `publications`), `published` (0 or 1) | `create`, `create_import`, `_publish`, `import_finish` | Never |
 | `upload_files` | One row per received file, with its checks. | `id` (32 hex digits), `batch`, `client` (the sender's id; unique within the batch), `name`, `sha` (SHA-256 of the bytes), `status` (see below), `payload` (JSON: what the checks found) | `receive`, the worker (`process_one`), publish, held steps, delete for good | Never |
-| `video_face` | A private representative per track. Kept through placement and cleared on discard or deletion. | `id`, `video`, `track`, `question` (shared within one video), `play` (ms), `vector`, `crop`, `member` | `hosting/video_people.py` |
+| `video_face` | A private representative per track. Kept through placement and cleared on discard or deletion. | `id`, `video`, `track`, `question` (shared within one video), `play` (ms), `seen` (how long the face is in the picture, ms), `vector`, `crop`, `member`, `aside` (1 for no family member) | `hosting/video_people.py` |
 | `video_read_failure` | Failed video reads and earliest retry time. | `video`, `attempts`, `retry` | `hosting/video_people.py` |
 | `video_read` | Already read copies, including those without a usable face. | `video` | `hosting/video_people.py` |
 | `video_epoch` | Prevents late results after forgetting. | `id`, `revision` | `hosting/video_people.py` |

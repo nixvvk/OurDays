@@ -50,15 +50,21 @@ def listed(uploads, members, offset=0):
         few = db.execute(f'SELECT count(*) FROM video_files WHERE {FEW}').fetchone()[0]
         senders = {batch: uploads.import_sender(json.loads(said).get('import', {}), members) for batch in {row['batch'] for row in rows}
                    for said, in db.execute('SELECT payload FROM upload_batches WHERE id=?', (batch,))}
+        named = {row['id'] for row in rows if names(db, row['id'])}
         last = db.execute("""SELECT json_extract(details,'$.held.batch') step,count(*) videos,sum(status!='dismissed') allowed FROM video_files
             WHERE status IN ('ready','dismissed','published') AND json_extract(details,'$.held.batch') IS NOT NULL GROUP BY step ORDER BY step DESC LIMIT 1""").fetchone()
     cards = []
     for row in rows:
         said, base = json.loads(row['details']), f"/api/admin/held-media/{row['id']}/"
         cards.append({'id': row['id'], 'sender': senders.get(row['batch']), 'date': said.get('date', ''), 'seconds': said.get('seconds', 0),
-                      'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear', 'likeHidden': bool(said.get('likeHidden')), 'unnamed': bool(row['unnamed']),
+                      'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear', 'likeHidden': bool(said.get('likeHidden')), 'unnamed': bool(row['unnamed']) and row['id'] not in named,
                       'found': said.get('found', []), 'preview': base + 'preview', 'play': f"/api/admin/upload-media/{row['id']}/play"})
     return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'few': few, 'last': dict(last) if last else None}
+
+
+def names(db, ident):
+    """The people that an administrator named in this video, on the page "Faces in videos"."""
+    return [name for name, in db.execute('SELECT DISTINCT member FROM video_face WHERE video=? AND member IS NOT NULL ORDER BY member', (ident,))]
 
 
 def picture(uploads, ident, at):
@@ -125,6 +131,9 @@ def decide(uploads, action, ident, checked=False, date=''):
                 except ValueError:
                     raise ValueError('Enter the day when this video was made') from None
                 details['dateFrom'], details['held']['dated'] = 'administrator', 1
+            said = names(db, ident) if details.get('awaitPeople') else []
+            if said:                        # they go into the album with the video, and out again with Undo
+                details['held']['asked'], details['asked'] = details['asked'], {**details['asked'], 'members': said}
         db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', ('ready' if action == 'allow' else 'dismissed', json.dumps(details), ident))
     uploads.videos.wake.set()
     return step
@@ -148,6 +157,8 @@ def give_back(db, step, keep=()):
         held = details.pop('held')
         if held.get('dated'):
             details.pop('date'), details.pop('dateFrom')
+        if held.get('asked'):
+            details['asked'] = held['asked']
         if held.get('discardedBatch'):
             db.execute("UPDATE upload_batches SET payload=json_remove(payload,'$.discarded') WHERE id=?", (row['batch'],))
         db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', (held['as'], json.dumps(details), row['id']))

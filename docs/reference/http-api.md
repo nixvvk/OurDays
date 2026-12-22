@@ -1112,11 +1112,20 @@ Add the string `face` and its `photo` id from any page. Removing a system name p
 
 #### GET /api/admin/people/videos
 
-Administrator only. Returns the waiting and unread video counts, reader availability, member IDs and a page of up to eight private faces. Each has a track ID, video ID, playback offset in seconds, base64 JPEG crop and saved or enabled names. No vectors are returned.
+Administrator only. Returns the waiting and unread video counts, reader availability, member IDs and the first page of the view `todo` (see below). No vectors are returned.
 
 #### POST /api/admin/people/videos
 
-Administrator only. Use `action=list` with `offset` for another page or `results=true` for per-person checks. With a member ID, Results also returns the next question. Use `teach` with `face` and `member` (empty to clear), `start` with a member, `answer` with member, face and `yes`, `no` or `unsure`, or `toggle` with member and boolean `on`. For a two-person import, `teach` queues placement when two different people have been confirmed. Otherwise the `place` action requires the video ID and the exact sorted list of confirmed `names`. A stale list returns 409. See [video checks](../parts/recognition.md#video-tracks).
+Administrator only. Use `action=list` with `offset` for another page or `results=true` for per-person checks. Every action takes `view` and answers with a page of up to eight from it, its `total`, and `counts` of all four views:
+
+- `todo` (the default): faces without an answer. The face seen longest comes first; the second face of a video counts with half of its time, the third with a third. Names do not change the order.
+- `named`: faces with a saved name, or with one from a passed check (`automatic`).
+- `aside`: faces put aside as no family member.
+- `ready`: no `faces` but `videos`, each `{"id", "names", "left", "preview"}`: cleared videos with a day and a name that are not in the album yet. `left` is how many of their faces still need an answer.
+
+A face has `id`, `video`, `at` (seconds), `crop` (base64 JPEG), `member`, `automatic`, `published` and `needsTwo`. The page also shows a `suggested` member ID. The service does not send it yet.
+
+ With a member ID, Results also returns the next question. Use `teach` with `face` and `member` (empty to clear), `start` with a member, `answer` with member, face and `yes`, `no` or `unsure`, or `toggle` with member and boolean `on`. `aside` with `face` puts a face aside and takes its name away; `teach` takes it back. For a two-person import, `teach` queues placement when two different people have been confirmed. Otherwise the `place` action requires the video ID and the exact sorted list of confirmed `names`, and answers 400 for a video without a day. A stale list returns 409. See [video checks](../parts/recognition.md#video-tracks).
 
 #### GET /api/admin/people/other-faces
 

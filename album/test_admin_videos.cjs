@@ -114,37 +114,101 @@ test('without held videos nothing is shown',async()=>{
 });
 
 // Teach, play from a track, and Results use a separate path from photo recognition.
-for(const lang of ['en','uk'])test('Private video tracks in People · '+lang,async()=>{
+const face=(more={})=>({id:1,video:ID,at:1.75,crop:'AA==',member:null,automatic:null,published:false,needsTwo:false,...more});
+const counts=(more={})=>({todo:12,named:3,aside:2,ready:1,...more});
+function people(lang,data){
  const file=lang==='uk'?'admin-video-people.uk.js':'admin-video-people.js';
- const html=fs.readFileSync(lang==='uk'?'dist/admin-uk.html':'dist/admin.html','utf8');
- assert.ok(html.includes('src="/'+file+'"'));
- const box={hidden:true,replaceChildren(){this.innerHTML=''},setAttribute(){},removeAttribute(){}};
- const sent=[];
- const f={id:1,video:ID,at:1.75,crop:'AA==',names:['a'],member:'a'};
- const data={waiting:2,unread:0,failed:[ID],members:['a'],faces:[f],checks:[{member:'a',taught:2,state:'running',planned:100,done:2}],question:f,offset:0,total:1};
- const ctx={$:s=>s==='#video-people'?box:null,esc:s=>String(s).replace(/</g,'&lt;'),tabSignal:()=>null,Locale:{member:()=>'<Lia>'},
-  api:async(path,payload)=>{assert.equal(path,'/api/admin/people/videos');sent.push(payload);return data}};
- vm.createContext(ctx);
- vm.runInContext(fs.readFileSync('dist/'+file,'utf8')+';globalThis.page=VideoPeople',ctx);
+ assert.ok(fs.readFileSync(lang==='uk'?'dist/admin-uk.html':'dist/admin.html','utf8').includes('src="/'+file+'"'));
+ const box={hidden:true,replaceChildren(){this.innerHTML=''},setAttribute(){},removeAttribute(){}},sent=[],said=[],asked=[];
+ const ctx={$:s=>s==='#video-people'?box:null,esc:s=>String(s).replace(/</g,'&lt;').replace(/"/g,'&quot;'),tabSignal:()=>null,Locale:{member:()=>'<Lia>'},toast:text=>said.push(text),isAbortError:()=>false,
+  confirm:text=>asked.push(text),api:async(path,payload)=>{assert.equal(path,'/api/admin/people/videos');sent.push(payload);return data}};
+ vm.createContext(ctx);vm.runInContext(fs.readFileSync('dist/'+file,'utf8')+';globalThis.page=VideoPeople',ctx);
+ const player={hidden:true,async play(){this.played=true}};
+ // A button in a card: the card carries the face or the video, the select the chosen name.
+ const click=(dataset,{value='a',card={face:'1'}}={})=>box.onclick({stopPropagation(){},target:{closest:()=>({dataset,nextElementSibling:player,
+  closest:key=>key==='[data-member]'?{dataset:{member:'a'}}:{dataset:card,querySelector:()=>({value})}})}});
+ const last=()=>JSON.parse(JSON.stringify(sent.at(-1)));
+ return {ctx,box,sent,said,asked,player,click,last};
+}
+for(const lang of ['en','uk']){
+test('Private video tracks in People · '+lang,async()=>{
+ const f=face({member:'a'});
+ const data={waiting:2,unread:4,reader:true,failed:[ID],members:['a'],faces:[f],counts:counts(),checks:[{member:'a',taught:2,state:'running',planned:100,done:2}],question:f,offset:0,total:1};
+ const {ctx,box,player,click,last}=people(lang,data);
  await ctx.page.open(false);
  assert.match(box.innerHTML,lang==='uk'?/Обличчя у відео/:/Faces in videos/);
  assert.ok(!box.innerHTML.includes('<Lia>'));
  assert.match(box.innerHTML,lang==='uk'?/Не вдалося прочитати це відео/:/This video could not be read/);
- const player={hidden:true,async play(){this.played=true}};
- const click=dataset=>box.onclick({stopPropagation(){},target:{closest(){return {dataset,nextElementSibling:player,
-  closest(){return {dataset:{member:'a',face:'1'},querySelector:()=>({value:'a'})}}}}}});
+ if(lang==='uk')assert.doesNotMatch(box.innerHTML.replace(/<[^>]*>|&lt;Lia>/g,' '),/[A-Za-z]{3}/,'no English is left');
  await click({play:'1.75'});
  assert.equal(player.currentTime,1.75);
  assert.equal(player.played,true);
  await click({choice:'teach'});
- assert.equal(sent.at(-1).action,'teach');
+ assert.equal(last().action,'teach');
  await ctx.page.open(true);
  assert.ok(box.innerHTML.includes('2 / 100'));
  await click({choice:'resume'});
  assert.ok(box.innerHTML.includes('data-choice="unsure"'));
  await click({choice:'unsure'});
- assert.equal(sent.at(-1).answer,'unsure');
- assert.equal(sent.at(-1).face,1);
+ assert.equal(last().answer,'unsure');
+ assert.equal(last().face,1);
  ctx.page.clear();
  assert.equal(box.innerHTML,'');
+});
+test('the faces still to name come first, and each tab says how many it has · '+lang,async()=>{
+ const uk=lang==='uk',data={waiting:2,unread:0,failed:[],members:['a'],faces:[face()],counts:counts(),checks:[],offset:0,total:12};
+ const {ctx,box,click,last}=people(lang,data);
+ await ctx.page.open(false);
+ assert.equal(last().view,'todo');
+ assert.ok(box.innerHTML.includes(`data-view="todo" aria-pressed="true">${uk?'Очікують':'Waiting to be named'} <b>12</b>`));
+ assert.ok(box.innerHTML.includes(`data-view="aside" aria-pressed="false">${uk?'Не з родини':'Not a family member'} <b>2</b>`));
+ assert.ok(!box.innerHTML.includes('data-choice="suggested"'),'no suggestion is sent yet');
+ data.faces=[];data.videos=[{id:ID,names:['a'],left:2,preview:'/p"'}];data.total=1;
+ await click({view:'ready'});
+ assert.deepEqual(last(),{action:'list',offset:0,view:'ready'});
+ assert.match(box.innerHTML,/poster="\/p&quot;"/);
+ assert.match(box.innerHTML,uk?/Облич без імені в цьому відео: 2/:/Faces without a name in this video: 2/);
+ if(uk)assert.doesNotMatch(box.innerHTML.replace(/<[^>]*>|&lt;Lia>/g,' '),/[A-Za-z]{3}/);
+ data.videos=[];
+ await click({view:'aside'});
+ assert.match(box.innerHTML,uk?/<p>Тут нічого немає<\/p>/:/<p>Nothing here<\/p>/);
+});
+}
+test('an answer can be undone, with the name the face had before',async()=>{
+ const data={waiting:2,unread:0,failed:[],members:['a','b'],faces:[face()],counts:counts(),checks:[],offset:0,total:12};
+ const {ctx,box,said,click,last}=people('en',data),undo=/data-choice="undo"/;
+ await ctx.page.open(false);
+ await click({choice:'teach'},{value:''});
+ assert.equal(last().action,undefined,'nothing is sent without a name');assert.deepEqual(said,['Choose a person']);
+ await click({choice:'aside'});
+ assert.deepEqual(last(),{action:'aside',face:1,offset:0,view:'todo'});assert.match(box.innerHTML,undo);
+ await click({choice:'undo'});
+ assert.deepEqual(last(),{action:'teach',face:1,member:'',offset:0,view:'todo'});assert.doesNotMatch(box.innerHTML,undo);
+ await click({choice:'teach'});
+ assert.match(box.innerHTML,/You can add the video under/);
+ data.faces=[face({member:'b',published:true})];
+ await click({view:'named'});assert.doesNotMatch(box.innerHTML,undo);
+ await click({choice:'teach'},{value:'a'});
+ assert.doesNotMatch(box.innerHTML,/You can add the video/,'it is in the album already');
+ await click({choice:'undo'});
+ assert.deepEqual([last().member,last().view],['b','named']);
+ data.faces=[face()];
+ await click({view:'aside'});
+ assert.match(box.innerHTML,/data-choice="reopen">Return to review</);
+ await click({choice:'reopen'});assert.deepEqual([last().action,last().member],['teach','']);
+ await click({choice:'undo'});assert.equal(last().action,'aside');
+ data.faces=[face({needsTwo:true})];
+ await click({view:'todo'});await click({choice:'teach'});
+ assert.doesNotMatch(box.innerHTML,undo,'the second name may have added the video');
+});
+test('a video is added with the names the page shows, and a suggested name is one press',async()=>{
+ const data={waiting:2,unread:0,failed:[],members:['a'],faces:[face({suggested:'a'})],counts:counts(),checks:[],offset:0,total:12};
+ const {ctx,box,asked,click,last}=people('en',data);
+ await ctx.page.open(false);
+ assert.match(box.innerHTML,/data-choice="suggested" data-suggested="a">Yes</);
+ await click({choice:'suggested',suggested:'a'});
+ assert.deepEqual([last().action,last().member],['teach','a']);
+ ctx.confirm=text=>{asked.push(text);return true};
+ await click({choice:'place'},{card:{video:ID,names:'["a"]'}});
+ assert.deepEqual([last().action,last().video,last().names],['place',ID,['a']]);assert.match(asked[0],/<Lia>/);
 });

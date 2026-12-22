@@ -72,6 +72,29 @@ class Checks(unittest.TestCase):
         vp.clear(self.db, 'a')
         self.assertEqual(self.db.execute('SELECT member FROM video_face').fetchall(), [('b',)])
 
+    def test_a_face_put_aside_is_no_candidate_and_ends_only_the_checks_it_counts_in(self):
+        def aside(key):
+            self.db.execute('UPDATE video_face SET aside=1 WHERE id=?', (key,))
+            vp.void(self.db, *self.db.execute('SELECT video,track FROM video_face WHERE id=?', (key,)).fetchone())
+        def state():
+            row = self.db.execute("SELECT state FROM video_check WHERE member='a'").fetchone()
+            return row and row[0]
+        aside(self.pool['9'])
+        self.assertNotIn('9', vp.candidates(self.db, 'a'))
+        vp.start(self.db, 'a')
+        aside(self.pool['9'])
+        self.assertEqual(state(), 'running', 'it is not in this check')
+        while item := vp.question(self.db, 'a'):
+            vp.answer(self.db, 'a', item, 'yes')
+        vp.toggle(self.db, 'a', True)
+        spare, = self.db.execute('SELECT face FROM video_draw WHERE answer IS NULL LIMIT 1').fetchone()
+        self.assertEqual(vp.automatic(self.db, spare), 'a')
+        aside(spare)
+        self.assertEqual((state(), vp.automatic(self.db, spare)), ('passed', None))
+        aside(self.db.execute('SELECT face FROM video_draw WHERE answer IS NOT NULL LIMIT 1').fetchone()[0])
+        self.assertIsNone(state(), 'somebody said yes to a stranger, so the check proves nothing')
+        self.assertFalse(self.db.execute('SELECT 1 FROM video_draw').fetchone())
+
     def test_one_track_per_video_and_ambiguous_match(self):
         self.db.execute("INSERT INTO video_face(video,track,play,vector,crop) VALUES('3',2,800,?,?)", (vector(1), b'x'))
         self.assertEqual(len(vp.candidates(self.db, 'a')), 106)
@@ -158,8 +181,8 @@ class Review(VideoAlbum):
             self.assertEqual(job, 'video_tracks')
             self.assertEqual(args[1], self.store.videos.target(video, 'play'))
             with closing(sqlite3.connect(args[-1])) as db, db:
-                db.execute('CREATE TABLE video_tracks(video,track,play_ms,vector,crop,question)')
-                db.execute('INSERT INTO video_tracks VALUES(?,1,1750,?,?,1)', (video, vector(1), b'crop'))
+                db.execute('CREATE TABLE video_tracks(video,track,start_ms,end_ms,play_ms,vector,crop,question)')
+                db.execute('INSERT INTO video_tracks VALUES(?,1,1000,3000,1750,?,?,1)', (video, vector(1), b'crop'))
         reader = SimpleNamespace(child=child, path=self.base / 'reader', models=self.base / 'models')
         with patch.object(self.store.videos, 'photos_wait', return_value=True) as pending:
             def read():

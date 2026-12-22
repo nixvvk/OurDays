@@ -1,7 +1,7 @@
 // Private video tracks in People. The photo queue owns its own requests and state.
 const VideoPeople=(()=>{
  const path='/api/admin/people/videos';
- let revision=0;
+ let revision=0,view='todo',last=null;       // last: the face of the last answer and its name before, for Undo
  const panel=()=>$('#video-people');
  function clear(){
   revision++;
@@ -13,19 +13,29 @@ const VideoPeople=(()=>{
  }
  function picture(f){
   const time=Math.floor(f.at);
-  return `<img width="96" height="96" alt="Обличчя у відео" src="data:image/jpeg;base64,${esc(f.crop)}">
+  return `<img class="video-face" alt="Обличчя у відео" src="data:image/jpeg;base64,${esc(f.crop)}">
    <button type="button" class="text-button" data-play="${f.at}">Відтворити звідси · ${Math.floor(time/60)}:${String(time%60).padStart(2,'0')}</button>
    <video controls playsinline preload="none" hidden src="/api/admin/upload-media/${esc(f.video)}/play"></video>`;
  }
  function card(f,members){
   const options=members.map(id=>`<option value="${esc(id)}"${id===f.member?' selected':''}>${esc(Locale.member(id))}</option>`).join('');
-  return `<article class="admin-photo held-video" data-face="${f.id}" data-video="${esc(f.video)}" data-names="${esc(JSON.stringify(f.names))}">
+  const aside=view==='aside';
+  return `<article class="admin-photo held-video" data-face="${f.id}">
    <div class="admin-photo-body">${picture(f)}
    ${f.automatic?`<strong>Автоматичне ім’я у відео · ${esc(Locale.member(f.automatic))}</strong>`:''}
    ${f.needsTwo?'<strong>Коли ви збережете ім’я другої людини, відео потрапить до альбому.</strong>':''}
-   <label>Хто це? <select><option value="">Без імені</option>${options}</select></label>
-   <button type="button" data-choice="teach">${f.published?'Зберегти ім’я в альбомі':'Зберегти ім’я у відео'}</button>
-   <button type="button" data-choice="place"${f.published||f.needsTwo?' hidden':''}${f.names.length?'':' disabled'}>Додати це відео до альбому</button></div></article>`;
+   ${f.suggested&&!f.member?`<p>Це справді ця людина? · ${esc(Locale.member(f.suggested))} <button type="button" data-choice="suggested" data-suggested="${esc(f.suggested)}">Так</button></p>`:''}
+   <label>Хто це? <select><option value="">${f.member?'Без імені':'Виберіть людину'}</option>${options}</select></label>
+   <button type="button" class="admin-restore" data-choice="teach">${f.published?'Зберегти ім’я в альбомі':'Зберегти ім’я у відео'}</button>
+   <button type="button" class="text-button" data-choice="${aside?'reopen':'aside'}">${aside?'Перевірити знову':'Не з родини'}</button></div></article>`;
+ }
+ // A video with names that waits for the administrator. Its faces left the list with their names.
+ function waiting(v){
+  return `<article class="admin-photo held-video" data-video="${esc(v.id)}" data-names="${esc(JSON.stringify(v.names))}">
+   <video controls playsinline preload="none" poster="${esc(v.preview)}" src="/api/admin/upload-media/${esc(v.id)}/play"></video>
+   <div class="admin-photo-body"><strong>${v.names.map(id=>esc(Locale.member(id))).join(', ')}</strong>
+   ${v.left?`<small>Облич без імені в цьому відео: ${v.left}</small>`:''}
+   <button type="button" class="admin-restore" data-choice="place">Додати це відео до альбому</button></div></article>`;
  }
  function check(row,question){
   const name=esc(Locale.member(row.member));
@@ -51,13 +61,16 @@ const VideoPeople=(()=>{
  function render(box,d,results,member){
   if(!d.waiting){box.hidden=true;box.replaceChildren();return}
   box.hidden=false;
-  const end=d.offset+d.faces.length;
-  const teach=`<p>Відео для перевірки · ${d.waiting} · Неперевірені відео · ${d.unread}</p>
-   ${d.unread?(d.reader?'':'<p>Налаштуйте розпізнавання облич у налаштуваннях альбому.</p>'):''}
+  const end=d.offset+(d.videos||d.faces).length;
+  const tabs=results?[]:[['todo','Очікують'],['named','З іменем'],['aside','Не з родини'],['ready','Можна додати']];
+  const cards=results?[]:view==='ready'?(d.videos||[]).map(waiting):d.faces.map(f=>card(f,d.members));
+  const teach=results?'':`<div class="people-tabs" role="group" aria-label="Обличчя у відео">${tabs.map(([key,title])=>`<button type="button" data-view="${key}" aria-pressed="${key===view}">${title} <b>${d.counts[key]}</b></button>`).join('')}</div>
+   ${last?`<p role="status">${last.add?'Збережено. Відео можна додати на вкладці «Можна додати».':'Збережено.'} <button type="button" class="text-button" data-choice="undo">Скасувати</button></p>`:''}
+   ${d.unread?`<p>Відео, які альбом ще має переглянути: ${d.unread}</p>`+(d.reader?'':'<p>Налаштуйте розпізнавання облич у налаштуваннях альбому.</p>'):''}
    ${(d.failed||[]).map(id=>`<details class="held-video"><summary>Не вдалося прочитати це відео.</summary>
     <video controls playsinline preload="none" src="/api/admin/upload-media/${esc(id)}/play"></video></details>`).join('')}
-   <p>Збережіть імена перед додаванням відео. Зміна навчальних прикладів скидає перевірки відео.</p>
-   <div class="admin-grid held-video-grid">${d.faces.map(f=>card(f,d.members)).join('')}</div>
+   <p>${view==='ready'?'На цих відео вже когось названо, але їх ще немає в альбомі. За бажання спершу назвіть інші обличчя.':'Коли ім’я збережено, обличчя зникає з цього списку. Зміна навчальних прикладів скидає перевірки відео.'}</p>
+   ${cards.length?`<div class="admin-grid held-video-grid">${cards.join('')}</div>`:'<p>Тут нічого немає</p>'}
    ${d.offset?'<button type="button" data-choice="previous">Назад</button>':''}
    ${end<d.total?'<button type="button" data-choice="next">Далі</button>':''}`;
   box.innerHTML=`<h3>Обличчя у відео</h3>${results?
@@ -72,14 +85,15 @@ const VideoPeople=(()=>{
   const host=standalone?$('#people-work'):$('#people-report');
   if(tabs&&host)host.before(box);
   const current=revision;
-  let offset=0,busy=false;
-  async function load(body){
+  last=null;
+  let offset=0,busy=false,faces=[];
+  async function load(body,done){
    if(busy)return;
    busy=true;
    box.setAttribute('aria-busy','true');
    try{
-    const d=await api(path,results?{...body,results:true}:body,tabSignal());
-    if(current===revision){offset=d.offset;render(box,d,results,body?.member);
+    const d=await api(path,results?{...body,results:true}:{...body,view},tabSignal());
+    if(current===revision){offset=d.offset;faces=d.faces||[];last=done||null;render(box,d,results,body?.member);
      if(standalone&&!box.hidden)box.insertAdjacentHTML('afterbegin','<button type="button" data-choice="switch">'+(results?'Навчити':'Результати')+'</button>')}
    }catch(error){
     if(current===revision&&!isAbortError(error)&&error.status!==404)toast(error.message);
@@ -102,18 +116,32 @@ const VideoPeople=(()=>{
    const item=b.closest('[data-face]'),face=Number(item?.dataset.face);
    const member=b.closest('[data-member]')?.dataset.member;
    const action=b.dataset.choice;
+   if(b.dataset.view){view=b.dataset.view;return load({action:'list',offset:0})}
    if(action==='switch')return open(!results,true);
    if(action==='previous'||action==='next'){
     offset=Math.max(0,offset+(action==='next'?8:-8));
     return load({action:'list',offset});
    }
    if(action==='place'){
-    const names=JSON.parse(item.dataset.names);
+    const film=b.closest('[data-video]').dataset,names=JSON.parse(film.names);
     if(!confirm('Додати це відео зі збереженими іменами до родинного альбому?'+'\n'+names.map(id=>Locale.member(id)).join(', ')))return;
     offset=0;
-    return load({action,video:item.dataset.video,names});
+    return load({action,video:film.video,names});
    }
-   if(action==='teach')return load({action,face,member:item.querySelector('select').value,offset});
+   const shown=faces.find(f=>f.id===face);
+   // The second name of an import that asks for two adds the video. Its faces are then no longer here to be changed.
+   const before={face,member:shown?.member||'',aside:view==='aside'};
+   if(action==='teach'||action==='suggested'){
+    const name=action==='teach'?item.querySelector('select').value:b.dataset.suggested;
+    if(!name&&!shown?.member)return toast('Виберіть людину');
+    return load({action:'teach',face,member:name,offset},shown?.needsTwo?null:{...before,add:name&&!shown?.published});
+   }
+   if(action==='aside')return load({action,face,offset},before);
+   if(action==='reopen')return load({action:'teach',face,member:'',offset},before);
+   if(action==='undo'){
+    const {face,member,aside}=last;
+    return load(aside?{action:'aside',face,offset}:{action:'teach',face,member,offset});
+   }
    if(['yes','no','unsure'].includes(action))return load({action:'answer',member,face,answer:action});
    return load({action:action==='resume'?'list':action,member,on:b.dataset.on==='true',offset});
   };
