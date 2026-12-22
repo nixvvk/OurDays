@@ -114,7 +114,7 @@ A malformed header is refused with `400` and the file is not taken. A batch that
 | `similar` | Waiting for review. With local screening this can be a private hold or a file awaiting folder placement. A sender must never infer that it is safe to show. |
 | `document` | Looks like a document or a screenshot. |
 | `removed` | A parent deleted this picture for good; it stays out. |
-| `error` | The file could not be read or its original could not be stored and verified. See `reason`. |
+| `error` | The file could not be read, or its original or the result of the checks could not be stored. See `reason`. |
 | `published` | In the album (after finish). |
 | `dismissed` | Set aside as a copy of a picture the album has (after finish, or by a parent). |
 

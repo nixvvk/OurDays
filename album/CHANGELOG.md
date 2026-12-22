@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A photo is tried again when its result cannot be saved
+- **What:** A photo whose result cannot be saved, for example on a full disk, goes back to the queue with a limit and no longer holds up its import. An unexpected error leaves one line with its type and place, never a path or a name.
+- **Why:** Such a photo stayed "processing" until a restart, and errors left no trace.
+- **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** A really full disk was not tried. Three of its tests proved nothing until the entry "Error lines are kept with the automatic start" repaired them.
+- **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Test servers stop at once
 - **What:** Tests no longer wait for their servers to stop.
 - **Why:** More than half of the longest suite was waiting.
