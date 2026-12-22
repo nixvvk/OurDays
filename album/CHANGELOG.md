@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A check for private data before a push, a post or a merge
+- **What:** `scripts/check-private.py` looks for the family's own words, birthdays, phone numbers and general signs such as tokens in the change, its commit messages and the whole checkout. The words stay in a file outside the repository, and a finding never prints them.
+- **Why:** The repository is public.
+- **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** 13 tests of its own. A street or a phone number that is not in the list is not found.
+- **Requested by:** maintainer. **Done by:** Claude. Reviewed by Claude, nobody else.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Setup finds ffmpeg and says what is missing
 - **What:** Setup finds ffmpeg and ffprobe, checks whether the build can handle family videos and HDR, and says in English and Ukrainian what is missing and how to install it. The recorded ffmpeg survives a Homebrew upgrade. Folders that any Windows account can create are not searched.
 - **Why:** Videos in Preview 5 need both programs, and families should learn about a gap during setup.
