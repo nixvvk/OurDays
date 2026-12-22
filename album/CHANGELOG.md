@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The demo album has nine invented years to look at
+- **What:** The demo that a person starts has 118 drawn pictures in 32 events from 2018 to 2026, with every member of the family always drawn alike. Tests keep the short set.
+- **Why:** Fifteen pictures in four events did not show what the album is for.
+- **Checked:** Together with the other changes of this batch: 807 album tests, 247 page tests, 40 service tests, 84 recognition tests, the fictional weekend with Chrome, 1,001 resumed uploads, the Mac build with its import and signing checks, and the documentation check. The owner's private words are not in it. **Not checked:** How long it takes to start on a slow computer. It took about 14 seconds on a fast Mac.
+- **Requested by:** maintainer. **Done by:** Claude. Nobody else reviewed it.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The fictional weekend can run on the household Mac
 - **What:** The check uses the household Mac when `MAC_RUNNER` is `home`, like the other long Mac checks. That Mac needs Google Chrome.
 - **Why:** GitHub had no free Mac and cancelled this check three times in one day.

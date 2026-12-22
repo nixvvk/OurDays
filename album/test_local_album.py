@@ -44,6 +44,14 @@ class LocalAlbumTests(unittest.TestCase):
   self.assertEqual((facts['photos'],facts['events']),(15,4))
   self.assertEqual(json.loads(self.get(server,'/api/library')[2])['totalPhotos'],15)
 
+ def test_the_demo_a_person_starts_has_years_to_look_at_and_holds_back_only_the_invoice(self):
+  server,facts=self.start(document_check=looks_like_paper,full=True)
+  events=server.uploads.events();trips=[e for e in events if e['kind']=='trip']
+  # Pictures drawn too much alike would wait as repeats, and a visitor would start with a pile to review.
+  self.assertEqual([i['status'] for i in server.admin.held_sorted(fresh=True)],['document'])
+  self.assertEqual((len(trips),facts['photos']),(14,118))
+  self.assertEqual({e['start'][:4] for e in events},{str(y) for y in range(2018,2027)})
+
  def test_it_starts_with_events_the_album_placed_and_hands_out_its_pages(self):
   server,facts=self.start(document_check=looks_like_paper)
   self.assertEqual((facts['photos'],facts['events'],facts['waiting'],len(facts['members'])),(15,4,1,5))
