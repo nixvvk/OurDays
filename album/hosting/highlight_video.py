@@ -2,7 +2,7 @@
 
 The video is made from the album's web copies, never the originals. Every frame is drawn again with Pillow and saved
 without metadata, and ffmpeg writes the file with no global metadata, so no date, place or camera data reaches it.
-One video is made at a time for the whole album. A video is offered for download only while the highlight is at the
+One video is made at a time for the whole album, at low priority and with few threads, and new photos and videos go first. A video is offered for download only while the highlight is at the
 revision it was made from and shows exactly the same visible photos; a change or a photo hidden later withdraws it.
 Videos live in `<uploads>/highlights`, outside the backup: they can be made again from the album.
 """
@@ -19,10 +19,13 @@ from contextlib import closing
 from pathlib import Path
 
 try:
-    from . import ffmpeg_tools, highlights
+    from . import ffmpeg_tools, highlight_clips, highlight_films, highlights, video_copies
 except ImportError:
     import ffmpeg_tools
+    import highlight_clips
+    import highlight_films
     import highlights
+    import video_copies
 
 SIZES = {'1080p': (1920, 1080), '4k': (3840, 2160)}
 FPS = 30
@@ -30,7 +33,8 @@ FPS = 30
 # so every player shows the same colours.
 TAGS = ['-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709',
         '-color_trc', 'bt709']
-CHUNK = 30           # segments per first-pass part; the parts are joined with the same crossfade
+# Items of one first-pass part. FFmpeg opens all of them at once, so this is what decides how much memory an export needs.
+CHUNK = {'1080p': 8, '4k': 4}
 FADE = highlights.TIMING['crossfade']
 MUSIC_FADE = 2
 ZOOM = 0.06          # a slow push in over each photo
@@ -214,14 +218,25 @@ def photo_frame(path, source, size, caption):
     frame = Image.new('RGB', size, (0, 0, 0))
     frame.paste(img, ((size[0] - img.width) // 2, (size[1] - img.height) // 2))
     if caption:
-        draw = ImageDraw.Draw(frame, 'RGBA')
-        f = font(int(size[1] * 0.04))
-        box = draw.textbbox((0, 0), caption, font=f)
-        pad = int(size[1] * 0.02)
-        x, y = int(size[0] * 0.04), size[1] - int(size[1] * 0.06) - (box[3] - box[1])
-        draw.rectangle((x - pad, y - pad + box[1], x + box[2] + pad, y + box[3] + pad), fill=(0, 0, 0, 140))
-        draw.text((x, y), caption, font=f, fill=(255, 255, 255, 255))
+        words(ImageDraw.Draw(frame, 'RGBA'), size, caption)
     frame.save(path, 'JPEG', quality=92)
+
+
+def words(draw, size, caption):
+    f = font(int(size[1] * 0.04))
+    box = draw.textbbox((0, 0), caption, font=f)
+    pad = int(size[1] * 0.02)
+    x, y = int(size[0] * 0.04), size[1] - int(size[1] * 0.06) - (box[3] - box[1])
+    draw.rectangle((x - pad, y - pad + box[1], x + box[2] + pad, y + box[3] + pad), fill=(0, 0, 0, 140))
+    draw.text((x, y), caption, font=f, fill=(255, 255, 255, 255))
+
+
+def words_alone(path, size, caption):
+    """The caption of a video as a picture of its own, clear around it."""
+    from PIL import Image, ImageDraw
+    frame = Image.new('RGBA', size, (0, 0, 0, 0))
+    words(ImageDraw.Draw(frame), size, caption)
+    frame.save(path, 'PNG')
 
 
 def year_of(photo):
@@ -283,9 +298,10 @@ def plan(admin, h, quality):
         photo = ctx['index'][item['photo']][1]
         c = highlights.caption(s, ctx['births'], photo)
         text = f"{names.get(c['person'], '')}, {age_text(c['years'], language, pairs)}" if c else ''
-        film = highlights.film_seconds(photo)       # its picture stands for a video, as long as the show plays it
-        segments.append(dict(kind='photo', seconds=film or s['secondsPerPhoto'], photo=item['photo'],
-                             source=str(admin.file_of(photo, 'full')), caption=text, zoom=s['zoom'] and not film))
+        film = highlight_films.export(admin, item['photo'], photo)
+        segments.append(dict(kind='photo', seconds=film.get('seconds') or s['secondsPerPhoto'], photo=item['photo'],
+                             source=str(admin.file_of(photo, 'full')), caption=text, zoom=s['zoom'] and not film,
+                             **{key: film[key] for key in ('from', 'play') if key in film}))
     segments.append(dict(kind='card', seconds=highlights.TIMING['end'], lines=[(title, 0.05), ('Our Days', 0.03)]))
     root = highlights.music_root(admin.store.uploads) if getattr(admin.store, 'uploads', None) else Path(admin.store.db).parent / 'uploads' / 'music'
     with closing(admin.store.connect()) as db:
@@ -312,24 +328,31 @@ def _xfade(labels, nominal, out):
     return ';'.join(parts)
 
 
-def chunk_command(ffmpeg, frames, nominal, lengths, size, out):
-    """One part: each frame looped for its length, zoomed slowly when asked, crossfaded into the next."""
+def chunk_command(ffmpeg, frames, nominal, lengths, size, out, skip=0):
+    """One part: each frame looped for its length, zoomed slowly when asked, crossfaded into the next. The part of a video
+    is a file of its own already. The last frame is only there for the crossfade into it when it is as short as that; the
+    next part then leaves out its first `skip` seconds, so the parts follow each other without a seam."""
     w, h = size
-    cmd = [ffmpeg, '-y', '-nostdin', '-hide_banner', '-loglevel', 'error']
+    cmd = [ffmpeg, '-y', '-nostdin', '-hide_banner', '-loglevel', 'error', *highlight_clips.few()]
     filters, labels = [], []
-    for n, (frame, length) in enumerate(zip(frames, lengths)):
-        cmd += ['-loop', '1', '-framerate', str(FPS), '-t', f'{length:.3f}', '-i', frame['path']]
+    for n, (frame, seconds, length) in enumerate(zip(frames, nominal, lengths)):
+        labels.append(f'[v{n}]')
+        if frame.get('clip'):
+            cmd += ['-threads', '1', '-t', f'{length:.3f}', '-i', frame['clip']]
+            filters.append(f'[{n}:v]fps={FPS},setsar=1,format=yuv420p[v{n}]')
+            continue
+        cmd += ['-threads', '1', '-loop', '1', '-framerate', str(FPS), '-t', f'{length:.3f}', '-i', frame['path']]
         if frame.get('zoom'):
-            count = max(1, round(length * FPS))
+            count = round((seconds + FADE) * FPS)
             step = f'zoompan=z=\'1+{ZOOM}*on/{count}\':x=\'iw/2-(iw/zoom/2)\':y=\'ih/2-(ih/zoom/2)\':d=1:s={w}x{h}:fps={FPS}'
         else:
             step = f'fps={FPS}'
         filters.append(f'[{n}:v]{step},scale=w={w}:h={h}:in_range=full:out_range=tv:in_color_matrix=bt601:'
                        f'out_color_matrix=bt709,setsar=1,format=yuv420p[v{n}]')
-        labels.append(f'[v{n}]')
-    filters.append(_xfade(labels, nominal, '[out]'))
-    cmd += ['-filter_complex', ';'.join(filters), '-map', '[out]', '-an', '-c:v', 'libx264', '-preset', 'veryfast',
-            '-crf', '14', *TAGS, '-r', str(FPS), '-map_metadata', '-1', out]
+    filters.append(_xfade(labels, nominal, '[all]'))
+    filters.append(f'[all]trim=start_frame={round(skip * FPS)},setpts=PTS-STARTPTS[out]')
+    cmd += ['-filter_complex', ';'.join(filters), '-map', '[out]', '-an', '-threads', str(video_copies.threads()), '-c:v', 'libx264',
+            '-preset', 'veryfast', '-crf', '14', *TAGS, '-r', str(FPS), '-map_metadata', '-1', out]
     return cmd
 
 
@@ -344,16 +367,13 @@ def music_command(ffmpeg, tracks, out):
                   '-map_metadata', '-1', out]
 
 
-def final_command(ffmpeg, parts, nominal, lengths, music, p, out):
-    """Join the parts with the crossfade, lay the music under them, and write the MP4 with no metadata."""
+def final_command(ffmpeg, parts, music, p, out):
+    """Read the parts one after another (`parts` is their list), lay the music or the sound of the videos under them, and
+    write the MP4 with no metadata."""
     total = p['seconds']
-    cmd = [ffmpeg, '-y', '-nostdin', '-hide_banner', '-loglevel', 'error']
-    for part in parts:
-        cmd += ['-i', part]
-    # The parts share one frame rate and time base, as the crossfade needs.
-    filters = [f'[{n}:v]fps={FPS},settb=1/{FPS},format=yuv420p[p{n}]' for n in range(len(parts))]
-    filters.append(_xfade([f'[p{n}]' for n in range(len(parts))], nominal, '[v]'))
-    a = len(parts)
+    cmd = [ffmpeg, '-y', '-nostdin', '-hide_banner', '-loglevel', 'error', *highlight_clips.few(),
+           '-threads', str(video_copies.threads()), '-f', 'concat', '-i', parts]
+    filters, a = [f'[0:v]fps={FPS},format=yuv420p[v]'], 1
     if music:
         loop = p['musicEnd'] == 'loop'
         if loop:
@@ -362,11 +382,14 @@ def final_command(ffmpeg, parts, nominal, lengths, music, p, out):
         end = total if loop else min(total, p['musicSeconds'])
         fade = max(0.0, end - MUSIC_FADE)
         filters.append(f'[{a}:a]apad,atrim=0:{total:.3f},asetpts=N/SR/TB,afade=t=out:st={fade:.3f}:d={MUSIC_FADE}[a]')
+    elif p.get('sound'):
+        cmd += ['-f', 's16le', '-ar', '48000', '-ac', '2', '-i', p['sound']]
+        filters.append(f'[{a}:a]apad,atrim=0:{total:.3f}[a]')
     else:
         cmd += ['-f', 'lavfi', '-t', f'{total:.3f}', '-i', 'anullsrc=r=48000:cl=stereo']
         filters.append(f'[{a}:a]atrim=0:{total:.3f}[a]')
     cmd += ['-filter_complex', ';'.join(filters), '-map', '[v]', '-map', '[a]', '-t', f'{total:.3f}',
-            '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', *TAGS, '-r', str(FPS),
+            '-threads', str(video_copies.threads()), '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', *TAGS, '-r', str(FPS),
             '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
             '-map_metadata', '-1', '-map_chapters', '-1', '-fflags', '+bitexact', '-flags:v', '+bitexact',
             '-flags:a', '+bitexact', '-movflags', '+faststart', '-f', 'mp4', out]
@@ -376,9 +399,9 @@ def final_command(ffmpeg, parts, nominal, lengths, music, p, out):
 def run_ffmpeg(cmd, seconds, job, tick):
     """Run one ffmpeg command, reporting progress from -progress, and stop it at once when asked."""
     log = Path(job['work']) / 'ffmpeg.log'
+    cmd, flags = highlight_clips.gently(cmd[:-1] + ['-progress', 'pipe:1', '-nostats', cmd[-1]])
     with open(log, 'ab') as err:
-        proc = subprocess.Popen(cmd[:-1] + ['-progress', 'pipe:1', '-nostats', cmd[-1]], stdout=subprocess.PIPE,
-                                stderr=err, stdin=subprocess.DEVNULL)
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, stdin=subprocess.DEVNULL, creationflags=flags)
         job['proc'] = proc
         try:
             with proc.stdout:
@@ -525,6 +548,32 @@ class Renderer:
                 return (h['revision'], None)
             return (h['revision'], digest(h, highlights.visible_index(self.admin, db)))
 
+    def _give_way(self, job):
+        highlight_clips.give_way(getattr(self.admin.store, 'uploads', None), job, Stopped)
+
+    def _clip(self, job, p, seg, n, ffmpeg):
+        """{'clip', 'sound'?} of a video, or nothing for a photo and for a video that cannot be read: its picture stays."""
+        if not seg.get('play'):
+            return {}
+        self._give_way(job)
+        path = Path(job['work']) / f'clip-{n:05d}'
+        try:
+            words = str(path.with_suffix('.png')) if seg['caption'] else ''
+            if words:
+                words_alone(words, p['size'], seg['caption'])
+            made = {'clip': str(path.with_suffix('.mp4'))}
+            self.run(highlight_clips.clip_command(ffmpeg, seg, p['size'], seg['seconds'] + FADE, words, TAGS, FPS, made['clip']),
+                     seg['seconds'], job, lambda x: None)
+        except (OSError, RuntimeError):
+            return {}
+        if not p['tracks']:
+            try:
+                self.run(highlight_clips.sound_command(ffmpeg, seg, str(path.with_suffix('.pcm'))), seg['seconds'], job, lambda x: None)
+                made['sound'] = str(path.with_suffix('.pcm'))
+            except (OSError, RuntimeError):
+                pass                    # a video without sound
+        return made
+
     def _work(self, job, p, ffmpeg):
         ident, work = job['id'], Path(job['work'])
         final = video_path(self.admin, ident, job['revision'], job['quality'])
@@ -548,7 +597,7 @@ class Renderer:
                         skipped += 1
                         job['tick'](PHOTOS * (n + 1) / len(p['segments']), 'photos', n + 1)
                         continue
-                frames.append(dict(path=path, zoom=seg.get('zoom', False)))
+                frames.append(dict(path=path, zoom=seg.get('zoom', False), **self._clip(job, p, seg, n, ffmpeg)))
                 kept.append(seg)
                 job['tick'](PHOTOS * (n + 1) / len(p['segments']), 'photos', n + 1)
             if skipped and not any(seg['kind'] == 'photo' for seg in kept):
@@ -558,31 +607,37 @@ class Renderer:
                 job['render'] = dict(job['render'], skipped=skipped)
                 p = dict(p, seconds=sum(seg['seconds'] for seg in segments))
             nominal = [seg['seconds'] for seg in segments]
-            groups = [list(range(i, min(i + CHUNK, len(segments)))) for i in range(0, len(segments), CHUNK)]
-            parts, part_nominal, part_lengths, done = [], [], [], 0.0
-            whole = sum(nominal)
+            count = CHUNK[p['quality']]
+            groups = [list(range(i, min(i + count, len(segments)))) for i in range(0, len(segments), count)]
+            starts = [sum(nominal[:i]) for i in range(len(nominal))]
+            sounds = [(start, frame['sound']) for start, frame in zip(starts, frames) if frame.get('sound')]
+            if sounds:
+                p = dict(p, sound=highlight_clips.sound_track(sounds, p['seconds'], str(work / 'sound.pcm')))
+            parts, done, whole = [], 0.0, sum(nominal)
             for g, group in enumerate(groups):
-                lengths = [nominal[i] + (FADE if i < len(segments) - 1 else 0) for i in group]
-                out = str(work / f'part-{g:03d}.mp4')
-                base = done
-                def share(x, base=base, span=sum(nominal[i] for i in group)):
+                last, span = g == len(groups) - 1, sum(nominal[i] for i in group)
+                shown = group if last else [*group, group[-1] + 1]
+                lengths = [nominal[i] + (FADE if i < len(segments) - 1 else 0) for i in group] + ([] if last else [FADE])
+                parts.append(f'part-{g:03d}.mp4')
+                def share(x, base=done, span=span):
                     job['tick'](PHOTOS + (0.85 - PHOTOS) * (base + x * span) / whole, 'video')
                 share(0)
-                self.run(chunk_command(ffmpeg, [frames[i] for i in group], [nominal[i] for i in group], lengths, p['size'], out),
-                         sum(nominal[i] for i in group), job, share)
-                parts.append(out)
-                part_nominal.append(sum(nominal[i] for i in group))
-                part_lengths.append(part_nominal[-1] + (FADE if g < len(groups) - 1 else 0))
-                done += part_nominal[-1]
+                self._give_way(job)
+                self.run(chunk_command(ffmpeg, [frames[i] for i in shown], [nominal[i] for i in shown], lengths, p['size'],
+                                       str(work / parts[-1]), skip=FADE if g else 0), span, job, share)
+                done += span
                 if self._current(job) != (job['revision'], job['digest']):
                     raise Outdated
+            listing = work / 'parts.txt'
+            listing.write_text(''.join(f"file '{name}'\n" for name in parts), encoding='utf-8')
             music = None
             if p['tracks']:
                 music = str(work / 'music.m4a')
                 job['tick'](0.85, 'music')
                 self.run(music_command(ffmpeg, p['tracks'], music), p['musicSeconds'], job, lambda x: None)
             job['tick'](0.85, 'finish')
-            self.run(final_command(ffmpeg, parts, part_nominal, part_lengths, music, p, str(part)), p['seconds'],
+            self._give_way(job)
+            self.run(final_command(ffmpeg, str(listing), music, p, str(part)), p['seconds'],
                      job, lambda x: job['tick'](0.85 + 0.15 * x))
             if job['stop'].is_set():
                 raise Stopped

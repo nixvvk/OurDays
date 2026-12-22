@@ -186,7 +186,7 @@ const HighlightEditor=(()=>{
  function stageText(r){
   if(r.state==='queued')return 'Waiting to start';
   if(r.stage==='photos')return r.steps?`Preparing photos · ${Number(r.step)||0}/${Number(r.steps)}`:'Preparing photos';
-  return {video:'Making the video',music:'Adding music',finish:'Finishing the file'}[r.stage]||'';
+  return {waiting:'Waiting for new photos and videos',video:'Making the video',music:'Adding music',finish:'Finishing the file'}[r.stage]||'';
  }
  function timeLeft(r){
   const p=Number(r.progress)||0,now=Date.now();

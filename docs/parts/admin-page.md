@@ -349,7 +349,7 @@ Videos take part by the same rules as photos. A video counts as one item and pla
 
 **Refresh selection** shows the proposed photos, additions and removals. **Apply selection** accepts this working copy. Check the order again before approving.
 
-Video export needs the rendering service. Choose 1080p or 4K. In the exported file a video is its picture for now, for as long as the show plays it. You can stop an export or delete the video separately. Deleting the highlight also removes its video. Neither operation deletes album photos or music.
+Video export needs the rendering service. Choose 1080p or 4K. The file plays the same part of each video as the show, with its own sound only when the highlight has no music. A video that cannot be read is shown as its picture. The export runs at low priority and waits while new photos and videos are added. You can stop an export or delete the video separately. Deleting the highlight also removes its video. Neither operation deletes album photos or music.
 
 #### Music (`#admin-music`)
 
