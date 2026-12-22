@@ -130,5 +130,5 @@ On Windows, Python's default text encoding without UTF-8 mode is not UTF-8. Ever
    Change record: Short plain-language sentence describing what changed for families or administrators.
    ```
    The reviewer records it in `album/CHANGELOG.md` at merge time (see [`AGENTS.md`](AGENTS.md#change-record)).
-4. **Review & merge rounds:** Every PR is reviewed against the full test suite and checked for privacy boundaries before the owner approves each merge; see [`AGENTS.md`](AGENTS.md#review-and-merging) and [`docs/Preview-3.md`](docs/Preview-3.md).
+4. **Review & merge rounds:** Every PR is reviewed against the full test suite and checked for privacy boundaries before it is merged. The owner approves each merge, or gives that approval in advance for a named release; see [`AGENTS.md`](AGENTS.md#review-and-merging) and [`docs/Preview-3.md`](docs/Preview-3.md).
 5. **Security or privacy issues:** Never open a public issue or PR for a suspected vulnerability or privacy leak — follow [`SECURITY.md`](SECURITY.md).
