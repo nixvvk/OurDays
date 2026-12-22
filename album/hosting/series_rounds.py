@@ -7,9 +7,9 @@ import json
 import time
 
 try:
-    from . import processing, series_choices, training, uploads, training_journal as journal
+    from . import processing, series_choices, stills, training, uploads, training_journal as journal
 except ImportError:
-    import processing, series_choices, training, uploads, training_journal as journal
+    import processing, series_choices, stills, training, uploads, training_journal as journal
 
 
 def signal(admin, db, stack, event, photos, answer, cover=None, *, view, choice=None):
@@ -130,8 +130,8 @@ class Series:
         events = self.store.events()
         view.index = self.admin.review_index(events)
         hidden = {photo for event in events for photo in event.get('hiddenPhotos', ())}
-        view.visible = frozenset(photo for photo, (event, _, _) in view.index.items()
-                                 if not event.get('deleted') and photo not in hidden)
+        view.visible = frozenset(photo for photo, (event, item, _) in view.index.items()
+                                 if not event.get('deleted') and photo not in hidden and stills.is_still(item))
         view.restore = self.admin.training_restore[self.module]
         return view
 
@@ -139,7 +139,7 @@ class Series:
         if hasattr(self, 'visible'):
             return sorted(self.visible)
         self.admin.hidden_ids()
-        return self.admin.live_photos
+        return self.admin.live_stills
 
     def learn(self, db, prior):
         # The existing event choices are the unique training rows for the width model.

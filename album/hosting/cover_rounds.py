@@ -5,9 +5,9 @@ import json
 import time
 
 if __package__:
-    from . import cover_evidence as evidence, training, training_journal as journal
+    from . import cover_evidence as evidence, stills, training, training_journal as journal
 else:
-    import cover_evidence as evidence, training, training_journal as journal
+    import cover_evidence as evidence, stills, training, training_journal as journal
 
 
 def migrate(db):
@@ -156,7 +156,7 @@ class Covers:
             key = event['id']
             if event.get('deleted') or key in protected or (part.scope is not None and key not in part.scope[0]):
                 continue
-            ids = [p['id'] for p in event['photos'] if p['id'] not in hidden]
+            ids = [p['id'] for p in stills.stills(event['photos']) if p['id'] not in hidden]
             if len(ids)<2 or part.kind=='index-new' and fresh.isdisjoint(ids):
                 continue
             current = event.get('cover') if event.get('cover') in ids else ids[0]

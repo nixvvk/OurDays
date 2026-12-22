@@ -280,7 +280,7 @@ Prepares an archive.
 
 - Who: anyone.
 - Request: `{"photos": ["<id>", ...], "title": "<text up to 300 characters>"}`. `photos` holds 1 to 2,000 ids (1 to 200 characters each).
-- Response: `{"url": "/api/download/<token>", "photos": <how many can be downloaded>, "bytes": <estimate>}`. Ids that are hidden, unknown or unreadable are dropped.
+- Response: `{"url": "/api/download/<token>", "photos": <how many can be downloaded>, "bytes": <estimate>}`. Ids that are hidden, unknown or unreadable are dropped, and videos too.
 - Codes: `200`; `400` invalid, more than 2,000 photos, or an estimated size over 3 GiB; `404` no photo left.
 - The token is valid for 10 minutes. The service remembers at most 50 prepared archives and forgets the oldest first.
 

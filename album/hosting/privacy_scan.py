@@ -5,9 +5,9 @@ import sqlite3
 import threading
 
 if __package__:
-    from . import photo_turns, screening
+    from . import photo_turns, screening, stills
 else:
-    import photo_turns, screening
+    import photo_turns, screening, stills
 
 
 SOURCE = 'album-exposure-v1'
@@ -39,7 +39,7 @@ class Visible:
             for photo in event['photos']:
                 key = photo['id']
                 self.events.setdefault(key, []).append(event)
-                if not event.get('deleted'):
+                if not event.get('deleted') and stills.is_still(photo):
                     self.photos[key] = photo
         for key in hidden:
             self.photos.pop(key, None)

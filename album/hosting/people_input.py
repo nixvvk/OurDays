@@ -4,6 +4,11 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 
+if __package__:
+    from . import stills
+else:
+    import stills
+
 
 @dataclass(frozen=True)
 class Snapshot:
@@ -134,7 +139,7 @@ def snapshot(admin, rule=None, *, include_pending=False):
         for key, (event,photo) in awaiting(admin).items():
             pictures.setdefault(key,(event,photo,False))
     for key, (event, photo, hidden) in sorted(pictures.items()):
-        if hidden:
+        if hidden or not stills.is_still(photo):
             continue
         try:
             path = admin.file_of(photo, 'full')
