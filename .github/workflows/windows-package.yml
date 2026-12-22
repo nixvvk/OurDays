@@ -1,0 +1,72 @@
+name: Windows package
+# Builds the ZIP of the Windows app on GitHub's own machine, so that a signing service can trace it to the source.
+# It holds no secrets, signs nothing and publishes nothing: the ZIP is an artifact of the run.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'A release tag, such as v0.1.0-preview.5. Leave it empty for a rehearsal of the chosen branch.'
+        required: false
+        type: string
+  pull_request:
+    paths: ['scripts/package-windows.py', 'scripts/test_package_windows.py', 'windows/Desktop/Desktop.csproj', 'windows/Directory.Build.props', '.github/workflows/windows-package.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-package-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    # Never a household machine: the signing service accepts only builds from GitHub's machines.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Check that the tag and the version agree
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [xml]$project = Get-Content windows/Desktop/Desktop.csproj
+          $version = "$($project.Project.PropertyGroup.Version)".Trim()
+          if ($env:TAG -and $env:TAG -cne "v$version") { throw "The tag is $env:TAG, but the app says version $version." }
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
+      - run: python -B scripts/test_package_windows.py
+      - run: dotnet run --project windows/Checks
+      - name: Build one self-contained program
+        run: >-
+          dotnet publish windows/Desktop -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:ContinuousIntegrationBuild=true -o build/windows
+      - name: Check the properties that Windows shows for the program
+        run: |
+          $info = (Get-Item build/windows/OurDays.exe).VersionInfo
+          $info | Format-List CompanyName, ProductName, ProductVersion, FileVersion, FileDescription, LegalCopyright
+          if ($info.ProductName -cne 'Our Days') { throw "Product name: $($info.ProductName)" }
+          if ($info.CompanyName -cne 'Our Days project') { throw "Company name: $($info.CompanyName)" }
+          if ($info.ProductVersion -cne $env:APP_VERSION) { throw "Product version: $($info.ProductVersion)" }
+      - run: python -B scripts/package-windows.py --published build/windows --out build/assets
+      - name: Record the source of the build
+        run: |
+          "$env:APP_VERSION $(git rev-parse HEAD)" | Tee-Object build/assets/revision.txt
+          Get-Content build/assets/SHA256SUMS-Windows.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: OurDays-Windows-x64
+          path: build/assets/
+          if-no-files-found: error
+          retention-days: 14

@@ -10,6 +10,10 @@ Use a native Apple Silicon shell on macOS 14 or newer with the Apple command lin
 
 The command never creates tags, edits a release or changes the website. For other marketing versions update the tag and version checks in the script as part of the release review.
 
+## The Windows ZIP from GitHub
+
+A signing service accepts only a build that it can trace to the public source. So the Windows ZIP of a release comes from the workflow "Windows package" and not from a Mac. In GitHub, open Actions, choose "Windows package" and run it with the release tag. An empty tag makes a rehearsal of the chosen branch. Download the artifact and check it on a Windows PC. The files are kept for 14 days. [Code signing policy](code-signing.md) describes the whole way.
+
 ## Mac signing on the release Mac
 
 The local build and rehearsal use the hardened runtime with the [Photos Library entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.personal-information.photos-library) and the existing Photos usage description. The entitlement lets the app request access. The family still decides whether to grant it. Run `bash scripts/build-app.sh` then `bash scripts/test-app-signing.sh` to check the signature, ZIP and simulated Apple responses without a certificate.
