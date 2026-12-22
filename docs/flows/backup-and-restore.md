@@ -91,6 +91,7 @@ On a real restore, prior workers lose their leases. Committed work stays committ
 3. For each of the six photo, video, music and album folders it lists files in the album and in the backup. A file is copied when it is missing or different:
    - For photo and video files, equal size means equal.
    - For `.json` files, equal size and a modification time within 2 seconds mean equal.
+   - Files that begin with `._` do not count, here and in a restore. A Mac makes them on an exFAT disk for the attributes of a file.
    - In `site/assets`, a catalog or year file with equal size and time but a different digest is copied again.
 4. The database and new files stay under temporary `.part` names until the album has checked the sources again. New arrivals can wait for the next snapshot. An unavailable source or a missing required file stops the run before those files replace the previous copy or any photos are pruned. An empty mount point cannot authorize a removal. Reconnect the drive and try again. A new album can start with unused folders.
 5. A missing required original, preview or archive photo fails the copy even if removals were approved. A recorded permanent deletion removes the backup copy. Unexplained extra files stop the run for review. If more than 20 files and more than one twentieth of a folder would be removed at once, they stay and the run fails with "held removals". An administrator confirms "Remove them from the backup too" when the removal is intended.

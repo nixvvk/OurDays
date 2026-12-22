@@ -84,7 +84,8 @@ def missing_originals(db):
  return db.execute("SELECT COUNT(*) FROM upload_files WHERE status='published' AND NOT coalesce(length(json_extract(payload,'$.original')),0)").fetchone()[0]
 
 def tree(folder,keep=None,advance=None):
- """{relative path: (size, whole seconds of the modification time)} for the files under a folder."""
+ """{relative path: (size, whole seconds of the modification time)} for the files under a folder. On an exFAT disk a Mac
+ keeps the attributes of a file in a second one, `._name`. It comes and goes with the file and is never an album file."""
  found={};folder=Path(folder)
  if not folder.is_dir():return found
  # An inaccessible subtree is never evidence that its files were deleted.
@@ -92,7 +93,7 @@ def tree(folder,keep=None,advance=None):
  for base,folders,names in os.walk(folder,onerror=stop):
   folders[:]=[f for f in folders if not f.startswith('.work-')] # a video is being made there, and it can vanish at any time
   for name in names:
-   if name.endswith('.part') or (keep and not keep(name)):continue
+   if name.endswith('.part') or name.startswith('._') or (keep and not keep(name)):continue
    path=Path(base)/name
    try:info=path.stat()
    except FileNotFoundError:continue # a file can be replaced during an upload

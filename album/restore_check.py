@@ -226,7 +226,8 @@ def read_marker(root, raw):
 
 
 def backup_files(root):
-    """(part, folder of the part, file) for every file of a backup that belongs to the album. Links are refused."""
+    """(part, folder of the part, file) for every file of a backup that belongs to the album. Links are refused. `._name` is no
+    album file: a Mac keeps attributes there on an exFAT disk."""
     for part in PARTS:
         tree = root / part
         if tree.resolve() != tree:
@@ -234,7 +235,7 @@ def backup_files(root):
         for entry in tree.rglob('*'):
             if entry.is_symlink() or entry.resolve() != entry:
                 raise BackupFault('Linked entry')
-            if not entry.is_dir() and not entry.name.endswith('.part'):
+            if not entry.is_dir() and not entry.name.endswith('.part') and not entry.name.startswith('._'):
                 yield part, tree, entry
 
 
