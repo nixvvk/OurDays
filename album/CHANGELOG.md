@@ -2,6 +2,22 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A reader that finds the faces of a video
+
+- **What:** `recognition.video_tracks` looks at a video twice a second, follows each face and keeps one clear picture of it with its time, in a private file. It is a part to build on: the album does not start it yet.
+- **Why:** Families want to find people in videos too.
+- **Checked:** The recognition tests with invented faces, and invented clips with other frame rates. **Not checked:** how well it finds real people.
+- **Requested by:** owner. **Done by:** od-astra, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — Videos without names can be added, and the whole way of a video is checked
+
+- **What:** "Videos to check" in Admin also lists videos in which nobody is named yet. An administrator adds all of them on a page at once, and can undo it. What the privacy or document check held comes first and stays one by one, and one decision is enough. Videos of an import that asked for two family members keep waiting, and the page says how many. `scripts/check-videos.py` sends an invented library from the Mac engine to the player in the browser with nothing replaced.
+- **Why:** The Mac app sends videos without names, and the album kept every one of them where nobody could see or release it.
+- **Checked:** The whole way with the real privacy check, FFmpeg, text recognition and Chrome: a stop in the middle, the same library again, a made-up invoice, a smaller copy from a second library. One minute of 1080p needs about 40 seconds on a fast Mac, one of 4K about 80, and the album at most about 1.4 GB of memory. **Not checked:** a really weak computer, real videos, Safari, the new words in the running Mac app.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — A likely copy of a video goes behind the first one
 
 - **What:** When the same video comes from two libraries with different bytes, the album shows one and keeps the other behind it, as it does with similar photos. Length, start and three pictures must agree. An administrator can choose the other one or separate them. A likely copy of a hidden video waits for an administrator.

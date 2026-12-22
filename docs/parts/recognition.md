@@ -3,7 +3,7 @@ title: People recognition worker
 summary: What the optional face-recognition worker reads, stores and never sends out, which commands and models it needs, how its suggestions reach the admin page, and how it is evaluated.
 type: part
 audience: [family, developer, agent]
-sources: [album/recognition/README.md, album/setup_readers.py, album/readers.py, album/hosting/people_live.py, album/hosting/people_worker.py, album/hosting/people_generation.py, album/hosting/people_input.py, album/hosting/auto_name.py, album/hosting/face_audit.py, album/hosting/other_faces.py, album/hosting/forget.py, album/hosting/forget_history.py, album/recognition/opencv.py, album/recognition/models.py, album/recognition/build_index.py, album/recognition/indexer.py, album/recognition/matcher.py, album/recognition/incremental.py, album/recognition/sources.py, album/recognition/named.py, album/recognition/questions.py, album/recognition/guided.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/checks.py, album/recognition/prepare_checks.py, album/recognition/nearcopy.py, album/recognition/evaluation.py, album/recognition/benchmark.py, album/recognition/trial.py, album/recognition/parity.py, album/recognition/standin.py, album/recognition/rebuild_check.py, album/hosting/shared_edits.py, album/hosting/recognition_results.py, album/recognition/calibration.py, album/recognition/pins.py, album/recognition/recurring.py, album/recognition/service_child.py, album/recognition/turns.py]
+sources: [album/recognition/README.md, album/setup_readers.py, album/readers.py, album/hosting/people_live.py, album/hosting/people_worker.py, album/hosting/people_generation.py, album/hosting/people_input.py, album/hosting/auto_name.py, album/hosting/face_audit.py, album/hosting/other_faces.py, album/hosting/forget.py, album/hosting/forget_history.py, album/recognition/opencv.py, album/recognition/video_tracks.py, album/recognition/test_video_tracks.py, album/recognition/models.py, album/recognition/build_index.py, album/recognition/indexer.py, album/recognition/matcher.py, album/recognition/incremental.py, album/recognition/sources.py, album/recognition/named.py, album/recognition/questions.py, album/recognition/guided.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/checks.py, album/recognition/prepare_checks.py, album/recognition/nearcopy.py, album/recognition/evaluation.py, album/recognition/benchmark.py, album/recognition/trial.py, album/recognition/parity.py, album/recognition/standin.py, album/recognition/rebuild_check.py, album/hosting/shared_edits.py, album/hosting/recognition_results.py, album/recognition/calibration.py, album/recognition/pins.py, album/recognition/recurring.py, album/recognition/service_child.py, album/recognition/turns.py]
 verified: bdb664e
 ---
 
@@ -88,6 +88,18 @@ Run from the `album/` folder in the worker's Python environment.
 | `python -m recognition.rebuild_check` | Self-check of the storage path of the two worker commands, with made-up data. |
 
 To reuse unchanged rankings, add `--links CACHE` to the planner command. Use a separate private file, for example `python -m recognition.plan --faces F --input IN.json --output OUT.json --links CACHE`.
+
+### Video tracks (offline prototype)
+
+Run from `album/` in the recognition environment with the installed YuNet and SFace models. Use a generated playback copy named with its video ID and a new file in a private working directory.
+
+```sh
+python -m recognition.video_tracks --copy sample.mp4 --models models --output tracks.sqlite
+```
+
+The reader samples twice per second. It links nearby detections using face similarity and position, permits one missed sample and keeps one clear face per track. A person can appear in several tracks. The matching thresholds are provisional. The reader prints only the number of tracks and refuses to overwrite a file.
+
+The private `video_tracks` table holds the copy stem, track number, first and last sample times and the best frame’s playback offset (`play_ms`, in milliseconds), JPEG crop and SFace vector. Keep this database with the private working files and discard it after testing. No tracks enter the photo index. The album does not run this prototype automatically or assign names from it.
 
 ### Modules
 
