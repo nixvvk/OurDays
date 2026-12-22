@@ -41,6 +41,13 @@ class HomeAlbumTests(unittest.TestCase):
    con.request('GET',path,headers={'Host':host} if host else {});r=con.getresponse();return r.status,r.read()
   finally:con.close()
 
+ def test_a_placeholder_home_stops_a_new_album_but_not_one_that_is_there(self):
+  raw=json.loads(FAMILY.read_text(encoding='utf-8'));raw['homes'][0].update(lat=0,lon=0)
+  placeholder=Path(self.folder).parent/'placeholder.json';placeholder.write_text(json.dumps(raw),encoding='utf-8')
+  with self.assertRaisesRegex(SystemExit,'0,0'):self.start(placeholder)
+  self.start();self.stop(*self.servers.pop())
+  self.start(placeholder)
+
  def test_home_addresses_are_this_computer_and_private_networks(self):
   for address in ('127.0.0.1','10.0.0.7','172.16.4.4','172.31.255.1','192.168.0.20','169.254.10.1','::1','fe80::1%en0','fd12:3456::1','::ffff:192.168.0.20'):self.assertTrue(home_album.home_address(address),address)
   for address in ('8.8.8.8','172.32.0.1','192.169.1.1','100.64.0.1','203.0.113.5','2001:db8::1','::ffff:8.8.8.8','','album.local'):self.assertFalse(home_album.home_address(address),address)

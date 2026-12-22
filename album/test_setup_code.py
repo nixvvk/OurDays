@@ -132,6 +132,8 @@ class SetupCodeTests(unittest.TestCase):
    self.assertTrue(read('/api/admin/places?q=par')['places'])
    now=read('/api/admin/homes');self.assertEqual(now['homes'],[])
    home={'homes':[{'id':'home-1','name':'Home','place':'Seaside','lat':10.0,'lon':20.0,'from':None,'until':None}],'grouping':{k:now['grouping'][k] for k in ('awayKm','bridgeKm','weeklyHomeGroups')}}
+   nowhere={**home,'homes':[{**home['homes'][0],'lat':0,'lon':0.0}]}
+   status,body,_=self.post(server,'/api/admin/homes/preview',nowhere,Cookie=cookie);self.assertEqual((status,'0,0' in str(body)),(400,True))
    plan=send('/api/admin/homes/preview',home);self.assertEqual(plan['moved'],0);send('/api/admin/homes/apply',{**home,'ticket':plan['ticket']})
    self.stop(*self.servers.pop());server,facts=self.start(None)
    self.assertEqual((facts['members'],facts['album']),(['Lia','Rex'],'Seaside days · Family album'))

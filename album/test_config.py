@@ -338,6 +338,19 @@ class ServiceMessagesTests(unittest.TestCase):
                 found.add(re.sub(r'\{[^{}]*\}', '{}', value) if m[1] else value)
         return found
 
+    def test_a_new_album_refuses_a_home_at_the_placeholder_coordinates(self):
+        import json, os, tempfile
+        raw = json.loads((ROOT / 'fixtures/small-family.json').read_text(encoding='utf-8'))
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'family.json')
+            for lat, lon, fits in [(0, 0, False), (0.0, -0.0, False), (0, 13, True), (51, 0, True)]:
+                raw['homes'][0].update(lat=lat, lon=lon)
+                with open(path, 'w', encoding='utf-8') as out: json.dump(raw, out)
+                album_config.load(path)     # an album that is there already still starts
+                if fits: album_config.load(path, new=True)
+                else:
+                    with self.assertRaisesRegex(album_config.ConfigError, '0,0'): album_config.load(path, new=True)
+
     def test_every_service_message_has_a_ukrainian_wording(self):
         import build_locales as b
         listed = b.ukrainian('messages.tsv'); found = self.messages()
