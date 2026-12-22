@@ -97,7 +97,8 @@ Every change uses **strictly fictional data** (`album/config/family.example.json
 # 1. Album service & reader unit tests (from album/, with hosting/requirements.txt installed)
 cd album
 PYTHONDONTWRITEBYTECODE=1 PYTHONWARNDEFAULTENCODING=1 PYTHONWARNINGS=error::EncodingWarning \
-  python3 -B -m unittest test_readers test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config test_restore_guide
+  python3 -B ../scripts/run-tests.py
+python3 -B -m unittest test_restore_guide
 
 # 2. Frontend, localization, TV & theme checks (from album/, Node 18+)
 node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.cjs
