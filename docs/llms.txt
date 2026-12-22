@@ -46,6 +46,7 @@ Rules for changing this repository: ../AGENTS.md. Setting up an album for a fami
 
 ## Reference
 
+- [Code signing policy](code-signing.md): Which downloads of Our Days are signed and by whom, how a signed Windows build is made from the public source, who approves it, what the app sends, and how to remove it.
 - [Build an Our Days TV app for another brand](guides/build-a-tv-app.md): Self-contained guide for building, securing, installing and testing an Our Days TV launcher for Android TV / Google TV, LG webOS, Fire TV and other TV platforms.
 - [Run the long macOS checks on your own Mac](guides/home-mac-runner.md): Optional. Register a household Mac as a self-hosted GitHub Actions runner for the long macOS jobs, keep it off the home network, and switch it on or off with one repository variable.
 - [Preview 5 plan: import contract v2.2](plans/preview-5-contract.md): The planned additions to the import contract for videos, resumable upload, single-kind batches and repeat imports. Not in the album yet.

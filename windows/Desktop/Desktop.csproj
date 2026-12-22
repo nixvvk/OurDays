@@ -9,6 +9,10 @@
     <Version>0.1.0-preview.4.3.1</Version>
     <RootNamespace>OurDays.Desktop</RootNamespace>
     <Product>Our Days</Product>
+    <!-- The product name and version must stay the same in every file of one build: the signing service checks them. -->
+    <Company>Our Days project</Company>
+    <Copyright>Copyright (c) 2026 nixvvk. MIT License.</Copyright>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Description>Selective family photo import</Description>
   </PropertyGroup>
   <ItemGroup>

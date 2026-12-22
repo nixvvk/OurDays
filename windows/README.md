@@ -18,6 +18,16 @@ A Windows x64 preview (English and Ukrainian, following your Windows display lan
 
 Use a non-sensitive test folder and a test album. Try a tagged pair with one person kept out, an unlabelled photo and one named pet. Confirm the exclusion, thumbnail previews, assigned tags and final counts. Repeat the same selection. Previously handled photos should skip the transfer. Check a disconnected run, then reconnect and resume. Test the folder picker, larger previews and keyboard navigation at normal and high display scaling.
 
+## Remove the app
+
+The app has no installer. Close it, then delete:
+
+1. the folder where you extracted the ZIP;
+2. `%LOCALAPPDATA%\OurDays`, with your choices and unfinished imports;
+3. `%TEMP%\.net\OurDays`, where Windows unpacks parts of the program when it runs.
+
+Photos that you already sent stay in your album. A new copy of the app then no longer knows what you chose, but the album still recognizes photos that it has.
+
 ## Limits
 
 - A pet can appear on its own if you tag it as a named album member. The Windows importer cannot send a pet-only picture without a matching member.
