@@ -40,6 +40,12 @@ test('pending short trips stay off both TV views',()=>{
   assert.equal(visibleEvents([{...e,shortTrip:false}],{},{trips}).length,1);
  }
 });
+// TV browsers are years behind. `?.` and `??` are in use since the first version; anything newer would leave the page empty.
+test('the scripts of the TV page use no JavaScript that is newer than what they already need',()=>{
+ const fs=require('node:fs'),scripts=[...fs.readFileSync('dist/tv.html','utf8').matchAll(/<script[^>]* src="\/([\w-]+\.js)"/g)].map(m=>m[1]);
+ assert.ok(scripts.includes('album-core.js')&&scripts.includes('tv.js'));
+ for(const name of scripts)assert.doesNotMatch(fs.readFileSync('dist/'+name,'utf8'),/\?\?=|\|\|=|&&=|\.(?:at|replaceAll|findLast|findLastIndex|toSorted|toReversed|hasOwn|any)\(|structuredClone|static\s*\{|\(\?<[=!]/,name);
+});
 test('newest event first',()=>{
  const shown=visibleEvents([{id:'old',start:'2026-01-01',photos:[photo('1')]},{id:'new',start:'2026-06-01',photos:[photo('2')]}],{});
  assert.deepStrictEqual(shown.map(e=>e.id),['new','old']);
@@ -246,6 +252,11 @@ test('TV language follows a supported override, local preference or album langua
  const rows=Array.from({length:5},()=>({photos:[{}]}));
  assert.equal(statusCounts(rows,'trip',true),'5 поїздок · 5 фото');
  assert.equal(statusCounts(rows.slice(1),'event',true),'4 події · 4 фото');
+ const film={media:'video'},mixed=[{photos:[{},film]},{photos:[{},film,film]}];
+ assert.equal(statusCounts(mixed,'event',true),'2 події · 2 фото, 3 відео');
+ assert.equal(statusCounts(mixed,'event'),'2 events · 2 photos, 3 videos');
+ assert.equal(statusCounts([{photos:[film]}],'trip'),'1 trip · 1 video');
+ assert.equal(statusCounts([{photos:[{},film],stacked:3}],'event',true),'1 подія · 1 фото, 1 відео · у стосах ще 3');
  assert.match(statusCounts([],'trip',true),/Поїздок немає/);
  assert.equal(require('./dist/tv.js').selectedLabel(['A','B'],'any',true),'A або B');
 });

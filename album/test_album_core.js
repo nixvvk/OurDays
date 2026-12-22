@@ -169,3 +169,37 @@ test('a loaded cover without face or manual focus uses a contrasting subject, or
  assert.deepEqual(C.coverFocus(loaded),[.25,.75]);
  assert.equal(samples,1);
 });
+test('counts name photos and videos in both languages',()=>{
+ const film={media:'video'},words=(photos,videos)=>['en','uk'].map(lang=>C.itemWords([...Array(photos).fill({}),...Array(videos).fill(film)],lang));
+ assert.deepEqual(words(1,0),['1 photo','1 фото']);
+ assert.deepEqual(words(8,0),['8 photos','8 фото']);
+ assert.deepEqual(words(0,0),['0 photos','0 фото']);
+ assert.deepEqual(words(0,1),['1 video','1 відео']);
+ assert.deepEqual(words(0,2),['2 videos','2 відео']);
+ assert.deepEqual(words(8,1),['8 photos, 1 video','8 фото, 1 відео']);
+ assert.deepEqual(words(1,21),['1 photo, 21 videos','1 фото, 21 відео']);
+});
+test('a year counts its videos under every filter, and the hearts on their own',()=>{
+ const everyone=['anna','ben','mia','leo','zoe'],[one,two]=everyone,film={media:'video',country:'Italy'};
+ const events=[{id:'e',hiddenPhotos:['gone'],photos:[{id:'a',people:[one],country:'Spain'},{id:'b',people:[two],country:'Italy'},{...film,id:'v',people:[one]},{...film,id:'w',people:[]},{...film,id:'gone',people:[one]}]},{id:'empty',photos:[]}];
+ const year={year:'2026',...C.yearCounts(events)},words=(...filters)=>C.yearWords(year,filters,null,'en').words;
+ assert.deepEqual([year.photos,year.events,year.places],[4,1,{Spain:1,Italy:3}]);
+ assert.equal(words(everyone,'all','groups'),'2 photos, 2 videos');
+ assert.equal(words(everyone,'Spain','groups'),'1 photo');
+ assert.equal(words(everyone,'Italy','groups'),'1 photo, 2 videos');
+ assert.equal(words([one],'Italy','any'),'1 video');
+ for(const family of [everyone,[one],[two],[]])for(const place of ['all','Italy','Spain'])for(const match of ['any','all','groups'])
+  assert.equal(words(family,place,match),C.itemWords(events.flatMap(e=>C.visible(e,family,place,match)),'en'),`${family} ${place} ${match}`);
+ // The catalog of an older server has no videos in it.
+ assert.deepEqual(C.yearWords({year:'2026',facets:year.facets},[everyone,'all','groups'],null,'en'),{count:4,words:'4 photos'});
+ const hearts={photos:{a:'2026',v:'2026',x:'2025'},videos:['v']};
+ assert.deepEqual(C.yearWords(year,[[],'Spain','any'],hearts,'uk'),{count:2,words:'1 фото, 1 відео'});
+ assert.equal(C.yearWords(year,[everyone],{photos:{}},'en').words,'0 photos');
+});
+test('the album page takes its counts from one place; only similar photos and highlights count photos alone',()=>{
+ for(const name of ['app.js','app.uk.js']){
+  const app=require('node:fs').readFileSync('dist/'+name,'utf8');
+  assert.deepEqual([...app.matchAll(/photoCount\(([\w.]+)\)/g)].map(m=>m[1]),['photos.length','h.itemCount'],name);
+  assert.equal(app.match(/itemCount\(/g).length,6,name);
+ }
+});

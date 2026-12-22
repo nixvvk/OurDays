@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Counts name photos and videos
+- **What:** Where the album or the TV counts what an event, a year, a place or the favourites hold, it says "8 photos, 1 video". Without a video the words are as before. The list of places on the map and the small badge on a TV card still show one number for both.
+- **Why:** The album called videos photos.
+- **Checked:** the suites, Chrome in a phone-wide and a desktop window, and the TV page in Chrome, in both languages. **Not checked:** Safari, a real phone or TV.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Admin says how much room the album takes
 - **What:** "Free disk space" on the overview names the free space and what photos, videos and music take. The warning now comes below 20 GB, or below a tenth of a smaller disk. Before, it came when hardly one upload had room. The sizes are added up in the background, at most once an hour, so the page never waits for a slow disk.
 - **Why:** Videos fill a disk much faster than photos.

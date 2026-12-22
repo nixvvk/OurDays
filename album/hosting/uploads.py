@@ -8,8 +8,8 @@ from pillow_heif import register_heif_opener
 
 try:from .home_rules import MAX_AWAY_KM
 except ImportError:from home_rules import MAX_AWAY_KM
-if __package__:from . import error_log, trip_evidence, trip_places
-else:import error_log, trip_evidence, trip_places
+if __package__:from . import error_log, stills, trip_evidence, trip_places
+else:import error_log, stills, trip_evidence, trip_places
 register_heif_opener()
 Image.MAX_IMAGE_PIXELS = 60_000_000
 MAX_FILE = 40 * 1024 * 1024
@@ -2072,9 +2072,9 @@ class UploadStore:
    gap=max(0,s1-e0,s0-e1)
    out.append((gap,abs(s1-s0),e))
   out.sort(key=lambda x:(x[0],x[1]))
-  hidden=lambda e:set(e.get('hiddenPhotos',[]))
+  shown=lambda e:[p for p in e['photos'] if p['id'] not in e.get('hiddenPhotos',[])]
   return [{'id':e['id'],'title':e.get('title',''),'titleSource':e.get('titleSource',''),**({'titleUk':e['titleUk']} if e.get('titleUk') else {}),
-           'start':e['start'],'end':e['end'],'kind':e.get('kind','day'),'photos':sum(1 for p in e['photos'] if p['id'] not in hidden(e)),'days':gap}
+           'start':e['start'],'end':e['end'],'kind':e.get('kind','day'),'photos':len(shown(e)),'videos':sum(not stills.is_still(p) for p in shown(e)),'days':gap}
           for gap,_,e in out[:limit]]
  def merge_events(self,keep,other):
   """Join `other` into `keep`: one event with keep's title, place and description, the photos of both and their
@@ -3148,14 +3148,15 @@ class UploadStore:
   for e in events:groups.setdefault(e['start'][:4] or 'unknown',[]).append(e)
   m=copy.deepcopy(self.manifest);m['years']=[]
   for year,es in sorted(groups.items(),key=lambda pair:'' if pair[0]=='unknown' else pair[0],reverse=True):
-   facets={};places={};count=0;event_count=0
+   facets={};films={};places={};count=0;event_count=0
    for e in es:
     hidden_here=set(e.get('hiddenPhotos',[]))|hidden;visible=[] if e.get('deleted') else [p for p in e['photos'] if p['id'] not in hidden_here]
     if visible:event_count+=1
     for p in visible:
      place=p.get('country') or NO_LOCATION;key=','.join(family(p)) or (':pet' if p.get('pet') is True else '');places[place]=places.get(place,0)+1
      groups2=facets.setdefault(place,{});groups2[key]=groups2.get(key,0)+1;count+=1
-   m['years'].append({'year':year,'url':'/api/library/year/'+year,'photos':count,'events':event_count,'facets':facets,'places':places})
+     if not stills.is_still(p):groups2=films.setdefault(place,{});groups2[key]=groups2.get(key,0)+1
+   m['years'].append({'year':year,'url':'/api/library/year/'+year,'photos':count,'events':event_count,'facets':facets,'places':places,**({'videoFacets':films} if films else {})})
   m.update(totalPhotos=sum(y['photos'] for y in m['years']),totalEvents=sum(y['events'] for y in m['years']),uploads=True)
   return m
  def scoring_original(self,ident):

@@ -2717,8 +2717,13 @@ class Admin:
   key=json.dumps([marked,self.fingerprint()])
   if not self.favourite_cache or self.favourite_cache[0]!=key:
    index=self.album_index() if marked else {}
-   self.favourite_cache=(key,{i:index[i][0]['start'][:4] or 'unknown' for i in marked if i in index and not index[i][2]})
+   shown=[i for i in marked if i in index and not index[i][2]]
+   self.favourite_cache=(key,{i:index[i][0]['start'][:4] or 'unknown' for i in shown},[i for i in shown if not stills.is_still(index[i][1])])
   return self.favourite_cache[1]
+ def hearts(self):
+  """What the pages get: the hearts, and which of them are on videos."""
+  photos=self.favourites();videos=self.favourite_cache[2]
+  return {'photos':photos,**({'videos':videos} if videos else {})}
  def favourite(self,payload):
   """Put a heart on a photo the album shows, or take it off."""
   photo,on=payload.get('photo'),payload.get('on')
@@ -2729,7 +2734,7 @@ class Admin:
    with contextlib.closing(self.store.connect()) as db,db:db.execute('INSERT OR IGNORE INTO favourites VALUES(?,?)',(photo,now()))
   else:
    with contextlib.closing(self.store.connect()) as db,db:db.execute('DELETE FROM favourites WHERE photo=?',(photo,))
-  return {'photo':photo,'on':on,'photos':self.favourites()}
+  return {'photo':photo,'on':on,**self.hearts()}
  def held_key(self):
   """Changes whenever something that the sorting of held uploads depends on changes."""
   with contextlib.closing(self.store.uploads.connect()) as con:state=[tuple(r) for r in con.execute('SELECT status,count(*) FROM upload_files GROUP BY status ORDER BY status')]
@@ -4453,7 +4458,7 @@ class Handler(BaseHTTPRequestHandler):
    for ident,edit in edits.items():
     if edit.get('deleted'):edits[ident]={'deleted':True,'revision':edit['revision']}
    return self.reply(200,{'edits':edits,'photoRemoval':True,'eventRemoval':True,'downloads':True})
-  if path=='/api/favourites':return self.reply(200,{'photos':self.server.admin.favourites()})
+  if path=='/api/favourites':return self.reply(200,self.server.admin.hearts())
   if path.startswith('/api/download/'):
    # Photos as files, for printing: only what the album shows, and without any descriptive data inside the files.
    try:

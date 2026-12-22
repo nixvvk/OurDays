@@ -73,7 +73,7 @@ Only the family endpoints are used here. If the server has no highlights, the ti
 - Photos with only a year (`datePrecision: 'year'`) stand in that year without a day or month and are never displayed as 1 January.
 - The year buttons show how many photos match the current people, place and favourites filters in each year, so the family can see where a person appears.
 - The month rail jumps to the month headings of the open year.
-- Each event is a card with its cover, photo count, date range, a tag ("Trip" or "Everyday moment") and place. The first card of the first month, and a month with one event, is drawn larger.
+- Each event is a card with its cover, the number of its photos and videos, date range, a tag ("Trip" or "Everyday moment") and place. The first card of the first month, and a month with one event, is drawn larger.
 - On a narrow screen the filter panel starts closed.
 - An empty album shows "The album is empty" with a link to the upload page.
 
@@ -121,7 +121,7 @@ A video lies among the photos of its event. Its tile, and its card in "On this d
 - The arrow keys move through the event until the player has the focus. Then they belong to the player. A swipe moves on too, except over the lower part of the player, where its time slider is, and in full screen.
 - When a video cannot play, its picture stays with the sentence "This video cannot be played right now." The next photo opens as usual.
 - The position, the date and the heart work as for a photo. The download button saves the copy for watching, named by the time of the video.
-- The counts of photos include the videos.
+- Counts name both: "8 photos, 1 video", or "2 videos" for an event with only videos. Without a video the words stay "8 photos". `AlbumCore.itemWords` makes them for this page and the TV. The "Where we have been" list shows one number for both, and "Similar photos" and highlights count photos only.
 
 ### Series (expandable stacks)
 
@@ -264,7 +264,7 @@ For the translation rules and the other word lists, see [album/locales/README.md
 | Videos | `album/dist/album-video.js`: `badge`, `label`, `show`, `stop`, `owns`, `save` |
 | Downloads | `album/dist/album-download.js`: `start`, `choose`; `album/hosting/downloads.py`: `Downloads.prepare`, `files`, `photo`, `zip_stream` |
 | On this day | `album/dist/on-this-day.js`: `cards`, `ago`, `render`; `album/hosting/on_this_day.py`: `find`, `answer`, `reply` |
-| Pure rules | `album/dist/album-core.js`: `visible`, `urlState`, `searchState`, `countYear`, `cardTitle`, `stackTiles`, `tucked`, `cropPosition` |
+| Pure rules | `album/dist/album-core.js`: `visible`, `urlState`, `searchState`, `countYear`, `itemWords`, `yearCounts`, `yearWords`, `cardTitle`, `stackTiles`, `tucked`, `cropPosition` |
 | People filter | `album/dist/family-filter.js`: `create`, `matches`, `fromSettings` |
 | Language | `album/dist/locale.js`, `album/dist/locale-data.js` (generated), `album/locales/*.tsv` |
 | Name and design templates | `album/dist/site-settings.js`, `album/dist/seasonal.css`, `album/dist/theme-dark.css`, `album/dist/theme-christmas.css` |
