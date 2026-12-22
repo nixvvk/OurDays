@@ -1,9 +1,9 @@
 # Source files that were over the limit of check-size.py when it began: lines, KB, file.
 # They may be fixed, not extended. Lower a line with: python3 scripts/check-size.py --write
- 12728  727 album/test_admin.py
+ 11148  639 album/test_admin.py
   7101  407 album/dist/admin.js
-  5912  366 album/hosting/shared_edits.py
   5374  313 windows/Checks/Program.cs
+  5323  330 album/hosting/shared_edits.py
   4907  298 album/test_locales.cjs
   3239  197 album/hosting/uploads.py
   2119  109 windows/Import/AlbumClient.cs

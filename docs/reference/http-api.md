@@ -1148,4 +1148,4 @@ On a lasting installation a web server in front of the service hands out the pag
 ## Code and tests
 
 - Routes: `Handler` in `album/hosting/shared_edits.py` (`do_GET`, `do_POST`, `admin_request`, `upload_request`, `allowed`, `from_lan`). Static files: `local_handler` in `album/local_album.py`; address check: `home_handler` in `album/home_album.py`.
-- Tests: `album/test_shared_edits.py` (events, health, certificate), `album/test_admin.py` (admin routes, downloads, favourites, backup), `album/test_uploads.py` (`HTTPUploadTests`, `TripRuleHTTPTests`), `album/test_import.py` (`ImportHTTPTests`).
+- Tests: `album/test_shared_edits.py` (events, health, certificate), `album/test_admin.py` (admin routes, downloads, favourites), `album/test_backup.py` (backup), `album/test_uploads.py` (`HTTPUploadTests`, `TripRuleHTTPTests`), `album/test_import.py` (`ImportHTTPTests`).

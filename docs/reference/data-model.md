@@ -373,4 +373,4 @@ Settings that live outside the database: the shared setup password hashes (a tex
 ## Code and tests
 
 - Table definitions: `Store._schema_1`, `Store._schema_2`, `face_tables` in `album/hosting/shared_edits.py`; `UploadStore.__init__` and `save_homes` in `album/hosting/uploads.py`.
-- Tests: `album/test_shared_edits.py` (`VersionTests`: both schema steps, refusal of a newer database), `album/test_admin.py` (`ArchiveFoldTests`, `BackupTests`, `HeldInboxTests`, `StackFollowsPhotoTests`), `album/test_uploads.py` (`UploadTests`, `TripRuleTests`), `album/test_import.py`.
+- Tests: `album/test_shared_edits.py` (`VersionTests`: both schema steps, refusal of a newer database), `album/test_admin.py` (`ArchiveFoldTests`, `HeldInboxTests`, `StackFollowsPhotoTests`), `album/test_backup.py`, `album/test_uploads.py` (`UploadTests`, `TripRuleTests`), `album/test_import.py`.
