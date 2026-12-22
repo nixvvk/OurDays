@@ -1,0 +1,115 @@
+---
+title: Videos in the album
+summary: Family guide to videos in Our Days (Preview 5): FFmpeg setup, sending videos from Mac or Windows, processing time and space, Videos to check, Faces in videos, backups, and current limits.
+type: flow
+audience: [family, developer, agent]
+sources: [docs/parts/admin-page.md, docs/parts/mac-app.md, docs/parts/windows-app.md, docs/reference/speed.md, docs/Home-service.md, docs/flows/backup-and-restore.md, album/SETUP.md]
+verified: 467a7bc
+---
+
+# Videos in the album
+
+Videos come with **Preview 5**. This guide is for anyone running Our Days at home.
+
+```mermaid
+flowchart LR
+    A["1. Send from Mac or Windows app"] --> B["2. Album makes copy + poster and checks pictures"]
+    B --> C["3. Review in Videos to check"]
+    C --> D["4. Name people in Faces in videos"]
+    D --> E["5. Watch on web, TV, and highlights"]
+```
+
+## 1. What the album does with a video
+
+When you send a video from the Mac or Windows app, the album keeps the original, makes an MP4 copy for watching (up to 1080p), and picks a still poster. Before anyone sees it, the album checks still pictures from the video privately on the album computer; it checks pictures only, not sound. Videos that need a decision or have no names yet wait in **Videos to check**, and once allowed they play in their events on the web, on TV, and in highlights. After photos finish, the album reads faces in videos in the background so an administrator can name people in **Faces in videos**.
+
+## 2. What you need
+
+Your album computer needs **FFmpeg** (which includes **ffprobe**) and the local privacy check. Photos work without FFmpeg, and the album does not install it for you.
+
+If you run Our Days in **Docker**, FFmpeg is already inside the image.
+
+Otherwise, install FFmpeg on the album computer with one command:
+
+- **Mac:** `brew install ffmpeg-full`
+  Plain Homebrew `ffmpeg` lacks the `zscale` filter needed to turn HDR video into normal colours. Homebrew keeps `ffmpeg-full` out of `PATH`, and Our Days setup finds it there.
+- **Linux (Ubuntu/Debian):** `sudo apt install ffmpeg`
+- **Windows:** `winget install Gyan.FFmpeg`, then open a new PowerShell window. If you unpacked a build yourself, add its `bin` folder to `PATH`.
+
+After installing FFmpeg, rerun setup (`album/setup_readers.py` or `python3 scripts/album-service.py update`) and restart the album. Setup tests FFmpeg offline and reports whether it is ready or what is missing. Check **Admin → Is everything ready?** before sending videos.
+
+## 3. How to send videos
+
+Use the **Mac** or **Windows** import app. Both send MOV, MP4, and M4V files.
+
+Under **What to import**, pick **Photos only**, **Videos only**, or **Photos and videos**:
+
+- New imports start with **Photos and videos** (when the album accepts videos, and on Windows when the folder contains videos). Saved settings from older versions stay on **Photos only**.
+- Pick **Videos only** for a second pass without scanning or comparing photos again.
+
+Where each app reads videos from:
+
+- **Mac app:** **Apple Photos** (System Photo Library), **Google Photos Takeout** (ZIP parts or extracted folder), or a plain folder (**Choose photo folder…**). Apple Photos name rules do not filter videos, and the Mac app sends no names with a video. You can set **Since a date** and **End on a date** (undated clips stay out when a date limit is on) and allow iCloud downloads if needed.
+- **Windows app:** **Google Photos Takeout** (ZIP parts or extracted folder) or **Photo folder on this PC**. In Takeout, your start date, **Include archived Google Photos**, and label rules (**Include**, **Keep out**) apply to videos too. Unlabelled Takeout videos and all videos from a plain folder go without names.
+
+Good to know on both apps:
+
+- **Live Photos stay still pictures:** a clip up to 10 seconds beside a photo of the same name is skipped. A longer clip counts as a video of its own.
+- **Long clips:** videos over 10 minutes stay off by default. On Windows, tick **Include videos longer than 10 minutes** to include them.
+- **Confirmation and resume:** confirm that the videos may be shared (on Windows, tick **I’ve checked which videos may be sent**), check the preview, then press **Start** (Mac) or **Send to album** (Windows). **Stop** pauses sending; **Resume** or **Resume import** continues one video at a time from where the album left off.
+
+## 4. How long it takes, and how much space
+
+**Photos go first.** During an import, photos are sent before videos, and videos arrive one at a time. On the album computer, the face reader works in the background, one video at a time, and gives way to photos.
+
+Numbers measured in [Speed measurements](../reference/speed.md) on a fast Mac (Apple M5 Pro, 18 CPUs) with FFmpeg capped at 2 threads and the face reader at 1 thread:
+
+| One minute of video | Original size | Copy for watching | Check of its pictures | Looking for faces |
+| --- | --- | --- | --- | --- |
+| 1080p | 78 MB | 22 s to 28 s | 15 s to 20 s | 7 s to 10 s |
+| 4K | 299 MB | 55 s to 69 s | 16 s to 19 s | 8 s to 10 s |
+
+Largest memory used (one video at a time): 370 to 385 MB for FFmpeg (with 4K), 355 to 415 MB for the face reader, and about 1,400 MB for the album with every program it starts.
+
+**Nobody has measured a small computer.** A smaller home server has a slower processor and disk and will take longer; how much longer is unknown. A real video can also take longer or shorter, and a crowd takes longer to scan for faces. The album keeps both the original and the copy for watching, so check the free space shown in the import app and under **Admin → Is everything ready?**.
+
+## 5. Videos to check
+
+Open **Admin → Sort imports**. **Videos to check** appears below the photos whenever videos are waiting.
+
+Videos wait here for four reasons: the picture check flagged a moment (these come first), the video looks like a copy of a hidden video ("Looks the same as a hidden video"), it has no date, or no one is named in it yet ("Nobody is named in this video yet").
+
+- Each held card says why it is waiting and lists the times to look at. Click a time to see that picture and jump the player to two seconds before it. Watch the whole video, because the album checks pictures only, not the sound.
+- Press **Allow this video** to place it in the album. A private video asks you to tick a confirmation; a video without a date asks for a day.
+- Press **Set aside** to keep it out of the album. Its files are deleted after 30 days.
+- For cleared videos that only lack names, **Add all on this page** adds up to 12 at a time without names (**Undo all** takes them back while the page stays open; after a reload, undo one step at a time). Held videos and copies of hidden videos are never included.
+- If an import asked for **At least two** family members, those videos stay out of the list at first and the page shows how many wait. Press **Show them** to list them at the end and add one or all on the page with their own button (the page notes that the rule of two is not checked), or name two people in **Faces in videos** so they enter their events automatically. **Add all on this page** never includes them.
+- The last action can be undone.
+
+## 6. Faces in videos
+
+Open **Admin → People & pets** and choose **Faces in videos**. Repeat appearances of one person in the same video share one question.
+
+- **Naming somebody:** press **Play from here** to see the face in context, pick the person (for example Lia or Dad), and save. For a video already in the album, **Save name in album** updates it where it is. **Undo** beside "Saved." takes back the last answer.
+- **"Is this the right person?":** the album compares a face with the confirmed faces of your photos and other videos, and may suggest a name. **Yes** saves it. When it is wrong, pick another person. A suggestion is only a question: until you answer, the face has no name.
+- **Automatic names:** only for a person who is in very many videos. An administrator answers at least 100 questions about that person under **Results**. When every answer is right, **Turn on video names** lets the album name that person in videos. It can be turned off at any time.
+- **Putting a stranger aside:** press **Not a family member**. That face does not teach anything and does not count toward **At least two**. Open the **Not a family member** tab and press **Return to review** if you change your mind.
+- **Four tabs:** **Waiting to be named** (longest-seen faces first), **With a name** (pick another person or **No name** to fix a mistake), **Not a family member**, and **Videos to add**.
+- **Adding named videos:** open **Videos to add** and press **Add this video to the album** to confirm the saved names. A video without a date is not listed there; give it a day in **Videos to check** first, and its saved names carry over.
+- **"At least two":** when an import asked for two family members, saving the second different person's name sends the video straight to its event (no **Undo** here). Repeat appearances of one person count once. A video with no usable face stays private.
+
+## 7. Backups, and what happens to a deleted video
+
+- **What backups copy:** daily backups include finished videos—both originals and copies for watching—and their posters. Videos still arriving or still being processed are skipped until finished; after a restore, resend them from the import app.
+- **First backup and small disks:** the first backup with videos can take hours and a lot of space. Before any video is backed up, **Admin → Backup** shows how many videos are due and their total size. If the backup disk is too small for all videos, the album still backs up the database, all photos, all video posters, and the smallest videos that fit, keeping room for future photos and databases. **Admin → Backup**, Overview, and **Is everything ready?** show how many videos were left out and how much space is missing. After a restore from that backup, missing videos still show their posters; resending the same file from an import app puts it back in its old event.
+- **Set-aside videos:** unlike set-aside photos (which stay on the server), the files of a video set aside in **Videos to check** are deleted after 30 days, and the next backup removes them too.
+- **Deleted videos:** **Delete for good** in **Admin → Hidden photos** deletes the video files and records permanently (no undo), removes them from the next backup, and keeps the same file from being uploaded again.
+
+## 8. What does not work yet
+
+- **Sound is not checked:** privacy and document checks look at still pictures from a video, never the audio.
+- **Some photo tools skip videos:** similar-photo stacking, photo rotation, document and privacy rechecks after import, and printing leave videos out. A video is used as an event cover only when the event has no photos.
+- **Mac app:** Apple Photos people labels do not filter videos, **Local copies** and **Library check** cover photos only, and a video edited in Photos after import is not sent again.
+- **Windows app:** manual tagging in a plain folder works for photos only, and an unfinished photo import must finish before you can choose videos.
+- **HDR colours without `zscale`:** if FFmpeg lacks HDR filters, HDR videos play with paler colours.
+- **Small home servers:** video speed has not been measured on a small computer yet.
