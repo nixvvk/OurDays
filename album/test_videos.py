@@ -263,6 +263,16 @@ class VideoTests(VideoAlbum):
         self.refused(self.piece(self.start(client='gone')[1]['video'], 0), 'gone', 404)
         self.assertEqual(self.start(client='gone')[0], 201)
 
+    def test_a_stop_before_the_bytes_of_a_refused_video_are_gone(self):
+        video = self.start()[1]['video']
+        with patch.object(videos.Videos, 'remove_files', lambda self, ident: None):
+            self.send(video, VIDEO[:-1] + b'?')
+            self.checked(video, 'error')
+            self.stop()
+        self.assertTrue(self.file(video).exists())
+        self.open_album()
+        self.assertFalse(self.file(video).exists())
+
     # --- the whole file, and the batch
 
     def checked(self, video, status='queued'):
