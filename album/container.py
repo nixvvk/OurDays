@@ -1,0 +1,202 @@
+"""The start of the album inside its Docker image. The image runs this file; on a computer without Docker use home_album.py.
+
+    python container.py [options of home_album.py]    fetch the readers when they are missing, then start the album
+    python container.py --health                      exit code 0 when the album answers (the image's health check)
+
+The image holds no recognition models. The first start downloads them into the `readers` volume with the checksums of
+setup_readers.py, and a page says that the album is still preparing. The album itself starts only when they work, so no
+photo arrives before the privacy check can look at it.
+"""
+import argparse
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import ssl
+import subprocess
+import sys
+import threading
+from urllib.parse import urlsplit
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import home_album
+import readers
+import setup_readers
+
+ALBUM = Path("/data/album")
+READERS = Path("/data/readers")
+MARKER = "ourdays-readers.json"     # the image links the album's own marker to this file
+WAITS = 60, 120, 300, 600           # seconds before the next try; the last one repeats
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="20"><title>Our Days</title>
+<style>body{font:18px/1.5 system-ui,sans-serif;max-width:34em;margin:12vh auto;padding:0 1.2em;color:#222;background:#faf8f5}
+@media(prefers-color-scheme:dark){body{color:#eee;background:#1c1b1a}}</style></head>
+<body><h1>Our Days</h1>%s</body></html>
+"""
+PREPARING = ("""<p>The album is still preparing. It downloads its photo readers, about 660 MB and some packages.
+This happens at the first start and after some updates, and can take a while. This page opens the album when it is ready.</p>
+<p lang="uk">Альбом ще готується. Він завантажує зчитувачі фото: близько 660 МБ і кілька пакетів.
+Так буває під час першого запуску та після деяких оновлень і може тривати довго. Коли все буде готово, ця сторінка відкриє альбом.</p>""")
+WAITING = ("""<p>The album could not finish preparing. It tries again by itself in a few minutes.
+Check the internet connection and the free space on this computer. The container's log says more.</p>
+<p lang="uk">Альбом не зміг завершити підготовку. За кілька хвилин він спробує ще раз.
+Перевірте з'єднання з інтернетом і вільне місце на цьому комп'ютері. Подробиці є в журналі контейнера.</p>""")
+
+
+class Page(BaseHTTPRequestHandler):
+    """Answers everything with one page and code 503, so that no app takes it for the album."""
+    timeout = 30
+
+    def do_GET(self):
+        body = (PAGE % self.server.text).encode("utf-8")
+        self.send_response(503)
+        for name, value in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
+                            ("Cache-Control", "no-store"), ("Retry-After", "20"), ("Connection", "close")):
+            self.send_header(name, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    do_HEAD = do_POST = do_PUT = do_DELETE = do_GET
+
+    def log_message(self, *_):
+        pass
+
+
+def page(port):
+    server = ThreadingHTTPServer(("0.0.0.0", port), Page)
+    server.daemon_threads = True
+    server.text = PREPARING
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def installed(folder):
+    """The readers of an earlier start, or None when there are none, they belong to another version, or they fail."""
+    try:
+        root = Path(json.loads((folder / MARKER).read_bytes())["directory"])
+        key = setup_readers.installation_key(digest for _, _, _, digest, _ in setup_readers.sources())
+        if root.parent != folder or root.is_symlink() or not root.name.startswith(key + "-") or not (root / ".complete").is_file():
+            return None
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    return root if readers.probe(root, "privacy") and readers.probe(root, "faces") else None
+
+
+def clear(folder, keep=None):
+    """Remove what a stopped download left behind and, once new readers work, the ones of earlier versions.
+    Only this volume, which can always be filled again. Verified downloads stay for the next try."""
+    for left in (folder / "downloads").glob("tmp*"):
+        if left.is_file() and not left.is_symlink():
+            left.unlink(missing_ok=True)
+    shutil.rmtree(folder / "tmp", ignore_errors=True)
+    (folder / "tmp").mkdir(mode=0o700, exist_ok=True)
+    for old in folder.iterdir() if keep else ():
+        if old != keep and old.is_dir() and not old.is_symlink() and re.fullmatch(r"[0-9a-f]{16}-.+", old.name):
+            shutil.rmtree(old, ignore_errors=True)
+
+
+def fetch(folder):
+    """One try, in a process of its own: a stop of the container then ends it at any point."""
+    child = subprocess.Popen([sys.executable, "-B", str(HERE / "container.py"), "--fetch"])
+    try:
+        return child.wait() == 0
+    finally:
+        if child.poll() is None:
+            child.terminate()
+            child.wait()
+
+
+def prepare(folder, port, *, pause=None):
+    """Return when the readers work. Without them the album does not start."""
+    pause = pause or threading.Event().wait
+    clear(folder)
+    root = installed(folder)
+    if root:
+        clear(folder, root)
+        return
+    server = page(port) if port else None
+    try:
+        tries = 0
+        while not (fetch(folder) and (root := installed(folder))):
+            wait = WAITS[min(tries, len(WAITS) - 1)]
+            tries += 1
+            readers.say(f"The readers are not ready. Next try in {wait // 60} min.",
+                        f"Зчитувачі не готові. Наступна спроба за {wait // 60} хв.")
+            if server:
+                server.text = WAITING
+            pause(wait)
+            if server:
+                server.text = PREPARING
+            clear(folder)
+        clear(folder, root)
+    finally:
+        if server:
+            server.shutdown()
+            server.server_close()
+
+
+def page_port(args):
+    """The port the album will use, or None with HTTPS: a page without its certificate would only show a warning."""
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--address")
+    parser.add_argument("--https", action="store_true")
+    known, _ = parser.parse_known_args(args)
+    return None if known.https else home_album.listener_port(known.port, known.address, False)
+
+
+def healthy(folder):
+    """Ask the album the way a browser at home would, at the address it recorded when it started."""
+    try:
+        url = urlsplit(json.loads((folder / "family.json").read_text(encoding="utf-8"))["server"]["url"])
+        port = url.port or (443 if url.scheme == "https" else 80)
+        if url.scheme == "https":
+            # Only this container is asked, so the certificate proves nothing here.
+            context = ssl.create_default_context()
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+            connection = http.client.HTTPSConnection("127.0.0.1", port, timeout=8, context=context)
+        else:
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=8)
+        try:
+            connection.request("GET", "/api/health", headers={"Host": url.netloc})
+            return connection.getresponse().status == 200
+        finally:
+            connection.close()
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        return False
+
+
+def main(args):
+    if args == ["--health"]:
+        return 0 if healthy(ALBUM) else 1
+    if args == ["--fetch"]:
+        setup_readers.check_platform()
+        setup_readers.install(READERS, READERS / MARKER, workers_only=True)
+        return 0
+    for folder in (ALBUM, READERS):
+        # Without a volume the photos would be gone with the container.
+        if not os.path.ismount(folder):
+            raise SystemExit(f"Mount a volume at {folder}: see compose.yaml. / Під'єднайте том до {folder}: див. compose.yaml.")
+        if not os.access(folder, os.W_OK):
+            raise SystemExit(f"This container's user (uid {os.getuid()}) cannot write to {folder}. "
+                             f"/ Користувач контейнера (uid {os.getuid()}) не може писати в {folder}.")
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    os.environ["TMPDIR"] = str(READERS / "tmp")     # on the disk: /tmp of the container is memory
+    prepare(READERS, page_port(args))
+    os.execv(sys.executable, [sys.executable, "-B", str(HERE / "home_album.py"), "--folder", str(ALBUM), *args])
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as error:
+        sys.exit(f"The start stopped ({error}). / Запуск зупинено.")

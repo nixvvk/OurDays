@@ -179,6 +179,7 @@ flowchart TD
 - `album/setup_readers.py`, `album/readers.py`: `install`, `activate`, `probe`.
 - `scripts/album-service.py`: `install`, `status`, `update`, `start`, `stop`, `remove`, `erase`.
 - `album/home_album.py`: `main`, `build`, `family_for_home`, `home_handler`, `add_admin`, `home_address`.
+- `album/container.py`, `Dockerfile`, `compose.yaml`: the start in Docker, for this computer only so far. See [commands](../reference/commands.md#albumcontainerpy-dockerfile-and-composeyaml).
 - `album/local_album.py`: `main`, `build`, `build_pages`, `starting_photos`.
 - `album/home_tls.py`: `host_for`, `generate`, `load`, `prepare`, `verify`.
 - `album/album_config.py`: `load`, `Config`.

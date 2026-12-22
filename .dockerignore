@@ -1,0 +1,16 @@
+# A list of what goes in, not of what stays out: a family's settings, albums and photos in this folder never reach an image.
+*
+!LICENSE
+!THIRD-PARTY-NOTICES.md
+!scripts/home_service/requirements.lock
+!album/*.py
+!album/workers.lock
+!album/dist/*.*
+!album/config/family.example.json
+!album/hosting/*.py
+!album/locales/*.json
+!album/locales/*.json.gz
+!album/locales/*.tsv
+!album/recognition/*.py
+album/test_*
+album/recognition/test_*
