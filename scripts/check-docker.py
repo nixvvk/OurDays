@@ -111,13 +111,11 @@ class Album:
             (folder / "family.json").write_text(family, encoding="utf-8")
         self.settings()
 
-    def settings(self, backup=None):
-        """What this check adds to compose.yaml: an image name of its own, the family's settings, another backup folder."""
-        lines = ["services:", "  album:", f"    image: {self.project}", *(["    volumes:"] if self.family or backup else [])]
+    def settings(self):
+        """What this check adds to compose.yaml: an image name of its own and the family's settings."""
+        lines = ["services:", "  album:", f"    image: {self.project}"]
         if self.family:                      # as the comment in compose.yaml says
-            lines += ["      - ./family.json:/opt/ourdays/album/config/family.json:ro"]
-        if backup:
-            lines += [f"      - {{type: bind, source: {json.dumps(str(backup))}, target: /data/backup}}"]
+            lines += ["    volumes:", "      - ./family.json:/opt/ourdays/album/config/family.json:ro"]
         (self.folder / "check.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def code(self, ref):
@@ -283,7 +281,7 @@ def same(before, after, when):
 
 
 def journey(work, name, port, old, linux, outside, made):
-    first = Album(work / "home", name, port, (ROOT / "album/config/family.example.json").read_text(encoding="utf-8"))
+    first = Album(work / "old home", name, port, (ROOT / "album/config/family.example.json").read_text(encoding="utf-8"))
     made.append(first)
     say(f"1. A new album with the previous version ({old}, {git('rev-parse', '--short', old)})")
     first.code(old)
@@ -321,7 +319,8 @@ def journey(work, name, port, old, linux, outside, made):
     second.compose("create")
     run(["docker", "run", "--rm", "--network", "none", "-v", f"{name}_readers:/old:ro", "-v", f"{second.project}_readers:/data/readers",
          "--entrypoint", "cp", name, "-a", "/old/.", "/data/readers/"])
-    second.settings(backup=first.folder / "backup")         # the disk with the backup, now connected to the new computer
+    # The disk with the backup, now connected to the new computer: one line in .env, as a family writes it.
+    (second.folder / ".env").write_text(f"OURDAYS_BACKUP={first.folder / 'backup'}\n", encoding="utf-8")
     restore = ("run", "--rm", "-T", "album", "--restore", "/data/backup")
     said = second.compose(*restore)
     expect(f"Restored: {facts['photos']} photos in 3 events" in said, f"The restore said: {said}")
