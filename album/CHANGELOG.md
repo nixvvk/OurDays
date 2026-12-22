@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The Windows app can ask for at least two family members
+
+- **What:** The Windows app has the rule of the Mac app: at least one or at least two included people in each photo. It is remembered for each album. An older app refuses saved choices with two, because it would send too much.
+- **Why:** Families want the same rule on both computers.
+- **Checked:** The Windows checks on GitHub, with the real window. **Not checked:** the app by hand on a Windows computer.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — An administrator can name the people in a video
 
 - **What:** The album looks for faces in its videos by itself, one video at a time and only while no photo waits. In People, an administrator sees each face, plays the video from that place and says who it is. The video stays in its event and gets the name. A video of an import that asked for two family members goes into the album when two are named. A separate check for each person comes before any automatic name in videos. A video that cannot be read is tried three times.

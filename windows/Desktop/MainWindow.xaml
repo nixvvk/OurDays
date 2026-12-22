@@ -122,6 +122,19 @@
                                 <TextBlock x:Name="TrashedHint" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
                             </StackPanel>
                         </Border>
+                        <Border x:Name="MinimumPanel" Background="{DynamicResource CardPanelBg}" CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
+                            <StackPanel>
+                                <WrapPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="MinimumLabel" Text="Included people per photo" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <ComboBox x:Name="MinimumPicker" Width="170" Padding="6" VerticalAlignment="Center" SelectedIndex="0" SelectionChanged="MinimumPicked" AutomationProperties.Name="Included people per photo">
+                                        <ComboBoxItem x:Name="MinimumOneItem">At least one</ComboBoxItem>
+                                        <ComboBoxItem x:Name="MinimumTwoItem">At least two</ComboBoxItem>
+                                    </ComboBox>
+                                </WrapPanel>
+                                <TextBlock x:Name="MinimumHint" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
+                                <TextBlock x:Name="MinimumWarning" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource NoticeFg}" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </Border>
                         <Border x:Name="UnlabelledPanel" Background="{DynamicResource CardPanelBg}" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">
                             <StackPanel>
                                 <CheckBox x:Name="IncludeUnlabelledCheck" Content="Include photos without names" FontWeight="SemiBold" Checked="UnlabelledToggled" Unchecked="UnlabelledToggled"/>

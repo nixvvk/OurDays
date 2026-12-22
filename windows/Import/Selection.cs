@@ -41,7 +41,8 @@ public sealed record AlbumInfo(
     bool ProcessingProgress = false,
     bool UnlabelledImport = false,
     bool FaceReader = false,
-    bool CreateMembers = false)
+    bool CreateMembers = false,
+    bool MinimumMembers = false)
 {
     public bool SupportsExactComparison =>
         Update == 1
@@ -93,6 +94,7 @@ public sealed class Selection
     private readonly Dictionary<Photo, Choice> chosen = [];
     private readonly HashSet<Photo> excluded = [];
     private readonly Dictionary<Photo, Choice?> aloneOnly = [];
+    private readonly Dictionary<Photo, Choice?> tooFew = [];         // left out by "At least two" and by nothing else
     private readonly HashSet<Photo> removedByUser = [];
     private readonly HashSet<Photo> available;
     private readonly Dictionary<string, bool> memberWithOthers = new(StringComparer.Ordinal);
@@ -104,6 +106,11 @@ public sealed class Selection
     public bool IncludePets { get; set; } = true;
     public bool IncludeArchived { get; private set; } = false;
     public bool IncludeUnlabelled { get; private set; } = false;
+    // How many included people a photo needs, 1 or 2. An included pet counts as one of them.
+    public int Minimum { get; private set; } = 1;
+    // Only the album can count the people in photos without names, after it has recognised them.
+    public bool AllowsUnlabelled => Album.Info.UnlabelledImport && (Minimum == 1 || Album.Info.MinimumMembers);
+    internal int? BatchMinimum => Minimum == 2 && Album.Info.MinimumMembers ? 2 : null;
     public ScanSettings? Scans { get; private set; }
     public Member[] MembersByGroup => Album.Info.Members
         .Select((m, index) => (m, index, rank: Array.IndexOf(Member.GroupOrder, m.EffectiveGroup)))
@@ -127,6 +134,9 @@ public sealed class Selection
     public int FavoritedCount => available.Count(p => p.Data.Trashed != true && p.Data.Favorited == true);
     public int SkippedAlone => aloneOnly.Count;
     public IReadOnlyList<Photo> AlonePhotos => Library.Photos.Where(aloneOnly.ContainsKey).ToArray();
+    public int SkippedFew => tooFew.Values.Count(c => c?.Recognize != true);
+    public IReadOnlyList<Photo> FewPhotos => Library.Photos.Where(p => tooFew.TryGetValue(p, out var c) && c?.Recognize != true).ToArray();
+    public int UnlabelledHeldBack => tooFew.Values.Count(c => c?.Recognize == true);
     public bool IsAloneOnly(Photo photo) => aloneOnly.ContainsKey(photo);
     public int Unsupported => Library.Photos.Count - available.Count;
     public int BeforeStartDate => StartDate == null ? 0 : available.Count(p => !excluded.Contains(p) && p.Data.Trashed != true && (IncludeArchived || p.Data.Archived != true) && !MatchesStartDate(p));
@@ -148,8 +158,8 @@ public sealed class Selection
         {
             foreach (var photo in chosen.Keys.Where(p => p.Data.Archived == true).ToArray())
                 chosen.Remove(photo);
-            foreach (var photo in aloneOnly.Keys.Where(p => p.Data.Archived == true).ToArray())
-                aloneOnly.Remove(photo);
+            foreach (var photo in aloneOnly.Keys.Concat(tooFew.Keys).Where(p => p.Data.Archived == true).ToArray())
+                LeaveOut(photo);
         }
     }
 
@@ -171,7 +181,39 @@ public sealed class Selection
         {
             foreach (var photo in chosen.Where(kv => kv.Value.Recognize).Select(kv => kv.Key).ToArray())
                 chosen.Remove(photo);
+            foreach (var photo in tooFew.Where(kv => kv.Value?.Recognize == true).Select(kv => kv.Key).ToArray())
+                tooFew.Remove(photo);
         }
+    }
+
+    // Afterwards the choices have to be made again: ApplyRules, or ReapplyWithOthersToChoices for a folder without labels.
+    public void SetMinimum(int people)
+    {
+        if (people is not (1 or 2)) throw new ArgumentOutOfRangeException(nameof(people));
+        if (Minimum == people) return;
+        ClearComparison();
+        Minimum = people;
+    }
+
+    private void LeaveOut(Photo photo)
+    {
+        chosen.Remove(photo);
+        aloneOnly.Remove(photo);
+        tooFew.Remove(photo);
+    }
+
+    // Send this photo, or keep the choice beside it for the case that the rule changes.
+    private SelectionOutcome Place(Photo photo, Choice choice, IReadOnlyList<Member> members)
+    {
+        LeaveOut(photo);
+        var outcome = !choice.Recognize ? EvaluateManualMembers(members)
+            : AllowsUnlabelled ? SelectionOutcome.Ready : SelectionOutcome.NoMatch;
+        if (outcome == SelectionOutcome.Ready) chosen[photo] = choice;
+        else if (outcome == SelectionOutcome.OnlyAlone) aloneOnly[photo] = choice;
+        else if (Minimum > 1 && (choice.Recognize || Evaluate(members, 1) == SelectionOutcome.Ready)) tooFew[photo] = choice;
+        else return outcome;
+        removedByUser.Remove(photo);
+        return outcome;
     }
 
     public bool IsMemberWithOthers(string memberId) => memberWithOthers.GetValueOrDefault(memberId);
@@ -403,6 +445,7 @@ public sealed class Selection
         ClearComparison();
         excluded.Clear();
         aloneOnly.Clear();
+        tooFew.Clear();
         chosen.Clear();
         var strictMembers = EffectiveWithOthersMembers();
         foreach (var photo in available)
@@ -429,7 +472,7 @@ public sealed class Selection
                     entries.Add(new EvaluationEntry(unruledPet.Id, "neutral", true));
                 }
             }
-            var outcome = EvaluateEntries(entries, detectedPet: false, includePets: IncludePets, minimum: 1);
+            var outcome = EvaluateEntries(entries, detectedPet: false, includePets: IncludePets, minimum: Minimum);
             if (outcome == SelectionOutcome.Blocked) { excluded.Add(photo); continue; }
             if (!IncludeArchived && photo.Data.Archived == true) continue;
             if (!MatchesStartDate(photo)) continue;
@@ -444,19 +487,25 @@ public sealed class Selection
             }
             else if (IncludeUnlabelled && Album.Info.UnlabelledImport && photo.Data.People.Length == 0 && !removedByUser.Contains(photo))
             {
-                chosen[photo] = new Choice(photo, [], null, Recognize: true);
+                Place(photo, new Choice(photo, [], null, Recognize: true), []);
+            }
+            else if (Minimum > 1 && outcome == SelectionOutcome.NoMatch && matched.Count != 0)
+            {
+                tooFew[photo] = null;
             }
         }
     }
 
-    public SelectionOutcome EvaluateManualMembers(IEnumerable<Member> members)
+    public SelectionOutcome EvaluateManualMembers(IEnumerable<Member> members) => Evaluate(members, Minimum);
+
+    private SelectionOutcome Evaluate(IEnumerable<Member> members, int minimum)
     {
         var strict = EffectiveWithOthersMembers();
         var entries = members.Select(m => new EvaluationEntry(
             m.Id,
             !m.IsPet && strict.Contains(m.Id) ? "withOthers" : "include",
             m.IsPet));
-        return EvaluateEntries(entries, detectedPet: false, includePets: IncludePets, minimum: 1);
+        return EvaluateEntries(entries, detectedPet: false, includePets: IncludePets, minimum: minimum);
     }
 
     public SelectionOutcome AssignChecked(Photo photo, IEnumerable<Member> members, DateOnly? date = null)
@@ -469,24 +518,7 @@ public sealed class Selection
             throw new ImportProblem("Choose at least one family member or pet.");
         ClearComparison();
         var fallback = date?.ToString("yyyy-MM-dd'T12:00:00'", System.Globalization.CultureInfo.InvariantCulture);
-        var outcome = EvaluateManualMembers(list);
-        if (outcome == SelectionOutcome.OnlyAlone)
-        {
-            removedByUser.Remove(photo);
-            chosen.Remove(photo);
-            aloneOnly[photo] = new Choice(photo, ids, fallback);
-            return SelectionOutcome.OnlyAlone;
-        }
-        if (outcome != SelectionOutcome.Ready)
-        {
-            chosen.Remove(photo);
-            aloneOnly.Remove(photo);
-            return outcome;
-        }
-        removedByUser.Remove(photo);
-        aloneOnly.Remove(photo);
-        chosen[photo] = new Choice(photo, ids, fallback);
-        return SelectionOutcome.Ready;
+        return Place(photo, new Choice(photo, ids, fallback), list);
     }
 
     public void Assign(Photo photo, IEnumerable<Member> members, DateOnly? date = null) =>
@@ -504,16 +536,13 @@ public sealed class Selection
             throw new ImportProblem("Only photos without labels can be sent without names.");
         ClearComparison();
         var fallback = date?.ToString("yyyy-MM-dd'T12:00:00'", System.Globalization.CultureInfo.InvariantCulture);
-        removedByUser.Remove(photo);
-        aloneOnly.Remove(photo);
-        chosen[photo] = new Choice(photo, [], fallback, Recognize: true);
+        Place(photo, new Choice(photo, [], fallback, Recognize: true), []);
     }
 
     public void Remove(Photo photo)
     {
         ClearComparison();
-        chosen.Remove(photo);
-        aloneOnly.Remove(photo);
+        LeaveOut(photo);
         removedByUser.Add(photo);
     }
 
@@ -558,9 +587,9 @@ public sealed class Selection
             .Select(c => new SavedChoice(c.Photo.Relative, [.. c.Members], c.FallbackDate, c.Recognize))
             .ToArray();
         var aloneChoices = Library.Photos
-            .Where(p => aloneOnly.TryGetValue(p, out var c) && c != null)
-            .Select(p => aloneOnly[p]!)
-            .Select(c => new SavedChoice(c.Photo.Relative, [.. c.Members], c.FallbackDate))
+            .Select(p => aloneOnly.GetValueOrDefault(p) ?? tooFew.GetValueOrDefault(p))
+            .OfType<Choice>()
+            .Select(c => new SavedChoice(c.Photo.Relative, [.. c.Members], c.FallbackDate, c.Recognize))
             .ToArray();
         var zones = tripZones
             .Select(kv => new SavedZone(kv.Key.Relative, kv.Value.Id))
@@ -571,7 +600,7 @@ public sealed class Selection
             : new Dictionary<string, SavedReceipt>(StringComparer.Ordinal);
         var knownFiles = Library.Photos.Select(p => p.Relative).ToArray();
         return new SavedAlbumState(
-            SavedAlbumState.CurrentVersion,
+            SavedAlbumState.VersionFor(Minimum),
             Album.Address.AbsoluteUri,
             Library.Source,
             Library.Root,
@@ -592,7 +621,8 @@ public sealed class Selection
             IncludeArchived,
             IncludePets,
             IncludeUnlabelled,
-            existing?.Delivery);
+            existing?.Delivery,
+            Minimum);
     }
 
     public void RestoreFrom(SavedAlbumState saved)
@@ -601,6 +631,7 @@ public sealed class Selection
         removedByUser.Clear();
         IncludeArchived = saved.IncludeArchived;
         IncludePets = saved.IncludePets;
+        Minimum = saved.Minimum == 2 ? 2 : 1;
         IncludeUnlabelled = saved.IncludeUnlabelled && Album.Info.UnlabelledImport;
         StartDate = saved.StartDate != null && DateOnly.TryParseExact(saved.StartDate, "yyyy-MM-dd",
             System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var savedStart)
@@ -648,6 +679,8 @@ public sealed class Selection
             var seen = saved.KnownFiles.ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var photo in chosen.Keys.Where(p => seen.Contains(p.Relative)).ToArray())
                 chosen.Remove(photo);
+            foreach (var photo in tooFew.Where(kv => kv.Value != null && seen.Contains(kv.Key.Relative)).Select(kv => kv.Key).ToArray())
+                tooFew.Remove(photo);
         }
         else
         {
@@ -688,7 +721,8 @@ public sealed class Selection
                     && !Veto(knownPhoto)
                     && !(Library.IsTakeout && knownPhoto.Data.Status is Match.Ambiguous or Match.Invalid)
                     && !chosen.ContainsKey(knownPhoto)
-                    && !aloneOnly.ContainsKey(knownPhoto))
+                    && !aloneOnly.ContainsKey(knownPhoto)
+                    && !tooFew.ContainsKey(knownPhoto))
                 {
                     removedByUser.Add(knownPhoto);
                 }
@@ -714,53 +748,20 @@ public sealed class Selection
     {
         ClearComparison();
         var membersById = Album.Info.Members.ToDictionary(m => m.Id, StringComparer.Ordinal);
-        foreach (var (photo, choice) in chosen.ToArray())
+        foreach (var (photo, saved) in chosen.Select(kv => (kv.Key, (Choice?)kv.Value))
+            .Concat(aloneOnly.Concat(tooFew).Select(kv => (kv.Key, kv.Value))).ToArray())
         {
-            if (!CanChoose(photo) || Veto(photo))
-            {
-                chosen.Remove(photo);
-                continue;
-            }
-            if (choice.Recognize)
-            {
-                if (!Album.Info.UnlabelledImport
+            if (saved is not { } choice) continue;
+            if (!CanChoose(photo) || Veto(photo)
+                || (choice.Recognize && (!Album.Info.UnlabelledImport
                     || choice.Members.Length != 0
                     || photo.Data.People.Length != 0
-                    || (Library.IsTakeout && photo.Data.Status is Match.Ambiguous or Match.Invalid))
-                    chosen.Remove(photo);
+                    || (Library.IsTakeout && photo.Data.Status is Match.Ambiguous or Match.Invalid))))
+            {
+                LeaveOut(photo);
                 continue;
             }
-            var members = choice.Members.Where(membersById.ContainsKey).Select(id => membersById[id]).ToArray();
-            var outcome = EvaluateManualMembers(members);
-            if (outcome == SelectionOutcome.OnlyAlone)
-            {
-                chosen.Remove(photo);
-                aloneOnly[photo] = choice;
-            }
-            else if (outcome != SelectionOutcome.Ready)
-            {
-                chosen.Remove(photo);
-            }
-        }
-        foreach (var (photo, choice) in aloneOnly.ToArray())
-        {
-            if (choice == null) continue;
-            if (!CanChoose(photo) || Veto(photo))
-            {
-                aloneOnly.Remove(photo);
-                continue;
-            }
-            var members = choice.Members.Where(membersById.ContainsKey).Select(id => membersById[id]).ToArray();
-            var outcome = EvaluateManualMembers(members);
-            if (outcome == SelectionOutcome.Ready)
-            {
-                aloneOnly.Remove(photo);
-                chosen[photo] = choice;
-            }
-            else if (outcome != SelectionOutcome.OnlyAlone)
-            {
-                aloneOnly.Remove(photo);
-            }
+            Place(photo, choice, choice.Members.Where(membersById.ContainsKey).Select(id => membersById[id]).ToArray());
         }
         if (IncludeUnlabelled && Album.Info.UnlabelledImport && !Library.IncompleteTakeout)
         {
@@ -768,8 +769,8 @@ public sealed class Selection
             {
                 if (!CanChoose(photo) || Veto(photo) || photo.Data.People.Length != 0) continue;
                 if (Library.IsTakeout && photo.Data.Status is Match.Ambiguous or Match.Invalid) continue;
-                if (!chosen.ContainsKey(photo) && !aloneOnly.ContainsKey(photo) && !removedByUser.Contains(photo))
-                    chosen[photo] = new Choice(photo, [], null, Recognize: true);
+                if (!chosen.ContainsKey(photo) && !aloneOnly.ContainsKey(photo) && !tooFew.ContainsKey(photo) && !removedByUser.Contains(photo))
+                    Place(photo, new Choice(photo, [], null, Recognize: true), []);
             }
         }
     }
@@ -785,6 +786,9 @@ public sealed class Selection
         return next;
     }
 
+    internal static ImportProblem NeedsMinimum() =>
+        new("This album cannot apply “At least two” to photos and videos without names. Update the album, or choose “At least one”. Nothing was sent.");
+
     internal Choice[] Reviewed()
     {
         if (ConflictingRuleMembers().Length > 0)
@@ -793,6 +797,7 @@ public sealed class Selection
         var items = Library.Photos.Where(chosen.ContainsKey).Select(p => chosen[p]).ToArray();
         if (items.Any(c => c.Recognize) && !Album.Info.UnlabelledImport)
             throw new ImportProblem("Update the album server to import photos without names. No photos sent.");
+        if (items.Any(c => c.Recognize) && !AllowsUnlabelled) throw NeedsMinimum();
         if (items.Length == 0 || items.Any(c => !CanChoose(c.Photo) || Veto(c.Photo)
             || (c.Recognize
                 ? (c.Members.Length != 0 || c.Photo.Data.People.Length != 0

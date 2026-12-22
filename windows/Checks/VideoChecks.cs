@@ -499,7 +499,7 @@ sealed class VideoAlbum : HttpMessageHandler
     private readonly Dictionary<string, List<string>> runs = [];
     private int results;
 
-    public bool Video = true, Background, HasCopy, LoseLastAnswer, HideVideoAfterRefusal;
+    public bool Video = true, Background, Unnamed, HasCopy, LoseLastAnswer, HideVideoAfterRefusal;
     public string? Unavailable;
     public long Generation = 1;
     public int LoseAnswerOf, CutPiece, Outage, FailChecks;
@@ -543,7 +543,7 @@ sealed class VideoAlbum : HttpMessageHandler
         if (path == "/api/import/info")
         {
             var info = JsonSerializer.SerializeToNode(new AlbumInfo(2, "Paper Coast", [new Member("lia", "Lia", ["Lia"], "person", "family")],
-                AlbumId: "alb-video", Generation: Generation, BackgroundImport: Background, ProcessingProgress: Background))!.AsObject();
+                AlbumId: "alb-video", Generation: Generation, BackgroundImport: Background, ProcessingProgress: Background, UnlabelledImport: Unnamed))!.AsObject();
             if (Video) info["video"] = JsonNode.Parse($$"""{"version":1,"maxBytes":4294967296,"maxBatch":20,"chunkBytes":{{Chunk}},"freeBytes":9000000000,"formats":["mov","mp4","m4v"]}""");
             else if (Unavailable != null) info["videoUnavailable"] = Unavailable;
             return Reply(info);

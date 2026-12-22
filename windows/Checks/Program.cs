@@ -315,6 +315,8 @@ try
     await CheckWindowsDarkThemeAndHandoffFollowUps(root.FullName);
     Console.WriteLine("Windows Dark/Light theme contrast and background handoff follow-ups passed.");
 
+    await MinimumChecks.Run(root.FullName);
+    Console.WriteLine("Windows “At least two” people per photo (rules, memory, resume, videos) passed.");
     await VideoChecks.Run(root.FullName);
     Console.WriteLine("Windows videos: folders, Takeout, pieces, resume, refusals and queue passed.");
 
