@@ -114,8 +114,8 @@ function groupSummaryText(chosen){
 }
 function renderFamily(list){
  document.querySelectorAll('[data-match]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.match===state.match)));
- const chosen=new Set(state.family),counts=Object.fromEntries(FamilyFilter.members.map(m=>[m.id,0]));
- for(const e of state.events)for(const p of FamilyFilter.unhidden(e))for(const id of FamilyFilter.people(p))counts[id]++;
+ const chosen=new Set(state.family),named=Object.fromEntries(FamilyFilter.members.map(m=>[m.id,[]]));
+ for(const e of state.events)for(const p of FamilyFilter.unhidden(e))for(const id of FamilyFilter.people(p))named[id].push(p);
  const peopleSummary=state.match==='groups'?groupSummaryText(chosen):(familyIsAll()?(state.match==='all'?'Уся родина разом':'Уся родина'):FamilyFilter.members.filter(m=>chosen.has(m.id)).map(m=>m.label).join(' + ')||'Нікого не вибрано');
  $('#filters-summary').textContent='Фільтри · '+peopleSummary+(state.place==='all'?'':' · '+Locale.content(state.place))+(state.query?' · Пошук':'');
  const groupsEl=$('#family-groups'),nonEmpty=FamilyFilter.nonEmptyGroups();
@@ -134,7 +134,7 @@ function renderFamily(list){
  const shownGroups=state.expandedGroups.size?nonEmpty.filter(g=>state.expandedGroups.has(g)):(state.match==='groups'?[]:nonEmpty);
  const shownMembers=shownGroups.flatMap(g=>FamilyFilter.groupMembers(g));
  const membersEl=$('#family-members');
- membersEl.innerHTML=shownMembers.map(m=>`<button class="family-member" data-member="${esc(m.id)}" aria-pressed="${chosen.has(m.id)}" aria-label="${esc(m.label)}" title="${esc(m.label)}: ${counts[m.id]} фото за ${esc(yearLabel(state.year))}"><span class="member-check" aria-hidden="true">${chosen.has(m.id)?'✓':'+'}</span>${esc(m.label)}<span class="member-count" aria-hidden="true">${counts[m.id]}</span></button>`).join('');
+ membersEl.innerHTML=shownMembers.map(m=>`<button class="family-member" data-member="${esc(m.id)}" aria-pressed="${chosen.has(m.id)}" aria-label="${esc(m.label)}" title="${esc(m.label)} · ${esc(yearLabel(state.year))}: ${itemCount(named[m.id])}"><span class="member-check" aria-hidden="true">${chosen.has(m.id)?'✓':'+'}</span>${esc(m.label)}<span class="member-count" aria-hidden="true">${named[m.id].length}</span></button>`).join('');
  membersEl.hidden=!shownMembers.length;
  $('#family-hint').textContent=state.match==='groups'?(state.family.length?'Фото приховується, лише коли всі позначені на ньому люди вимкнені. Фото без позначок людей залишаються видимими.':'Усі групи людей вимкнено. Показано лише фото без позначок людей.'):(!state.family.length?'Виберіть тих, кого хочете бачити в кадрі.':state.match==='all'?'Усі вибрані разом, без інших позначених членів родини. За позначками з медіатеки.':'Лише фото хоча б з однією вибраною людиною. Інші люди теж можуть бути в кадрі.');
  const modeLabel=state.match==='groups'?'За групами':state.match==='all'?'Усі разом':'Лише вибрані';

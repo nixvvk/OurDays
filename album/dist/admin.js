@@ -2492,6 +2492,7 @@ function resultPage(m,view,offset,page){
   const label=esc(resultPhotoLabel(p));
   const image=`<button type="button" class="result-photo" data-open-full aria-label="${label}"><img src="${esc(p.crop||p.thumb)}" data-full="${esc(p.full)}" loading="lazy" alt="${label}"></button>`;
   const correct=resultAction(p,i,view,name);
+  if(p.media==='video')return `<article>${videoResult(p,label)}${correct}</article>`;
   return `<article>${image}<small>${label}</small>${correct}</article>`;
  }).join('');
  const end=offset+page.photos.length;

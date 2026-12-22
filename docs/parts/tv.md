@@ -105,7 +105,7 @@ The Back key is recognised as the Samsung back key (`10009`), `XF86Back`, Escape
 | A name | Adds or removes that person. Selecting several shows photos with at least one of them. |
 | "Any selected" / "Only together" | Switches the mode. "Only together" needs the people in the photo to be exactly the selected people, with no other tagged family member. Choosing it before any name selects the whole family. |
 
-The line with the counts names photos and videos ("2 events · 8 photos, 1 video"); a card shows one number for both. The filters apply to the cards, the counts, the covers, the slideshow and "Surprise me". Reloading the page forgets them. People come from the tags in the album; a photo without tags shows only under "Everyone".
+The line with the counts names photos and videos ("2 events · 8 photos, 1 video"); a card shows one number for both. The filters apply to the cards, the counts, the covers, the slideshow and "Surprise me". Reloading the page forgets them. People come from the tags in the album; a photo or a video without tags shows only under "Everyone". When a filter takes the chosen cover away, a photo stands in for it, and a video only when no photo is left.
 
 ### Slideshow
 

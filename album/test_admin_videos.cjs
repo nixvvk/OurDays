@@ -112,3 +112,13 @@ test('without held videos nothing is shown',async()=>{
  const p=page('en',[]);await p.ctx.HeldVideos.load();assert.equal(p.box.hidden,true);assert.equal(p.panel.hidden,true);
  p.ctx.api=async()=>{throw Object.assign(Error('x'),{status:404})};await p.ctx.HeldVideos.load();
 });
+test('a video among the results of a person plays there, and loads nothing before that',()=>{
+ for(const lang of ['en','uk']){
+  const {ctx}=page(lang,[]);ctx.AlbumVideo={clock:()=>'0:08',spoken:()=>'8 s'};
+  const film=ctx.videoResult({thumb:'/a',play:'/play"',seconds:8},'2003 · Hill &lt;b&gt;');
+  assert.match(film,/<video class="result-photo" controls playsinline preload="none" poster="\/a" src="\/play&quot;"/);
+  assert.ok(film.includes(`<small>${lang==='uk'?'Відео':'Video'} 0:08 · 2003 · Hill &lt;b&gt;</small>`));
+  assert.doesNotMatch(film,/<img|data-full/);
+  assert.match(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),/if\(p\.media==='video'\)return `<article>\$\{videoResult\(p,label\)\}/);
+ }
+});

@@ -99,6 +99,14 @@ test('trips and people filter photos, counts and covers without changing the sou
  assert.strictEqual(trips.cover,'solo');
 });
 
+test('a video with the chosen person shows its event, and is the cover only without a photo',()=>{
+ const film={...photo('film'),media:'video',people:['Anna']},mia={...photo('mia'),people:['Mia']},anna={...photo('anna'),people:['Anna']};
+ const day=photos=>[{id:'day',start:'2026-03-04',cover:'mia',photos}];
+ const [alone]=visibleEvents(day([film,mia]),{},{people:['anna']});
+ assert.deepStrictEqual([alone.coverPhoto.id,alone.totalPhotos],['film',1]);
+ assert.strictEqual(visibleEvents(day([film,mia,anna]),{},{people:['anna']})[0].coverPhoto.id,'anna');
+ assert.deepStrictEqual(visibleEvents(day([{...film,people:[]},mia]),{},{people:['anna']}),[],'the name was taken away');
+});
 test('filter before stacking so a matching alternate can replace an excluded cover',()=>{
  const a={...photo('a'),people:['Ben']},b={...photo('b'),selections:['Anna']};
  const event={id:'stack',cover:'a',photos:[a,b],stacks:[{id:'one',cover:'a',photos:['a','b']}]};

@@ -92,3 +92,7 @@ const HeldVideos=(()=>{
  }
  return {load};
 })();
+// A video among the results of a person, with its label already escaped. It plays there and loads nothing before that.
+function videoResult(p,label){
+ return `<video class="result-photo" controls playsinline preload="none" poster="${esc(p.thumb)}" src="${esc(p.play)}" aria-label="${'Video'}, ${AlbumVideo.spoken(p.seconds)}, ${label}"></video><small>${'Video'} ${AlbumVideo.clock(p.seconds)} · ${label}</small>`;
+}

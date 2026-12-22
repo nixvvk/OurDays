@@ -114,8 +114,8 @@ function groupSummaryText(chosen){
 }
 function renderFamily(list){
  document.querySelectorAll('[data-match]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.match===state.match)));
- const chosen=new Set(state.family),counts=Object.fromEntries(FamilyFilter.members.map(m=>[m.id,0]));
- for(const e of state.events)for(const p of FamilyFilter.unhidden(e))for(const id of FamilyFilter.people(p))counts[id]++;
+ const chosen=new Set(state.family),named=Object.fromEntries(FamilyFilter.members.map(m=>[m.id,[]]));
+ for(const e of state.events)for(const p of FamilyFilter.unhidden(e))for(const id of FamilyFilter.people(p))named[id].push(p);
  const peopleSummary=state.match==='groups'?groupSummaryText(chosen):(familyIsAll()?(state.match==='all'?'Whole family together':'Whole family'):FamilyFilter.members.filter(m=>chosen.has(m.id)).map(m=>m.label).join(' + ')||'Nobody selected');
  $('#filters-summary').textContent='Filters · '+peopleSummary+(state.place==='all'?'':' · '+Locale.content(state.place))+(state.query?' · Search':'');
  const groupsEl=$('#family-groups'),nonEmpty=FamilyFilter.nonEmptyGroups();
@@ -134,7 +134,7 @@ function renderFamily(list){
  const shownGroups=state.expandedGroups.size?nonEmpty.filter(g=>state.expandedGroups.has(g)):(state.match==='groups'?[]:nonEmpty);
  const shownMembers=shownGroups.flatMap(g=>FamilyFilter.groupMembers(g));
  const membersEl=$('#family-members');
- membersEl.innerHTML=shownMembers.map(m=>`<button class="family-member" data-member="${esc(m.id)}" aria-pressed="${chosen.has(m.id)}" aria-label="${esc(m.label)}" title="${esc(m.label)}: ${counts[m.id]} photos in ${esc(yearLabel(state.year))}"><span class="member-check" aria-hidden="true">${chosen.has(m.id)?'✓':'+'}</span>${esc(m.label)}<span class="member-count" aria-hidden="true">${counts[m.id]}</span></button>`).join('');
+ membersEl.innerHTML=shownMembers.map(m=>`<button class="family-member" data-member="${esc(m.id)}" aria-pressed="${chosen.has(m.id)}" aria-label="${esc(m.label)}" title="${esc(m.label)} · ${esc(yearLabel(state.year))}: ${itemCount(named[m.id])}"><span class="member-check" aria-hidden="true">${chosen.has(m.id)?'✓':'+'}</span>${esc(m.label)}<span class="member-count" aria-hidden="true">${named[m.id].length}</span></button>`).join('');
  membersEl.hidden=!shownMembers.length;
  $('#family-hint').textContent=state.match==='groups'?(state.family.length?'Photos are hidden only when everyone tagged on them is turned off. Photos without people tags stay visible.':'All people groups are turned off. Only photos without people tags are shown.'):(!state.family.length?'Select the people you want to see in the photo.':state.match==='all'?'All selected people together, with no other tagged family members. Based on photo library tags.':'Only photos with at least one selected person. Other people may be present too.');
  const modeLabel=state.match==='groups'?'By groups':state.match==='all'?'All together':'Only selected';
