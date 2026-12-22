@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Preview 5 plan: the owner's decisions and weak home servers
+- **What:** The plan records the owner's decisions, the rule for photos with at least two family members, and what weak home servers need.
+- **Why:** Several people build from this plan.
+- **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** A plan only.
+- **Requested by:** maintainer. **Done by:** Claude. Reviewed by Claude, nobody else.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — A check for private data before a push, a post or a merge
 - **What:** `scripts/check-private.py` looks for the family's own words, birthdays, phone numbers and general signs such as tokens in the change, its commit messages and the whole checkout. The words stay in a file outside the repository, and a finding never prints them.
 - **Why:** The repository is public.

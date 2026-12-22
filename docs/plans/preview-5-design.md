@@ -20,16 +20,19 @@ verified: c1a00c7
 - The same video in two libraries is kept once.
 - Automatic naming in videos stays off for a person until that person passes a check on videos.
 - Docker runs the album server only. The image is for Intel and ARM computers. It fetches its models on the first start.
+- **Frames checked per video: up to 300**, so the distance stays 2 seconds in videos of up to 10 minutes.
+- **FFmpeg:** the family installs it with one command, and the Docker image uses the package of its Linux distribution, listed in the notices. The way in must stay as easy as possible: photos work without it, and setup names the exact command.
+- **Docker on Mac and Windows** cannot tell home from outside. That is accepted. The guide and the album say so plainly.
 
-## Open questions for the owner
+## Home servers can be weak
 
-| | Question | Proposal |
-|---|---|---|
-| Q1 | The sprint plan checks a frame every 2 seconds, at most 60 per video. After 2 minutes the gaps grow: in a 10-minute video they are 10 seconds, and a short private moment can be missed. | Up to 300 frames, which keeps 2 seconds up to 10 minutes. Measure the time on generated clips before deciding. |
-| Q2 | The album makes videos with `libx264`, which only FFmpeg builds under the GPL have. | On a family's computer, use the FFmpeg the family installs. In the Docker image, use the Linux distribution's package and list it in the notices. |
-| Q3 | Docker on Mac and Windows hides the real address of every phone and TV, so the album cannot tell home from outside by itself. | Accept it, say it plainly in the guide, and recommend a normal install or Linux where that check matters. |
+The album often runs on an old laptop or a small computer that does other things too. For every card:
 
-Work on Q1 starts with card P5-B4 and on Q3 with P5-K2. Neither blocks the first uploads.
+- Heavy work runs in the background, one job at a time, at low priority. It can stop at any moment and go on after a restart.
+- New photos go before videos. Browsing and the TV go before both.
+- A slow computer takes longer. It never skips a check, and an unchecked video never becomes visible.
+- Admin shows what is being done and how much is left.
+- P5-B4 measures the time and memory for one minute of video, with one processor core as well, and writes the result into its pull request.
 
 ## 1. How a video is stored
 
@@ -99,7 +102,7 @@ The album keeps the clock time as written, as for photos.
 
 ## 3. Privacy and documents
 
-- Frames: one every 2 seconds plus the frames where the scene changes. The limit is question Q1.
+- Frames: one every 2 seconds plus the frames where the scene changes. At most 300 for one video. In a longer video they are spread evenly, so the distance grows.
 - Each frame goes through the checks a photo goes through, with the same thresholds. **One frame that would hold a photo holds the video.**
 - The review shows that frame, its time and a button to play from just before it. The frame is made when somebody opens it. It is not stored.
 - When the check cannot run, the video waits. It is never let through.
