@@ -1,5 +1,7 @@
-"""The review of videos that the check of their pictures holds: list them, show the picture that held one, and let an
+"""The review of videos that wait for an administrator: list them, show the picture that held one, and let an
 administrator allow a video or set it aside. An allowed video is `ready`; `video_places.py` puts it into an event.
+
+A video waits because the check of its pictures holds it, or because nobody has said who is in it (`awaitPeople`).
 
 A decision is one step, with the receipt `details.held` in the form of a held photo: `batch` names the step and `as` is
 the status before it. `UploadStore.held_return` takes a step back, for photos and videos. The files of a video that was
@@ -24,8 +26,13 @@ except ImportError:
 
 PAGE = 12
 ASIDE_DAYS = 30                             # to undo; the page says this number too
-# A video of which nobody has said who is in it is `similar` too, but there is nothing to decide about it here.
-HELD = "status IN ('similar','document') AND json_type(details,'$.awaitPeople') IS NULL"
+# An import can ask for two family members in each video. Its videos without names wait for the names, not for a decision.
+FEW = """status='similar' AND json_type(details,'$.awaitPeople') IS NOT NULL AND
+    EXISTS(SELECT 1 FROM upload_batches b WHERE b.id=video_files.batch AND json_extract(b.payload,'$.import.minimumMembers')>1)"""
+HELD = f"status IN ('similar','document') AND NOT ({FEW})"
+# Only the names are missing: the check found nothing, and it is no copy of a hidden video. The page can add many of these at once.
+UNNAMED = """(status='similar' AND json_type(details,'$.awaitPeople') IS NOT NULL AND json_type(details,'$.likeHidden') IS NULL
+    AND coalesce(json_extract(details,'$.privacy'),'')='clear' AND coalesce(json_extract(details,'$.date'),'')!='')"""
 GONE = 'This video is no longer waiting. Refresh the page.'
 showing = threading.Lock()                  # one picture at a time: each one starts FFmpeg
 
@@ -35,11 +42,12 @@ def waiting(db):
 
 
 def listed(uploads, members, offset=0):
-    """What waits, oldest first, and the last step that can be undone."""
+    """What waits, and the last step that can be undone. What needs a careful look comes first, then the oldest."""
     with closing(uploads.connect()) as db:
         total = waiting(db)
         offset = max(0, min(offset, total - 1)) // PAGE * PAGE
-        rows = db.execute(f'SELECT id,batch,status,details FROM video_files WHERE {HELD} ORDER BY rowid LIMIT ? OFFSET ?', (PAGE, offset)).fetchall()
+        rows = db.execute(f'SELECT id,batch,status,details,{UNNAMED} unnamed FROM video_files WHERE {HELD} ORDER BY unnamed,rowid LIMIT ? OFFSET ?', (PAGE, offset)).fetchall()
+        few = db.execute(f'SELECT count(*) FROM video_files WHERE {FEW}').fetchone()[0]
         senders = {batch: uploads.import_sender(json.loads(said).get('import', {}), members) for batch in {row['batch'] for row in rows}
                    for said, in db.execute('SELECT payload FROM upload_batches WHERE id=?', (batch,))}
         last = db.execute("""SELECT json_extract(details,'$.held.batch') step,count(*) videos,sum(status!='dismissed') allowed FROM video_files
@@ -48,9 +56,9 @@ def listed(uploads, members, offset=0):
     for row in rows:
         said, base = json.loads(row['details']), f"/api/admin/held-media/{row['id']}/"
         cards.append({'id': row['id'], 'sender': senders.get(row['batch']), 'date': said.get('date', ''), 'seconds': said.get('seconds', 0),
-                      'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear', 'likeHidden': bool(said.get('likeHidden')),
+                      'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear', 'likeHidden': bool(said.get('likeHidden')), 'unnamed': bool(row['unnamed']),
                       'found': said.get('found', []), 'preview': base + 'preview', 'play': f"/api/admin/upload-media/{row['id']}/play"})
-    return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'last': dict(last) if last else None}
+    return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'few': few, 'last': dict(last) if last else None}
 
 
 def picture(uploads, ident, at):

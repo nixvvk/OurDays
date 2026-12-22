@@ -44,14 +44,16 @@ def settle(db, batch, copies):
         elif twin:
             status = 'duplicate'
             details['duplicateOf'] = twin['id']
-        elif details['asked']['recognize']:
-            status = 'similar'                      # nobody has said who is in it, so it waits, out of sight
-            details['awaitPeople'] = True
-        elif copies.get(row['id'], ('', '', False))[2] and 'held' not in details:
-            status = 'similar'                      # somebody hid this video, so its copy does not appear by itself
-            details['likeHidden'] = True
+        elif 'held' in details:
+            continue                                # an administrator allowed it: one decision is enough
         else:
-            continue
+            if details['asked']['recognize']:
+                details['awaitPeople'] = True       # nobody has said who is in it
+            if copies.get(row['id'], ('', '', False))[2]:
+                details['likeHidden'] = True        # somebody hid this video, so its copy does not appear by itself
+            if not details.keys() & {'awaitPeople', 'likeHidden'}:
+                continue
+            status = 'similar'                      # it waits for an administrator, out of sight
         if status != 'similar':
             gone.append(row['id'])
         db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', (status, json.dumps(details), row['id']))
