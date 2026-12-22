@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Videos in the MP4 of a highlight
+
+- **What:** The exported file plays the videos too, with their own sound when the highlight has no music. An export in 1080p needs about 0.8 GB of memory, where the largest step needed 2.7 GB. It runs at low priority with few threads, and waits for new photos and videos for half an hour at most in one export. 4K needs about 2 GB, and the editor says so.
+- **Why:** The file showed only a picture of each video, and an export could take the memory of a small home server.
+- **Checked:** The album, page and service tests; real exports with invented videos, with and without music. **Not checked:** A weak computer, Windows by hand, a very long show, the file in an ordinary player.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Videos in highlights
 
 - **What:** A highlight can hold videos, in the album, on the TV and in the editor. Each plays for up to 10 seconds, without its own sound when the highlight has music. At most a quarter of the items are videos, and no day leaves a show because of one.

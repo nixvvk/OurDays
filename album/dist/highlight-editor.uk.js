@@ -186,7 +186,7 @@ const HighlightEditor=(()=>{
  function stageText(r){
   if(r.state==='queued')return 'Очікує початку';
   if(r.stage==='photos')return r.steps?`Готуємо фото · ${Number(r.step)||0}/${Number(r.steps)}`:'Готуємо фото';
-  return {video:'Створюємо відео',music:'Додаємо музику',finish:'Завершуємо файл'}[r.stage]||'';
+  return {waiting:'Чекаємо, поки додаються нові фото й відео',video:'Створюємо відео',music:'Додаємо музику',finish:'Завершуємо файл'}[r.stage]||'';
  }
  function timeLeft(r){
   const p=Number(r.progress)||0,now=Date.now();
@@ -215,7 +215,7 @@ const HighlightEditor=(()=>{
      ${render.download?`<a href="${base}/${encodeURIComponent(h.id)}/video" download>Завантажити відео</a>`:''}
      ${render.state==='done'&&render.download&&h.state==='approved'?'<p class="muted hl-ready">Відео готове: завантажте його або перегляньте добірку на телевізорі.</p>':''}
      ${render.bytes||render.state==='done'||render.state==='stale'?button('delete-video','Видалити відео'):''}`}
-   </div></section>`;
+   </div>${busy?'':'<p class="muted">Для 4K потрібно близько 2 ГБ вільної пам’яті на комп’ютері з альбомом.</p>'}</section>`;
  }
  function poll(h){
   clearTimeout(timer);
