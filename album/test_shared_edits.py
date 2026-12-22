@@ -421,7 +421,7 @@ class VersionTests(unittest.TestCase):
 
 class SharedEditsTests(unittest.TestCase):
  def setUp(self):
-  self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.root=Path(self.tmp.name);(self.root/'assets').mkdir();(self.root/'index.html').write_text('<html data-album-url="/assets/index.json">',encoding='utf-8');(self.root/'assets/index.json').write_text(json.dumps({'years':[{'url':'/assets/year.json'}],'eventRedirects':{'old':{'id':'event','year':'2020'}}}),encoding='utf-8');(self.root/'assets/year.json').write_text(json.dumps({'events':[{'id':'event','photos':[{'id':'photo-1'},{'id':'photo-2'}]}]}),encoding='utf-8');self.server=serve(self.root,self.root/'edits.sqlite3',0);self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
+  self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.root=Path(self.tmp.name);(self.root/'assets').mkdir();(self.root/'index.html').write_text('<html data-album-url="/assets/index.json">',encoding='utf-8');(self.root/'assets/index.json').write_text(json.dumps({'years':[{'url':'/assets/year.json'}],'eventRedirects':{'old':{'id':'event','year':'2020'}}}),encoding='utf-8');(self.root/'assets/year.json').write_text(json.dumps({'events':[{'id':'event','photos':[{'id':'photo-1'},{'id':'photo-2'}]}]}),encoding='utf-8');self.server=serve(self.root,self.root/'edits.sqlite3',0);self.thread=threading.Thread(target=self.server.serve_forever,args=(.02,),daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
  def tearDown(self):self.server.shutdown();self.server.server_close();self.thread.join();self.tmp.cleanup()
  def request(self,path,payload=None,headers=None):
   headers=dict(headers or ({'Content-Type':'application/json'} if payload is not None else {}))
@@ -990,7 +990,7 @@ class N6ProxyBackupAndDispatchRecoveryTests(unittest.TestCase):
   server.uploads.rebuild_index()
   with server.store.connect() as db:
    db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',('anna','Anna',shared_edits.hash_password('made-up pass 42',rounds=100000),shared_edits.now(),shared_edits.now()))
-  thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+  thread=threading.Thread(target=server.serve_forever,args=(.02,),daemon=True);thread.start()
   self.addCleanup(lambda:(server.shutdown(),server.server_close(),server.uploads.close(),thread.join()))
   port=server.server_address[1]
 
@@ -1058,7 +1058,7 @@ class N6ProxyBackupAndDispatchRecoveryTests(unittest.TestCase):
   server.uploads.finish_in_background=server.admin.import_finish
   with server.store.connect() as db:
    db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',('anna','Anna',shared_edits.hash_password('made-up pass 42',rounds=100000),shared_edits.now(),shared_edits.now()))
-  thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+  thread=threading.Thread(target=server.serve_forever,args=(.02,),daemon=True);thread.start()
   self.addCleanup(lambda:(server.shutdown(),server.server_close(),server.uploads.close(),thread.join()))
   port=server.server_address[1]
 

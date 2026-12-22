@@ -31,7 +31,7 @@ class HomeAlbumTests(unittest.TestCase):
   self.tmp.cleanup()
  def start(self,family=FAMILY,**options):
   options={'this_computer_only':True,'document_check':lambda path:{'suspected':False,'reason':''},**options}
-  server,facts=home_album.build(self.folder,family,port=0,**options);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+  server,facts=home_album.build(self.folder,family,port=0,**options);thread=threading.Thread(target=server.serve_forever,args=(.02,),daemon=True);thread.start()
   self.servers.append((server,thread));return server,facts
  def stop(self,server,thread):
   server.shutdown();server.server_close();server.uploads.close();thread.join()

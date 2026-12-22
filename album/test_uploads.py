@@ -843,7 +843,7 @@ class UploadTests(unittest.TestCase):
 class HTTPUploadTests(unittest.TestCase):
  def setUp(self):
   UploadTests.setUp(self)
-  self.server=serve(self.web,self.root/'api.sqlite3',0,uploads=True);without_text_reader(self.server.uploads);self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
+  self.server=serve(self.web,self.root/'api.sqlite3',0,uploads=True);without_text_reader(self.server.uploads);self.thread=threading.Thread(target=self.server.serve_forever,args=(.02,),daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
  def tearDown(self):
   self.server.shutdown();self.server.server_close();self.server.uploads.close();self.thread.join();UploadTests.tearDown(self)
  def req(self,path,payload=None,body=None,headers=None):
@@ -1204,7 +1204,7 @@ class TripRuleHTTPTests(unittest.TestCase):
  def setUp(self):
   TripRuleTests.setUp(self);self.store.close()
   self.server=serve(self.web,self.db,0,uploads=True);self.store=without_text_reader(self.server.uploads);self.store.rebuild_index()
-  self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
+  self.thread=threading.Thread(target=self.server.serve_forever,args=(.02,),daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1])
  def tearDown(self):self.server.shutdown();self.server.server_close();self.store.close();self.thread.join();self.tmp.cleanup()
  req=HTTPUploadTests.req;add=TripRuleTests.add;upload=TripRuleTests.upload;event=TripRuleTests.event
  def test_refusal_names_the_photos_and_nothing_public_tells_where_home_is(self):

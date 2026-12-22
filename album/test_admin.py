@@ -270,7 +270,7 @@ class AdminBase(unittest.TestCase):
   events=[{'id':'event','title':'Summer','place':'Sea','start':'2020-05-01','end':'2020-05-03','cover':'photo-a','photos':photos}]+self.extra_events(photos)
   (self.root/'assets/year.json').write_text(json.dumps({'events':events}),encoding='utf-8')
   self.password_file=self.root/'admin-password';self.password_file.write_text('# admin\n'+hash_password(PASSWORD,rounds=100000)+'\n',encoding='utf-8')
-  self.server=serve(self.root,self.root/'edits.sqlite3',0,uploads=self.uploads,admin_password_file=self.password_file,rehearsal=self.rehearsal);self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1]);self.cookie=''
+  self.server=serve(self.root,self.root/'edits.sqlite3',0,uploads=self.uploads,admin_password_file=self.password_file,rehearsal=self.rehearsal);self.thread=threading.Thread(target=self.server.serve_forever,args=(.02,),daemon=True);self.thread.start();self.url='http://127.0.0.1:'+str(self.server.server_address[1]);self.cookie=''
  def tearDown(self):
   if getattr(self.server,'uploads',None):self.server.uploads.close()
   self.server.shutdown();self.server.server_close();self.thread.join();self.tmp.cleanup()
@@ -10725,7 +10725,7 @@ class BackupTests(AdminBase):
    (fresh/'index.html').write_text('<html data-album-url="'+selector+'">',encoding='utf-8')
    shutil.copy(self.copy()/'database'/marker['database'],fresh/'edits.sqlite3')
    shutil.copytree(self.copy()/'uploads/images',fresh/'uploads/images');shutil.copytree(self.copy()/'uploads/originals',fresh/'uploads/originals');shutil.copytree(self.copy()/'site/media',fresh/'media');shutil.copytree(self.copy()/'site/assets',fresh/'assets')
-   server=serve(fresh,fresh/'edits.sqlite3',0,uploads=True);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+   server=serve(fresh,fresh/'edits.sqlite3',0,uploads=True);thread=threading.Thread(target=server.serve_forever,args=(.02,),daemon=True);thread.start()
    try:
     base='http://127.0.0.1:'+str(server.server_address[1]);self.assertEqual(album(base),original)
     for size in ('full','preview','thumb'):self.assertEqual(urllib.request.urlopen(base+'/api/upload-media/'+kept.removeprefix('upload-')+'/'+size).status,200)

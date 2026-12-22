@@ -98,7 +98,7 @@ class RestoreGuideTests(unittest.TestCase):
             catalog=catalog,
             document_check=lambda p: {'suspected': False, 'reason': ''},
         )
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(target=server.serve_forever, args=(.02,), daemon=True)
         thread.start()
         self.servers.append((server, thread))
         return server, facts
