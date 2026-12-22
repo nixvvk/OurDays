@@ -109,8 +109,8 @@ struct VideoRules: View {
                 Text(previewText("Photo name rules cannot filter videos on this Mac. The album checks videos privately. Review the date range before sharing.",
                                  "Правила імен для фото не фільтрують відео на цьому Mac. Альбом перевірить відео приватно. Перегляньте період перед надсиланням."))
                 Text(model.policy.minimum > 1
-                     ? previewText("The album cannot name people in videos yet, so these videos wait in the album. An administrator can add them by hand in “Videos to check”: choose “Show them”.",
-                                   "Альбом поки не вміє розпізнавати людей на відео, тому ці відео чекатимуть в альбомі. Адміністратор може додати їх вручну в розділі «Відео для перевірки»: натисніть «Показати їх».")
+                     ? previewText("These videos wait in the album until an administrator names two people in them, in People & pets under “Faces in videos”. An administrator can also add them by hand in “Videos to check”: choose “Show them”.",
+                                   "Ці відео чекатимуть в альбомі, доки адміністратор не назве на них двох людей: «Люди й тварини», розділ «Обличчя у відео». Адміністратор може й додати їх вручну в розділі «Відео для перевірки»: натисніть «Показати їх».")
                      : previewText("Videos then wait in the album under “Videos to check”. An administrator adds them there.",
                                    "Потім відео чекатимуть в альбомі в розділі «Відео для перевірки». Їх додає там адміністратор."))
                 Toggle(previewText("I’ve checked which videos may be sent", "Я перевірив, які відео можна надсилати"), isOn: $model.videoConsent)

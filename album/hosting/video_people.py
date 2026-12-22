@@ -278,6 +278,16 @@ def names_for(db, video):
     return sorted(names)
 
 
+def origins(db):
+    """{(photo id, member): was it an administrator} for the names that come from faces in videos."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_face'").fetchone():
+        return {}
+    names = {('upload-' + video, automatic(db, face)): False for face, video in db.execute(
+        'SELECT DISTINCT d.face,f.video FROM video_draw d JOIN video_face f ON f.id=d.face WHERE f.member IS NULL AND NOT f.aside')}
+    names.update({('upload-' + video, member): True for video, member in db.execute('SELECT video,member FROM video_face WHERE member IS NOT NULL')})
+    return {key: sure for key, sure in names.items() if key[1]}
+
+
 def dated(db, video):
     return bool(db.execute("SELECT 1 FROM video_files WHERE id=? AND coalesce(json_extract(details,'$.date'),'')!=''", (video,)).fetchone())
 
