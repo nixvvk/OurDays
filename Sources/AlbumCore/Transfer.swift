@@ -80,6 +80,7 @@ public struct PendingBatch: Codable, Equatable, Sendable {
     var received = Set<String>()
     var skipped = Set<String>()
     var unavailable = 0
+    var minimumMembers: Int?
 }
 
 func transferText(_ english: String, _ ukrainian: String) -> String {
@@ -117,10 +118,14 @@ extension AlbumClient {
         return limits
     }
 
-    func create(_ library: String, source: String, sender: String?) async throws -> String {
+    func create(_ library: String, source: String, sender: String?, minimumMembers: Int?) async throws -> String {
         struct Created: Decodable { let id: String }
-        var batch = ["source": source, "library": library]
-        batch["sender"] = sender
+        struct Batch: Encodable {
+            let source, library: String
+            let sender: String?
+            let minimumMembers: Int?
+        }
+        let batch = Batch(source: source, library: library, sender: sender, minimumMembers: minimumMembers)
         let body = try JSONEncoder().encode(batch)
         let id = try decode(Created.self, await request("import/batches", body: body, expected: 201)).id
         guard id.count == 32, id.allSatisfy(\.isHexDigit) else { throw TransferError.contract }
@@ -209,8 +214,16 @@ public struct Transfer {
         }
         let current = try await retrying { _ in try await client.info() }
         guard current.sameDestination(as: expected) else { throw TransferError.changed }
+        let minimum: Int? = history.policy.minimum == 2 && current.minimumMembers == true
+            && expected.minimumMembers == true ? 2 : nil
+        if let pending = history.pending, pending.minimumMembers != minimum,
+           pending.items.contains(where: { $0.recognize == true }) {
+            // A batch already opened under a different rule cannot be upgraded in place.
+            throw TransferError.changed
+        }
         if shots.contains(where: history.policy.recognizeOnAlbum) &&
-            (current.unlabelledImport != true || expected.unlabelledImport != true) {
+            (current.unlabelledImport != true || expected.unlabelledImport != true ||
+             (history.policy.minimum == 2 && minimum == nil)) {
             throw TransferError.recognitionUnavailable
         }
         if current.petScanReview != true && shots.contains(where: history.policy.needsPetReview) {
@@ -274,7 +287,9 @@ public struct Transfer {
         while !work.isEmpty {
             try Task.checkCancellation()
             let items = Array(work.prefix(limits.maxBatch))
-            let pending = PendingBatch(id: try await client.create(history.library, source: history.source, sender: history.sender(for: expected)), items: items)
+            let id = try await client.create(history.library, source: history.source,
+                                             sender: history.sender(for: expected), minimumMembers: minimum)
+            let pending = PendingBatch(id: id, items: items, minimumMembers: minimum)
             history.pending = pending
             try store.save(history)
             try await upload(pending, lookup, limits)
@@ -330,7 +345,7 @@ public struct Transfer {
                 return receipt?.revision != item.revision || receipt?.result != .failed
             }.count
             next = PendingBatch(id: batch.id, items: kept, received: remote,
-                                skipped: skipped, unavailable: unavailable)
+                                skipped: skipped, unavailable: unavailable, minimumMembers: batch.minimumMembers)
         }
         history.pending = next
         try store.save(history)

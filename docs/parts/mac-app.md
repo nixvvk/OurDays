@@ -133,7 +133,8 @@ An ordinary preview checks what the album knows from this particular library. An
 
 Details:
 
-- "Included people per photo" is "At least one" or "At least two". "At least two" needs two distinct selected members, including at most one permitted pet. If a repair leaves too few cards, the minimum stays at two. Include another person or explicitly select "At least one" in Rules before previewing.
+- **Included people per photo** comes first in Rules. Choose **At least one** or **At least two**. History remembers your choice even when you turn **Include photos without names** on or off. For named photos, **At least two** requires two distinct selected members, including at most one permitted pet. If a repair leaves too few cards, the minimum stays at two.
+- For photos without names, connect in Rules. If the album advertises `minimumMembers`, the app sends `minimumMembers: 2` when you choose **At least two**. These photos stay private in **Sort imports** until two different people are named or an administrator adds them. Pets do not count for this check. Older albums receive no new field and no unnamed photos with this rule. The app explains why. You can still import qualifying named photos or choose **At least one**.
 - Unnamed faces never block and never count. A photo with an unnamed face is selected if the named rules pass. The preview shows how many selected photos contain unnamed faces.
 - **My pets** starts on. Only selected pet cards count. Vision runs only with a separate opt-in for pictures without pet cards whose selection could change. Unknown results add nothing. A permitted pet alone qualifies only at minimum one.
 - "Only together" needs another selected member or an allowed pet. If a label is missing, check up to 12 random skipped examples locally, correct the labels in Photos and refresh. Skipped examples stay on this computer.
