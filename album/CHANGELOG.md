@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The album takes videos from import apps
+- **What:** The album tells import apps that it takes videos. It needs FFmpeg and the local privacy check for that; without one of them it says which is missing, and photos work as before. FFmpeg is checked when the album starts, so an app does not wait for it.
+- **Why:** The parts are ready: receiving, checking the pictures, the review, events, backup and playing on the web.
+- **Checked:** the suites. Two invented clips were sent to the demo album in the way of an import app, placed and played in Chrome, with a stand-in for the privacy check. **Not checked:** a real import app (the Mac app is in review, the Windows app has not begun), videos from real phones, a weak computer. The TV shows the first picture of a video until its own part is done.
+- **Requested by:** owner. **Done by:** Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The web album plays videos
 - **What:** A video has a play sign with its length in an event, in "On this day" and among the favourites. The photo viewer plays it with the browser's own controls. Nothing is loaded before somebody presses play, and leaving the video ends its transfer. The download button saves the copy for watching.
 - **Why:** The page showed only the first picture of a video.
