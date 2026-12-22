@@ -237,7 +237,7 @@ Results has the video check of each person: the answers so far, the videos that 
 
 Keep at least two examples from different videos for each person you want to check. A video without a usable face stays private.
 
-In Results, start a [separate video check](recognition.md#video-tracks) for a person when enough new matches are available. Answer Yes, No or Not sure. A passed photo check never turns on video names. After a successful video check, turn on names for that person if you want to use them on the checked group. You can turn them off again. Changing teaching examples resets video checks.
+In Results, start a [separate video check](recognition.md#video-tracks) for a person when enough new matches are available. Answer Yes, No or Not sure. A passed photo check never turns on video names. After a successful video check, turn on names for that person if you want to use them on the checked group. You can turn them off again. Taking back a name that a check learned from ends that check. A name that is added later does not.
 
 In **Videos to add**, **Add this video to the album** shows all saved names for confirmation. A video without a day is not listed there: **Videos to check** in Sort imports asks for the day. A video that is allowed there also gets its saved names. For an import that requires two people, saving the second distinct name sends the video straight to event placement. Repeated appearances of one person count once. Teaching examples stay with their videos after placement.
 

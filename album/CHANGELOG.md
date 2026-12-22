@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — A guide for families: videos in the album
+
+- **What:** One page says what the album does with a video, what it needs, how to send videos, how long it takes, how to check them and name people, what a backup holds, and what does not work yet.
+- **Why:** No guide explained videos.
+- **Checked:** Every number and the words of the buttons against the docs. **Not checked:** the steps by somebody who has never seen the album.
+- **Requested by:** owner. **Done by:** od-geminy, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-23 — The album suggests who is in a video
 
 - **What:** A face in a video can have the question whether it is the right person, with one button for yes. The album compares it with the confirmed faces of photos and other videos. Two people who look alike give no suggestion, and nobody is suggested before their birth. A suggestion is never a name. It is found in the background, after the photos.
