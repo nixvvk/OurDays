@@ -486,6 +486,12 @@ class HomeAlbumTests(unittest.TestCase):
   status,body,_=request('/api/admin/ready',Cookie=cookie.split(';')[0])
   self.assertEqual(status,200)
   self.assertEqual(json.loads(body)['points'][1],{'id':'secure','state':'done'})
+  import time
+  self.assertGreater(server.admin.certificate_ends,time.time()+31*86400)
+  for days,state in ((31,'done'),(29,'needs')):
+   server.admin.certificate_ends=time.time()+days*86400
+   point=json.loads(request('/api/admin/ready',Cookie=cookie.split(';')[0])[1])['points'][1]
+   self.assertEqual((point['state'],'expires' in point),(state,state=='needs'))
   with self.assertRaises((OSError,http.client.HTTPException)):self.get(server,'/api/health')
   checker=[sys.executable,str(home_album.ROOT.parent/'scripts/check-install.py'),facts['here']]
   self.assertEqual(subprocess.run(checker+['--ca-file',str(certs/'ca.crt')],capture_output=True,timeout=60).returncode,0)

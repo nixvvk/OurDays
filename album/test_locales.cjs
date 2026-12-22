@@ -1930,6 +1930,9 @@ for(const lang of ['en','uk']){
   const secureRow=list.children.find(li=>li.dataset.readyId==='secure');
   assert.equal(secureRow.children[1].children[1].href,'/https-guide.txt');
   assert.equal(secureRow.children[1].children[1].target,'_blank');
+  const renew=ctx.normalizeReady({points:[{id:'secure',state:'needs',expires:'2030-07-14T12:00:00+00:00'}]})[1];
+  assert.match(ctx.readyInfo(renew).needs,lang==='uk'?/^Оновіть сертифікат HTTPS до .*2030/:/^Renew the HTTPS certificate by .*2030/);
+  assert.equal(ctx.normalizeReady({points:[{id:'secure',state:'needs',expires:'soon'}]})[1].expires,undefined);
   // Missing point (originals) renders as unknown, not done.
   const origRow=list.children.find(li=>li.dataset.readyId==='originals');
   assert.equal(origRow.dataset.readyState,'unknown');

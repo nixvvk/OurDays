@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Administrators stay signed in through a restart
+- **What:** A sign-in lasts 12 hours, also when the album restarts. A sign-out, a new password, a removed account and a restored backup end it. "Is everything ready?" reminds 30 days before the certificate of the album ends.
+- **Why:** Every restart signed all administrators out, and an expired certificate cut a family off without a warning.
+- **Checked:** All album, page, service, installer and reader tests on the exact combined result on a Mac, and the scan for private data. A made-up album that was killed and started again: the sign-in stayed, and after a sign-out the old cookie was refused. **Not checked:** Windows by hand, and the reminder in a real browser.
+- **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — A home at 0,0 is refused
 - **What:** A home at 0,0 is refused in a new album and in "Events & trips". An album that already has one still starts.
 - **Why:** 0,0 is what stays in a settings file when nobody filled in the home. It turns nearly every photo into a trip.

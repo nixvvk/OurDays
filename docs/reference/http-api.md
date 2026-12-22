@@ -81,9 +81,9 @@ Every request, `GET` or `POST`, is checked first by `Handler.allowed`.
 ### Sign-in cookie
 
 - `POST /api/admin/login` sets `album_admin=<token>` with `Path=/api/admin/`, `HttpOnly`, `SameSite=Strict` and `Max-Age=43200` (12 hours). `Secure` is added when the album serves HTTPS or the request has `X-Forwarded-Proto: https`.
-- The token is random (32 bytes). The service keeps only its SHA-256 hash, in memory. A restart ends every session.
+- The token is random (32 bytes). The service keeps only its SHA-256 hash. A named sign-in goes on after a restart, until its 12 hours are over ([the sign-ins file](data-model.md)). A sign-in with the shared setup password is kept in memory only and ends with a restart.
 - The cookie is sent only to paths under `/api/admin/`. Every administrator answer carries `X-Robots-Tag: noindex, nofollow`.
-- Changing a password ends the administrator's other sessions. Adding the first named administrator ends all sessions.
+- Changing a password ends the administrator's other sessions. A password set with `add-admin` in the terminal ends all of them, also while the album runs. Removing an account ends its sessions, and restoring a backup ends every session. Adding the first named administrator ends all sessions.
 
 ### Rate limits
 
@@ -625,7 +625,7 @@ Request `{"name", "group"?}`. The group defaults to `relatives`. Adds a person w
 
 #### GET /api/admin/ready
 
-Requires an administrator session. Returns ten points in the order shown (`signIn`, `secure`, `space`, `backupDisk`, `restoreCheck`, `waiting`, `originals`, `documents`, `privacy`, `faces`). An older service can return nine points (omitting `faces`) or `404`. When pictures of the first archive could not be read, `archive` with state `needs` and a `count` follows `originals`.
+Requires an administrator session. Returns ten points in the order shown (`signIn`, `secure`, `space`, `backupDisk`, `restoreCheck`, `waiting`, `originals`, `documents`, `privacy`, `faces`). An older service can return nine points (omitting `faces`) or `404`. When pictures of the first archive could not be read, `archive` with state `needs` and a `count` follows `originals`. From 30 days before the end of the certificate that the album itself serves, `secure` is `needs` and has `expires`, a UTC time such as `2030-07-14T12:00:00+00:00`. Behind a proxy there is no `expires`: the proxy looks after its own certificate.
 
 ```json
 {"points":[{"id":"signIn","state":"done"},{"id":"secure","state":"done"},{"id":"space","state":"done"},{"id":"backupDisk","state":"done"},{"id":"restoreCheck","state":"done","at":"2026-03-20T14:00:00+00:00"},{"id":"waiting","state":"needs","count":2},{"id":"originals","state":"done","count":0},{"id":"documents","state":"done"},{"id":"privacy","state":"done"},{"id":"faces","state":"done"}]}

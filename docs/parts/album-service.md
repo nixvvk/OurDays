@@ -3,7 +3,7 @@ title: The album service
 summary: What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
 type: part
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
 verified: bdb664e
 ---
 
@@ -135,7 +135,7 @@ A photo deleted for good is listed in `admin_purged` and stays hidden wherever i
 - `Store.lock` guards settings writes. `Admin.lock` guards sessions and the wrong-password list. `PeopleReview.lock` guards the face review and the family list. `Backup.lock` is taken without waiting: a second run is refused ("A backup is already running"). `Admin.download_lock` guards the prepared downloads. `PrivacyGate.lock` makes one image go through the child process at a time.
 - Stale pages are detected by version numbers rather than by locks: an event `revision`, the `revision` token of the people review and the cover review, the `ticket` of the held list, and a fingerprint of the stack and decision tables checked before the compaction writes. A mismatch answers `409`.
 - Caches in memory (hidden ids, favourites, held list, look-alike groups, learned model, focus points) are keyed by a fingerprint of the tables they depend on, and are rebuilt when it changes.
-- Sessions are in memory only. A restart signs everyone out.
+- Named sign-ins are in memory and in a small file beside the database (`sign_ins.py`), so a restart keeps them. Each request compares the sign-in with the account as it is now. `SignIns.lock` guards them. The file is only a convenience: what cannot be written is removed, and a sign-in with the shared setup password is never in it.
 - The database is opened with a wait of 10 seconds (`Store`) or 30 seconds (`UploadStore`) for a lock. `opened()` closes a connection at the end of its block, so Windows can move the file.
 
 ### Security model
@@ -263,7 +263,7 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Tests that cover it
 
-From `album/`: `python3 -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_setup_code test_https_client test_config`.
+From `album/`: `python3 -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_setup_code test_sign_ins test_https_client test_config`.
 
 - `test_shared_edits.py`: schema steps and refusal of a newer database, event saves and versions, health, the certificate route.
 - `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, backup and restore, favourites, downloads, originals, focus points, archive fold.

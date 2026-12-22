@@ -164,7 +164,7 @@ The "Just for us" link in the album's header, signed in as the administrator fro
 - add other administrators and change passwords;
 - set a **backup folder**: another disk or a network folder that this computer has connected, which only your family can open. Do this early.
 
-Administrators sign in again after every restart of the album.
+A sign-in lasts 12 hours, also when the album restarts.
 
 For details on face suggestions and grouped private confirmation, see [People review setup](recognition/README.md#enable-grouped-review-on-a-home-album).
 
@@ -210,7 +210,7 @@ For a standalone album, keep the same Python environment, folder, family file an
 4. Verify the public copy with `openssl x509 -in ca.crt -noout -fingerprint -sha256`. Compare the hexadecimal digits, ignoring separators. On a Mac use [Keychain Access](https://support.apple.com/guide/keychain-access/change-the-trust-settings-of-a-certificate-kyca11871/mac) and allow SSL trust for this certificate. On iPhone or iPad follow [Apple's profile and trust instructions](https://support.apple.com/en-us/102390). On Windows import into the [current user's Trusted Root Certification Authorities](https://learn.microsoft.com/en-us/powershell/module/pki/import-certificate) only with that user's approval. On Linux use the browser's certificate authorities settings or your distribution's trust manager. Some TVs and apps cannot install a private CA. Check on the actual device before switching it. There is no HTTP fallback.
 5. Open the full printed **https** address including its port. Check sign-in, a photo and the TV page. Update importer addresses after finishing any active batches. Browser state can change with the address. From the repository root, `python3 scripts/check-install.py https://pictures.local:8770 --ca-file /path/to/ca.crt` checks the verified CA for that command only. The existing `/api/tls/ca` route can supply the public certificate over a connection already trusted.
 
-**Renewal is manual.** The server certificate lasts 365 days. Plan time before expiry. For a new name, a changed IP used in the certificate, or renewal, stop the server. Run the same command once with `--https --renew-https` and the desired address. Verify the new fingerprint, replace device trust and remove the previous CA from each device. Omit `--renew-https` on every ordinary restart. Keep the prior private folder safe for recovery and retire it after verification. An album backup does not include TLS keys. A fresh restore needs a new certificate and trust step unless you separately restore the protected identity folder.
+**Renewal is manual.** The server certificate lasts 365 days. Plan time before expiry: from 30 days before, **Admin → Is everything ready?** shows the date. For a new name, a changed IP used in the certificate, or renewal, stop the server. Run the same command once with `--https --renew-https` and the desired address. Verify the new fingerprint, replace device trust and remove the previous CA from each device. Omit `--renew-https` on every ordinary restart. Keep the prior private folder safe for recovery and retire it after verification. An album backup does not include TLS keys. A fresh restore needs a new certificate and trust step unless you separately restore the protected identity folder.
 
 ## Limits of this setup
 
