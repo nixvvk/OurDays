@@ -40,7 +40,7 @@ Choose where you want to start:
 
 | Path | Best for | Where to go |
 | --- | --- | --- |
-| **1. Set up a home server** | Installing a lasting family album on a Mac, Linux PC or Windows PC (choose automatic startup vs. manual terminal launch **before** creating the album folder) | Automatic sign-in/boot service: [`docs/Home-service.md`](docs/Home-service.md)<br>Foreground terminal launch: [`album/SETUP.md`](album/SETUP.md)<br>Guided setup with an AI assistant: [`docs/Agent-setup.md`](docs/Agent-setup.md) |
+| **1. Set up a home server** | Installing a lasting family album on a Mac, Linux PC or Windows PC (choose automatic startup vs. manual terminal launch **before** creating the album folder) | Automatic sign-in/boot service: [`docs/Home-service.md`](docs/Home-service.md)<br>Foreground terminal launch: [`album/SETUP.md`](album/SETUP.md)<br>In a container: [`docs/guides/docker.md`](docs/guides/docker.md)<br>Guided setup with an AI assistant: [`docs/Agent-setup.md`](docs/Agent-setup.md) |
 | **2. Import photos from Mac or Windows** | Selecting people, excluding bystanders or private rules, previewing counts and transferring photos to your home server | macOS importer (Apple Photos, Takeout, folders): [`docs/parts/mac-app.md`](docs/parts/mac-app.md)<br>Windows importer (Takeout ZIPs/folders, folders): [`docs/parts/windows-app.md`](docs/parts/windows-app.md) · [`windows/README.md`](windows/README.md)<br>Exporting from Google Photos: [`docs/guides/google-takeout.md`](docs/guides/google-takeout.md) |
 | **3. Explore architecture & docs** | Understanding every user flow, component boundary, HTTP route, SQLite table and design decision | Documentation index: [`docs/README.md`](docs/README.md)<br>Function catalogue: [`docs/features.md`](docs/features.md)<br>Compact index for AI assistants: [`docs/llms.txt`](docs/llms.txt) |
 
@@ -136,8 +136,8 @@ See [`docs/reference/checks.md`](docs/reference/checks.md) for the complete test
 
 ## FAQ
 
-**Why is Docker not required?**
-Our Days is built for an ordinary home computer owned by a family, without requiring root daemons, container bridge networking on home Wi-Fi, or volume permission troubleshooting. The album service needs only Python 3.12+ and two base image wheels (`Pillow` and `pillow-heif`), and [`scripts/album-service.py`](docs/Home-service.md) registers a native per-user startup job (`launchd` on macOS, `systemd --user` on Linux, Task Scheduler on Windows) with verified rollback on updates.
+**Can I run it in Docker?**
+Yes. `docker compose up -d` starts an album on Linux, a Mac or a Windows PC with an Intel, AMD or ARM processor: see [Our Days in Docker](docs/guides/docker.md). You do not need Docker, though. On an ordinary Mac or PC the [automatic start](docs/Home-service.md) is simpler: it uses the computer's own Python, starts with your sign-in, and goes back by itself when an update fails. In Docker on a Mac or a PC the album also cannot be sure that a caller is at home, so there the rule matters even more: never forward its port.
 
 **What downloads during `setup_readers.py`, and is runtime really 100% offline?**
 Only the one-time setup step (`album/setup_readers.py`, also called by `scripts/album-service.py install` and `update`) contacts PyPI and Hugging Face over HTTPS to download pinned wheels and four SHA-256-verified models (~660 MB total: OpenCV YuNet, OpenCV SFace, Xenova CLIP ViT-B/32, and NudeNet `320n.onnx`) into `~/.ourdays-readers`. Once setup finishes, the server and reader subprocesses run with `HF_HUB_OFFLINE=1` and `ORT_DISABLE_TELEMETRY=1` and never make outbound network calls. Passing `--manual-readers` skips all model downloads and installs only the two base image wheels.

@@ -285,6 +285,7 @@ class ImageTests(unittest.TestCase):
         for promise in ("read_only: true", "init: true", "cap_drop:\n- ALL", "- no-new-privileges:true",
                         "create_host_path: false"):
             self.assertIn(promise, text)
+        self.assertIn('- type: bind\nsource: "${OURDAYS_BACKUP:-./backup}"\ntarget: /data/backup', text)     # nobody edits this file
         for refused in ("privileged: true", "network_mode", "docker.sock", "cap_add"):
             self.assertNotIn(refused, text)
 
