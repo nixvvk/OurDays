@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The roadmap has six milestones
+- **What:** `docs/roadmap.md` says what comes after Preview 5: first families, phone apps, TVs and other homes, and a hosted album.
+- **Why:** The issues and milestones on GitHub needed one page that explains them.
+- **Checked:** Together with the other changes of this batch: 807 album tests, 247 page tests, 40 service tests, 84 recognition tests, the fictional weekend with Chrome, 1,001 resumed uploads, the Mac build with its import and signing checks, and the documentation check. The owner's private words are not in it. **Not checked:** Dates: the page gives none.
+- **Requested by:** maintainer. **Done by:** Claude. Nobody else reviewed it.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Large source files stop growing
 - **What:** A source file has at most 1,000 lines and 64 KB. The 15 larger ones have a ceiling of their own in `scripts/size-limits.txt`, with a little room for fixes. `check-size.py` runs on every pull request that changes source files.
 - **Why:** Reading one of the largest files costs an agent about 90,000 tokens, and two people often change the same file.
