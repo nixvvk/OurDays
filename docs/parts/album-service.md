@@ -3,7 +3,7 @@ title: The album service
 summary: What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
 type: part
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
 verified: bdb664e
 ---
 
@@ -11,7 +11,7 @@ verified: bdb664e
 
 The album service is one Python process that holds everything the family changes: edits to events, uploaded photos, favourites, administrators, backups and decisions. It answers the album pages, the upload page, import apps, the admin page and the TV view through an HTTP API on the home network.
 
-The service uses `album/hosting/shared_edits.py` (edits, admin, backup, downloads, the HTTP handler), `album/hosting/import_update.py` (private comparison and reversible name updates) and `album/hosting/uploads.py` (receiving, checking and publishing uploaded photos). The routes are listed in [the HTTP API](../reference/http-api.md). The tables are listed in [the data model](../reference/data-model.md).
+The service uses `album/hosting/shared_edits.py` (edits, admin, downloads, the HTTP handler), `album/hosting/backup.py` (the backup), `album/hosting/import_update.py` (private comparison and reversible name updates) and `album/hosting/uploads.py` (receiving, checking and publishing uploaded photos). The routes are listed in [the HTTP API](../reference/http-api.md). The tables are listed in [the data model](../reference/data-model.md).
 
 ## Choosing the family address
 
@@ -53,7 +53,7 @@ The service uses `album/hosting/shared_edits.py` (edits, admin, backup, download
 | `server.uploads` | `UploadStore` | `uploads.py` | Uploaded files, their checks, events made by uploads, the merge of everything into events. Runs the background worker. Present only when started with uploads. |
 | `server.admin` | `Admin` | `shared_edits.py` | Everything behind `/api/admin/`, and favourites and downloads. Holds sign-in sessions. |
 | `admin.people` | `PeopleReview` | `shared_edits.py` | The review of faces: suggestions, rounds and checks, built from the face index and the saved answers. |
-| `server.backup` | `Backup` | `shared_edits.py` | The second copy of the album, its settings and its daily run. |
+| `server.backup` | `Backup` | `backup.py` | The second copy of the album, its settings and its daily run. |
 | `uploads.screening` | `PrivacyGate` | `uploads.py` | A child process that checks each upload for private content. Present when `OURDAYS_PRIVACY_DIR` (from `setup_readers.py`) or the folder `privacy/` is configured. |
 | the request | `Handler` | `shared_edits.py` | Routes, Host and Origin checks, sign-in cookie, JSON replies. |
 
@@ -255,7 +255,8 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Where the code is
 
-- `album/hosting/shared_edits.py`: `Handler` (`allowed`, `do_GET`, `do_POST`, `admin_request`, `upload_request`), `serve`, `Store`, `Admin`, `PeopleReview`, `Backup`, `archive_key`, `archive_load`, `archive_fold`, `print_copy`, `zip_stream`, `migrate_faces`, the command block at the end of the file.
+- `album/hosting/shared_edits.py`: `Handler` (`allowed`, `do_GET`, `do_POST`, `admin_request`, `upload_request`), `serve`, `Store`, `Admin`, `PeopleReview`, `archive_key`, `archive_load`, `archive_fold`, `print_copy`, `zip_stream`, `migrate_faces`, the command block at the end of the file.
+- `album/hosting/backup.py`: `Backup`, `catalog_file`, `check_archive_copy`. `album/hosting/database.py`: `opened`, `now`. Their names can still be imported from `shared_edits.py`.
 - `album/hosting/uploads.py`: `UploadStore` (`receive`, `process_one`, `publish`, `_publish`, `events`, `auto_groups`, `import_finish`, `held*`, `remove_photo`, `trip_review`), `PrivacyGate`, `load_family`, `save_homes`, the checks (`read_document`, `capture_marker`, `similarity`, `same_rendering`), the trip rule (`trip_doubts`, `whereabouts`, `travellers`), the series and scene functions (`event_series`, `scene_candidates`, `fit_several`).
 - `album/hosting/event_names.py`: the naming of events from facts. `store_suggestion` in `shared_edits.py` accepts its result. No route calls it.
 - `album/hosting/agent_upload.py`: the helper an assistant runs on a family member's computer.
@@ -263,10 +264,11 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Tests that cover it
 
-From `album/`: `python3 -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config`.
+From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_uploads test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config`.
 
 - `test_shared_edits.py`: schema steps and refusal of a newer database, event saves and versions, health, the certificate route.
-- `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, backup and restore, favourites, downloads, originals, focus points, archive fold.
+- `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, favourites, downloads, originals, focus points, archive fold. It shares `test_admin_base.py` with the two backup suites.
+- `test_backup.py`: what a backup holds, when it stops, what it never removes. `test_backup_restore.py`: the album after a restore, and `restore_check.py`.
 - `test_uploads.py`: the document and screenshot checks, upload and publish over HTTP, the trip rule, copies of deleted photos, the look-alike model.
 - `test_import.py`: the import exchange and the album settings.
 - `test_home_album.py`, `test_local_album.py`: the programs that start the service.

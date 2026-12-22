@@ -3,7 +3,7 @@ title: Backup and restore
 summary: What the album's backup copies, how it checks itself, how to rehearse a restore with restore_check.py, what a mismatch means and how a real restore starts.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/restore_check.py, album/home_album.py, album/SETUP.md, album/hosting/README.md, docs/First-install.md, docs/Preview-3.md, album/test_home_album.py, album/hosting/processing_backup.py]
+sources: [album/hosting/backup.py, album/hosting/shared_edits.py, album/restore_check.py, album/home_album.py, album/SETUP.md, album/hosting/README.md, docs/First-install.md, docs/Preview-3.md, album/test_home_album.py, album/hosting/processing_backup.py]
 verified: a408428
 ---
 
@@ -244,10 +244,10 @@ A backup is a copy and changes nothing in the album. A removed file can be copie
 
 ## Code and routes involved
 
-- `Backup`, `recovery_record`, `backup_archive`, `check_archive_copy`, `same_file`, `tree` in `album/hosting/shared_edits.py`.
+- `Backup`, `check_archive_copy`, `same_file`, `tree` in `album/hosting/backup.py`; `recovery_record`, `backup_archive` in `album/hosting/shared_edits.py`.
 - Routes: `GET /api/admin/backup` (status), `POST /api/admin/backup` (set or clear the folder), `POST /api/admin/backup/run` (back up now; body `removals`: true also removes held files). All need an administrator.
 - `archive_choice`, `check_catalog`, `compare`, `visibility`, `rehearse`, `inspect_copy`, `totals` in `album/restore_check.py`.
 - `home_album.build`, `select_catalog` and the `--catalog` option in `album/home_album.py`.
-- Tests: `test_automatic_backup_and_private_rehearsal`, `test_record_comparison_names_only_failed_checks`, `test_catalog_must_be_inside_assets_and_all_years_must_match` in `album/test_home_album.py`; `album/test_restore_guide.py` (follows the restore table above in files and database modes); `BackupTests` and `RestoreFromBackupTests` in `album/test_admin.py`.
+- Tests: `test_automatic_backup_and_private_rehearsal`, `test_record_comparison_names_only_failed_checks`, `test_catalog_must_be_inside_assets_and_all_years_must_match` in `album/test_home_album.py`; `album/test_restore_guide.py` (follows the restore table above in files and database modes); `BackupTests` in `album/test_backup.py`; `AfterRestoreTests` and `RestoreFromBackupTests` in `album/test_backup_restore.py`.
 
 Related: [setup](setup.md), [commands](../reference/commands.md#albumrestore_checkpy), [settings](../reference/settings.md), [checks](../reference/checks.md).

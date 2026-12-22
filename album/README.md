@@ -42,7 +42,7 @@ Python 3.12 or newer and Node 18 or newer. From this folder:
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r hosting/requirements.txt
 node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.cjs
-.venv/bin/python -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_setup_code test_https_client test_config
+.venv/bin/python -m unittest test_shared_edits test_admin test_backup test_backup_restore test_uploads test_import test_local_album test_home_album test_setup_code test_https_client test_config
 ```
 
 The tests use the made-up family in `config/family.example.json` and pictures they draw themselves. They need no text reader (tesseract): the one test that reads real text is skipped without it.
