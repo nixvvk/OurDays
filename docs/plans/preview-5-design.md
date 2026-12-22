@@ -57,9 +57,9 @@ The album often runs on an old laptop or a small computer that does other things
 
 ### Photo features must not take posters for photos
 
-Many features read every item of an event as a photo. One shared function decides what is a still photo, and these features use it: face reading and automatic naming, similar photos and stacks of bursts, event covers, turning, old photos, pet review, document and privacy rechecks, the "date and place" tools that read the file, highlights until P5-H1, printing, and downloads.
+Many features read every item of an event as a photo. One shared function decides what is a still photo (built in P5-B2: `hosting/stills.py`), and these features use it: face reading and automatic naming, similar photos and stacks of bursts, event covers, turning, old photos, pet review, document and privacy rechecks, the "date and place" tools that read the file, highlights until P5-H1, printing, and downloads.
 
-Card P5-B2 adds that function with a test that puts one video into an event and runs each feature. A video may be an event's cover only when the event has no photo.
+The test `album/test_stills.py` puts one video into an event and runs each feature. A video may be an event's cover only when the event has no photo.
 
 Deleting a video for good removes all its files (built in P5-B2). It also records the file's `sha256`, so the same video stays out later.
 

@@ -7,13 +7,13 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import document_scan,error_log,photo_turns,privacy_scan
+ from . import document_scan,error_log,photo_turns,privacy_scan,stills
  from .database import _readonly_db,_writable_db,now,opened
  from .backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 else:
- import document_scan,error_log,photo_turns,privacy_scan
+ import document_scan,error_log,photo_turns,privacy_scan,stills
  from database import _readonly_db,_writable_db,now,opened
  from backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
@@ -1119,7 +1119,7 @@ class PeopleReview:
   self.pets={m['id']:m for m in settings['members'] if m.get('kind')=='pet'}
   source=settings['site']['sourceLanguage']
   aliases={person_key(a):m['id'] for m in self.members.values() for a in m['aliases']+[m['name'][source]]}
-  visible={k:(e,p) for k,(e,p,hidden) in self.admin.album_index().items() if not hidden}
+  visible={k:(e,p) for k,(e,p,hidden) in self.admin.album_index().items() if not hidden and stills.is_still(p)}
   # Only the authenticated People view may see these private imports.
   if self.path!=self.original:
    try:from . import people_input
@@ -1786,7 +1786,7 @@ class Admin:
  """Password-protected review of hidden photos: restore, or delete for good. Records IDs and actions only."""
  def __init__(self,store,password_file=None):
   self.highlight_changes=HighlightChanges()
-  self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self._hidden_lock=threading.RLock();self.cache_key=None;self.cache=frozenset();self.live_photos=frozenset();self.actor=threading.local()
+  self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self._hidden_lock=threading.RLock();self.cache_key=None;self.cache=frozenset();self.live_photos=self.live_stills=frozenset();self.actor=threading.local()
   self._projection_lock=threading.RLock();self._projection_stamp=None;self._projection_bytes={}
   try:from . import setup_code,sign_ins
   except ImportError:import setup_code,sign_ins
@@ -2237,13 +2237,13 @@ class Admin:
    key=self.fingerprint()
    if key!=self.cache_key:
     ids=set(self.store.purged())
-    live=set()
+    live=set();films=set()
     uploads=getattr(self.store,'uploads',None)
     source=uploads._events_readonly() if uploads and hasattr(uploads,'_events_readonly') else self.store.events()
     for e in source:
      ids.update(e.get('hiddenPhotos',[]))
-     if not e.get('deleted'):live.update(p['id'] for p in e['photos'])
-    self.live_photos=frozenset(live-ids)
+     if not e.get('deleted'):live.update(p['id'] for p in e['photos']);films.update(p['id'] for p in e['photos'] if not stills.is_still(p))
+    self.live_photos=frozenset(live-ids);self.live_stills=self.live_photos-films   # without videos: for what reads pictures
     self.cache=frozenset(ids)
     self.cache_key=key
    return self.cache
@@ -2288,7 +2288,7 @@ class Admin:
   for e in events:
    eid=e['id']
    if e.get('deleted'):continue
-   visible={p['id']:p for p in e['photos'] if p['id'] not in hidden}
+   visible={p['id']:p for p in stills.stills(e['photos']) if p['id'] not in hidden}
    if len(visible)<2 or done.get(eid) in visible:continue
    current=e.get('cover') if e.get('cover') in visible else next(iter(visible))
    omit=set()
@@ -2414,7 +2414,7 @@ class Admin:
      frames=[i for i in (shown,*others) if i in visible]
      if len(frames)>1:e['stacks'].append({'id':ident,'cover':frames[0],'alternate':frames[1],'photos':frames})
    if e['id'] in selected:e['cover']=selected[e['id']]
-   if e.get('cover') not in visible:e['cover']=e['photos'][0]['id']
+   e['cover']=stills.cover(e.get('cover'),e['photos'])
    out.append(e)
   return out
  def entries(self):
@@ -2765,7 +2765,7 @@ class Admin:
   return stamp.strftime('%Y-%m-%d_%H-%M-%S' if len(d)>=14 else '%Y-%m-%d'),stamp.timetuple()[:6]
  def download_photo(self,photo):
   found=self.album_index().get(photo)
-  if not found or found[2]:raise LookupError('Photo not found')
+  if not found or found[2] or not stills.is_still(found[1]):raise LookupError('Photo not found')
   return self.download_stamp(found[1])[0]+'.jpg',print_copy(self.print_file(found[1]))
  def print_file(self,p):
   """The best file a photo can be printed from: the original as it was uploaded when the album kept it, else the album's largest copy."""
@@ -2776,7 +2776,7 @@ class Admin:
   photos,title=payload.get('photos'),payload.get('title','')
   if not isinstance(photos,list) or not photos or not isinstance(title,str) or len(title)>300 or not all(isinstance(i,str) and 0<len(i)<=200 for i in photos):raise ValueError('Invalid request')
   if len(photos)>DOWNLOAD_LIMIT:raise ValueError('Too many photos for one download')
-  index=self.album_index();ids=[i for i in dict.fromkeys(photos) if i in index and not index[i][2]];size=0
+  index=self.album_index();ids=[i for i in dict.fromkeys(photos) if i in index and not index[i][2] and stills.is_still(index[i][1])];size=0
   for i in list(ids):
    try:
     file=self.print_file(index[i][1]);size+=file.stat().st_size*(1 if file.suffix=='.jpg' else 3)   # another format grows when it is redrawn as a JPEG
@@ -3346,7 +3346,7 @@ class Admin:
    raise ValueError('Choose photos and a name')
   with self.import_review_lock,uploads.lock:
    index=self.album_index()
-   if any(i not in index or index[i][2] or index[i][1].get('date') for i in ids):raise FileExistsError()
+   if any(i not in index or index[i][2] or index[i][1].get('date') or not stills.is_still(index[i][1]) for i in ids):raise FileExistsError()
    result=uploads.add_people([dict(id=i[7:],members=[member]) for i in ids])
    self.log('old-photo-name',str(result['changed']),'','')
    return result

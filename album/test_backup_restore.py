@@ -56,7 +56,7 @@ class AfterRestoreTests(BackupBase):
   admin=self.server.admin
   with admin.store.connect() as db:db.execute("INSERT INTO processing_rebuild VALUES(1,'first')")
   with patch.object(admin,'hidden_ids'):
-   admin.live_photos={'photo-a','legacy/key'}
+   admin.live_stills={'photo-a','legacy/key'}
    pb.rebuild(admin)
   with admin.store.connect() as db:
    self.assertEqual(db.execute('SELECT DISTINCT photo FROM processing_item').fetchall(),[('photo-a',)])

@@ -304,10 +304,14 @@ def _people(admin, live):
 
 
 def visible_index(admin, db):
-    """{photo id: (event, photo)} for photos family members see now, in events still in the album."""
+    """{photo id: (event, photo)} for photos family members see now, in events still in the album. No videos."""
+    try:
+        from . import stills
+    except ImportError:
+        import stills
     hidden = _hidden(admin, db)
     return {k: (e, p) for k, (e, p, h) in admin.review_index().items()
-            if not h and not e.get('deleted') and k not in hidden}
+            if not h and not e.get('deleted') and k not in hidden and stills.is_still(p)}
 
 
 def context(admin):

@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The poster of a video is never taken for a photo
+- **What:** Faces, similar photos, covers, turning, privacy checks, highlights, printing and downloads leave videos out. A video is the cover of an event only when the event has no photo.
+- **Why:** An event lists photos and videos together, and a poster looks like a photo.
+- **Checked:** one event with three photos and a video, and every photo feature run on it. **Not checked:** the real face and privacy models.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — A video plays from any place, and can be deleted for good
 - **What:** The album sends the copy of a video in parts, as Safari and TVs ask for it. The family gets only a video that is in the album and not hidden. Deleting it for good removes every file, and the same video stays out later.
 - **Why:** Players jump inside a video, and a deleted one must leave nothing behind.
