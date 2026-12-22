@@ -53,7 +53,8 @@ ABANDONED = """status IN ('received','queued') AND batch IN (SELECT id FROM uplo
 REASONS = {'checksum': 'The video that arrived is not the one that was sent. Send it again.',
            'storage': 'The album could not read or save the video. Send it again.',
            'format': 'The album cannot play this kind of video.',
-           'unreadable': 'This video is damaged or cannot be read.'}
+           'unreadable': 'This video is damaged or cannot be read.',
+           'failed': 'The album could not prepare this video on this computer.'}
 AGAIN = ('checksum', 'storage')
 FIELDS = {'client', 'name', 'size', 'sha256', 'id', 'rev', 'taken', 'location', 'seconds'}
 
@@ -431,7 +432,12 @@ class Videos:
                 rows = {row['id']: row for row in db.execute(f"SELECT id,offset,status,json_extract(details,'$.made') made FROM video_files WHERE status IN {WAITING_SQL}")}
             for ident in sizes:
                 if ident in rows and rows[ident]['made']:
-                    self.keep_original(ident)
+                    try:
+                        self.keep_original(ident)
+                    except (OSError, video_copies.Unusable) as error:       # one bad file never stops the album
+                        error_log.report(error)
+                        if not isinstance(error, OSError):                  # its first bytes have changed on the disk
+                            self.settle(ident, rows[ident]['status'], 'storage')
             short = [ident for ident, row in rows.items() if sizes.get(ident, -1) < row['offset'] and not (row['made'] and self.original(ident))]
             self.drop([ident for ident in short if rows[ident]['status'] == 'receiving'])
             for ident in short:
@@ -588,7 +594,7 @@ class Videos:
         tries = self.postponed.get(ident, (0, 0))[0] + (not blameless)
         self.postponed[ident] = [tries, time.monotonic() + (600 if blameless else 30 * 2 ** tries)]
         if tries >= MAKE_TRIES:
-            self.settle(ident, 'processing', 'storage' if isinstance(error, OSError) else 'unreadable')
+            self.settle(ident, 'processing', 'storage' if isinstance(error, OSError) else 'failed')
             del self.postponed[ident]
             return
         with closing(self.uploads.connect()) as db, db:

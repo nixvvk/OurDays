@@ -78,7 +78,7 @@ Built, not announced yet: "Videos" in [album/IMPORT.md](../../album/IMPORT.md), 
 Built, not announced yet: "After the last piece" in [album/IMPORT.md](../../album/IMPORT.md), with the states from `receiving` to `processing`, the codes of an `error`, and finish and the queue waiting for every video. Still planned:
 
 - `ready`: the checks passed **and** the copy for watching is made. Until the check of its pictures exists (P5-B4), a video stays `queued` after its copy is made.
-- `known` lists videos with the codes `format` and `unreadable` as `refused` (section 2).
+- `known` lists videos with the codes `format`, `unreadable` and `failed` as `refused` (section 2).
 
 A sealed run is safe to leave: the app can close, and the album goes on with checks and copies. In a run status that asks for processing, a new stage `video` reports its own progress and time.
 

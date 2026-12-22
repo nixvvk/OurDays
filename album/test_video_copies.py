@@ -106,6 +106,23 @@ class FactTests(unittest.TestCase):
         self.assertLess(time.monotonic() - began, 20)
         self.assertEqual(video_copies.run([sys.executable, '-c', 'print(7)'], 60, stop).strip(), b'7')
 
+    def test_every_reason_has_a_ukrainian_line(self):
+        lines = (Path(__file__).parent / 'locales/messages.tsv').read_text(encoding='utf-8').splitlines()
+        known = {line.split('\t')[0] for line in lines}
+        self.assertEqual([reason for reason in videos.REASONS.values() if reason not in known], [])
+
+    def test_a_program_that_was_killed_says_nothing_about_the_video(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, 'clip.mp4')
+            path.write_bytes(b'\0\0\0\x20ftypisom')
+            for reason, wanted in (('time', video_copies.Failed), ('killed', video_copies.Failed), ('exit', video_copies.Unusable)):
+                with patch.object(video_copies, 'run', side_effect=video_copies.Failed(reason)), self.assertRaises(wanted):
+                    video_copies.probe('ffprobe', path, threading.Event())
+        if os.name != 'nt':
+            with self.assertRaisesRegex(video_copies.Failed, 'killed'):
+                video_copies.run([sys.executable, '-c', 'import os; os.kill(os.getpid(), 9)'], 60, threading.Event())
+        self.assertGreater(video_copies.memory(), 2 ** 28)
+
 
 class Making(VideoAlbum):
     """The album makes the copies here, so the shared album must not switch that off."""
@@ -187,7 +204,7 @@ class StateTests(Making):
             self.again(video)
         self.until(lambda: self.row(video)['status'] == 'error')
         self.until(lambda: self.files(video) == [])
-        self.assertEqual((len(self.calls), self.listed()['v-1']['code']), (3, 'unreadable'))
+        self.assertEqual((len(self.calls), self.listed()['v-1']['code']), (3, 'failed'), 'a slow computer does not make a video damaged')
         self.assertEqual(self.report.call_count, 3)
         self.assertEqual(self.start(self.clip()), (200, {'video': video, 'state': 'received', 'offset': len(self.clip())}), 'the same file is not asked for again')
 
@@ -251,6 +268,16 @@ class StateTests(Making):
         self.open_album()
         self.wait_made(video)
         self.assertEqual((self.calls, list((self.root / 'uploads/video').glob('.work-*'))), ([video] * 2, []))
+
+    def test_one_spoiled_file_does_not_stop_the_album_from_starting(self):
+        with patch.object(videos.Videos, 'keep_original'):
+            spoiled, good = self.arrive(self.clip()), self.arrive(self.clip(1), 'v-2')
+            self.until(lambda: self.made(spoiled) and self.made(good))
+            self.stop()
+        self.file(spoiled).write_bytes(b'x' * len(self.clip()))
+        self.open_album()
+        self.assertEqual((self.listed()['v-1']['code'], self.files(spoiled)), ('storage', []))
+        self.assertTrue(self.store.videos.original(good))
 
     def test_a_stop_before_the_original_is_put_away_loses_nothing(self):
         with patch.object(videos.Videos, 'keep_original'):
@@ -334,6 +361,20 @@ class ClipTests(Making):
                 video = self.arrive(content, f'{code}-{number}', 'error')
                 self.assertEqual(self.listed()[f'{code}-{number}']['code'], code, number)
                 self.until(lambda: self.files(video) == [])
+
+    def test_few_threads_so_a_small_computer_has_enough_memory(self):
+        clip = generate(self.clips / 'clip.mp4', *picture())
+        for size, wanted in ((0, 2), (3.8 * 1024 ** 3, 2), (8 * 1024 ** 3, 4)):
+            with patch.object(video_copies, 'memory', return_value=size), patch('os.cpu_count', return_value=16), \
+                    patch.object(video_copies, 'run', wraps=video_copies.run) as run:
+                self.make(clip)
+            made = [[str(part) for part in call.args[0]] for call in run.call_args_list if '-vf' in call.args[0]]
+            self.assertEqual(len(made), 2, 'the poster and the copy')
+            for command in made:
+                source, few = command.index('-i'), ['-threads', str(wanted)]
+                self.assertEqual(command[command.index('-filter_threads') + 1], str(wanted))
+                self.assertEqual((command[command.index('-threads'):][:2], command[source + 2:source + 4]), (few, few))
+                self.assertLess(command.index('-threads'), source)
 
     def test_a_film_that_begins_black_and_has_no_sound(self):
         clip = generate(self.clips / 'black.mp4', '-f', 'lavfi', '-i', 'color=black:size=320x240:rate=25:duration=2', *picture(seconds=2),

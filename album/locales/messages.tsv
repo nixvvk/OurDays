@@ -272,3 +272,10 @@ Continue the video from the place the album names	Продовжуйте від�
 This video has already arrived. It can no longer be cancelled.	Це відео вже надійшло. Його вже не можна скасувати.
 Send the bytes as application/octet-stream	Надсилайте байти як application/octet-stream
 Wait until all videos have arrived	Зачекайте, доки надійдуть усі відео
+The video that arrived is not the one that was sent. Send it again.	Відео надійшло не таким, яким його надіслали. Надішліть його ще раз.
+The album could not read or save the video. Send it again.	Альбом не зміг прочитати або зберегти відео. Надішліть його ще раз.
+The album cannot play this kind of video.	Альбом не відтворює відео такого типу.
+This video is damaged or cannot be read.	Це відео пошкоджене або не читається.
+The album could not prepare this video on this computer.	Альбом не зміг підготувати це відео на цьому комп’ютері.
+The album cannot use this video.	Альбом не може використати це відео.
+This album needs FFmpeg to take videos. See the setup page.	Щоб приймати відео, альбому потрібен FFmpeg. Дивіться сторінку встановлення.

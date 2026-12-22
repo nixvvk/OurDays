@@ -3,6 +3,8 @@
 The files come from strangers' cameras. So every call names the container, may open local files only, has a time limit
 and stops with the album. Nothing the camera wrote about a place, a time or itself goes into the copy.
 """
+from contextlib import suppress
+import ctypes
 import datetime as dt
 import errno
 import json
@@ -24,6 +26,7 @@ BITS = 7_500_000                            # with the sound about 60 MB a minut
 HDR = {'smpte2084': 'smpte2084', 'arib-std-b67': 'arib-std-b67'}
 POSTER_SECONDS, POSTER_RATE = 10, 2
 DARK = 20                                   # mean brightness, 0 to 255
+ROOMY = 4 * 1024 ** 3                    # bytes of memory; a computer sold with 4 GB reports less
 SIZES = (('full', 2000), ('preview', 800), ('thumb', 400))      # as for photos
 
 
@@ -69,10 +72,32 @@ def run(command, seconds, stop):
             if process.poll() is None:
                 process.kill()
                 process.wait()
-        if process.returncode:
-            raise Failed('exit')
+        if process.returncode:              # below zero: killed, as Linux does when the memory runs out
+            raise Failed('exit' if process.returncode > 0 else 'killed')
         out.seek(0)
         return out.read(4 * 1024 ** 2)
+
+
+def memory():
+    """The bytes of memory of this computer, or of the container around the album. 0 when nobody can tell."""
+    found = []
+    with suppress(OSError, ValueError, AttributeError):
+        if os.name == 'nt':
+            size = ctypes.c_ulonglong()     # in KB
+            if ctypes.windll.kernel32.GetPhysicallyInstalledSystemMemory(ctypes.byref(size)):
+                found.append(size.value * 1024)
+        else:
+            found.append(os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE'))
+    for limit in ('/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes'):
+        with suppress(OSError, ValueError):         # the word `max` when there is no limit
+            found.append(int(Path(limit).read_text(encoding='ascii')))
+    return min(found, default=0)
+
+
+def threads():
+    """How many threads each step of FFmpeg gets. Every thread holds pictures of its own: with one for each core, a 4K
+    video needs more memory than a small home server has."""
+    return min(os.cpu_count() or 1, 4 if memory() >= ROOMY else 2)
 
 
 # --- the facts ------------------------------------------------------------------------------------------------------
@@ -108,7 +133,7 @@ def probe(ffprobe, path, stop):
     try:
         said = json.loads(run([ffprobe, '-v', 'error', *INPUT, '-show_format', '-show_streams', '-of', 'json', path], 120, stop))
     except (Failed, ValueError) as error:
-        if str(error) == 'time':            # a busy computer, not a damaged file
+        if str(error) in ('time', 'killed'):        # a busy computer, not a damaged file
             raise
         raise Unusable('unreadable') from None
     streams = said.get('streams', [])
@@ -226,8 +251,8 @@ def choose(frames):
 
 def poster(tools, source, facts, work, target, stop):
     """Write the poster in the three sizes. `target(label)` names each file."""
-    size = fit(facts, 2000, 2000)
-    run([tools['ffmpeg'], '-v', 'error', '-nostdin', *INPUT, '-i', source, '-t', POSTER_SECONDS, '-map', f"0:{facts['video']}",
+    size, few = fit(facts, 2000, 2000), ['-threads', threads()]
+    run([tools['ffmpeg'], '-v', 'error', '-nostdin', '-filter_threads', threads(), *few, *INPUT, '-i', source, *few, '-t', POSTER_SECONDS, '-map', f"0:{facts['video']}",
          '-vf', filters(facts, tools, size, f'fps={POSTER_RATE}:start_time=0:round=up'), '-q:v', '2', '-map_metadata', '-1',
          '-f', 'image2', work / 'poster-%03d.jpg'], 300 + 60 * POSTER_SECONDS, stop)
     with Image.open(choose(sorted(work.glob('poster-*.jpg')))) as picture:
@@ -250,7 +275,8 @@ def copy(tools, source, facts, out, stop):
     size = fit(facts, SHORT_SIDE, LONG_SIDE)
     slower = [f'fps={RATE}'] if facts['rate'] > RATE + .5 else []
     sound = ['-map', f"0:{facts['audio']}", '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2'] if facts['audio'] is not None else ['-an']
-    run([tools['ffmpeg'], '-v', 'error', '-nostdin', '-y', *INPUT, '-i', source,
+    few = ['-threads', threads()]           # before the file for reading it, after it for writing the copy
+    run([tools['ffmpeg'], '-v', 'error', '-nostdin', '-y', '-filter_threads', threads(), *few, *INPUT, '-i', source, *few,
          '-map', f"0:{facts['video']}", '-vf', filters(facts, tools, size, *slower), '-c:v', encoder, *quality,
          '-force_key_frames', 'expr:gte(t,n_forced*2)', *sound, '-sn', '-dn',
          '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1', '-write_tmcd', '0', '-fflags', '+bitexact',
