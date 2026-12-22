@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The album checks a whole video after its last piece
+- **What:** The album compares every video that arrived with the checksum its app named, in the background and at half speed, so a weak computer can go on showing photos. A wrong or lost file is asked for again. Finish and the queue wait for every video. Transfers of a discarded import go at once.
+- **Deletes by itself:** videos that arrived but whose import was never finished, 30 days after the last new byte. Nobody has seen them, the person's own library still has them, and a later import sends them again. Imports in the queue are never touched.
+- **Still switched off** and not announced to the apps, until the album can also check the content and play a video.
+- **Checked:** 10 new tests; the check of a made-up 4 GB file took 9 seconds on a Mac and stops with the album. **Not checked:** a weak computer with a slow disk, Windows by hand.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The album can receive a video in pieces
 - **What:** The first part of videos on the server: an app sends one video of up to 4 GB in pieces of 8 MB, and continues after a lost connection or a restart. An exact copy costs no upload. A transfer without new bytes is deleted after 7 days. **It is switched off** and not announced to the apps until the album can also check and play a video.
 - **Database version 18.** Preview 4.3.1 refuses this database. Going back needs a backup made before the update. The release branch `release/easy-start` was set aside before this change.

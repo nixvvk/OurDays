@@ -84,7 +84,7 @@ def enqueue(store, batch, body):
             spec = json.loads(row[0]).get('import') if row else None
             if not spec:
                 raise LookupError('Batch not found')
-            received = {r[0] for r in db.execute('SELECT client FROM upload_files WHERE batch=?', (batch,))}
+            received = {r[0] for r in db.execute('SELECT client FROM upload_files WHERE batch=?', (batch,))} | store.videos.arrived(db, batch)
             if len(asked) != len(body['photos']) or set(asked) != received:
                 raise ValueError('Invalid photo list')
             identity = (token, spec['library'], spec['source'])
@@ -107,6 +107,7 @@ def step(store, finish):
         pending = db.execute("""SELECT batch,manifest,attempts FROM import_dispatch d
             WHERE result IS NULL AND retry<=? AND attempts<5
             AND NOT EXISTS (SELECT 1 FROM upload_files WHERE batch=d.batch AND status IN ('queued','processing'))
+            AND NOT EXISTS (SELECT 1 FROM video_files WHERE batch=d.batch AND status IN ('received','queued','processing'))
             ORDER BY d.rowid LIMIT 1""", (now,)).fetchone()
     if not pending:
         return False
@@ -165,8 +166,9 @@ def snapshot(db, token, *, admin_view=False):
         elif attempts >= 5:
             blocked += amount
             blocked_rows.append([batch, amount])
-    pending = db.execute("""SELECT count(*) FROM import_dispatch d JOIN upload_files f ON f.batch=d.batch
-        WHERE run=? AND result IS NULL AND status IN ('queued','processing')""", (token,)).fetchone()[0]
+    pending = sum(db.execute(f"""SELECT count(*) FROM import_dispatch d JOIN {table} f ON f.batch=d.batch
+        WHERE run=? AND result IS NULL AND status IN ('received','queued','processing')""", (token,)).fetchone()[0]
+        for table in ('upload_files', 'video_files'))
     checked = total - pending
     state = ('attention' if blocked else 'receiving' if not sealed else
              'complete' if sum(totals.values()) == total else 'processing')
@@ -376,7 +378,8 @@ def resolve_blocked(admin, store, body):
                 if not row or row[2] is not None or row[1] < 5:
                     raise LookupError('This import batch is no longer blocked. Refresh the page.')
                 if db.execute("SELECT 1 FROM upload_files WHERE batch=? AND status IN ('queued','processing')",
-                              (b,)).fetchone():
+                              (b,)).fetchone() or db.execute(
+                        "SELECT 1 FROM video_files WHERE batch=? AND status IN ('received','queued','processing')", (b,)).fetchone():
                     raise ValueError('Wait until all files have been checked')
                 rows[b] = row[0]
             has_err = _has_dispatch_error_table(db)
@@ -411,6 +414,7 @@ def resolve_blocked(admin, store, body):
                 admin.log(log_action, '', b, 'import')
         if action == 'dismiss':
             admin.held_cache = None
+            store.videos.sweep()
     if action == 'retry':
         store.wake.set()
         return {'ok': True, 'action': action, 'batches': len(batches), 'files': sum(rows.values())}

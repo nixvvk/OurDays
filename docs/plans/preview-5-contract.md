@@ -39,7 +39,7 @@ Two additions to `GET /api/import/info`. The field `video` is built and stays of
 |---|---|
 | `knownDetails` | `known` also answers `older` and `refused` (section 2). |
 | `video` | Present only when the album can take videos now: FFmpeg passed its check, the privacy check is on, and originals can be kept. |
-| `video.maxBytes` | Limit for one video. 4 GiB by default. |
+| `video.maxBytes` | Limit for one video. 4 GB by default. |
 | `video.maxBatch` | Videos in one batch. |
 | `video.chunkBytes` | The largest piece the album takes in one call. |
 | `video.freeBytes` | Space the album can still use for new videos, after its own reserve. For the check before sending. It is an estimate. |
@@ -71,23 +71,14 @@ Built, not announced yet: "Videos" in [album/IMPORT.md](../../album/IMPORT.md). 
 
 ## 4. Sending one video
 
-Built, not announced yet: "Videos" in [album/IMPORT.md](../../album/IMPORT.md), with the pieces, the refusal codes and what the app must do. Still missing is the check of the whole file against `sha256` after the last piece.
+Built, not announced yet: "Videos" in [album/IMPORT.md](../../album/IMPORT.md), with the pieces, the refusal codes and what the app must do.
 
 ## 5. State of a batch and finish
 
-`GET /api/uploads/batches/<batch>` lists videos beside photos, with the same fields and two more states before `queued`:
+Built, not announced yet: "After the last piece" in [album/IMPORT.md](../../album/IMPORT.md), with the states `receiving`, `received` and `queued`, the codes `checksum` and `storage`, and finish and the queue waiting for every video. Still planned:
 
-| Status | Meaning |
-|---|---|
-| `receiving` | Bytes are missing. `offset` says how many arrived. |
-| `received` | All bytes arrived. The whole-file check is next. |
-| `queued`, `processing` | Waiting for, or in, the checks. |
-| `ready` | The checks passed **and** the copy for watching is made. |
-| `duplicate`, `similar`, `document`, `removed`, `error`, `published`, `dismissed` | As for photos. |
-
-An `error` has a `code`: `checksum` (send it again), `format`, `unreadable` or `storage`. `format` and `unreadable` are what `known` later lists as `refused`.
-
-Finish and the background queue take the same request as today. The list keeps the name `photos`, also for videos. The album refuses both calls while a file of the batch is still `receiving`.
+- `processing`: a video is in the checks. `ready`: the checks passed **and** the copy for watching is made. Until then a video that arrived right stays `queued`.
+- Two more codes of an `error`: `format` and `unreadable`. They are what `known` later lists as `refused`.
 
 A sealed run is safe to leave: the app can close, and the album goes on with checks and copies. In a run status that asks for processing, a new stage `video` reports its own progress and time.
 

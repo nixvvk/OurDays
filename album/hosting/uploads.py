@@ -1069,7 +1069,7 @@ class UploadStore:
   self.unsaved={}  # Photos this service claimed but could not finish: id -> [tries, when to try again, or None while it runs]
   self.sweep_deleted_files()
   if start_worker:
-   self.clear_old_transfers();self.videos.recover()
+   self.clear_old_transfers();self.videos.open()
    self.thread=threading.Thread(target=self.worker,daemon=True);self.thread.start()
  def unlink_deleted_files(self,idents):
   for ident in idents:
@@ -1106,6 +1106,7 @@ class UploadStore:
  def close(self):
   self.stop.set();self.wake.set()
   if self.thread:self.thread.join(timeout=70)
+  self.videos.close()
   if self.processing_thread:self.processing_thread.join(timeout=70)
   if self.screening:self.screening.close()
   self.match_hashes=None;self._removed_cache=None;self._events_cache=None
@@ -2634,6 +2635,7 @@ class UploadStore:
      for key in ('preview','thumb','src','similar','document','members','date','lat','lon','original'):f.pop(key,None)
   if 'import' in state:
    for f in state['files']:f['file']=f['id'];f['id']=f.pop('upload')
+   state['files']+=self.videos.listed(ident,state['published'])
   return state
  def known(self,payload):
   """Which of these photos of a library the album has received before, in the same or a newer edit. A photo counts
@@ -2911,6 +2913,7 @@ class UploadStore:
     if db.execute('SELECT 1 FROM import_dispatch WHERE batch=?',(ident,)).fetchone():raise ValueError('Invalid request')
   initial=self.batch(ident)
   if 'import' not in initial:raise LookupError('Batch not found')
+  if initial['import'].get('media')=='video':return self.videos.finish(ident,asked)
   if any(f['status'] in ('queued','processing') for f in initial['files']):raise ValueError('Wait until all files have been checked')
   with self.lock:
    if not dispatched:

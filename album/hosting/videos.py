@@ -7,6 +7,7 @@ are in album/IMPORT.md.
 from contextlib import closing, suppress
 from datetime import datetime, timezone
 import errno
+import hashlib
 import json
 import math
 import os
@@ -18,6 +19,11 @@ import threading
 import time
 import uuid
 
+try:
+    from . import error_log
+except ImportError:
+    import error_log
+
 MAX_BYTES = 4 * 1024 ** 3               # one video; `video.maxBytes` in the settings table replaces it
 MAX_BATCH = 20
 CHUNK = 8 * 1024 ** 2                   # the largest piece of one call
@@ -26,10 +32,22 @@ RESERVE = 2 * 1024 ** 3                 # stays free when a transfer starts
 RESERVE_LATE = 512 * 1024 ** 2          # stays free while pieces arrive, as for photos
 COPY_RATE = 1_000_000                   # bytes for each second of the copy for watching: about 60 MB a minute
 KEEP_DAYS = 7                           # a transfer without new bytes
+KEEP_UNFINISHED = 30                    # days for videos that arrived, when the app never finishes their batch
+TRIES = 5                               # to read a file for its check, before the app has to send it again
 LONGEST = 48 * 3600                     # seconds an app may say
 FORMATS = ('mov', 'mp4', 'm4v')
 # A video in one of these states is on the album for good, or was removed for good. Its copy costs no upload.
 SETTLED = ('ready', 'published', 'similar', 'document', 'dismissed', 'removed', 'deleted')
+# Not settled yet: the bytes wait in `uploads/raw`, and a batch cannot be placed.
+WAITING = ('receiving', 'received', 'queued', 'processing')
+WAITING_SQL = "('" + "','".join(WAITING) + "')"
+# Two reasons to delete a video that no batch has placed: an administrator discarded the import, or the app gave it up.
+DISCARDED = "status='receiving' AND batch IN (SELECT id FROM upload_batches WHERE json_extract(payload,'$.discarded'))"
+ABANDONED = """status IN ('received','queued') AND batch IN (SELECT id FROM upload_batches b WHERE published=0
+    AND NOT EXISTS(SELECT 1 FROM import_dispatch WHERE batch=b.id) AND (SELECT max(touched) FROM video_files WHERE batch=b.id)<?)"""
+# What the sender of a video reads when it has to send the file again.
+REASONS = {'checksum': 'The video that arrived is not the one that was sent. Send it again.',
+           'storage': 'The album could not read the stored video. Send it again.'}
 FIELDS = {'client', 'name', 'size', 'sha256', 'id', 'rev', 'taken', 'location', 'seconds'}
 
 
@@ -55,7 +73,7 @@ def create_table(db):
 def forget_unfinished(copy):
     """The files of unfinished transfers never travel with a backup, so its database must not promise their bytes."""
     if copy.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_files'").fetchone():
-        waiting = "status IN ('receiving','received','queued','processing')"
+        waiting = f'status IN {WAITING_SQL}'
         copy.execute(f'DELETE FROM upload_hints WHERE file IN (SELECT id FROM video_files WHERE {waiting})')
         copy.execute(f'DELETE FROM video_files WHERE {waiting}')
 
@@ -94,6 +112,9 @@ class Videos:
         self.enabled = False                # until the album can also check and play a video
         self.guard = threading.Lock()
         self.turns = {}                     # video id -> [lock, the request that may write now]
+        self.wake = threading.Event()       # a file has arrived in full
+        self.postponed = {}                 # video id -> [failed tries, when to try again]
+        self.thread = None
 
     # --- what the album tells ---------------------------------------------------------------------------------------
 
@@ -122,7 +143,7 @@ class Videos:
     def promised(self, db):
         """Bytes that open transfers and unfinished copies still need."""
         return sum(row['size'] - row['offset'] + self.copy_size(row['size'], json.loads(row['details']).get('seconds'))
-                   for row in db.execute("SELECT size,offset,details FROM video_files WHERE status IN ('receiving','received','queued','processing')"))
+                   for row in db.execute(f'SELECT size,offset,details FROM video_files WHERE status IN {WAITING_SQL}'))
 
     def check_on(self):
         if not self.enabled:
@@ -164,7 +185,11 @@ class Videos:
                 if prior:
                     if (prior['size'], prior['sha256']) != (row['size'], row['sha256']):
                         raise Refusal('This video has changed since the transfer began. Send it as a new one.', 'changed')
-                    return 200, self.answer(prior['id'], prior['status'], prior['offset'])
+                    if json.loads(prior['details']).get('code') not in REASONS:
+                        return 200, self.answer(prior['id'], prior['status'], prior['offset'])
+                    # The file arrived wrong or was lost. It begins again, with an id of its own.
+                    db.execute('DELETE FROM upload_hints WHERE file=?', (prior['id'],))
+                    db.execute('DELETE FROM video_files WHERE id=?', (prior['id'],))
                 if db.execute('SELECT count(*) FROM video_files WHERE batch=?', (batch,)).fetchone()[0] >= MAX_BATCH:
                     raise ValueError('A batch can contain up to 20 videos')
                 if row['size'] > self.limit(db):
@@ -224,7 +249,7 @@ class Videos:
     def open_batch(db, batch):
         row = db.execute('SELECT published,payload FROM upload_batches WHERE id=?', (batch,)).fetchone()
         spec = json.loads(row['payload']) if row else {}
-        if 'import' not in spec:
+        if 'import' not in spec or spec.get('discarded'):
             raise LookupError('Batch not found')
         if spec['import'].get('media') != 'video':
             raise Refusal('This batch takes photos only', 'kind')
@@ -243,7 +268,7 @@ class Videos:
         return '', {}
 
     def find(self, db, batch, ident):
-        row = db.execute('SELECT * FROM video_files WHERE id=? AND batch=?', (ident, batch)).fetchone()
+        row = db.execute(f'SELECT * FROM video_files WHERE id=? AND batch=? AND NOT ({DISCARDED})', (ident, batch)).fetchone()
         if not row:
             raise Refusal('This transfer has expired. Start it again.', 'gone', 404)
         return row
@@ -303,6 +328,8 @@ class Videos:
                         if db.execute("UPDATE video_files SET offset=?,status=?,touched=? WHERE id=? AND status='receiving'",
                                       (offset, status, time.time(), ident)).rowcount != 1:
                             raise Refusal('This transfer has expired. Start it again.', 'gone', 404)
+            if status == 'received':
+                self.wake.set()
             return self.piece_answer(status, offset)
         except FileNotFoundError:           # the row without its file, for example after files were cleaned up by hand
             self.drop([ident])
@@ -342,16 +369,15 @@ class Videos:
         self.drop([ident])
         return {'ok': True}
 
-    def drop(self, idents, before=None):
-        """Forget transfers that are still receiving, and their bytes. `before`: only without new bytes since then."""
+    def drop(self, idents, where="status='receiving'", *values):
+        """Forget videos and their bytes. `where` is asked again for each one: it may have moved on meanwhile."""
         for ident in idents:
             lock, turn = self.take_turn(ident)
             try:
                 with lock:
                     with closing(self.uploads.connect()) as db, db:
                         db.execute('BEGIN IMMEDIATE')
-                        gone = db.execute("DELETE FROM video_files WHERE id=? AND status='receiving' AND touched<?",
-                                          (ident, math.inf if before is None else before)).rowcount
+                        gone = db.execute(f'DELETE FROM video_files WHERE id=? AND {where}', (ident, *values)).rowcount
                         if gone:
                             db.execute('DELETE FROM upload_hints WHERE file=?', (ident,))
                     if gone:
@@ -363,11 +389,15 @@ class Videos:
                         del self.turns[ident]
 
     def expire(self):
-        """Delete transfers without a new byte for seven days."""
-        before = time.time() - KEEP_DAYS * 86400
+        """Delete transfers without a new byte for seven days, and videos whose app never came back to finish. The
+        family's library still has them, and `known` does not name them, so a later import sends them again."""
+        self.sweep("status='receiving' AND touched<?", time.time() - KEEP_DAYS * 86400)
+        self.sweep(ABANDONED, time.time() - KEEP_UNFINISHED * 86400)
+
+    def sweep(self, where=DISCARDED, *values):
         with closing(self.uploads.connect()) as db:
-            old = [row['id'] for row in db.execute("SELECT id FROM video_files WHERE status='receiving' AND touched<?", (before,))]
-        self.drop(old, before)
+            found = [row['id'] for row in db.execute(f'SELECT id FROM video_files WHERE {where}', values)]
+        self.drop(found, where, *values)
 
     def recover(self):
         """At the start of the album, when nothing arrives yet: rows and files must agree. A piece that was cut off is
@@ -377,14 +407,142 @@ class Videos:
             if self.uploads.root.is_symlink() or raw.is_symlink() or raw.resolve().parent != self.uploads.root.resolve():
                 return
             self.expire()
+            self.sweep()
             sizes = {path.name[:32]: path.stat().st_size for path in raw.glob('*.video.part')
                      if re.fullmatch(r'[0-9a-f]{32}\.video\.part', path.name) and path.is_file() and not path.is_symlink()}
             with closing(self.uploads.connect()) as db:
-                rows = {row['id']: row for row in db.execute("SELECT id,offset,status FROM video_files")}
-            self.drop([ident for ident, row in rows.items() if row['status'] == 'receiving' and sizes.get(ident, -1) < row['offset']])
-            for ident in set(sizes) - set(rows):
+                rows = {row['id']: row for row in db.execute(f'SELECT id,offset,status FROM video_files WHERE status IN {WAITING_SQL}')}
+            short = [ident for ident, row in rows.items() if sizes.get(ident, -1) < row['offset']]
+            self.drop([ident for ident in short if rows[ident]['status'] == 'receiving'])
+            for ident in short:
+                if rows[ident]['status'] != 'receiving':
+                    self.settle(ident, rows[ident]['status'], 'storage')
+            for ident in set(sizes) - set(rows):        # no row, or a row that needs its bytes no more
                 with suppress(OSError):
                     self.path(ident).unlink()
+
+    # --- the check of the whole file --------------------------------------------------------------------------------
+
+    def open(self):
+        """At the start of the album. One thread, one video at a time: photos never wait for a video."""
+        self.recover()
+        self.thread = threading.Thread(target=self.worker, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.wake.set()                     # `uploads.stop` is set already
+        if self.thread:
+            self.thread.join(timeout=70)
+
+    def worker(self):
+        tidy = time.monotonic() + 3600
+        while not self.uploads.stop.is_set():
+            try:
+                if time.monotonic() >= tidy:
+                    tidy = time.monotonic() + 3600
+                    self.expire()
+                if self.check_next():
+                    continue
+            except Exception as error:
+                error_log.report(error)
+            self.wake.wait(60)
+            self.wake.clear()
+
+    def check_next(self):
+        """Compare one video that arrived with the `sha256` its app named. Returns whether there was one to check."""
+        with closing(self.uploads.connect()) as db:
+            rows = db.execute("SELECT id,sha256 FROM video_files WHERE status='received' ORDER BY rowid").fetchall()
+        row = next((row for row in rows if self.postponed.get(row['id'], (0, 0))[1] <= time.monotonic()), None)
+        if not row:
+            return False
+        try:
+            found = self.digest(row['id'])
+            if found:                       # not when the album stops: the check begins again at the next start
+                self.settle(row['id'], 'received', '' if found == row['sha256'] else 'checksum')
+            self.postponed.pop(row['id'], None)
+        except Exception as error:
+            tries = self.postponed.get(row['id'], (0, 0))[0] + 1
+            self.postponed[row['id']] = [tries, time.monotonic() + min(3600, 30 * 2 ** tries)]
+            if isinstance(error, FileNotFoundError) or isinstance(error, OSError) and tries >= TRIES:
+                self.settle(row['id'], 'received', 'storage')
+                del self.postponed[row['id']]
+            error_log.report(error)
+        return True
+
+    def digest(self, ident):
+        """The SHA-256 of a stored file, or '' when the album stops. It rests as long as it reads, so a weak computer
+        can go on showing photos."""
+        total = hashlib.sha256()
+        with self.path(ident).open('rb') as file:
+            while True:
+                began = time.monotonic()
+                block = file.read(4 * BLOCK)
+                if not block:
+                    return total.hexdigest()
+                total.update(block)
+                if self.uploads.stop.wait(min(.1, time.monotonic() - began)):
+                    return ''
+
+    def settle(self, ident, before, code):
+        """Write down what the check found. Without a `code` the file is right and waits for the next step, unless the
+        same video was added or removed while this one was on its way."""
+        with closing(self.uploads.connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT * FROM video_files WHERE id=? AND status=?', (ident, before)).fetchone()
+            if not row:
+                return
+            status, more = ('error', {'code': code}) if code else self.known_copy(db, row)
+            status = status or 'queued'
+            db.execute('UPDATE video_files SET status=?,details=? WHERE id=?',
+                       (status, json.dumps({**json.loads(row['details']), **more}), ident))
+        if status != 'queued':
+            with suppress(OSError):         # recover() removes it at the next start
+                self.path(ident).unlink(missing_ok=True)
+
+    # --- the batch --------------------------------------------------------------------------------------------------
+
+    def listed(self, batch, published):
+        """The videos of a batch as their sender sees them. Only what the sender may know."""
+        with closing(self.uploads.connect()) as db:
+            rows = db.execute('SELECT * FROM video_files WHERE batch=? ORDER BY rowid', (batch,)).fetchall()
+        items = []
+        for row in rows:
+            item = {'id': row['client'], 'file': row['id'], 'status': row['status']}
+            if not published and row['status'] not in ('duplicate', 'dismissed', 'removed', 'deleted'):
+                item['name'] = row['name']
+            if row['status'] == 'receiving':
+                item['offset'] = row['offset']
+            code = json.loads(row['details']).get('code')
+            if row['status'] == 'error' and code:
+                item.update(code=code, reason=REASONS.get(code, 'The album cannot use this video.'))
+            items.append(item)
+        return items
+
+    @staticmethod
+    def arrived(db, batch):
+        """The client ids of a batch of videos. Refuses while bytes of one are missing: then the batch is not complete."""
+        rows = db.execute('SELECT client,status FROM video_files WHERE batch=?', (batch,)).fetchall()
+        if any(row['status'] == 'receiving' for row in rows):
+            raise ValueError('Wait until all videos have arrived')
+        return {row['client'] for row in rows}
+
+    def finish(self, batch, asked):
+        """The app is done with a batch of videos. The counts have the meaning of `UploadStore.import_summary`."""
+        counts = dict.fromkeys(('added', 'alreadyInAlbum', 'waiting', 'failed'), 0)
+        with self.uploads.lock, closing(self.uploads.connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')           # against a transfer that starts now
+            self.arrived(db, batch)
+            found = {row['client']: row['status'] for row in db.execute('SELECT client,status FROM video_files WHERE batch=?', (batch,))}
+            if set(found.values()) & set(WAITING):
+                raise ValueError('Wait until all files have been checked')
+            if 'ready' in found.values():           # placing a video comes with the check of its content
+                raise Refusal('This album does not take videos now', 'off')
+            for client in asked:
+                status = found.get(client)
+                counts['added' if status == 'published' else 'alreadyInAlbum' if status in ('duplicate', 'dismissed', 'removed', 'deleted')
+                       else 'waiting' if status in ('similar', 'document') else 'failed'] += 1
+            db.execute('UPDATE upload_batches SET published=1 WHERE id=?', (batch,))
+        return {**counts, 'events': []}
 
     # --- routes -----------------------------------------------------------------------------------------------------
 
