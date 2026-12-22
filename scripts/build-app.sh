@@ -13,6 +13,6 @@ iconutil -c icns build/OurDays.iconset -o "$app/Contents/Resources/OurDays.icns"
 install -m 755 "$bin/OurDays" "$app/Contents/MacOS/OurDays"
 install -m 644 Resources/Info.plist "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
-codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+source scripts/sign-app.sh
+sign_app "$app" -
 printf 'Ready at %s/%s\n' "$PWD" "$app"
