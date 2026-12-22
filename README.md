@@ -2,7 +2,7 @@
 
 **Your family's photo album, on your own computer at home and on the TV in the living room.**
 
-Everyone's photos become one album, sorted into trips and events. Nothing goes to a cloud. Free and open source, in English and Ukrainian.
+Everyone's photos and videos become one album, sorted into trips and events. Nothing goes to a cloud. Free and open source, in English and Ukrainian.
 
 <img src="docs/tv.png" width="720" alt="Our Days on a TV: events of 2026 with drawn pictures of a made-up family">
 
@@ -20,17 +20,17 @@ Open the address it prints, and add `/tv.html` for the TV view. `Ctrl+C` stops t
 
 **How it is made:** people design the album, review the work and check the result. A team of AI agents writes and tests the code, by the rules in [AGENTS.md](AGENTS.md).
 
-> **This is a preview.** It shows photos; [videos and Docker come next](docs/roadmap.md#2-preview-5-videos-and-docker). Before you use real photos, read the [known limits](album/dist/known-limits.txt), [what stays private](PRIVACY.md) and the [third-party notices](THIRD-PARTY-NOTICES.md), which include a licensing note on the optional screening detector. Keep your original libraries, and test a backup restore first.
+> **This is a preview.** It holds photos and [videos](docs/guides/videos.md), and runs in [Docker](docs/guides/docker.md) too. Before you use real libraries, read the [known limits](album/dist/known-limits.txt), [what stays private](PRIVACY.md) and the [third-party notices](THIRD-PARTY-NOTICES.md), which include a licensing note on the optional screening detector. Keep your original libraries, and test a backup restore first.
 
 ---
 
 ## What it does
 
-- **Stays at home:** It runs on a Mac, Linux computer or Windows PC. Photos, face data, home coordinates and decisions never leave your computer. There is no cloud account, no analytics and no telemetry.
-- **You choose what goes in:** The [Mac app](docs/parts/mac-app.md) reads Apple Photos, Google Photos Takeout and folders. The [Windows app](docs/parts/windows-app.md) reads Takeout and folders. For each person you choose **Include**, **Only together** or **Keep out**, and one **Keep out** person holds back the whole photo. A browser can add photos too (`/upload.html`).
-- **Sorts without the internet:** A one-time setup downloads models with pinned checksums into `~/.ourdays-readers`. After that, local workers hold documents, screenshots and private pictures for you to check, stack near-identical shots, and suggest who is in a photo. Names are never set by themselves unless an administrator tests that and switches it on for a person.
+- **Stays at home:** It runs on a Mac, Linux computer or Windows PC (or in [Docker](docs/guides/docker.md)). Photos, videos, face data, home coordinates and decisions never leave your computer. There is no cloud account, no analytics and no telemetry.
+- **You choose what goes in:** The [Mac app](docs/parts/mac-app.md) reads Apple Photos, Google Photos Takeout and folders. The [Windows app](docs/parts/windows-app.md) reads Takeout and folders. Both send photos, [videos](docs/guides/videos.md), or both. For each person you choose **Include**, **Only together** or **Keep out**, and one **Keep out** person holds back the whole photo. A browser can add photos too (`/upload.html`).
+- **Sorts without the internet:** A one-time setup downloads models with pinned checksums into `~/.ourdays-readers`. After that, local workers hold documents, screenshots and private pictures (including still pictures from videos) for you to check, stack near-identical shots, and suggest who is in a photo. Names are never set by themselves unless an administrator tests that and switches it on for a person.
 - **Made for the sofa:** `/tv.html` works with a TV remote, and there is a [launcher for Samsung TVs](tv/README.md) and a [guide for other TVs](docs/guides/build-a-tv-app.md). The album has Light, Dark and Christmas themes.
-- **Looks after the photos:** Copies for printing carry no location or camera data, and every daily backup is checked by `restore_check.py`.
+- **Looks after the photos and videos:** Copies for printing and watching carry no location or camera data, and every daily backup (photos, finished videos and database) is checked by `restore_check.py`.
 
 ---
 
@@ -41,7 +41,7 @@ Choose where you want to start:
 | Path | Best for | Where to go |
 | --- | --- | --- |
 | **1. Set up a home server** | Installing a lasting family album on a Mac, Linux PC or Windows PC (choose automatic startup vs. manual terminal launch **before** creating the album folder) | Automatic sign-in/boot service: [`docs/Home-service.md`](docs/Home-service.md)<br>Foreground terminal launch: [`album/SETUP.md`](album/SETUP.md)<br>In a container: [`docs/guides/docker.md`](docs/guides/docker.md)<br>Guided setup with an AI assistant: [`docs/Agent-setup.md`](docs/Agent-setup.md) |
-| **2. Import photos from Mac or Windows** | Selecting people, excluding bystanders or private rules, previewing counts and transferring photos to your home server | macOS importer (Apple Photos, Takeout, folders): [`docs/parts/mac-app.md`](docs/parts/mac-app.md)<br>Windows importer (Takeout ZIPs/folders, folders): [`docs/parts/windows-app.md`](docs/parts/windows-app.md) · [`windows/README.md`](windows/README.md)<br>Exporting from Google Photos: [`docs/guides/google-takeout.md`](docs/guides/google-takeout.md) |
+| **2. Import photos and videos from Mac or Windows** | Selecting people, excluding bystanders or private rules, previewing counts and transferring photos and videos to your home server | macOS importer (Apple Photos, Takeout, folders): [`docs/parts/mac-app.md`](docs/parts/mac-app.md)<br>Windows importer (Takeout ZIPs/folders, folders): [`docs/parts/windows-app.md`](docs/parts/windows-app.md) · [`windows/README.md`](windows/README.md)<br>Exporting from Google Photos: [`docs/guides/google-takeout.md`](docs/guides/google-takeout.md)<br>Videos in the album: [`docs/guides/videos.md`](docs/guides/videos.md) |
 | **3. Explore architecture & docs** | Understanding every user flow, component boundary, HTTP route, SQLite table and design decision | Documentation index: [`docs/README.md`](docs/README.md)<br>Function catalogue: [`docs/features.md`](docs/features.md)<br>Compact index for AI assistants: [`docs/llms.txt`](docs/llms.txt) |
 
 ### More about the demo
@@ -58,7 +58,7 @@ You need no sign-in to look around. Switch between English and Ukrainian, try `/
 
 ```mermaid
 flowchart LR
-    subgraph Senders["Devices Sending Photos"]
+    subgraph Senders["Devices Sending Photos & Videos"]
         Mac["macOS App (Swift)\nApple Photos · Takeout · Folders"]
         Win["Windows App (.NET 10 WPF)\nTakeout ZIPs/Folders · Folders"]
         WebUp["Browser /upload.html\n& agent_upload.py"]
@@ -66,7 +66,7 @@ flowchart LR
 
     subgraph Home["Home Server (Home LAN / HTTPS only)"]
         Service["Album Service (Python)\nhome_album.py / album-service.py\nalbum/hosting/"]
-        DB["Local Storage\nalbum.sqlite3 · uploads/originals/\nuploads/images/ (EXIF stripped)"]
+        DB["Local Storage\nalbum.sqlite3 · uploads/originals/\nuploads/images/ · uploads/video/"]
         Readers["Offline Local Readers (~/.ourdays-readers)\nCLIP + NudeNet · OpenCV YuNet + SFace\nTesseract OCR (zero network)"]
         Backup["Daily Verified Backup\nalbum-backup/ + restore_check.py"]
     end
@@ -96,8 +96,9 @@ flowchart LR
 | --- | --- |
 | **Home server OS** | macOS, Linux (Ubuntu/Debian/systemd and others) or Windows 10/11 (64-bit) on a computer that stays at home |
 | **Python runtime** | **64-bit CPython 3.12+** (`CPython 3.12` recommended so prebuilt `onnxruntime` wheels are available for the local ML readers; the core service is tested on Python 3.12 and 3.15) |
-| **Free disk space** | **~4 GB** during setup, ~1.9 GB afterwards, for the isolated reader environment (`~/.ourdays-readers`, ~660 MB of SHA-256-pinned models plus wheels and staging space), plus local storage for original photos and a **separate disk or NAS share** for backups |
+| **Free disk space** | **~4 GB** during setup, ~1.9 GB afterwards, for the isolated reader environment (`~/.ourdays-readers`, ~660 MB of SHA-256-pinned models plus wheels and staging space), plus local storage for original photos and videos (and watching copies) and a **separate disk or NAS share** for backups |
 | **Document OCR** | `tesseract-ocr` with English data (`eng`, Apache-2.0): `brew install tesseract` (macOS), `sudo apt install tesseract-ocr tesseract-ocr-eng` (Ubuntu/Debian), or the Windows Tesseract installer on `PATH` |
+| **Videos & highlights (optional)** | `ffmpeg` (with `ffprobe`): `brew install ffmpeg-full` (macOS), `sudo apt install ffmpeg` (Ubuntu/Debian), or `winget install Gyan.FFmpeg` (Windows); already inside the [Docker image](docs/guides/docker.md). Photos work without it; see [Videos in the album](docs/guides/videos.md) |
 | **Importer OS** | **macOS 14+** for the Mac app ([build & usage guide](docs/parts/mac-app.md#build-on-another-mac)); **Windows 10/11 x64** for the Windows app ([guide](windows/README.md)) |
 | **Network & HTTPS** | Private home LAN only (`127.0.0.0/8`, `10/8`, `172.16/12`, `192.168/16`, IPv6 ULA/link-local). Supports built-in private-CA HTTPS (`--https`, requires `openssl` CLI for creation/renewal), your own PEM chain (`--cert-file` / `--key-file`), or a same-host reverse proxy (`--proxy-url`). Never forward a public internet port to the album |
 
@@ -139,11 +140,14 @@ See [`docs/reference/checks.md`](docs/reference/checks.md) for the complete test
 **Can I run it in Docker?**
 Yes. `docker compose up -d` starts an album on Linux, a Mac or a Windows PC with an Intel, AMD or ARM processor: see [Our Days in Docker](docs/guides/docker.md). You do not need Docker, though. On an ordinary Mac or PC the [automatic start](docs/Home-service.md) is simpler: it uses the computer's own Python, starts with your sign-in, and goes back by itself when an update fails. In Docker on a Mac or a PC the album also cannot be sure that a caller is at home, so there the rule matters even more: never forward its port.
 
+**Does it support videos?**
+Yes. The Mac and Windows apps send MOV, MP4 and M4V videos alongside photos or on their own, and the album plays them on the web, on TV and in highlights. The album computer needs FFmpeg (already included in Docker). Still pictures from each video are checked privately before the family sees it, and an administrator can name people under **Faces in videos**. See [Videos in the album](docs/guides/videos.md).
+
 **What downloads during `setup_readers.py`, and is runtime really 100% offline?**
 Only the one-time setup step (`album/setup_readers.py`, also called by `scripts/album-service.py install` and `update`) contacts PyPI and Hugging Face over HTTPS to download pinned wheels and four SHA-256-verified models (~660 MB total: OpenCV YuNet, OpenCV SFace, Xenova CLIP ViT-B/32, and NudeNet `320n.onnx`) into `~/.ourdays-readers`. Once setup finishes, the server and reader subprocesses run with `HF_HUB_OFFLINE=1` and `ORT_DISABLE_TELEMETRY=1` and never make outbound network calls. Passing `--manual-readers` skips all model downloads and installs only the two base image wheels.
 
 **How are privacy, biometric data and third-party model licenses handled?**
-Uploaded originals stay off public routes, display and print copies have EXIF/GPS metadata stripped, home coordinates and birthdays never reach a browser, and shipped starter thresholds are aggregate numbers only — never trained weights from real families. Face recognition suggestions stay private to signed-in administrators and never auto-name anyone unless an administrator passes a 100-photo blind check and explicitly switches automatic naming on for that person. Note that NudeNet 3.4.2 carries conflicting upstream license declarations (MIT on PyPI vs. AGPL-3 in its repository) and is never bundled in this repository; review [`PRIVACY.md`](PRIVACY.md), [`SECURITY.md`](SECURITY.md) and [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md#screening-detector) before installing.
+Uploaded originals stay off public routes, display copies, video copies for watching and print copies have embedded metadata stripped, home coordinates and birthdays never reach a browser, and shipped starter thresholds are aggregate numbers only — never trained weights from real families. Face recognition suggestions stay private to signed-in administrators and never auto-name anyone unless an administrator passes a 100-photo blind check and explicitly switches automatic naming on for that person. Note that NudeNet 3.4.2 carries conflicting upstream license declarations (MIT on PyPI vs. AGPL-3 in its repository) and is never bundled in this repository; review [`PRIVACY.md`](PRIVACY.md), [`SECURITY.md`](SECURITY.md) and [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md#screening-detector) before installing.
 
 ---
 
