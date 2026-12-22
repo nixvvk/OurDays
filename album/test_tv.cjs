@@ -40,6 +40,12 @@ test('pending short trips stay off both TV views',()=>{
   assert.equal(visibleEvents([{...e,shortTrip:false}],{},{trips}).length,1);
  }
 });
+// TV browsers are years behind. `?.` and `??` are in use since the first version; anything newer would leave the page empty.
+test('the scripts of the TV page use no JavaScript that is newer than what they already need',()=>{
+ const fs=require('node:fs'),scripts=[...fs.readFileSync('dist/tv.html','utf8').matchAll(/<script[^>]* src="\/([\w-]+\.js)"/g)].map(m=>m[1]);
+ assert.ok(scripts.includes('album-core.js')&&scripts.includes('tv.js'));
+ for(const name of scripts)assert.doesNotMatch(fs.readFileSync('dist/'+name,'utf8'),/\?\?=|\|\|=|&&=|\.(?:at|replaceAll|findLast|findLastIndex|toSorted|toReversed|hasOwn|any)\(|structuredClone|static\s*\{|\(\?<[=!]/,name);
+});
 test('newest event first',()=>{
  const shown=visibleEvents([{id:'old',start:'2026-01-01',photos:[photo('1')]},{id:'new',start:'2026-06-01',photos:[photo('2')]}],{});
  assert.deepStrictEqual(shown.map(e=>e.id),['new','old']);

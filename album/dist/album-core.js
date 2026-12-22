@@ -119,7 +119,7 @@
  // The counts of one year as the server makes them: `facets` counts photos and videos together, `videoFacets` the videos in it.
  function yearCounts(events){
   const out={places:{},facets:{},videoFacets:{},photos:0,events:0};
-  const add=(facets,place,people)=>{facets[place]??={};facets[place][people]=(facets[place][people]||0)+1};
+  const add=(facets,place,people)=>{const group=facets[place]||(facets[place]={});group[people]=(group[people]||0)+1};
   for(const event of events){
    const items=FamilyFilter.unhidden(event);
    if(items.length)out.events++;
