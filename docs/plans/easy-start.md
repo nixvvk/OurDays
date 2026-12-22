@@ -20,19 +20,22 @@ Today a family copies `config/family.example.json`, writes names, latitude and l
 1. the file given with `--family`. If it is missing, the album stops, as today;
 2. `config/family.json`, when it exists;
 3. the album folder's own `family.json`, from an earlier start;
-4. built-in settings for a new album: the title "Our Days" in both languages, no members, no homes.
+4. built-in settings for a new album: the title "Our Days" and the caption "Family album" in both languages, no members, no homes.
+
+An existing album that lost every settings file stops and asks for `--family`. It never starts with an empty family.
 
 An album that has a settings file behaves exactly as today.
 
 **The first administrator.** Anyone on the home network can open a new album first, so the page must not hand the album to whoever comes first.
 
-- A new album without an administrator makes a one-time setup code. It is shown in the terminal, by the installer and in the container log, never on a page.
+- A new album without an administrator makes a one-time setup code. It is shown in the terminal and in the container log, never on a page.
+- The automatic start has no visible output, so its installer keeps asking for the first administrator in the terminal, and no code is made there.
 - The sign-in page of such an album asks for the code, a name and a password.
 - The album stores only a hash of the code. Ten wrong tries cancel it, and a restart makes a new one.
 - The code and its route stop working when the first administrator exists. They never return, also when every administrator is removed later.
 - Adding an administrator in the terminal still works and cancels the code.
 
-**The welcome page.** After the first sign-in, one page asks for the album's name, the people and pets, and the home town by name instead of coordinates. Every step can be skipped and changed later. It uses the existing routes for settings, members and homes. The text is in English and Ukrainian, and it works at 375 pixels.
+**The welcome page.** After the first sign-in, one page asks for the album's name in both languages (English is required, as today), the people and pets, and the home town by name instead of coordinates. It does not ask for the main language: that stays a choice for the settings file. Every step can be skipped and changed later. It uses the existing routes for settings, members and homes. The text is in English and Ukrainian, and it works at 375 pixels.
 
 **Checks:** a new album starts with no file; an old one keeps its file; a wrong, used or old code is refused; the route is gone after the first administrator; a restart in the middle continues; the folder holds nothing half-written after a refused start.
 
