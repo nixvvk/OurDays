@@ -69,7 +69,8 @@ public sealed record SavedAlbumState(
     bool IncludePets = true,
     bool IncludeUnlabelled = false,
     SavedDelivery? Delivery = null,
-    int Minimum = 1)
+    int Minimum = 1,
+    string? Media = null)
 {
     public const int CurrentVersion = 2;
     // An app from before "At least two" would not see the rule and would send photos of one person. It refuses version 3.

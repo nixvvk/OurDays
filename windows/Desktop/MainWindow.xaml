@@ -85,6 +85,24 @@
                         <WrapPanel Name="Samples"/>
                     </StackPanel>
                     <StackPanel Name="PeoplePage" Visibility="Collapsed">
+                        <Border x:Name="MediaPanel" Background="{DynamicResource CardPanelBg}" CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
+                            <StackPanel>
+                                <WrapPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="MediaLabel" Text="What to import" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <ComboBox x:Name="MediaPicker" Width="190" Padding="6" VerticalAlignment="Center" SelectedIndex="0" SelectionChanged="MediaPicked" AutomationProperties.Name="What to import">
+                                        <ComboBoxItem x:Name="MediaPhotosItem">Photos only</ComboBoxItem>
+                                        <ComboBoxItem x:Name="MediaVideosItem">Videos only</ComboBoxItem>
+                                        <ComboBoxItem x:Name="MediaBothItem">Photos and videos</ComboBoxItem>
+                                    </ComboBox>
+                                </WrapPanel>
+                                <TextBlock x:Name="MediaUnfinished" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
+                                <StackPanel x:Name="VideoOptions" Visibility="Collapsed" Margin="0,8,0,0">
+                                    <CheckBox x:Name="LongVideosCheck" Margin="0,0,0,8"/>
+                                    <TextBlock x:Name="VideoNote" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,0,0,8"/>
+                                    <CheckBox x:Name="VideoConsentCheck" FontWeight="SemiBold"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                         <Border x:Name="SenderPanel" Background="{DynamicResource CardPanelBg}" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">
                             <StackPanel>
                                 <WrapPanel VerticalAlignment="Center">
@@ -232,6 +250,13 @@
                             <StackPanel>
                                 <TextBlock x:Name="AloneStatus" FontWeight="SemiBold" Foreground="{DynamicResource WarnFg}"/>
                                 <Button x:Name="ShowAloneExamples" HorizontalAlignment="Left" Margin="0,8,0,0" Click="ShowAloneExamplesClick" Content="Show examples"/>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="VideoPanel" Background="{DynamicResource SummaryPanelBg}" Padding="16" CornerRadius="10" Margin="0,0,0,14" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="VideoHeading" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <TextBlock x:Name="VideoReport" LineHeight="22"/>
+                                <ProgressBar x:Name="VideoBar" Height="6" Maximum="100" Margin="0,10,0,0" Visibility="Collapsed"/>
                             </StackPanel>
                         </Border>
                         <Border x:Name="Comparison" Background="{DynamicResource SummaryPanelBg}" Padding="16" CornerRadius="10" Margin="0,0,0,14">

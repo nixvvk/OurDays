@@ -562,7 +562,7 @@ sealed class VideoAlbum : HttpMessageHandler
         if (path == "/api/import/batches")
         {
             if (json.GetProperty("media").GetString() != "video") return Reply(new { error = "Photos only", code = "kind" }, 400);
-            string id = $"{++Batches:x32}";
+            string id = $"f{++Batches:x31}";             // no batch of a photo album beside it has such an id
             batches.Add(id);
             return Reply(new { id }, 201);
         }

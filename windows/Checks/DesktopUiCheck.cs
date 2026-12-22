@@ -174,6 +174,30 @@ internal static class DesktopUiCheck
             Assert(r8.Ok && r8.Steps.Contains("hc-startup-verified") && r8.Steps.Contains("hc-runtime-toggle-verified"),
                 $"P4 run 8 (high-contrast startup) failed: {r8.Error}");
         }
+
+        // 8. "Photos and videos" from a plain folder, in both languages.
+        string mixed = Path.Combine(parentRoot, "p4-videos");
+        Directory.CreateDirectory(mixed);
+        File.WriteAllBytes(Path.Combine(mixed, "p1.jpg"), MinimalJpeg);
+        File.WriteAllBytes(Path.Combine(mixed, "v1.mov"), VideoChecks.Clip(41, 30_000));
+        foreach (bool uk in new[] { false, true })
+        {
+            var (videos, photos) = VideoChoiceChecks.Albums(background: !uk);
+            using var server = new Loopback(new VideoChoiceChecks.Both(videos, photos));
+            string[] language = uk ? ["--uk"] : [];
+            UiResult Walk(string mode, string result) => RunDesktop(exePath,
+                ["--verify-ui", "--url", server.Url, "--folder", mixed, "--state-dir", Path.Combine(parentRoot, "p4-state-videos-" + uk), "--mode", mode, "--takeout", "false", .. language],
+                Path.Combine(parentRoot, $"p4-result-{result}-{uk}.json"));
+            var r9 = Walk("videos", "videos");
+            Assert(r9.Ok && r9.Steps.Contains("videos-finished"), $"P4 run 9 (photos and videos) failed: {r9.Error}");
+            Assert(r9.Details?.Contains(uk ? "Відео: додано 1" : "Videos: 1 added", StringComparison.Ordinal) == true, $"Expected one video added, got: {r9.Details}");
+            Assert(photos.TotalUploads == 1 && videos.Files.Length == 1, "Expected one photo and one video in the album");
+            foreach (string expected in new[] { "2", "1" })
+            {
+                var again = Walk("videos-again", "again-" + expected);
+                Assert(again.Ok && again.Details == expected, $"Expected to start with choice {expected}, got: {again.Details} {again.Error}");
+            }
+        }
     }
 
     private static string FindDesktopProject()
