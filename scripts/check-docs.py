@@ -2,6 +2,7 @@
 
     python3 scripts/check-docs.py            report problems, exit 1 if there are any
     python3 scripts/check-docs.py --write    also regenerate docs/llms.txt from the pages
+    python3 scripts/check-docs.py --for album/readers.py   list the pages to read before changing that file
 
 Standard library only. Reads the checkout, starts nothing and sends nothing."""
 import json
@@ -307,8 +308,57 @@ def check_repo(root=ROOT, write=False):
     return 1 if problems else 0
 
 
+def pages_for(file, root=ROOT):
+    """Which pages describe this file: (page, listed as a source, lines that name it). Sources first."""
+    root = Path(root).resolve()
+    given = Path(file)
+    path = (given if given.is_absolute() else root / given).resolve()
+    if not path.exists() or not path.is_relative_to(root):
+        raise FileNotFoundError(file)
+    rel = path.relative_to(root).as_posix()
+    # A page may name the file alone, but a name like README.md says nothing without its folder.
+    plain = path.name not in {'README.md', 'AGENTS.md', 'SKILL.md', '__init__.py', 'index.html'}
+    named = re.compile(r'(?<![\w./-])(?:[\w.-]+/)*' + re.escape(path.name) + r'(?![\w-])')
+    found = []
+    for page in sorted((root / 'docs').rglob('*.md')):
+        sources = (front(page) or {}).get('sources') or []
+        listed = any(s == rel or (s.endswith('/') and rel.startswith(s)) for s in sources)
+        text = page.read_text(encoding='utf-8')
+        skip = text[:len(text) - len(strip_front_matter(text))].count('\n')
+        lines = []
+        for number, line in enumerate(text.splitlines(), 1):
+            for m in named.finditer(line) if number > skip else ():
+                said = re.sub(r'^(?:\.{1,2}/)+', '', m[0])
+                if (rel == said or rel.endswith('/' + said)) and ('/' in said or plain or rel == said):
+                    lines.append(number)
+                    break
+        if listed or lines:
+            found.append((page.relative_to(root).as_posix(), listed, lines))
+    return sorted(found, key=lambda f: (not f[1], -len(f[2]), f[0]))
+
+
+def show_pages_for(file, root=ROOT):
+    try:
+        found = pages_for(file, root)
+    except FileNotFoundError:
+        print(f'no such file in this checkout: {file}')
+        return 1
+    for page, listed, lines in found:
+        where = ', '.join(map(str, lines[:12])) + (f' and {len(lines) - 12} more' if len(lines) > 12 else '')
+        print(f"{'describes' if listed else 'mentions '}  {page}" + (f'  lines {where}' if lines else ''))
+    if not any(listed for _, listed, _ in found):
+        print('No page lists this file in its sources. Add it to the page that describes it.')
+    return 0
+
+
 def main():
-    return check_repo(ROOT, write='--write' in sys.argv[1:])
+    args = sys.argv[1:]
+    if args[:1] == ['--for']:
+        if len(args) != 2:
+            print('usage: check-docs.py --for <file>')
+            return 2
+        return show_pages_for(args[1])
+    return check_repo(ROOT, write='--write' in args)
 
 
 if __name__ == '__main__':

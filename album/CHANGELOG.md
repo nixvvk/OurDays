@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Which pages describe a file, and today's speed
+- **What:** `check-docs.py --for FILE` lists the pages about a file. The speed page has new measurements.
+- **Why:** Builders find the right page without searching, and the old numbers were too slow.
+- **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** Measured on a fast Mac, not on a weak home server.
+- **Requested by:** maintainer. **Done by:** Claude. Reviewed by Claude, nobody else.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — "At least two family members" for photos without names
 - **What:** An import can ask that a photo without names joins the family album only when two different family members are recognised in it. The others wait in Sort imports.
 - **Why:** Until now this rule could not be used together with photos without names.

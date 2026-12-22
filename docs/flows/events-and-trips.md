@@ -3,7 +3,7 @@ title: Events and trips flow
 summary: How uploaded photos become events, week groups and trips, how a late photo joins an event, how event names are made, how merge, move, absorb and rename work, and where home places and distances are set.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/event_names.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/album_config.py, album/config/family.example.json, album/IMPORT.md, album/hosting/README.md, album/skills/album-organize-events/SKILL.md, album/test_import.py, album/test_uploads.py, album/test_admin.py]
+sources: [album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/event_names.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/album_config.py, album/config/family.example.json, album/IMPORT.md, album/hosting/README.md, album/skills/album-organize-events/SKILL.md, album/test_import.py, album/test_uploads.py, album/test_admin.py, album/hosting/home_rules.py, album/hosting/trip_places.py, album/hosting/trip_evidence.py]
 verified: a408428
 ---
 
