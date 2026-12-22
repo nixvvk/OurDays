@@ -97,7 +97,7 @@ Built in P5-B4: "The check of its pictures" in [the album service](../parts/albu
 
 ## 5. Placement and repeat imports
 
-**Placement (P5-R3).** No regroup runs.
+**Placement (P5-R3, built in `hosting/video_places.py`).** No regroup runs.
 
 1. A video joins the event that covers its time and place, by the rules for photos.
 2. An event that a person renamed, merged, edited or made a trip keeps its title, dates, kind and cover.
@@ -108,7 +108,7 @@ Built in P5-B4: "The check of its pictures" in [the album service](../parts/albu
 
 **The family's run.** Update the album. On the first Mac: Videos only, one month, check the result, then the rest. Then the second Mac. Then the check on videos for each person.
 
-**Undo.** Admin already lists each import and can hide it as a whole and bring it back. Videos must take part in that. It deletes nothing.
+**Undo.** Admin already lists each import and can hide it as a whole and bring it back. Videos take part in that (built). It deletes nothing.
 
 ## 6. Faces in videos
 

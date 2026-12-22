@@ -20,7 +20,7 @@ import time
 import uuid
 
 try:
-    from . import error_log, ffmpeg_tools, ranges, video_backup, video_copies, video_frames
+    from . import error_log, ffmpeg_tools, ranges, video_backup, video_copies, video_frames, video_places
 except ImportError:
     import error_log
     import ffmpeg_tools
@@ -28,6 +28,7 @@ except ImportError:
     import video_backup
     import video_copies
     import video_frames
+    import video_places
 
 MAX_BYTES = 4 * 1024 ** 3               # one video; `video.maxBytes` in the settings table replaces it
 MAX_BATCH = 20
@@ -498,7 +499,7 @@ class Videos:
                 if time.monotonic() >= tidy:
                     tidy = time.monotonic() + 3600
                     self.expire()
-                if self.check_next() or self.look_next() or self.make_next():
+                if self.check_next() or video_places.place_next(self.uploads) or self.look_next() or self.make_next():
                     continue
             except Exception as error:
                 error_log.report(error)
@@ -853,22 +854,24 @@ class Videos:
         return {row['client'] for row in rows}
 
     def finish(self, batch, asked):
-        """The app is done with a batch of videos. The counts have the meaning of `UploadStore.import_summary`."""
-        counts = dict.fromkeys(('added', 'alreadyInAlbum', 'waiting', 'failed'), 0)
-        with self.uploads.lock, closing(self.uploads.connect()) as db, db:
-            db.execute('BEGIN IMMEDIATE')           # against a transfer that starts now
-            self.arrived(db, batch)
-            found = {row['client']: row['status'] for row in db.execute('SELECT client,status FROM video_files WHERE batch=?', (batch,))}
-            if set(found.values()) & set(WAITING):
-                raise ValueError('Wait until all files have been checked')
-            if 'ready' in found.values():           # placing a video comes with the check of its content
-                raise Refusal('This album does not take videos now', 'off')
-            for client in asked:
-                status = found.get(client)
-                counts['added' if status == 'published' else 'alreadyInAlbum' if status in ('duplicate', 'dismissed', 'removed', 'deleted')
-                       else 'waiting' if status in ('similar', 'document') else 'failed'] += 1
-            db.execute('UPDATE upload_batches SET published=1 WHERE id=?', (batch,))
-        return {**counts, 'events': []}
+        """The app is done with a batch of videos: each one that passed the checks goes into an event."""
+        with self.uploads.lock:
+            with closing(self.uploads.connect()) as db, db:
+                db.execute('BEGIN IMMEDIATE')       # against a transfer that starts now
+                self.arrived(db, batch)
+                if db.execute(f'SELECT 1 FROM video_files WHERE batch=? AND status IN {WAITING_SQL}', (batch,)).fetchone():
+                    raise ValueError('Wait until all files have been checked')
+                video_places.remember(db, batch, asked)
+            video_places.place(self.uploads, batch)
+            with closing(self.uploads.connect()) as db, db:
+                db.execute('UPDATE upload_batches SET published=1 WHERE id=?', (batch,))
+        return self.uploads.import_summary(batch, list(asked))
+
+    def received(self, batch):
+        """The videos of a batch by the id their app gave them, for `UploadStore.import_summary`."""
+        with closing(self.uploads.connect()) as db:
+            return {row['client']: {'id': row['id'], 'status': row['status']}
+                    for row in db.execute('SELECT id,client,status FROM video_files WHERE batch=?', (batch,))}
 
     # --- routes -----------------------------------------------------------------------------------------------------
 

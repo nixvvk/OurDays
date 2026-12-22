@@ -1,5 +1,5 @@
 """The review of videos that the check of their pictures holds: list them, show the picture that held one, and let an
-administrator allow a video or set it aside. An allowed video is `ready`; placing it is another step.
+administrator allow a video or set it aside. An allowed video is `ready`; `video_places.py` puts it into an event.
 
 A decision is one step, with the receipt `details.held` in the form of a held photo: `batch` names the step and `as` is
 the status before it. `UploadStore.held_return` takes a step back, for photos and videos.
@@ -21,7 +21,8 @@ except ImportError:
     import video_frames
 
 PAGE = 12
-HELD = "status IN ('similar','document')"
+# A video of which nobody has said who is in it is `similar` too, but there is nothing to decide about it here.
+HELD = "status IN ('similar','document') AND json_type(details,'$.awaitPeople') IS NULL"
 GONE = 'This video is no longer waiting. Refresh the page.'
 showing = threading.Lock()                  # one picture at a time: each one starts FFmpeg
 
@@ -38,8 +39,8 @@ def listed(uploads, members, offset=0):
         rows = db.execute(f'SELECT id,batch,status,details FROM video_files WHERE {HELD} ORDER BY rowid LIMIT ? OFFSET ?', (PAGE, offset)).fetchall()
         senders = {batch: uploads.import_sender(json.loads(said).get('import', {}), members) for batch in {row['batch'] for row in rows}
                    for said, in db.execute('SELECT payload FROM upload_batches WHERE id=?', (batch,))}
-        last = db.execute("""SELECT json_extract(details,'$.held.batch') step,count(*) videos,sum(status='ready') allowed FROM video_files
-            WHERE status IN ('ready','dismissed') AND json_extract(details,'$.held.batch') IS NOT NULL GROUP BY step ORDER BY step DESC LIMIT 1""").fetchone()
+        last = db.execute("""SELECT json_extract(details,'$.held.batch') step,count(*) videos,sum(status!='dismissed') allowed FROM video_files
+            WHERE status IN ('ready','dismissed','published') AND json_extract(details,'$.held.batch') IS NOT NULL GROUP BY step ORDER BY step DESC LIMIT 1""").fetchone()
     cards = []
     for row in rows:
         said, base = json.loads(row['details']), f"/api/admin/held-media/{row['id']}/"
@@ -98,6 +99,7 @@ def decide(uploads, action, ident, checked=False, date=''):
                     raise ValueError('Enter the day when this video was made') from None
                 details['dateFrom'], details['held']['dated'] = 'administrator', 1
         db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', ('ready' if action == 'allow' else 'dismissed', json.dumps(details), ident))
+    uploads.videos.wake.set()
     return step
 
 
@@ -109,11 +111,11 @@ def set_aside(db, batch, step):
         db.execute("UPDATE video_files SET status='dismissed',details=? WHERE id=?", (json.dumps(details), row['id']))
 
 
-def give_back(db, step):
-    """Take one step back, inside the transaction of `UploadStore.held_return`. A video that is in the album by now
-    stays there. Returns how many wait again."""
-    rows = db.execute("""SELECT id,batch,details FROM video_files WHERE status IN ('dismissed','ready')
-        AND json_extract(details,'$.held.batch')=?""", (step,)).fetchall()
+def give_back(db, step, keep=()):
+    """Take one step back, inside the transaction of `UploadStore.held_return`. Returns how many wait again, and which
+    of them the caller has to take out of their events. One in `keep`, hidden by an administrator since, stays."""
+    rows = [row for row in db.execute("""SELECT id,batch,status,details FROM video_files WHERE status IN ('dismissed','ready','published')
+        AND json_extract(details,'$.held.batch')=?""", (step,)).fetchall() if not (row['status'] == 'published' and 'upload-' + row['id'] in keep)]
     for row in rows:
         details = json.loads(row['details'])
         held = details.pop('held')
@@ -122,7 +124,7 @@ def give_back(db, step):
         if held.get('discardedBatch'):
             db.execute("UPDATE upload_batches SET payload=json_remove(payload,'$.discarded') WHERE id=?", (row['batch'],))
         db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', (held['as'], json.dumps(details), row['id']))
-    return len(rows)
+    return len(rows), {'upload-' + row['id'] for row in rows if row['status'] == 'published'}
 
 
 def route(handler, admin, method, path, payload, headers):

@@ -1782,7 +1782,7 @@ class UploadStore:
   if con.execute("SELECT 1 FROM upload_files WHERE batch=? AND status IN ('queued','processing')",(ident,)).fetchone():raise ValueError('Wait until all files have been checked')
   # A previous placement in this batch may already hold SQLite's exclusive
   # lock. A second connection would wait on the very transaction running here.
-  spec=json.loads(b['payload']);photos=[];copies={};seen=set();on_trip=set();homes,away_km=self.trip_settings(con)
+  spec=json.loads(b['payload']);photos=[];copies={};seen=set();on_trip=set()
   for item in payload['photos']:
    if not isinstance(item,dict) or item.get('id') in seen:raise ValueError('Invalid photo list')
    r=con.execute('SELECT * FROM upload_files WHERE id=? AND batch=?',(item.get('id'),ident)).fetchone()
@@ -1822,8 +1822,22 @@ class UploadStore:
    photos.append(p)
   if not photos:raise ValueError('Select at least one reviewed photo')
   groups=payload.get('groups',[{**spec,'photoIds':[p['id'].removeprefix('upload-') for p in photos]}])
+  result=self._into_events(con,spec,photos,groups,events if events is not None else (snapshot if snapshot is not None else {e['id']:e for e in self.events(con)}),
+   keep=events is not None,on_trip=on_trip,inferred=inferred,copies=copies)
+  for photo_id in seen:con.execute("UPDATE upload_files SET status='published' WHERE id=?",(photo_id,))
+  if seen:
+   try:from . import processing
+   except ImportError:import processing
+   processing.published(con,seen)
+  info={'eventId':result[0]['id'],'year':result[0]['year'],'events':result,'photos':len(photos)}
+  spec.setdefault('publication',info);spec['publications']=spec.get('publications',[])+[info]
+  con.execute('UPDATE upload_batches SET published=1,payload=? WHERE id=?',(json.dumps(spec),ident))
+  return {'ok':True,'eventId':result[0]['id'],'year':result[0]['year'],'events':result,'photos':len(photos)}
+ def _into_events(self,con,spec,photos,groups,existing_events,*,keep=False,on_trip=(),inferred=(),copies={}):
+  """Write photos or videos, as an event lists them, into the events `groups` names. The caller holds the upload lock
+  and an IMMEDIATE transaction. `existing_events`: every event by its id. With `keep` it also learns what was placed."""
   if not isinstance(groups,list) or not groups:raise ValueError('Assign events to the selected photos')
-  assigned=[];result=[];existing_events=events if events is not None else (snapshot if snapshot is not None else {e['id']:e for e in self.events(con)})
+  assigned=[];result=[];seen={p['id'].removeprefix('upload-') for p in photos};homes,away_km=self.trip_settings(con)
   dated=self.date_events(con)
   for n,group in enumerate(groups):
    if not isinstance(group,dict) or not isinstance(group.get('photoIds'),list):raise ValueError('Invalid groups')
@@ -1848,7 +1862,7 @@ class UploadStore:
    e=json.loads(existing[0]) if existing else {'id':event_id,'title':title or existing_events.get(target,{}).get('title',''),'place':place,'notes':group.get('notes',''),'kind':group.get('kind','day') if group.get('kind') in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
    if not existing and not target:
     # Browser-supplied names are protected even if they look generated.
-    e['titleSource']='auto' if 'import' in spec or events is not None else 'person'
+    e['titleSource']='auto' if 'import' in spec or keep else 'person'
     if e['titleSource']=='auto' and isinstance(group.get('titleUk'),str) and group['titleUk'].strip():
      e.update(titleUk=group['titleUk'].strip()[:160],placeSource=trip_places.GAZETTEER)
    # Only internal placement can supply camera evidence.
@@ -1871,22 +1885,14 @@ class UploadStore:
    table='upload_folders' if folder else 'upload_events'
    con.execute('INSERT OR REPLACE INTO '+table+' VALUES(?,?)',(event_id,json.dumps(e)))
    result.append({'id':event_id,'year':min(e['start'],existing_events.get(target,{}).get('start',e['start']))[:4] or 'unknown','photos':len(selected)})
-   if events is not None:
+   if keep:
     # Later selections in this same transaction must see prior placements.
-    if event_id in events:
-     event=events[event_id];event['photos'].extend(selected)
+    if event_id in existing_events:
+     event=existing_events[event_id];event['photos'].extend(selected)
      event['start']=min(event['start'],e['start']);event['end']=max(event['end'],e['end'])
-    else:events[event_id]=e
+    else:existing_events[event_id]=e
   if len(assigned)!=len(seen) or set(assigned)!=seen:raise ValueError('Each selected photo must belong to exactly one event')
-  for photo_id in seen:con.execute("UPDATE upload_files SET status='published' WHERE id=?",(photo_id,))
-  if seen:
-   try:from . import processing
-   except ImportError:import processing
-   processing.published(con,seen)
-  info={'eventId':result[0]['id'],'year':result[0]['year'],'events':result,'photos':len(photos)}
-  spec.setdefault('publication',info);spec['publications']=spec.get('publications',[])+[info]
-  con.execute('UPDATE upload_batches SET published=1,payload=? WHERE id=?',(json.dumps(spec),ident))
-  return {'ok':True,'eventId':result[0]['id'],'year':result[0]['year'],'events':result,'photos':len(photos)}
+  return result
  def add_people(self,items):
   """Add family members to already published uploaded photos. Existing tags are never removed."""
   if not isinstance(items,list) or not items or len(items)>2000:raise ValueError('Invalid photo list')
@@ -2460,7 +2466,7 @@ class UploadStore:
    restored_hashes=[]
    with closing(self.connect()) as con,con:
     con.execute('BEGIN IMMEDIATE')
-    films=video_review.give_back(con,batch)
+    films,placed=video_review.give_back(con,batch,keep)
     reopened=[r[0] for r in con.execute(
      "SELECT DISTINCT batch FROM upload_files WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=? AND coalesce(json_extract(payload,'$.held.discardedBatch'),0)=1",
      (batch,))]
@@ -2468,7 +2474,7 @@ class UploadStore:
      con.execute("UPDATE upload_batches SET payload=json_remove(payload,'$.discarded') WHERE id=?",(b_id,))
     restored_hashes.extend(con.execute("SELECT id,json_extract(payload,'$.fingerprint.hash') FROM upload_files WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).fetchall())
     back=con.execute("UPDATE upload_files SET status=json_extract(payload,'$.held.as'),payload=json_remove(payload,'$.held','$.reason') WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).rowcount
-    ids={'upload-'+r[0] for r in con.execute("SELECT id FROM upload_files WHERE status='published' AND json_extract(payload,'$.held.batch')=?",(batch,))}-set(keep)
+    ids={'upload-'+r[0] for r in con.execute("SELECT id FROM upload_files WHERE status='published' AND json_extract(payload,'$.held.batch')=?",(batch,))}-set(keep)|placed
     if ids:
      if con.execute("SELECT 1 FROM sqlite_master WHERE name='processing_job'").fetchone():
       try:from . import processing
@@ -2990,7 +2996,7 @@ class UploadStore:
   """What became of the photos of an import batch, by the ids their sender gave them. `added`: in the album, also
   behind a photo it repeats. `alreadyInAlbum`: the album has this picture, or was told for good to keep it out.
   `waiting`: on the parents' list. `failed`: unreadable, original storage failed, or never received."""
-  state=self.batch(ident);files={f['upload']:f for f in state['files']};counts={'added':0,'alreadyInAlbum':0,'waiting':0,'failed':0};placed=set()
+  state=self.batch(ident);files={f['upload']:f for f in state['files']}|self.videos.received(ident);counts={'added':0,'alreadyInAlbum':0,'waiting':0,'failed':0};placed=set()
   for u in asked:
    status=files.get(u,{}).get('status')
    counts['added' if status=='published' else 'alreadyInAlbum' if status in ('duplicate','dismissed','removed','deleted') else 'waiting' if status in ('similar','document') else 'failed']+=1

@@ -951,14 +951,14 @@ While videos of an import are prepared or checked, the list begins with the stag
 With uploads enabled, `processing` reports album-wide `state`, `received`, `checking`, `placing` (batches), `receiving`, `fileErrors`, `stages` and nullable `secondsRemaining`. Held files awaiting a decision do not block completion. A sender who never closes a transfer will still appear as receiving.
 
 #### GET /api/admin/imports
-Signed-in administrators only. Finished app imports, newest first. The photo count includes published photos currently hidden. Each card in `unsure` under `/api/admin/held` also carries `batch` and `sender`. Names follow the current family list. A missing label is `null`, a removed member is `{"removed":true}`. An uploader label grants no rights.
+Signed-in administrators only. Finished app imports, newest first. The photo count includes published photos currently hidden. An import of videos has their number in `videos` instead, and `photos` is 0. Each card in `unsure` under `/api/admin/held` also carries `batch` and `sender`. Names follow the current family list. A missing label is `null`, a removed member is `{"removed":true}`. An uploader label grants no rights.
 
 ```json
 {"imports":[{"batch":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","created":"2025-03-02T15:00:00+00:00","sender":{"id":"ren","name":{"en":"Ren","uk":"Рен"}},"photos":5,"undo":null}]}
 ```
 
 #### POST /api/admin/imports/preview
-Send `{"batch":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`. Example response `{"count":3,"shared":1,"ticket":"opaque"}`. Only visible published photos unique to this import can be hidden. Another finished delivery or approved link protects a shared picture. Pending photos, hidden pictures and files stay as they are.
+Send `{"batch":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`. Example response `{"count":3,"shared":1,"ticket":"opaque"}`. Only visible published photos and videos unique to this import can be hidden. Another finished delivery or approved link protects a shared picture. Pending photos, hidden pictures and files stay as they are.
 
 #### POST /api/admin/imports/hide
 After confirmation, send `{"batch":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ticket":"opaque"}`. Example response `{"count":3,"undo":"saved-key"}`. A stale preview or an outstanding hide returns 409. Refresh the list before trying again.
