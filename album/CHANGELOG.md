@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The album checks the pictures of a video before anyone sees it
+- **What:** The album takes one picture every 2 seconds and one at each change of the scene, at most 300 for one video, and checks each like a photo. One picture that would hold a photo holds the video. When a check does not work, the video waits. New photos go first. Videos are not switched on yet.
+- **Why:** A private moment or a document in a video must not reach the family by accident.
+- **Checked:** a photo and a video picture get the same answer in 352 combinations of results, stops and checks that fail. One minute of video took 12 to 14 seconds on a fast Mac. **Not checked:** a weak computer, real family videos. Something shown for less than 2 seconds can be missed, and sound is not checked.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — A small backup disk still gets every photo
 - **What:** When the backup disk has no room for all videos, the database, the photos and the posters are copied first, then as many videos as fit. Admin and "Is everything ready?" say how many are missing and how much space they need. A restore names them and goes on.
 - **Why:** One large video must not stop the daily backup of the photos.
