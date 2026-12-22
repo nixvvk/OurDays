@@ -3736,11 +3736,14 @@ class Admin:
   live.sort(key=lambda x:x[0]!=focus)  # a stack opened from the album comes first
   offset=max(0,min(int(offset),max(len(live)-1,0)))
   cards=[{'id':ident,'event':event['id'],'eventTitle':edits.get(event['id'],{}).get('title') or event.get('title',''),'date':photos[0].get('date',''),
-   'chance':score,'changed':changed,'photos':[{'id':p['id'],'shown':p['id']==shown,'preview':p.get('preview') or p['src'],'full':p['src']} for p in photos]}
+   'chance':score,'changed':changed,'photos':[{'id':p['id'],'shown':p['id']==shown,**({'seconds':p.get('seconds',0)} if not stills.is_still(p) else {}),'preview':p.get('preview') or p['src'],'full':p['src']} for p in photos]}
    for ident,event,score,changed,shown,photos in live[offset:offset+STACK_PAGE]]
   return {'available':bool(getattr(self.store,'uploads',None)),'total':len(live),'tucked':sum(len(x[5])-1 for x in live),'offset':offset,'page':STACK_PAGE,'stacks':cards,
           'last':{'batch':last[0],'at':last[1],'stacks':last[2]} if last else None}
 
+ def of_stills(self,members):
+  """Videos teach nothing about photos: their stacks have a rule of their own (video_twins.py)."""
+  return self.live_stills.issuperset(members)
  def stack_update(self,db,ident):
   # Both stack operations must see an active group and its current visible
   # members. Read the catalogue before taking the writer, including signal ten.
@@ -3749,8 +3752,8 @@ class Admin:
    before=db.execute('PRAGMA data_version').fetchone()
    view=provider.snapshot(db) if provider else None
    index=view.index if view else self.review_index()
-   if not view:self.hidden_ids()
-   visible=view.visible if view else self.live_photos
+   # Another module may have refreshed the view of still photos only. A stack of videos needs its videos too.
+   self.hidden_ids();visible=(view.visible if view else self.live_stills)|(self.live_photos-self.live_stills)
    db.execute('BEGIN IMMEDIATE')
    if db.execute('PRAGMA data_version').fetchone()!=before:
     db.rollback()
@@ -3775,7 +3778,7 @@ class Admin:
    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),'stack-cover',photo,row[0],'series',getattr(self.actor,'name','') or ''))
    try:from . import series_rounds
    except ImportError:import series_rounds
-   series_rounds.signal(self,db,ident,row[0],current,'cover',photo,view=view)
+   if self.of_stills(current):series_rounds.signal(self,db,ident,row[0],current,'cover',photo,view=view)
   return {'ok':True}
 
  def stack_decide(self, ident, action):
@@ -3800,7 +3803,7 @@ class Admin:
    try:from . import series_rounds
    except ImportError:import series_rounds
    if view:view.visible=view.visible-changed
-   series_rounds.signal(self,db,ident,row[0],members,'compact' if changed else 'different',view=view,choice=choice)
+   if self.of_stills(members):series_rounds.signal(self,db,ident,row[0],members,'compact' if changed else 'different',view=view,choice=choice)
   return {'ok':True,'hidden':len(changed)}
 
  def stack_relink(self, apply=False):

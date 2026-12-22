@@ -95,6 +95,8 @@ Then `scene_partition` chooses up to three distinct shown photos (see below).
 
 When a People index exists, compaction also reads face boxes (never vectors) to compare framing and local contrast near the eyes and mouth (`scene_detail`). It stores no crops.
 
+**Videos** have no fingerprint of this kind, so none of the runs above touches them. A likely copy of a video makes a stack when it goes into its event: see "Its event" in [the album service](../parts/album-service.md). Decisions about such a stack do not train the rules for photos.
+
 ## Automatic versus by hand
 
 | Path | Starts | Hides a photo? |

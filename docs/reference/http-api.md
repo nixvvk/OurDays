@@ -998,7 +998,7 @@ An administrator can add an optional `member` to `photos`, a list of up to 96 pu
 Request `{"batch": "held-YYYYMMDDTHHMMSSffffff"}`. Response `{"ok", "returned", "taken"}`. The same request takes back a step on held videos.
 
 #### GET /api/admin/videos/held
-The videos that the check of their pictures holds, oldest first, 12 at a time. Query `offset`. Response `{"total", "offset", "page", "videos": [{"id", "sender", "date", "seconds", "document", "private", "found": [{"at", "why"}], "preview", "play"}], "last": {"step", "videos", "allowed"} | null}`. `at` is in seconds. `why` lists `private`, `document`, `screenshot` or `unavailable` (the check did not work on this picture). `private` is also true when a picture could not be checked. `last` is the last step that can be undone. It is empty while the album takes no videos.
+The videos that the check of their pictures holds, oldest first, 12 at a time. Query `offset`. Response `{"total", "offset", "page", "videos": [{"id", "sender", "date", "seconds", "document", "private", "likeHidden", "found": [{"at", "why"}], "preview", "play"}], "last": {"step", "videos", "allowed"} | null}`. `at` is in seconds. `why` lists `private`, `document`, `screenshot` or `unavailable` (the check did not work on this picture). `private` is also true when a picture could not be checked. `likeHidden` is true for a likely copy of a video that somebody hid. `last` is the last step that can be undone. It is empty while the album takes no videos.
 
 #### GET /api/admin/videos/<file id>/frame?at=<seconds>
 The JPEG of one picture that holds this video. The album makes it with FFmpeg when it is asked for and does not keep it. `404` when the video is not held or `at` is not one of its times in `found`; `400` when the picture cannot be made now.
@@ -1029,7 +1029,7 @@ Same request and answer as `/api/admin/series/wider/decide`, for one event. Quer
 Same as `/api/admin/series/wider/undo`, for one event.
 
 #### GET /api/admin/stacks
-Query `offset`, `focus`. Response `{"available", "total", "tucked", "offset", "page": 24, "stacks": [{"id", "event", "eventTitle", "date", "chance", "changed", "photos": [{"id", "shown", "preview", "full"}]}], "last"}`.
+Query `offset`, `focus`. Response `{"available", "total", "tucked", "offset", "page": 24, "stacks": [{"id", "event", "eventTitle", "date", "chance", "changed", "photos": [{"id", "shown", "seconds"?, "preview", "full"}]}], "last"}`. `seconds` is there for a video only.
 
 #### POST /api/admin/stacks/decide
 Request `{"stack", "action": "separate" | "hide"}`. `separate` shows the photos on their own. `hide` keeps the shown photo and hides the other visible members. Response `{"ok", "hidden"}`. Only these explicit stack decisions and cover changes provide manual series signals. A standalone photo hide supplies none.
