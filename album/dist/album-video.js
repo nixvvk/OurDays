@@ -1,15 +1,18 @@
 /* Videos on the album page: the badge on a tile, the words around it, and the player in the photo viewer.
+   The TV page takes the badge and the words from here too, and has a player of its own (tv-video.js).
    A video lies in an event like a photo: `src` is its poster, `play` the copy for watching, `seconds` its length.
    Nothing of the copy is loaded before the person presses play. */
 (function(root){
  'use strict';
- const uk=()=>root.Locale?.lang==='uk';
+ // The TV page has no Locale. It names its language on the page.
+ const uk=()=>(root.Locale?root.Locale.lang:root.document?.documentElement.lang)==='uk';
  const is=photo=>photo?.media==='video';
  const whole=seconds=>Math.max(1,Math.round(Number(seconds)||0));
- function clock(seconds){
-  const n=whole(seconds),two=v=>String(v).padStart(2,'0'),h=Math.floor(n/3600),m=Math.floor(n/60)%60;
+ function time(n){
+  const two=v=>String(v).padStart(2,'0'),h=Math.floor(n/3600),m=Math.floor(n/60)%60;
   return h?`${h}:${two(m)}:${two(n%60)}`:`${m}:${two(n%60)}`;
  }
+ const clock=seconds=>time(whole(seconds));
  const units={en:[['hour','hours','hours'],['minute','minutes','minutes'],['second','seconds','seconds']],
   uk:[['година','години','годин'],['хвилина','хвилини','хвилин'],['секунда','секунди','секунд']]};
  // The length for a screen reader: "1 minute 5 seconds", not "1:05".
@@ -38,12 +41,14 @@
 
  const find=s=>document.querySelector(s);
  let player=null;
+ const broken=()=>uk()?'Це відео зараз не вдається відтворити.':'This video cannot be played right now.';
  // Taking the address away ends the transfer; pausing alone would let the browser load the rest.
+ function release(video){video.pause();video.removeAttribute('src');video.load();video.remove()}
  function stop(){
   if(!player)return;
   const old=player,focused=document.activeElement===old;
   player=null;
-  old.pause();old.removeAttribute('src');old.load();old.remove();
+  release(old);
   find('#light-image').hidden=false;
   // The arrow keys belong to the viewer again, also when the player had them.
   if(focused&&find('#lightbox').open)find('.light-next').focus({preventScroll:true});
@@ -67,7 +72,7 @@
    if(video!==player)return;
    stop();
    picture.src=photo.src;
-   status.textContent=uk()?'Це відео зараз не вдається відтворити.':'This video cannot be played right now.';
+   status.textContent=broken();
   });
   // Before anything is loaded, Chrome starts only from its small button. A click on the picture starts it too.
   video.addEventListener('click',event=>{if(video.paused&&!video.readyState&&!onControls(event))video.play().catch(()=>{})});
@@ -87,11 +92,11 @@
   const touch=event.touches?.[0];
   return !touch||onControls(touch);
  }
- const api={is,clock,spoken,label,badge,fileName,save,show,stop,owns};
+ const api={is,time,clock,spoken,broken,release,label,badge,fileName,save,show,stop,owns};
  if(typeof module==='object'&&module.exports)module.exports=api;
  else{
   root.AlbumVideo=api;
   // Every way out of the viewer ends here: the cross, Esc, the Back gesture and leaving the event.
-  find('#lightbox').addEventListener('close',()=>{if(!find('#lightbox').open)stop()});
+  find('#lightbox')?.addEventListener('close',()=>{if(!find('#lightbox').open)stop()});
  }
 })(typeof window==='undefined'?globalThis:window);

@@ -185,7 +185,7 @@ class Album(BaseHTTPRequestHandler):
             send_json(self, dict(id='paper', title='Our show', tracks=[], yearCards=True, zoom=True,
                                  items=[dict(photo='one', year='2021', full='/pair.png')],
                                  timing=dict(title=3, year=2, end=3, photo=5, crossfade=0.8)))
-        elif self.path in ['/highlight-player.js', '/highlight-player.css', '/tv.css', '/tv.js', '/site-settings.js', '/locale-data.js', '/family-filter.js', '/album-core.js', '/on-this-day.js']:
+        elif self.path in ['/highlight-player.js', '/highlight-player.css', '/tv.css', '/tv.js', '/site-settings.js', '/locale-data.js', '/family-filter.js', '/album-core.js', '/on-this-day.js', '/album-video.js', '/tv-video.js']:
             mime = 'text/css' if self.path.endswith('.css') else 'application/javascript'
             respond(self, (view / self.path[1:]).read_bytes(), mime)
         elif self.path == '/api/settings.js':
