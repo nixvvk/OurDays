@@ -286,8 +286,8 @@ def run_videos(root):
 
             # Confirm the unlabelled video waits in "Videos to check" with its original bytes intact.
             held = video_review.listed(server.uploads, config['members'])
-            assert held['total'] == 1 and len(held['cards']) == 1, held
-            card = held['cards'][0]
+            assert held['total'] == 1 and len(held['videos']) == 1, held
+            card = held['videos'][0]
             unnamed_id = by_sha[unnamed_sha]['id']
             assert card['id'] == unnamed_id and card['unnamed'] is True, card
             assert card['document'] is False and card['private'] is False, card
