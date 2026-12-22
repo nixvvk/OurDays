@@ -56,24 +56,6 @@ print(json.dumps({p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes())
                   for part in ('images', 'originals') for p in (root / part).rglob('*') if p.is_file()}))
 """
 
-# Runs in a new container with an empty volume: the table "Restore for real" of docs/flows/backup-and-restore.md.
-RESTORE = """
-import json, shutil
-from pathlib import Path
-source, album = Path('/restore/album-backup'), Path('/data/album')
-if any(album.iterdir()):
-    raise SystemExit('The new album folder is not empty')
-mark = json.loads((source / 'ALBUM-BACKUP.json').read_text(encoding='utf-8'))
-shutil.copyfile(source / 'database' / mark['database'], album / 'album.sqlite3')
-shutil.copyfile(source / 'private/family.json', album / 'family.json')
-for old, new in (('uploads/images', 'uploads/images'), ('uploads/originals', 'uploads/originals'), ('uploads/music', 'uploads/music'),
-                 ('site/assets', 'web/assets'), ('site/media', 'web/media')):
-    if (source / old).is_dir():
-        shutil.copytree(source / old, album / new, copy_function=shutil.copyfile)
-print(json.dumps(mark['archive']))
-"""
-
-
 class Failed(Exception):
     pass
 
@@ -129,11 +111,13 @@ class Album:
             (folder / "family.json").write_text(family, encoding="utf-8")
         self.settings()
 
-    def settings(self, *options):
-        """What this check adds to compose.yaml: an image name of its own, the family's settings, options of one start."""
-        lines = ["services:", "  album:", f"    image: {self.project}", f"    command: {json.dumps(options)}"]
+    def settings(self, backup=None):
+        """What this check adds to compose.yaml: an image name of its own, the family's settings, another backup folder."""
+        lines = ["services:", "  album:", f"    image: {self.project}", *(["    volumes:"] if self.family or backup else [])]
         if self.family:                      # as the comment in compose.yaml says
-            lines += ["    volumes:", "      - ./family.json:/opt/ourdays/album/config/family.json:ro"]
+            lines += ["      - ./family.json:/opt/ourdays/album/config/family.json:ro"]
+        if backup:
+            lines += [f"      - {{type: bind, source: {json.dumps(str(backup))}, target: /data/backup}}"]
         (self.folder / "check.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def code(self, ref):
@@ -337,10 +321,10 @@ def journey(work, name, port, old, linux, outside, made):
     second.compose("create")
     run(["docker", "run", "--rm", "--network", "none", "-v", f"{name}_readers:/old:ro", "-v", f"{second.project}_readers:/data/readers",
          "--entrypoint", "cp", name, "-a", "/old/.", "/data/readers/"])
-    # By its path the backup is a folder of another album here, read-only. The new album has an empty one of its own.
-    archive = json.loads(second.compose("run", "--rm", "-T", "--no-deps", "-v", f"{first.folder / 'backup'}:/restore:ro",
-                                        "--entrypoint", "python", "album", "-c", RESTORE))
-    second.settings(*(("--catalog", archive["path"]) if archive["mode"] == "files" else ()))      # for the first start only
+    second.settings(backup=first.folder / "backup")         # the disk with the backup, now connected to the new computer
+    restore = ("run", "--rm", "-T", "album", "--restore", "/data/backup")
+    said = second.compose(*restore)
+    expect(f"Restored: {facts['photos']} photos in 3 events" in said, f"The restore said: {said}")
     second.start()
     second.cookie = first.cookie
     expect(second.ask("/api/admin/hidden")[0] == 401, "A sign-in from before the restore still works")
@@ -351,9 +335,16 @@ def journey(work, name, port, old, linux, outside, made):
     second.readers()
     say("All photos are there, the hidden one is still hidden, and the old password works.")
 
-    second.settings()
+    second.compose("down")
+    try:
+        second.compose(*restore)
+    except Failed as refused:
+        expect("exit code 1" in str(refused), f"A second restore: {refused}")
+    else:
+        raise Failed("A second restore did not stop at the album that is there")
     second.start()
-    same(facts, second.facts(), "After an ordinary start of the restored album")
+    same(facts, second.facts(), "After a second restore was refused")
+    second.backup()
 
     say(f"7. Another port ({port + 1})")
     second.port = port + 1

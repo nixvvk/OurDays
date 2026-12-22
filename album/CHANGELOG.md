@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — One command restores a backup
+- **What:** `home_album.py --restore BACKUP`, in Docker `docker compose run --rm album --restore /data/backup`, puts a backup into a new, empty album. It checks the copy against the backup's own record, opens it once, and moves the database into place last. The backup is only read, and the restored album has no backup folder until an administrator chooses one.
+- **Why:** A restore was a page of copying by hand, at the worst moment for a family.
+- **Checked:** backups made by Preview 4.3.1, an album of 20,000 made-up photos (18 seconds on a Mac), six kinds of damage, a stop in the middle, and a restore in Docker. **Not checked:** Windows by hand, and a disk that is really full. An album with the automatic start still has to be restored by hand.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — GitHub tries the album in Docker on Intel and ARM
 - **What:** A new check starts the previous version with `docker compose up`, adds made-up photos, backs up, updates to the new version and restores into an empty album. It also tries another port, HTTPS, and on Linux the computer's own network, where a caller with a public address must be refused.
 - **Why:** An update or a restore that loses photos must not reach a family. Docker runs on two kinds of processors, and we had tried only one.

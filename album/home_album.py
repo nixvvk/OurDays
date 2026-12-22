@@ -11,6 +11,7 @@ Run it with the Python of SETUP.md, step 1 (`.venv/bin/python`), which has the p
     .venv/bin/python home_album.py --https               enable HTTPS and print the public CA fingerprint
     .venv/bin/python home_album.py --this-computer-only  answer this computer only, not the home network
     .venv/bin/python home_album.py --address URL         the address the family types, once this computer has a name of its own
+    .venv/bin/python home_album.py --restore BACKUP      restore a backup into the empty album folder, then stop
     .venv/bin/python home_album.py add-admin NAME        add an administrator, or set a new password for one
                                                          (asked in the terminal; without one, give it twice on standard input)
 
@@ -364,6 +365,7 @@ def main():
     p.add_argument('--family', help='your family settings file (default: config/family.json, then the copy in the album folder; a new album needs none)')
     p.add_argument('--folder', default=str(FOLDER), help=f'where the album is kept (default: {FOLDER})')
     p.add_argument('--catalog', help='recorded /assets/ catalog path for a restored album')
+    p.add_argument('--restore', metavar='BACKUP', help='restore a backup of an album into the empty folder --folder, then stop')
     p.add_argument('--port', type=int)
     p.add_argument('--proxy-url', help='family HTTPS address served by a proxy on this computer')
     p.add_argument('--cert-file', type=Path, help='existing full chain in PEM format')
@@ -382,6 +384,10 @@ def main():
         if not a.name: p.error(f'add-admin needs a name: {add}')
         if not db.is_file(): sys.exit(f'No album in {folder} yet. Start it once first: {me}{where}')
         sys.exit(0 if add_admin(db, a.name) else 1)
+    if a.restore is not None:           # also an empty name, from a script with an unset variable
+        import restore
+        if a.family or a.catalog: p.error('--restore takes the family settings and the catalog from the backup')
+        sys.exit(restore.main(a.restore, folder, 'docker compose up -d' if a.container else f'{me}{where}', bool(a.container)))
     if a.renew_https and not a.https: p.error('Only use --renew-https with --https')
     if a.address: a.address = a.address.rstrip('/')
     if a.address and not re.fullmatch(r'https?://[A-Za-z0-9.\-]+(:\d{1,5})?', a.address): p.error('--address: expected an address without a path, such as http://album.local:8770')

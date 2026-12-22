@@ -258,7 +258,8 @@ def main(args):
         setup_readers.check_platform()
         setup_readers.install(READERS, READERS / MARKER, workers_only=True)
         return 0
-    args = options(args, os.environ)
+    restoring = any(a.split("=")[0] == "--restore" for a in args)       # needs no readers and opens no port
+    args = ["--container", "published", *args] if restoring else options(args, os.environ)
     for folder in (ALBUM, READERS):
         # Without a volume the photos would be gone with the container.
         if not os.path.ismount(folder):
@@ -268,7 +269,10 @@ def main(args):
                              f"/ Користувач контейнера (uid {os.getuid()}) не може писати в {folder}.")
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     os.environ["TMPDIR"] = str(READERS / "tmp")     # on the disk: /tmp of the container is memory
-    prepare(READERS, page_port(args))
+    if restoring:
+        (READERS / "tmp").mkdir(mode=0o700, exist_ok=True)
+    else:
+        prepare(READERS, page_port(args))
     os.execv(sys.executable, [sys.executable, "-B", str(HERE / "home_album.py"), "--folder", str(ALBUM), *args])
 
 

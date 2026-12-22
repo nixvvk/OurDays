@@ -195,10 +195,13 @@ All of it is in the album folder (`OurDaysAlbum` in your home folder unless you 
 
 The folder is readable by your account only. A backup is the backup folder set on the admin page, or a copy of the whole folder made while the album is stopped.
 
-**Restoring from the backup folder.** Follow the full restore table and steps in [Backup and restore](../docs/flows/backup-and-restore.md#restore-for-real). When rehearsing with `restore_check.py --backup PATH --scratch FOLDER`, pass the `album-backup` child folder (the folder holding `ALBUM-BACKUP.json`), not its parent. For this standalone `home_album.py` setup:
+**Restoring from the backup folder.** On the new computer, do [step 1](#1-get-the-code). Do not start the album yet. Then run from `album/`:
 
-- Save the database named in `ALBUM-BACKUP.json` as `album.sqlite3`, copy both `uploads/images` and `uploads/originals` into `uploads/`, copy both `site/assets` and `site/media` into `web/`, and put `private/family.json` in a separate private folder. A site or upload folder that the backup does not contain was empty, so skip it; the database and `private/family.json` must be there, and in `files` mode `site/assets` must also be there.
-- Disconnect the backup destination, then start `home_album.py` with `--folder` and `--family` (add `--catalog PATH` from `archive.path` only in `files` mode; omit it in `database` mode). Check counts and photos before reconnecting backups.
+```sh
+.venv/bin/python home_album.py --restore "/path/to/the backup folder"
+```
+
+This checks the backup and copies it into a new, empty `OurDaysAlbum` (or `--folder`). It never writes to the backup, and it says when the album is ready to start. Then choose the backup folder again on the admin page. To only test a backup, use `restore_check.py --backup PATH --scratch FOLDER`. Details, and the restore by hand for older backups: [Backup and restore](../docs/flows/backup-and-restore.md#restore-for-real).
 
 ## Built-in HTTPS
 
