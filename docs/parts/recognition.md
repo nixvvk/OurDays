@@ -3,7 +3,7 @@ title: People recognition worker
 summary: What the optional face-recognition worker reads, stores and never sends out, which commands and models it needs, how its suggestions reach the admin page, and how it is evaluated.
 type: part
 audience: [family, developer, agent]
-sources: [album/recognition/README.md, album/setup_readers.py, album/readers.py, album/hosting/people_live.py, album/hosting/people_worker.py, album/hosting/people_generation.py, album/hosting/people_input.py, album/hosting/auto_name.py, album/hosting/face_audit.py, album/hosting/other_faces.py, album/hosting/forget.py, album/hosting/forget_history.py, album/recognition/opencv.py, album/recognition/video_tracks.py, album/recognition/test_video_tracks.py, album/recognition/models.py, album/recognition/build_index.py, album/recognition/indexer.py, album/recognition/matcher.py, album/recognition/incremental.py, album/recognition/sources.py, album/recognition/named.py, album/recognition/questions.py, album/recognition/guided.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/checks.py, album/recognition/prepare_checks.py, album/recognition/nearcopy.py, album/recognition/evaluation.py, album/recognition/benchmark.py, album/recognition/trial.py, album/recognition/parity.py, album/recognition/standin.py, album/recognition/rebuild_check.py, album/hosting/shared_edits.py, album/hosting/recognition_results.py, album/recognition/calibration.py, album/recognition/pins.py, album/recognition/recurring.py, album/recognition/service_child.py, album/recognition/turns.py]
+sources: [album/recognition/README.md, album/setup_readers.py, album/readers.py, album/hosting/people_live.py, album/hosting/people_worker.py, album/hosting/people_generation.py, album/hosting/people_input.py, album/hosting/auto_name.py, album/hosting/face_audit.py, album/hosting/other_faces.py, album/hosting/forget.py, album/hosting/forget_history.py, album/recognition/opencv.py, album/recognition/video_tracks.py, album/recognition/service_child.py, album/hosting/video_people.py, album/test_video_people.py, album/recognition/test_video_tracks.py, album/recognition/models.py, album/recognition/build_index.py, album/recognition/indexer.py, album/recognition/matcher.py, album/recognition/incremental.py, album/recognition/sources.py, album/recognition/named.py, album/recognition/questions.py, album/recognition/guided.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/checks.py, album/recognition/prepare_checks.py, album/recognition/nearcopy.py, album/recognition/evaluation.py, album/recognition/benchmark.py, album/recognition/trial.py, album/recognition/parity.py, album/recognition/standin.py, album/recognition/rebuild_check.py, album/hosting/shared_edits.py, album/hosting/recognition_results.py, album/recognition/calibration.py, album/recognition/pins.py, album/recognition/recurring.py, album/recognition/turns.py]
 verified: bdb664e
 ---
 
@@ -89,7 +89,7 @@ Run from the `album/` folder in the worker's Python environment.
 
 To reuse unchanged rankings, add `--links CACHE` to the planner command. Use a separate private file, for example `python -m recognition.plan --faces F --input IN.json --output OUT.json --links CACHE`.
 
-### Video tracks (offline prototype)
+### Video tracks
 
 Run from `album/` in the recognition environment with the installed YuNet and SFace models. Use a generated playback copy named with its video ID and a new file in a private working directory.
 
@@ -99,7 +99,13 @@ python -m recognition.video_tracks --copy sample.mp4 --models models --output tr
 
 The reader samples twice per second. It links nearby detections using face similarity and position, permits one missed sample and keeps one clear face per track. A person can appear in several tracks. The matching thresholds are provisional. The reader prints only the number of tracks and refuses to overwrite a file.
 
-The private `video_tracks` table holds the copy stem, track number, first and last sample times and the best frame’s playback offset (`play_ms`, in milliseconds), JPEG crop and SFace vector. Keep this database with the private working files and discard it after testing. No tracks enter the photo index. The album does not run this prototype automatically or assign names from it.
+The private `video_tracks` table holds the copy stem, track number, first and last sample times and the best frame’s playback offset (`play_ms`, in milliseconds), JPEG crop and SFace vector. Keep this database with the private working files and discard it after testing. No tracks enter the photo index. In People, an administrator can also start the worker on one waiting playback copy at a time. The server requires a finished import, a clear privacy result and a request for recognition. It rechecks eligibility after the worker finishes. The temporary database is removed after reading. The album keeps a crop, offset and vector per track in its private database until the video leaves review. The administrator receives crops and offsets through `/api/admin/people/videos`. Vectors stay on the server.
+
+**Video checks.** Teach with at least two distinct waiting videos per person. The second strongest similarity from distinct teaching videos must reach 0.60 and exceed the best competing name by at least 0.10. These are provisional matching thresholds. A teaching video cannot also be a candidate. Only the strongest matching track per video is eligible.
+
+Results freezes the candidates and draws a random sample without replacement. The check uses the photo audit’s sample size and one-sided upper error bound but separate tables and permission. At least 100 answers, all correct, and a bound of at most 1% are required. A negative or unsure answer prevents a pass. Tested videos are excluded from a repeat draw. Checking an answer never teaches the reader. A pass permits opt-in for that person and that fixed group only. New videos get no permission from an earlier group.
+
+Changing a teaching label or placing a teaching video resets the checks. Forgetting a person clears their tracks and unlabelled tracks that could belong to them, retains other confirmed examples and blocks a late worker result. The album remembers which copies it already read. This prevents a forgotten face from being read again from the same waiting copy.
 
 ### Modules
 

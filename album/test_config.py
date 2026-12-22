@@ -321,7 +321,7 @@ class UkrainianPagesTests(unittest.TestCase):
 class ServiceMessagesTests(unittest.TestCase):
     """The service speaks English; locales/messages.tsv gives every message its Ukrainian wording for Ukrainian pages."""
     SOURCES = ('hosting/shared_edits.py', 'hosting/uploads.py', 'hosting/recognition_results.py', 'hosting/trip_places.py',
-               'hosting/highlights.py', 'hosting/music.py', 'hosting/highlight_video.py', 'hosting/videos.py')
+               'hosting/highlights.py', 'hosting/music.py', 'hosting/highlight_video.py', 'hosting/videos.py', 'hosting/video_people.py')
     # Words the document check looks for inside photographed documents.
     ALLOWED = ('паспорт', 'фамилия', 'дата рождения', 'счет на оплату', 'посадочный', 'рейс', 'пациент', 'диагноз',
                'прізвище', 'ім’я', 'имя', 'счёт на оплату', 'громадянство', 'дата народження', 'рахунок', 'номер рахунку',
