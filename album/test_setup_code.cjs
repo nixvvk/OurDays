@@ -2,9 +2,9 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),test=require('node:test');
 function adminPage(lang){
  const uk=lang==='uk',html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');
- const scripts=(uk?['admin-setup.uk.js','admin.uk.js']:['admin-setup.js','admin.js']);
+ const scripts=['admin-setup','admin-welcome','admin'].map(name=>name+(uk?'.uk.js':'.js'));
  const at=scripts.map(name=>html.indexOf(`src="/${name}"`));
- assert.ok(at[0]>0&&at[0]<at[1],'the form script is loaded before the admin page script');
+ assert.ok(at.every((n,i)=>n>(at[i-1]||0)),'the form scripts are loaded before the admin page script');
  const ctx={window:{addEventListener(){}},location:{hash:'',search:'',pathname:'/',replace(){},assign(){}},URLSearchParams,
   localStorage:{getItem(){return null},setItem(){}},
   document:{documentElement:{lang},addEventListener(){},querySelector(){return {addEventListener(){}}},querySelectorAll(){return []}},
@@ -26,9 +26,10 @@ test(lang+' a new album asks for the setup code and makes the first administrato
  const setup=node('#admin-setup'),button={disabled:false};
  setup.elements={code:{value:'1234 5678',focus(){this.focused=true}},name:{value:'Mum'},password:{value:'made-up password 1'},again:{value:'made-up password 2'}};
  setup.querySelector=()=>button;setup.reset=()=>{setup.cleared=true};
+ const cleared=[];
  let loads=0,answer={ok:false,status:403,json:async()=>({error:'Wrong setup code. It is shown where the album was started.'})};
  ctx.fetch=async(url,options)=>{sent.push([url,JSON.parse(options.body)]);return answer};
- ctx.load=async()=>{loads++};
+ ctx.load=async()=>{loads++};ctx.localStorage={removeItem(key){cleared.push(key)}};
  ctx.showSetup();
  assert.equal(setup.hidden,false);assert.equal(setup.elements.code.focused,true);
  assert.equal(node('#insecure-login').hidden,false);
@@ -43,6 +44,6 @@ test(lang+' a new album asks for the setup code and makes the first administrato
  answer={ok:true,status:200,json:async()=>({ok:true})};
  await ctx.createFirstAdministrator(event);
  assert.deepEqual(sent[1],['/api/admin/setup',{code:'1234 5678',name:'Mum',password:'made-up password 1'}]);
- assert.equal(loads,1);assert.equal(setup.hidden,true);assert.equal(setup.cleared,true);assert.equal(node('#setup-error').textContent,'');
+ assert.equal(loads,1);assert.deepEqual(cleared,['ourdays-welcome'],'the welcome page starts from the beginning');assert.equal(setup.hidden,true);assert.equal(setup.cleared,true);assert.equal(node('#setup-error').textContent,'');
 });
 }

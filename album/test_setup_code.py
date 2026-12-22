@@ -15,8 +15,8 @@ class SetupCodeTests(unittest.TestCase):
  def tearDown(self):
   for server,thread in self.servers:self.stop(server,thread)
   self.tmp.cleanup()
- def start(self):
-  server,facts=home_album.build(self.folder,FAMILY,port=0,this_computer_only=True,document_check=lambda path:{'suspected':False,'reason':''})
+ def start(self,family=FAMILY):
+  server,facts=home_album.build(self.folder,family,port=0,this_computer_only=True,document_check=lambda path:{'suspected':False,'reason':''})
   thread=threading.Thread(target=server.serve_forever,args=(.02,),daemon=True);thread.start();self.servers.append((server,thread));return server,facts
  def stop(self,server,thread):
   server.shutdown();server.server_close();server.uploads.close();thread.join()
@@ -111,6 +111,31 @@ class SetupCodeTests(unittest.TestCase):
   for _ in range(2):self.assertRegex(start(),r'Setup code: +\d{4} \d{4}\n')
   self.assertEqual(self.terminal('add-admin','Dad',typed='made-up password 3\nmade-up password 3\n').returncode,0)
   text=start();self.assertNotIn('Setup code',text);self.assertIn('administrators: Dad',text);self.assertEqual(seen,[True,True,False])
+
+ def test_what_the_welcome_page_sends_sets_up_a_new_album(self):
+  # The same requests as dist/admin-welcome.js, on an album started without a settings file; a restart keeps the answers.
+  from unittest.mock import patch
+  with patch.object(home_album,'SETTINGS',Path(self.tmp.name)/'config/family.json'):
+   server,_=self.start(None);code=server.admin.setup.make()
+   cookie=self.post(server,'/api/admin/setup',{'code':code,'name':'Mum','password':'made-up password 1'})[2].split(';')[0]
+   def read(path):
+    con=http.client.HTTPConnection('127.0.0.1',server.server_address[1],timeout=20)
+    try:con.request('GET',path,headers={'Cookie':cookie});r=con.getresponse();self.assertEqual(r.status,200,path);return json.loads(r.read())
+    finally:con.close()
+   def send(path,payload):
+    status,body,_=self.post(server,path,payload,Cookie=cookie);self.assertEqual(status,200,body);return body
+   start=read('/api/admin/settings');self.assertEqual(start['site']['title'],start['base']['title']);self.assertEqual(start['site']['languages'],['en','uk'])
+   self.assertEqual(self.post(server,'/api/admin/settings',{'title':{'en':'','uk':'Дні біля моря'}},Cookie=cookie)[0],400,'English is required')
+   send('/api/admin/settings',{'title':{'en':'Seaside days','uk':'Дні біля моря'}})
+   family=read('/api/admin/members');self.assertEqual(family['members'],[])
+   send('/api/admin/members',{'members':[{'id':'lia','name':{'en':'Lia','uk':'Лія'},'aliases':[],'group':'family'},{'id':'rex','name':{'en':'Rex'},'aliases':[],'kind':'pet','group':'pets'}],'revision':family['revision']})
+   self.assertTrue(read('/api/admin/places?q=par')['places'])
+   now=read('/api/admin/homes');self.assertEqual(now['homes'],[])
+   home={'homes':[{'id':'home-1','name':'Home','place':'Seaside','lat':10.0,'lon':20.0,'from':None,'until':None}],'grouping':{k:now['grouping'][k] for k in ('awayKm','bridgeKm','weeklyHomeGroups')}}
+   plan=send('/api/admin/homes/preview',home);self.assertEqual(plan['moved'],0);send('/api/admin/homes/apply',{**home,'ticket':plan['ticket']})
+   self.stop(*self.servers.pop());server,facts=self.start(None)
+   self.assertEqual((facts['members'],facts['album']),(['Lia','Rex'],'Seaside days · Family album'))
+   self.assertEqual([(h['lat'],h['lon']) for h in server.uploads.trip_settings()[0]],[(10.0,20.0)])
 
 
 if __name__=='__main__':unittest.main()

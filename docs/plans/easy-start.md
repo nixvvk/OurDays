@@ -13,11 +13,7 @@ verified: 68b8a48
 
 ## 1. Start without a settings file
 
-**Built:** a start without a settings file, and the first administrator by a one-time code. See [setup](../flows/setup.md) and [the album service](../parts/album-service.md).
-
-**The welcome page.** After the first sign-in, one page asks for the album's name in both languages (English is required, as today), the people and pets, and the home town by name instead of coordinates. It does not ask for the main language: that stays a choice for the settings file. Every step can be skipped and changed later. It uses the existing routes for settings, members and homes. The text is in English and Ukrainian, and it works at 375 pixels.
-
-**Checks:** every step can be skipped; a restart in the middle continues.
+**Built:** a start without a settings file, the first administrator by a one-time code, and the welcome page. See [setup](../flows/setup.md), [the album service](../parts/album-service.md) and [the admin page](../parts/admin-page.md).
 
 ## 2. "On this day"
 
