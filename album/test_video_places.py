@@ -169,10 +169,37 @@ class PlaceTests(Placing):
         self.added(self.finish('v-1', 'v-2', batch=batch, members=[], recognize=True), 0, 0, 2, 0)
         answer = self.waiting()
         self.assertEqual((answer['total'], answer['few'], [card['id'] for card in answer['videos']], self.inbox()), (1, 1, [private], 1))
-        self.assertEqual(self.decide('allow', plain)[0], 404)
         self.decide('allow', private, privacyChecked=True)                  # an administrator can add one, as with photos
         self.settled(private, 'published')
         self.assertEqual((self.state(plain)[0], self.waiting()['few']), ('similar', 1))
+
+    def test_an_administrator_can_add_one_that_waits_for_two_names(self):
+        batch = self.new_batch(library='LIB-2', minimumMembers=2)
+        pairs = [self.ready(f'v-{n}', where=HOME, batch=batch) for n in (1, 2)]
+        self.finish('v-1', 'v-2', batch=batch, members=[], recognize=True)
+        plain, private = self.ready('v-3', where=HOME), self.ready('v-4', where=HOME, status='similar', **PRIVATE)
+        self.finish('v-3', 'v-4', members=[], recognize=True)
+        before = self.state(pairs[0])
+        shown = self.waiting('?few=1')
+        self.assertEqual([(card['id'], card['few'], card['unnamed']) for card in shown['videos']],
+                         [(private, False, False), (plain, False, True), *((video, True, True) for video in pairs)], 'after all others')
+        self.assertEqual((shown['total'], shown['few'], len(self.waiting()['videos']), self.inbox()), (2, 2, 2, 2))
+        step = self.decide('allow', pairs[0])[1]['batch']
+        self.settled(pairs[0], 'published')
+        self.assertEqual((len(self.where(pairs[0])), self.state(pairs[1])[0], self.waiting()['few']), (1, 'similar', 1))
+        self.assertEqual(self.admin('/api/admin/held/undo', {'batch': step})[0], 200)
+        self.assertEqual((self.state(pairs[0]), self.where(pairs[0]), self.waiting()['few'], self.inbox()), (before, [], 2, 2))
+        self.assertEqual(self.decide('dismiss', pairs[1])[0], 200)
+        self.assertEqual((self.state(pairs[1])[0], self.waiting()['few']), ('dismissed', 1))
+
+    def test_those_that_wait_for_two_names_have_their_pages(self):
+        batch = self.new_batch(library='LIB-2', minimumMembers=2)
+        pair = self.ready(where=HOME, batch=batch)
+        self.finish(batch=batch, members=[], recognize=True)
+        first = self.ready('v-2', where=HOME, status='similar', **PRIVATE)
+        with patch('hosting.video_review.PAGE', 1):
+            self.assertEqual([card['id'] for card in self.waiting('?few=1&offset=1')['videos']], [pair])
+            self.assertEqual([card['id'] for card in self.waiting('?offset=1')['videos']], [first], 'without the question there is no second page')
 
     def test_a_pet_alone_is_enough(self):
         video = self.ready(where=HOME)
