@@ -62,7 +62,7 @@ class Reader:
         self.path = Path(str(database)+'.readings-v2.sqlite3').absolute()
         self.python, self.models = Path(python).absolute(), Path(models).absolute()
 
-    def child(self, module, *args, count=1, stopped=None):
+    def child(self, module, *args, count=1, stopped=None, seconds=0):
         script = Path(__file__).resolve().parents[1]/'recognition'/'service_child.py'
         command, flags = processing.worker_command([self.python, '-I', '-B', script, module, *args])
         env = dict(PATH=os.defpath, OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1', MKL_NUM_THREADS='1')
@@ -71,6 +71,9 @@ class Reader:
         if module == 'video_tracks':
             env.update(OPENCV_FOR_THREADS_NUM='1', OPENCV_FFMPEG_THREADS='1')
         timeout = 95 + 12 * count if module == 'read' else 480
+        if module == 'video_tracks':
+            # Allow one second per sampled frame on a small computer, plus startup.
+            timeout = max(timeout, 120 + 2 * seconds)
         try:
             with subprocess.Popen(command, cwd=script.parent, env=env, stdin=subprocess.PIPE, **flags,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:

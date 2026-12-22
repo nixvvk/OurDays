@@ -54,6 +54,8 @@ const VideoPeople=(()=>{
   const end=d.offset+d.faces.length;
   const teach=`<p>Videos for review · ${d.waiting} · Unchecked videos · ${d.unread}</p>
    ${d.unread?(d.reader?'':'<p>Set up face recognition in Album settings.</p>'):''}
+   ${(d.failed||[]).map(id=>`<details class="held-video"><summary>This video could not be read.</summary>
+    <video controls playsinline preload="none" src="/api/admin/upload-media/${esc(id)}/play"></video></details>`).join('')}
    <p>Save names before adding a video. Changing the teaching examples resets video checks.</p>
    <div class="admin-grid held-video-grid">${d.faces.map(f=>card(f,d.members)).join('')}</div>
    ${d.offset?'<button type="button" data-choice="previous">Previous</button>':''}

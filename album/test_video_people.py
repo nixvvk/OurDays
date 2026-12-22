@@ -110,13 +110,50 @@ class Review(VideoAlbum):
         self.assertNotEqual(self.as_admin(PATH, dict(action='place', video=video, names=sorted([a, b])))[0], 200)
 
 
+    def test_timeout_scales_for_long_video_only(self):
+        from hosting.people_worker import Reader
+        reader = Reader(self.base / 'db', 'python', self.base)
+        with patch('hosting.people_worker.subprocess.Popen') as launch:
+            process = launch.return_value.__enter__.return_value
+            process.wait.return_value = 0
+            reader.child('video_tracks', seconds=7200)
+            process.wait.assert_called_with(timeout=14520)
+            reader.child('video_tracks', seconds=10)
+            process.wait.assert_called_with(timeout=480)
+            reader.child('plan')
+            process.wait.assert_called_with(timeout=480)
+
+    def test_three_failed_reads_survive_restart_and_scale_with_duration(self):
+        from types import SimpleNamespace
+        video = self.start()[1]['video']
+        details = dict(privacy='clear', made=1, seconds=7200, awaitPeople=True, asked=dict(recognize=True))
+        self.change("UPDATE video_files SET status='similar',details=? WHERE id=?", json.dumps(details), video)
+        self.change("UPDATE upload_batches SET published=1 WHERE id=?", self.batch)
+        attempts = []
+        def broken(*args, **kwargs):
+            attempts.append(kwargs.get('seconds'))
+            raise RuntimeError('Face worker unavailable')
+        reader = SimpleNamespace(child=broken, path=self.base / 'reader', models=self.base / 'models')
+        for n in range(3):
+            with self.assertRaises(RuntimeError):
+                vp.read_next(self.store, reader)
+            self.assertFalse(vp.read_next(self.store, reader))
+            self.change('UPDATE video_read_failure SET retry=0')
+            self.restart()
+        self.assertFalse(vp.read_next(self.store, reader))
+        self.assertEqual(attempts, [7200] * 3)
+        data = json.loads(self.as_admin(PATH)[1])
+        self.assertEqual((data['unread'], data['failed']), (0, [video]))
+        self.change("UPDATE video_files SET status='deleted' WHERE id=?", video)
+        self.assertFalse(json.loads(self.as_admin(PATH)[1])['failed'])
+
     def test_worker_reads_only_clear_waiting_copy_and_forget_blocks_late_results(self):
         from types import SimpleNamespace
         video = self.start()[1]['video']
         details = dict(privacy='hold', made=1, awaitPeople=True, asked=dict(recognize=True))
         self.change("UPDATE video_files SET status='similar',details=? WHERE id=?", json.dumps(details), video)
         self.change("UPDATE upload_batches SET published=1 WHERE id=?", self.batch)
-        def child(job, *args, stopped):
+        def child(job, *args, stopped, seconds):
             self.assertFalse(stopped())
             self.assertEqual(job, 'video_tracks')
             self.assertEqual(args[1], self.store.videos.target(video, 'play'))

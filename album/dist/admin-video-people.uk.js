@@ -54,6 +54,8 @@ const VideoPeople=(()=>{
   const end=d.offset+d.faces.length;
   const teach=`<p>Відео для перевірки · ${d.waiting} · Неперевірені відео · ${d.unread}</p>
    ${d.unread?(d.reader?'':'<p>Налаштуйте розпізнавання облич у налаштуваннях альбому.</p>'):''}
+   ${(d.failed||[]).map(id=>`<details class="held-video"><summary>Не вдалося прочитати це відео.</summary>
+    <video controls playsinline preload="none" src="/api/admin/upload-media/${esc(id)}/play"></video></details>`).join('')}
    <p>Збережіть імена перед додаванням відео. Зміна навчальних прикладів скидає перевірки відео.</p>
    <div class="admin-grid held-video-grid">${d.faces.map(f=>card(f,d.members)).join('')}</div>
    ${d.offset?'<button type="button" data-choice="previous">Назад</button>':''}

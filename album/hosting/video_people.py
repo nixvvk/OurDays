@@ -59,6 +59,7 @@ def create(db):
         """CREATE TABLE IF NOT EXISTS video_face(id INTEGER PRIMARY KEY AUTOINCREMENT,video TEXT,track INTEGER,
            play INTEGER,vector BLOB,crop BLOB,member TEXT,UNIQUE(video,track))""",
         'CREATE TABLE IF NOT EXISTS video_read(video TEXT PRIMARY KEY)',
+        'CREATE TABLE IF NOT EXISTS video_read_failure(video TEXT PRIMARY KEY, attempts INTEGER, retry REAL)',
         """CREATE TABLE IF NOT EXISTS video_check(member TEXT PRIMARY KEY,state TEXT,total INTEGER,
            planned INTEGER,enabled INTEGER DEFAULT 0)""",
         """CREATE TABLE IF NOT EXISTS video_draw(member TEXT,face INTEGER,video TEXT,position INTEGER,
@@ -78,6 +79,7 @@ def create(db):
         condition = 'OLD.member IS NOT NEW.member' if event.startswith('UPDATE') else side + '.member IS NOT NULL'
         db.execute(f"""CREATE TRIGGER IF NOT EXISTS video_gallery_{event.split()[0]} AFTER {event} ON video_face
             WHEN {condition} BEGIN DELETE FROM video_check; DELETE FROM video_draw; END""")
+    db.execute('DROP TRIGGER IF EXISTS video_erase_DELETE')
     db.execute('DROP TRIGGER IF EXISTS video_erase_UPDATE')
     for event, condition in [('DELETE', ''), ('UPDATE OF status', "WHEN NEW.status NOT IN ('similar','ready','published')")]:
         db.execute(f"""CREATE TRIGGER IF NOT EXISTS video_erase_{event.split()[0]} AFTER {event} ON video_files
@@ -86,6 +88,7 @@ def create(db):
             DELETE FROM video_draw WHERE video=OLD.id OR member NOT IN (SELECT member FROM video_check);
             DELETE FROM video_face WHERE video=OLD.id;
             DELETE FROM video_read WHERE video=OLD.id;
+            DELETE FROM video_read_failure WHERE video=OLD.id;
             DELETE FROM video_used WHERE video=OLD.id;
             END""")
 
@@ -176,6 +179,7 @@ def toggle(db, member, on):
 
 
 def save(db, video, rows):
+    db.execute('DELETE FROM video_read_failure WHERE video=?', (video,))
     db.execute('INSERT INTO video_read VALUES(?)', (video,))
     for track, ms, vector, crop, question in rows:
         unit(vector)
@@ -193,20 +197,25 @@ def read_next(store, reader):
             or not store.model_slot.acquire(blocking=False)):
         return False
     try:
-        retry = store.videos.face_retry
         with closing(store.connect()) as db:
             epoch = db.execute('SELECT revision FROM video_epoch').fetchone()[0]
-            rows = eligible(store, db, unread=True)
-            video = next((v for v, _ in rows if retry.get(v, 0) <= time.monotonic()), None)
+            deferred = {v for v, in db.execute('SELECT video FROM video_read_failure WHERE attempts>=3 OR retry>?',
+                                                (time.time(),))}
+            video = next((v for v, _ in eligible(store, db, unread=True) if v not in deferred), None)
         if not video:
             return False
         try:
             scan(store, reader, video, epoch)
-            retry.pop(video, None)
         except (InterruptedError, FileExistsError):
             return False
-        except Exception:
-            retry[video] = time.monotonic() + 300
+        except (RuntimeError, ValueError, OSError):
+            with closing(store.connect()) as db, db:
+                db.execute('BEGIN IMMEDIATE')
+                if epoch == db.execute('SELECT revision FROM video_epoch').fetchone()[0]:
+                    db.execute("""INSERT INTO video_read_failure(video,attempts,retry)
+                        SELECT id,1,? FROM video_files WHERE id=? AND status IN ('published','similar')
+                        ON CONFLICT(video) DO UPDATE SET attempts=attempts+1,retry=excluded.retry""",
+                               (time.time() + 300, video))
             raise
         return True
     finally:
@@ -214,11 +223,15 @@ def read_next(store, reader):
 
 
 def scan(store, reader, video, epoch):
+    with closing(store.connect()) as db:
+        row = db.execute("SELECT json_extract(details,'$.seconds') FROM video_files WHERE id=?", (video,)).fetchone()
+        if not row:
+            raise FileExistsError
     path = store.videos.target(video, 'play')
     with tempfile.TemporaryDirectory(dir=reader.path.parent, prefix='.face-') as name:
         target = Path(name) / 'new'
         reader.child('video_tracks', '--copy', path, '--models', reader.models, '--output', target,
-                     stopped=lambda: store.stop.is_set() or store.videos.photos_wait())
+                     seconds=row[0] or 0, stopped=lambda: store.stop.is_set() or store.videos.photos_wait())
         if store.stop.is_set():
             raise InterruptedError
         with closing(sqlite3.connect(target)) as source, closing(store.connect()) as db, db:
@@ -312,7 +325,9 @@ def face_info(row):
 
 def summary(db, members, offset, reader, selected, results):
     waiting, unread = db.execute('SELECT count(*),sum(video NOT IN (SELECT video FROM video_read)) FROM review_video').fetchone()
-    result = dict(members=list(members), waiting=waiting, unread=unread or 0, reader=bool(reader),
+    failed = [v for v, in db.execute('''SELECT video FROM video_read_failure JOIN review_video USING(video)
+                                       WHERE attempts>=3 ORDER BY video''')]
+    result = dict(members=list(members), waiting=waiting, unread=(unread or 0) - len(failed), failed=failed, reader=bool(reader),
                   faces=[], checks=[], offset=offset)
     fields = 'SELECT id,video,play,crop,member FROM video_face '
     if selected:

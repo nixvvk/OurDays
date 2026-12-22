@@ -121,7 +121,7 @@ for(const lang of ['en','uk'])test('Private video tracks in People · '+lang,asy
  const box={hidden:true,replaceChildren(){this.innerHTML=''},setAttribute(){},removeAttribute(){}};
  const sent=[];
  const f={id:1,video:ID,at:1.75,crop:'AA==',names:['a'],member:'a'};
- const data={waiting:1,unread:0,members:['a'],faces:[f],checks:[{member:'a',taught:2,state:'running',planned:100,done:2}],question:f,offset:0,total:1};
+ const data={waiting:2,unread:0,failed:[ID],members:['a'],faces:[f],checks:[{member:'a',taught:2,state:'running',planned:100,done:2}],question:f,offset:0,total:1};
  const ctx={$:s=>s==='#video-people'?box:null,esc:s=>String(s).replace(/</g,'&lt;'),tabSignal:()=>null,Locale:{member:()=>'<Lia>'},
   api:async(path,payload)=>{assert.equal(path,'/api/admin/people/videos');sent.push(payload);return data}};
  vm.createContext(ctx);
@@ -129,6 +129,7 @@ for(const lang of ['en','uk'])test('Private video tracks in People · '+lang,asy
  await ctx.page.open(false);
  assert.match(box.innerHTML,lang==='uk'?/Обличчя у відео/:/Faces in videos/);
  assert.ok(!box.innerHTML.includes('<Lia>'));
+ assert.match(box.innerHTML,lang==='uk'?/Не вдалося прочитати це відео/:/This video could not be read/);
  const player={hidden:true,async play(){this.played=true}};
  const click=dataset=>box.onclick({stopPropagation(){},target:{closest(){return {dataset,nextElementSibling:player,
   closest(){return {dataset:{member:'a',face:'1'},querySelector:()=>({value:'a'})}}}}}});
