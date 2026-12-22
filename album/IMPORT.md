@@ -15,7 +15,7 @@ Every refusal is JSON, `{"error": "<a plain sentence>"}`, with `400` (the reques
 ### 1. `GET /api/import/info`
 
 ```json
-{"contract": 2, "album": "Our Days", "recordsSenders": true,
+{"contract": 2, "album": "Our Days", "recordsSenders": true, "knownDetails": true,
  "members": [{"id": "anna", "name": "Anna", "aliases": ["Anna", "Hanna"], "kind": "person"},
              {"id": "rex",  "name": "Rex",  "aliases": ["Rex"],          "kind": "pet"}]}
 ```
@@ -77,7 +77,18 @@ The copy check is deliberately conservative. It compares up to four close candid
 
 At most 2,000 photos a call. `source` names the kind of library (small latin letters, digits, hyphens); `library` is an id the app made up for this one library and keeps (letters, digits, `. _ : -`). `id` is the photo's id in that library (printable ASCII without spaces, up to 200 characters) and `rev` the time it was last edited there.
 
-Answer: `{"known": ["A1B2…/L0/001"]}`: the photos of **that library** the album received before in the same or a newer edit. A photo counts once its batch was finished and its file was read, whatever became of it: placed, waiting for a parent, a copy of a picture the album has, or refused for good by a parent. A photo that failed, or that sits in a batch nobody finished, is not known, so the app sends it again. An edited photo (newer `rev`) is not known either; it arrives as a new picture.
+Answer: `{"known": ["A1B2…/L0/001"]}`: the photos of **that library** the album received before in the same or a newer edit. A photo counts once its batch was finished and its file was read, whatever became of it: placed, waiting for a parent, a copy of a picture the album has, or refused for good by a parent. A photo that failed, or that sits in a batch nobody finished, is not known, so the app sends it again. An edited photo (newer `rev`) is not known either; without the next paragraph it arrives as a new picture.
+
+When discovery advertises `"knownDetails": true`, the question takes photos and videos alike, and the answer has two more lists:
+
+```json
+{"known": ["A1/L0/001"], "older": ["B2/L0/001"], "refused": [{"id": "C3/L0/001", "reason": "format"}]}
+```
+
+- `older`: the album received only an **earlier edit** of this item. Do not send it: a photo edited after its import is not updated, and it would become a second picture.
+- `refused`: this very edit arrived in full and the album can never use it. `reason` is `format`, `unreadable` or `failed`. Do not send it again unless the person asks. A newer edit is in no list, because it may work.
+
+An item is in at most one list. One that is in none is new to the album, or its transfer never finished: send it. An older album answers with `known` alone.
 
 ### 4. `POST /api/import/batches`
 

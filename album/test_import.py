@@ -1078,7 +1078,7 @@ class ImportHTTPTests(unittest.TestCase):
   self.assertEqual(({m['kind'] for m in info['members']},len({m['id'] for m in info['members']})),({'person'},len(info['members'])))
   limits=self.get('/api/uploads/status')[1];self.assertEqual((limits['enabled'],limits['indexReady'],limits['keepsOriginals'],limits['error'],type(limits['maxBatch']),type(limits['maxFileBytes'])),(True,True,True,'',int,int))
   ask={'source':'apple-photos','library':'8E1C6A0C-0000-4000-8000-000000000001','photos':[{'id':f'PHOTO-{n}/L0/001','rev':'2021-05-05T10:00:00Z'} for n in range(3)]}
-  self.assertEqual(self.get('/api/import/known',ask),(200,{'known':[]}))
+  self.assertEqual(self.get('/api/import/known',ask),(200,{'known':[],'older':[],'refused':[]}))
   status,made=self.get('/api/import/batches',{'source':ask['source'],'library':ask['library']});b=made['id'];self.assertEqual(status,201);self.assertRegex(b,'^[0-9a-f]{32}$')
   days=('2016-03-08','2016-03-09','2016-03-10');pictures=[base.photo_at(11,days[0]+'T10:00:00',self.HOME),base.photo_at(17,days[1]+'T10:00:00',self.HOME),base.photo(7,False)]
   for n in range(3):self.assertEqual(self.put(b,f'PHOTO-{n}',pictures[n],**{'X-Taken-At':days[n]+'T08:00:00Z','X-Location':'10.0,10.0'})[0],202)
@@ -1091,7 +1091,7 @@ class ImportHTTPTests(unittest.TestCase):
   self.assertEqual((current['photos'],current['newest']),(10,'2016-03-10'))
   self.assertEqual(answer['events'],[{'id':'uploaded-event-week-hometown-2016-03-07','title':'Hometown · 7–13 March 2016','new':True,'photos':3}])
   self.assertEqual(self.get(f'/api/import/batches/{b}/finish',finish),(200,answer))
-  self.assertEqual(self.get('/api/import/known',ask),(200,{'known':[p['id'] for p in ask['photos']]}))
+  self.assertEqual(self.get('/api/import/known',ask),(200,{'known':[p['id'] for p in ask['photos']],'older':[],'refused':[]}))
   self.assertEqual([len(e['photos']) for e in self.get('/api/library/year/2016')[1]['events']],[3])
   self.assertEqual(self.get('/api/uploads/batches')[0],401)  # history is private
   # Refusals are plain sentences with 400, 403 or 404.

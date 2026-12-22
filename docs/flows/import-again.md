@@ -55,6 +55,8 @@ Before sending, both apps call `POST /api/import/known` with the source type, th
 
 A photo is not known when its file failed (`error`), when it was never received, when its batch was never finished, when the library ID or source differs, or when the photo was edited since (a newer edit time). The app then sends it.
 
+The album also names photos of which it has only an earlier edit (`older`) and files it can never use (`refused`), when discovery says `knownDetails`. The apps do not read these two lists yet, so an edited photo is still sent as a new picture.
+
 The record is created only for files sent with the source ID and edit time headers (`X-Source-Id`, `X-Source-Rev`). The Mac app and the Windows app send them. The browser page and the upload helper do not, so they leave no such record.
 
 Known photos are counted "Already handled by the album". The album stores no file for them and does not touch them. Both apps ask in groups of 2,000.

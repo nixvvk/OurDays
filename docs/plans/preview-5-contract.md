@@ -27,7 +27,7 @@ The reasons and the server side are in [the Preview 5 design notes](preview-5-de
 
 ## 1. What the album announces
 
-Two additions to `GET /api/import/info`. The field `video` is built and stays off until the album can place a video into an event (P5-R3):
+Two additions to `GET /api/import/info`. `knownDetails` is built. The field `video` is built too and stays off until the album can place a video into an event (P5-R3):
 
 ```json
 {"contract": 2, "knownDetails": true,
@@ -47,6 +47,8 @@ Two additions to `GET /api/import/info`. The field `video` is built and stays of
 When `video` is absent, `videoUnavailable` may give the reason as one plain sentence for the app to show. Built for a missing FFmpeg.
 
 ## 2. Which items the album already has
+
+Built in P5-R2 on the album's side; the apps follow in P5-R1 and P5-R4. The rules are in [album/IMPORT.md](../../album/IMPORT.md).
 
 `POST /api/import/known` takes photos and videos alike, by library id and edit time. With `knownDetails` the answer has two more lists:
 
@@ -75,9 +77,7 @@ Built, not announced yet: "Videos" in [album/IMPORT.md](../../album/IMPORT.md), 
 
 ## 5. State of a batch and finish
 
-Built, not announced yet: "After the last piece" in [album/IMPORT.md](../../album/IMPORT.md), with the states from `receiving` to `ready`, the codes of an `error`, and finish and the queue waiting for every video. Still planned:
-
-- `known` lists videos with the codes `format`, `unreadable` and `failed` as `refused` (section 2).
+Built, not announced yet: "After the last piece" in [album/IMPORT.md](../../album/IMPORT.md), with the states from `receiving` to `ready`, the codes of an `error`, and finish and the queue waiting for every video. `known` lists videos with the codes `format`, `unreadable` and `failed` as `refused` (section 2).
 
 A sealed run is safe to leave: the app can close, and the album goes on with checks and copies. In a run status that asks for processing, the new stage `video` reports its own progress and time (built: "The progress of a run with videos" in [album/IMPORT.md](../../album/IMPORT.md)).
 

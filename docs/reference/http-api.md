@@ -461,7 +461,11 @@ Any signed-in administrator can undo a receipt in this generation, even after th
 
 - Who: anyone.
 - Request: `{"source": "<library kind>", "library": "<library id>", "photos": [{"id": "<photo id in the library>", "rev": "<edit time>"}]}`. At most 2,000 photos.
-- Response: `{"known": ["<id>", ...]}`: the photos the album received before in the same or a newer edit. A photo counts once its batch was finished and its file was read, whatever became of it.
+- Response: `{"known": ["<id>", ...], "older": ["<id>", ...], "refused": [{"id": "<id>", "reason": "format" | "unreadable" | "failed"}]}`. An item is in at most one list.
+  - `known`: photos and videos the album received before in the same or a newer edit. An item counts once its batch was finished and its file was read, whatever became of it.
+  - `older`: only an earlier edit was received.
+  - `refused`: this very edit arrived and can never be used.
+- `older` and `refused` are there when `knownDetails` is true on discovery.
 - Codes: `400` ("Ask about at most 2,000 photos at a time", "Invalid photo list").
 
 ### POST /api/import/batches

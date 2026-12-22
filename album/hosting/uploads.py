@@ -2643,25 +2643,10 @@ class UploadStore:
    state['files']+=self.videos.listed(ident,state['published'])
   return state
  def known(self,payload):
-  """Which of these photos of a library the album has received before, in the same or a newer edit. A photo counts
-  once its batch was finished and its file was read: placed, waiting for a parent, a copy, or refused for good. One
-  that failed, or sits in a batch nobody finished, is not known, so the app sends it again."""
-  if not isinstance(payload,dict) or set(payload)-{'source','library','photos'} or not isinstance(payload.get('source'),str) or not isinstance(payload.get('library'),str):raise ValueError('Invalid request')
-  photos=payload.get('photos')
-  if not isinstance(photos,list) or len(photos)>2000:raise ValueError('Ask about at most 2,000 photos at a time')
-  asked={}
-  for item in photos:
-   if not isinstance(item,dict) or not isinstance(item.get('id'),str) or not isinstance(item.get('rev'),str) or not item['id'] or not item['rev']:raise ValueError('Invalid photo list')
-   hint=clean_hints(item['id'],item['rev']);asked[hint['asset']]=hint['rev']
-  have={};ids=list(asked)
-  with closing(self.connect()) as con:
-   for n in range(0,len(ids),400):
-    part=ids[n:n+400]
-    for asset,rev in con.execute("SELECT h.asset,max(h.rev) FROM upload_hints h JOIN upload_files f ON f.id=h.file JOIN upload_batches b ON b.id=f.batch WHERE h.asset IN (%s) AND b.published=1 AND json_extract(b.payload,'$.import.source')=? AND json_extract(b.payload,'$.import.library')=? AND f.status IN ('published','similar','document','duplicate','dismissed','removed','deleted') GROUP BY h.asset"%','.join('?'*len(part)),(*part,payload['source'],payload['library'])):have[asset]=rev
-   for raw, in con.execute("SELECT links FROM import_operations WHERE undone=0 AND source=? AND library=?",(payload['source'],payload['library'])):
-    for asset,rev,_,_ in json.loads(raw):
-     if asset in asked:have[asset]=max(rev,have.get(asset,''))
-  return {'known':[a for a in ids if a in have and have[a]>=asked[a]]}
+  """Which of these items of a library the album has received before. See known.py."""
+  try:from . import known
+  except ImportError:import known
+  return known.answer(self,payload)
  def group_settings(self):
   """(bridge km, weekly home groups) for placing new photos: what `homes-set` stored in the service database, else
   the family settings of a checkout, else the defaults."""

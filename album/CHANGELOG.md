@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The album tells an app about earlier edits and files it can never use
+- **What:** The answer to "which of these do you have?" takes photos and videos, and has two more lists: items of which the album has only an earlier edit, and files it can never use. The code is in its own file, `hosting/known.py`.
+- **Why:** Today an edited photo is sent again as a second picture, and a file the album cannot use is sent again with each import.
+- **Checked:** every state of a photo and a video, edits before and after, a second library, a question with 2,000 items. **Not checked:** the apps do not read the new lists yet.
+- **Requested by:** maintainer. **Done by:** Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — A video missing after a restore can be imported again
 - **What:** When a backup on a small disk had no room for a video, the restored album takes that video again. It returns to its old place with the same date, event and hidden state, and the app counts it as already in the album. The restore command says so.
 - **Why:** The album still knew the video, told the app that it had it, and the video stayed lost.
