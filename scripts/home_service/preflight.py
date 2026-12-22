@@ -84,6 +84,25 @@ def backup_folder(path, *private):
     return [str(path), info.st_dev, info.st_ino]
 
 
+def backup_to_restore(path, config):
+    """Check the backup of `install --restore` before the downloads. Returns {folder, mib, totals} for the installation."""
+    album_modules()
+    import restore
+    try:
+        root, record, size, url = restore.survey(path, config["folder"])
+    except restore.Refused as refused:
+        english, ukrainian, detail = refused.answer
+        raise ValueError(f"{english} / {ukrainian}{detail}") from None
+    if url.startswith("https://") and not (config["https"] or config.get("proxy_url")):
+        raise ValueError(f"This album was opened with HTTPS at {url}. Repeat the command with --lan --https --address URL, "
+                         "or with --proxy-url URL behind your own proxy. URL is the address from now on. "
+                         "/ Цей альбом відкривали через HTTPS. Повторіть команду з --lan --https --address URL або з --proxy-url URL")
+    counts = record["counts"]
+    print(f"Backup of {record['at'][:10]}: {counts['totalPhotos']} photos in {counts['totalEvents']} events. Its settings and "
+          "administrators come back with it. / Її налаштування й адміністратори повернуться разом з альбомом.", flush=True)
+    return dict(folder=str(root), mib=size // 1024 ** 2 + 1, totals=(counts["totalPhotos"], counts["totalEvents"]))
+
+
 def typed_password():
     if sys.stdin.isatty():
         with warnings.catch_warnings():

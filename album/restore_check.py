@@ -225,6 +225,19 @@ def read_marker(root, raw):
         raise BackupFault('The backup is missing its database or private settings.') from None
 
 
+def backup_files(root):
+    """(part, folder of the part, file) for every file of a backup that belongs to the album. Links are refused."""
+    for part in PARTS:
+        tree = root / part
+        if tree.resolve() != tree:
+            raise BackupFault('Linked folder')
+        for entry in tree.rglob('*'):
+            if entry.is_symlink() or entry.resolve() != entry:
+                raise BackupFault('Linked entry')
+            if not entry.is_dir() and not entry.name.endswith('.part'):
+                yield part, tree, entry
+
+
 def rehearse(source, scratch, catalog=None, report_dir=None, verify_media=False):
     root = source.resolve(strict=True)
     mark = root / 'ALBUM-BACKUP.json'
@@ -295,27 +308,18 @@ def take_copy(root, folder, catalog, mark, raw, record, verify_media=False, prog
                 and con.execute("SELECT 1 FROM upload_files WHERE status IN ('queued','processing')").fetchone()):
             raise BackupFault('Unfinished uploads')
     count = size = 0
-    for part in PARTS:
-        tree = root / part
-        if tree.resolve() != tree:
-            raise BackupFault('Linked folder')
-        dest = folder / part.replace('site/', 'web/')
-        for entry in tree.rglob('*'):
-            if entry.is_symlink() or entry.resolve() != entry:
-                raise BackupFault('Linked entry')
-            if entry.is_dir() or entry.name.endswith('.part'):
-                continue
-            target = dest / entry.relative_to(tree)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if verify_media and target.exists():
-                raise DrillFailure('File names collide on the scratch disk.')
-            shutil.copyfile(entry, target)
-            if verify_media and part != 'site/assets':
-                media.append(media_entry(entry.relative_to(root).as_posix(), digest(target)))
-            size += target.stat().st_size
-            count += 1
-            if progress:
-                progress(size)
+    for part, tree, entry in backup_files(root):
+        target = folder / part.replace('site/', 'web/') / entry.relative_to(tree)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if verify_media and target.exists():
+            raise DrillFailure('File names collide on the scratch disk.')
+        shutil.copyfile(entry, target)
+        if verify_media and part != 'site/assets':
+            media.append(media_entry(entry.relative_to(root).as_posix(), digest(target)))
+        size += target.stat().st_size
+        count += 1
+        if progress:
+            progress(size)
     catalog = check_catalog(folder / 'web', archive, folded, 'version' not in record)
     if mark.read_bytes() != raw:
         raise ValueError('Changing backup')

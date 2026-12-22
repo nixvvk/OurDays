@@ -144,6 +144,17 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertEqual({entry.name for entry in album.iterdir()}, {'album.sqlite3', 'family.json', 'uploads', 'web'})
 
+    def test_clearing_leaves_the_files_of_the_lock_alone(self):
+        """Windows refuses to remove an open file, and SQLite keeps a second one beside the lock."""
+        album = self.base / 'album'
+        stage = album / restore.STAGE
+        (stage / 'album').mkdir(parents=True)
+        with restore.only_one(stage):
+            held = {entry.name for entry in stage.iterdir()} - {'album'}
+            self.assertGreater(len(held), 1)
+            restore.clear(album, stage)
+            self.assertEqual({entry.name for entry in stage.iterdir()}, held)
+
     def test_only_one_restore_at_a_time(self):
         backup, _, _ = self.build_backup('twice')
         album = self.base / 'album'

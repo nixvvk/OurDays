@@ -102,6 +102,8 @@ def main():
     create.add_argument("--password-stdin", action="store_true", help="read the password as one line from a private pipe")
     create.add_argument("--backup-folder", type=Path, metavar="DIR",
                         help="existing folder for automatic backups, on another disk (default: set later in Admin)")
+    create.add_argument("--restore", metavar="BACKUP",
+                        help="fill the new album from this backup, with its settings and administrators")
     create.add_argument("--port", type=int, help="local listener port (default 8770 or the direct HTTPS port)")
     create.add_argument("--proxy-url", help="family HTTPS address on this computer’s reverse proxy")
     create.add_argument("--cert-file", type=Path, help="existing full certificate chain in PEM format")
@@ -147,14 +149,23 @@ def main():
     if root.is_symlink():
         parser.error("Unexpected service folder link")
     if args.action == "install":
+        if args.restore is not None and (args.family or args.admin or args.password_stdin or args.backup_folder):
+            parser.error("--restore takes the settings and the administrators from the backup. Choose the folder for new "
+                         "backups in Admin afterwards / Налаштування й адміністратори беруться з копії. Теку для нових копій "
+                         "виберіть потім в адмінці")
         config = listener(args, parser)
         from functools import partial
         family = args.family.expanduser() if args.family is not None else SOURCE / "album/config/family.json"
-        if args.family is None and not os.path.lexists(family):
-            family = None  # a new album with built-in settings
-        preflight.runtime(root, args.manual_readers, (Path(config["folder"]), preflight.EMPTY_ALBUM))
+        if args.restore is not None or (args.family is None and not os.path.lexists(family)):
+            family = None  # the settings of the backup, or a new album with built-in settings
+        backup, album = None, preflight.EMPTY_ALBUM
+        if args.restore is not None:
+            preflight.readers_fit(args.manual_readers)      # quick, while the look at a large backup is not
+            backup = preflight.backup_to_restore(args.restore, config)
+            album += backup["mib"]
+        preflight.runtime(root, args.manual_readers, (Path(config["folder"]), album))
         install(root, config, family, args.boot, administrator=(args.admin, args.password_stdin),
-                backup_folder=args.backup_folder,
+                backup_folder=args.backup_folder, restore=backup,
                 prepare=partial(stage, manual_readers=args.manual_readers, readers_folder=args.readers_folder))
     else:
         with exclusive(root):
@@ -220,3 +231,5 @@ if __name__ == "__main__":
         main()
     except (OSError, RuntimeError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as exc:
         sys.exit(f"{exc}\nSee docs/Home-service.md for recovery.")
+    except KeyboardInterrupt:
+        sys.exit("Stopped. / Зупинено.")

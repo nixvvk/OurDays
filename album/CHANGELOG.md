@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The automatic start can begin from a backup
+- **What:** `python3 scripts/album-service.py install --restore BACKUP` installs the automatic start and brings the album back, with its settings and administrators. It checks the computer, the space and the backup before any download, and registers the service only after the restore. If the old album used HTTPS, it asks how to open the new one and does not drop HTTPS silently.
+- **Why:** Most families without Docker use the automatic start, and after a broken computer they had to restore by hand.
+- **Checked:** a restore after a failed download, a damaged photo, Ctrl+C and a refused registration, with a made-up backup. GitHub's rehearsal also restores one with a real startup job on a fresh Mac and on Linux. **Not checked:** Windows by hand, and HTTPS to the end.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude. The rehearsal on GitHub by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — A guide for the album in Docker
 - **What:** One page for a family: the first start, the other devices at home, backup, update, going back, a restore or a move to another computer, and common problems. The backup folder is now a line in `.env`, so nobody changes `compose.yaml`.
 - **Why:** Docker was described only in the reference, and a changed `compose.yaml` could stop the next update.
