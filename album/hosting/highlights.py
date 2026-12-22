@@ -14,6 +14,11 @@ import time
 from contextlib import closing
 from pathlib import Path
 
+try:
+    from . import highlight_films
+except ImportError:
+    import highlight_films
+
 OCCASIONS = ('', 'newyear', 'christmas', 'holidays', 'birthday', 'trips', 'events')
 MUSIC_ENDS = ('loop', 'once')
 QUALITIES = ('1080p', '4k')
@@ -304,14 +309,10 @@ def _people(admin, live):
 
 
 def visible_index(admin, db):
-    """{photo id: (event, photo)} for photos family members see now, in events still in the album. No videos."""
-    try:
-        from . import stills
-    except ImportError:
-        import stills
+    """{photo id: (event, photo)} for photos family members see now, in events still in the album. Videos too."""
     hidden = _hidden(admin, db)
     return {k: (e, p) for k, (e, p, h) in admin.review_index().items()
-            if not h and not e.get('deleted') and k not in hidden and stills.is_still(p)}
+            if not h and not e.get('deleted') and k not in hidden}
 
 
 def context(admin):
@@ -349,7 +350,7 @@ def context(admin):
 
 
 def candidates(ctx, s):
-    """Photos that fit the settings, best first, one per stack and one per minute of an event."""
+    """Photos and videos that fit the settings, best first, one per stack and one of each kind per minute of an event."""
     births, chosen, out = ctx['births'], set(s['people']), []
     added = set(s['events'])
     for k, (event, photo) in ctx['index'].items():
@@ -367,11 +368,11 @@ def candidates(ctx, s):
             continue
         share = len(chosen & on) / len(chosen)
         out.append(dict(photo=k, event=event['id'], date=str(photo.get('date') or ''), year=day[:4] or 'unknown',
-                        score=ctx['scores'].get(k, 0.) + .5 * share))
+                        score=ctx['scores'].get(k, 0.) + .5 * share, seconds=film_seconds(photo)))
     out.sort(key=lambda c: (-c['score'], c['date'], c['photo']))
     seen, unique = set(), []
     for c in out:
-        minute = (c['event'], c['date'][:16]) if len(c['date']) >= 16 else None
+        minute = (c['event'], c['date'][:16], bool(c['seconds'])) if len(c['date']) >= 16 else None
         if minute and minute in seen:
             continue
         seen.add(minute)
@@ -379,9 +380,19 @@ def candidates(ctx, s):
     return unique
 
 
+def film_seconds(photo):
+    """How long a video is on the screen; 0 for a photo, which has the seconds of the show."""
+    return highlight_films.part(photo)['seconds'] if highlight_films.is_film(photo) else 0
+
+
 def target_seconds(s, tracks):
     music = sum(tracks.get(t, 0) for t in s['tracks'])
     return (music if s['fitMusic'] and music else s['minutes'] * 60), music
+
+
+def most_of_an_event(n, pool):
+    """The most items of one event among `n`, or None when `pool` has too few events for a limit."""
+    return max(1, math.floor(CAP_SHARE * n)) if len({c['event'] for c in pool}) >= CAP_EVENTS else None
 
 
 def slots(s, target, years):
@@ -395,8 +406,7 @@ def pick(pool, n, pinned, s, births):
     chosen = [c for c in pool if c['photo'] in pinned]
     n = max(n, len(chosen))
     rest = [c for c in pool if c['photo'] not in pinned]
-    events = {c['event'] for c in pool}
-    cap = max(1, math.floor(CAP_SHARE * n)) if len(events) >= CAP_EVENTS else None
+    cap = most_of_an_event(n, pool)
     per_event = {}
     for c in chosen:
         per_event[c['event']] = per_event.get(c['event'], 0) + 1
@@ -449,30 +459,46 @@ def pick(pool, n, pinned, s, births):
 
 
 def propose(ctx, s, keep, excluded):
-    """The item list for these settings: `keep` are pinned photos that stay, `excluded` never come back."""
+    """The item list for these settings: `keep` are pinned items that stay, `excluded` never come back. The photos are
+    chosen first, as if there were no videos; then videos take the place of some."""
     pool = [c for c in candidates(ctx, s) if c['photo'] not in excluded]
     pinned = {p for p in keep if any(c['photo'] == p for c in pool)}
     target, _ = target_seconds(s, ctx['tracks'])
+    photos, films = [c for c in pool if not c['seconds']], [c for c in pool if c['seconds']]
+    kept = [c for c in films if c['photo'] in pinned]
     # The most photos that fit with their title, year and end cards: fewer photos can also mean fewer year cards.
     n = slots(s, target, 0)
-    chosen = pick(pool, n, pinned, s, ctx['births'])
-    while n > len(pinned) and length(s, chosen) > target:
+    chosen = pick(photos, n, pinned, s, ctx['births'])
+    while n > len(pinned) - len(kept) and length(s, chosen + kept) > target:
         n = min(n - 1, len(chosen) - 1)
-        chosen = pick(pool, n, pinned, s, ctx['births'])
+        chosen = pick(photos, n, pinned, s, ctx['births'])
+    chosen = highlight_films.mix(chosen + kept, films, pinned, lambda some: length(s, some) <= target,
+                                 most_of_an_event(len(chosen + kept), pool))
+    chosen.sort(key=lambda c: (c['date'], c['photo']))
     return [dict(photo=c['photo'], pinned=c['photo'] in pinned) for c in chosen], pool
 
 
 def length(s, chosen):
+    """The seconds of a show, as `timeline()` in highlight-player.js counts them."""
     years = {c['year'] for c in chosen}
-    return TIMING['title'] + TIMING['end'] + (TIMING['year'] * len(years) if s['yearCards'] else 0) + len(chosen) * s['secondsPerPhoto']
+    return round(TIMING['title'] + TIMING['end'] + (TIMING['year'] * len(years) if s['yearCards'] else 0)
+                 + sum(c['seconds'] or s['secondsPerPhoto'] for c in chosen), 1)
+
+
+def shown(ctx, items):
+    """What `length` needs of a saved list."""
+    photos = [ctx['index'][i['photo']][1] for i in items if i['photo'] in ctx['index']]
+    return [dict(year=str(p.get('date') or '')[:4] or 'unknown', seconds=film_seconds(p)) for p in photos]
 
 
 def summary(ctx, s, items, pool):
     target, music = target_seconds(s, ctx['tracks'])
-    years = {ctx['index'][i['photo']][1].get('date', '')[:4] or 'unknown' for i in items if i['photo'] in ctx['index']}
-    needed = slots(s, target, len(years) if s['yearCards'] else 0)
-    used = len(items)
-    seconds = TIMING['title'] + TIMING['end'] + (TIMING['year'] * len(years) if s['yearCards'] else 0) + used * s['secondsPerPhoto']
+    rows = shown(ctx, items)
+    used, seconds = len(items), length(s, rows)
+    if any(row['seconds'] for row in rows):     # videos last longer, so the time decides how many photos are missing
+        needed = max(0, used + math.floor((target - seconds) / s['secondsPerPhoto']))
+    else:
+        needed = slots(s, target, len({row['year'] for row in rows}) if s['yearCards'] else 0)
     # "few": not enough eligible photos to fill the length. One photo short because another would need a new year card is not "few".
     few = len(pool) < needed or (used < needed and len(pool) <= used)
     verdict = 'none' if not pool else 'few' if few else 'many' if len(pool) > 2 * needed else 'ok'
@@ -506,6 +532,7 @@ def item_view(ctx, s, item, admin_side):
         out.update(thumb=f'/api/admin/media/{k}/thumb', full=f'/api/admin/media/{k}/full')
     else:
         out.update(thumb=photo.get('thumb') or photo.get('src'), full=photo.get('full') or photo.get('preview') or photo.get('src'))
+    out.update(highlight_films.fields(photo, highlight_films.admin_play(photo) if admin_side else photo.get('play')))
     c = caption(s, ctx['births'], photo)
     if c:
         out['caption'] = c
@@ -525,7 +552,7 @@ def view(ctx, h, with_items=True):
     if with_items:
         out['items'] = [item_view(ctx, s, i, True) for i in items]
     else:
-        out['itemCount'] = len(items)
+        out.update(itemCount=len(items), **highlight_films.count(ctx, items))
         cover = h['cover'] if h['cover'] in ctx['index'] else (items[0]['photo'] if items else '')
         out['coverThumb'] = f'/api/admin/media/{cover}/thumb' if cover else ''
     return out
@@ -589,8 +616,9 @@ def _alternatives(ctx, h, photo, limit):
             and (c['event'] == event['id'] or c['year'] == year)]
     pool.sort(key=lambda c: (c['event'] != event['id'], -c['score']))
     return [dict(photo=c['photo'], thumb=f"/api/admin/media/{c['photo']}/thumb", full=f"/api/admin/media/{c['photo']}/full",
-                 date=c['date'], place=ctx['index'][c['photo']][1].get('place') or ctx['index'][c['photo']][0].get('place', ''),
-                 score=round(c['score'], 3)) for c in pool[:limit]]
+                 date=c['date'], place=photo.get('place') or ctx['index'][c['photo']][0].get('place', ''),
+                 score=round(c['score'], 3), **highlight_films.fields(photo, highlight_films.admin_play(photo)))
+            for c in pool[:limit] for photo in [ctx['index'][c['photo']][1]]]
 
 
 def options(admin, start='', end=''):
@@ -601,8 +629,10 @@ def options(admin, start='', end=''):
     with closing(admin.store.connect()) as db:
         index = visible_index(admin, db)
     counts, events = {}, {}
-    for k, (e, p) in index.items():
-        counts[e['id']] = counts.get(e['id'], 0) + 1
+    for e, p in index.values():
+        kind = 'videos' if highlight_films.is_film(p) else 'photos'
+        found = counts.setdefault(e['id'], dict(photos=0))
+        found[kind] = found.get(kind, 0) + 1
         events[e['id']] = e
     out = []
     for ident, e in events.items():
@@ -610,7 +640,7 @@ def options(admin, start='', end=''):
             continue
         edit = edits.get(ident, {})
         out.append(dict(id=ident, title=edit.get('title') or e.get('title', ''), titleUk=e.get('titleUk', ''),
-                        start=e.get('start', ''), end=e.get('end', ''), kind=e.get('kind', ''), photos=counts[ident]))
+                        start=e.get('start', ''), end=e.get('end', ''), kind=e.get('kind', ''), **counts[ident]))
     out.sort(key=lambda e: (e['start'], e['id']), reverse=True)
     people = [dict(id=m['id'], name=m['name'].get(language) or next(iter(m['name'].values()), ''), kind=m.get('kind', 'person'))
               for m in live['members']]
@@ -750,8 +780,9 @@ def items_change(admin, ident, body):
         elif action == 'remove':
             h['items'].pop(at)
             h['excluded'].append(photo)
-            spare = [c for c in candidates(ctx, h['settings']) if c['photo'] not in used and c['photo'] not in h['excluded']]
-            if spare:     # the next best photo takes the free place; the order the administrator set stays
+            spare = [c for c in candidates(ctx, h['settings']) if c['photo'] not in used and c['photo'] not in h['excluded']
+                     and not c['seconds']]
+            if spare:     # the next best photo takes the free place, also of a video; the order the administrator set stays
                 h['items'].insert(at, dict(photo=spare[0]['photo'], pinned=False))
         elif action in ('pin', 'unpin'):
             h['items'][at]['pinned'] = action == 'pin'
@@ -920,12 +951,11 @@ def _family(ctx, h, with_items):
     pub = h['published']
     s = pub['settings']
     items = [i for i in pub['items'] if i['photo'] in ctx['index']]
-    years = {str(ctx['index'][i['photo']][1].get('date') or '')[:4] or 'unknown' for i in items}
-    seconds = TIMING['title'] + TIMING['end'] + (TIMING['year'] * len(years) if s['yearCards'] else 0) + len(items) * s['secondsPerPhoto']
     cover = pub['cover'] if pub['cover'] in {i['photo'] for i in items} else (items[0]['photo'] if items else '')
     photo = ctx['index'][cover][1] if cover else {}
     out = dict(id=h['id'], title=s['title'], titleUk=s['titleUk'], cover=cover,
-               coverThumb=photo.get('thumb') or photo.get('src') or '', seconds=seconds, itemCount=len(items),
+               coverThumb=photo.get('thumb') or photo.get('src') or '', seconds=length(s, shown(ctx, items)),
+               itemCount=len(items), **highlight_films.count(ctx, items),
                tracks=[dict(id=t, seconds=ctx['tracks'][t]) for t in s['tracks'] if t in ctx['tracks']],
                musicEnd=s['musicEnd'], ageCaptions=s['ageCaptions'], zoom=s['zoom'], yearCards=s['yearCards'],
                timing=dict(TIMING, photo=s['secondsPerPhoto']))
@@ -937,7 +967,7 @@ def _family(ctx, h, with_items):
         out['items'] = []
         for i in items:
             v = item_view(ctx, s, i, False)
-            out['items'].append({k: v[k] for k in ('photo', 'full', 'thumb', 'date', 'year', 'caption') if k in v})
+            out['items'].append({k: v[k] for k in ('photo', 'full', 'thumb', 'date', 'year', 'caption', 'media', 'play', 'from', 'seconds') if k in v})
     return out
 
 

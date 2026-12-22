@@ -22,7 +22,10 @@ const HighlightEditor=(()=>{
  const button=(action,label,primary=false,attrs='')=>`<button type="button" class="${primary?'primary':'text-button'}" data-hl="${action}" ${attrs}>${esc(label)}</button>`;
  const back=()=>button('list','All highlights');
  const heading=text=>`<h3 tabindex="-1">${esc(text)}</h3>`;
- const strip=(items,cls='hl-picks')=>`<div class="${cls}">${items.map(i=>`<img src="${esc(i.thumb)}" loading="lazy" alt="${esc(fmt(i.date))}">`).join('')}</div>`;
+ // An item of a show is a photo, or a video with the seconds it plays.
+ const mark=i=>i.media==='video'?`<span class="hl-film-mark">${'Video'+' · '+trackTime(i.seconds)}</span>`:'';
+ const strip=(items,cls='hl-picks')=>`<div class="${cls}">${items.map(i=>`<figure><img src="${esc(i.thumb)}" loading="lazy" alt="${esc(fmt(i.date))}">${mark(i)}</figure>`).join('')}</div>`;
+ const itemWords=(photos,videos)=>[photos||!videos?photoWord(photos):'',videos?Locale.count(videos,'video'):''].filter(Boolean).join(', ');
  let visit=0,working=false,current=null,preview=null,library=[],options=null,playlist=[],eventIds=new Set(),timer,drag;
  function message(text='',problem=false){
   notice.hidden=!text;notice.textContent=text;notice.classList.toggle('hl-error',problem);
@@ -69,7 +72,7 @@ const HighlightEditor=(()=>{
    <div class="hl-list">${shows.map(h=>`<article class="hl-box">
     ${h.coverThumb?`<img class="hl-cover" src="${esc(h.coverThumb)}" loading="lazy" alt="">`:''}
     ${heading(title(h))}<p>${esc(tag(h))}</p><p>${esc(audience(h))}</p>
-    <p class="muted">${photoWord(h.itemCount)} · ${trackTime(h.summary?.seconds||0)}</p>
+    <p class="muted">${itemWords(h.itemCount-(h.videos||0),h.videos)} · ${trackTime(h.summary?.seconds||0)}</p>
     <p class="muted">${esc(h.tracks.map(id=>library.find(t=>t.id===id)?.title).filter(Boolean).join(' · ')||'No music')}</p>
     ${button('open','Open highlight',false,'data-id="'+esc(h.id)+'"')}</article>`).join('')}</div>
     ${shows.length?'':'<p>Choose people or pets, dates and music. Only approved highlights appear in the album and on TV.</p>'}`;
@@ -99,7 +102,7 @@ const HighlightEditor=(()=>{
   const rows=options.events.filter(e=>eventIds.has(e.id)||((!form.elements.from.value||e.end>=form.elements.from.value)&&
    (!form.elements.to.value||e.start<=form.elements.to.value)&&[e.title,e.titleUk,e.start].join(' ').toLocaleLowerCase().includes(q)));
   $('#hl-event-count').textContent=String(eventIds.size);
-  $('#hl-events').innerHTML=rows.map(e=>tick('event',[fmt(e.start),title(e),photoWord(e.photos)].filter(Boolean).join(' · '),eventIds.has(e.id),e.id)).join('')||'<p>No matching events</p>';
+  $('#hl-events').innerHTML=rows.map(e=>tick('event',[fmt(e.start),title(e),itemWords(e.photos,e.videos)].filter(Boolean).join(' · '),eventIds.has(e.id),e.id)).join('')||'<p>No matching events</p>';
  }
  function editor(h){
   clearTimeout(timer);
@@ -131,6 +134,7 @@ const HighlightEditor=(()=>{
       ${field('secondsPerPhoto','Seconds per photo',x.secondsPerPhoto,'type="number" min="2" max="20" required')}</div>
      <div class="hl-choices">${tick('fitMusic','Fit to music',x.fitMusic)}${tick('ageCaptions','Show age',x.ageCaptions)}
       ${tick('zoom','Slow zoom',x.zoom)}${tick('yearCards','Year cards',x.yearCards)}</div>
+     <p class="muted">A video plays for up to 10 seconds, without its sound when the highlight has music.</p>
     </fieldset>
     <div class="hl-box hl-grid">${field('title','Title in English',x.title||'','maxlength="120"')}
      ${field('titleUk','Title in Ukrainian',x.titleUk||'','maxlength="120"')}</div>
@@ -166,7 +170,7 @@ const HighlightEditor=(()=>{
  function itemCard(item,i,coverId,count){
   const cover=coverId===item.photo;
   return `<article class="hl-box hl-item" data-pos="${i}" draggable="true">
-   <button class="hl-image" type="button" data-hl="play-item" aria-label="Watch from this photo"><img src="${esc(item.thumb)}" draggable="false" loading="lazy" alt=""></button>
+   <button class="hl-image" type="button" data-hl="play-item" aria-label="${item.media?'Watch from this video':'Watch from this photo'}"><img src="${esc(item.thumb)}" draggable="false" loading="lazy" alt="">${mark(item)}</button>
    <p class="muted">${i+1} · ${esc([fmt(item.date),Locale.content(item.place||'')].filter(Boolean).join(' · '))}</p>
    <div class="hl-controls">
     ${button('choices','Replace')}${button(item.pinned?'unpin':'pin',item.pinned?'Unpin':'Pin')}
@@ -367,7 +371,7 @@ const HighlightEditor=(()=>{
    const data=await get('/'+h.id+'/alternatives?limit=5&photo='+encodeURIComponent(item.photo));
    if(id!==visit||!card.isConnected)return;
    box.innerHTML=data.alternatives.map(p=>`<button type="button" data-hl="replace" data-with="${esc(p.photo)}">
-    <img alt="" src="${esc(p.thumb)}">${esc(fmt(p.date)||'Replace')}</button>`).join('')||'<p>No alternatives in this event or year.</p>';
+    <img alt="" src="${esc(p.thumb)}">${esc(fmt(p.date)||'Replace')}${mark(p)}</button>`).join('')||'<p>No alternatives in this event or year.</p>';
    box.hidden=false;box.scrollIntoView({block:'nearest'});return;
   }
   if(action==='left'||action==='right')return write(id,'/items',{action:'move',photo:item.photo,to:index+(action==='left'?-1:1)},true);

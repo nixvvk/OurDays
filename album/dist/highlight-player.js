@@ -11,7 +11,7 @@
   add('title',t.title);
   for(const item of show.items){
    if(show.yearCards&&!seen.has(item.year)){seen.add(item.year);add('year',t.year,item)}
-   add('photo',t.photo,item);
+   add('photo',item.seconds||t.photo,item);
   }
   add('end',t.end);
   return {frames,length};
@@ -61,11 +61,19 @@
   let index=-1,frame=null,preload=null,position=frames.find(f=>f.kind==='photo'&&f.item.photo===options.start)?.start||0;
   let last=performance.now(),lastSync=-1;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  sound.hidden=!songs.length;loop.hidden=!options.tv;
+  sound.hidden=!songs.length&&!frames.some(HighlightFilm.is);loop.hidden=!options.tv;
   const member=options.member||(key=>root.Locale?.member(key)||'');
   function soundState(){
    sound.textContent=muted||blocked?t('Sound on','Зі звуком'):t('Mute','Без звуку');
   }
+  // The browser waits for a press before it plays the music or the sound of a video.
+  function refused(){
+   blocked=true;soundState();reveal();
+   note.textContent=options.tv?t('Press OK for sound','Натисніть OK для звуку'):songs.length?
+    t('Select Sound on to play the music.','Виберіть «Зі звуком», щоб увімкнути музику.'):
+    t('Select Sound on to hear the video.','Виберіть «Зі звуком», щоб чути відео.');
+  }
+  const film=HighlightFilm.create(refused);
   function audioError(){
    if(closed||muted)return;
    note.textContent=t('Music unavailable. The show continues.','Музика недоступна. Показ триває.');
@@ -98,19 +106,20 @@
     audio.play()?.catch(error=>{
      if(closed||playId!==pending||paused||ending||muted)return;
      if(error.name!=='NotAllowedError'){audioError();return}
-     blocked=true;soundState();reveal();
-     note.textContent=options.tv?t('Press OK for sound','Натисніть OK для звуку'):
-      t('Select Sound on to play the music.','Виберіть «Зі звуком», щоб увімкнути музику.');
+     refused();
     });
    }
   }
   audio.onerror=audioError;
   function paint(f){
+   film.leave(reduced?0:show.timing.crossfade);
    const el=document.createElement('div');
    el.className='hl-frame';
    if(f.kind==='photo'){
     const img=document.createElement('img');img.alt='';img.src=f.item.full;
-    img.onerror=()=>{if(el===frame)el.textContent=t('Photo unavailable','Фото недоступне')};
+    // Without its picture a video still plays, over these words.
+    img.onerror=()=>HighlightFilm.is(f)?img.replaceWith(Object.assign(document.createElement('span'),{textContent:t('Video unavailable','Відео недоступне')})):
+     el===frame&&(el.textContent=t('Photo unavailable','Фото недоступне'));
     el.append(img);
     if(show.ageCaptions&&f.item.caption){
      const label=document.createElement('div');label.className='hl-age';
@@ -136,8 +145,9 @@
    while(i+1<frames.length&&frames[i+1].start<=position)i++;
    if(i!==index){index=i;paint(frames[i])}
    const f=frames[index],img=frame.querySelector('img');
-   if(img&&show.zoom&&!reduced)
+   if(img&&show.zoom&&!reduced&&!HighlightFilm.is(f))
     img.style.transform='scale('+(1+.045*Math.min(1,(position-f.start)/f.seconds))+')';
+   film.sync(f,frame,position,{playing:!paused&&!ending,silent:muted||blocked||songs.length>0,jump:force});
    slider.value=position;
    const counter=clock(position)+' / '+clock(length);
    if(counter!==readout.textContent)readout.textContent=counter;
@@ -188,7 +198,7 @@
   function visibility(){if(document.hidden)pause(true);else wake()}
   function close(){
    if(closed)return;
-   closed=true;active=null;job++;cancelAnimationFrame(request);clearTimeout(hideTimer);
+   closed=true;active=null;job++;cancelAnimationFrame(request);clearTimeout(hideTimer);film.close();
    audio.onerror=null;audio.onloadedmetadata=null;audio.pause();audio.removeAttribute('src');audio.load();
    document.removeEventListener('visibilitychange',visibility);
    root.removeEventListener('keydown',keys,true);preload=null;

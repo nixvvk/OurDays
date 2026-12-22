@@ -1119,6 +1119,8 @@ img[data-full]{cursor:zoom-in}
 #toast.show:has(button){display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 12px;max-width:min(600px,calc(100% - 24px));pointer-events:auto}
 #toast button{color:inherit;background:transparent;font:inherit;font-weight:600;text-decoration:underline;min-height:40px;padding:4px 6px;pointer-events:auto}
 #toast:not(.show) button{display:none}
+#admin-highlights .hl-film-mark{display:block;padding:4px;text-align:center;font-size:12px;color:var(--ink)}
+#admin-highlights .hl-picks figure{margin:0}
 #admin-highlights .hl-other:not([hidden]),#admin-highlights .hl-picks{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 #admin-highlights .hl-other button{padding:2px;max-width:46%;font-size:12px;background:var(--paper);color:var(--ink)}
 #admin-highlights .hl-other img,#admin-highlights .hl-picks img{display:block;max-width:100%;width:92px;height:92px;object-fit:contain}

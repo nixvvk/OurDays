@@ -3,7 +3,7 @@ title: TV page and Samsung launcher
 summary: What the read-only TV page shows, how the remote works, what never appears there, and how the Samsung launcher connects a TV to the home album.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/tv.html, album/dist/tv.js, album/dist/tv-video.js, album/dist/album-video.js, album/dist/on-this-day.js, album/dist/highlight-player.js, album/dist/highlight-player.css, album/dist/tv.css, album/dist/theme-tv.css, album/tv_preview.py, tv/index.html, tv/launch.js, tv/launch.css, tv/config.xml, tv/README.md, scripts/stage-tv.py, scripts/test-tv-stage.py, scripts/test-tv-launch.cjs, scripts/check-tv-browser.py, album/test_tv.cjs, album/test_tv_video.cjs, album/test_theme_tokens.cjs, album/test_tv_themes.cjs, docs/TV-platforms.md, docs/TV-testing.md, docs/guides/build-a-tv-app.md]
+sources: [album/dist/tv.html, album/dist/tv.js, album/dist/tv-video.js, album/dist/album-video.js, album/dist/on-this-day.js, album/dist/highlight-player.js, album/dist/highlight-film.js, album/dist/highlight-player.css, album/dist/tv.css, album/dist/theme-tv.css, album/tv_preview.py, tv/index.html, tv/launch.js, tv/launch.css, tv/config.xml, tv/README.md, scripts/stage-tv.py, scripts/test-tv-stage.py, scripts/test-tv-launch.cjs, scripts/check-tv-browser.py, album/test_tv.cjs, album/test_tv_video.cjs, album/test_theme_tokens.cjs, album/test_tv_themes.cjs, docs/TV-platforms.md, docs/TV-testing.md, docs/guides/build-a-tv-app.md]
 verified: cff8d0b
 ---
 
@@ -124,7 +124,7 @@ A video lies among the photos of its event. In the slideshow it shows its pictur
 - Back returns to the picture, and so does the end of the video. The next photo then waits until the person presses Right. After that the slideshow goes on.
 - When a video cannot play, or has not started after 30 seconds, "This video cannot be played right now." shows for 4 seconds and the next photo opens.
 - Leaving a video in any way ends its transfer and removes the player. Going to another app on the TV does so too.
-- Highlights do not play videos.
+- In a highlight, videos play by themselves for up to 10 seconds, as in the [album](album-pages.md#highlights). A repeating show never stops at a video. When the TV wants a press before it plays sound, "Press OK for sound" shows and the show goes on.
 
 ### Wake and refresh
 

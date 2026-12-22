@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Videos in highlights
+
+- **What:** A highlight can hold videos, in the album, on the TV and in the editor. Each plays for up to 10 seconds, without its own sound when the highlight has music. At most a quarter of the items are videos, and no day leaves a show because of one.
+- **Why:** A show of a trip without its videos leaves out a part of it.
+- **Checked:** The album and page tests; the album, the TV page and the editor in Chrome with invented videos. **Not checked:** Safari, an iPhone, a real TV, Windows by hand, a slow network.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The TV plays videos
 - **What:** In an event on the TV a video has a play sign with its length. OK plays it with sound and pauses it, Left and Right move 10 seconds, Back returns to its picture, and the next slide then waits for the person. Until somebody presses OK it moves on like a photo, so an unattended TV never stops at a video.
 - **Why:** The TV showed only the first picture of a video.
