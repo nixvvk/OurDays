@@ -150,7 +150,7 @@ class Making(VideoAlbum):
         return bool(self.row(video) and self.details(video).get('made'))
 
     def files(self, video):
-        return sorted(str(path.relative_to(self.root / 'uploads')) for path in (self.root / 'uploads').rglob(f'*{video}*'))
+        return sorted(path.relative_to(self.root / 'uploads').as_posix() for path in (self.root / 'uploads').rglob(f'*{video}*'))
 
     def wait_made(self, video):
         self.store.videos.wake.set()
