@@ -60,7 +60,7 @@ The matrix expressions test `github.event_name == 'pull_request'` and pick one o
 | `setup` (`installation.yml`) | `ubuntu-latest`, Python 3.12. | `macos-latest` and `ubuntu-latest`, Python 3.12. |
 | `mac` (`importers.yml`) | `macos-latest`, Python 3.12 | same |
 | `windows` (`importers.yml`) | `windows-latest`, .NET 10 | same |
-| `weekend` (`journey.yml`) | `macos-latest`, Python 3.12 | same |
+| `weekend` (`journey.yml`) | `macos-latest` or the [household Mac](../guides/home-mac-runner.md), Python 3.12 | same |
 
 A newer push to `main` replaces a pending or running check of the same workflow on `main`. Manual runs are independent. Only `album.yml` replaces older runs of the same pull request when another commit arrives. The `test` job has 45 minutes on macOS and 30 minutes on Linux and Windows. The `recognition`, `windows` and `weekend` jobs each have 20 minutes, `mac` has 30 and `setup` has 12.
 
