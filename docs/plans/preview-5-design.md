@@ -98,6 +98,16 @@ Built in P5-B4: "The check of its pictures" in [the album service](../parts/albu
 - Built in P5-R5 (`hosting/video_twins.py`). A likely copy of a hidden video waits for an administrator instead.
 - When a time is uncertain or missing, there is no automatic stack. The pair goes to Similar photos as a question (not built yet).
 
+### The question about a pair (proposal, not built)
+
+- **Which pairs:** both videos are in events and visible, their lengths and three pictures agree, and at least one has no sure time. Two sure times that differ by more than 2 seconds are an answer already. Three pictures of one even colour ask nothing. A pair is asked once.
+- **Where:** under Similar photos, "Review groups", above the photos, only when there is a pair. Both videos play there, each with its date, length and event.
+- **"The same video":** the later one moves to the event of the first and goes behind it. "Show all separately" ends that, and the video stays in that event.
+- **"Different videos":** nothing moves. The answer is kept in `event_series_choices`, so no table changes.
+- **A likely copy of a hidden video without a sure time** waits like one with a sure time, because it must not appear by itself.
+- `GET /api/admin/videos/alike?offset=` answers `{"total", "offset", "page", "pairs": [{"first": <video>, "second": <video>}]}` with `<video>` = `{"id", "event", "eventTitle", "date", "seconds", "sure", "preview", "play"}`.
+- `POST /api/admin/videos/alike/decide` takes `{"first", "second", "same": true | false}` and answers `{"ok"}`, or `409` when the pair has changed.
+
 ## 5. Placement and repeat imports
 
 **Placement (P5-R3, built in `hosting/video_places.py`).** No regroup runs.
