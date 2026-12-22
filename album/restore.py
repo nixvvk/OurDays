@@ -65,8 +65,10 @@ def only_one(stage):
 
 
 def must_be_empty(folder):
-    """Nothing but what a stopped restore left. It is known by its stage, and it never has a database."""
+    """Nothing but what a stopped restore left. It is known by its stage, and it never has a database. On an exFAT disk a
+    Mac puts a file `._name` beside each of them."""
     found = {entry.name for entry in folder.iterdir()} if folder.exists() else set()
+    found -= {'._' + name for name in found}
     stage = folder / STAGE
     left = STAGE in found and stage.is_dir() and not stage.is_symlink() and ((stage / LOCK).is_file() or not any(stage.iterdir()))
     if found and not (left and found <= {STAGE, *MOVED[:-1]}):
@@ -75,8 +77,12 @@ def must_be_empty(folder):
 
 
 def remove(path):
+    def failed(function, name, error):
+        if not isinstance(error, FileNotFoundError):        # `._name` on an exFAT disk goes together with its file
+            raise error
+
     if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
+        shutil.rmtree(path, onexc=failed)
     else:
         path.unlink(missing_ok=True)
 
@@ -130,7 +136,7 @@ def staged(root, stage, mark, raw, record):
             raise ValueError('Unusual catalog path')
         (copy / 'web/index.html').write_text(f'<!doctype html><html data-album-url="{taken[0]}"></html>\n', encoding='utf-8')
     left = [entry.stat().st_size for part in restore_check.PARTS for entry in (copy / part.replace('site/', 'web/')).rglob('*')
-            if entry.is_file() and (part != 'site/assets' or entry.suffix == '.json')]
+            if entry.is_file() and not entry.name.startswith('._') and (part != 'site/assets' or entry.suffix == '.json')]
     if (len(left), sum(left)) != (record['files'], record['bytes']) or mark.read_bytes() != raw:
         raise ValueError('The copy changed while it was checked')
     return counts

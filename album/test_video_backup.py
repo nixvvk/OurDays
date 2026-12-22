@@ -285,6 +285,65 @@ class VideoBackupTests(VideoAlbum):
             self.assertNotEqual(restore.main(self.folder, self.base / 'other', 'START'), 0)
         self.assertFalse((self.base / 'other').exists())
 
+    def test_the_second_files_of_a_mac_on_an_exfat_disk_are_no_album_files(self):
+        """There a Mac keeps the attributes of `name` in `._name`, which appears and goes with it. Made up here."""
+        def beside(path):
+            path.with_name('._' + path.name).write_bytes(b'attributes')
+
+        def copyfile(source, target):
+            shutil_copyfile(source, target)
+            beside(Path(target))
+        shutil_copyfile = shutil.copyfile
+        self.video('one')
+        gone = self.video('two')
+        self.as_admin('/api/admin/backup')
+        self.assertTrue(self.back_up()['ok'])
+        root = self.folder / 'album-backup'
+        for path in [path for path in root.rglob('*') if path.is_file()]:
+            beside(path)
+        self.change('DELETE FROM upload_events WHERE id=?', 'day-two')
+        self.change("UPDATE video_files SET status='deleted' WHERE id=?", gone)
+        self.store.unlink_deleted_files([gone])
+        result = self.back_up()
+        self.assertEqual((result['ok'], result['copied'], result['removed'], result['heldRemovals']), (True, 0, 5, 0), result)
+        files = result['files']
+        self.assertEqual(files, json.loads((root / 'ALBUM-BACKUP.json').read_text(encoding='utf-8'))['files'])
+        restore_check.rehearse(root, self.base)
+        # The new album can be on such a disk too.
+        new = self.base / 'new'
+        (new / restore.STAGE).mkdir(parents=True)
+        beside(new / restore.STAGE)
+        with mock.patch('builtins.print'), mock.patch.object(shutil, 'copyfile', copyfile):
+            self.assertEqual(restore.main(self.folder, new, 'START'), 0)
+        self.assertEqual(len([path for part in PARTS for path in (new / part).rglob('[!.]*') if path.is_file()]), 5)
+        other = self.base / 'other'
+        other.mkdir()
+        (other / '._notes.txt').write_bytes(b'')        # without its file it is something of the person
+        with self.assertRaises(restore.Refused):
+            restore.must_be_empty(other)
+
+    def test_a_file_that_goes_together_with_another_does_not_stop_the_cleaning(self):
+        folder = self.base / 'stage'
+        folder.mkdir()
+        for number in range(20):
+            for name in (f'{number}.jpg', f'._{number}.jpg'):
+                (folder / name).write_bytes(b'x')
+        real = os.unlink
+
+        def unlink(path, **more):
+            real(path, **more)
+            head, name = os.path.split(path)
+            try:
+                real(os.path.join(head, '._' + name), **more)
+            except FileNotFoundError:
+                pass
+        with mock.patch.object(os, 'unlink', unlink):
+            restore.remove(folder)
+        self.assertFalse(folder.exists())
+        folder.mkdir()
+        with mock.patch.object(os, 'rmdir', side_effect=PermissionError('busy')), self.assertRaises(PermissionError):
+            restore.remove(folder)
+
 
 if __name__ == '__main__':
     unittest.main()
