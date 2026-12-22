@@ -98,6 +98,8 @@
   if(key==='ArrowDown'||code===40)return 'down';
   if(key==='Enter'||code===13||key===' '||code===32)return 'ok';
   if(code===10009||key==='XF86Back'||key==='Escape'||key==='Backspace'||code===461)return 'back';
+  if(code===412||key==='MediaRewind')return 'rewind';
+  if(code===417||key==='MediaFastForward')return 'forward';
   if(code===10252||code===415||code===19||key==='MediaPlayPause')return 'playpause';
   return '';
  }
@@ -163,7 +165,7 @@
  let saved='';
  try{saved=safeStorage()?.getItem(langKey)}catch{}
  let uk=false,LOCALE='en-GB',GROUP_LABELS;
- const SLIDE_MS=6000,CARD_MS=3500,STALE_MS=10*60*1000;
+ const SLIDE_MS=6000,CARD_MS=3500,BROKEN_MS=4000,STALE_MS=10*60*1000;
  const t=(en,ua)=>uk?ua:en;
  const text=value=>String(uk&&Object.prototype.hasOwnProperty.call(root.AlbumEnglish?.terms||{},value)?root.AlbumEnglish.terms[value]:value||'');
  function applyLanguage(settings){
@@ -191,7 +193,9 @@
  const ALL='*';
  const state={shows:[],showIndex:0,highlights:[],memories:null,years:[],strip:0,year:null,events:[],eventIndex:0,zone:'years',cache:new Map(),loadedAt:0,loadToken:0,
               trips:false,prefs:null,people:[],mode:'groups',openGroup:null,memberIndex:0,tool:1,loading:false,error:false,previousYear:null,settings:null};
- const player={from:'events',open:false,events:[],e:0,p:0,paused:false,timer:0,front:'a',token:0};
+ const videos=root.AlbumVideo,video=root.TvVideo;
+ // `film`: the video on the screen that OK would play. `hold`: a video was played here. No timer runs, so the next slide waits for the person.
+ const player={from:'events',open:false,events:[],e:0,p:0,paused:false,film:null,hold:false,timer:0,front:'a',token:0};
 
  function filterTools(){
   const groups=family.nonEmptyGroups();
@@ -595,7 +599,7 @@
   keepAwake(true);show(true);
  }
  function stop(){
-  player.open=false;player.token++;clearTimeout(player.timer);keepAwake(false);
+  player.open=false;player.token++;clearTimeout(player.timer);video.close();sign(null);keepAwake(false);
   $('player').hidden=true;$('browse').hidden=false;
   state.zone=player.from;
   if(player.from==='events')state.eventIndex=Math.min(player.e,state.events.length-1);
@@ -603,15 +607,12 @@
  }
  function show(withCard){
   const token=++player.token,e=player.events[player.e],p=e.photos[player.p];
-  clearTimeout(player.timer);
+  clearTimeout(player.timer);player.film=null;player.hold=false;$('video-note').hidden=true;
   const next=$(player.front==='a'?'frame-b':'frame-a'),current=$(player.front==='a'?'frame-a':'frame-b');
   const reveal=()=>{
    if(token!==player.token)return;
    next.classList.add('show');current.classList.remove('show');player.front=player.front==='a'?'b':'a';
-   const slideDate=dateRange(p.date||e.start,p.date||e.start,LOCALE,p.datePrecision||e.datePrecision);
-   $('caption-text').textContent=[eventName(e,uk)||'',slideDate].filter(Boolean).join(' · ');
-   $('caption-count').textContent=`${player.p+1} / ${e.photos.length}`;
-   $('caption').classList.add('show');
+   caption(e,p);sign(videos.is(p)?p:null);
    if(withCard){
     const ey=String(e.start||'').slice(0,4);
     $('card-title').textContent=eventName(e,uk)||'';$('card-date').textContent=ey&&(eventName(e,uk)||'').includes(ey)?'':dateRange(e.start,e.end,LOCALE,e.datePrecision);$('card-place').textContent=text(e.place||'');
@@ -622,6 +623,30 @@
   next.onload=reveal;
   next.onerror=()=>{if(token===player.token)step(1)};
   next.src=p.src||p.preview;
+ }
+ function caption(e,p){
+  const slideDate=dateRange(p.date||e.start,p.date||e.start,LOCALE,p.datePrecision||e.datePrecision);
+  $('caption-text').textContent=[eventName(e,uk)||'',slideDate].filter(Boolean).join(' · ');
+  $('caption-count').textContent=`${player.p+1} / ${e.photos.length}`;
+  $('caption').classList.add('show');
+ }
+ // The play sign over the picture of a video. There OK plays, so the words for a paused slideshow would be wrong.
+ function sign(film){
+  player.film=film;
+  $('video-sign').hidden=!film;
+  $('video-sign').innerHTML=film?videos.badge(film,true)+'<span>'+t('OK to play','OK — дивитися')+'</span>':'';
+  $('paused').hidden=!player.paused||!!film;
+ }
+ function playVideo(){
+  const token=player.token,film=player.film,e=player.events[player.e];
+  clearTimeout(player.timer);$('title-card').classList.remove('show');sign(null);$('paused').hidden=true;
+  video.open(film,why=>{
+   if(token!==player.token)return;
+   player.hold=true;caption(e,film);
+   if(why!=='failed'){sign(film);return}
+   $('video-note').textContent=videos.broken();$('video-note').hidden=false;
+   player.timer=setTimeout(()=>step(1),BROKEN_MS);
+  });
  }
  function schedule(ms){
   clearTimeout(player.timer);
@@ -643,9 +668,11 @@
   const newEvent=at.e!==player.e;player.e=at.e;player.p=at.p;show(newEvent&&delta>0);
  }
  function playerKey(key){
+  if(video.isOpen()){video.key(key);return}
   if(key==='back'){stop();return}
   if(key==='right'){step(1);return}
   if(key==='left'){step(-1);return}
+  if((key==='ok'||key==='playpause')&&(player.film||player.hold)){if(player.film)playVideo();else step(1);return}
   if(key==='ok'||key==='playpause'){
    player.paused=!player.paused;$('paused').hidden=!player.paused;
    $('player').classList.toggle('is-paused',player.paused);
@@ -656,7 +683,7 @@
  // ---- TV integration (only inside a Samsung TV app; harmless elsewhere) ----
  function keepAwake(on){try{const w=root.webapis;if(w&&w.appcommon)w.appcommon.setScreenSaver(on?w.appcommon.AppCommonScreenSaverState.SCREEN_SAVER_OFF:w.appcommon.AppCommonScreenSaverState.SCREEN_SAVER_ON)}catch(e){}}
  function exitApp(){try{if(root.tizen)root.tizen.application.getCurrentApplication().exit()}catch(e){}}
- function registerKeys(){try{if(root.tizen)['MediaPlayPause','MediaPlay','MediaPause'].forEach(k=>root.tizen.tvinputdevice.registerKey(k))}catch(e){}}
+ function registerKeys(){try{if(root.tizen)['MediaPlayPause','MediaPlay','MediaPause','MediaRewind','MediaFastForward'].forEach(k=>root.tizen.tvinputdevice.registerKey(k))}catch(e){}}
 
  // Tab and assistive technology can move DOM focus independently of the remote.
  $('browse').addEventListener('focusin',event=>{
@@ -674,7 +701,9 @@
  document.addEventListener('keydown',event=>{
   const key=keyName(event);if(!key)return;
   event.preventDefault();
-  if(player.open)playerKey(key);else browseKey(key);
+  // Holding OK or Back is one press. Otherwise a video would start and pause by turns.
+  if(player.open&&event.repeat&&!['left','right','rewind','forward'].includes(key))return;
+  if(player.open)playerKey(key);else if(key!=='rewind'&&key!=='forward')browseKey(key);
  });
  // Pointer and touch also work: TV browser cursor, laptop, tablet.
  $('filters').addEventListener('click',event=>{
@@ -728,7 +757,7 @@
   if(player.open)stop();
   start();
  }
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)resume()});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)resume();else if(player.open&&video.isOpen())stop()});
  root.addEventListener('pageshow',event=>{if(event.persisted)resume()});
  // A TV can stay on past midnight.
  setInterval(()=>{if(state.memories&&!document.hidden&&!player.open&&state.memories.date!==day.today())loadHighlights()},60000);

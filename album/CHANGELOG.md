@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The TV plays videos
+- **What:** In an event on the TV a video has a play sign with its length. OK plays it with sound and pauses it, Left and Right move 10 seconds, Back returns to its picture, and the next slide then waits for the person. Until somebody presses OK it moves on like a photo, so an unattended TV never stops at a video.
+- **Why:** The TV showed only the first picture of a video.
+- **Checked:** the suites, and Chrome at 1920 × 1080 with the keys of a remote in both languages. **Not checked:** a real TV, so sound, memory and a real remote are untested.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Counts name photos and videos
 - **What:** Where the album or the TV counts what an event, a year, a place or the favourites hold, it says "8 photos, 1 video". Without a video the words are as before. The list of places on the map and the small badge on a TV card still show one number for both.
 - **Why:** The album called videos photos.

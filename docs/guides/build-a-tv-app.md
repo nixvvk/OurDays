@@ -49,6 +49,9 @@ The TV app is a **read-only**, remote-controlled viewer for the family's home al
 | **OK** | `Enter` (`13`), Space (`32`) | Activate focused button (default: Retry / Save) | Apply filter / refresh | On `★ Surprise me`: start random slideshow; on load error: retry year; otherwise enter grid (or filters if empty) | Start slideshow from focused event | Retry `start()` | Toggle pause / continue |
 | **Back** | `10009` (Samsung), `461` (LG webOS), `XF86Back`, `Escape` (`27`), `Backspace` (`8`) | Cancel setup (if editing) or exit app. **Never** intercept `Backspace` while a text `<input>` is focused! | Move to year row | Exit app (on Samsung via `tizen`; see platform chapters for other TVs) | Move to year row | Exit app | Stop slideshow and return to focused event card |
 | **Play / Pause** | `MediaPlayPause`, `10252`, `415`, `19` | Nothing | Nothing | Nothing | Nothing | Nothing | Toggle pause / continue |
+| **Rewind / Fast forward** | `MediaRewind` (`412`), `MediaFastForward` (`417`) | Nothing | Nothing | Nothing | Nothing | Nothing | In a playing video: 10 seconds back or forward |
+
+In the slideshow, **OK** or **Play / Pause** on the picture of a video plays it. While it plays, **Left** and **Right** move 10 seconds and **Back** returns to its picture. A wrapper must allow the page to play sound, and should pass the rewind and fast-forward keys on.
 
 Pointer, mouse and touch also work on `/tv.html`: clicking any filter, year or event card acts like OK; in the slideshow, clicking the left 25% steps back, right 25% steps forward, and middle 50% pauses or resumes.
 
