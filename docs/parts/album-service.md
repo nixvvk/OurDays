@@ -283,7 +283,7 @@ The service is one process with one SQLite file. It is made for one family.
 ## Where the code is
 
 - `album/hosting/shared_edits.py`: `Handler` (`allowed`, `do_GET`, `do_POST`, `admin_request`, `upload_request`), `serve`, `Store`, `Admin`, `PeopleReview`, `archive_key`, `archive_load`, `archive_fold`, `print_copy`, `zip_stream`, `migrate_faces`, the command block at the end of the file.
-- `album/hosting/backup.py`: `Backup`, `catalog_file`, `check_archive_copy`. `album/hosting/video_backup.py`: `choose`, which videos fit on the backup disk. `album/hosting/database.py`: `opened`, `now`. Their names can still be imported from `shared_edits.py`.
+- `album/hosting/backup.py`: `Backup`, `catalog_file`, `check_archive_copy`. `album/hosting/video_backup.py`: `choose`, which videos fit on the backup disk; `lost` and `bring_back`, a video that a restore could not bring and that an app sends again. `album/hosting/database.py`: `opened`, `now`. Their names can still be imported from `shared_edits.py`.
 - `album/hosting/uploads.py`: `UploadStore` (`receive`, `process_one`, `publish`, `_publish`, `events`, `auto_groups`, `import_finish`, `held*`, `remove_photo`, `trip_review`), `PrivacyGate`, `load_family`, `save_homes`, the checks (`read_document`, `capture_marker`, `similarity`, `same_rendering`), the trip rule (`trip_doubts`, `whereabouts`, `travellers`), the series and scene functions (`event_series`, `scene_candidates`, `fit_several`).
 - `album/hosting/videos.py`: `Videos` (`start`, `receive`, `cancel`, `expire`, `recover`, `check_next`, `listed`, `finish`), `Refusal`: videos that arrive in pieces, and the check of the whole file in a thread of its own.
 - `album/hosting/video_copies.py`: `probe`, `taken`, `place`, `poster`, `copy`, `make`: the facts, the poster and the copy of a video.
@@ -308,7 +308,7 @@ From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup tes
 - `test_video_frames.py`: which frames are checked, that a frame and a photo get the same answer, a check that does not work, stops, and what each answer leads to.
 - `test_video_review.py`: the list of held videos, the picture at a time, each decision and its undo, a discarded import, and who may ask.
 - `test_video_progress.py`: the stage `video` and the time left, for an app and for an administrator.
-- `test_video_backup.py`: which videos a backup holds, a deleted or lost video, the size before the first one, a disk that is too small, and a restored album that plays a video.
+- `test_video_backup.py`: which videos a backup holds, a deleted or lost video, the size before the first one, a disk that is too small, a restored album that plays a video, and a missing video that is sent again.
 - `test_kept_files.py`: no album code writes into a file that is already in `uploads/originals` or `uploads/video`. The larger suites import it, so it watches their tests too.
 - `test_stills.py`: one event with three photos and a video, and each photo feature run on it.
 - `test_import.py`: the import exchange and the album settings.

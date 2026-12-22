@@ -1,6 +1,10 @@
-"""Which videos go into a backup when its disk is too small for all of them. The database and the photos always come first."""
+"""Which videos go into a backup when its disk is too small for all of them, and how such a video comes back after a
+restore. The database and the photos always come first."""
+from contextlib import closing
 import json
+import os
 import shutil
+import sqlite3
 
 # In the settings of the saved database: the ids of the videos whose files are not in that backup. A restored album keeps
 # the list, so that its own backups do not stop at files it never got.
@@ -11,6 +15,40 @@ SPARE = 50 * 1024 ** 2
 def missing_ids(db):
     row = db.execute('SELECT value FROM settings WHERE key=?', (MISSING,)).fetchone()
     return set(json.loads(row[0])) if row else set()
+
+
+def lost(videos, db):
+    """The ids whose files an earlier restore did not bring, and nobody sent since."""
+    try:
+        known = missing_ids(db)
+    except sqlite3.OperationalError:            # an upload store on its own has no settings
+        return set()
+    return {ident for ident in known if not (videos.target(ident, 'play').is_file() and videos.original(ident))}
+
+
+def update_list(videos, db):
+    """Take the videos off the list that have their files again. When such a file is lost later, a backup must stop."""
+    known, gone = missing_ids(db), lost(videos, db)
+    if gone != known:
+        db.execute('UPDATE settings SET value=? WHERE key=?', (json.dumps(sorted(gone)), MISSING))
+
+
+def bring_back(videos, row, made, work):
+    """The bytes of a lost video arrived again as `row`, and its copy for watching is in `work`. Both go to the place of
+    the lost one. That keeps its id, date, place and status, and this transfer becomes its duplicate. The poster came
+    with the restore. A video that was deleted for good meanwhile stays out: its files appear only in here."""
+    with closing(videos.uploads.connect()) as db, db:
+        db.execute('BEGIN IMMEDIATE')
+        ident = videos.lost_copy(db, row)
+        if ident:
+            details = json.loads(db.execute('SELECT details FROM video_files WHERE id=?', (ident,)).fetchone()[0])
+            details.pop('pale', None)
+            details.update({key: made[key] for key in ('playBytes', 'pale') if key in made})
+            os.replace(work / 'done-play', videos.target(ident, 'play'))
+            os.replace(videos.path(row['id']), videos.uploads.root / 'originals' / f"{ident}.{details.get('kind') or 'mp4'}")
+            db.execute('UPDATE video_files SET details=? WHERE id=?', (json.dumps(details), ident))
+            update_list(videos, db)
+    videos.settle(row['id'], 'processing', '')  # a copy now, or removed
 
 
 def reserve(total, database):

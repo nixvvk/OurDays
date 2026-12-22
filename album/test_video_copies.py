@@ -351,6 +351,20 @@ class ClipTests(Making):
                 self.assertEqual((image.height, image.getexif(), image.info.get('comment')), (min(limit, 640), {}, None))
                 self.assertGreater(image.height, image.width)
 
+    def test_a_video_that_a_restore_lost_is_made_again_in_its_old_place(self):
+        content = generate(self.clips / 'clip.mov', *picture(), *sound()).read_bytes()
+        video = self.arrive(content)
+        self.wait_made(video)
+        self.change("UPDATE video_files SET status='published' WHERE id=?", video)
+        before, files = dict(self.row(video)), self.files(video)
+        self.change("INSERT INTO settings VALUES('restore.missingVideos',?,'')", json.dumps([video]))
+        for path in (self.store.videos.target(video, 'play'), self.store.videos.original(video)):
+            path.unlink()
+        sent = self.arrive(content, client='v-2', status='duplicate')
+        self.assertEqual((dict(self.row(video)), self.files(video), self.files(sent)), (before, files, []))
+        self.assertEqual(self.store.videos.original(video).read_bytes(), content)
+        self.assertEqual(len(self.look(self.store.videos.target(video, 'play'))[0]['streams']), 2)
+
     def test_what_cannot_be_a_video(self):
         whole = generate(self.clips / 'whole.mp4', *picture()).read_bytes()
         broken = whole[:whole.index(b'moov') + 40] if whole.index(b'moov') > whole.index(b'mdat') else whole[:200]

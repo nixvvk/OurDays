@@ -101,7 +101,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `album/test_video_frames.py` | The check of the pictures of a video: which frames, the same answer as for a photo, a check that does not work, stops. | `python3 -m unittest test_video_frames` | Pillow packages; ffmpeg for the tests with real clips (skipped without) |
 | `album/test_video_review.py`, `test_admin_videos.cjs` | The review of held videos: the list, the picture at a time, allow, set aside, undo, a discarded import; the page in both languages. | `python3 -m unittest test_video_review`; `node --test test_admin_videos.cjs` | Pillow packages; ffmpeg for one test; Node |
 | `album/test_video_progress.py` | What an app and an administrator see while the album works on videos. | `python3 -m unittest test_video_progress` | Pillow packages |
-| `album/test_video_backup.py` | The backup of an album with videos, and that it comes back. | `python3 -m unittest test_video_backup` | Pillow packages |
+| `album/test_video_backup.py` | The backup of an album with videos, that it comes back, and that a missing video can be sent again. | `python3 -m unittest test_video_backup` | Pillow packages |
 | `album/test_kept_files.py` | The album never writes into a kept original or a finished copy for watching. A full update relies on it. It also watches the suites that import it. | `python3 -m unittest test_kept_files` | none |
 | `album/test_stills.py` | A video among the photos of an event: no photo feature takes its poster for a photo. | `python3 -m unittest test_stills` | Pillow packages |
 | `album/test_import.py` | The import contract: what an app is told and may send, which photos are known, how new photos are placed. | `python3 -m unittest test_import` | Pillow packages |

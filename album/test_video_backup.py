@@ -8,16 +8,18 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hosting import backup, video_backup
+from hosting import backup, video_backup, video_copies, videos
 import restore
 import restore_check
+from test_admin_base import admin_cookie
 from test_videos_base import VIDEO, VideoAlbum
 
 PARTS = ('uploads/images', 'uploads/originals', 'uploads/video')
 COPY = b'0123456789'
+MAKE_NEXT = videos.Videos.make_next       # before the shared album replaces it
 
 
-class VideoBackupTests(VideoAlbum):
+class BackupAlbum(VideoAlbum):
     def setUp(self):
         super().setUp()
         place = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -52,6 +54,27 @@ class VideoBackupTests(VideoAlbum):
         root = self.folder / 'album-backup'
         return {part: {path.name[:32] for path in (root / part).glob('*')} for part in PARTS}
 
+    def small_disk(self, free):
+        """A backup disk with this many free bytes. Nothing is kept back for later, unless a test says so."""
+        self.enterContext(mock.patch.object(video_backup, 'reserve', lambda total, database: 0))
+        disk = mock.Mock(total=10 ** 12, free=free)
+        self.enterContext(mock.patch.object(backup.shutil, 'disk_usage', lambda path: disk))
+        return disk
+
+    def room_for(self, videos):
+        """Free bytes for the database, the pictures and this many bytes of videos."""
+        database = (self.root / 'album.sqlite3').stat().st_size
+        pictures = sum(path.stat().st_size for part in ('uploads/images', 'web/assets') for path in (self.root / part).rglob('*') if path.is_file())
+        return video_backup.SPARE + database + pictures + videos
+
+    def two_sizes(self):
+        """A small and a large video. Returns their ids and the bytes of each."""
+        small, large = self.video('one'), self.video('two')
+        self.store.videos.target(large, 'play').write_bytes(b'x' * 500_000)
+        return small, large, len(VIDEO) + len(COPY), len(VIDEO) + 500_000
+
+
+class VideoBackupTests(BackupAlbum):
     def test_a_finished_video_is_copied_and_an_unfinished_one_is_not(self):
         shown, held = self.video('one'), self.video('two', 'ready')
         half = self.start(VIDEO + b'half', client='v-half')[1]['video']
@@ -166,25 +189,6 @@ class VideoBackupTests(VideoAlbum):
         self.keeper.stop.clear()
         self.assertEqual(list((self.folder / 'album-backup').rglob('*.part')), [])
 
-    def small_disk(self, free):
-        """A backup disk with this many free bytes. Nothing is kept back for later, unless a test says so."""
-        self.enterContext(mock.patch.object(video_backup, 'reserve', lambda total, database: 0))
-        disk = mock.Mock(total=10 ** 12, free=free)
-        self.enterContext(mock.patch.object(backup.shutil, 'disk_usage', lambda path: disk))
-        return disk
-
-    def room_for(self, videos):
-        """Free bytes for the database, the pictures and this many bytes of videos."""
-        database = (self.root / 'album.sqlite3').stat().st_size
-        pictures = sum(path.stat().st_size for part in ('uploads/images', 'web/assets') for path in (self.root / part).rglob('*') if path.is_file())
-        return video_backup.SPARE + database + pictures + videos
-
-    def two_sizes(self):
-        """A small and a large video. Returns their ids and the bytes of each."""
-        small, large = self.video('one'), self.video('two')
-        self.store.videos.target(large, 'play').write_bytes(b'x' * 500_000)
-        return small, large, len(VIDEO) + len(COPY), len(VIDEO) + 500_000
-
     def test_a_small_disk_gets_the_photos_and_the_videos_that_fit(self):
         small, large, first, second = self.two_sizes()
         disk = self.small_disk(self.room_for(second))       # room for each of them, not for both
@@ -284,6 +288,162 @@ class VideoBackupTests(VideoAlbum):
         with mock.patch('builtins.print'):
             self.assertNotEqual(restore.main(self.folder, self.base / 'other', 'START'), 0)
         self.assertFalse((self.base / 'other').exists())
+
+
+class ReturnTests(BackupAlbum):
+    """A video that a restore could not bring, and the app that sends it again. No ffmpeg: `make` is replaced."""
+
+    def setUp(self):
+        super().setUp()
+        self.during = lambda: None              # something that happens while the copy is made
+        self.made, self.colour = 0, {'pale': True}
+
+        def make(tools, source, target, work, details, hint, stop):
+            self.made += 1
+            self.during()
+            for label in ('full', 'preview', 'thumb', 'play'):
+                Path(target(label)).write_bytes(b'made again')
+            return {'kind': 'mp4', 'seconds': 9, 'date': '1999-01-01T00:00:00', 'playBytes': 77, **self.colour}
+        self.enterContext(mock.patch.object(video_copies, 'make', make))
+        self.report = self.enterContext(mock.patch('hosting.error_log.report'))
+
+    def restored(self):
+        """An album from a backup without one of its two videos. That one is hidden. Returns its id."""
+        small, large, _, second = self.two_sizes()
+        details = json.loads(self.row(large)['details'])
+        self.change('UPDATE video_files SET details=? WHERE id=?', json.dumps({**details, 'date': '2026-07-04T20:30:00'}), large)
+        self.assertEqual(self.as_admin('/api/admin/events/day-two', {'hiddenPhotos': ['upload-' + large], 'revision': 0})[0], 200)
+        disk = self.small_disk(self.room_for(second))
+        self.assertEqual(self.back_up()['videosMissing']['count'], 1)
+        disk.free = 10 ** 12
+        with mock.patch('builtins.print'):
+            self.assertEqual(restore.main(self.folder, self.base / 'new', 'START'), 0)
+        self.stop()
+        self.root = self.base / 'new'
+        self.web = self.root / 'web'
+        self.enterContext(mock.patch.object(videos.Videos, 'make_next', MAKE_NEXT))
+        self.open_album()
+        self.batch = self.new_batch(library='LIB-2')
+        self.assertFalse(self.store.videos.target(large, 'play').exists() or self.store.videos.original(large))
+        return large
+
+    def again(self, content=VIDEO + b'two', client='v-9', status='duplicate'):
+        """Send the video once more, up to its last state. Returns the id of the transfer."""
+        answer = self.start(content, client=client)[1]
+        self.assertEqual((answer['state'], answer['offset']), ('receiving', 0))
+        self.send(answer['video'], content)
+        self.until(lambda: self.row(answer['video'])['status'] == status)
+        return answer['video']
+
+    def files(self, video):
+        return sorted(path.relative_to(self.root / 'uploads').as_posix() for path in (self.root / 'uploads').rglob(f'*{video}*'))
+
+    def listed_missing(self):
+        with closing(self.store.connect()) as db:
+            return video_backup.missing_ids(db)
+
+    def assert_back(self, video):
+        self.assertEqual(self.store.videos.original(video).read_bytes(), VIDEO + b'two')
+        self.assertEqual(self.as_admin(f'/api/admin/upload-media/{video}/play')[:2], (200, b'made again'))
+        self.assertEqual(self.listed_missing(), set())
+
+    def test_it_returns_to_its_old_place(self):
+        video = self.restored()
+        before, events = dict(self.row(video)), self.events()
+        self.assertEqual(self.as_admin(f'/api/admin/upload-media/{video}/play')[0], 404)
+        sent = self.again()
+        self.assert_back(video)
+        after = dict(self.row(video))
+        old, new = (json.loads(row.pop('details')) for row in (before, after))
+        self.assertEqual((after, new, self.events()), (before, {**old, 'playBytes': 77, 'pale': True}, events))
+        self.assertEqual(self.fetch(f'/api/upload-media/{video}/play')[0], 404, 'it is still hidden')
+        self.assertEqual(self.fetch(f'/api/admin/upload-media/{video}/thumb', {'Cookie': admin_cookie(self.server)})[1], b'thumb', 'the poster is the old one')
+        self.assertEqual((json.loads(self.row(sent)['details'])['duplicateOf'], self.files(sent)), (video, []))
+        self.assertEqual(list((self.root / 'uploads/video').glob('.work-*')), [])
+        self.assertEqual(self.start(VIDEO + b'two', client='v-10')[1]['state'], 'received', 'once is enough')
+        self.assertEqual(self.as_admin('/api/admin/restore', {'photo': 'upload-' + video})[0], 200)
+        self.assertEqual(self.fetch(f'/api/upload-media/{video}/play')[:2], (200, b'made again'))
+        # From now on it is a video like any other: the backup has it, and stops when it is lost.
+        (self.base / 'other-disk').mkdir()
+        self.keeper.set_folder(str(self.base / 'other-disk'))
+        result = self.back_up()
+        self.assertEqual((result['ok'], result['videos'], result.get('videosMissing')), (True, 2, None), result)
+        self.store.videos.target(video, 'play').unlink()
+        self.assertIn('Missing source files · 1', self.back_up()['error'])
+
+    def events(self):
+        with closing(self.store.connect()) as db:
+            return [tuple(row) for row in db.execute('SELECT * FROM upload_events ORDER BY id')]
+
+    def test_a_held_video_stays_held(self):
+        video = self.restored()
+        for status in ('similar', 'dismissed'):
+            with self.subTest(status):
+                self.change('UPDATE video_files SET status=? WHERE id=?', status, video)
+                self.change("INSERT OR REPLACE INTO settings VALUES('restore.missingVideos',?,'')", json.dumps([video]))
+                for path in (self.store.videos.target(video, 'play'), self.store.videos.original(video)):
+                    if path:
+                        path.unlink(missing_ok=True)
+                self.again(client='v-' + status)
+                self.assertEqual(self.row(video)['status'], status)
+                self.assert_back(video)
+
+    def test_deleted_for_good_stays_out_also_while_it_returns(self):
+        video = self.restored()
+        photo = 'upload-' + video
+        self.during = lambda: self.assertEqual(self.as_admin('/api/admin/delete', {'photo': photo, 'confirm': photo})[0], 200)
+        sent = self.again(status='removed')
+        self.assertEqual((self.files(video), self.files(sent), self.row(video)['status']), ([], [], 'deleted'))
+        self.assertEqual(list((self.root / 'uploads/video').glob('.work-*')), [])
+        self.assertEqual(self.start(VIDEO + b'two', client='v-10')[1]['state'], 'received')
+        self.assertEqual(self.made, 1)
+
+    def test_wrong_bytes_do_not_take_its_place(self):
+        video = self.restored()
+        answer = self.start(VIDEO + b'two', client='v-9')[1]
+        self.send(answer['video'], VIDEO + b'2wo')
+        self.until(lambda: self.row(answer['video'])['status'] == 'error')
+        self.assertEqual((self.listed_missing(), self.made), ({video}, 0))
+        self.again()                            # the app begins again with the same client id
+        self.assert_back(video)
+
+    def test_two_apps_send_it_and_one_is_enough(self):
+        video = self.restored()
+        self.change("UPDATE video_files SET details=json_set(details,'$.pale',1) WHERE id=?", video)
+        self.colour = {}
+        first, second = (self.start(VIDEO + b'two', client=client)[1]['video'] for client in ('v-1', 'v-2'))
+        self.send(first, VIDEO + b'two')
+        self.send(second, VIDEO + b'two')
+        self.until(lambda: {self.row(first)['status'], self.row(second)['status']} == {'duplicate'})
+        self.assertEqual((self.made, self.files(first), self.files(second)), (1, [], []))
+        self.assert_back(video)
+        self.assertNotIn('pale', json.loads(self.row(video)['details']), 'this ffmpeg has the filters')
+
+    def test_a_stop_or_a_fault_in_the_middle_loses_nothing(self):
+        video = self.restored()
+        real, moves = os.replace, []
+
+        def replace(source, target):
+            moves.append(Path(target).name)
+            if len(moves) == 2:                 # the copy is in its place, the original is not
+                raise PermissionError('busy')
+            real(source, target)
+        with mock.patch.object(video_backup.os, 'replace', replace):
+            sent = self.start(VIDEO + b'two', client='v-9')[1]['video']
+            self.send(sent, VIDEO + b'two')
+            self.until(lambda: self.store.videos.postponed.get(sent))
+            self.until(lambda: self.row(sent)['status'] == 'queued')
+        self.assertEqual((moves, self.listed_missing()), ([video + '.mp4'] * 2, {video}))
+        self.restart()
+        self.until(lambda: self.row(sent)['status'] == 'duplicate')
+        self.assert_back(video)
+
+    def test_a_stop_after_the_files_are_in_place(self):
+        video = self.restored()
+        self.store.videos.target(video, 'play').write_bytes(b'made again')
+        (self.root / f'uploads/originals/{video}.mp4').write_bytes(VIDEO + b'two')
+        self.restart()                          # the list of the restore still names it
+        self.assert_back(video)
 
 
 if __name__ == '__main__':
