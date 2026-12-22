@@ -88,7 +88,8 @@ class Reader:
                             time.sleep(.2)
                         timeout = 0
                     if child.wait(timeout=timeout) == 0:
-                        self.failed = False
+                        if module != 'video_match':     # it needs no models
+                            self.failed = False
                         return
                 except subprocess.TimeoutExpired:
                     child.kill()
@@ -98,7 +99,7 @@ class Reader:
         except OSError:
             pass
         # One bad video says nothing about the reader. Photos would show that it is broken.
-        if module != 'video_tracks':
+        if module not in ('video_tracks', 'video_match'):
             self.failed = True
         raise RuntimeError('Face worker unavailable')
 

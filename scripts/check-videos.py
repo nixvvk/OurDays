@@ -54,13 +54,18 @@ def card(path, when, place, people=()):
                                                                'people': [{'name': name} for name in people]}), encoding='utf-8')
 
 
-def still(path, number, *facts):
-    """A drawn landscape, another one for each number."""
+def still(path, number, *facts, face=None):
+    """A drawn landscape, another one for each number, and maybe a drawn person in it."""
     image = Image.new('RGB', (1600, 1200), (120 + 20 * number, 190, 230))
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 700, 1600, 1200), fill=(60, 110 + 25 * number, 90))
     for i in range(number + 2):
         draw.polygon([(150 + i * 300 * number, 760), (320 + i * 300, 300 + 60 * number), (560 + i * 260, 760)], fill=(90 + 30 * i, 80, 120))
+    if face:
+        drawn = person(*face).resize((800, 800))
+        image.paste(drawn, (300 + 60 * number, 380), drawn)
+        # With the grain of a camera, or the album can take a flat drawing for a paper.
+        image = Image.blend(image, Image.effect_noise(image.size, 60).convert('RGB'), .2)
     image.save(path, quality=92)
     card(path, *facts)
 
@@ -198,6 +203,14 @@ class Journey:
         assert not state['failed'], state
         return state['faces']
 
+    def suggested(self, *members):
+        """Wait until the list asks about these people."""
+        until = time.monotonic() + 300
+        while (faces := self.read()) and sorted(face['suggested'] or '' for face in faces) != sorted(members):
+            assert time.monotonic() < until, [{key: face[key] for key in ('video', 'suggested')} for face in faces]
+            time.sleep(1)
+        return faces
+
     def allow(self, unnamed):
         """What an administrator does under "Videos to check": with `unnamed`, "Add all on this page", and otherwise one
         decision for each video that a check held. Returns their ids."""
@@ -276,10 +289,14 @@ def check(journey, root, watch, reading):
 
 
 def name(journey, root):
-    """The faces of drawn people in a film: the reader finds them, an administrator names them, and the album finds the film by them."""
+    """The faces of drawn people in a film: the reader finds them, the album suggests who they are from photos with one
+    person each, an administrator confirms it, and the album finds the film by them."""
     folder = root / 'three/Google Photos'
     folder.mkdir(parents=True)
     still(folder / 'kitchen.jpg', 5, NOON + 9 * 86400, HOME)
+    for week in range(3):                               # a suggestion needs three events
+        for day, who, face in ((1, 'Ben', BEN), (2, 'Anna', ANNA)):
+            still(folder / f'{who}-{week}.jpg', week, NOON + (7 * week + 9 + day) * 86400, HOME, [who], face=face)
     people(folder / 'hello.mp4', 8, BEN, ANNA)
     card(folder / 'hello.mp4', NOON + 9 * 86400 + 60, HOME)
     before = {video['id'] for video in journey.videos()}
@@ -290,14 +307,15 @@ def name(journey, root):
     video, = {video['id'] for video in journey.videos()} - before
     faces = journey.read()
     assert [face['video'] for face in faces] == [video] * 2, faces
-    for member, face in zip(('ben', 'anna'), faces):
-        journey.ask('/api/admin/people/videos', {'action': 'teach', 'face': face['id'], 'member': member})
+    assert not any(face['member'] or face['automatic'] for face in journey.suggested('ben', 'anna')), 'A suggestion counts as a name'
+    for face in journey.suggested('ben', 'anna'):       # "Is this the right person?" - "Yes"
+        journey.ask('/api/admin/people/videos', {'action': 'teach', 'face': face['id'], 'member': face['suggested']})
     item, = [item for item in journey.shown()['upload-' + video]['photos'] if item['id'] == 'upload-' + video]
     assert len(item['people']) == 2, item
     for member in ('ben', 'anna'):
         results = journey.ask(f'/api/admin/recognition/results/{member}?view=confirmed')['photos']
         assert [(card['photo'], card['fixIn']) for card in results] == [('upload-' + video, 'videos')], results
-    print('Two drawn people in a film are found, named, and lead to the film.')
+    print('Two drawn people in a film are found, suggested from their photos, named, and lead to the film.')
 
 
 def measure(journey, root, watch, reading):
