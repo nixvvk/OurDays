@@ -3,7 +3,7 @@ title: The album service
 summary: What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
 type: part
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/ranges.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/ranges.py, album/hosting/stills.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
 verified: bdb664e
 ---
 
@@ -240,6 +240,7 @@ Not announced to apps yet. A thread of its own (`Videos.worker`) takes one video
 - **HDR** becomes normal colour. When FFmpeg lacks the filters for that (`no-hdr`), the copy is paler and `details.pale` says so.
 - **Memory:** FFmpeg gets at most 4 threads for each step, and 2 when the computer or the container has less than 4 GB. Each thread holds pictures of its own.
 - **Failures:** three tries, then `error` with the code `failed`. A full disk, a busy database and a missing FFmpeg are not the fault of a video, so it waits without a limit.
+- **Not a photo:** an event lists photos and videos together, and `src` of a video is its poster. Faces and names, similar photos, covers, turning, document and privacy rechecks, highlights, printing and downloads leave videos out. They ask `hosting/stills.py`, or use `Admin.live_stills`. A new feature that opens pictures must do the same. A video is the cover of an event only when the event shows no photo. Dates, places and favourites work for both.
 - **Afterwards** the video stays `queued`, and no page gets its poster or copy. The check of its pictures for private things is not built yet.
 
 ## Limits
@@ -276,6 +277,7 @@ The service is one process with one SQLite file. It is made for one family.
 - `album/hosting/uploads.py`: `UploadStore` (`receive`, `process_one`, `publish`, `_publish`, `events`, `auto_groups`, `import_finish`, `held*`, `remove_photo`, `trip_review`), `PrivacyGate`, `load_family`, `save_homes`, the checks (`read_document`, `capture_marker`, `similarity`, `same_rendering`), the trip rule (`trip_doubts`, `whereabouts`, `travellers`), the series and scene functions (`event_series`, `scene_candidates`, `fit_several`).
 - `album/hosting/videos.py`: `Videos` (`start`, `receive`, `cancel`, `expire`, `recover`, `check_next`, `listed`, `finish`), `Refusal`: videos that arrive in pieces, and the check of the whole file in a thread of its own.
 - `album/hosting/video_copies.py`: `probe`, `taken`, `place`, `poster`, `copy`, `make`: everything that opens a video with FFmpeg.
+- `album/hosting/stills.py`: `is_still`, `stills`, `cover`: what is a photo and what is a video in the list of an event.
 - `album/hosting/ranges.py`: `parse`, `send`: a file in byte ranges, for videos and music.
 - `album/hosting/event_names.py`: the naming of events from facts. `store_suggestion` in `shared_edits.py` accepts its result. No route calls it.
 - `album/hosting/agent_upload.py`: the helper an assistant runs on a family member's computer.
@@ -283,7 +285,7 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Tests that cover it
 
-From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_videos test_video_copies test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
+From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_videos test_video_copies test_stills test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
 
 - `test_shared_edits.py`: schema steps and refusal of a newer database, event saves and versions, health, the certificate route.
 - `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, favourites, downloads, originals, focus points, archive fold. It shares `test_admin_base.py` with the two backup suites.
@@ -291,6 +293,7 @@ From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup tes
 - `test_uploads.py`: the document and screenshot checks, upload and publish over HTTP, the trip rule, copies of deleted photos, the look-alike model.
 - `test_videos.py`: videos in pieces: restart, repeated and misplaced pieces, a full disk, copies, cancel, the 7 days, memory, a wrong checksum, finish and the queue. Also playing, who may see a video, and deleting it for good.
 - `test_video_copies.py`: facts, poster and copy of generated clips, HDR, failures and restarts. It shares `test_videos_base.py` with `test_videos.py`.
+- `test_stills.py`: one event with three photos and a video, and each photo feature run on it.
 - `test_import.py`: the import exchange and the album settings.
 - `test_home_album.py`, `test_local_album.py`: the programs that start the service.
 

@@ -10,9 +10,9 @@ import subprocess
 import threading
 
 if __package__:
-    from . import processing
+    from . import processing, stills
 else:
-    import processing
+    import processing, stills
 
 PREFIX = 'photo.turn.'
 BATCH = 96
@@ -126,7 +126,7 @@ class Review:
             with closing(admin.store.connect()) as db:
                 saved = choices(db)
             work = [(i,p) for i,(_,p,hidden) in admin.album_index().items()
-                    if not hidden and i not in saved and VALID.fullmatch(i)]
+                    if not hidden and i not in saved and VALID.fullmatch(i) and stills.is_still(p)]
             with self.lock:
                 self.total = len(work)
             for offset in range(0,len(work),BATCH):
@@ -196,7 +196,7 @@ class Review:
                 raise ValueError('Invalid request')
             pending[photo] = (before,q)
         self.admin.hidden_ids()
-        if not pending.keys() <= self.admin.live_photos:
+        if not pending.keys() <= self.admin.live_stills:
             raise LookupError('Photo not found')
         expected = self.admin.cache_key
         with closing(self.admin.store.connect()) as db,db:

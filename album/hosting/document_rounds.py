@@ -50,7 +50,7 @@ class Documents:
         own = {p for p, in db.execute('SELECT photo FROM photo_hold WHERE reason=? AND released IS NULL',
                                      (self.module,))}
         self.admin.hidden_ids()
-        return own | self.admin.live_photos | self.waiting(db).keys()
+        return own | self.admin.live_stills | self.waiting(db).keys()
 
     def waiting(self, db):
         if not self.uploads:
@@ -273,7 +273,7 @@ class Documents:
             "SELECT photo FROM review_items WHERE kind=? AND state!='open'", (self.review_kind,)))
         seen.update(scene(p) for p, in db.execute('SELECT photo FROM photo_hold WHERE reason=?', (self.module,)))
         def classify(p, values):
-            if p in self.admin.live_photos and scene(p) not in seen:
+            if p in self.admin.live_stills and scene(p) not in seen:
                 return self.auto_kind(values, current)
         return {p: (kind, scene(p)) for p, kind in self.cached(classify=classify).items()}, seen
 
