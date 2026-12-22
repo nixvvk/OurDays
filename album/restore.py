@@ -257,8 +257,8 @@ def main(given, folder, start=None, container=False):
         f"Відновлено: фото {counts['totalPhotos']}, подій {counts['totalEvents']}, станом на {record['at'][:10]}.")
     if record.get('missingVideos'):
         lost = sorted(lost_videos(folder))
-        say(f'Videos that were not in this backup: {len(lost)}. Only their pictures are back. Look for the videos in the libraries they came from:',
-            f'Відео, яких не було в цій копії: {len(lost)}. Повернулися лише їхні зображення. Шукайте ці відео в медіатеках, з яких вони надійшли:')
+        say(f'Videos that were not in this backup: {len(lost)}. Only their pictures are back. Import them again from the libraries they came from, and they return to their places:',
+            f'Відео, яких не було в цій копії: {len(lost)}. Повернулися лише їхні зображення. Імпортуйте ці відео ще раз із медіатек, з яких вони надійшли, і вони повернуться на свої місця:')
         for line in lost[:20] + ([f'… +{len(lost) - 20}'] if len(lost) > 20 else []):
             print('  ' + line)
     own = Path(__file__).resolve().parent / 'config/family.json'

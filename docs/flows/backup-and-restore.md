@@ -106,7 +106,7 @@ The backup is due 24 hours after the last good run. A failed run is repeated aft
 
 **A disk that is too small for all videos** still gets the database, the photos and the posters. Of the videos it gets as many as fit, the smallest first. Videos leave some space free for the photos and database copies of the next months: 5 GB, or a twentieth of a disk below 100 GB, and eight times the database. The admin page, the overview and "Is everything ready?" say how many videos are not in the backup and how much space is missing. The next run tries them again. When there is not enough space for the photos, the run stops as before.
 
-The saved database keeps the list of the videos that are missing. A restore with the command prints their names and days, and the restored album shows their posters. Its own backups do not stop at these files. The app of a library does not send such a video again by itself, because the album still knows it.
+The saved database keeps the list of the videos that are missing. A restore with the command prints their names and days, and the restored album shows their posters. Its own backups do not stop at these files. When an app sends such a video again, the album takes it: size and SHA-256 must be the same. It makes the copy for watching again and puts both files in their old place, so the video keeps its id, date, event and hidden state. A held video stays held, and one that was deleted for good stays out. From then on a backup includes it again.
 
 ## What stops a backup
 

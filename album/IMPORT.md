@@ -227,6 +227,7 @@ The answer is `201` for a new transfer and `200` for one the album already has:
 - `state` is `receiving`, or `received` when no bytes are needed.
 - The same call with the same `client`, `size` and `sha256` returns the current `offset`. This is how an app resumes.
 - **An exact copy costs no upload.** If a finished video with the same `sha256` and `size` is on the album, or was deleted for good, the answer is `received` at once. The answer does not say which, so it tells the sender nothing about a private review.
+- **A video that a restore could not bring back is sent again.** A backup on a small disk can lack the files of some videos. For such a video the answer is `receiving`, as for a new one. When the bytes are checked and the copy is made, the video is back in its old place, with its id, date and hidden state. The new transfer becomes `duplicate`. A video that was deleted for good stays out.
 
 ### Send the bytes
 

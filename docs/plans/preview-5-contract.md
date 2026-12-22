@@ -54,7 +54,7 @@ When `video` is absent, `videoUnavailable` may give the reason as one plain sent
 {"known": ["A1/L0/001"], "older": ["B2/L0/001"], "refused": [{"id": "C3/L0/001", "reason": "format"}]}
 ```
 
-- `known`: as today.
+- `known`: as today. A video whose files a restore could not bring back is **not** in the list, or no app would send it again. `video_backup.lost` names these videos (built in P5-B7).
 - `older`: the album received an **earlier edit** of this item. Preview 5 apps do not send it. The family's rule is that a photo edited after its import is not updated.
 - `refused`: this same edit arrived in full and the album can never use it, for example an unsupported format. Apps do not send it again unless the person asks. A newer edit is not in this list.
 
