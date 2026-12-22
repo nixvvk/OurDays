@@ -264,11 +264,11 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Tests that cover it
 
-From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_uploads test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
+From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
 
 - `test_shared_edits.py`: schema steps and refusal of a newer database, event saves and versions, health, the certificate route.
 - `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, favourites, downloads, originals, focus points, archive fold. It shares `test_admin_base.py` with the two backup suites.
-- `test_backup.py`: what a backup holds, when it stops, what it never removes. `test_backup_restore.py`: the album after a restore, and `restore_check.py`.
+- `test_backup.py`: what a backup holds, when it stops, what it never removes. `test_backup_restore.py`: the album after a restore, and `restore_check.py`. `test_restore.py`: the restore with one command.
 - `test_uploads.py`: the document and screenshot checks, upload and publish over HTTP, the trip rule, copies of deleted photos, the look-alike model.
 - `test_import.py`: the import exchange and the album settings.
 - `test_home_album.py`, `test_local_album.py`: the programs that start the service.

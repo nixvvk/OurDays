@@ -1,15 +1,15 @@
 ---
 title: Backup and restore
-summary: What the album's backup copies, how it checks itself, how to rehearse a restore with restore_check.py, what a mismatch means and how a real restore starts.
+summary: What the album's backup copies, how it checks itself, how to rehearse a restore with restore_check.py, what a mismatch means and how a real restore works, with one command or by hand.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/backup.py, album/hosting/shared_edits.py, album/restore_check.py, album/home_album.py, album/SETUP.md, album/hosting/README.md, docs/First-install.md, docs/Preview-3.md, album/test_home_album.py, album/hosting/processing_backup.py]
+sources: [album/hosting/backup.py, album/hosting/shared_edits.py, album/restore_check.py, album/restore.py, album/home_album.py, album/SETUP.md, album/hosting/README.md, docs/First-install.md, docs/Preview-3.md, album/test_home_album.py, album/hosting/processing_backup.py]
 verified: a408428
 ---
 
 # Backup and restore
 
-The album copies its photos and its database into a folder the family chooses, once a day. A marker file in the copy records what was saved. The program `restore_check.py` opens a copy of the backup in a scratch folder and compares what it finds with the marker. It proves the backup can be restored; it does not restore anything.
+The album copies its photos and its database into a folder the family chooses, once a day. A marker file in the copy records what was saved. The program `restore_check.py` opens a copy of the backup in a scratch folder and compares what it finds with the marker. It proves the backup can be restored; it does not restore anything. `home_album.py --restore` does that, with one command.
 
 ## Who and goal
 
@@ -200,7 +200,31 @@ A marker without `version` was written before counts and digests were recorded.
 
 ## Restore for real
 
-Restoring for real is a manual copy from `album-backup/` into a new, empty private folder. The drill (`restore_check.py`) is not the restore. Never overlay a running database, reuse its WAL files, or edit `ALBUM-BACKUP.json`.
+### With one command
+
+For a home album, into a new, empty album folder:
+
+| Where | Command |
+|---|---|
+| Without Docker, from `album/` | `.venv/bin/python home_album.py --restore BACKUP` (add `--folder DIR` for another album folder than `OurDaysAlbum`) |
+| [In Docker](../reference/commands.md#albumcontainerpy-dockerfile-and-composeyaml), before the first `docker compose up` | `docker compose run --rm album --restore /data/backup` |
+
+`BACKUP` is the backup folder chosen on the admin page, or `album-backup` inside it. The command:
+
+1. stops when the album folder holds anything, and changes nothing;
+2. copies the backup into the hidden folder `.restoring` of the new album, and checks the copy against the marker, like `restore_check.py`. It opens the copy once as an album and compares the counts and the visible and hidden photos;
+3. puts the photos in place and then, as the last step, the database. An album without a database does not start, so a stop at any moment leaves no half album. Run the same command again: it removes what the stopped one left, and begins anew;
+4. says how many photos and events came back, and how to start the album.
+
+The new disk needs room for the whole backup. The backup is only read. **The restored album has no backup folder**, so it writes nothing into the old backup by itself. When everything looks right, choose the folder again on the admin page. It may be the same one: the album recognises its own backup and continues it.
+
+After the start, administrators sign in with their old passwords. An album that used HTTPS needs `--https` again (`OURDAYS_HTTPS=1` in Docker) and gets a new certificate, which every device has to trust. If this computer has its own `config/family.json`, the album uses that file and not the settings of the backup; the command says so.
+
+The command does not restore a [managed server](../../album/hosting/README.md), an album of the [automatic start](../Home-service.md), or a backup from before the marker had a version. For those, restore by hand.
+
+### By hand
+
+Restoring by hand is a copy from `album-backup/` into a new, empty private folder. The drill (`restore_check.py`) is not the restore. Never overlay a running database, reuse its WAL files, or edit `ALBUM-BACKUP.json`.
 
 | In the backup | In the new album folder |
 | --- | --- |
@@ -247,7 +271,8 @@ A backup is a copy and changes nothing in the album. A removed file can be copie
 - `Backup`, `check_archive_copy`, `same_file`, `tree` in `album/hosting/backup.py`; `recovery_record`, `backup_archive` in `album/hosting/shared_edits.py`.
 - Routes: `GET /api/admin/backup` (status), `POST /api/admin/backup` (set or clear the folder), `POST /api/admin/backup/run` (back up now; body `removals`: true also removes held files). All need an administrator.
 - `archive_choice`, `check_catalog`, `compare`, `visibility`, `rehearse`, `inspect_copy`, `totals` in `album/restore_check.py`.
+- `restore`, `staged`, `must_be_empty`, `only_one` in `album/restore.py`, with `take_copy` and `try_copy` of `restore_check.py`.
 - `home_album.build`, `select_catalog` and the `--catalog` option in `album/home_album.py`.
-- Tests: `test_automatic_backup_and_private_rehearsal`, `test_record_comparison_names_only_failed_checks`, `test_catalog_must_be_inside_assets_and_all_years_must_match` in `album/test_home_album.py`; `album/test_restore_guide.py` (follows the restore table above in files and database modes); `BackupTests` in `album/test_backup.py`; `AfterRestoreTests` and `RestoreFromBackupTests` in `album/test_backup_restore.py`.
+- Tests: `test_automatic_backup_and_private_rehearsal`, `test_record_comparison_names_only_failed_checks`, `test_catalog_must_be_inside_assets_and_all_years_must_match` in `album/test_home_album.py`; `album/test_restore_guide.py` (follows the restore table above in files and database modes); `album/test_restore.py` (the command); `BackupTests` in `album/test_backup.py`; `AfterRestoreTests` and `RestoreFromBackupTests` in `album/test_backup_restore.py`.
 
 Related: [setup](setup.md), [commands](../reference/commands.md#albumrestore_checkpy), [settings](../reference/settings.md), [checks](../reference/checks.md).

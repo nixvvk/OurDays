@@ -17,7 +17,7 @@ Rules for changing this repository: ../AGENTS.md. Setting up an album for a fami
 
 ## Flows
 
-- [Backup and restore](flows/backup-and-restore.md): What the album's backup copies, how it checks itself, how to rehearse a restore with restore_check.py, what a mismatch means and how a real restore starts.
+- [Backup and restore](flows/backup-and-restore.md): What the album's backup copies, how it checks itself, how to rehearse a restore with restore_check.py, what a mismatch means and how a real restore works, with one command or by hand.
 - [Events and trips flow](flows/events-and-trips.md): How uploaded photos become events, week groups and trips, how a late photo joins an event, how event names are made, how merge, move, absorb and rename work, and where home places and distances are set.
 - [Hide, restore and delete](flows/hide-restore-delete.md): What happens, and who may do it, when a photo is hidden, an event is removed, either is restored, or a photo is deleted for good, including what it does to files, series, covers, the TV and later imports.
 - [Importing again](flows/import-again.md): What happens when a library is imported a second time, from another computer, by another family member with the same photos, or after an interrupted import, and exactly how "already in the album" is decided.

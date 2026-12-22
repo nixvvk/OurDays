@@ -3,7 +3,7 @@ title: Commands reference
 summary: Every command a person or agent can run in the repository, with purpose, options, whether it changes data, dry run, undo and exit codes.
 type: reference
 audience: [family, developer, agent]
-sources: [album/setup_readers.py, album/readers.py, album/home_album.py, album/container.py, Dockerfile, compose.yaml, compose.linux.yaml, album/local_album.py, album/album_config.py, album/restore_check.py, album/hosting/shared_edits.py, album/hosting/agent_upload.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/build_locales.py, album/refresh_static_frontend.py, album/tv_preview.py, album/privacy_worker.py, album/recognition/build_index.py, album/recognition/models.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/prepare_checks.py, album/recognition/standin.py, album/recognition/rebuild_check.py, scripts/, demo/, windows/check_service.py, windows/check_ui.py, Package.swift]
+sources: [album/setup_readers.py, album/readers.py, album/home_album.py, album/container.py, album/restore.py, Dockerfile, compose.yaml, compose.linux.yaml, album/local_album.py, album/album_config.py, album/restore_check.py, album/hosting/shared_edits.py, album/hosting/agent_upload.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/build_locales.py, album/refresh_static_frontend.py, album/tv_preview.py, album/privacy_worker.py, album/recognition/build_index.py, album/recognition/models.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/prepare_checks.py, album/recognition/standin.py, album/recognition/rebuild_check.py, scripts/, demo/, windows/check_service.py, windows/check_ui.py, Package.swift]
 verified: bdb664e
 ---
 
@@ -66,6 +66,7 @@ Starts the lasting family album on this computer: the service and the pages, kep
 | `--proxy-url URL` | Set the HTTPS family origin and bind the HTTP backend only on loopback. Use a proxy on this computer. |
 | `--renew-https` | With `--https` only: replace the certificate and authority. The old folder is kept as `https-previous-<random>`. |
 | `--catalog PATH` | The recorded `/assets/` catalog path of a restored album in files mode. |
+| `--restore BACKUP` | Restore a backup of a home album into the empty folder `--folder`, check it and stop. See [Restore for real](../flows/backup-and-restore.md#restore-for-real). Works without the readers and without internet. Not with `--family` or `--catalog`: both come from the backup. Exit codes: 0 restored; 1 refused or failed, and the folder is as it was; 130 stopped with Ctrl+C. |
 | `add-admin NAME` | Add an administrator or set a new password. Uses `--folder`. The album need not be running. |
 
 - Changes data: yes (creates the album folder, database, pages, family copy; `add-admin` writes the administrator).
@@ -94,6 +95,7 @@ The album does not start without working readers, so no photo arrives before the
 | `docker compose logs -f album` | Follow the start. The setup code of a new album is here. |
 | `docker compose exec album python home_album.py add-admin NAME --folder /data/album` | Add an administrator or set a new password. |
 | `docker compose down` | Stop, and keep every volume. |
+| `docker compose run --rm album --restore /data/backup` | Restore the backup in the folder `backup` into an empty volume `album`, before the first `up`. See [Restore for real](../flows/backup-and-restore.md#restore-for-real). |
 | `container.py [options]` | The options of `home_album.py`. In `compose.yaml` they go into `command:`. With an `--address` or `--proxy-url` of your own, the settings below are not used. |
 | `container.py --health` | The health check of the image: exit code 0 when `/api/health` answers 200. "starting" is normal while the readers download. |
 
