@@ -291,6 +291,29 @@ class CheckDocsTests(unittest.TestCase):
             code, problems, _ = run_checker(repo)
             self.assertEqual(code, 0, problems)
 
+    def test_pages_for_a_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve()
+            make_repo(repo)
+            mod = load_checker()
+            settings = repo / 'docs/reference/settings.md'
+            before = settings.read_text(encoding='utf-8')
+            # Another folder's file of the same name and a longer name are other files.
+            settings.write_text(before + 'other/uploads.py test_uploads.py\n[code](../../album/hosting/uploads.py)\n`uploads.py`\n', encoding='utf-8')
+            last = len(before.splitlines()) + 3
+            self.assertEqual(mod.pages_for('album/hosting/uploads.py', repo), [('docs/reference/settings.md', False, [last - 1, last])])
+            # Pages that list the file come first. The header itself is not a mention.
+            self.assertEqual(mod.pages_for('scripts/check-docs.py', repo), [('docs/reference/commands.md', True, [12])])
+            self.assertEqual([p[:2] for p in mod.pages_for(repo / 'album/hosting/shared_edits.py', repo)],
+                             [('docs/reference/data-model.md', True), ('docs/reference/http-api.md', True)])
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(mod.show_pages_for('album/hosting/uploads.py', repo), 0)
+                self.assertEqual(mod.show_pages_for('album/gone.py', repo), 1)
+                self.assertEqual(mod.show_pages_for('../outside.py', repo), 1)
+            self.assertIn('No page lists this file', buf.getvalue())
+            self.assertIn('no such file', buf.getvalue())
+
     def test_real_checkout_passes(self):
         code, problems, _ = run_checker(ROOT)
         self.assertEqual(code, 0, problems)

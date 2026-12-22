@@ -3,7 +3,7 @@ title: Privacy check (picture screening)
 summary: What the optional screening worker and the privacy gate look for, how a picture is held, what happens when the worker is missing or fails, and what the check cannot do.
 type: part
 audience: [family, developer, agent]
-sources: [album/privacy_worker.py, album/setup_readers.py, album/readers.py, album/hosting/screening.py, album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/README.md, album/IMPORT.md, album/skills/album-photo-screening/SKILL.md, album/test_uploads.py, album/test_import.py, album/test_admin.py, album/test_readers.py]
+sources: [album/privacy_worker.py, album/setup_readers.py, album/readers.py, album/hosting/screening.py, album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/README.md, album/IMPORT.md, album/skills/album-photo-screening/SKILL.md, album/test_uploads.py, album/test_import.py, album/test_admin.py, album/test_readers.py, album/hosting/privacy_rounds.py, album/hosting/privacy_scan.py, album/hosting/document_rounds.py, album/hosting/document_scan.py]
 verified: bdb664e
 ---
 

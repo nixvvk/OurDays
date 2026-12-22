@@ -101,7 +101,7 @@ The [import contract](../album/IMPORT.md) is the agreement every import app foll
 
 ## Keeping it true
 
-1. A change to behaviour changes its page in the same pull request. Find the page with `grep -rl <file name> docs`, because `sources` names the code.
+1. A change to behaviour changes its page in the same pull request. Find the page with `python3 scripts/check-docs.py --for <file>`. A new file goes into the `sources` of the page that describes it.
 2. Update `verified` only on pages you compared with the code.
 3. Run the check. It reads files only.
 
