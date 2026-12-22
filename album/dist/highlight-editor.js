@@ -186,7 +186,7 @@ const HighlightEditor=(()=>{
  function stageText(r){
   if(r.state==='queued')return 'Waiting to start';
   if(r.stage==='photos')return r.steps?`Preparing photos · ${Number(r.step)||0}/${Number(r.steps)}`:'Preparing photos';
-  return {video:'Making the video',music:'Adding music',finish:'Finishing the file'}[r.stage]||'';
+  return {waiting:'Waiting for new photos and videos',video:'Making the video',music:'Adding music',finish:'Finishing the file'}[r.stage]||'';
  }
  function timeLeft(r){
   const p=Number(r.progress)||0,now=Date.now();
@@ -215,7 +215,7 @@ const HighlightEditor=(()=>{
      ${render.download?`<a href="${base}/${encodeURIComponent(h.id)}/video" download>Download video</a>`:''}
      ${render.state==='done'&&render.download&&h.state==='approved'?'<p class="muted hl-ready">The video is ready: download it, or watch the highlight on the TV.</p>':''}
      ${render.bytes||render.state==='done'||render.state==='stale'?button('delete-video','Delete video'):''}`}
-   </div></section>`;
+   </div>${busy?'':'<p class="muted">4K needs about 2 GB of free memory on the album computer.</p>'}</section>`;
  }
  function poll(h){
   clearTimeout(timer);

@@ -34,6 +34,14 @@ def admin_play(photo):
     return str(photo.get('play') or '').replace('/api/upload-media/', '/api/admin/upload-media/', 1)
 
 
+def export(admin, ident, photo):
+    """The part of a video for the MP4: {'from', 'seconds', 'play'}, without `play` when the copy is gone. {} for a photo."""
+    if not is_film(photo):
+        return {}
+    path = admin.store.uploads.videos.target(ident.removeprefix('upload-'), 'play')
+    return {**part(photo), **({'play': str(path)} if path.is_file() else {})}
+
+
 def count(ctx, items):
     """{'videos': n} for a show that has any."""
     films = sum(is_film(ctx['index'][i['photo']][1]) for i in items)

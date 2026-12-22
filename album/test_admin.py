@@ -11034,25 +11034,24 @@ class HighlightVideoTests(AdminBase):
    self.assertIn('xfade=transition=fade:duration=0.8:offset=3.000',graph)
    self.assertEqual(cmd[cmd.index('-t')+1],'3.800')
   p=dict(seconds=20,musicSeconds=12,musicEnd='loop')
-  loop=v.final_command('ffmpeg',['/w/p.mp4'],[20],[20],'/w/m.m4a',p,'/w/out.mp4')
+  loop=v.final_command('ffmpeg','/w/parts.txt','/w/m.m4a',p,'/w/out.mp4')
   self.assertIn('-stream_loop',loop);graph=loop[loop.index('-filter_complex')+1]
   self.assertIn('atrim=0:20.000',graph);self.assertIn('afade=t=out:st=18.000:d=2',graph)
-  once=v.final_command('ffmpeg',['/w/p.mp4'],[20],[20],'/w/m.m4a',dict(p,musicEnd='once'),'/w/out.mp4')
+  once=v.final_command('ffmpeg','/w/parts.txt','/w/m.m4a',dict(p,musicEnd='once'),'/w/out.mp4')
   self.assertNotIn('-stream_loop',once);self.assertIn('afade=t=out:st=10.000:d=2',once[once.index('-filter_complex')+1])
   for cmd in (loop,once):
    for flag in ('-map_metadata','-map_chapters','+faststart','libx264','yuv420p','aac','-color_range','bt709'):self.assertIn(flag,cmd)
    self.assertEqual(cmd[cmd.index('-map_metadata')+1],'-1')
-  two=v.final_command('ffmpeg',['/w/a.mp4','/w/b.mp4'],[10,10],[10.8,10],None,dict(p,seconds=20),'/w/out.mp4')
-  self.assertIn('[p0][p1]xfade=transition=fade:duration=0.8:offset=10.000[v]',two[two.index('-filter_complex')+1])
+  self.assertEqual(loop[loop.index('concat')+1:loop.index('concat')+3],['-i','/w/parts.txt'])
   self.assertEqual(v.age_text(1,'uk',{'{n} year old':'{n} рік'}),'1 рік');self.assertEqual(v.age_text(3,'en',{}),'3 years old')
  def test_real_render_of_a_long_show_joins_its_parts(self):
-  # Past CHUNK slides the video is made in parts and joined with the crossfade. Real ffmpeg, made-up cards, with music.
+  # Past CHUNK slides the video is made in parts that follow each other without losing a picture. Real ffmpeg, made-up cards, with music.
   from hosting import highlight_video as v
   if not (shutil.which('ffmpeg') and shutil.which('ffprobe') and HAVE_IMAGES):
    if os.environ.get('OURDAYS_REQUIRE_FFMPEG')=='1':self.fail('OURDAYS_REQUIRE_FFMPEG is set but ffmpeg, ffprobe or Pillow is missing')
    self.skipTest('needs ffmpeg, ffprobe and Pillow')
   r=v.Renderer(self.server.admin);r._current=lambda job:(job['revision'],job['digest'])
-  count=2*v.CHUNK+5;segments=[dict(kind='card',seconds=1,lines=[(f'Slide {n}',0.1)]) for n in range(count)]
+  count=2*v.CHUNK['1080p']+5;segments=[dict(kind='card',seconds=1,lines=[(f'Slide {n}',0.1)]) for n in range(count)]
   music=self.root/'tone.m4a'
   subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','sine=frequency=440:duration=20','-c:a','aac',str(music)],check=True)
   p=dict(size=(640,360),quality='1080p',segments=segments,photos=[],seconds=count,tracks=[str(music)],musicSeconds=20,musicEnd='loop')
@@ -11066,6 +11065,7 @@ class HighlightVideoTests(AdminBase):
   path=v.video_path(self.server.admin,ident,1,'1080p');self.assertTrue(path.is_file(),logs.getvalue()[-3000:])
   info=json.loads(subprocess.run(['ffprobe','-v','error','-show_format','-show_streams','-of','json',str(path)],capture_output=True,check=True).stdout)
   self.assertAlmostEqual(float(info['format']['duration']),count,delta=0.4)
+  self.assertEqual([int(s['nb_frames']) for s in info['streams'] if s['codec_type']=='video'],[count*v.FPS])
   self.assertEqual(sorted(s['codec_type'] for s in info['streams']),['audio','video'])
  def test_real_render_has_the_size_codecs_and_no_metadata(self):
   from hosting import highlight_video
