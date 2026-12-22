@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Download photos and videos together
+- **What:** When an event or the favourites also have videos, the page says how many and how large they are, and asks: "Photos only", "Photos and videos" or "Cancel". The archive gets the copies for watching, without any place inside. An archive may be larger than 4 GB now, so no photo is left out for lack of room.
+- **Why:** The download left videos out without a word, and a set with only videos could not be downloaded.
+- **Checked:** the suites, a real archive of 5.2 GB in four programs on a Mac, and Chrome in a phone-wide and a desktop window in both languages. **Not checked:** Safari, a real phone, Windows Explorer with an archive over 4 GB, a slow disk.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The album takes videos from import apps
 - **What:** The album tells import apps that it takes videos. It needs FFmpeg and the local privacy check for that; without one of them it says which is missing, and photos work as before. FFmpeg is checked when the album starts, so an app does not wait for it.
 - **Why:** The parts are ready: receiving, checking the pictures, the review, events, backup and playing on the web.
