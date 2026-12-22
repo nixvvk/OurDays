@@ -215,7 +215,7 @@ const HighlightEditor=(()=>{
      ${render.download?`<a href="${base}/${encodeURIComponent(h.id)}/video" download>Завантажити відео</a>`:''}
      ${render.state==='done'&&render.download&&h.state==='approved'?'<p class="muted hl-ready">Відео готове: завантажте його або перегляньте добірку на телевізорі.</p>':''}
      ${render.bytes||render.state==='done'||render.state==='stale'?button('delete-video','Видалити відео'):''}`}
-   </div></section>`;
+   </div>${busy?'':'<p class="muted">Для 4K потрібно близько 2 ГБ вільної пам’яті на комп’ютері з альбомом.</p>'}</section>`;
  }
  function poll(h){
   clearTimeout(timer);

@@ -215,7 +215,7 @@ const HighlightEditor=(()=>{
      ${render.download?`<a href="${base}/${encodeURIComponent(h.id)}/video" download>Download video</a>`:''}
      ${render.state==='done'&&render.download&&h.state==='approved'?'<p class="muted hl-ready">The video is ready: download it, or watch the highlight on the TV.</p>':''}
      ${render.bytes||render.state==='done'||render.state==='stale'?button('delete-video','Delete video'):''}`}
-   </div></section>`;
+   </div>${busy?'':'<p class="muted">4K needs about 2 GB of free memory on the album computer.</p>'}</section>`;
  }
  function poll(h){
   clearTimeout(timer);

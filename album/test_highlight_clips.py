@@ -147,6 +147,32 @@ class ExportTests(VideoAlbum):
             db.execute("UPDATE video_files SET status='processing'")
         self.assertTrue(highlight_clips.importing(self.store))
 
+    def test_the_steps_of_one_export_share_the_limit_of_waiting(self):
+        clock, seen = [0], []
+
+        class Stop:
+            def wait(self, seconds):
+                clock[0] += seconds
+
+        def step(job, until=10 ** 6):
+            before = clock[0]
+            with patch.object(highlight_clips, 'importing', lambda uploads: clock[0] < until), \
+                    patch.object(highlight_clips.time, 'monotonic', lambda: clock[0]):
+                highlight_clips.give_way(self.store, job, RuntimeError)
+            return clock[0] - before
+
+        def new():
+            job = dict(render={'stage': 'photos'}, progress=0, stop=Stop())
+            job['tick'] = lambda progress, stage: (job['render'].update(stage=stage), seen.append(stage))
+            return job
+
+        job, limit = new(), highlight_clips.PATIENCE
+        self.assertEqual(step(job, until=1000), 1000)
+        clock[0] += 5000        # a step at work is no waiting
+        self.assertEqual([step(job), step(job), step(job)], [limit - 1000, 0, 0])
+        self.assertEqual((seen[0], job['render']['stage']), ('waiting', 'photos'))
+        self.assertEqual(step(new()), limit)       # the next export has its own
+
 
 class RealTests(AdminBase):
     """A made-up video through the real FFmpeg, played to its end."""
