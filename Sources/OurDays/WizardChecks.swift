@@ -97,14 +97,32 @@ struct WizardChecks {
             wizard.library = export.catalog
             wizard.stage = .people
             precondition(wizard.plainFolder == plain && wizard.library.people.isEmpty && !wizard.canAdvance)
-            wizard.policy.includeUnlabelled = true
+            wizard.includeUnlabelled.wrappedValue = true
             precondition(wizard.canAdvance && wizard.plan.ready.count == 1)
             wizard.stage = .privacy
             precondition(wizard.canAdvance)
             wizard.stage = .preview
             precondition(wizard.allowed && wizard.selectedCards.isEmpty)
+            let legacy = Data(#"{"contract":2,"members":[],"album":"Example","unlabelledImport":true}"#.utf8)
+            wizard.album = try JSONDecoder().decode(AlbumInfo.self, from: legacy)
             wizard.policy.minimum = 2
-            precondition(!wizard.allowed)
+            precondition(!wizard.allowed && wizard.plan.ready.isEmpty)
+            let capable = Data(#"{"contract":2,"members":[],"album":"Example","unlabelledImport":true,"minimumMembers":true}"#.utf8)
+            wizard.album = try JSONDecoder().decode(AlbumInfo.self, from: capable)
+            precondition(wizard.allowed && wizard.plan.ready.count == 1, "Use recognition when the album enforces two")
+            wizard.album = nil
+            precondition(!wizard.allowed && wizard.plan.ready.isEmpty)
+            wizard.stage = .people
+            precondition(wizard.canAdvance, "A saved minimum of two must not strand a folder before Rules")
+            wizard.includeUnlabelled.wrappedValue = false
+            precondition(!wizard.canAdvance && wizard.policy.minimum == 2)
+            wizard.includeUnlabelled.wrappedValue = true
+            wizard.stage = .privacy
+            precondition(wizard.canAdvance && wizard.policy.minimum == 2)
+            wizard.history.policy = wizard.policy
+            try file.save(wizard.history)
+            let restored = try file.load()
+            precondition(restored.policy.minimum == 2 && restored.policy.includeUnlabelled == true)
         }
     }
 

@@ -46,7 +46,11 @@ func checkTogether(_ root: URL) throws {
             labelsOnly.animal = nil
             let needsReview = result == .ready && policy.evaluate(labelsOnly) != .ready
             precondition(policy.needsPetReview(shot) == needsReview)
-            precondition(policy.evaluate(shot) == result, "\(row.id), minimum \(minimum)")
+            for include in [false, true, false] {
+                policy.includeUnlabelled = include
+                precondition(policy.minimum == minimum)
+                precondition(policy.evaluate(shot) == result, "\(row.id), minimum \(minimum)")
+            }
             shot.known = true
             precondition(policy.evaluate(shot) == (result == .ready ? .known : result))
         }

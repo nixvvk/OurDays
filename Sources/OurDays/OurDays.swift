@@ -329,12 +329,9 @@ struct WizardView: View {
     }
 
     @ViewBuilder private var recognitionOption: some View {
-        Toggle(previewText("Include photos without names", "Додати фото без імен"), isOn: Binding(
-            get: { model.policy.includeUnlabelled == true },
-            set: { model.policy.includeUnlabelled = $0; if $0 { model.policy.minimum = 1 } }
-        ))
-        Text(previewText("The album checks these photos privately. A confirmed name or a verified automatic match can add them to the family album. The rest wait in Sort imports.",
-                         "Альбом перевірить ці фото приватно. Підтверджене ім’я або перевірений автоматичний збіг дозволить додати їх до родинного альбому. Решта чекатимуть у розділі сортування."))
+        Toggle(previewText("Include photos without names", "Додати фото без імен"), isOn: model.includeUnlabelled)
+        Text(previewText("The album checks these photos privately. Photos that meet your minimum after recognition can join the family album. The rest wait in Sort imports.",
+                         "Альбом перевірить ці фото приватно. До родинного альбому можуть потрапити фото, на яких розпізнано потрібну кількість людей. Решта чекатимуть у розділі сортування."))
             .foregroundStyle(muted)
     }
 
@@ -382,7 +379,7 @@ struct WizardView: View {
                 if model.demo { Button(previewText("Select sample family", "Вибрати родину з прикладу")) { model.selectExamples() } }
                 Button(previewText("Refresh", "Оновити")) { Task { await model.refresh() } }
             }
-            if model.participantCount < model.policy.minimum && model.policy.minimum > 1 {
+            if model.participantCount < model.policy.minimum && model.policy.minimum > 1 && !model.wantsUnlabelled {
                 note(cardText("Choose another person or change the minimum in Rules.",
                               "Виберіть ще одну людину або змініть мінімум у правилах."), warning: true)
             }
@@ -479,15 +476,19 @@ struct WizardView: View {
     private var rules: some View {
         Group {
             title(previewText("Choose your rules.", "Виберіть правила."), previewText("Apply these settings to this run. Hidden photos stay out.", "Ці параметри діють для поточного імпорту. Приховані фото пропускаються."))
-            if model.policy.minimum > model.participantCount && model.policy.minimum > 1 {
-                note(cardText("You chose at least two people. Choose At least one here or go back to include another person.",
-                              "Ви вибрали щонайменше двох людей. Виберіть «Принаймні одна» або поверніться й додайте ще одну людину."), warning: true)
-            }
-            if model.policy.includeUnlabelled != true {
             Picker(previewText("Included people per photo", "Скільки вибраних людей має бути на фото"), selection: $model.policy.minimum) {
                 Text(cardText("At least one", "Принаймні одна")).tag(1)
-                Text(cardText("At least two", "Принаймні дві")).tag(2).disabled(model.participantCount < 2)
+                Text(cardText("At least two", "Принаймні дві")).tag(2).disabled(model.participantCount < 2 && !model.wantsUnlabelled)
             }.fixedSize()
+            if model.wantsUnlabelled && model.policy.minimum == 2 && model.album == nil {
+                note(previewText("Connect to check whether the album can apply “At least two” to photos without names.",
+                                 "Під’єднайтеся, щоб перевірити, чи підтримує альбом правило «Принаймні дві» для фото без імен."))
+            } else if model.wantsUnlabelled && model.policy.minimum == 2 && !model.acceptsUnlabelled {
+                note(previewText("This album can’t apply “At least two” to photos without names yet, so they won’t be sent.",
+                                 "Цей альбом поки не підтримує правило «Принаймні дві» для фото без імен, тому їх не буде надіслано."), warning: true)
+            } else if model.policy.minimum > model.participantCount && model.policy.minimum > 1 && !model.acceptsUnlabelled {
+                note(cardText("You chose at least two people. Choose At least one here or go back to include another person.",
+                              "Ви вибрали щонайменше двох людей. Виберіть «Принаймні одна» або поверніться й додайте ще одну людину."), warning: true)
             }
             if !model.demo {
                 ImportDates(model: model)

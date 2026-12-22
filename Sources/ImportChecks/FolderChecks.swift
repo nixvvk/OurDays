@@ -2,6 +2,8 @@ import Foundation
 import AlbumCore
 
 private actor FolderAlbum {
+    private let two: Bool
+    init(two: Bool = false) { self.two = two }
     private var id = ""
     private var finished = false
     private var count = 0
@@ -9,6 +11,9 @@ private actor FolderAlbum {
     func exchange(_ request: URLRequest) throws -> (Data,Int) {
         let path = request.url!.path
         if path == "/api/import/info" {
+            if two {
+                return (Data(#"{"contract":2,"members":[],"album":"Example","unlabelledImport":true,"minimumMembers":true}"#.utf8),200)
+            }
             return (Data(#"{"contract":2,"members":[],"album":"Example","unlabelledImport":true,"faceReader":false}"#.utf8),200)
         }
         if path == "/api/uploads/status" {
@@ -28,6 +33,8 @@ private actor FolderAlbum {
             precondition(body["source"] as? String == "photo-folder")
             result = ["known":finished ? [id] : []]
         case "/api/import/batches":
+            if two { precondition(body["minimumMembers"] as? Int == 2) }
+            else { precondition(body["minimumMembers"] == nil) }
             precondition(body["source"] as? String == "photo-folder")
             return (Data(#"{"id":"0123456789abcdef0123456789abcdef"}"#.utf8),201)
         case let path where path.hasSuffix("/finish"):
@@ -89,6 +96,40 @@ func checkFolders(_ bytes: Data) async throws {
     let album = FolderAlbum()
     let client = try AlbumClient(dst) { try await album.exchange($0) }
     let peer = try await client.info()
+    let modern = FolderAlbum(two: true)
+    let capable = try AlbumClient(dst) { try await modern.exchange($0) }
+    let advertised = try await capable.info()
+    var strict = history
+    strict.policy.minimum = 2
+    precondition(strict.policy.plan(source.catalog).ready.isEmpty)
+    strict.policy.albumEnforcesMinimum = true
+    let selected = strict.policy.plan(source.catalog).ready
+    precondition(selected.count == 1)
+    try file.save(strict)
+    // Losing the announcement after preview must stop before any file read.
+    var stale = Transfer(client:client,store:file,history:strict,read:{ _ in preconditionFailure() },update:{ _ in })
+    do {
+        _ = try await stale.run(selected,expected:advertised)
+        preconditionFailure()
+    } catch TransferError.recognitionUnavailable {}
+    var interrupted = Transfer(client:capable,store:file,history:strict,read:{ _ in throw CancellationError() },update:{ _ in })
+    do {
+        _ = try await interrupted.run(selected,expected:advertised)
+        preconditionFailure()
+    } catch is CancellationError {}
+    let saved = try file.load()
+    precondition(saved.pending != nil)
+    var relaxed = saved
+    relaxed.policy.minimum = 1
+    var changed = Transfer(client:capable,store:file,history:relaxed,read:{ _ in preconditionFailure() },update:{ _ in })
+    do {
+        _ = try await changed.run(selected,expected:advertised)
+        preconditionFailure()
+    } catch TransferError.changed {}
+    var resumed = Transfer(client:capable,store:file,history:saved,read:{ try source.image($0) },update:{ _ in })
+    _ = try await resumed.run(selected,expected:advertised)
+    await modern.verify()
+    try file.save(history)
     for _ in 0..<2 {
         let current = try file.load()
         var sender = Transfer(client:client,store:file,history:current,read:{ try source.image($0) },update:{ _ in })
