@@ -1,0 +1,96 @@
+"""What an installation needs, asked before anything is downloaded, registered or written."""
+import getpass
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import warnings
+
+ALBUM = Path(__file__).resolve().parents[2] / "album"
+# MiB on the disk of the service folder: images only, or the readers too (about 1.9 GB installed, plus the downloads).
+IMAGES, READERS, EMPTY_ALBUM, READER_CACHE = 512, 4096, 128, 2048
+
+
+def album_modules():
+    if str(ALBUM) not in sys.path:
+        sys.path.insert(0, str(ALBUM))
+
+
+def capacity(*reservations):
+    """Each reservation is a folder and MiB. Folders on one disk are counted together."""
+    totals = {}
+    for folder, mib in reservations:
+        parent = next((p for p in (folder, *folder.parents) if p.exists()), None)
+        if not parent or not parent.is_dir() or not os.access(parent, os.W_OK):
+            raise RuntimeError(f"Choose a writable folder: {folder} / Виберіть теку, доступну для запису")
+        disk = parent.stat().st_dev
+        totals[disk] = (folder, parent, mib + (totals[disk][2] if disk in totals else 0))
+    for folder, parent, mib in totals.values():
+        if shutil.disk_usage(parent).free < mib * 1024 ** 2:
+            raise RuntimeError(f"Free at least {mib} MiB on the disk of {folder} "
+                               f"/ Звільніть щонайменше {mib} МіБ на цьому диску")
+
+
+def readers_fit(manual):
+    """The pinned reader packages exist only for some systems. Manual readers need none of them."""
+    if not manual:
+        album_modules()
+        import setup_readers
+        setup_readers.check_platform()
+
+
+def runtime(root, manual, *others):
+    readers_fit(manual)
+    capacity((root, IMAGES if manual else READERS), *others)
+
+
+def family_file(path):
+    album_modules()
+    import album_config
+    album_config.load(path)
+
+
+def typed_password():
+    if sys.stdin.isatty():
+        with warnings.catch_warnings():
+            # Never fall back to a password that shows on the screen.
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            return getpass.getpass("New administrator password: "), getpass.getpass("Repeat the password: ")
+    print("Reading the password from standard input. Supply it twice, one line at a time.", file=sys.stderr, flush=True)
+    return input(), input()
+
+
+def administrator(name=None, password_stdin=False):
+    """The first administrator as (name, password), checked by the album's own rules (Admin.account_name and
+    new_password). The album's code needs Pillow, which this Python may lack, so the staged release makes the hash."""
+    piped = sys.stdin is None or not sys.stdin.isatty()
+    if sys.stdin is None or (password_stdin and (not name or not piped)):
+        raise ValueError("Use --admin NAME and pipe one password line to --password-stdin "
+                         "/ Вкажіть --admin NAME і передайте пароль через --password-stdin")
+    for attempt in range(1 if piped else 3):
+        try:
+            chosen = " ".join((name if name is not None else input("Choose an administrator name: ")).split())
+            if not re.fullmatch(r"[^\W_][\w .'-]{0,29}", chosen):
+                name = None
+                raise ValueError("Administrator name: up to 30 characters; letters, digits, space, full stop, hyphen "
+                                 "/ Ім’я адміністратора: до 30 знаків; літери, цифри, пробіл, крапка, дефіс")
+            if password_stdin:
+                first = second = input()
+            else:
+                first, second = typed_password()
+            if first != second:
+                raise ValueError("The passwords differ / Паролі не збігаються")
+            if not 10 <= len(first) <= 1000:
+                raise ValueError("The password must be at least 10 characters / Пароль має бути не коротший за 10 знаків")
+            return chosen, first
+        except getpass.GetPassWarning:
+            raise ValueError("Cannot hide the password here. Use a terminal or --password-stdin "
+                             "/ Тут не можна приховати пароль. Скористайтеся терміналом або --password-stdin") from None
+        except (EOFError, UnicodeError):
+            raise ValueError("No administrator name or password was given "
+                             "/ Не вказано ім’я або пароль адміністратора") from None
+        except ValueError as error:
+            if piped or attempt == 2:
+                raise
+            print(error, file=sys.stderr)

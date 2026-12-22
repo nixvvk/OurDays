@@ -5,9 +5,11 @@ import http.client
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 import urllib.request
@@ -21,6 +23,37 @@ from recognition.models import MODELS
 
 LOCK = HERE / "workers.lock"
 BASE = HERE.parent / "scripts/home_service/requirements.lock"
+
+
+def supported(system, cpu, python, release, bits, free_threaded):
+    """Where every pinned package of workers.lock has a wheel. Check this again when a pin changes; ONNX Runtime and
+    OpenCV set the limits. The album itself also runs elsewhere, with --manual-readers."""
+    if bits != 64 or free_threaded or python not in ((3, 12), (3, 13), (3, 14)):
+        return False
+    if system == "win32":
+        return cpu in ("amd64", "x86_64")
+    if system == "darwin":
+        return release >= (15,) and (cpu == "arm64" or (cpu == "x86_64" and python <= (3, 13)))
+    return system == "linux" and cpu in ("x86_64", "aarch64") and release >= (2, 28)
+
+
+def check_platform():
+    cpu = platform.machine().lower()
+    version = ""
+    if sys.platform == "linux":
+        version = platform.libc_ver()[1] if platform.libc_ver()[0] == "glibc" else ""
+    elif sys.platform == "darwin":
+        version = platform.mac_ver()[0]
+    elif sys.platform == "win32":
+        # The interpreter decides which wheels fit, not the processor: x64 Python also runs on ARM.
+        cpu = sysconfig.get_platform().lower().removeprefix("win-")
+    release = tuple(int(part) for part in version.split(".")[:2] if part.isdigit())
+    if sys.implementation.name != "cpython" or not supported(
+            sys.platform, cpu, tuple(sys.version_info[:2]), release, sys.maxsize.bit_length() + 1,
+            bool(sysconfig.get_config_var("Py_GIL_DISABLED"))):
+        raise ValueError("The local readers have no packages for this computer or Python version. Use CPython 3.12 on a "
+                         "system named in SETUP.md, or add --manual-readers. / Для цього комп’ютера або версії Python "
+                         "немає пакетів зчитувачів. Скористайтеся CPython 3.12 або додайте --manual-readers.")
 
 
 def sources():
@@ -39,7 +72,7 @@ class SecureRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def asset(cache, name, limit, digest, url):
+def asset(cache, name, limit, digest, url, *, offline=False):
     """Reuse complete verified assets only. An interrupted file never becomes a model."""
     path = cache / digest
     if path.is_file() and not path.is_symlink() and path.stat().st_size <= limit:
@@ -48,6 +81,8 @@ def asset(cache, name, limit, digest, url):
             return path
         except ValueError:
             pass
+    if offline:
+        raise ValueError(f"{name} is missing or damaged in the reader folder")
     readers.say("Downloading", "Завантаження", f" {name}")
     deadline = time.monotonic() + 1800
     fetch = urllib.request.build_opener(SecureRedirect())
@@ -99,41 +134,66 @@ def asset(cache, name, limit, digest, url):
             temp.unlink(missing_ok=True)
 
 
-def packages(python, lock, cache):
+def packages(python, lock, cache, *, offline=False, download_only=False):
     wheels = cache / hashlib.sha256(lock.read_bytes()).hexdigest()
-    wheels.mkdir(exist_ok=True, mode=0o700)
+    if wheels.is_symlink() or (offline and not wheels.is_dir()):
+        raise ValueError("The reader folder has no packages for this version of Our Days")
+    if not offline:
+        wheels.mkdir(exist_ok=True, mode=0o700)
     pip = [python, "-I", "-m", "pip", "--isolated", "--disable-pip-version-check", "--no-input"]
     args = ["--only-binary=:all:", "--require-hashes", "-r", lock]
     # Try the local wheel set before asking PyPI. Both paths verify every hash.
     cmd = [*pip, "install", "--no-index", "--find-links", wheels, *args]
-    if any(wheels.iterdir()) and subprocess.run(cmd, stdout=subprocess.DEVNULL,
+    if offline:
+        subprocess.run(cmd, check=True)
+        return
+    if not download_only and any(wheels.iterdir()) and subprocess.run(cmd, stdout=subprocess.DEVNULL,
                                                stderr=subprocess.DEVNULL).returncode == 0:
         return
     subprocess.run([*pip, "download", "--index-url", "https://pypi.org/simple", "--dest", wheels,
                     *args], check=True)
-    subprocess.run(cmd, check=True)
+    if not download_only:
+        subprocess.run(cmd, check=True)
 
 
-def install(base, marker, *, workers_only=False, manual=False):
+def notice():
+    readers.say("Local readers: about 660 MB of models plus Python packages to download, about 1.9 GB installed. "
+                "See THIRD-PARTY-NOTICES.md. NudeNet 3.4.2 terms unclear (MIT / AGPL-3). "
+                "--manual-readers skips them.",
+                "Локальні зчитувачі: близько 660 МБ моделей і пакети Python, після встановлення близько 1,9 ГБ. "
+                "Умови NudeNet неясні. Пропустити: --manual-readers.")
+
+
+def download(cache):
+    """Fill `cache` for a later installation on the same kind of computer. Installs and activates nothing."""
+    notice()
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for lock in (BASE, LOCK):
+        packages(sys.executable, lock, cache, download_only=True)
+    for _, name, limit, digest, url in sources():
+        asset(cache, name, limit, digest, url)
+
+
+def install(base, marker, *, workers_only=False, manual=False, readers_folder=None):
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     if base.is_symlink() or (os.name != "nt" and (base.stat().st_uid != os.getuid()
                                                 or base.stat().st_mode & 0o077)):
         raise ValueError("Use a private reader directory owned by this account")
-    cache = base / "downloads"
-    cache.mkdir(mode=0o700, exist_ok=True)
+    offline = readers_folder is not None
+    cache = readers_folder if offline else base / "downloads"
+    if not offline:
+        cache.mkdir(mode=0o700, exist_ok=True)
     if not workers_only:
-        packages(sys.executable, BASE, cache)
+        packages(sys.executable, BASE, cache, offline=offline)
     if manual:
         readers.say("Manual readers. No model downloads.", "Моделі не завантажено.")
         return
-    readers.say("Local readers, about 660 MB plus Python wheels. See THIRD-PARTY-NOTICES.md. "
-        "NudeNet 3.4.2 terms unclear (MIT / AGPL-3).",
-        "Локальні моделі, приблизно 660 МБ. Умови NudeNet неясні.")
+    notice()
     binary = readers.ocr()
     if not binary:
         readers.guidance()
     ffmpeg = readers.video()
-    files = [(group, name, asset(cache, name, limit, digest, url))
+    files = [(group, name, asset(cache, name, limit, digest, url, offline=offline))
              for group, name, limit, digest, url in sources()]
     # Do not mutate a running worker during update. Reuse an identical, healthy
     # installation on retries or when only the application code changed.
@@ -156,7 +216,7 @@ def install(base, marker, *, workers_only=False, manual=False):
                 shutil.copyfile(src, folder / name)
             shutil.copyfile(HERE / "privacy_worker.py", root / "privacy_worker.py")
             venv.EnvBuilder(with_pip=True).create(root / "venv")
-            packages(root / "venv" / readers.PYTHON, LOCK, cache)
+            packages(root / "venv" / readers.PYTHON, LOCK, cache, offline=offline)
             if {"text_model.onnx", "vision_model.onnx", "tokenizer.json"}.issubset(clip_sources):
                 stage = root / ".clip-stage"
                 stage.mkdir(mode=0o700)
@@ -197,13 +257,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workers-only", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--manual-readers", action="store_true", help="Install only image support")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--download-only", type=Path, metavar="DIR", help="only save the verified files in DIR")
+    mode.add_argument("--readers-folder", type=Path, metavar="DIR", help="use the files saved in DIR, never download")
     args = parser.parse_args()
+    if args.download_only is not None:
+        try:
+            check_platform()
+            download(args.download_only.expanduser().resolve())
+        except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as error:
+            raise SystemExit(f"Download stopped ({error}). Repeat with the same folder to keep verified files. "
+                             "/ Завантаження зупинено. Повторіть з тією самою текою.") from None
+        return
     if sys.prefix == sys.base_prefix or sys.version_info < (3, 12):
         raise SystemExit("Run in a Python 3.12+ virtual environment / Потрібне віртуальне середовище Python 3.12+")
     try:
-        install(Path.home() / ".ourdays-readers", readers.MARKER,
-                workers_only=args.workers_only, manual=args.manual_readers)
+        if not args.manual_readers:
+            check_platform()
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    try:
+        install(Path.home() / ".ourdays-readers", readers.MARKER, workers_only=args.workers_only,
+                manual=args.manual_readers,
+                readers_folder=args.readers_folder.expanduser().resolve() if args.readers_folder else None)
     except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as error:
+        if args.readers_folder:
+            raise SystemExit(f"Offline setup stopped ({error}). Fill the folder again with readers-only on the same kind "
+                             "of computer and Python version. / Оновіть теку командою readers-only.") from None
         raise SystemExit(f"Reader setup stopped ({error}). Check network, free space and Python wheels "
                          "(try CPython 3.12). Repeat setup to reuse verified files. "
                          "Налаштування зупинено. Перевірте мережу та місце на диску і повторіть команду.") from None

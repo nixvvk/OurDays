@@ -1,4 +1,6 @@
 """Run a staged build with the same home-network and TLS rules as home_album."""
+from contextlib import closing
+import json
 import os
 from pathlib import Path
 import sys
@@ -95,11 +97,22 @@ def discard_small_post(handler):
         return
 
 
+def first_administrator(admin):
+    """The installer asked for the name and the password before the downloads and hands them over on a pipe."""
+    from hosting.shared_edits import now
+    name, password = json.load(sys.stdin.buffer)
+    if admin.accounts():
+        raise SystemExit("Cannot create the first administrator. See the service recovery guide.")
+    with closing(admin.store.connect()) as db, db:
+        admin.insert_account(db, admin.account_name(name), admin.new_password(password), now())
+
+
 def run():
     readers.activate()
     config = load("config.json")
     folder = Path(config.pop("folder"))
-    setup = sys.argv[1:] == ["--setup"]
+    supplied = sys.argv[1:] == ["--setup", "--initial-admin"]
+    setup = supplied or sys.argv[1:] == ["--setup"]
     if not setup and not (folder / "album.sqlite3").is_file():
         raise SystemExit("Album data unavailable")
     if not config["https"]:
@@ -113,7 +126,9 @@ def run():
     server, facts = home_album.build(folder, family, **config)
     try:
         if setup:
-            if not facts["admins"]:
+            if supplied:
+                first_administrator(server.admin)
+            elif not facts["admins"]:
                 name = input("Choose an administrator name: ").strip()
                 if not name or not home_album.add_admin(folder / "album.sqlite3", name):
                     raise SystemExit("No administrator created. See the service recovery guide.")

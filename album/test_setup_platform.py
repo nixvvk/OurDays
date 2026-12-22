@@ -1,0 +1,87 @@
+"""Which computers the pinned readers support, and reader files prepared for a later installation. No network."""
+import hashlib,subprocess,sys,tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch
+import setup_readers as setup
+
+
+class SetupPlatformTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def test_only_computers_with_every_pinned_package_are_accepted(self):
+        for system, cpu, release in [("linux", "x86_64", (2, 28)), ("linux", "aarch64", (2, 41)), ("win32", "amd64", ()),
+                                     ("darwin", "arm64", (15, 0)), ("darwin", "x86_64", (15, 4))]:
+            with self.subTest(system=system, cpu=cpu):
+                self.assertTrue(setup.supported(system, cpu, (3, 12), release, 64, False))
+                self.assertFalse(setup.supported(system, cpu, (3, 15), release, 64, False), "ONNX Runtime has no wheel")
+                self.assertFalse(setup.supported(system, cpu, (3, 12), release, 32, False))
+                self.assertFalse(setup.supported(system, cpu, (3, 14), release, 64, True))
+        self.assertTrue(setup.supported("darwin", "arm64", (3, 14), (15,), 64, False))
+        for refused in [("linux", "x86_64", (3, 12), (2, 27)), ("linux", "x86_64", (3, 12), ()), ("linux", "armv7l", (3, 12), (2, 41)),
+                        ("win32", "arm64", (3, 12), ()), ("darwin", "x86_64", (3, 14), (15,)), ("darwin", "arm64", (3, 12), (14, 7))]:
+            self.assertFalse(setup.supported(*refused, 64, False), refused)
+
+    def test_an_unsupported_computer_stops_before_any_download(self):
+        for arguments in (["--download-only", str(self.root)], []):
+            with patch.object(setup, "supported", return_value=False), patch.object(setup, "download") as fetch, \
+                    patch.object(setup, "install") as install, patch.object(sys, "argv", ["setup_readers.py", *arguments]), \
+                    patch.object(sys, "prefix", "/made-up/venv"):
+                with self.assertRaisesRegex(SystemExit, "--manual-readers"):
+                    setup.main()
+                fetch.assert_not_called()
+                install.assert_not_called()
+        # Readers a family provides itself need none of these packages.
+        with patch.object(setup, "supported", return_value=False), patch.object(setup, "install") as install, \
+                patch.object(sys, "argv", ["setup_readers.py", "--manual-readers"]), patch.object(sys, "prefix", "/made-up/venv"):
+            setup.main()
+        install.assert_called_once()
+
+    def test_reader_files_are_saved_without_installing_and_used_without_network(self):
+        data = b"fictional model"
+        digest = hashlib.sha256(data).hexdigest()
+        source = [("clip", "example", 100, digest, "https://example.invalid/")]
+        cache = self.root / "readers"
+        with patch.object(setup, "sources", return_value=source), patch.object(setup, "asset") as asset, \
+                patch.object(subprocess, "run") as run, patch.object(setup, "notice"):
+            setup.download(cache)
+            self.assertEqual(run.call_count, 2)
+            for call in run.call_args_list:
+                self.assertIn("download", call.args[0])
+                self.assertIn("--require-hashes", call.args[0])
+                self.assertNotIn("install", call.args[0])
+            asset.assert_called_once_with(cache, "example", 100, digest, "https://example.invalid/")
+            run.reset_mock()
+            setup.packages("python", setup.LOCK, cache, offline=True)
+            run.assert_called_once()
+            self.assertIn("--no-index", run.call_args.args[0])
+            run.reset_mock()
+            with self.assertRaisesRegex(ValueError, "no packages"):
+                setup.packages("python", setup.LOCK, self.root / "elsewhere", offline=True)
+            run.assert_not_called()
+        with patch.object(setup.urllib.request, "build_opener", side_effect=AssertionError("network")):
+            for content in (None, b"damaged"):
+                if content is not None:
+                    (cache / digest).write_bytes(content)
+                with self.assertRaisesRegex(ValueError, "missing or damaged"):
+                    setup.asset(cache, *source[0][1:], offline=True)
+            (cache / digest).write_bytes(data)
+            self.assertEqual(setup.asset(cache, *source[0][1:], offline=True), cache / digest)
+
+    def test_an_offline_installation_reads_only_the_given_folder(self):
+        cache = self.root / "readers"
+        cache.mkdir()
+        with patch.object(setup, "packages") as packages, patch.object(setup, "asset", side_effect=ValueError("missing")) as asset, \
+                patch.object(setup.readers, "ocr", return_value="ocr"), patch.object(setup.readers, "video", return_value=None), \
+                patch.object(setup, "notice"):
+            with self.assertRaisesRegex(ValueError, "missing"):
+                setup.install(self.root / "base", self.root / "marker", readers_folder=cache)
+        self.assertEqual((packages.call_args.args[2], packages.call_args.kwargs), (cache, {"offline": True}))
+        self.assertEqual((asset.call_args.args[0], asset.call_args.kwargs), (cache, {"offline": True}))
+        self.assertFalse((self.root / "base/downloads").exists() or (self.root / "marker").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -21,7 +21,7 @@ To look at the album with a made-up family before you put your own in, run `.ven
 
 ## 1. Get the code
 
-Use **64-bit CPython 3.12** for the widest model support. The server itself supports newer Python, but ONNX Runtime wheels are missing for some combinations, including Python 3.15. Choose a regular account with a private home folder and about 3 GB of free space. On Ubuntu install `python3-venv`, `tesseract-ocr` and `tesseract-ocr-eng` first. See below for other systems.
+Use **64-bit CPython 3.12** for the widest model support. The server itself supports newer Python, but ONNX Runtime has no packages for some combinations, including Python 3.15. Setup checks this before it downloads anything. The readers work with CPython 3.12 to 3.14 on Linux (x64 or arm64, glibc 2.28 or newer), Windows x64 and Apple Silicon with macOS 15 or newer, and with CPython 3.12 or 3.13 on an Intel Mac. Elsewhere add `--manual-readers`. Choose a regular account with a private home folder and about 4 GB of free space; about 1.9 GB stays in use. On Ubuntu install `python3-venv`, `tesseract-ocr` and `tesseract-ocr-eng` first. See below for other systems.
 
 **Before setup**, review the [component terms](../THIRD-PARTY-NOTICES.md#screening-detector) with your household. The terms for NudeNet 3.4.2 are unclear. Its PyPI packaging says MIT, its repository says AGPL-3 and the 320n weights come from the publisher’s PyPI wheel. Our Days does not redistribute them. For a new installation where you do not accept these downloads, append `--manual-readers` to the setup command. Check readiness before importing anything.
 
@@ -55,7 +55,7 @@ Each upgrade can leave an older environment under `~/.ourdays-readers`. Keep the
 | [OpenCV SFace](https://huggingface.co/opencv/face_recognition_sface) (`face_recognition_sface_2021dec.onnx`) | Local face comparison | 38.7 MB | Apache-2.0 |
 | [Xenova CLIP ViT-B/32](https://huggingface.co/Xenova/clip-vit-base-patch32) (`text_model.onnx`, `vision_model.onnx`, `tokenizer.json`; setup can also precompute `clip/prompts.f32` alongside `vision_model.onnx`) | Local scene, document and screenshot cues | 608 MB | MIT (see [OpenAI CLIP](../THIRD-PARTY-NOTICES.md#people-and-screening-tools)) |
 | [NudeNet 3.4.2](https://pypi.org/project/nudenet/3.4.2/) (`320n.onnx`, in the publisher's PyPI wheel) | Local exposure region checks | 12.2 MB | Unclear (PyPI says MIT; repo says GNU AGPL-3 — see [notices](../THIRD-PARTY-NOTICES.md#screening-detector)) |
-| Pinned Python wheels (`workers.lock`, `scripts/home_service/requirements.lock`) | Pillow, pillow-heif, NumPy, OpenCV, ONNX Runtime, Tokenizers | Included in ~3 GB space | See [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) |
+| Pinned Python wheels (`workers.lock`, `scripts/home_service/requirements.lock`) | Pillow, pillow-heif, NumPy, OpenCV, ONNX Runtime, Tokenizers | Included in the ~1.9 GB installed | See [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) |
 | Tesseract OCR + English data (`eng`) | Local text checks on documents (system package below) | OS package | Apache-2.0 |
 | ffmpeg and ffprobe (optional) | Saving highlights as MP4 videos and adding music for highlights (ffmpeg, with the ffprobe that comes with it) (system package below) | OS package | LGPL-2.1+ / GPL-2+, depending on the build |
 

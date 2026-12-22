@@ -82,7 +82,7 @@ flowchart LR
 | --- | --- |
 | **Home server OS** | macOS, Linux (Ubuntu/Debian/systemd and others) or Windows 10/11 (64-bit) on a computer that stays at home |
 | **Python runtime** | **64-bit CPython 3.12+** (`CPython 3.12` recommended so prebuilt `onnxruntime` wheels are available for the local ML readers; the core service is tested on Python 3.12 and 3.15) |
-| **Free disk space** | **~3 GB** for the isolated reader environment (`~/.ourdays-readers`, ~660 MB of SHA-256-pinned models plus wheels and staging space), plus local storage for original photos and a **separate disk or NAS share** for backups |
+| **Free disk space** | **~4 GB** during setup, ~1.9 GB afterwards, for the isolated reader environment (`~/.ourdays-readers`, ~660 MB of SHA-256-pinned models plus wheels and staging space), plus local storage for original photos and a **separate disk or NAS share** for backups |
 | **Document OCR** | `tesseract-ocr` with English data (`eng`, Apache-2.0): `brew install tesseract` (macOS), `sudo apt install tesseract-ocr tesseract-ocr-eng` (Ubuntu/Debian), or the Windows Tesseract installer on `PATH` |
 | **Importer OS** | **macOS 14+** for the Mac app ([build & usage guide](docs/parts/mac-app.md#build-on-another-mac)); **Windows 10/11 x64** for the Windows app ([guide](windows/README.md)) |
 | **Network & HTTPS** | Private home LAN only (`127.0.0.0/8`, `10/8`, `172.16/12`, `192.168/16`, IPv6 ULA/link-local). Supports built-in private-CA HTTPS (`--https`, requires `openssl` CLI for creation/renewal), your own PEM chain (`--cert-file` / `--key-file`), or a same-host reverse proxy (`--proxy-url`). Never forward a public internet port to the album |

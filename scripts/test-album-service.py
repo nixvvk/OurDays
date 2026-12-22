@@ -108,13 +108,13 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
                   patch.object(Path, "home", return_value=self.base),
                   patch.object(sys, "argv", [str(cli), "install", "--family", str(FAMILY),
                                              "--port", str(self.port), *flags]),
-                  patch("os.umask"), patch("os.geteuid", return_value=1000, create=True),
+                  patch.object(manager.preflight, "runtime"), patch("os.umask"), patch("os.geteuid", return_value=1000, create=True),
                   patch.object(sys, "path", sys.path.copy())):
                 with self.assertRaises(StopIteration):
                     runpy.run_path(str(cli))["main"]()
                 prepare = install.call_args.kwargs["prepare"]
                 self.assertIs(prepare.func, manager.stage)
-                self.assertEqual(prepare.keywords, {"manual_readers": bool(flags)})
+                self.assertEqual(prepare.keywords, {"manual_readers": bool(flags), "readers_folder": None})
 
     def test_only_hashed_wheels_from_staged_release(self):
         with patch.object(manager.subprocess, "run") as process:
@@ -267,7 +267,7 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
 
         service_file = self.base / ".config/systemd/user/ourdays.service"
         service_file.parent.mkdir(parents=True)
-        with (patch.object(native.sys, "platform", "linux"),
+        with (patch.object(native.sys, "platform", "linux"), patch.object(native, "user_bus", return_value={}),
               patch.object(Path, "home", return_value=self.base),
               patch.object(native.subprocess, "check_call") as run):
             for limits in (True, False):
@@ -844,7 +844,7 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
             with (patch.object(manager, "install", side_effect=StopIteration) as install,
                   patch.object(Path, "home", return_value=self.base),
                   patch.object(sys, "argv", [str(cli), "install", "--port", str(self.port), *flags]),
-                  patch("os.umask"), patch("os.geteuid", return_value=1000, create=True),
+                  patch.object(manager.preflight, "runtime"), patch("os.umask"), patch("os.geteuid", return_value=1000, create=True),
                   patch.object(sys, "path", sys.path.copy())):
                 main = runpy.run_path(str(cli))["main"]
                 main.__globals__["SOURCE"] = checkout
