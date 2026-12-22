@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://ourdays.dev/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ourdays.dev/"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://ourdays.dev/uk.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ourdays.dev/"/>
+  </url>
+  <url>
+    <loc>https://ourdays.dev/uk.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ourdays.dev/"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://ourdays.dev/uk.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ourdays.dev/"/>
+  </url>
+  <url>
+    <loc>https://ourdays.dev/features.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ourdays.dev/features.html"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://ourdays.dev/features-uk.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ourdays.dev/features.html"/>
+  </url>
+  <url>
+    <loc>https://ourdays.dev/features-uk.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ourdays.dev/features.html"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://ourdays.dev/features-uk.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ourdays.dev/features.html"/>
+  </url>
+  <url>
+    <loc>https://ourdays.dev/notes.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ourdays.dev/notes.html"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://ourdays.dev/notes-uk.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ourdays.dev/notes.html"/>
+  </url>
+  <url>
+    <loc>https://ourdays.dev/notes-uk.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ourdays.dev/notes.html"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://ourdays.dev/notes-uk.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ourdays.dev/notes.html"/>
+  </url>
+</urlset>
