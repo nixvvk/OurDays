@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A Mac can back up to an exFAT disk
+- **What:** The backup, its check and the restore no longer count the `._` files that a Mac puts beside each file on an exFAT disk. A disk with an unfinished backup needs no repair: the next run completes it. A new album can be restored onto such a disk too.
+- **Why:** The backup stopped with "Check pending removals" and was never complete, so it could not be restored.
+- **Checked:** a real exFAT disk image on a Mac before and after: three backups, the check and two restores. **Not checked:** a real USB disk, or the same disk moved to Linux or Windows.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Setup works with Python from python.org on a Mac
 - **What:** The photo readers download without a manual step. A Python that has no certificates uses the list of its own pip, and the check stays on. A refused certificate says the one thing to do, in both languages.
 - **Why:** In Preview 4.4 setup stopped at the download of the face models with a misleading message, until somebody ran "Install Certificates.command".
