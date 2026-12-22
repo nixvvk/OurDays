@@ -19,6 +19,14 @@ internal static class UiSelfCheck
 {
     private sealed record CheckResult(bool Ok, string Mode, string[] Steps, string? Details, string? Error);
 
+    // Before the window's loop starts. A language set inside an async method ends with it, and then a pressed button
+    // answered in the language of the PC while the rest of the window was Ukrainian.
+    public static void SetLanguage(string[] args)
+    {
+        var language = new CultureInfo(args.Contains("--uk") ? "uk-UA" : "en-US");
+        CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentUICulture = language;
+    }
+
     public static async Task<int> RunAsync(string[] args)
     {
         var steps = new List<string>();
@@ -46,19 +54,6 @@ internal static class UiSelfCheck
             string? tagFile = opts.GetValueOrDefault("tag-file");
             string? tagMember = opts.GetValueOrDefault("tag-member");
             string? tagDate = opts.GetValueOrDefault("tag-date");
-
-            if (ukrainian)
-            {
-                var uk = new CultureInfo("uk-UA");
-                CultureInfo.CurrentUICulture = uk;
-                CultureInfo.DefaultThreadCurrentUICulture = uk;
-            }
-            else
-            {
-                var en = new CultureInfo("en-US");
-                CultureInfo.CurrentUICulture = en;
-                CultureInfo.DefaultThreadCurrentUICulture = en;
-            }
 
             window = new MainWindow(stateDir, () => folder);
             window.Show();
@@ -340,7 +335,7 @@ internal static class UiSelfCheck
         Click(window.Next);
         await WaitUntil(() => window.Feedback.Text.Length > 0 || window.CurrentStep != 2, "an answer to Next without the tick");
         Check(window.CurrentStep == 2, "Expected to stay until the videos are confirmed");
-        Check(window.Feedback.Text.Contains(window.VideoConsentCheck.Content.ToString()!, StringComparison.Ordinal), $"Expected the name of the box, got: {window.Feedback.Text}");
+        Check(window.Feedback.Text.Contains(window.VideoConsentCheck.Content.ToString()!, StringComparison.Ordinal), $"Expected the box “{window.VideoConsentCheck.Content}”, got: {window.Feedback.Text}");
         window.VideoConsentCheck.IsChecked = true;
         Click(window.Next);
         await WaitUntil(() => window.CurrentStep == 3 && !window.IsBusy, "Step 3 review visible for videos");
