@@ -185,25 +185,15 @@ public partial class MainWindow
             .Where(b => b.IsChecked == true && b.Content is Member)
             .Select(b => (Member)b.Content)
             .ToArray();
-        if (checkedMembers.Length > 0 && selection.EvaluateManualMembers(checkedMembers) == SelectionOutcome.OnlyAlone)
-        {
-            TagsAloneWarning.Text = Strings.T(
-                "Only one 'Only with others' person is selected — nothing from these photos will be sent unless another family member or pet is also tagged.",
-                "Позначено лише одну людину з правилом «Тільки разом з іншими» — із цих фото нічого не буде надіслано, доки поруч не позначено ще когось із родини чи улюбленця.");
-            TagsAloneWarning.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            TagsAloneWarning.Text = "";
-            TagsAloneWarning.Visibility = Visibility.Collapsed;
-        }
+        TagsAloneWarning.Text = checkedMembers.Length > 0 ? TagsProblem(checkedMembers) : "";
+        TagsAloneWarning.Visibility = TagsAloneWarning.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void BuildTags()
     {
         Tags.Children.Clear();
         var members = selection!.MembersByGroup;
-        bool supportsUnlabelled = selection.Album.Info.UnlabelledImport;
+        bool supportsUnlabelled = selection.AllowsUnlabelled;
         ApplyCheckedButton.IsEnabled = members.Length > 0;
         ApplyUnlabelledButton.Visibility = supportsUnlabelled ? Visibility.Visible : Visibility.Collapsed;
         if (members.Length == 0)
@@ -275,9 +265,11 @@ public partial class MainWindow
         Tally.Text = Strings.T(
             $"{s.Count:N0} selected in total  ·  {visible.Length:N0} in view  ·  {s.Blocked:N0} blocked  ·  {s.Unsupported:N0} over limits or unsupported" +
             (s.SkippedAlone > 0 ? $"  ·  {s.SkippedAlone:N0} skipped (only one selected member)" : "") +
+            (s.SkippedFew > 0 ? $"  ·  {s.SkippedFew:N0} skipped (fewer than two included people)" : "") +
             (s.StartDate != null ? $"  ·  {s.BeforeStartDate:N0} before {s.StartDate:yyyy-MM-dd} or without a date" : ""),
             $"Усього вибрано: {s.Count:N0}  ·  показано: {visible.Length:N0}  ·  заблоковано: {s.Blocked:N0}  ·  поза межами або не підтримується: {s.Unsupported:N0}" +
             (s.SkippedAlone > 0 ? $"  ·  пропущено (упізнано лише одного учасника): {s.SkippedAlone:N0}" : "") +
+            (s.SkippedFew > 0 ? $"  ·  пропущено (менше ніж двоє вибраних людей): {s.SkippedFew:N0}" : "") +
             (s.StartDate != null ? $"  ·  раніше за {s.StartDate:yyyy-MM-dd} або без дати: {s.BeforeStartDate:N0}" : ""));
         Next.IsEnabled = s.Count > 0;
         Feedback.Text = "";
@@ -369,11 +361,12 @@ public partial class MainWindow
         var members = Tags.Children.OfType<CheckBox>().Where(b => b.IsChecked == true).Select(b => (Member)b.Content).ToArray();
         if (members.Length == 0) { Feedback.Text = Strings.T("Choose who’s in the checked photos.", "Виберіть, хто на позначених фото."); return; }
         DateOnly? date = Date.SelectedDate is DateTime value ? DateOnly.FromDateTime(value) : null;
-        int skippedAlone = 0;
+        int skippedAlone = 0, skippedFew = 0;
         ApplyMarked(p =>
         {
-            if (selection!.AssignChecked(p, members, date) == SelectionOutcome.OnlyAlone)
-                skippedAlone++;
+            var outcome = selection!.AssignChecked(p, members, date);
+            if (outcome == SelectionOutcome.OnlyAlone) skippedAlone++;
+            else if (outcome == SelectionOutcome.NoMatch && selection.Minimum == 2) skippedFew++;
         });
         if (skippedAlone > 0)
         {
@@ -381,12 +374,20 @@ public partial class MainWindow
                 $"Skipped {skippedAlone:N0}: only one selected 'Only with others' person was tagged. Add another family member or pet to include them.",
                 $"Пропущено {skippedAlone:N0}: позначено лише одну людину з правилом «Тільки разом з іншими». Додайте ще когось із родини чи улюбленця.");
         }
+        else if (skippedFew > 0)
+        {
+            Feedback.Text = Strings.T(
+                $"Skipped {skippedFew:N0}: you chose at least two people per photo. Tag someone else too, or change the rule on the People page.",
+                $"Пропущено {skippedFew:N0}: ви вибрали щонайменше двох людей на фото. Позначте ще когось або змініть правило на сторінці «Люди».");
+        }
     }
 
     private void ShowAloneExamplesClick(object sender, RoutedEventArgs e)
     {
-        if (selection == null || selection.SkippedAlone == 0) return;
-        var sample = selection.AlonePhotos.Take(12).ToArray();
+        if (selection == null) return;
+        var skipped = selection.AlonePhotos.Concat(selection.FewPhotos).ToArray();
+        if (skipped.Length == 0) return;
+        var sample = skipped.Take(12).ToArray();
         var panel = new WrapPanel { Margin = new Thickness(14) };
         foreach (var photo in sample)
         {
@@ -406,8 +407,8 @@ public partial class MainWindow
         {
             Owner = this,
             Title = Strings.T(
-                $"Skipped photos (local preview only · {sample.Length} of {selection.SkippedAlone:N0})",
-                $"Пропущені фото (лише локальний перегляд · {sample.Length} із {selection.SkippedAlone:N0})"),
+                $"Skipped photos (local preview only · {sample.Length} of {skipped.Length:N0})",
+                $"Пропущені фото (лише локальний перегляд · {sample.Length} із {skipped.Length:N0})"),
             Width = Math.Min(820, Width * .85),
             Height = Math.Min(640, Height * .85),
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -420,7 +421,7 @@ public partial class MainWindow
 
     private void TagUnlabelledClick(object sender, RoutedEventArgs e)
     {
-        if (selection == null || !selection.Album.Info.UnlabelledImport) return;
+        if (selection == null || !selection.AllowsUnlabelled) return;
         DateOnly? date = Date.SelectedDate is DateTime value ? DateOnly.FromDateTime(value) : null;
         int skippedLabelled = 0;
         ApplyMarked(p =>

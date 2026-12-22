@@ -26,7 +26,8 @@ public sealed record PendingBatch(
     PendingItem[] Items,
     string[] Acknowledged,
     string[]? AllowedSourceIds = null,
-    string[]? SkippedIds = null);
+    string[]? SkippedIds = null,
+    int? MinimumMembers = null);
 
 public sealed record SavedSentItem(string Id, string Revision, string? ChoiceSignature = null);
 
@@ -67,9 +68,13 @@ public sealed record SavedAlbumState(
     bool IncludeArchived = false,
     bool IncludePets = true,
     bool IncludeUnlabelled = false,
-    SavedDelivery? Delivery = null)
+    SavedDelivery? Delivery = null,
+    int Minimum = 1)
 {
     public const int CurrentVersion = 2;
+    // An app from before "At least two" would not see the rule and would send photos of one person. It refuses version 3.
+    public const int MinimumVersion = 3;
+    public static int VersionFor(int minimum) => minimum == 2 ? MinimumVersion : CurrentVersion;
     public bool HasUnfinishedWork => Pending != null || Delivery != null;
     public bool ProcessingOnAlbum => Pending == null && Delivery is { Sealed: true, Sent.Length: > 0 };
 }
@@ -262,7 +267,7 @@ public sealed partial class StateStore
     public void Save(SavedAlbumState state)
     {
         var origin = AlbumClient.Origin(state.Address);
-        var normalized = state with { Version = SavedAlbumState.CurrentVersion, Address = origin.AbsoluteUri };
+        var normalized = state with { Version = SavedAlbumState.VersionFor(state.Minimum), Address = origin.AbsoluteUri };
         Write(PathFor(origin, normalized.AlbumId), Encoding.UTF8.GetBytes(JsonSerializer.Serialize(normalized, Json)));
     }
 
@@ -312,7 +317,7 @@ public sealed partial class StateStore
             byte[] bytes = File.ReadAllBytes(path);
             var parsed = JsonSerializer.Deserialize<SavedAlbumState>(bytes, Json)
                 ?? throw new ImportProblem("Saved import state could not be read. Review your choices again.");
-            if (parsed.Version is not (1 or SavedAlbumState.CurrentVersion) || string.IsNullOrWhiteSpace(parsed.Address))
+            if (parsed.Version is not (1 or SavedAlbumState.CurrentVersion or SavedAlbumState.MinimumVersion) || string.IsNullOrWhiteSpace(parsed.Address))
                 throw new ImportProblem("Saved import state has an unsupported version. Review your choices again.");
             string actual = AlbumClient.Origin(parsed.Address).AbsoluteUri;
             if (expectedAddress != null && !string.Equals(actual, expectedAddress, StringComparison.OrdinalIgnoreCase))

@@ -3,7 +3,7 @@ title: Windows import app
 summary: What the Windows app "Our Days" reads from a Google Takeout export or a photo folder, what it sends to the album, what it keeps on the PC, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Import/ZipArchivePool.cs, windows/Import/Movie.cs, windows/Import/VideoImport.cs, windows/Import/VideoState.cs, windows/Checks/Program.cs, windows/Checks/VideoChecks.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, album/IMPORT.md]
+sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Rules.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Import/ZipArchivePool.cs, windows/Import/Movie.cs, windows/Import/VideoImport.cs, windows/Import/VideoState.cs, windows/Checks/Program.cs, windows/Checks/VideoChecks.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, album/IMPORT.md]
 verified: bdb664e
 ---
 
@@ -44,7 +44,8 @@ Every function of the [Mac app](mac-app.md) and where the Windows app stands:
 | People rules: Include / Only together with others / No rule / Keep out (Keep out vetoes whole photo) | Has (W1) | Takeout labels map to Include / Only together with others / No rule / Keep out; manual folder tagging applies the same "Only together with others" check, counting distinct members including named pets, and warns if a single person is set to "Only together with others". |
 | Unnamed face group review & Vision dog/cat detection (`pet: true`) | Not needed | Windows has no local face/animal vision index; named pets can be tagged as album members. |
 | Privacy confirmation step ("unnamed people check") | Has (adapted) | Step 3 warns about missing/incorrect labels and Step 1 reminds to check private pictures yourself. |
-| Minimum included people & Favorites filter | Not needed | Google Photos favourites (`favorited`) are read but not carried into the album (the import contract has no favourite field); ordinary folders carry none. Manual review covers subsetting. |
+| Included people per photo ("At least one" / "At least two") | Has | Chosen on the People step and remembered per album. The same rule and case table as the Mac app. |
+| Favorites filter | Not needed | Google Photos favourites (`favorited`) are read but not carried into the album (the import contract has no favourite field); ordinary folders carry none. Manual review covers subsetting. |
 | Skip screenshots & hidden files | Has | Skips hidden/system/offline/link/dot items and common EN/UK/RU screenshot filenames. |
 | Start date filter (suggest 30 days before album's newest photo) | Has (P3) | Reads JPEG (`APP1`, including large ICC/XMP headers), PNG (`eXIf`), ISO-BMFF `.heic`/`.heif`/`.avif` and `.webp` EXIF dates plus Takeout dates during scan before sending, and suggests 30 days before the album's newest photo on a computer without history. |
 | Check this album before sending (metadata only, "Not checked yet") | Has | Step 5 "Check this album" queries `/api/import/known` without creating a batch or sending bytes. |
@@ -99,6 +100,10 @@ The Selection object holds the choices of one review.
 - Nothing starts selected.
 - Takeout rules. Each distinct label (ignoring case) has a rule: "No rule", "Keep out", "Include · member", or "Only together with others · member" (members are grouped by `group`: Family, Relatives, Friends, Pets, defaulting from `kind` on older servers). A photo whose labels include any "Keep out" label is excluded entirely, even when another label on it is included. A photo whose only included people are marked "Only together with others" is kept out unless another distinct included member (including a named pet) is also on the photo. Any other photo with at least one mapped label is selected with those members. A photo with no mapped label is not selected. The member list marks "(match)" where the label equals the member's name or an alias, ignoring case.
 - Applying rules (pressing "Review photos" after a change) clears every earlier choice, including manual tagging on the Review step. The page says "Changing rules resets manual edits."
+- Included people per photo. "At least one" is the start. "At least two" needs two different included members, or one and an included pet. Several labels of one member count once. Photos with fewer people stay on this PC. The Review and Send steps count them, "Show examples" shows some, and their tags come back when the rule goes back to "At least one".
+  - Photos without names: the app sends them only when the album advertises `minimumMembers`. It then opens each batch with `minimumMembers: 2`, and the album applies the rule after recognition. An older album gets none of them, and the window says so.
+  - An unfinished batch keeps the rule it was opened with. After a change of the rule, photos without names go into a new batch, and an unfinished video starts again.
+  - The saved state of an album with this rule has version 3. An older app refuses to read it, because it would send photos with one person.
 - Manual tags. On the Review step the person checks photos on the current page, ticks members, and presses "Apply to checked". This replaces the tags of those photos. A photo needs at least one member, and manual folders pass through the same "Only together with others" rule (if a photo has only one person marked "Only together with others", it is skipped until another member is added or the rule is changed). Excluded photos cannot be tagged. "Remove checked" unselects them.
 - Each page shows 24 photos. Checks apply to the current page only. "Check page" ticks all on the page and "Clear checks" clears them. "Review import" is refused while any check mark is set ("Apply or clear the checkmarks on this page first.").
 - Filter: "All available", "Selected only", "Not selected". The search box matches the relative path.
@@ -133,7 +138,7 @@ Until every page of the reply arrives, previous imports stay "Not checked yet". 
 |---|---|
 | `GET /api/import/info`, `GET /api/uploads/status` | Nothing |
 | `POST /api/import/known` | `source` (`google-takeout` or `windows-folder`), a library ID, and for each selected photo an opaque ID and the file's modified time. Up to 2,000 per request |
-| `POST /api/import/batches` | `source` and the library ID |
+| `POST /api/import/batches` | `source` and the library ID; `minimumMembers: 2` for "At least two" when the album supports it |
 | `POST /api/uploads/batches/<batch>/files` | The original file bytes. Headers: `X-Upload-Id` and `X-Source-Id` (the opaque ID), `X-Source-Rev` (modified time, UTC), `X-File-Name` (opaque ID plus extension), `X-Taken-At` (when known), `X-Location` (Takeout location, when known) |
 | `POST /api/import/batches/<batch>/queue`, `POST /api/import/runs/status` | Background handoff choices (`run`, `photos`, including `recognize: true` for explicitly unlabelled items) and run sealing / five-stage progress polling when `backgroundImport` is true |
 | `GET /api/uploads/batches/<batch>` | Batch state and final file receipts |
@@ -240,6 +245,7 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | `windows/Import/AlbumClient.cs` | `AlbumClient` (`Origin`, `Connect`, `Compare`, `Send`, `SendWithState`, `Upload`), `Summary` |
 | `windows/Desktop/MainWindow.xaml`, `MainWindow.xaml.cs` | The window, steps, `NextClick`, `ProfileKey` |
 | `windows/Desktop/Review.cs` | Label list, review cards, tagging, zones, thumbnails |
+| `windows/Desktop/Rules.cs` | "Included people per photo" and the report of photos left out |
 | `windows/Desktop/Strings.cs` | Full English and Ukrainian window strings and error/progress translations |
 | `windows/Desktop/UiSelfCheck.cs` | Automated WPF UI verification mode (`--verify-ui`) driving real controls via `ButtonAutomationPeer` |
 | `windows/Checks/DesktopUiCheck.cs` | Launches real `OurDays.exe` against a loopback album on Windows: all 5 steps, mid-import close, resume, repeat and Ukrainian UI |
@@ -250,6 +256,7 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | Check | How to run | Covers |
 |---|---|---|
 | `windows/Checks` | `dotnet run --project windows/Checks` (set `TMPDIR=/private/tmp` on a Mac) | Address rules, sidecar name variants, ties, ignored files, counts without names, time zone and daylight saving, joint veto, private by default, persistent resume (P1), resilience (P2), EXIF start-date filter (P3), optional sender picker (E3), album identity & restore generation (H5), and on Windows the real WPF window walk-through with mid-import close, resume, repeat and Ukrainian UI (P4) |
+| `windows/Checks/MinimumChecks.cs` | runs with `windows/Checks` | "At least two": labels, tags, photos without names, saved state, batches and videos after a change of the rule |
 | `windows/Checks/VideoChecks.cs` | runs with `windows/Checks` | Videos: length and camera day, damaged files, folders and Takeout in ZIP parts, pieces, lost answers, going on after a stop, refusals, the background queue |
 | `windows/check_service.py` | `python3 windows/check_service.py` | Both sources against a disposable real album on loopback: originals, dates, tags, and a repeat import |
 | `windows/check_ui.py` | `python windows/check_ui.py` (on Windows) | Real WPF desktop window end-to-end against a disposable real album service: all 5 steps, mid-import window close, Resume import, final counts/people, and repeat run sending nothing again |

@@ -75,6 +75,7 @@ public sealed partial class AlbumClient
             throw new ImportProblem("The album or its members changed. Reconnect and review your choices.");
         if (chosen.Any(c => c.Recognize) && !album.Info.UnlabelledImport)
             throw new ImportProblem("Update the album server to import videos without names. No videos sent.");
+        if (review.BatchMinimum != null && !album.Info.MinimumMembers && chosen.Any(c => c.Recognize)) throw Selection.NeedsMinimum();
 
         var sender = new VideoSender(this, album, limits, review, library.LibraryId(localKey), store, progress, pollInterval ?? TimeSpan.FromSeconds(2), stop);
         return await sender.Run(chosen, runProgress).ConfigureAwait(false);
@@ -89,6 +90,7 @@ public sealed partial class AlbumClient
     {
         private readonly Uri url = album.Address;
         private readonly string source = review.Library.Source;
+        private readonly int? minimum = album.Info.MinimumMembers ? review.BatchMinimum : null;
         private SavedVideos saved = store.LoadVideos(album, libraryId);
         private VideoProgress at = new(VideoStep.Checking, 0, 0);
         private byte[] buffer = [];
@@ -157,12 +159,14 @@ public sealed partial class AlbumClient
             return (known, refused);
         }
 
-        // A video that was on its way and is no longer chosen, or has changed since: the album can delete its part.
+        // A video that was on its way and is no longer chosen, or has changed since: the album can delete its part. The rule for
+        // two people belongs to the batch, so after a change of it a video starts again.
         private async Task GiveUp(Item[] items, HashSet<string> known)
         {
             foreach (var old in saved.Transfers)
             {
-                if (items.Any(i => i.Id == old.Id && i.Choice.Photo.Revision == old.Revision && i.Choice.Photo.Bytes == old.Bytes) && !known.Contains(old.Id)) continue;
+                if (items.Any(i => i.Id == old.Id && i.Choice.Photo.Revision == old.Revision && i.Choice.Photo.Bytes == old.Bytes)
+                    && old.MinimumMembers == minimum && !known.Contains(old.Id)) continue;
                 if (old is { Batch: { } batch, Video: { } video, Sent: false })
                     await Ask($"api/import/batches/{batch}/videos/{video}/cancel", () => Body(new { })).ConfigureAwait(false);
                 Forget(old);
@@ -202,7 +206,7 @@ public sealed partial class AlbumClient
             {
                 Report(VideoStep.Preparing, 0, photo.Bytes);
                 var (sha, seconds) = await file.Describe().ConfigureAwait(false);
-                video = new(item.Id, photo.Revision, photo.Bytes, NewClient(), sha, seconds);
+                video = new(item.Id, photo.Revision, photo.Bytes, NewClient(), sha, seconds, MinimumMembers: minimum);
                 Save(video);
             }
             for (int attempt = 0; ; attempt++)
@@ -213,6 +217,7 @@ public sealed partial class AlbumClient
                     {
                         var fields = new Dictionary<string, object?> { ["source"] = source, ["library"] = libraryId, ["media"] = "video" };
                         if (album.Info.RecordsSenders && !string.IsNullOrWhiteSpace(review.SenderId)) fields["sender"] = review.SenderId;
+                        if (minimum != null) fields["minimumMembers"] = minimum;
                         var batch = await Post<Batch>("api/import/batches", fields, HttpStatusCode.Created).ConfigureAwait(false);
                         if (!Hex(batch.Id)) throw Unexpected();
                         Save(video = video with { Batch = batch.Id });

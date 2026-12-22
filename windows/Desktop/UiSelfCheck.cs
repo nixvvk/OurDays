@@ -142,6 +142,14 @@ internal static class UiSelfCheck
             {
                 ConfigurePeopleRules(window, keepOutLabel);
             }
+            if (mode == "full")
+            {
+                window.MinimumPicker.SelectedIndex = 1;
+                Check(activeSelection.Minimum == 2 && window.MinimumHint.Visibility == Visibility.Visible, "Expected the rule for two people and its hint");
+                window.MinimumPicker.SelectedIndex = 0;
+                Check(activeSelection.Minimum == 1 && window.MinimumHint.Visibility == Visibility.Collapsed, "Expected the rule for one person without a hint");
+                steps.Add("step-2-minimum-picked");
+            }
             if (mode == "dark-theme")
             {
                 window.CreateMemberPanel.Visibility = Visibility.Visible;

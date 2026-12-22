@@ -97,6 +97,8 @@ internal static class Strings
                 "Точне порівняння за контрольною сумою фото недоступне на цьому з’єднанні. Точне число збігів до надсилання невідоме.",
             "Update the album server to import photos without names. No photos sent." =>
                 "Спочатку оновіть сервер альбому для імпорту без імен. Фото не надіслано.",
+            "This album cannot apply “At least two” to photos and videos without names. Update the album, or choose “At least one”. Nothing was sent." =>
+                "Цей альбом не може застосувати правило «Принаймні дві» до фото й відео без імен. Оновіть альбом або виберіть «Принаймні одна». Нічого не надіслано.",
             "Adding family members requires an HTTPS album connection." =>
                 "Додавання членів сім’ї потребує з’єднання HTTPS з альбомом.",
             "This album does not support adding family members from the import app yet." =>
@@ -196,6 +198,9 @@ internal static class Strings
         w.ApplyCheckedButton.Content = "Застосувати до позначених";
         w.ApplyUnlabelledButton.Content = "Надіслати позначені без імен";
         w.RemoveCheckedButton.Content = "Зняти позначені";
+        w.MinimumLabel.Text = "Скільки вибраних людей має бути на фото";
+        w.MinimumOneItem.Content = "Принаймні одна";
+        w.MinimumTwoItem.Content = "Принаймні дві";
         w.IncludeUnlabelledCheck.Content = "Додати фото без імен";
         w.UnlabelledHint.Text = "Альбом перевірить ці фото приватно. Підтверджене ім’я або перевірений збіг обличчя додасть їх до альбому; решта чекатимуть у розділі сортування.";
         w.CreateMemberExpander.Header = "Додати члена сім’ї або улюбленця в альбом";

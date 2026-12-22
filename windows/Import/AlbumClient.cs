@@ -949,6 +949,7 @@ public sealed partial class AlbumClient : IDisposable
             throw new ImportProblem("The album or its members changed. Reconnect and review your choices.");
         if (review.UnlabelledSelectedCount > 0 && (!review.Album.Info.UnlabelledImport || !current.Info.UnlabelledImport))
             throw new ImportProblem("Update the album server to import photos without names. No photos sent.");
+        if (review.UnlabelledSelectedCount > 0 && review.BatchMinimum != null && !current.Info.MinimumMembers) throw Selection.NeedsMinimum();
         return current;
     }
 
@@ -1355,6 +1356,7 @@ public sealed partial class AlbumClient : IDisposable
             payload["sender"] = sel.SenderId;
         if (sel.Scans is { } scans && sel.Album.Info.Scans)
             payload["scans"] = new { year = scans.Year, folder = scans.Folder };
+        if (sel.BatchMinimum is { } minimum) payload["minimumMembers"] = minimum;
         return Body(payload);
     }
 
@@ -1392,6 +1394,7 @@ public sealed partial class AlbumClient : IDisposable
                 || currentChoice.Recognize != item.Recognize
                 || !currentChoice.Members.SequenceEqual(item.Members)
                 || item.Members.Any(id => !validMembers.Contains(id))
+                || (item.Recognize && pending.MinimumMembers != review.BatchMinimum)      // a batch keeps the rule it was opened with
                 || (item.Recognize && (item.Members.Length != 0 || fresh.Data.People.Length != 0 || !review.Album.Info.UnlabelledImport))
                 || review.DateHint(fresh) != item.DateHint)
             {
@@ -1424,7 +1427,7 @@ public sealed partial class AlbumClient : IDisposable
 
     private static PendingBatch BuildPending(
         string batchId, string source, string libraryId, string root, IReadOnlyList<Item> items,
-        IEnumerable<string> acknowledged, IEnumerable<string>? allowedSourceIds = null, IEnumerable<string>? skippedIds = null) =>
+        IEnumerable<string> acknowledged, IEnumerable<string>? allowedSourceIds = null, IEnumerable<string>? skippedIds = null, int? minimum = null) =>
         new(
             batchId,
             source,
@@ -1435,7 +1438,8 @@ public sealed partial class AlbumClient : IDisposable
                 [.. i.Choice.Members], i.DateHint, i.Choice.Photo.Data.Location, [.. i.Choice.Photo.Data.People], i.Choice.Recognize)).ToArray(),
             acknowledged.Distinct(StringComparer.Ordinal).ToArray(),
             allowedSourceIds?.Distinct(StringComparer.Ordinal).ToArray(),
-            skippedIds?.Distinct(StringComparer.Ordinal).ToArray());
+            skippedIds?.Distinct(StringComparer.Ordinal).ToArray(),
+            minimum);
 
     private static string ChoiceSignature(IEnumerable<string> members, bool recognize, string? dateHint) =>
         string.Join(",", members.OrderBy(m => m, StringComparer.Ordinal)) + "|" + (recognize ? "1" : "0") + "|" + (dateHint ?? "");
@@ -1712,7 +1716,7 @@ public sealed partial class AlbumClient : IDisposable
                                         RandomNumberGenerator.GetHexString(32, lowercase: true),
                                         source, key, review.Library.Root, [], []);
                                     var resumedPending = BuildPending(pending.BatchId, source, key, review.Library.Root, keepItems,
-                                        readyToFinish.Select(i => i.Id), pendingAllowedIds, batchSkippedIds);
+                                        readyToFinish.Select(i => i.Id), pendingAllowedIds, batchSkippedIds, pending.MinimumMembers);
                                     SaveCheckpoint(resumedPending, activeDelivery, updateDelivery: true);
                                     if (!await TryEnqueueBatch(url, pending.BatchId, activeDelivery.Run, readyToFinish, review,
                                         allowAlreadySealed: activeDelivery.Sent.Length > 0, activeDelivery.Sent.Length, progress, stop).ConfigureAwait(false))
@@ -1894,7 +1898,7 @@ public sealed partial class AlbumClient : IDisposable
                 BatchCreateBody(source, key, review), HttpStatusCode.Created, stop), progress, stop);
             if (!Regex.IsMatch(created.Id, @"\A[a-f0-9]{32}\z")) throw Unexpected();
             string batch = created.Id;
-            SaveCheckpoint(BuildPending(batch, source, key, review.Library.Root, items, [], remainingAllowed));
+            SaveCheckpoint(BuildPending(batch, source, key, review.Library.Root, items, [], remainingAllowed, minimum: review.BatchMinimum));
 
             var endpoint = new Uri(url, $"api/uploads/batches/{batch}");
             var readyToFinish = new List<Item>();
@@ -1922,7 +1926,7 @@ public sealed partial class AlbumClient : IDisposable
                         RandomNumberGenerator.GetHexString(32, lowercase: true),
                         source, key, review.Library.Root, [], []);
                     var handoffBatchPending = BuildPending(batch, source, key, review.Library.Root, items,
-                        readyToFinish.Select(i => i.Id), remainingAllowed, batchSkippedIds);
+                        readyToFinish.Select(i => i.Id), remainingAllowed, batchSkippedIds, review.BatchMinimum);
                     SaveCheckpoint(handoffBatchPending, activeDelivery, updateDelivery: true);
                     progress?.Report($"Handing batch {b + 1:N0} of {batches.Length:N0} to the album queue…");
                     if (!await TryEnqueueBatch(url, batch, activeDelivery.Run, readyToFinish, review,
@@ -2013,7 +2017,7 @@ public sealed partial class AlbumClient : IDisposable
         foreach (var items in pending.Chunk(Math.Min(100, review.Album.Limits.MaxBatch)))
         {
             stop.ThrowIfCancellationRequested();
-            string signature = Library.Digest(url.AbsoluteUri + JsonSerializer.Serialize(items));
+            string signature = Library.Digest(url.AbsoluteUri + review.BatchMinimum + JsonSerializer.Serialize(items));
             if (!unfinished.TryGetValue(signature, out var batch))
             {
                 var created = await CheckedRequest<Batch>(new(url, "api/import/batches"),

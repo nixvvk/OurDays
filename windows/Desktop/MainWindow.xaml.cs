@@ -356,19 +356,9 @@ public partial class MainWindow : Window
                         $"{items.Sum(p => p.Bytes) / 1048576d:N1} MB before duplicate checks\n",
                         $"{items.Sum(p => p.Bytes) / 1048576d:N1} МБ до перевірки дублікатів\n") +
                         string.Join("\n", breakdownLines);
-                    if (s.SkippedAlone > 0)
-                    {
-                        var names = s.AloneOnlyMemberNames();
-                        string who = names.Length > 0 ? $" ({string.Join(", ", names)})" : "";
-                        AloneStatus.Text = Strings.T(
-                            $"Skipped {s.SkippedAlone:N0}: only one selected member recognised{who}. Check skipped photos on this PC.",
-                            $"Пропущено {s.SkippedAlone:N0}: упізнано лише одного вибраного учасника{who}. Перевірте пропущені фото на цьому ПК.");
-                        AloneBanner.Visibility = Visibility.Visible;
-                    }
-                    else
-                    {
-                        AloneBanner.Visibility = Visibility.Collapsed;
-                    }
+                    AloneStatus.Text = LeftOutReport();
+                    AloneBanner.Visibility = AloneStatus.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                    ShowAloneExamples.Visibility = s.SkippedAlone + s.SkippedFew > 0 ? Visibility.Visible : Visibility.Collapsed;
                     Warning.Text = (s.Album.Address.Scheme == "http"
                         ? Strings.T("HTTP is unencrypted on your network. ", "HTTP передає дані мережею без шифрування. ")
                         : "") +
@@ -1209,6 +1199,7 @@ public partial class MainWindow : Window
 
     private void SyncUnlabelledControls()
     {
+        SyncMinimumControls();
         syncingUnlabelled = true;
         try
         {
@@ -1247,6 +1238,7 @@ public partial class MainWindow : Window
         if (syncingUnlabelled || selection == null || !selection.Album.Info.UnlabelledImport) return;
         selection.SetIncludeUnlabelled(IncludeUnlabelledCheck.IsChecked == true);
         UpdateUnlabelledFaceWarning();
+        UpdateMinimumNotes();
         rulesChanged = true;
         SaveChoices();
     }
