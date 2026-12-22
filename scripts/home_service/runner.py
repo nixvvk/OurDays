@@ -120,6 +120,9 @@ def first_administrator(admin, name, password):
 
 
 def run():
+    if sys.argv[1:2] == ["--restore"]:      # before anything is registered: fill the new album from a backup, or leave it empty
+        import restore
+        raise SystemExit(restore.main(sys.argv[2], load("config.json")["folder"]))
     readers.activate()
     config = load("config.json")
     folder = Path(config.pop("folder"))

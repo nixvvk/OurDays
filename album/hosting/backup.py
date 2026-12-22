@@ -54,6 +54,7 @@ site/assets/     the album files of the first archive
 
 The short way, for the home setup: this puts the backup into a new, empty album and checks it on the way.
    From album/ run python home_album.py --restore "/path/to/album-backup" --folder "/path/to/a new folder"
+   With the automatic start: python3 scripts/album-service.py install --restore "/path/to/album-backup"
    In Docker: docker compose run --rm album --restore /data/backup
 
 To restore by hand, for a managed server or an older backup:

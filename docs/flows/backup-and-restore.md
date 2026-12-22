@@ -207,6 +207,7 @@ For a home album, into a new, empty album folder:
 | Where | Command |
 |---|---|
 | Without Docker, from `album/` | `.venv/bin/python home_album.py --restore BACKUP` (add `--folder DIR` for another album folder than `OurDaysAlbum`) |
+| With the [automatic start](../Home-service.md#restore-a-backup), instead of the usual installation | `python3 scripts/album-service.py install --restore BACKUP` |
 | [In Docker](../reference/commands.md#albumcontainerpy-dockerfile-and-composeyaml), before the first `docker compose up` | `docker compose run --rm album --restore /data/backup` |
 
 `BACKUP` is the backup folder chosen on the admin page, or `album-backup` inside it. The command:
@@ -214,13 +215,13 @@ For a home album, into a new, empty album folder:
 1. stops when the album folder holds anything, and changes nothing;
 2. copies the backup into the hidden folder `.restoring` of the new album, and checks the copy against the marker, like `restore_check.py`. It opens the copy once as an album and compares the counts and the visible and hidden photos;
 3. puts the photos in place and then, as the last step, the database. An album without a database does not start, so a stop at any moment leaves no half album. Run the same command again: it removes what the stopped one left, and begins anew;
-4. says how many photos and events came back, and how to start the album.
+4. says how many photos and events came back, and how to start the album. With the automatic start the album then starts by itself.
 
 The new disk needs room for the whole backup. The backup is only read. **The restored album has no backup folder**, so it writes nothing into the old backup by itself. When everything looks right, choose the folder again on the admin page. It may be the same one: the album recognises its own backup and continues it.
 
-After the start, administrators sign in with their old passwords. An album that used HTTPS needs `--https` again (`OURDAYS_HTTPS=1` in Docker) and gets a new certificate, which every device has to trust. If this computer has its own `config/family.json`, the album uses that file and not the settings of the backup; the command says so.
+After the start, administrators sign in with their old passwords. An album that used HTTPS needs `--https` again (`OURDAYS_HTTPS=1` in Docker) and gets a new certificate, which every device has to trust. If this computer has its own `config/family.json`, the album uses that file and not the settings of the backup; the command says so. The automatic start always takes the settings of the backup.
 
-The command does not restore a [managed server](../../album/hosting/README.md), an album of the [automatic start](../Home-service.md), or a backup from before the marker had a version. For those, restore by hand.
+The command does not restore a [managed server](../../album/hosting/README.md) or a backup from before the marker had a version. For those, restore by hand.
 
 ### By hand
 
