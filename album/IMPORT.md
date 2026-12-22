@@ -186,7 +186,7 @@ Homes and distances come from the family settings, stored in the service with `s
 
 ## Videos
 
-**Built, but not announced yet.** The album refuses all of this with code `off` until it also checks the pictures of a video for private things. An app sends videos only when `GET /api/import/info` has the field `video`. An older album refuses unknown fields.
+**Built, but not announced yet.** The album refuses all of this with code `off` until an administrator can review the videos that the album holds. An app sends videos only when `GET /api/import/info` has the field `video`. An older album refuses unknown fields.
 
 ```json
 "video": {"version": 1, "maxBytes": 4294967296, "maxBatch": 20, "chunkBytes": 8388608,
@@ -252,7 +252,9 @@ The album compares the whole file with `sha256` in the background, one video at 
 | `receiving` | Bytes are missing. `offset` says how many arrived. |
 | `received` | All bytes arrived. The check of the whole file is next. |
 | `queued` | The file is right. It waits for the next step. New photos go first. |
-| `processing` | The album makes the poster and the copy for watching. This can take longer than the video itself. |
+| `processing` | The album makes the poster and the copy for watching, or checks the pictures for private things and documents. This can take longer than the video itself. |
+| `ready` | Every check has passed. |
+| `similar`, `document` | Held for an administrator, as for photos. |
 | `duplicate`, `removed` | As for photos. The same video can also be added or deleted while this one is on its way. |
 | `error` | `code` says what to do, `reason` is a sentence. |
 

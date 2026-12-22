@@ -33,6 +33,7 @@ class VideoAlbum(unittest.TestCase):
         (self.web / 'assets/manifest.json').write_text(json.dumps({'schema': 2, 'years': []}), encoding='utf-8')
         # These tests send random bytes, so nothing here may ask FFmpeg about them. See test_video_copies.py.
         self.enterContext(patch.object(videos.Videos, 'make_next', lambda self: False))
+        self.enterContext(patch.object(videos.Videos, 'look_next', lambda self: False))      # see test_video_frames.py
         self.enterContext(patch.object(videos.Videos, 'tools', staticmethod(lambda: {'state': 'ready'})))
         self.server = None
         self.addCleanup(self.stop)

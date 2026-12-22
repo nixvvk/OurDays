@@ -20,12 +20,13 @@ import time
 import uuid
 
 try:
-    from . import error_log, ffmpeg_tools, ranges, video_copies
+    from . import error_log, ffmpeg_tools, ranges, video_copies, video_frames
 except ImportError:
     import error_log
     import ffmpeg_tools
     import ranges
     import video_copies
+    import video_frames
 
 MAX_BYTES = 4 * 1024 ** 3               # one video; `video.maxBytes` in the settings table replaces it
 MAX_BATCH = 20
@@ -48,7 +49,7 @@ WAITING = ('receiving', 'received', 'queued', 'processing')
 WAITING_SQL = "('" + "','".join(WAITING) + "')"
 # Two reasons to delete a video that no batch has placed: an administrator discarded the import, or the app gave it up.
 DISCARDED = "status='receiving' AND batch IN (SELECT id FROM upload_batches WHERE json_extract(payload,'$.discarded'))"
-ABANDONED = """status IN ('received','queued') AND batch IN (SELECT id FROM upload_batches b WHERE published=0
+ABANDONED = """status IN ('received','queued','ready') AND batch IN (SELECT id FROM upload_batches b WHERE published=0
     AND NOT EXISTS(SELECT 1 FROM import_dispatch WHERE batch=b.id) AND (SELECT max(touched) FROM video_files WHERE batch=b.id)<?)"""
 # What the sender of a video reads. After the first two it can send the same file again.
 REASONS = {'checksum': 'The video that arrived is not the one that was sent. Send it again.',
@@ -137,7 +138,7 @@ class Videos:
 
     def __init__(self, uploads):
         self.uploads = uploads              # the UploadStore: its database and folder
-        self.enabled = False                # until the album also checks the pictures of a video for private things
+        self.enabled = False                # until an administrator can also review the videos that the check holds
         self.guard = threading.Lock()
         self.turns = {}                     # video id -> [lock, the request that may write now]
         self.wake = threading.Event()       # a file has arrived in full
@@ -485,7 +486,7 @@ class Videos:
                 if time.monotonic() >= tidy:
                     tidy = time.monotonic() + 3600
                     self.expire()
-                if self.check_next() or self.make_next():
+                if self.check_next() or self.look_next() or self.make_next():
                     continue
             except Exception as error:
                 error_log.report(error)
@@ -551,19 +552,23 @@ class Videos:
     def keep_original(self, ident):
         os.replace(self.path(ident), self.uploads.root / 'originals' / f'{ident}.{video_copies.container(self.path(ident))}')
 
+    def photos_wait(self):
+        with closing(self.uploads.connect()) as db:
+            return bool(db.execute("SELECT 1 FROM upload_files WHERE status IN ('queued','processing')").fetchone())
+
     def next_to_make(self):
         """New photos go first. A second copy of the same bytes waits: when the first one is settled, it needs no work."""
+        if self.photos_wait():
+            return None
         with closing(self.uploads.connect()) as db:
-            if db.execute("SELECT 1 FROM upload_files WHERE status IN ('queued','processing')").fetchone():
-                return None
             rows = db.execute("""SELECT * FROM video_files v WHERE status IN ('queued','processing') AND json_extract(details,'$.made') IS NULL
                 AND NOT EXISTS(SELECT 1 FROM video_files e WHERE e.sha256=v.sha256 AND e.size=v.size AND e.rowid<v.rowid
                 AND e.status IN ('queued','processing')) ORDER BY rowid""").fetchall()
         return next((row for row in rows if self.postponed.get(row['id'], (0, 0))[1] <= time.monotonic()), None)
 
     def make_next(self):
-        """Make what the album needs of one video. It stays `queued` and hidden afterwards: the check of its pictures
-        for private things has to follow. Returns whether there was one to make."""
+        """Make what the album needs of one video. It stays `queued` and hidden until `look_next` has checked its
+        pictures. Returns whether there was one to make."""
         row = self.next_to_make()
         if not row:
             return False
@@ -617,6 +622,122 @@ class Videos:
             return
         with closing(self.uploads.connect()) as db, db:
             db.execute("UPDATE video_files SET status='queued' WHERE id=? AND status='processing'", (ident,))
+
+    # --- the check of its pictures -----------------------------------------------------------------------------------
+
+    def look_next(self):
+        """Check the pictures of one video for private things and documents. After each picture the place is written down,
+        so a stop costs one picture. New photos go first. Returns whether there was one to check."""
+        if not self.uploads.index_ready or self.photos_wait():
+            return False
+        with closing(self.uploads.connect()) as db:
+            rows = db.execute("""SELECT * FROM video_files WHERE status IN ('queued','processing')
+                AND json_extract(details,'$.made')=1 ORDER BY rowid""").fetchall()
+        row = next((row for row in rows if self.postponed.get(row['id'], (0, 0))[1] <= time.monotonic()), None)
+        if not row:
+            return False
+        ident = row['id']
+        if self.tools()['state'] == 'missing':
+            self.postponed[ident] = [self.postponed.get(ident, (0, 0))[0], time.monotonic() + 600]
+            return True
+        with closing(self.uploads.connect()) as db, db:
+            db.execute("UPDATE video_files SET status='processing' WHERE id=? AND status='queued'", (ident,))
+        work = self.uploads.root / 'video' / f'.work-{ident}'
+        try:
+            shutil.rmtree(work, ignore_errors=True)
+            work.mkdir()
+            details = json.loads(row['details'])
+            if self.look(ident, details, work / 'frame.jpg'):
+                self.decide(ident, details['look']['found'])
+                self.postponed.pop(ident, None)
+                return True
+        except video_copies.Stopped:
+            pass
+        except Exception as error:          # says nothing about the video, so it waits as long as it takes
+            error_log.report(error)
+            self.postponed[ident] = [self.postponed.get(ident, (0, 0))[0], time.monotonic() + 600]
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        with closing(self.uploads.connect()) as db, db:
+            db.execute("UPDATE video_files SET status='queued' WHERE id=? AND status='processing'", (ident,))
+        return True
+
+    def look(self, ident, details, frame):
+        """Go on with the pictures of one video. Returns True when all are checked, and False when something else goes
+        first or a check cannot run now."""
+        ffmpeg, play, stop = self.tools().get('ffmpeg'), self.target(ident, 'play'), self.uploads.stop
+        if not play.is_file():
+            self.settle(ident, 'processing', 'storage')
+            return False
+        look = details.get('look')
+        if not look:
+            look = details['look'] = {'found': [], 'next': 0}
+            try:
+                look['times'] = video_frames.moments(details['seconds'], video_frames.changes(ffmpeg, play, details['seconds'], stop))
+            except video_copies.Failed as error:
+                if not self.give_up(ident, look, error):
+                    return False
+                look['found'].append({'at': 0, 'why': ['unavailable']})
+                look['times'] = video_frames.moments(details['seconds'], [])
+        while look['next'] < len(look['times']):
+            if self.photos_wait():
+                return False
+            at = look['times'][look['next']]
+            try:
+                video_frames.picture(ffmpeg, play, at, frame, stop)
+                why = self.judge(frame)
+            except (video_frames.Unavailable, video_copies.Failed) as error:
+                if not self.give_up(ident, look, error):
+                    return False
+                why = ['unavailable']
+            if why:
+                look['found'].append({'at': at, 'why': why})
+            look['next'] += 1
+            self.postponed.pop(ident, None)
+            with closing(self.uploads.connect()) as db, db:
+                if not db.execute("UPDATE video_files SET details=? WHERE id=? AND status='processing'", (json.dumps(details), ident)).rowcount:
+                    return False            # deleted in the meantime
+        return True
+
+    def judge(self, frame):
+        """One picture at a time on this computer, together with the photos and the other models."""
+        while not self.uploads.model_slot.acquire(timeout=1):
+            if self.uploads.stop.is_set():
+                raise video_copies.Stopped
+        try:
+            return video_frames.reasons(self.uploads, frame)
+        finally:
+            self.uploads.model_slot.release()
+
+    def give_up(self, ident, look, error):
+        """A picture could not be checked. Try again later, as long as the checks do not work at all. When only this
+        picture fails, an administrator has to look: then the answer is True."""
+        error_log.report(error)
+        tries = self.postponed.get(ident, (0, 0))[0] + 1
+        known = any('unavailable' in item['why'] for item in look['found'])
+        with self.uploads.model_slot:
+            if (known or tries >= MAKE_TRIES) and video_frames.readers_work(self.uploads):
+                return True
+        self.postponed[ident] = [tries, time.monotonic() + min(600, 30 * 2 ** tries)]
+        return False
+
+    def decide(self, ident, found):
+        """All pictures are checked. One that would hold a photo holds the video."""
+        why = {reason for item in found for reason in item['why']}
+        with closing(self.uploads.connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute("SELECT * FROM video_files WHERE id=? AND status='processing'", (ident,)).fetchone()
+            if not row:
+                return
+            details = json.loads(row['details'])
+            details['frames'] = len(details.pop('look')['times'])
+            status, more = self.known_copy(db, row)         # the same video may have been added or removed since
+            if not status:
+                more = {'privacy': 'hold' if 'private' in why else 'unavailable' if 'unavailable' in why else 'clear', **({'found': found} if found else {})}
+                status = 'document' if why & {'document', 'screenshot'} else 'similar' if why or not details.get('date') else 'ready'
+            db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', (status, json.dumps({**details, **more}), ident))
+        if status in ('duplicate', 'removed'):
+            self.remove_files(ident)
 
     # --- what pages get ----------------------------------------------------------------------------------------------
 
