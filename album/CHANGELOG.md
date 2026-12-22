@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Preview 4.4 for the album and both import apps
+- **What:** The album, the Windows app and the Mac build report Preview 4.4. The known limits name it and say what Docker cannot check. The release script can take the Windows ZIP that GitHub built from the same commit. The roadmap says what was released.
+- **Why:** The owner decided to release "Easy start" with unsigned apps. Videos stayed out: they need a newer database version.
+- **Checked:** the release itself: updates from 4.3.1 and back on an invented album, a trial on the owner's album, and the downloads against their checksums. **Not checked:** the Windows app by hand, Docker Desktop.
+- **Requested by:** owner. **Done by:** Claude.
+- **Deployed:** Preview 4.4, 22 December 2026.
+
 ## 2026-12-22 — Videos go into events
 - **What:** A finished import puts its videos into events by the rules for photos: the week at home, the trip, or a new event. A video that an administrator allows later goes there by itself, and Undo takes it out again. "Hide everything from this import" includes videos. Videos are still switched off, so no app sends them yet.
 - **Why:** The last step before families can import videos.
@@ -107,252 +114,252 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why:** Most families without Docker use the automatic start, and after a broken computer they had to restore by hand.
 - **Checked:** a restore after a failed download, a damaged photo, Ctrl+C and a refused registration, with a made-up backup. GitHub's rehearsal also restores one with a real startup job on a fresh Mac and on Linux. **Not checked:** Windows by hand, and HTTPS to the end.
 - **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude. The rehearsal on GitHub by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — A guide for the album in Docker
 - **What:** One page for a family: the first start, the other devices at home, backup, update, going back, a restore or a move to another computer, and common problems. The backup folder is now a line in `.env`, so nobody changes `compose.yaml`.
 - **Why:** Docker was described only in the reference, and a changed `compose.yaml` could stop the next update.
 - **Checked:** the steps in real Docker in Linux on a Mac, with a made-up album. **Not checked:** Docker Desktop, Proxmox, a Windows path, and going back to an older version.
 - **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — One command restores a backup
 - **What:** `home_album.py --restore BACKUP`, in Docker `docker compose run --rm album --restore /data/backup`, puts a backup into a new, empty album. It checks the copy against the backup's own record, opens it once, and moves the database into place last. The backup is only read, and the restored album has no backup folder until an administrator chooses one.
 - **Why:** A restore was a page of copying by hand, at the worst moment for a family.
 - **Checked:** backups made by Preview 4.3.1, an album of 20,000 made-up photos (18 seconds on a Mac), six kinds of damage, a stop in the middle, and a restore in Docker. **Not checked:** Windows by hand, and a disk that is really full. An album with the automatic start still has to be restored by hand.
 - **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — GitHub tries the album in Docker on Intel and ARM
 - **What:** A new check starts the previous version with `docker compose up`, adds made-up photos, backs up, updates to the new version and restores into an empty album. It also tries another port, HTTPS, and on Linux the computer's own network, where a caller with a public address must be refused.
 - **Why:** An update or a restore that loses photos must not reach a family. Docker runs on two kinds of processors, and we had tried only one.
 - **Checked:** the first version of the check passed on GitHub's Intel and ARM machines, and the whole check passed in Linux on a Mac. When the restore left out the pictures on purpose, the check failed. **Not checked:** Docker Desktop on a Mac or Windows.
 - **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — GitHub can build the Windows app, and a code signing policy
 - **What:** A workflow, started by hand with a release tag, builds the Windows ZIP on GitHub's machine, checks the program's name and version, and records the commit. A new page says who signs which app and how. The guide of the Windows app says how to remove it. The licence note now says that a few parts of .NET inside the program are not open source.
 - **Why:** SignPath Foundation signs only builds that can be traced to the public source, and asks for such a page.
 - **Checked:** GitHub built the ZIP with the program, the licence and Microsoft's notices, and its checksum matched. The importer checks and the window walk-through passed there. **Not checked:** the ZIP on a real Windows PC, and the signing itself. No app is signed yet.
 - **Requested by:** maintainer. **Done by:** Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — An album in Docker can serve the home network
 - **What:** One line in a file `.env`, the computer's address at home, opens the album to the other devices. HTTPS and another port are one line each. On a Linux computer the album can use the computer's own network and then checks that callers are at home. Elsewhere the log and the admin page say that it cannot be sure.
 - **Why:** An album that only one computer can open is no family album. Docker hides who calls, so the album must say what it cannot check.
 - **Checked:** All album, page, service and installer tests on the exact combined result on a Mac, and the scan for private data. By od-dev in real Docker on an ARM Mac with made-up data: the home address, another port, HTTPS, wrong settings, and the Linux file inside Colima's Linux. **Not checked:** Docker Desktop, WSL, a second device at home.
 - **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — The album can run in Docker on one computer
 - **What:** `docker compose up -d` builds the image and starts an album at `http://localhost:8770`, for this computer only. The first start downloads the photo readers and shows a page meanwhile. The album opens only when the privacy check works.
 - **Why:** People who run a home server asked for Docker. It is the shortest way in for them.
 - **Checked:** All album, page, service and installer tests on the exact combined result on a Mac, and the scan for private data. With real Docker on an ARM Mac and made-up data: the first start, the setup code, a backup and its restore check, a start without a network, and one core with 1 GB of memory. **Not checked:** Docker on Linux and Windows, Docker Desktop, a real Intel computer. The home network comes with P5-K2.
 - **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — The album shows this day in earlier years
 - **What:** The first page shows a row of cards with events from the same day in earlier years, and the TV has a card that plays them. When the day has none, they look three days before and after. The people filter applies, and hidden photos stay out.
 - **Why:** A family has a reason to open the album on an ordinary day.
 - **Checked:** All album, page, service, installer and reader tests on the exact combined result on a Mac, and the scan for private data. The demo album in a browser at desktop, phone and TV size, in English and Ukrainian. Speed with 50,000 made-up photos: 0.011 seconds. **Not checked:** A real TV and a real phone.
 - **Requested by:** maintainer. **Done by:** Claude. Nobody else reviewed it.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — Administrators stay signed in through a restart
 - **What:** A sign-in lasts 12 hours, also when the album restarts. A sign-out, a new password, a removed account and a restored backup end it. "Is everything ready?" reminds 30 days before the certificate of the album ends.
 - **Why:** Every restart signed all administrators out, and an expired certificate cut a family off without a warning.
 - **Checked:** All album, page, service, installer and reader tests on the exact combined result on a Mac, and the scan for private data. A made-up album that was killed and started again: the sign-in stayed, and after a sign-out the old cookie was refused. **Not checked:** Windows by hand, and the reminder in a real browser.
 - **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — A home at 0,0 is refused
 - **What:** A home at 0,0 is refused in a new album and in "Events & trips". An album that already has one still starts.
 - **Why:** 0,0 is what stays in a settings file when nobody filled in the home. It turns nearly every photo into a trip.
 - **Checked:** All album, page, service, installer and reader tests on the exact combined result on a Mac, and the scan for private data. A new album, an existing album, the settings file and the admin route. **Not checked:** The message in a real browser.
 - **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — The automatic start can set the backup folder
 - **What:** `install --backup-folder DIR` sets the folder for automatic backups. It is checked before the questions and the downloads, and a disk that is gone at the end does not stop the finished album.
 - **Why:** A family had to remember to choose a backup folder after the installation.
 - **Checked:** All album, page, service, installer and reader tests on the exact combined result on a Mac, and the scan for private data. A complete new album with a made-up download and registration. **Not checked:** A real external disk and a real installation.
 - **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — The automatic start checks and asks before it downloads
 - **What:** The automatic start checks the computer and asks for the first administrator before it downloads anything. It can install without questions, and the reader files can be prepared in advance. With a Python version that does not fit, it names one that does and gives the command to copy.
 - **Why:** The installer downloaded for a long time and could then stop because of something it could have known at the start.
 - **Checked:** All album, page, service, installer and reader tests on the exact combined result on a Mac, and the scan for private data. The message for a wrong Python version on a real Python 3.15. **Not checked:** A real service registration, `py --list` on a real Windows computer, and a real `readers-only` download.
 - **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — A new album asks three questions after the first sign-in
 - **What:** After the first sign-in, a new album asks for its name, the people and pets, and the home town. Every question can be skipped.
 - **Why:** A new family had to find three different pages before the album knew who they are.
 - **Checked:** All album, page, service, installer and reader tests on the exact combined result on a Mac, and the scan for private data. Both languages in a browser at 375 px. **Not checked:** A real phone and other browsers. The Skip buttons, a restart in the middle, and an album that already has photos, in a real browser.
 - **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — A new album makes its first administrator with a one-time code
 - **What:** A new album shows a one-time setup code when it starts. Enter it on the admin page to make the first administrator. The terminal no longer asks for a name and password.
 - **Why:** The question in the terminal cannot work in a container, and it stopped people at the first step.
 - **Checked:** All album, page, service, installer and reader tests on the exact combined result on a Mac, and the scan for private data. Both forms in a browser at 375 px in English and Ukrainian. **Not checked:** A real phone, other browsers, and a real container.
 - **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — The README shows the TV first
 - **What:** The first screen says what Our Days is, shows the TV view of the demo, gives the three demo commands and says how the project is made. The details follow below in shorter form.
 - **Why:** A visitor saw long technical text first, and a picture of the Mac importer.
 - **Checked:** The three commands on a fresh clone on a Mac, the page as GitHub renders it, the documentation check, and the scan for private data. The picture was looked at: it shows only drawn people. **Not checked:** The commands on Windows and Linux, and the page on a phone.
 - **Requested by:** maintainer. **Done by:** Claude. Nobody else reviewed it.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — The roadmap has six milestones
 - **What:** `docs/roadmap.md` says what comes after Preview 5: first families, phone apps, TVs and other homes, and a hosted album.
 - **Why:** The issues and milestones on GitHub needed one page that explains them.
 - **Checked:** Together with the other changes of this batch: 807 album tests, 247 page tests, 40 service tests, 84 recognition tests, the fictional weekend with Chrome, 1,001 resumed uploads, the Mac build with its import and signing checks, and the documentation check. The owner's private words are not in it. **Not checked:** Dates: the page gives none.
 - **Requested by:** maintainer. **Done by:** Claude. Nobody else reviewed it.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — Large source files stop growing
 - **What:** A source file has at most 1,000 lines and 64 KB. The 15 larger ones have a ceiling of their own in `scripts/size-limits.txt`, with a little room for fixes. `check-size.py` runs on every pull request that changes source files.
 - **Why:** Reading one of the largest files costs an agent about 90,000 tokens, and two people often change the same file.
 - **Checked:** Together with the other changes of this batch: 807 album tests, 247 page tests, 40 service tests, 84 recognition tests, the fictional weekend with Chrome, 1,001 resumed uploads, the Mac build with its import and signing checks, and the documentation check. The owner's private words are not in it. **Not checked:** Nothing known.
 - **Requested by:** maintainer. **Done by:** Claude. Nobody else reviewed it.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — The demo album has nine invented years to look at
 - **What:** The demo that a person starts has 118 drawn pictures in 32 events from 2018 to 2026, with every member of the family always drawn alike. Tests keep the short set.
 - **Why:** Fifteen pictures in four events did not show what the album is for.
 - **Checked:** Together with the other changes of this batch: 807 album tests, 247 page tests, 40 service tests, 84 recognition tests, the fictional weekend with Chrome, 1,001 resumed uploads, the Mac build with its import and signing checks, and the documentation check. The owner's private words are not in it. **Not checked:** How long it takes to start on a slow computer. It took about 14 seconds on a fast Mac.
 - **Requested by:** maintainer. **Done by:** Claude. Nobody else reviewed it.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — The fictional weekend can run on the household Mac
 - **What:** The check uses the household Mac when `MAC_RUNNER` is `home`, like the other long Mac checks. That Mac needs Google Chrome.
 - **Why:** GitHub had no free Mac and cancelled this check three times in one day.
 - **Checked:** Together with the other changes of this batch: 807 album tests, 247 page tests, 40 service tests, 84 recognition tests, the fictional weekend with Chrome, 1,001 resumed uploads, the Mac build with its import and signing checks, and the documentation check. The owner's private words are not in it. **Not checked:** The guide for a household Mac on another computer.
 - **Requested by:** maintainer. **Done by:** Claude. Nobody else reviewed it.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — The Mac app can be signed and notarized when the packages are made
 - **What:** Packaging can sign the Mac app with a Developer ID, have Apple notarize it and check the result in the final ZIP. Without a certificate everything works as before.
 - **Why:** macOS warns about an unsigned app, which stops many families at the first step.
 - **Checked:** Together with the other changes of this batch: 807 album tests, 247 page tests, 40 service tests, 84 recognition tests, the fictional weekend with Chrome, 1,001 resumed uploads, the Mac build with its import and signing checks, and the documentation check. The owner's private words are not in it. **Not checked:** A real certificate, Apple's service, and the Photos permission in the signed app.
 - **Requested by:** maintainer. **Done by:** od-astra. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — The Mac app keeps "At least two" for photos without names
 - **What:** The choice stays visible and unchanged in Rules, and the app sends it to albums that support it. For an older album the app says that these photos are not sent.
 - **Why:** The choice disappeared when photos without names were included.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** The page was not looked at in the window.
 - **Requested by:** maintainer. **Done by:** od-astra. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — A new album starts without a settings file
 - **What:** A new album starts as "Our Days" with no people and no homes, and they are added on the admin page. An album with a settings file behaves as before. An album that lost its settings stops and says so.
 - **Why:** Writing the file was the hardest step of the setup.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** A real automatic start was not tried.
 - **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — After a documents-only merge the next one can follow
 - **What:** Rule 7 no longer asks the next merge to wait for the full jobs when only Markdown files changed.
 - **Why:** The owner approved it, to save about 20 minutes each time.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** One line in the rules.
 - **Requested by:** maintainer. **Done by:** Claude. Reviewed by Claude, nobody else.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — Plan for a small "Easy start" release
 - **What:** A plan for an album that starts without a settings file, "On this day", and signed apps.
 - **Why:** The way in is the hardest part for a new family.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** A plan only.
 - **Requested by:** maintainer. **Done by:** Claude. Reviewed by Claude, nobody else.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — Error lines are kept with the automatic start
 - **What:** The album keeps the last 100 lines about unexpected errors in a private file, without names or paths. Three tests of the error lines were repaired.
 - **Why:** With the automatic start these lines were lost.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** An album that is already installed does not get this file through an update. A real automatic start was not tried.
 - **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — No leftover display pictures for copies and failed files
 - **What:** New uploads that are exact copies or fail their checks no longer leave three display pictures on the disk. Old files are not touched.
 - **Why:** They took space, and nobody could see them.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** The placeholder was not looked at in a browser.
 - **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — One unreadable archive picture no longer stops uploads
 - **What:** The picture is left out and counted, and administrators see the number. When many are unreadable, uploads wait because the folder is probably missing, and the album says so.
 - **Why:** One damaged file blocked every new photo without a word.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** A failing disk was not tried.
 - **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — A photo is tried again when its result cannot be saved
 - **What:** A photo whose result cannot be saved, for example on a full disk, goes back to the queue with a limit and no longer holds up its import. An unexpected error leaves one line with its type and place, never a path or a name.
 - **Why:** Such a photo stayed "processing" until a restart, and errors left no trace.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** A really full disk was not tried. Three of its tests proved nothing until the entry "Error lines are kept with the automatic start" repaired them.
 - **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — Test servers stop at once
 - **What:** Tests no longer wait for their servers to stop.
 - **Why:** More than half of the longest suite was waiting.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** Tests only.
 - **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — Which pages describe a file, and today's speed
 - **What:** `check-docs.py --for FILE` lists the pages about a file. The speed page has new measurements.
 - **Why:** Builders find the right page without searching, and the old numbers were too slow.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** Measured on a fast Mac, not on a weak home server.
 - **Requested by:** maintainer. **Done by:** Claude. Reviewed by Claude, nobody else.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — "At least two family members" for photos without names
 - **What:** An import can ask that a photo without names joins the family album only when two different family members are recognised in it. The others wait in Sort imports.
 - **Why:** Until now this rule could not be used together with photos without names.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** Not tried with a family's own photos.
 - **Requested by:** maintainer. **Done by:** Claude. Reviewed by Claude, nobody else.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — The album's tests run on several cores
 - **What:** `scripts/run-tests.py` runs every test, several groups at once, here and on GitHub.
 - **Why:** A full run took over 6 minutes here and about 20 on GitHub.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** The same tests run as before.
 - **Requested by:** maintainer. **Done by:** Claude. Reviewed by Claude, nobody else.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — The places menu no longer covers the search box
 - **What:** On tablets the places menu covered the search box. Now they sit side by side.
 - **Why:** Found while using the demo as a family member.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** Not tried in Safari or Firefox.
 - **Requested by:** maintainer. **Done by:** Claude. Reviewed by Claude, nobody else.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — Preview 5 plan: the owner's decisions and weak home servers
 - **What:** The plan records the owner's decisions, the rule for photos with at least two family members, and what weak home servers need.
 - **Why:** Several people build from this plan.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** A plan only.
 - **Requested by:** maintainer. **Done by:** Claude. Reviewed by Claude, nobody else.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — A check for private data before a push, a post or a merge
 - **What:** `scripts/check-private.py` looks for the family's own words, birthdays, phone numbers and general signs such as tokens in the change, its commit messages and the whole checkout. The words stay in a file outside the repository, and a finding never prints them.
 - **Why:** The repository is public.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** 13 tests of its own. A street or a phone number that is not in the list is not found.
 - **Requested by:** maintainer. **Done by:** Claude. Reviewed by Claude, nobody else.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — Setup finds ffmpeg and says what is missing
 - **What:** Setup finds ffmpeg and ffprobe, checks whether the build can handle family videos and HDR, and says in English and Ukrainian what is missing and how to install it. The recorded ffmpeg survives a Homebrew upgrade. Folders that any Windows account can create are not searched.
 - **Why:** Videos in Preview 5 need both programs, and families should learn about a gap during setup.
 - **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** No real ffmpeg was used on the reviewer's Mac.
 - **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
-- **Deployed:** not yet, no release has it.
+- **Deployed:** Preview 4.4, 22 December 2026.
 
 ## 2026-12-22 — Plan Preview 5: import contract v2.2, videos, repeat imports and Docker
 - **What:** Two new pages describe what Preview 5 will add: resumable video upload, batches of photos or of videos, how videos are stored, checked, played and placed, importing a library again without second copies, and the album in Docker. Nothing in them is built yet, and both pages say so.
