@@ -18,7 +18,7 @@ The repository has seven GitHub workflows and a set of test suites that a person
 ```sh
 node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.cjs
 PYTHONDONTWRITEBYTECODE=1 PYTHONWARNDEFAULTENCODING=1 PYTHONWARNINGS=error::EncodingWarning \
-  python3 -B -m unittest test_readers test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
+  python3 -B ../scripts/run-tests.py
 ```
 
 Rules that go with it:
@@ -102,6 +102,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `scripts/check-readers.py` | Offline end-to-end verification of provisioned `~/.ourdays-readers` and Tesseract OCR against a loopback album (`readers.yml`). | `python3 scripts/check-readers.py` | `setup_readers.py` + `tesseract` |
 | `scripts/test_check_docs.py` | `check-docs.py` rules: route headings, `CREATE TABLE` coverage across `album/hosting/*.py`, `OURDAYS_*` env-var coverage, repo-wide Markdown links/anchors, `verified` revisions and front matter headers. | `python3 scripts/test_check_docs.py` | git |
 | `scripts/test_check_private.py` | `check-private.py`: family words, general signs such as tokens and precise locations, commit messages, lines taken out again, new pictures, and that no word is printed. | `python3 scripts/test_check_private.py` | git |
+| `scripts/test_run_tests.py` | `run-tests.py`: every test runs once, failures and missing tests fail the run, a group that passes only alone is named. | `python3 scripts/test_run_tests.py` | nothing |
 | `scripts/test-stage-album.py` | The isolated test album: refuses a used state folder, starts, passes `check-install.py`, leaves nothing. | `python3 scripts/test-stage-album.py` | album environment |
 | `scripts/test-tv-stage.py` | `stage-tv.py`: allowed origins, one origin for probe and navigation, only widget files. | `python3 scripts/test-tv-stage.py [SOURCE]` | none |
 | `scripts/test-tv-launch.cjs` | `tv/launch.js`: launch request, retry, failed HTTPS, Back. | `node --test scripts/test-tv-launch.cjs` | Node |

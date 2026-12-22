@@ -6,7 +6,7 @@ name: Album tests
 
 on:
   pull_request:
-    paths: ['album/**', 'scripts/*support-report.py', 'scripts/*album-service.py', 'scripts/home_service/**', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
+    paths: ['album/**', 'scripts/*support-report.py', 'scripts/*album-service.py', 'scripts/home_service/**', 'scripts/*run-tests.py', 'scripts/test_run_tests.py', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
   push:
     branches: [main]
   workflow_dispatch:
@@ -87,7 +87,12 @@ jobs:
           PYTHONWARNINGS: error::EncodingWarning
           # Where ffmpeg was installed above, the real video test must run, never skip.
           OURDAYS_REQUIRE_FFMPEG: ${{ (matrix.os == 'ubuntu-latest' && matrix.python == '3.12') && '1' || '' }}
-        run: python -m unittest test_readers test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config
+          # The household Mac has other work to do, so it gets fewer at once.
+          JOBS: ${{ runner.environment == 'github-hosted' && '4' || '3' }}
+        run: |
+          python ../scripts/test_run_tests.py
+          python ../scripts/run-tests.py --jobs "$JOBS"
+        shell: bash
 
       - name: Check standalone service updates without registering any job
         if: runner.os != 'macOS' || matrix.suite == 'installer'
