@@ -12,7 +12,7 @@ try:
 except ImportError:
     import face_audit
 
-SCORE, MARGIN = .6, .1
+MARGIN = .1                             # as in `recognition/video_match.py`, which applies the whole rule
 ON = "c.state='passed' AND c.enabled=1"
 
 
@@ -55,45 +55,34 @@ def unit(data):
     return values
 
 
-def candidates(db, member, examples=None):
-    """{video: (score, face)}: who is this person by the rule that a round tests. Only names from videos count, from at
-    least two of them, and somebody else must be clearly further away. `examples`: the faces that a round learned from."""
-    refs = [(video, name, unit(raw)) for key, video, name, raw in db.execute(
-        'SELECT id,video,member,vector FROM video_face WHERE member IS NOT NULL') if examples is None or name != member or key in examples]
-    if len({video for video, name, _ in refs if name == member}) < 2:
-        return {}
-    best = {}
-    for key, video, raw in db.execute("""SELECT id,video,vector FROM video_face
-            WHERE member IS NULL AND NOT aside AND video NOT IN (SELECT video FROM video_face WHERE member IS NOT NULL)
-            AND video NOT IN (SELECT video FROM video_used WHERE member=?) AND video NOT IN (SELECT d.video FROM video_draw d
-            JOIN video_check c ON c.id=d.round WHERE c.member=? AND c.state='passed') ORDER BY id""", (member, member)):
-        vector = unit(raw)
-        scores, rival = {}, 0
-        for source, name, reference in refs:
-            score = sumprod(vector, reference)
-            if name == member:
-                scores[source] = max(score, scores.get(source, 0))
-            else:
-                rival = max(score, rival)
-        score = sorted(scores.values())[-2]
-        if score >= SCORE and score >= rival + MARGIN and score > best.get(video, (0,))[0]:
-            best[video] = score, key
-    return best
+def fresh(db, member, found):
+    """The part of {video: (score, face)} that no name, no answer and no earlier check of this person has settled since."""
+    settled = {video for video, in db.execute("""SELECT video FROM video_face WHERE member IS NOT NULL UNION SELECT video FROM video_used WHERE member=?
+        UNION SELECT d.video FROM video_draw d JOIN video_check c ON c.id=d.round WHERE c.member=? AND c.state='passed'""", (member, member))}
+    waiting = {face for face, in db.execute('SELECT id FROM video_face WHERE member IS NULL AND NOT aside')} if found else ()
+    return {video: (score, face) for video, (score, face) in found.items() if video not in settled and face in waiting}
+
+
+def pool(db, member):
+    """The videos that a new check can ask about: what the matching found by the rule that the check tests. Only names from
+    videos count, from at least two of them, and somebody else must be clearly further away."""
+    return fresh(db, member, {video: (score, face) for video, score, face in db.execute(
+        'SELECT video,score,face FROM video_candidate WHERE member=?', (member,))})
 
 
 def start(db, member):
     if db.execute("SELECT 1 FROM video_check WHERE member=? AND state='running'", (member,)).fetchone():
         raise FileExistsError
-    pool = candidates(db, member)
-    size = face_audit.required(len(pool))
-    if len(pool) < size:
+    found = pool(db, member)
+    size = face_audit.required(len(found))
+    if len(found) < size:
         raise FileExistsError
-    order = random.SystemRandom().sample(sorted(pool), len(pool))
+    order = random.SystemRandom().sample(sorted(found), len(found))
     db.execute("DELETE FROM video_check WHERE member=? AND state!='passed'", (member,))
-    ident = db.execute("INSERT INTO video_check(member,state,total,planned) VALUES(?,'running',?,?)", (member, len(pool), size)).lastrowid
-    db.execute('INSERT INTO video_example SELECT ?,id FROM video_face WHERE member=?', (ident, member))
+    ident = db.execute("INSERT INTO video_check(member,state,total,planned) VALUES(?,'running',?,?)", (member, len(found), size)).lastrowid
+    db.execute('INSERT INTO video_example SELECT ?,face FROM video_learned WHERE member=?', (ident, member))
     db.executemany('INSERT INTO video_draw(round,face,video,position,score) VALUES(?,?,?,?,?)',
-                   ((ident, pool[video][1], video, i, pool[video][0]) for i, video in enumerate(order)))
+                   ((ident, found[video][1], video, i, found[video][0]) for i, video in enumerate(order)))
     db.executemany('INSERT INTO video_used VALUES(?,?)', ((member, video) for video in order[:size]))
 
 
@@ -136,25 +125,24 @@ def automatic(db, face):
     return rows[0][0] if len(rows) == 1 else None
 
 
-def cover(db, member):
+def cover(db, member, found):
     """Give new videos the permission of the newest passed round, while its answers still prove the limit for all of them.
-    Returns how many more would need a round of their own."""
+    `found`: {video: (score, face)} by the examples of that round. Returns how many more would need a round of their own."""
     row = db.execute("SELECT id,total,planned FROM video_check WHERE member=? AND state='passed' ORDER BY id DESC LIMIT 1", (member,)).fetchone()
     if not row:
         return 0
     ident, total, planned = row
-    pool = sorted(candidates(db, member, {face for face, in db.execute('SELECT face FROM video_example WHERE round=?', (ident,))}).items(),
-                  key=lambda item: item[1][1])
-    room, more = 0, len(pool)
+    rows = sorted(fresh(db, member, found).items(), key=lambda item: item[1][1])
+    room, more = 0, len(rows)
     while room < more:                                  # the largest number of videos that the answers are enough for
         half = (room + more + 1) // 2
         room, more = (half, more) if face_audit.required(total + half) <= planned else (room, half - 1)
     last, = db.execute('SELECT max(position) FROM video_draw WHERE round=?', (ident,)).fetchone()
     db.executemany('INSERT INTO video_draw(round,face,video,position,score) VALUES(?,?,?,?,?)',
-                   ((ident, face, video, max(last or 0, planned - 1) + i, score) for i, (video, (score, face)) in enumerate(pool[:room], 1)))
+                   ((ident, face, video, max(last or 0, planned - 1) + i, score) for i, (video, (score, face)) in enumerate(rows[:room], 1)))
     if room:
         db.execute('UPDATE video_check SET total=total+? WHERE id=?', (room, ident))
-    return len(pool) - room
+    return len(rows) - room
 
 
 def told(db, video, group, member):
@@ -175,6 +163,10 @@ def told(db, video, group, member):
         db.executemany('DELETE FROM video_draw WHERE round=? AND face=?', near)
         for ident in {ident for ident, _ in near}:
             shrink(db, ident)
+        db.executemany('DELETE FROM video_candidate WHERE member=? AND face=?', [
+            (name, face) for name, face, score, raw in db.execute("""SELECT c.member,c.face,c.score,f.vector FROM video_candidate c
+                JOIN main.video_face f ON f.id=c.face WHERE c.member!=?""", (member,))
+            if max(sumprod(unit(raw), vector) for vector in named) > score - MARGIN])
         for ident, in db.execute(f"""SELECT DISTINCT c.id FROM video_draw d JOIN video_check c ON c.id=d.round
                 WHERE d.face IN ({marks}) AND c.state='running' AND c.member=?""", (*(key for key, _ in faces), member)).fetchall():
             db.execute(f"UPDATE video_draw SET answer='yes' WHERE round=? AND face IN ({marks}) AND answer IS NULL", (ident, *(key for key, _ in faces)))
@@ -212,7 +204,7 @@ def state(db, member):
     else:
         found.update(state='off')
     if found['state'] != 'running':
-        available = len(candidates(db, member)) if taught >= 2 else 0
+        available = len(pool(db, member))
         found.update(available=available, needed=face_audit.required(available))
     found['covered'], = db.execute("SELECT count(*) FROM video_draw d JOIN video_check c ON c.id=d.round WHERE c.member=? AND c.state='passed'", (member,)).fetchone()
     return found

@@ -24,7 +24,7 @@ globalThis.VideoPeople=(()=>{
    <div class="admin-photo-body">${picture(f)}
    ${f.automatic?`<strong>Automatic video name · ${esc(Locale.member(f.automatic))}</strong>`:''}
    ${f.needsTwo?'<strong>Saving a second distinct name adds this video to the album.</strong>':''}
-   ${f.suggested&&!f.member?`<p>Is this the right person? · ${esc(Locale.member(f.suggested))} <button type="button" data-choice="suggested" data-suggested="${esc(f.suggested)}">Yes</button></p>`:''}
+   ${f.suggested&&!f.member?`<p>Is this the right person? · ${esc(Locale.member(f.suggested))}</p><button type="button" class="admin-restore" data-choice="suggested" data-suggested="${esc(f.suggested)}">Yes</button>`:''}
    <label>Who is this? <select><option value="">${f.member?'No name':'Choose a person'}</option>${options}</select></label>
    <button type="button" class="admin-restore" data-choice="teach">${f.published?'Save name in album':'Save video name'}</button>
    <button type="button" class="text-button" data-choice="${aside?'reopen':'aside'}">${aside?'Return to review':'Not a family member'}</button></div></article>`;

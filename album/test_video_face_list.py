@@ -7,7 +7,7 @@ from test_video_people import PATH, vector
 from test_video_places import HOME, Placing
 
 
-class FaceList(Placing):
+class Faces(Placing):
     def film(self, client, *seen, batch=None):
         """A video that waits for names, with one face for each number: how many seconds it is seen."""
         batch = batch or self.new_batch(library=client)         # each video finishes an import of its own
@@ -32,6 +32,8 @@ class FaceList(Placing):
         counts = self.ask_faces()['counts']
         return tuple(counts[key] for key in ('todo', 'named', 'aside', 'ready'))
 
+
+class FaceList(Faces):
     def test_the_list_gets_shorter_and_an_answer_can_be_changed(self):
         self.film('v-1', 9, 5, 2)
         first, second, third = self.faces()

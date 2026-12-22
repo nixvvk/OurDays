@@ -12,8 +12,9 @@ try:
 except ModuleNotFoundError:
     raise unittest.SkipTest("Optional recognition packages are absent")
 
-from hosting import video_checks, video_people
+from hosting import video_people
 from .pins import VERSION
+import test_video_rule
 from .video_match import Faces, candidates, execute, suggest
 
 
@@ -92,7 +93,7 @@ class Candidates(unittest.TestCase):
                 some = set(random.Random(seed).sample(own, max(1, len(own) - 2)))
                 found = candidates(tracks, {1: ('a', None), 2: ('b', None), 3: ('a', some), 4: ('nobody', None)})
                 for key, said in ((1, ('a',)), (2, ('b',)), (3, ('a', some)), (4, ('nobody',))):
-                    expected = video_checks.candidates(db, *said)
+                    expected = test_video_rule.candidates(db, *said)
                     self.assertEqual({video: face for video, (_, face) in found[key].items()}, {video: face for video, (_, face) in expected.items()}, (seed, key))
                     for video, (score, _) in expected.items():
                         self.assertAlmostEqual(found[key][video][0], score, places=5)

@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The album suggests who is in a video
+
+- **What:** A face in a video can have the question whether it is the right person, with one button for yes. The album compares it with the confirmed faces of photos and other videos. Two people who look alike give no suggestion, and nobody is suggested before their birth. A suggestion is never a name. It is found in the background, after the photos.
+- **Why:** Naming faces in many videos by hand is slow.
+- **Checked:** The album, recognition and page tests with invented faces. od-dev ran the whole way of a video with the real face reader and drawn people. Comparing 8,000 faces in videos with 10,000 in photos takes about a second on a Mac. **Not checked:** how good the suggestions are on real faces, Windows, a small computer.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-23 — Automatic names in videos stay, and new videos get them
 
 - **What:** After an administrator answered at least 100 questions about one person without a mistake, that person can be named in videos by the album. More names no longer end such a check, and new videos are covered while the answers still prove the limit of 1%. The names can be turned off at once. A corrected mistake pauses them for that person.
