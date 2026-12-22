@@ -163,6 +163,10 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('No finished backup', said)
         backup, _, _ = self.build_backup('old')
+        with mock.patch.object(Path, 'read_bytes', side_effect=PermissionError(13, 'Permission denied')):
+            code, said = self.run_main(backup, self.base / 'album')
+        self.assertEqual(code, 1)
+        self.assertIn('may not read the backup', said)
         code, said = self.run_main(backup, backup / 'inside')
         self.assertIn('outside the backup', said)
         self.assertFalse((backup / 'inside').exists())

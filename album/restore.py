@@ -32,9 +32,15 @@ class Refused(Exception):
 
 def find_backup(given):
     """The folder that holds the marker: the one chosen on the admin page, or `album-backup` inside it."""
-    for folder in (Path(given).expanduser(), Path(given).expanduser() / 'album-backup'):
-        if (folder / 'ALBUM-BACKUP.json').is_file() and not (folder / 'ALBUM-BACKUP.json').is_symlink():
-            return folder.resolve()
+    try:
+        for folder in (Path(given).expanduser(), Path(given).expanduser() / 'album-backup'):
+            mark = folder / 'ALBUM-BACKUP.json'
+            if mark.is_file() and not mark.is_symlink():
+                mark.read_bytes()
+                return folder.resolve()
+    except OSError as error:                # the backup of another account, for example of an album outside Docker
+        raise Refused(f'This account may not read the backup in {given}. In Docker on Linux that is user 1000.',
+                      f'Цей обліковий запис не може прочитати копію в {given}. У Docker на Linux це користувач 1000.', str(error)) from None
     raise Refused(f'No finished backup in {given}. Choose the backup folder of the album, with album-backup inside.',
                   f'У {given} немає завершеної резервної копії. Виберіть папку резервних копій альбому, у якій є album-backup.')
 
