@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Claude is the main approver and merges passed pull requests during Preview 5
+- **What:** Claude is the only one who merges, and a change written by Claude needs no second reviewer. For Preview 5 the owner's yes to merges is given in advance: a pull request is merged once the review, the full local Mac run, the checks and the search for real family data have passed. Tags, releases, website changes and family updates still need the owner's word each time.
+- **Why:** The owner asked for it, so that passed work does not wait.
+- **Checked:** The album, page and service tests on the combined tree, the documentation check, and the whole change read for family data. The owner's privacy scanner did not run: the owner allowed this merge without it. Nobody else reviewed it.
+- **Requested by:** maintainer. **Done by:** Claude.
+- **Deployed:** not needed, rules only.
+
 ## 2026-12-20 — Prepare Preview 4.3.1 for the album and both import apps
 - **What:** The album, the Windows app and the Mac build now report Preview 4.3.1. The known limits, in English and Ukrainian, name Preview 4.3.1 for Mac and Windows. Preview 4.3.1 is Preview 4.3 with two fixes: in Photos to decide, Add all places what still fits and answers go through on a busy album; Update trip names renames trips the album named; titles a person gave, trips with hand-corrected dates and trips named after a family place stay as they are.
 - **Why:** The maintainer found while testing 4.3 that Add all did nothing, single answers were refused while background passes ran and Update trip names renamed nothing, and asked for a 4.3.1 release.
