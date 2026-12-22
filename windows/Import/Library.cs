@@ -23,7 +23,8 @@ public sealed record Photo(
     DateOnly? ExifDay = null,
     ZipLocation? Archive = null,
     string? Sha256 = null,
-    string[]? DuplicateRelatives = null)
+    string[]? DuplicateRelatives = null,
+    double? Seconds = null)            // the length of a video, when the file says it
 {
     public string Extension => Path.GetExtension(Archive?.EntryName ?? PathName).ToLowerInvariant();
     public string Format => Extension switch { ".jpg" or ".jpeg" => "JPEG", _ => Extension[1..].ToUpperInvariant() };
@@ -94,6 +95,8 @@ public sealed record Library(
     public bool VideosOnly { get; init; }
     // Moving parts of Live Photos lie beside their picture under the same name. They are never sent.
     public int LivePhotoParts { get; init; }
+    // Seen beside the photos in a scan for photos: a folder can hold videos only.
+    public int VideoFiles { get; init; }
     private Dictionary<string, string>? Hashes { get; init; }
 
     internal const long MaxArchivePhotoBytes = 100 * 1024 * 1024;
@@ -365,7 +368,7 @@ public sealed record Library(
         var photos = new List<Photo>();
         var live = new LivePhotos();
         var unreadableParts = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        int skipped = 0, corrupt = 0, otherProducts = 0;
+        int skipped = 0, corrupt = 0, otherProducts = 0, videoFiles = 0;
         long totalSidecarBytes = 0;
         // Pass 0: when any part holds a Google Photos folder, other Google products (Drive, Fit, …) are left unread.
         bool photosScope = ArchivesHavePhotosFolder(files, stop);
@@ -420,7 +423,11 @@ public sealed record Library(
 
                     bool isPhoto = Wanted(name, videos);
                     bool isJson = IsJsonName(name);
-                    if (!isPhoto && !isJson && !(videos && IsPhotoName(name))) continue;
+                    if (!isPhoto && !isJson && !(videos && IsPhotoName(name)))
+                    {
+                        if (IsVideoName(name)) videoFiles++;
+                        continue;
+                    }
 
                     if (isPhoto)
                     {
@@ -513,7 +520,7 @@ public sealed record Library(
                 var meta = index.Find(it.FileName);
                 var zipLoc = new ZipLocation(it.ArchivePath, it.EntryName, it.ArchiveBytes, it.ArchiveModified, it.Crc32) { Pool = pool };
                 string relative = it.NormalizedPath.Replace('/', Path.DirectorySeparatorChar);
-                photos.Add(new Photo(it.ArchivePath + "::" + it.EntryName, relative, it.Length, it.ModifiedUtc, meta, it.ExifDay, zipLoc));
+                photos.Add(new Photo(it.ArchivePath + "::" + it.EntryName, relative, it.Length, it.ModifiedUtc, meta, it.ExifDay, zipLoc, Seconds: it.Seconds));
                 if (photos.Count % 100 == 0) progress?.Report(photos.Count);
             }
         }
@@ -538,6 +545,7 @@ public sealed record Library(
             ArchivePool = pool,
             VideosOnly = videos,
             LivePhotoParts = live.Count,
+            VideoFiles = videoFiles,
             Hashes = hashes
         };
     }
@@ -608,7 +616,7 @@ public sealed record Library(
         pending.Push((root, !photosScope));
         var photos = new List<Photo>();
         var live = new LivePhotos();
-        int skipped = 0, notRead = 0;
+        int skipped = 0, notRead = 0, videoFiles = 0;
         while (pending.TryPop(out var next))
         {
             stop.ThrowIfCancellationRequested();
@@ -655,12 +663,14 @@ public sealed record Library(
             foreach (var file in files)
             {
                 stop.ThrowIfCancellationRequested();
+                if (!videos && IsVideoName(file.Name) && file.Length > 0) videoFiles++;
                 if (!Wanted(file.Name, videos) || file.Length == 0) continue;
                 var movie = videos ? Movie.Read(file.OpenRead) : null;
                 if (movie != null && live.Holds(file.Name, file.Length, movie.Seconds)) continue;
                 var meta = index?.Find(file.Name) ?? Metadata.Empty(Match.Folder);
                 photos.Add(new Photo(file.FullName, Path.GetRelativePath(root.FullName, file.FullName),
-                    file.Length, file.LastWriteTimeUtc, meta, videos ? movie?.Day : countOnly ? null : ExifDate.Read(file.FullName)));
+                    file.Length, file.LastWriteTimeUtc, meta, videos ? movie?.Day : countOnly ? null : ExifDate.Read(file.FullName),
+                    Seconds: movie?.Seconds));
                 if (photos.Count % 100 == 0) progress?.Report(photos.Count);
             }
         }
@@ -677,9 +687,9 @@ public sealed record Library(
                 RawPhotos: rawCopy,
                 OtherZipsIgnored: otherZipCount,
                 OtherProductsNotRead: otherProducts,
-                CopiesNotRead: notRead + hashFailed) { VideosOnly = videos, LivePhotoParts = live.Count, Hashes = hashes };
+                CopiesNotRead: notRead + hashFailed) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, Hashes = hashes };
         }
-        return new Library(root.FullName, takeout, photos, skipped) { VideosOnly = videos, LivePhotoParts = live.Count, Hashes = hashes };
+        return new Library(root.FullName, takeout, photos, skipped) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, Hashes = hashes };
     }
 
     private static bool IsYearFolder(string relative) =>
@@ -805,6 +815,7 @@ public sealed record Library(
     {
         string kind = VideosOnly ? "Videos" : "Photos";
         var output = new StringBuilder().AppendLine($"{kind} found   {Photos.Count}").AppendLine($"Files or folders skipped   {Skipped}");
+        if (VideoFiles > 0) output.AppendLine($"Video files (you can choose them after connecting)   {VideoFiles}");
         if (LivePhotoParts > 0) output.AppendLine($"Moving parts of Live Photos (not sent)   {LivePhotoParts}");
         if (IsTakeout)
         {

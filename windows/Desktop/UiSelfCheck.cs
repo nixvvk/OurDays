@@ -171,6 +171,14 @@ internal static class UiSelfCheck
             }
             steps.Add("step-2-rules-configured");
 
+            if (mode == "videos")
+            {
+                string result = await ImportPhotosAndVideos(window, steps);
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], result, null));
+                return 0;
+            }
+
             // Step 2 -> Step 3: review photos.
             Click(window.Next);
             await WaitUntil(() => window.CurrentStep == 3 && !window.IsBusy, "Step 3 review visible");
@@ -316,6 +324,32 @@ internal static class UiSelfCheck
             Console.Error.WriteLine($"UiSelfCheck failed ({mode}): {ex}");
             return 1;
         }
+    }
+
+    // "Photos and videos": the search, the box that must be ticked, one tagged photo, the preview and the import itself.
+    private static async Task<string> ImportPhotosAndVideos(MainWindow window, List<string> steps)
+    {
+        Check(window.VideoOptions.Visibility == Visibility.Collapsed, "Expected no questions about videos for photos only");
+        window.MediaPicker.SelectedIndex = 2;
+        await WaitUntil(() => !window.IsBusy && window.VideoConsentCheck.Visibility == Visibility.Visible, "videos found");
+        steps.Add("step-2-videos-found");
+        Click(window.Next);
+        Check(window.CurrentStep == 2 && window.Feedback.Text.Length > 0, "Expected to stay until the videos are confirmed");
+        window.VideoConsentCheck.IsChecked = true;
+        Click(window.Next);
+        await WaitUntil(() => window.CurrentStep == 3 && !window.IsBusy, "Step 3 review visible for videos");
+        window.MarkedPhotos.First().Value.IsChecked = true;
+        window.Tags.Children.OfType<CheckBox>().First().IsChecked = true;
+        Click(window.ApplyCheckedButton);
+        Click(window.Next);
+        await WaitUntil(() => window.CurrentStep == 4 && !window.IsBusy, "Step 4 with the video preview");
+        Check(window.VideoPanel.Visibility == Visibility.Visible && window.VideoReport.Text.Contains(": 1 ·", StringComparison.Ordinal), $"Expected one video in the preview, got: {window.VideoReport.Text}");
+        steps.Add("step-4-video-preview");
+        Click(window.Next);
+        await WaitUntil(() => window.IsFinished && !window.IsBusy, "photos and videos imported", TimeSpan.FromSeconds(60));
+        Check(string.IsNullOrEmpty(window.Feedback.Text), $"Unexpected feedback after videos: '{window.Feedback.Text}'");
+        steps.Add("videos-finished");
+        return window.Details.Text;
     }
 
     private static void ConfigurePeopleRules(MainWindow window, string? keepOutLabel)

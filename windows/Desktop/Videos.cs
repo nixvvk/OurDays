@@ -1,0 +1,274 @@
+using System.IO;
+using System.Net.Http;
+using System.Windows;
+using System.Windows.Controls;
+using OurDays.Import;
+
+namespace OurDays.Desktop;
+
+// "What to import": photos, videos or both. The words are those of the Mac app, where the choice is the same.
+public partial class MainWindow
+{
+    private const int PhotosOnly = 0, OnlyVideos = 1;
+    private Library? videoLibrary;
+    private VideoOffer? videoOffer;
+    private VideoChoice? videoChoice;
+    private VideoPreview? videoPreview;
+    private ImportRun? importRun;
+    private bool syncingMedia;
+
+    private bool WantsVideos => MediaPicker.SelectedIndex > PhotosOnly;
+    private bool VideosOnly => MediaPicker.SelectedIndex == OnlyVideos;
+    // The album takes videos, and can keep to the rules for them.
+    private bool VideosReady => WantsVideos && videoLibrary != null && videoOffer?.Limits != null && selection != null && VideoChoice.Allowed(selection);
+    private bool PhotosUnfinished()
+    {
+        try { return selection is { } s && store.Load(s.Album.Address, s.Album.Info.AlbumId, s.Album.Info.Generation)?.HasUnfinishedWork == true; }
+        catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private void ForgetVideos()
+    {
+        videoLibrary?.ReleaseArchives();
+        videoLibrary = null;
+        videoOffer = null;
+        SetMedia(PhotosOnly);
+        LongVideosCheck.IsChecked = false;
+    }
+
+    private void SetMedia(int choice)
+    {
+        syncingMedia = true;
+        MediaPicker.SelectedIndex = choice;
+        syncingMedia = false;
+        VideoConsentCheck.IsChecked = false;
+        videoChoice = null;
+        videoPreview = null;
+        importRun = null;
+    }
+
+    // On the People step, after connecting.
+    private void ShowMedia()
+    {
+        bool unfinished = PhotosUnfinished();
+        if (unfinished && WantsVideos) SetMedia(PhotosOnly);
+        MediaPicker.IsEnabled = !unfinished;
+        UpdateVideoNotes();
+        // A folder with videos only: the choice for photos has nothing to offer.
+        if (!unfinished && !WantsVideos && library is { Photos.Count: 0, VideoFiles: > 0 })
+            Dispatcher.BeginInvoke(() => { if (step == 2 && active == null) MediaPicker.SelectedIndex = OnlyVideos; });
+    }
+
+    private async void MediaPicked(object sender, SelectionChangedEventArgs e)
+    {
+        if (syncingMedia || selection == null || step != 2 || active != null) return;
+        SetMedia(MediaPicker.SelectedIndex);
+        if (WantsVideos && (videoLibrary == null || videoOffer?.Limits == null) && !await FindVideos()) SetMedia(PhotosOnly);
+        UpdateVideoNotes();
+    }
+
+    // Asks the album first: one that takes no videos needs no search.
+    private Task<bool> FindVideos() => WhileBusy(async stop =>
+    {
+        Feedback.Text = Strings.T("Reading album settings…", "Зчитуємо налаштування альбому…");
+        videoOffer = await client.AskVideos(selection!.Album, stop);
+        if (videoOffer.Limits == null || videoLibrary != null) return;
+        Feedback.Text = Strings.T("Checking local videos…", "Перевіряємо локальні відео…");
+        var (root, takeout) = (library!.Root, library.IsTakeout);
+        var count = new Progress<int>(n => { if (active != null) Feedback.Text = Strings.T($"Scanning · {n:N0} videos", $"Сканування · {n:N0} відео"); });
+        var found = await Task.Run(() => Library.Scan(root, takeout, stop, count, videos: true), stop);
+        if (found.IncompleteTakeout)
+        {
+            found.ReleaseArchives();
+            throw new ImportProblem("Part of this Google Takeout export could not be read. Restore it and scan again. Nothing was sent.");
+        }
+        videoLibrary = found;
+        selection = selection.WithVideos(found);
+        labelPage = 0;
+        ShowStep(2);
+    });
+
+    private void UpdateVideoNotes()
+    {
+        VideoOptions.Visibility = WantsVideos ? Visibility.Visible : Visibility.Collapsed;
+        bool ready = VideosReady;
+        LongVideosCheck.Visibility = VideoConsentCheck.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
+        LongVideosCheck.Content = Strings.T("Include videos longer than 10 minutes", "Додати відео довші за 10 хвилин");
+        VideoConsentCheck.Content = Strings.T("I’ve checked which videos may be sent", "Я перевірив, які відео можна надсилати");
+        MediaUnfinished.Text = Strings.T("Finish the photo import before adding videos.", "Завершіть імпорт фото перед додаванням відео.");
+        MediaUnfinished.Visibility = MediaPicker.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
+        if (step == 2) Next.Content = VideosOnly ? Strings.T("Preview videos", "Переглянути відео") : Strings.T("Review photos", "Переглянути фото");
+        if (!WantsVideos) return;
+        if (!ready)
+        {
+            VideoNote.Text = videoOffer is { Limits: null, Unavailable: { } reason } ? reason : Strings.T(
+                "Connect to an album that supports these video rules. Until then, only photos can be sent.",
+                "Під’єднайте альбом із підтримкою цих правил для відео. До того часу можна надіслати лише фото.");
+            return;
+        }
+        VideoNote.Text = Strings.T($"Videos found: {videoLibrary!.Photos.Count:N0}. ", $"Знайдено відео: {videoLibrary!.Photos.Count:N0}. ") + (videoLibrary.IsTakeout
+            ? Strings.T(
+                "The dates and the rules for Google labels below also apply to videos. A video without labels is sent without names.",
+                "Період і правила для підписів Google нижче діють і для відео. Відео без підписів надсилається без імен.")
+            : Strings.T(
+                "The start date below also applies to videos. They are sent without names; tags are only for photos.",
+                "Початкова дата нижче діє й для відео. Вони надсилаються без імен; позначки людей — лише для фото."))
+            + " " + Strings.T("The album checks videos privately. Review the date range before sharing.",
+                "Альбом перевірить відео приватно. Перегляньте період перед надсиланням.")
+            + "\n" + (selection!.Minimum > 1
+                ? Strings.T("Videos wait in the album until two people are named in them. The album cannot name people in videos yet.",
+                    "Відео чекатимуть в альбомі, доки на них не назвуть двох людей. Альбом поки не вміє розпізнавати людей на відео.")
+                : Strings.T("Videos then wait in the album under “Videos to check”. An administrator adds them there.",
+                    "Потім відео чекатимуть в альбомі в розділі «Відео для перевірки». Їх додає там адміністратор."));
+    }
+
+    // Whether the People step may be left. Without videos an album still gets the photos, as on the Mac.
+    private bool VideoChoiceMade()
+    {
+        if (!WantsVideos || (VideosReady ? VideoConsentCheck.IsChecked == true : !VideosOnly)) return true;
+        Feedback.Text = VideosReady
+            ? Strings.T("Tick “I’ve checked which videos may be sent” first.", "Спочатку позначте «Я перевірив, які відео можна надсилати».")
+            : VideoNote.Text;
+        return false;
+    }
+
+    // From the choices to the last page. The question to the album names only opaque ids.
+    private async Task PreviewImport()
+    {
+        importRun = null;
+        if (!VideosReady) { ShowStep(4); return; }
+        await WhileBusy(async stop =>
+        {
+            Feedback.Text = Strings.T("Checking previous imports…", "Перевіряємо попередні імпорти…");
+            videoChoice = VideoChoice.Make(selection!, videoLibrary!, videoOffer!.Limits!, LongVideosCheck.IsChecked == true);
+            var waiting = new Progress<VideoProgress>(p => { if (active != null) ShowVideoProgress(p); });
+            videoPreview = await client.PreviewVideos(videoChoice.Review, ProfileKey(), store, waiting, stop);
+            ShowStep(4);
+        });
+        if (step == 4) Next.IsEnabled = CanSend();
+    }
+
+    private bool CanSend() => !VideosReady || videoPreview is { Ready: > 0 } || (!VideosOnly && selection!.Count > 0);
+
+    private static string Size(long bytes) => bytes >= 1_000_000_000
+        ? Strings.T($"{bytes / 1e9:N1} GB", $"{bytes / 1e9:N1} ГБ") : Strings.T($"{bytes / 1e6:N0} MB", $"{bytes / 1e6:N0} МБ");
+
+    // On the last page, before and after the import.
+    private void ShowVideos()
+    {
+        bool show = step == 4 && !finished && VideosReady && videoPreview != null;
+        VideoPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        VideoBar.Visibility = Visibility.Collapsed;
+        if (!show) return;
+        var (preview, choice, limits) = (videoPreview!, videoChoice!, videoOffer!.Limits!);
+        VideoHeading.Text = Strings.T("Video preview", "Перегляд відео");
+        int minutes = (int)Math.Ceiling(preview.Seconds / 60);
+        var lines = new List<string>
+        {
+            Strings.T($"Selected: {preview.Ready:N0} · {minutes:N0} min · {Size(preview.Bytes)}", $"Вибрано: {preview.Ready:N0} · {minutes:N0} хв · {Size(preview.Bytes)}"),
+            Strings.T($"Already handled: {preview.Known:N0} · Over 10 minutes: {choice.Long:N0}", $"Уже опрацьовано: {preview.Known:N0} · Понад 10 хвилин: {choice.Long:N0}")
+        };
+        if (preview.Refused > 0) lines.Add(Strings.T($"Previously refused: {preview.Refused:N0}", $"Раніше відхилено: {preview.Refused:N0}"));
+        int early = choice.Review.BeforeStartDate, unusable = choice.Review.Unsupported;
+        int ruled = choice.Review.Library.Photos.Count - choice.Review.Count - choice.Long - early - unusable;
+        if (early > 0) lines.Add(Strings.T($"Before the start date, or without a sure date: {early:N0}", $"До початкової дати або без певної дати: {early:N0}"));
+        if (ruled > 0) lines.Add(Strings.T($"Left out by your rules: {ruled:N0}", $"Не додано за вашими правилами: {ruled:N0}"));
+        if (unusable > 0) lines.Add(Strings.T($"Too large or in another format: {unusable:N0}", $"Завеликі або в іншому форматі: {unusable:N0}"));
+        lines.Add(Strings.T($"Available on album: {Size(limits.FreeBytes)}", $"Вільно в альбомі: {Size(limits.FreeBytes)}"));
+        if (preview.Bytes > limits.FreeBytes) lines.Add(Strings.T("Space may run out. Try a shorter date range.", "Може забракнути місця. Скоротіть період."));
+        lines.Add(VideosOnly
+            ? Strings.T("No media sent yet. Videos go one at a time.", "Медіафайли ще не надіслано. Відео надсилаються по одному.")
+            : Strings.T("No media sent yet. Photos go first, then videos, one at a time.", "Медіафайли ще не надіслано. Спочатку буде надіслано фото, а тоді відео по одному."));
+        VideoReport.Text = string.Join("\n", lines);
+        if (!VideosOnly) return;
+        Heading.Text = Strings.T($"{preview.Ready:N0} videos selected", $"Вибрано відео  ·  {preview.Ready:N0}");
+        Details.Text = "";
+        Comparison.Visibility = AloneBanner.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowVideoProgress(VideoProgress p)
+    {
+        string which = Strings.T($"Video {p.Item:N0} of {p.Total:N0}", $"Відео {p.Item:N0} із {p.Total:N0}");
+        Feedback.Text = p.Step switch
+        {
+            VideoStep.Checking => Strings.T("Checking local videos…", "Перевіряємо локальні відео…"),
+            VideoStep.Preparing => which + Strings.T(" · preparing", " · готуємо"),
+            VideoStep.Sending => which + Strings.T($" · {Size(p.Sent)} of {Size(p.Bytes)}", $" · {Size(p.Sent)} із {Size(p.Bytes)}"),
+            VideoStep.Waiting => Strings.T("Connection interrupted. We’ll go on by ourselves when it is back.", "Зв’язок перервано. Продовжимо самі, щойно він відновиться."),
+            _ => Strings.T("The album is checking the videos…", "Альбом перевіряє відео…")
+        };
+        bool sending = p.Step is VideoStep.Sending or VideoStep.Waiting && p.Bytes > 0;
+        VideoBar.Visibility = sending ? Visibility.Visible : Visibility.Collapsed;
+        if (sending) VideoBar.Value = 100.0 * p.Sent / p.Bytes;
+    }
+
+    // Photos, videos or both. The same run goes on after "Resume import", so nothing is sent twice.
+    private async Task<ImportOutcome> SendChosen(
+        IProgress<string> progress, IProgress<BackgroundRunProgress> runProgress, IReadOnlySet<string>? preMatched, IReadOnlySet<string>? disputed, CancellationToken stop)
+    {
+        bool videos = VideosReady && videoPreview is { Ready: > 0 };
+        importRun ??= new ImportRun(VideosOnly || (videos && selection!.Count == 0) ? null : selection, videos ? videoChoice!.Review : null, ProfileKey(), store);
+        var videoProgress = new Progress<VideoProgress>(p => { if (active != null && !finished) ShowVideoProgress(p); });
+        try { return await importRun.Send(client, progress, videoProgress, runProgress, stop, preMatched, disputed); }
+        catch (OperationCanceledException) when (videos && stop.IsCancellationRequested && !handedOffDuringSend)
+        {
+            throw new ImportProblem(Strings.T(
+                "Stopped. Choose Resume import to go on. After closing the app, choose the same folder and videos again: the album keeps what it has.",
+                "Зупинено. Натисніть «Продовжити імпорт», щоб продовжити. Після закриття програми виберіть ту саму папку й відео знову: альбом зберігає те, що вже отримав."));
+        }
+    }
+
+    private static string VideoResult(VideoOutcome sent)
+    {
+        var s = sent.Summary;
+        var lines = new List<string>
+        {
+            Strings.T($"Videos: {s.Added:N0} added · {s.AlreadyInAlbum:N0} already handled · {s.Waiting:N0} waiting · {s.Failed:N0} failed",
+                $"Відео: додано {s.Added:N0} · уже опрацьовано {s.AlreadyInAlbum:N0} · очікує {s.Waiting:N0} · помилок {s.Failed:N0}")
+        };
+        if (s.Waiting > 0)
+            lines.Add(Strings.T("In the album, photos wait in Sort imports and videos below them, in “Videos to check”.",
+                "В альбомі фото чекають у розділі сортування, а відео нижче, у «Відео для перевірки»."));
+        if (sent.Skipped.Length > 0) lines.Add(SkippedReport.Format(sent.Skipped, IsUkrainian));
+        if (sent.Stopped is { } stopped) lines.Add(Strings.TranslateProblem(stopped));
+        return string.Join("\n", lines);
+    }
+
+    // One piece of work with the window locked and Stop shown. False: it was stopped or failed, and Feedback says why.
+    private async Task<bool> WhileBusy(Func<CancellationToken, Task> work)
+    {
+        if (active != null) return false;
+        using var operation = new CancellationTokenSource();
+        active = operation;
+        Pages.IsEnabled = Restart.IsEnabled = Back.IsEnabled = Next.IsEnabled = false;
+        Stop.Visibility = Spinner.Visibility = Visibility.Visible;
+        try
+        {
+            await work(operation.Token);
+            Feedback.Text = "";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Feedback.Text = ex switch
+            {
+                ImportProblem problem => Strings.TranslateProblem(problem.Message),
+                OperationCanceledException when operation.IsCancellationRequested => Strings.T("Stopped.", "Зупинено."),
+                HttpRequestException or OperationCanceledException => Strings.T(
+                    "Could not reach the album. Check its address, trusted certificate and network connection, then try again.",
+                    "Не вдалося зв’язатися з альбомом. Перевірте адресу, довірений сертифікат і з’єднання з мережею, а потім спробуйте ще раз."),
+                _ => Strings.T(
+                    "Could not read the selected files or local settings. Check permissions and try again.",
+                    "Не вдалося прочитати вибрані файли або локальні налаштування. Перевірте права доступу й спробуйте ще раз.")
+            };
+            return false;
+        }
+        finally
+        {
+            active = null;
+            Pages.IsEnabled = Restart.IsEnabled = Back.IsEnabled = true;
+            Next.IsEnabled = step != 2 || selection?.ConflictingRuleMembers().Length == 0;
+            Stop.Visibility = Spinner.Visibility = Visibility.Collapsed;
+        }
+    }
+}

@@ -271,7 +271,7 @@ public partial class MainWindow
             (s.SkippedAlone > 0 ? $"  ·  пропущено (упізнано лише одного учасника): {s.SkippedAlone:N0}" : "") +
             (s.SkippedFew > 0 ? $"  ·  пропущено (менше ніж двоє вибраних людей): {s.SkippedFew:N0}" : "") +
             (s.StartDate != null ? $"  ·  раніше за {s.StartDate:yyyy-MM-dd} або без дати: {s.BeforeStartDate:N0}" : ""));
-        Next.IsEnabled = s.Count > 0;
+        Next.IsEnabled = s.Count > 0 || VideosReady;
         Feedback.Text = "";
         foreach (var item in Tags.Children.OfType<CheckBox>()) item.IsChecked = false;
         UpdateTagsAloneWarning();

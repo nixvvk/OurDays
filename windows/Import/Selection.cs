@@ -427,13 +427,17 @@ public sealed class Selection
         SenderChosen = match != null;
     }
 
-    public Selection(Library library, Destination album)
+    // The labels of the videos beside these photos, so that they get a rule in the same list.
+    private readonly Library? videos;
+
+    public Selection(Library library, Destination album, Library? videos = null)
     {
+        this.videos = videos;
         Library = library;
         Album = album;
         available = library.Photos.Where(p => p.Bytes <= album.Limits.MaxFileBytes &&
             album.Limits.Formats.Contains(p.Format, StringComparer.OrdinalIgnoreCase)).ToHashSet();
-        Rules = library.Photos.SelectMany(p => p.Data.People).GroupBy(name => name, StringComparer.OrdinalIgnoreCase)
+        Rules = library.Photos.Concat(videos?.Photos ?? []).SelectMany(p => p.Data.People).GroupBy(name => name, StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
             .ToDictionary(g => g.Key, g => new LabelRule(g.Key, g.Count()), StringComparer.OrdinalIgnoreCase);
     }
@@ -775,11 +779,15 @@ public sealed class Selection
         }
     }
 
-    public Selection WithUpdatedAlbum(Destination updatedAlbum, SavedAlbumState? existingSaved = null)
+    public Selection WithVideos(Library videos) => Copy(Album, videos, null);
+
+    public Selection WithUpdatedAlbum(Destination updatedAlbum, SavedAlbumState? existingSaved = null) => Copy(updatedAlbum, videos, existingSaved);
+
+    private Selection Copy(Destination updatedAlbum, Library? videos, SavedAlbumState? existingSaved)
     {
         var snapshot = ExportState(existingSaved);
         var activeScans = Scans;
-        var next = new Selection(Library, updatedAlbum);
+        var next = new Selection(Library, updatedAlbum, videos);
         next.RestoreFrom(snapshot);
         if (activeScans != null && updatedAlbum.Info.Scans)
             next.SetScans(true, activeScans.Year, activeScans.Folder);
