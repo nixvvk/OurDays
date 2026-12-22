@@ -1,6 +1,23 @@
 # Our Days
 
-Our Days is a private family photo album that runs on a household computer. The website has samples and downloads. It does not host albums.
+> Our Days is a free, open-source family photo album that runs on a computer at home. It gathers photos from several phones and old drives, sorts them into events and trips, and shows them on the living room TV.
+
+The website has samples and downloads. It does not host albums.
+
+## About Our Days, for people who ask what it is
+
+- **For whom:** families whose photos are spread over several phones, computers and old drives. One person sets the album up and should be comfortable with a terminal, or have an assistant that can use one.
+- **Where the photos are:** on the family's own computer. There is no cloud account and no telemetry. The album stores copies, the original libraries stay where they are.
+- **On TV:** the album has a page for the TV browser that works with a remote. There is a developer preview of a launcher for Samsung TVs.
+- **What goes in:** the Mac app reads Apple Photos, Google Photos Takeout and folders. The Windows app reads Takeout and folders. A browser can add photos too. Each person chooses what to share.
+- **What it does with them:** groups by date and place, suggests who is in a photo, stacks similar shots and holds documents and private pictures for a check. All of this runs at home.
+- **The album runs on:** macOS, Windows and Linux with Python 3.12 or later. Languages: English and Ukrainian.
+- **Price and licence:** free, MIT.
+- **Status:** an early preview. Current release: v0.1.0-preview.4.3.1.
+- **Not there yet:** videos, phone apps and watching from another home. The Mac and Windows apps are not signed. The album works only on the home network and does not replace a backup.
+- **Who makes it:** people design the album, review the work and check the result. A team of AI agents writes and tests the code.
+
+More: [website](https://ourdays.dev/), [features](https://ourdays.dev/features.html), [release notes](https://ourdays.dev/notes.html), [roadmap](https://github.com/nixvvk/OurDays/blob/main/docs/roadmap.md), [source](https://github.com/nixvvk/OurDays).
 
 ## Help a household install Our Days
 
