@@ -45,7 +45,8 @@ Requires Python 3.12+ with `album/hosting/requirements.txt` (`Pillow`, `pillow-h
 ```sh
 cd album
 PYTHONDONTWRITEBYTECODE=1 PYTHONWARNDEFAULTENCODING=1 PYTHONWARNINGS=error::EncodingWarning \
-  python3 -B -m unittest test_readers test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config test_restore_guide
+  python3 -B ../scripts/run-tests.py
+python3 -B -m unittest test_restore_guide
 
 # Standalone service supervisor & support-report privacy checks
 PYTHONDONTWRITEBYTECODE=1 PYTHONWARNDEFAULTENCODING=1 PYTHONWARNINGS=error::EncodingWarning \
