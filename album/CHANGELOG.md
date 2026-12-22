@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The album can run in Docker on one computer
+- **What:** `docker compose up -d` builds the image and starts an album at `http://localhost:8770`, for this computer only. The first start downloads the photo readers and shows a page meanwhile. The album opens only when the privacy check works.
+- **Why:** People who run a home server asked for Docker. It is the shortest way in for them.
+- **Checked:** All album, page, service and installer tests on the exact combined result on a Mac, and the scan for private data. With real Docker on an ARM Mac and made-up data: the first start, the setup code, a backup and its restore check, a start without a network, and one core with 1 GB of memory. **Not checked:** Docker on Linux and Windows, Docker Desktop, a real Intel computer. The home network comes with P5-K2.
+- **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The album shows this day in earlier years
 - **What:** The first page shows a row of cards with events from the same day in earlier years, and the TV has a card that plays them. When the day has none, they look three days before and after. The people filter applies, and hidden photos stay out.
 - **Why:** A family has a reason to open the album on an ordinary day.

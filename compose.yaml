@@ -1,0 +1,44 @@
+# Our Days in Docker. In this folder:
+#
+#   mkdir backup
+#   docker compose up -d
+#   docker compose logs -f album      the first start takes a while, then shows the setup code
+#
+# Then open http://localhost:8770/admin.html on this computer and enter the code.
+# Never forward this port on your router: the album is for your home only.
+name: ourdays
+
+services:
+  album:
+    build: .
+    image: ourdays-album:local
+    restart: unless-stopped
+    # Only this computer can open the album.
+    ports:
+      - "127.0.0.1:8770:8770"
+    volumes:
+      - album:/data/album
+      - readers:/data/readers
+      # Copies of the album, better on another disk. Write /data/backup as the backup folder on the admin page.
+      - type: bind
+        source: ./backup
+        target: /data/backup
+        bind:
+          create_host_path: false
+      # A family settings file of your own. Without it the welcome page asks for the family.
+      # - ./family.json:/opt/ourdays/album/config/family.json:ro
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 1m
+
+volumes:
+  # The originals, the database and the pictures. "docker compose down -v" deletes them for good. Plain "down" keeps them.
+  album:
+  # Models and their packages. The album downloads them again when they are missing.
+  readers:

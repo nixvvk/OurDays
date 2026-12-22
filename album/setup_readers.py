@@ -222,6 +222,12 @@ def download(cache):
         asset(cache, name, limit, digest, url)
 
 
+def installation_key(digests):
+    """Which readers belong to this code and this Python: the first part of their folder's name."""
+    return hashlib.sha256(LOCK.read_bytes() + (HERE / "privacy_worker.py").read_bytes()
+                          + str(sys.version_info[:2]).encode("ascii") + "".join(digests).encode("ascii")).hexdigest()[:16]
+
+
 def install(base, marker, *, workers_only=False, manual=False, readers_folder=None):
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     if base.is_symlink() or (os.name != "nt" and (base.stat().st_uid != os.getuid()
@@ -245,9 +251,7 @@ def install(base, marker, *, workers_only=False, manual=False, readers_folder=No
              for group, name, limit, digest, url in sources()]
     # Do not mutate a running worker during update. Reuse an identical, healthy
     # installation on retries or when only the application code changed.
-    key = hashlib.sha256(LOCK.read_bytes() + (HERE / "privacy_worker.py").read_bytes()
-                         + str(sys.version_info[:2]).encode("ascii")
-                         + "".join(p.name for _, _, p in files).encode("ascii")).hexdigest()[:16]
+    key = installation_key(p.name for _, _, p in files)
     for root in base.glob(key + "-*"):
         if (root.is_dir() and not root.is_symlink() and (root / ".complete").is_file()
                 and readers.probe(root, "privacy") and readers.probe(root, "faces")):
