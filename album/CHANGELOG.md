@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — GitHub tries the album in Docker on Intel and ARM
+- **What:** A new check starts the previous version with `docker compose up`, adds made-up photos, backs up, updates to the new version and restores into an empty album. It also tries another port, HTTPS, and on Linux the computer's own network, where a caller with a public address must be refused.
+- **Why:** An update or a restore that loses photos must not reach a family. Docker runs on two kinds of processors, and we had tried only one.
+- **Checked:** the first version of the check passed on GitHub's Intel and ARM machines, and the whole check passed in Linux on a Mac. When the restore left out the pictures on purpose, the check failed. **Not checked:** Docker Desktop on a Mac or Windows.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — GitHub can build the Windows app, and a code signing policy
 - **What:** A workflow, started by hand with a release tag, builds the Windows ZIP on GitHub's machine, checks the program's name and version, and records the commit. A new page says who signs which app and how. The guide of the Windows app says how to remove it. The licence note now says that a few parts of .NET inside the program are not open source.
 - **Why:** SignPath Foundation signs only builds that can be traced to the public source, and asks for such a page.

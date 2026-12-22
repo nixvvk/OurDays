@@ -1,0 +1,50 @@
+# Starts the album with `docker compose up` on an Intel and an ARM computer: photos, a backup, the update from the previous
+# version, and a restore into an empty album. The photos and the family are made up. Nothing is published.
+name: Album in Docker
+
+on:
+  pull_request:
+    paths: ['Dockerfile', '.dockerignore', 'compose*.yaml', 'album/container.py', 'album/setup_readers.py', 'album/readers.py', 'album/workers.lock', 'album/home_album.py', 'album/restore_check.py', 'album/hosting/backup.py', 'scripts/home_service/requirements.lock', 'scripts/check-docker.py', '.github/workflows/docker.yml']
+  push:
+    branches: [main]
+    paths: ['Dockerfile', '.dockerignore', 'compose*.yaml', 'album/**', 'scripts/home_service/requirements.lock', 'scripts/check-docker.py', '.github/workflows/docker.yml', '!**/*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker:
+    name: Docker on ${{ matrix.computer }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - computer: amd64
+            os: ubuntu-latest
+          - computer: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The previous version comes from Git: the newest release with an image, or the commit before.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Tests of the start and of the files around the image
+        working-directory: album
+        run: |
+          python -m pip install -r hosting/requirements.txt
+          python -B -m unittest test_container
+      - name: A made-up public address, to see that its calls are refused
+        run: sudo ip address add 203.0.113.9/32 dev lo
+      - name: Start, photos, backup, update, restore
+        run: python -B scripts/check-docker.py --linux --outside 203.0.113.9
