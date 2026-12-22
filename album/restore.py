@@ -32,6 +32,9 @@ class Refused(Exception):
 
 def find_backup(given):
     """The folder that holds the marker: the one chosen on the admin page, or `album-backup` inside it."""
+    if not str(given).strip():              # Path('') would be the current folder
+        raise Refused('No backup folder was named after --restore. Nothing was changed.',
+                      'Після --restore не вказано папку резервної копії. Нічого не змінено.')
     try:
         for folder in (Path(given).expanduser(), Path(given).expanduser() / 'album-backup'):
             mark = folder / 'ALBUM-BACKUP.json'
@@ -161,6 +164,7 @@ def restore(given, folder):
                 counts = staged(root, stage, mark, raw, record)
                 if hasattr(os, 'sync'):
                     os.sync()               # the photos are on the disk before the database says so
+                folder.chmod(0o700)         # a folder that was there before may be open to other accounts
                 for name in MOVED:
                     if (stage / 'album' / name).exists():
                         os.replace(stage / 'album' / name, folder / name)
