@@ -751,6 +751,23 @@ class UploadTests(unittest.TestCase):
   with self.store.connect() as con:con.execute("INSERT INTO removed_photos VALUES('a1',NULL,NULL,'')")
   self.store.rebuild_index();self.assertEqual(self.store.index_skipped,0)
 
+ def test_copies_and_failed_files_keep_no_display_pictures(self):
+  from unittest.mock import patch
+  store=self.store;images=store.root/'images';batch=self.batch()
+  self.add(batch,photo(1),'copy')
+  copy=store.batch(batch)['files'][0]
+  self.assertEqual(copy['status'],'duplicate');self.assertEqual(copy['duplicateOf'],'base-photo')
+  self.assertFalse({'src','preview','thumb'}&set(copy))
+  with patch.object(store,'ocr_function',side_effect=OSError()):self.add(batch,photo(46),'failed')
+  with patch.object(store,'ocr_function',side_effect=RuntimeError()),patch('hosting.error_log.report'):self.add(batch,photo(47),'broken')
+  self.assertEqual(self.status(batch),['duplicate','error','error'])
+  self.assertEqual(list(images.iterdir()),[])
+  # A failed original is the one error that can be sent again. The second send makes the pictures anew.
+  with patch.object(store,'store_original',side_effect=PermissionError()):ident=self.add(batch,photo(48),'again')
+  self.assertEqual(list(images.iterdir()),[])
+  self.add(batch,photo(48),'again')
+  self.assertEqual({p.name for p in images.iterdir()},{f'{ident}-{size}.jpg' for size in ('full','preview','thumb')})
+
  def test_a_photo_returns_to_the_queue_when_its_result_cannot_be_saved(self):
   from unittest.mock import patch
   store=self.store;batch=self.batch();content=photo(41);connect=store.connect;refusing=False
