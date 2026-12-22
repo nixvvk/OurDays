@@ -1,6 +1,6 @@
 ---
 title: "Preview 5 plan: import contract v2.2"
-summary: The planned additions to the import contract for videos, resumable upload, single-kind batches and repeat imports. Partly built, not announced by the album yet.
+summary: The planned additions to the import contract for videos, resumable upload, single-kind batches and repeat imports. The album has its part. The apps do not send videos yet.
 type: reference
 audience: [developer, agent]
 sources: [album/IMPORT.md, album/hosting/uploads.py, album/hosting/import_queue.py, album/hosting/shared_edits.py]
@@ -27,7 +27,7 @@ The reasons and the server side are in [the Preview 5 design notes](preview-5-de
 
 ## 1. What the album announces
 
-Two additions to `GET /api/import/info`. `knownDetails` is built. The field `video` is built too and stays off until videos are switched on (P5-R3):
+Two additions to `GET /api/import/info`. Both are built:
 
 ```json
 {"contract": 2, "knownDetails": true,
@@ -38,13 +38,13 @@ Two additions to `GET /api/import/info`. `knownDetails` is built. The field `vid
 | Field | Meaning |
 |---|---|
 | `knownDetails` | `known` also answers `older` and `refused` (section 2). |
-| `video` | Present only when the album can take videos now: FFmpeg passed its check, the privacy check is on, and originals can be kept. |
+| `video` | Present only when the album can take videos now: FFmpeg passed its check, and the album has the local privacy check. |
 | `video.maxBytes` | Limit for one video. 4 GB by default. |
 | `video.maxBatch` | Videos in one batch. |
 | `video.chunkBytes` | The largest piece the album takes in one call. |
 | `video.freeBytes` | Space the album can still use for new videos, after its own reserve. For the check before sending. It is an estimate. |
 
-When `video` is absent, `videoUnavailable` may give the reason as one plain sentence for the app to show. Built for a missing FFmpeg.
+When `video` is absent, `videoUnavailable` may give the reason as one plain sentence for the app to show. Built for a missing FFmpeg and a missing privacy check.
 
 ## 2. Which items the album already has
 
@@ -66,18 +66,18 @@ An item is in at most one list. A transfer that never finished is in none.
 
 ## 3. Batches of one kind
 
-Built, not announced yet: "Videos" in [album/IMPORT.md](../../album/IMPORT.md). Two rules for the apps stay here until they send videos:
+Built: "Videos" in [album/IMPORT.md](../../album/IMPORT.md). Two rules for the apps stay here until they send videos:
 
 - There is no `both`. **Photos and videos** in the app means photo batches and video batches in the same run. A batch is placed only when all its files are checked, so one long video in a mixed batch would hold back every photo beside it.
 - Apps send photo batches first.
 
 ## 4. Sending one video
 
-Built, not announced yet: "Videos" in [album/IMPORT.md](../../album/IMPORT.md), with the pieces, the refusal codes and what the app must do.
+Built: "Videos" in [album/IMPORT.md](../../album/IMPORT.md), with the pieces, the refusal codes and what the app must do.
 
 ## 5. State of a batch and finish
 
-Built, not announced yet: "After the last piece" in [album/IMPORT.md](../../album/IMPORT.md), with the states from `receiving` to `ready`, the codes of an `error`, and finish and the queue waiting for every video. `known` lists videos with the codes `format`, `unreadable` and `failed` as `refused` (section 2).
+Built: "After the last piece" in [album/IMPORT.md](../../album/IMPORT.md), with the states from `receiving` to `ready`, the codes of an `error`, and finish and the queue waiting for every video. `known` lists videos with the codes `format`, `unreadable` and `failed` as `refused` (section 2).
 
 A sealed run is safe to leave: the app can close, and the album goes on with checks and copies. In a run status that asks for processing, the new stage `video` reports its own progress and time (built: "The progress of a run with videos" in [album/IMPORT.md](../../album/IMPORT.md)).
 

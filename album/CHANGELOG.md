@@ -2,6 +2,55 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The TV plays videos
+- **What:** In an event on the TV a video has a play sign with its length. OK plays it with sound and pauses it, Left and Right move 10 seconds, Back returns to its picture, and the next slide then waits for the person. Until somebody presses OK it moves on like a photo, so an unattended TV never stops at a video.
+- **Why:** The TV showed only the first picture of a video.
+- **Checked:** the suites, and Chrome at 1920 × 1080 with the keys of a remote in both languages. **Not checked:** a real TV, so sound, memory and a real remote are untested.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — Counts name photos and videos
+- **What:** Where the album or the TV counts what an event, a year, a place or the favourites hold, it says "8 photos, 1 video". Without a video the words are as before. The list of places on the map and the small badge on a TV card still show one number for both.
+- **Why:** The album called videos photos.
+- **Checked:** the suites, Chrome in a phone-wide and a desktop window, and the TV page in Chrome, in both languages. **Not checked:** Safari, a real phone or TV.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — Admin says how much room the album takes
+- **What:** "Free disk space" on the overview names the free space and what photos, videos and music take. The warning now comes below 20 GB, or below a tenth of a smaller disk. Before, it came when hardly one upload had room. The sizes are added up in the background, at most once an hour, so the page never waits for a slow disk.
+- **Why:** Videos fill a disk much faster than photos.
+- **Checked:** the suites, and the line with invented sizes on the demo album's page in Chrome, phone-wide, in both languages. **Not checked:** how long the adding up takes on a slow disk with a large album.
+- **Requested by:** owner. **Done by:** Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — Download photos and videos together
+- **What:** When an event or the favourites also have videos, the page says how many and how large they are, and asks: "Photos only", "Photos and videos" or "Cancel". The archive gets the copies for watching, without any place inside. An archive may be larger than 4 GB now, so no photo is left out for lack of room.
+- **Why:** The download left videos out without a word, and a set with only videos could not be downloaded.
+- **Checked:** the suites, a real archive of 5.2 GB in four programs on a Mac, and Chrome in a phone-wide and a desktop window in both languages. **Not checked:** Safari, a real phone, Windows Explorer with an archive over 4 GB, a slow disk.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — The album takes videos from import apps
+- **What:** The album tells import apps that it takes videos. It needs FFmpeg and the local privacy check for that; without one of them it says which is missing, and photos work as before. FFmpeg is checked when the album starts, so an app does not wait for it.
+- **Why:** The parts are ready: receiving, checking the pictures, the review, events, backup and playing on the web.
+- **Checked:** the suites. Two invented clips were sent to the demo album in the way of an import app, placed and played in Chrome, with a stand-in for the privacy check. **Not checked:** a real import app (the Mac app is in review, the Windows app has not begun), videos from real phones, a weak computer. The TV shows the first picture of a video until its own part is done.
+- **Requested by:** owner. **Done by:** Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — The web album plays videos
+- **What:** A video has a play sign with its length in an event, in "On this day" and among the favourites. The photo viewer plays it with the browser's own controls. Nothing is loaded before somebody presses play, and leaving the video ends its transfer. The download button saves the copy for watching.
+- **Why:** The page showed only the first picture of a video.
+- **Checked:** Chrome in a phone-wide and a desktop window, in both languages, with a short clip, a long one and one whose file is missing. **Not checked:** Safari, a real phone, full screen, Windows by hand.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — Videos that were set aside do not fill the disk
+- **What:** The files of a video that an administrator sets aside are deleted after 30 days, and the next backup drops them too. Undo works until then. The review page and the question before an import is dismissed say so. The same video stays out later. A video that was missing after a restore and then deleted for good is not offered again.
+- **Why:** Such a video kept its original and its copies, up to 4 GB each, in the album and in the backup.
+- **Checked:** invented videos in the tests, among them a backup that runs at that moment and a stop in between. **Not checked:** the page in a browser, Windows by hand.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it. Videos are not switched on.
+
 ## 2026-12-22 — A Mac can back up to an exFAT disk
 - **What:** The backup, its check and the restore no longer count the `._` files that a Mac puts beside each file on an exFAT disk. A disk with an unfinished backup needs no repair: the next run completes it. A new album can be restored onto such a disk too.
 - **Why:** The backup stopped with "Check pending removals" and was never complete, so it could not be restored.

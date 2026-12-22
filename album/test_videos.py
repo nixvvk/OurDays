@@ -19,17 +19,27 @@ from unittest.mock import patch
 from hosting import shared_edits, videos
 from test_videos_base import PIECE, VIDEO, VideoAlbum
 
+SCREENED = videos.Videos.screened       # before the tests replace it
+
 
 class VideoTests(VideoAlbum):
     # --- the ordinary way
 
-    def test_while_videos_are_off_nothing_is_announced_or_taken(self):
-        self.store.videos.enabled = False
-        self.assertNotIn('video', self.ask('/api/import/info')[1])
+    def test_without_the_privacy_check_no_video_is_announced_or_taken(self):
+        self.store.videos.screened = lambda: SCREENED(self.store.videos)        # the real answer; this album has no check
+        told = self.ask('/api/import/info')[1]
+        self.assertNotIn('video', told)
+        self.assertIn('privacy check', told['videoUnavailable'])
         self.refused(self.ask('/api/import/batches', {'source': 'apple-photos', 'library': 'L', 'media': 'video'}), 'off')
         self.refused(self.start(), 'off')
         self.refused(self.piece('0' * 32, 0), 'off')
         self.new_batch('photo')
+
+    def test_ffmpeg_is_checked_when_the_album_starts_and_not_when_an_app_asks(self):
+        asked = threading.Event()
+        with patch.object(videos.Videos, 'tools', staticmethod(lambda: asked.set() or {'state': 'ready'})):
+            self.restart()
+            self.assertTrue(asked.wait(10))
 
     def test_a_video_arrives_in_pieces(self):
         told = self.ask('/api/import/info')[1]

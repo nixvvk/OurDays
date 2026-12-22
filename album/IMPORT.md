@@ -197,14 +197,14 @@ Homes and distances come from the family settings, stored in the service with `s
 
 ## Videos
 
-**Built, but not announced yet.** The album refuses all of this with code `off` until videos are switched on (P5-R3). An app sends videos only when `GET /api/import/info` has the field `video`. An older album refuses unknown fields.
+An app sends videos only when `GET /api/import/info` has the field `video`. Without it the album refuses all of this with code `off`. An older album refuses unknown fields.
 
 ```json
 "video": {"version": 1, "maxBytes": 4294967296, "maxBatch": 20, "chunkBytes": 8388608,
           "freeBytes": 812000000000, "formats": ["mov", "mp4", "m4v"]}
 ```
 
-`maxBytes` is the limit for one video, `maxBatch` the number of videos in one batch and `chunkBytes` the largest piece of one call. `freeBytes` estimates the space for new videos after the album's own reserve and the transfers that have already begun. Without a working FFmpeg the field is absent, and `videoUnavailable` has one sentence for the app to show.
+`maxBytes` is the limit for one video, `maxBatch` the number of videos in one batch and `chunkBytes` the largest piece of one call. `freeBytes` estimates the space for new videos after the album's own reserve and the transfers that have already begun. Without a working FFmpeg, or in an album without the local privacy check, the field is absent, and `videoUnavailable` has one sentence for the app to show.
 
 A **video** here is one standalone video. The moving part of a Live Photo is not one; apps never send it.
 

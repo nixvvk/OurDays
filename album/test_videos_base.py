@@ -35,6 +35,7 @@ class VideoAlbum(unittest.TestCase):
         self.enterContext(patch.object(videos.Videos, 'make_next', lambda self: False))
         self.enterContext(patch.object(videos.Videos, 'look_next', lambda self: False))      # see test_video_frames.py
         self.enterContext(patch.object(videos.Videos, 'tools', staticmethod(lambda: {'state': 'ready'})))
+        self.enterContext(patch.object(videos.Videos, 'screened', lambda self: True))
         self.server = None
         self.addCleanup(self.stop)
         self.open_album()
@@ -44,7 +45,6 @@ class VideoAlbum(unittest.TestCase):
         self.server = serve(self.web, self.root / 'album.sqlite3', 0, hosts={'127.0.0.1'}, uploads=True)
         self.store = self.server.uploads
         self.store.available, self.store.ocr_function = True, NOT_A_DOCUMENT
-        self.store.videos.enabled = True
         self.thread = threading.Thread(target=self.server.serve_forever, args=(.02,), daemon=True)
         self.thread.start()
         self.until(lambda: self.store.index_ready)      # finish and the queue refuse before that

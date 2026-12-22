@@ -1,6 +1,6 @@
 ---
 title: "Preview 5 plan: videos, repeat imports and Docker"
-summary: How Preview 5 will store, check, play and place videos, import a library again without duplicates, and run the album in Docker. Not in the album yet.
+summary: How Preview 5 will store, check, play and place videos, import a library again without duplicates, and run the album in Docker. Partly in the album.
 type: overview
 audience: [developer, agent]
 sources: [album/hosting/uploads.py, album/hosting/import_queue.py, album/hosting/shared_edits.py, album/hosting/highlight_video.py, album/hosting/music.py, album/home_album.py, album/setup_readers.py]
@@ -120,7 +120,7 @@ A **track** is one person followed through neighbouring frames. For each track t
 
 - Built in P5-B6; see [backup and restore](../flows/backup-and-restore.md). The backup includes `uploads/video`. The copy for watching could be made again, but that can take days, so it is saved too. The first backup with videos shows its size before it starts.
 - **A full update copies the whole album beside itself first.** Built in P5-B6: originals and copies for watching take no second space, also on disks that cannot clone files, and a rollback checks that they are unchanged. See [the home service](../Home-service.md#what-happens-during-an-update).
-- Overview shows photos, videos and music separately, and warns before the disk is full.
+- Overview shows photos, videos and music separately, and warns before the disk is full. Built in P5-B7.
 - Highlights use at most 10 seconds of a video, without its sound when music plays. At most a quarter of the items of a highlight are videos.
 
 ## 8. Docker

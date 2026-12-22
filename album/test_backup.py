@@ -15,7 +15,7 @@ class BackupTests(BackupBase):
    self.assertEqual(set(body),{'points'})
    self.assertEqual([r['id'] for r in body['points']],'signIn secure space backupDisk restoreCheck waiting originals documents privacy faces'.split())
    for r in body['points']:
-    self.assertLessEqual(set(r),{'id','state'}|({'count'} if r['id'] in ('originals','waiting') else {'at'} if r['id']=='restoreCheck' else set()))
+    self.assertLessEqual(set(r),{'id','state'}|({'count'} if r['id'] in ('originals','waiting') else {'at'} if r['id']=='restoreCheck' else {'free','photos','videos','music'} if r['id']=='space' else set()))
    self.assertNotIn(str(self.root),str(body))
    return {r['id']:r for r in body['points']}
   u=self.server.uploads
@@ -60,7 +60,7 @@ class BackupTests(BackupBase):
   with patch('shutil.disk_usage',side_effect=OSError):
    self.assertEqual(points()['space']['state'],'unknown')
   with patch('shutil.disk_usage') as disk:
-   disk.return_value.free=8192
+   disk.return_value.free=8192;disk.return_value.total=10**12
    self.assertEqual(points()['space']['state'],'needs')
 
  def test_ready_counts_live_gaps_without_exposing_metadata(self):
