@@ -312,7 +312,7 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Tests that cover it
 
-From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_known test_videos test_video_copies test_video_frames test_video_review test_video_face_list test_video_places test_video_names test_video_twins test_video_progress test_video_backup test_kept_files test_stills test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
+From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_known test_videos test_video_copies test_video_frames test_video_review test_video_people test_video_checks test_video_face_list test_video_places test_video_names test_video_twins test_video_progress test_video_backup test_kept_files test_stills test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
 
 - `test_shared_edits.py`: schema steps and refusal of a newer database, event saves and versions, health, the certificate route.
 - `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, favourites, downloads, originals, focus points, archive fold. It shares `test_admin_base.py` with the two backup suites.
@@ -324,6 +324,7 @@ From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup tes
 - `test_video_frames.py`: which frames are checked, that a frame and a photo get the same answer, a check that does not work, stops, and what each answer leads to.
 - `test_video_review.py`: the list of held videos, the picture at a time, each decision and its undo, a discarded import, and who may ask.
 - `test_video_twins.py`: when two videos are likely the same, the stack they make, separating them, a copy of a hidden video, and undo.
+- `test_video_checks.py`: the check of video names, with invented vectors: what it covers, new videos, competing names and corrections.
 - `test_video_face_list.py`: the list "Faces in videos", with invented tracks: its order, a name, a face put aside, Undo, and names that go along with a video.
 - `test_video_places.py`: which event a video joins, a trip that a person named, a stop and a repeat, videos allowed later, undo, and a whole import that is hidden.
 - `test_video_names.py`: a name that comes later or is taken away changes every way from a person to a video.

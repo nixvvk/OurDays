@@ -70,7 +70,7 @@ class NameTests(Placing):
             video_people.save(db, self.video, [(1, 500, vector(0), b'crop', 1)])
             face, = db.execute('SELECT id FROM video_face').fetchone()
             db.execute("INSERT INTO video_check(member,state,total,planned) VALUES(?,'passed',120,104)", (self.member,))
-            db.execute('INSERT INTO video_draw(member,face,video,position) VALUES(?,?,?,110)', (self.member, face, self.video))
+            db.execute('INSERT INTO video_draw(round,face,video,position) VALUES(1,?,?,110)', ( face, self.video))
             db.execute('INSERT INTO person_birthday VALUES(?,?)', (self.member, '1980-01-01'))
         self.view = 'found'
         self.assertEqual(ways(), {0})

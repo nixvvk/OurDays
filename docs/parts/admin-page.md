@@ -231,6 +231,8 @@ The list gets shorter as you work. Four tabs show their numbers:
 | **Not a family member** | The faces put aside with this button. Such a face teaches nothing, gets no suggestion and is not one of the two people that an import can ask for. **Return to review** takes it back. |
 | **Videos to add** | Videos with a name that are not in the album yet. |
 
+Results has the video check of each person: the answers so far, the videos that a passed check covers, and the switch for the names. When more new videos match than the answers are enough for, **Start video check** begins another one. The names from the last check stay meanwhile. Correcting a name that the album gave asks first, because it pauses all video names of that person until another check. See [how a check goes on](recognition.md#video-tracks).
+
 **Undo** beside "Saved." takes back the last answer. A second name that adds the video to the album has no Undo here.
 
 Keep at least two examples from different videos for each person you want to check. A video without a usable face stays private.
