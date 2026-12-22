@@ -1,7 +1,8 @@
-"""Which computers the pinned readers support, and reader files prepared for a later installation. No network."""
-import hashlib,subprocess,sys,tempfile,unittest
+"""Which computers the pinned readers support, reader files prepared for a later installation, and the certificates of
+the downloads. No network."""
+import hashlib,json,os,ssl,subprocess,sys,tempfile,unittest,urllib.error
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import setup_readers as setup
 
 
@@ -116,6 +117,67 @@ class SetupPlatformTests(unittest.TestCase):
         self.assertEqual((packages.call_args.args[2], packages.call_args.kwargs), (cache, {"offline": True}))
         self.assertEqual((asset.call_args.args[0], asset.call_args.kwargs), (cache, {"offline": True}))
         self.assertFalse((self.root / "base/downloads").exists() or (self.root / "marker").exists())
+
+
+class CertificateTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def certificates(self, **env):
+        """(certificates, whether they are checked) in a fresh Python that finds none on the computer, except by `env`."""
+        nowhere = str(self.root / "nowhere")
+        code = ("import json, ssl; from recognition.models import https_context; c = https_context(); "
+                "print(json.dumps([c.cert_store_stats()['x509'], c.check_hostname and c.verify_mode == ssl.CERT_REQUIRED]))")
+        run = subprocess.run([sys.executable, "-B", "-c", code], cwd=Path(setup.__file__).parent, capture_output=True, text=True,
+                             encoding="utf-8", timeout=60, check=True,
+                             env={**os.environ, "SSL_CERT_FILE": nowhere, "SSL_CERT_DIR": nowhere, **env})
+        return json.loads(run.stdout)
+
+    @unittest.skipIf(sys.platform == "win32", "Windows has its own certificate list")
+    def test_a_python_without_certificates_uses_those_of_its_pip(self):
+        from pip._vendor import certifi
+        found, checked = self.certificates()
+        self.assertGreater(found, 50)
+        self.assertTrue(checked)
+        # A list that the person chose is used alone.
+        text = Path(certifi.where()).read_text(encoding="utf-8")
+        start, end = text.index("-----BEGIN"), "-----END CERTIFICATE-----"
+        own = self.root / "own.pem"
+        own.write_text(text[start:text.index(end, start)] + end + "\n", encoding="utf-8")
+        self.assertEqual(self.certificates(SSL_CERT_FILE=str(own)), [1, True])
+        # A folder is read later, so no certificate is loaded yet. It counts too.
+        (self.root / "certs").mkdir()
+        own.rename(self.root / "certs/own.pem")
+        self.assertEqual(self.certificates(SSL_CERT_DIR=str(self.root / "certs")), [0, True])
+
+    def test_a_refused_certificate_says_the_one_thing_to_do(self):
+        def stopped(code, certificates, system):
+            error = ssl.SSLCertVerificationError(1, "certificate verify failed")
+            error.verify_code = code
+            context = Mock()
+            context.cert_store_stats.return_value = {"x509": certificates}
+            cache = str(self.root / "cache")
+            with patch.object(setup.urllib.request, "build_opener") as build, patch.object(setup, "https_context", return_value=context), \
+                    patch.object(setup.urllib.request, "HTTPSHandler") as handler, patch.object(setup, "packages"), \
+                    patch.object(setup, "check_platform"), patch.object(setup.sys, "platform", system), \
+                    patch.object(setup.sys, "argv", ["setup_readers.py", "--download-only", cache]):
+                build.return_value.open.side_effect = urllib.error.URLError(error)
+                with self.assertRaises(SystemExit) as raised:
+                    setup.main()
+                self.assertIs(handler.call_args.kwargs["context"], context)
+            self.assertEqual(list(Path(cache).iterdir()), [])
+            english, ukrainian = str(raised.exception).split("\n")
+            self.assertTrue(english.startswith("The certificate of huggingface.co could not be checked. "), english)
+            self.assertTrue(ukrainian.startswith("Не вдалося перевірити сертифікат huggingface.co. "), ukrainian)
+            return english
+        script = "/Applications/Python {}.{}/Install Certificates.command".format(*sys.version_info)
+        self.assertIn(script, stopped(20, 0, "darwin"))
+        self.assertIn("ca-certificates", stopped(20, 0, "linux"))
+        self.assertIn("SSL_CERT_FILE", stopped(19, 140, "darwin"))
+        for code in (9, 10):
+            self.assertIn("date and time", stopped(code, 140, "win32"))
 
 
 if __name__ == "__main__":

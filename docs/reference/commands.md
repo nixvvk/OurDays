@@ -48,6 +48,7 @@ Provisions the base image dependencies (`scripts/home_service/requirements.lock`
 - Dry run: none.
 - Undo: delete `<venv>/ourdays-readers.json` (and any unused `~/.ourdays-readers` folder when no album service uses it; note an album whose `privacy_gate` was already activated still requires a working privacy reader).
 - Exit codes: 0 on success; 1 (`SystemExit` message) if run outside a Python 3.12+ virtual environment, on a network/space/hash/wheel error, or if an offline self-test fails; 2 for an unknown option.
+- Certificates: every download checks them. A Python without a certificate list of its own (python.org on a Mac) uses the one of its pip. A refused certificate ends with one sentence that says what to do.
 
 ### album/home_album.py
 

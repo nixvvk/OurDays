@@ -225,6 +225,7 @@ For a standalone album, keep the same Python environment, folder, family file an
 
 ## If something goes wrong
 
+- **"The certificate of huggingface.co could not be checked":** the message says the one thing to do. Python from python.org has no certificates on a Mac, so setup takes the ones of its pip. If that fails, open `Install Certificates.command` in `/Applications/Python 3.12` (or your version), then repeat the command. The check is never switched off.
 - **"Port 8770 is taken":** another program uses it. Add `--port 8771`.
 - **A phone cannot open the address:** check that the phone is on the same network (not a guest network), and that the computer's firewall lets Python accept connections.
 - **"Invalid site address":** the album was opened by a name it does not know. Use the printed address, or list the name under `server.otherHosts` in `config/family.json` and start again.
