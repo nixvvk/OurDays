@@ -25,7 +25,7 @@ const HighlightEditor=(()=>{
  // An item of a show is a photo, or a video with the seconds it plays.
  const mark=i=>i.media==='video'?`<span class="hl-film-mark">${'Відео'+' · '+trackTime(i.seconds)}</span>`:'';
  const strip=(items,cls='hl-picks')=>`<div class="${cls}">${items.map(i=>`<figure><img src="${esc(i.thumb)}" loading="lazy" alt="${esc(fmt(i.date))}">${mark(i)}</figure>`).join('')}</div>`;
- const itemWords=(photos,videos)=>[photos||!videos?photoWord(photos):'',videos?Locale.count(videos,'video'):''].filter(Boolean).join(', ');
+ const itemWords=AdminCounts.words;
  let visit=0,working=false,current=null,preview=null,library=[],options=null,playlist=[],eventIds=new Set(),timer,drag;
  function message(text='',problem=false){
   notice.hidden=!text;notice.textContent=text;notice.classList.toggle('hl-error',problem);

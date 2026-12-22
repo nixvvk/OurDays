@@ -3,7 +3,7 @@ title: Admin page
 summary: Every section and button of the admin page (admin.html), what each one changes, whether it can be undone, and what needs sign-in.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin-setup.js, album/dist/admin-welcome.js, album/dist/admin-videos.js, album/dist/admin-space.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/video_review.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py]
+sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin-setup.js, album/dist/admin-welcome.js, album/dist/admin-videos.js, album/dist/admin-space.js, album/dist/admin-counts.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/video_review.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py]
 verified: cc7e665
 ---
 
@@ -28,7 +28,7 @@ In **People**, open **Compare with a confirmed photo** for a suggested name with
 Open a name under **All profiles** to edit it. Closing it keeps edits in the form. Use **Save family** before leaving. If the browser needs a correction, the relevant profile opens again.
 
 
-Overview shows one suggested action above the remaining tasks. The totals and readiness checks are still available below. Sort imports covers photos waiting to enter the album. Privacy check and Documents can review photos again after import.
+Overview shows one suggested action above the remaining tasks. The totals name photos and videos apart, for example "8 photos, 1 video". The totals and readiness checks are still available below. Sort imports covers photos waiting to enter the album. Privacy check and Documents can review photos again after import.
 
 In **Hidden photos**, choose a reason to narrow the list. Filters and return instructions appear only when at least one photo is hidden. A photo with two reasons appears under each but counts once in All. Older records can show **Reason not recorded**. Switching reasons clears the selection. Only All offers a whole-event return. Returning a photo from Hidden photos clears **every** reason for hiding it. To change one check, open its own review instead.
 
@@ -119,7 +119,7 @@ Click a review photo, or focus it and press Enter, to open it full size. This wo
 
 The summary and header show the same number of visible photos. Privacy review has its own count. Processing failures can be retried separately from import file errors. Activity log shows the five most recent imports first. Expand Earlier imports for the rest. The older link `#admin-places` opens Homes and trips.
 
-Open **How photos are counted** for a fresh comparison of published uploads and the visible album. Hidden pictures, removed events and missing links are listed separately. Every visible frame in a stack counts. This check changes nothing.
+Open **How photos are counted** for a fresh comparison of published uploads and the visible album. Hidden pictures, removed events and missing links are listed separately. Every visible frame in a stack counts. Videos count as photos in this list, and the list says so when the album has any. This check changes nothing.
 
 Counts waiting items and offers one "Next step". The order it chooses: held uploads, then privacy proposals, then a first setup for an empty album, then people, then similar photos, then backup.
 
@@ -487,7 +487,7 @@ Below that sits a table of the last 200 recorded actions: time, administrator, w
 
 | Item | Path and names |
 |---|---|
-| Page | `album/dist/admin.html`, `album/dist/admin-setup.js` (the setup-code form), `album/dist/admin-welcome.js` (the welcome page), `album/dist/admin-videos.js` (held videos), `album/dist/admin-space.js` (the disk space line), `album/dist/admin.js` (`openTool`, `renderHeld`, `renderReview`, `renderSeries`, `confirmAction`, `confirmMany`, `askAdmin`, `carePlan`) |
+| Page | `album/dist/admin.html`, `album/dist/admin-setup.js` (the setup-code form), `album/dist/admin-welcome.js` (the welcome page), `album/dist/admin-videos.js` (held videos), `album/dist/admin-space.js` (the disk space line), `album/dist/admin-counts.js` (the totals of photos and videos), `album/dist/admin.js` (`openTool`, `renderHeld`, `renderReview`, `renderSeries`, `confirmAction`, `confirmMany`, `askAdmin`, `carePlan`) |
 | Sign-in and routes | `album/hosting/shared_edits.py`: `Handler.admin_request`, `Admin.verify`, `login`, `guard` |
 | Hide, restore, delete | `Admin.listing`, `restore`, `restore_event`, `restore_many`, `delete`, `delete_many`, `restore_removed_event` |
 | Held uploads | `Admin.held_list`, `held_decide`, `held_add`, `held_add_many`, `held_undo`; `album/hosting/uploads.py`: `held_dismiss`, `held_add_behind`, `held_return` |

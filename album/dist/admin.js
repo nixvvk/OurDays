@@ -4333,7 +4333,7 @@ $('#photo-counts').addEventListener('toggle',async()=>{
    list.append(key,amount);
   }
   list.hidden=false;
-  status.textContent=c.unlinked?'Some published uploads have no event. Check the album before making changes.':'';
+  status.textContent=[c.unlinked?'Some published uploads have no event. Check the album before making changes.':'',AdminCounts.videos(summaryLibrary)?'Videos count as photos in this list.':''].filter(Boolean).join(' ');
  }catch(e){
   if(request===countRequest&&panel.open)status.textContent='Could not check the counts. Close and reopen to retry.';
  }
@@ -4346,7 +4346,7 @@ function showAlbumTotals(library){
  if($('#photo-counts').open&&$('#photo-counts').dataset?.total!==String(library?.totalPhotos))resetPhotoCounts();
  if($('#photo-counts').dataset)$('#photo-counts').dataset.total=String(library?.totalPhotos);
  const n=value=>value.toLocaleString(Locale.locale);
- $('#care-totals').textContent=library ? photoWord(library.totalPhotos).replace(String(library.totalPhotos),n(library.totalPhotos))+' · '+eventWord(library.totalEvents).replace(String(library.totalEvents),n(library.totalEvents)) : 'Album totals unavailable';
+ $('#care-totals').textContent=library ? AdminCounts.total(library)+' · '+eventWord(library.totalEvents).replace(String(library.totalEvents),n(library.totalEvents)) : 'Album totals unavailable';
 }
 function drawOverview(library,inbox,groups,copy){
  summaryPrivacy=inbox?.review??null;
@@ -4658,7 +4658,7 @@ function drawTrainingSummary(data){
  }
  const ready=jobs.ready||0,waiting=jobs.waiting||0,bg=jobs.background||0,failed=jobs.failed||0,blocked=jobs.blocked||0;
  const total=summaryLibrary?.totalPhotos;
- const visible=Number.isInteger(total)?photoWord(total).replace(String(total),total.toLocaleString(Locale.locale)):'';
+ const visible=Number.isInteger(total)?AdminCounts.total(summaryLibrary):'';
  const lead=[visible?`Ready to view: ${visible}.`:activeTool==='overview'?'Album totals unavailable':`Published uploads · ${ready.toLocaleString(Locale.locale)}`];
  if(waiting)lead.push(`${waiting} waiting for your decision.`);
  if(summaryPrivacy>0)lead.push(`Privacy check · ${photoWord(summaryPrivacy)}`);

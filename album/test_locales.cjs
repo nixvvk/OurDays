@@ -73,7 +73,7 @@ function adminPage(lang,search=''){
   addEventListener(type,fn){(docListeners[type] ||= []).push(fn)},querySelector(){return {addEventListener(){}}},
   querySelectorAll(selector){return selector==='[data-tool]'?links:[]}
  };
- const ctx={document,Locale:load(lang).L,window:{addEventListener(){}},location:{hash:'',search},URLSearchParams,
+ const L=load(lang).L,ctx={document,Locale:L,AdminCounts:vm.runInNewContext(fs.readFileSync('dist/admin-counts.js','utf8')+'AdminCounts',{Locale:L}),window:{addEventListener(){}},location:{hash:'',search},URLSearchParams,
   fetch:async()=>({ok:true,json:async()=>({configured:false})})};
  vm.runInNewContext(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),ctx);
  return {ctx,html,links,docListeners};
@@ -2206,10 +2206,10 @@ for(const lang of ['en','uk']){
   assert.match(nodes['#training-summary-lead'].textContent,/3/);
   assert.match(nodes['#training-summary-detail'].textContent,/4/);
   assert.match(nodes['#training-summary-detail'].textContent,/1/);
-  vm.runInContext('summaryLibrary={totalPhotos:12345};summaryPrivacy=2',ctx);
+  vm.runInContext('summaryLibrary={totalPhotos:12347,years:[{videoFacets:{a:{b:2}}}]};summaryPrivacy=2',ctx);
   ctx.drawTrainingSummary({modules:[],jobs:{ready:12349,waiting:0,fileErrors:4,failedJobs:1,failed:5}});
   const lead=nodes['#training-summary-lead'].textContent;
-  assert.match(lead,/12\D345/);
+  assert.match(lead,/12\D345.*, 2 /);
   assert.match(lead,lang==='uk'?/приватності.*2/iu:/Privacy check.*2/);
   assert.doesNotMatch(lead,/12349|Nothing waiting|Нічого не чекає/);
   assert.match(nodes['#training-summary-detail'].textContent,/4.*1/);
