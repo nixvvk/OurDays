@@ -3,7 +3,7 @@ title: Checks reference
 summary: Every test suite and GitHub workflow of the repository, what each covers, how to run it, what it needs, which jobs run on a pull request and on main, and what is run locally before a merge.
 type: reference
 audience: [developer, agent]
-sources: [.github/workflows/album.yml, .github/workflows/docs.yml, .github/workflows/size.yml, .github/workflows/home-service.yml, .github/workflows/importers.yml, .github/workflows/installation.yml, .github/workflows/journey.yml, .github/workflows/readers.yml, album/AGENTS.md, AGENTS.md, CONTRIBUTING.md, docs/Preview-3.md, docs/First-install.md, docs/Update-drill.md, docs/Package-preview.md, docs/TV-testing.md, album/recognition/README.md, scripts/, demo/, album/test_readers.py, album/test_restore_guide.py, album/test_admin.py, album/test_config.py, album/test_home_album.py, album/test_https_client.py, album/test_import.py, album/test_local_album.py, album/test_shared_edits.py, album/test_uploads.py]
+sources: [.github/workflows/album.yml, .github/workflows/docs.yml, .github/workflows/size.yml, .github/workflows/home-service.yml, .github/workflows/importers.yml, .github/workflows/installation.yml, .github/workflows/journey.yml, .github/workflows/readers.yml, .github/workflows/docker.yml, album/AGENTS.md, AGENTS.md, CONTRIBUTING.md, docs/Preview-3.md, docs/First-install.md, docs/Update-drill.md, docs/Package-preview.md, docs/TV-testing.md, album/recognition/README.md, scripts/, demo/, album/test_readers.py, album/test_restore_guide.py, album/test_admin.py, album/test_config.py, album/test_home_album.py, album/test_https_client.py, album/test_import.py, album/test_local_album.py, album/test_shared_edits.py, album/test_uploads.py]
 verified: bdb664e
 ---
 
@@ -33,7 +33,7 @@ To repeat the Linux documentation checks locally, use a checkout with full Git h
 
 ## Workflows
 
-All eight workflows have read-only permissions (`contents: read`). Code workflows exclude Markdown-only edits (`!**/*.md`), while `docs.yml` runs specifically when Markdown files or the documentation checker change. The table shows when each runs.
+All nine workflows have read-only permissions (`contents: read`). Code workflows exclude Markdown-only edits (`!**/*.md`), while `docs.yml` runs specifically when Markdown files or the documentation checker change. The table shows when each runs.
 
 | Workflow (file) | Jobs | Runs on a pull request when these paths change | Runs on a push to main | By hand |
 |---|---|---|---|---|
@@ -42,6 +42,7 @@ All eight workflows have read-only permissions (`contents: read`). Code workflow
 | "File size" (`size.yml`) | `size` | source files of every kind (`**/*.py`, `**/*.js`, `**/*.swift`, `**/*.cs` and the others in the workflow), `scripts/size-limits.txt`, `.github/workflows/size.yml` | no | yes |
 | "Import apps" (`importers.yml`) | `mac`, `windows` | `Sources/**`, `Resources/**`, `Package.swift`, `windows/**`, `scripts/*app*`, `scripts/check-resume.py`, `scripts/package-preview.sh` | only when those paths or the workflow file changed | yes |
 | "Offline readers on Ubuntu" (`readers.yml`) | `readers` | none | weekly, with verified downloads cached by checksum | yes |
+| "Album in Docker" (`docker.yml`) | `docker` | `Dockerfile`, `.dockerignore`, `compose*.yaml`, the start, reader, backup and restore files of the album it lists, `scripts/check-docker.py`, `.github/workflows/docker.yml` | when these or anything in `album/**` changed | yes |
 | "Home service rehearsal" (`home-service.yml`) | `native` | `scripts/*album-service.py`, `scripts/home_service/**`, `.github/workflows/home-service.yml` | same paths | yes |
 | "Clean install rehearsal" (`installation.yml`) | `setup` | `album/**`, `scripts/*install.py`, `scripts/try-demo.py`, `.github/workflows/installation.yml` | always | yes |
 | "Fictional family weekend" (`journey.yml`) | `weekend` | `demo/**`, `Sources/**`, `Package.swift` | always | yes |
@@ -60,11 +61,12 @@ The matrix expressions test `github.event_name == 'pull_request'` and pick one o
 | `size` (`size.yml`) | `ubuntu-latest`, Python 3.12 (`timeout-minutes: 5`). | by hand (`workflow_dispatch`) |
 | `native` (`home-service.yml`) | `macos-latest`, `ubuntu-latest`, Python 3.12. | same |
 | `setup` (`installation.yml`) | `ubuntu-latest`, Python 3.12. | `macos-latest` and `ubuntu-latest`, Python 3.12. |
+| `docker` (`docker.yml`) | `ubuntu-latest` (Intel) and `ubuntu-24.04-arm` (ARM), Python 3.12 and the Docker of the machine. | same |
 | `mac` (`importers.yml`) | `macos-latest`, Python 3.12 | same |
 | `windows` (`importers.yml`) | `windows-latest`, .NET 10 | same |
 | `weekend` (`journey.yml`) | `macos-latest` or the [household Mac](../guides/home-mac-runner.md), Python 3.12 | same |
 
-A newer push to `main` replaces a pending or running check of the same workflow on `main`. Manual runs are independent. Only `album.yml` replaces older runs of the same pull request when another commit arrives. The `test` job has 45 minutes on macOS and 30 minutes on Linux and Windows. The `recognition`, `windows` and `weekend` jobs each have 20 minutes, `mac` has 30 and `setup` has 12.
+A newer push to `main` replaces a pending or running check of the same workflow on `main`. Manual runs are independent. Only `album.yml` replaces older runs of the same pull request when another commit arrives. The `test` job has 45 minutes on macOS and 30 minutes on Linux and Windows. The `recognition`, `windows` and `weekend` jobs each have 20 minutes, `mac` and `docker` have 30 and `setup` has 12.
 
 ### Job contents
 
@@ -75,6 +77,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `test` | Run `test-album-service.py` and `test-service-setup.py` with temporary folders and no OS registration in addition to the album suite. Install `hosting/requirements.txt` (Pillow, pillow-heif). On Linux fetch full Git history, install `tesseract-ocr`, check the documentation, test the checker and rehearse the restore guide. Run `python ../scripts/test-support-report.py`. Run the four Node suites. Run the nine Python suites (`test_readers` plus the eight service suites) with `PYTHONWARNINGS=error::EncodingWarning`. Working directory `album/`. |
 | `recognition` | Install the requirements plus `numpy` and `opencv-python-headless`. Run all tests under `recognition/` and fail if any is skipped. Needs no model file. |
 | `setup` | Create a virtual environment in `album/`, install the requirements, run `scripts/rehearse-install.py`, then run `scripts/try-demo.py --install --check` when that file exists. |
+| `docker` | Install the requirements, run `test_container`, give the machine a made-up public address, then run `scripts/check-docker.py --linux --outside` with that address. |
 | `mac` | Install the requirements. `swift run ImportChecks`. `bash scripts/build-app.sh`. `python3 scripts/check-resume.py`. |
 | `windows` | `dotnet run --project windows/Checks`. `dotnet build windows/Desktop -c Release -r win-x64`. |
 | `weekend` | Install the requirements. Install tesseract with Homebrew when missing. `python3 -B demo/test_reconnect.py`. `bash scripts/check-journey.sh`. |
@@ -109,6 +112,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `scripts/test-album-service.py` | Standalone background service supervisor, staged updates, online version-only updates, rollback and `erase` safety without registering host OS jobs. | `python3 scripts/test-album-service.py` | album environment |
 | `scripts/test-service-setup.py` | The installer's checks before any download: computer, space, port, settings file, registration, administrator input, `readers-only`, and a repeated setup. | `python3 scripts/test-service-setup.py` | album environment |
 | `scripts/check-readers.py` | Offline end-to-end verification of provisioned `~/.ourdays-readers` and Tesseract OCR against a loopback album (`readers.yml`). | `python3 scripts/check-readers.py` | `setup_readers.py` + `tesseract` |
+| `scripts/check-docker.py` | An album in Docker from the first start to a restore, with made-up photos: update from the previous version, backup, restore into an empty album, and the network of a Linux computer. | `python3 scripts/check-docker.py` | Docker with Compose, Git, internet for the first start |
 | `scripts/test_check_private.py` | `check-private.py`: family words, general signs such as tokens and precise locations, commit messages, lines taken out again, new pictures, and that no word is printed. | `python3 scripts/test_check_private.py` | git |
 | `scripts/test_run_tests.py` | `run-tests.py`: every test runs once, failures and missing tests fail the run, a group that passes only alone is named. | `python3 scripts/test_run_tests.py` | nothing |
 | `scripts/test_check_size.py` | `check-size.py`: the limit for a new file, joined lines, the ceiling of a large file, that `--write` only lowers it, and generated pages. | `python3 scripts/test_check_size.py` | git |
