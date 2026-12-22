@@ -4196,7 +4196,7 @@ for(const lang of ['en','uk']){
   const famHtml=appNode('#family-members').innerHTML;
   assert.ok(!famHtml.includes('<svg onload=1>'),famHtml);
   assert.match(famHtml,/aria-label="Anna &quot;Admin&quot; O&#39;Neil &lt;svg onload=1&gt;"/);
-  assert.match(famHtml,/title="Anna &quot;Admin&quot; O&#39;Neil &lt;svg onload=1&gt;:/);
+  assert.match(famHtml,/title="Anna &quot;Admin&quot; O&#39;Neil &lt;svg onload=1&gt; · 2026: 0 /);
   appCtx.AlbumVideo=require('./dist/album-video.js');
   const tileHtml=appCtx.eventTile({photo:evilPhoto,others:[evilPhoto],stack:'st"1'},evilEvent,evilPhoto,'2026-06-01');
   assert.ok(!tileHtml.includes('onclick="alert(1)"'),tileHtml);

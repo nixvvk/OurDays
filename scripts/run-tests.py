@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ALBUM = Path(__file__).resolve().parents[1] / 'album'
-SUITES = ['test_readers', 'test_setup_platform', 'test_shared_edits', 'test_admin', 'test_backup', 'test_space', 'test_backup_restore', 'test_restore', 'test_uploads', 'test_known', 'test_videos', 'test_video_copies', 'test_video_frames', 'test_video_review', 'test_video_people', 'test_video_places', 'test_video_twins', 'test_video_progress', 'test_video_backup', 'test_kept_files', 'test_stills', 'test_highlight_films', 'test_highlight_clips', 'test_downloads', 'test_import', 'test_local_album', 'test_on_this_day',
+SUITES = ['test_readers', 'test_setup_platform', 'test_shared_edits', 'test_admin', 'test_backup', 'test_space', 'test_backup_restore', 'test_restore', 'test_uploads', 'test_known', 'test_videos', 'test_video_copies', 'test_video_frames', 'test_video_review', 'test_video_people', 'test_video_places', 'test_video_names', 'test_video_twins', 'test_video_progress', 'test_video_backup', 'test_kept_files', 'test_stills', 'test_highlight_films', 'test_highlight_clips', 'test_downloads', 'test_import', 'test_local_album', 'test_on_this_day',
           'test_home_album', 'test_setup_code', 'test_sign_ins', 'test_https_client', 'test_config', 'test_container']
 GROUP = 12
 

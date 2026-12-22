@@ -1,5 +1,5 @@
 // Private video tracks in People. The photo queue owns its own requests and state.
-const VideoPeople=(()=>{
+globalThis.VideoPeople=(()=>{
  const path='/api/admin/people/videos';
  let revision=0;
  const panel=()=>$('#video-people');

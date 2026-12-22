@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — People filters, pages and the TV count videos rightly
+
+- **What:** The count beside a person names photos and videos apart. On a person’s page for administrators a video plays. On the TV, an event keeps a photo as its cover while one is left. A name that is added or taken away later changes all of them.
+- **Why:** Now that videos can have names, they must be found by them.
+- **Checked:** The album and page tests, and the album, person and TV pages in Chrome, in both languages. **Not checked:** Safari, a real phone, a real TV.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Videos that wait for two family members can be added by hand
 
 - **What:** Videos to check can show the videos that wait until two family members are named in them. An administrator adds one or all on a page, and can undo it. The page says that the rule of two is then not checked.

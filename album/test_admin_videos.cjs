@@ -169,3 +169,14 @@ for(const lang of ['en','uk'])test('Private video tracks in People · '+lang,asy
  ctx.page.clear();
  assert.equal(box.innerHTML,'');
 });
+
+test('a video among the results of a person plays there, and loads nothing before that',()=>{
+ for(const lang of ['en','uk']){
+  const {ctx}=page(lang,[]);ctx.AlbumVideo={clock:()=>'0:08',spoken:()=>'8 s'};
+  const film=ctx.videoResult({thumb:'/a',play:'/play"',seconds:8},'2003 · Hill &lt;b&gt;');
+  assert.match(film,/<video class="result-photo" controls playsinline preload="none" poster="\/a" src="\/play&quot;"/);
+  assert.ok(film.includes(`<small>${lang==='uk'?'Відео':'Video'} 0:08 · 2003 · Hill &lt;b&gt;</small>`));
+  assert.doesNotMatch(film,/<img|data-full/);
+  assert.match(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),/if\(p\.media==='video'\)return `<article>\$\{videoResult\(p,label\)\}/);
+ }
+});
