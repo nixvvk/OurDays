@@ -58,15 +58,16 @@ a second computer before importing a large library. Keep your originals.
   To find missed documents, open Documents → Check all photos again.
   Matches stay hidden until you review them.
 
-• Videos. Receiving videos needs FFmpeg on the album computer (Docker
-  includes it). Checks inspect still pictures only, never the sound, so
-  watch held videos in Sort imports → Videos to check. Video speed has
-  not been measured on a small computer, and FFmpeg without HDR filters
-  produces paler HDR colours. Similar-photo stacks, rotation, document
-  and privacy rechecks, and printing leave videos out. On Mac, Apple
-  Photos people labels do not filter videos, and a video edited after
-  import is not sent again. On Windows, plain-folder tags are for photos
-  only, and an unfinished photo import finishes before videos start.
+• Videos. In Google Takeout on Windows, people rules and Keep out also
+  filter videos; on the Mac, people rules do not filter videos. Receiving
+  videos needs FFmpeg on the album computer (Docker includes it). Checks
+  inspect still pictures only, never the sound, so watch held videos in
+  Sort imports → Videos to check. Video speed has not been measured on a
+  small computer, and FFmpeg without HDR filters produces paler HDR
+  colours. Similar-photo stacks, rotation, document and privacy rechecks,
+  and printing leave videos out. On Mac, a video edited after import is
+  not sent again. On Windows, plain-folder tags are for photos only, and
+  an unfinished photo import finishes before videos start.
 
 • People and Pets. Open Teach to confirm suggestions or Results to
   check which photos carry a name. Turn on automatic naming separately
@@ -158,15 +159,16 @@ Our Days · Обмеження попередньої версії
   «Перевірити всі фото знову».
   Знайдені фото залишаться прихованими до вашого рішення.
 
-• Відео. Для приймання відео потрібен FFmpeg (у Docker він уже є).
+• Відео. У Google Takeout на Windows правила для людей (зокрема
+  виключення) фільтрують і відео; на Mac правила для людей відео не
+  фільтрують. Для приймання відео потрібен FFmpeg (у Docker він уже є).
   Перевірки дивляться лише на кадри, без звуку, тому переглядайте
   притримані відео в «Розібрати імпорт» → «Відео для перевірки».
   Швидкість на малому комп’ютері ще не вимірювали, а без фільтрів HDR
-  кольори HDR-відео будуть блідішими. Стоси схожих фото, поворот,
-  повторні перевірки документів і приватності та друк оминають відео.
-  На Mac позначки людей у Фото Apple не фільтрують відео, а відредаговане
-  після імпорту відео не надсилається знову. На Windows ручні позначки в
-  папці діють лише для фото, а відео йдуть після незавершеного імпорту фото.
+  кольори HDR-відео блідіші. Стоси схожих фото, поворот, повторні
+  перевірки документів і приватності та друк оминають відео. На Mac
+  змінене після імпорту відео не надсилається знову. На Windows ручні
+  позначки в папці лише для фото, а відео йдуть після імпорту фото.
 
 • «Люди» й «Тварини». На вкладці «Навчити» підтверджуйте підказки.
   На вкладці «Результати» перевіряйте, на яких фото є ім’я. Автоматичне
