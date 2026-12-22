@@ -5188,6 +5188,12 @@ class Handler(BaseHTTPRequestHandler):
       trips=[e for e in uploads.events() if e.get('kind')=='trip' and not e.get('deleted')]
       return {'events':[e for e in admin.public_year(trips) if e['photos']]}
      return self.reply_bytes(200,admin.cached_projection_bytes(('trips',),build_trips))
+    if path=='/api/on-this-day':
+     try:from . import on_this_day
+     except ImportError:import on_this_day
+     try:day=on_this_day.parse(parse_qs(urlsplit(self.path).query).get('date',[''])[0])
+     except ValueError:return self.reply(400,{'error':'Send the date as YYYY-MM-DD'})
+     return self.reply_bytes(200,on_this_day.reply(self.server.admin,uploads,day))
     # Hidden photos are left out of public responses; only their IDs stay in hiddenPhotos for the editor.
     if re.fullmatch('/api/library/year/([0-9]{4}|unknown)',path):
      year=path.rsplit('/',1)[1];admin=self.server.admin

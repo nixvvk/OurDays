@@ -11,7 +11,7 @@ ROOT=Path(__file__).parent
 import album_config
 PASS=re.compile(
  r'/(?:api/library(?:/year/(?:[0-9]{4}|unknown)|/trips)?|api/settings(?:\.js)?|api/album-edits|api/health'
- r'|api/highlights(?:/[a-f0-9]{16}(?:/audio/[a-f0-9]{32}|/video)?)?'
+ r'|api/on-this-day|api/highlights(?:/[a-f0-9]{16}(?:/audio/[a-f0-9]{32}|/video)?)?'
  r'|api/upload-media/[A-Za-z0-9_-]+/(?:full|preview|thumb)|media/[a-f0-9-]+\.jpg)')
 PAGES={'/index.html','/uk.html'}
 class Preview(SimpleHTTPRequestHandler):
@@ -25,6 +25,7 @@ class Preview(SimpleHTTPRequestHandler):
   if not PASS.fullmatch(path):return super().do_GET()
   if path=='/api/highlights' and re.fullmatch(r'/api/highlights[?](?:watch=1|after=[a-f0-9]{24})',self.path):
    path=self.path
+  if re.fullmatch(r'/api/on-this-day[?]date=[0-9-]{10}',self.path):path=self.path
   request=urllib.request.Request(self.server.album_url+path)
   # Forward only a media range. The album decides what the family can still see on every read.
   if '/audio/' in path and self.headers.get('Range'):

@@ -7,6 +7,7 @@
  const node=typeof module==='object'&&module.exports;
  let family=node?require('./family-filter.js'):root.FamilyFilter;
  const album=node?require('./album-core.js'):root.AlbumCore;
+ const day=node?require('./on-this-day.js'):root.OnThisDay;
  function visibleEvents(events,edits,{people=[],mode='any',trips=false,prefs=null,filter=null}={}){
   const activeFilter=filter||family;
   const out=[];
@@ -145,7 +146,14 @@
   const [x,y]=album.cropPosition(shape,frame,focus);
   return `${(x*100).toFixed(1)}% ${(y*100).toFixed(1)}%`;
  }
- const core={coverPosition,tvLanguage,eventName,selectedLabel,visibleEvents,moveInGrid,stepFilterNav,initialFocus,statusCounts,cardBadge,dateRange,keyName};
+ // The first card of the Highlights row: this day in earlier years, for the people chosen in the filter.
+ function memoryCard(data,filter,uk){
+  const events=visibleEvents(data?.events,{},{...filter,trips:false});
+  if(!events.length)return [];
+  const years=[...new Set(events.map(e=>String(e.coverPhoto.date).slice(0,4)))].sort().reverse(),p=events[0].coverPhoto;
+  return [{id:'on-this-day',events,title:day.heading(data.near,uk),line:years.slice(0,3).join(' · ')+(years.length>3?' …':''),coverThumb:p.thumb||p.preview||p.src}];
+ }
+ const core={memoryCard,coverPosition,tvLanguage,eventName,selectedLabel,visibleEvents,moveInGrid,stepFilterNav,initialFocus,statusCounts,cardBadge,dateRange,keyName};
  if(typeof module==='object'&&module.exports){module.exports=core;return}
  root.TvCore=core;
 
@@ -182,9 +190,9 @@
  function safeStorage(){try{return root.localStorage||null}catch{return null}}
 
  const ALL='*';
- const state={shows:[],showIndex:0,years:[],strip:0,year:null,events:[],eventIndex:0,zone:'years',cache:new Map(),loadedAt:0,loadToken:0,
+ const state={shows:[],showIndex:0,highlights:[],memories:null,years:[],strip:0,year:null,events:[],eventIndex:0,zone:'years',cache:new Map(),loadedAt:0,loadToken:0,
               trips:false,prefs:null,people:[],mode:'groups',openGroup:null,memberIndex:0,tool:1,loading:false,error:false,previousYear:null,settings:null};
- const player={open:false,events:[],e:0,p:0,paused:false,timer:0,front:'a',token:0};
+ const player={from:'events',open:false,events:[],e:0,p:0,paused:false,timer:0,front:'a',token:0};
 
  function filterTools(){
   const groups=family.nonEmptyGroups();
@@ -249,6 +257,7 @@
   const tools=filterTools();
   $('filters').innerHTML='<button class="filter refresh" data-tool="-1">↻ '+t('Refresh','Оновити')+'</button>'+tools.map((t,i)=>
    `<button class="filter ${t.kind}${t.kind==='group'&&state.openGroup===t.group?' open':''}" data-tool="${i}" aria-pressed="${t.pressed}">${esc(t.label)}</button>`).join('');
+  if(state.memories)renderHighlights();
   renderGroupMembers();
  }
  function renderGroupMembers(){
@@ -341,20 +350,25 @@
  // Approved shows are independent of year, trip and person filters.
  let showGeneration=0,openGeneration=0,playingHighlight='';
  function renderHighlights(){
+  const selected=state.shows[state.showIndex]?.id;
+  state.shows=[...memoryCard(state.memories,{people:state.people,mode:state.mode,prefs:state.prefs},uk),...state.highlights];
+  state.showIndex=Math.max(0,state.shows.findIndex(h=>h.id===selected));
+  if(!state.shows.length&&state.zone==='highlights')state.zone='years';
   const row=$('highlights');
   row.hidden=!state.shows.length;
   row.innerHTML=state.shows.map((h,i)=>{
    const seconds=Math.round(h.seconds);
    const name=(uk&&h.titleUk)||h.title||h.titleUk||t('Highlights','Добірки');
    return `<button data-show="${i}" type="button">${h.coverThumb?`<img src="${esc(h.coverThumb)}" loading="lazy" alt="">`:''}
-    <span><b>${esc(name)}</b><small>${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}</small></span></button>`;
+    <span><b>${esc(name)}</b><small>${h.events?esc(h.line):Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')}</small></span></button>`;
   }).join('');
   $('tv-highlights').hidden=row.hidden;
-  $('tv-shows-label').textContent=t('Highlights','Добірки');
+  $('tv-shows-label').textContent=state.highlights.length?t('Highlights','Добірки'):t('Memories','Спогади');
  }
  async function loadHighlights(){
   const generation=++showGeneration;
   let shows=[];
+  const memories=day?.load().catch(()=>null);
   try{
    const result=await getJSON('/api/highlights?watch=1');
    if(generation!==showGeneration)return;
@@ -362,10 +376,9 @@
    root.HighlightPlayer?.watch?.(result.watch,loadHighlights);
   }catch{}
   if(generation!==showGeneration)return;
-  const selected=state.shows[state.showIndex]?.id;
-  state.shows=shows;
-  state.showIndex=Math.max(0,shows.findIndex(h=>h.id===selected));
-  if(!shows.length&&state.zone==='highlights')state.zone='years';
+  state.memories=await memories||null;
+  if(generation!==showGeneration)return;
+  state.highlights=shows;
   renderHighlights();
   if(playingHighlight&&!shows.some(h=>h.id===playingHighlight)){
    openGeneration++;playingHighlight='';root.HighlightPlayer?.close();
@@ -375,6 +388,7 @@
  async function watchHighlight(index,loop=false){
   const summary=state.shows[index];
   if(!summary)return;
+  if(summary.events){state.zone='highlights';state.showIndex=index;play(summary.events,0,0,'highlights');return}
   const generation=++openGeneration;
   state.zone='highlights';state.showIndex=index;playingHighlight=summary.id;paintFocus();
   $('guide').textContent=t('Opening highlight…','Відкриваємо добірку…');
@@ -574,8 +588,8 @@
  }
 
  // ---- Slideshow ----
- function play(events,eventIndex,photoIndex){
-  Object.assign(player,{open:true,events,e:eventIndex,p:photoIndex,paused:false});
+ function play(events,eventIndex,photoIndex,from='events'){
+  Object.assign(player,{from,open:true,events,e:eventIndex,p:photoIndex,paused:false});
   $('browse').hidden=true;$('player').hidden=false;$('paused').hidden=true;
   for(const id of ['frame-a','frame-b']){$(id).classList.remove('show');$(id).removeAttribute('src')}
   $('player').classList.remove('is-paused');$('player').focus({preventScroll:true});
@@ -584,7 +598,9 @@
  function stop(){
   player.open=false;player.token++;clearTimeout(player.timer);keepAwake(false);
   $('player').hidden=true;$('browse').hidden=false;
-  state.eventIndex=Math.min(player.e,state.events.length-1);state.zone='events';paintFocus();
+  state.zone=player.from;
+  if(player.from==='events')state.eventIndex=Math.min(player.e,state.events.length-1);
+  paintFocus();
  }
  function show(withCard){
   const token=++player.token,e=player.events[player.e],p=e.photos[player.p];
@@ -687,7 +703,7 @@
  // Reload the public snapshot after the TV wakes or a viewer chooses Refresh.
  // Invalidate in-flight year requests before clearing anything on screen.
  async function start(){
-  openGeneration++;showGeneration++;state.shows=[];renderHighlights();
+  openGeneration++;showGeneration++;state.highlights=[];state.memories=null;renderHighlights();
   const token=++state.loadToken;
   state.loading=true;state.years=[];state.events=[];state.cache.clear();
   for(const id of ['events','years','filters','group-members'])$(id)?.replaceChildren();
@@ -715,5 +731,7 @@
  }
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)resume()});
  root.addEventListener('pageshow',event=>{if(event.persisted)resume()});
+ // A TV can stay on past midnight.
+ setInterval(()=>{if(state.memories&&!document.hidden&&!player.open&&state.memories.date!==day.today())loadHighlights()},60000);
  applyLanguage(root.AlbumSettings);registerKeys();start();
 })(typeof window==='undefined'?this:window);

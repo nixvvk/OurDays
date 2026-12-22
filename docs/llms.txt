@@ -11,7 +11,7 @@ Rules for changing this repository: ../AGENTS.md. Setting up an album for a fami
 - [Function catalogue](features.md): Every function of the product on one page, who uses it, where it is, and which page and route explain it.
 - [Glossary](glossary.md): The words this documentation, the code and the pages use, with one meaning each.
 - [Product overview](overview.md): What Our Days is, who uses it, what its parts are and what it promises a family.
-- [Easy start plan: a shorter way in, and signed apps](plans/easy-start.md): How a family will start an album without editing a settings file, what "On this day" shows, and how the Mac and Windows apps get signed. Not in the album yet.
+- [Easy start plan: a shorter way in, and signed apps](plans/easy-start.md): How a family will start an album without editing a settings file, and how the Mac and Windows apps get signed. What is built already is marked.
 - [Preview 5 plan: videos, repeat imports and Docker](plans/preview-5-design.md): How Preview 5 will store, check, play and place videos, import a library again without duplicates, and run the album in Docker. Not in the album yet.
 - [Roadmap: from a home album to an album for every family](roadmap.md): The next six milestones in order, what each one gives a family, what has to be true before it starts, and what the platforms allow. Plans, not promises.
 
