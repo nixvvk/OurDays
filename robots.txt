@@ -1,0 +1,5 @@
+# Everyone may read this site, search engines and AI assistants too.
+User-agent: *
+Allow: /
+
+Sitemap: https://ourdays.dev/sitemap.xml

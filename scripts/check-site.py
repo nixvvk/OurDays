@@ -11,6 +11,7 @@ Standard library only. Run from the gh-pages checkout root:
 from __future__ import annotations
 
 import argparse
+import json
 from functools import partial
 from html.parser import HTMLParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -209,6 +210,28 @@ def probe_url(url: str) -> tuple[int | None, str]:
         except Exception as exc:
             return None, str(exc)
     return None, "unreached"
+
+
+def check_search() -> list[str]:
+    """What search engines and assistants read: the site map, and the facts about the app with the version of the downloads."""
+    errors = []
+    listed = re.findall(r"<loc>https://ourdays\.dev/([^<]*)</loc>", (ROOT / "sitemap.xml").read_text(encoding="utf-8"))
+    if sorted(page or "index.html" for page in listed) != sorted(PAGES + NOTES):
+        errors.append(f"sitemap.xml: lists {sorted(listed)}, not the pages of the site")
+    if "Sitemap: https://ourdays.dev/sitemap.xml" not in (ROOT / "robots.txt").read_text(encoding="utf-8"):
+        errors.append("robots.txt: does not name the site map")
+    version = re.search(r"target v([\w.-]+\w)", (ROOT / "llms.txt").read_text(encoding="utf-8"))
+    for page in HOME:
+        text = (ROOT / page).read_text(encoding="utf-8")
+        found = re.search(r'<script type="application/ld\+json">(.*?)</script>', text, re.S)
+        try:
+            app = json.loads(found[1])
+        except (TypeError, ValueError):
+            errors.append(f"{page}: the facts about the app (JSON-LD) are missing or cannot be read")
+            continue
+        if not version or app.get("softwareVersion") != version[1]:
+            errors.append(f"{page}: JSON-LD names version {app.get('softwareVersion')}, llms.txt {version and version[1]}")
+    return errors
 
 
 def check_site(online: bool = False, agent_setup_path: str | None = None) -> list[str]:
@@ -569,11 +592,14 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
         else:
             print("Note: docs/Agent-setup.md not found locally; skipped cross-branch comparison (pass --agent-setup).")
 
+    errors += check_search()
+
     # Verify every local page and referenced file answers HTTP 200 over loopback
     local_paths = {
         "", *PAGES, *NOTES, "llms.txt", "feed.xml", "style.css",
         "trip.js", "tv-demo.js", "story.js", "assistant.js", "language.js",
         "cascais.vtt", "cascais.uk.vtt", "icon.png", "cascais.mp4",
+        "robots.txt", "sitemap.xml", "favicon.ico", "404.html",
     }
     for img_path in referenced_images:
         local_paths.add(img_path.relative_to(ROOT).as_posix())
