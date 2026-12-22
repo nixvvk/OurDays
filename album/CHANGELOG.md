@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — GitHub can build the Windows app, and a code signing policy
+- **What:** A workflow, started by hand with a release tag, builds the Windows ZIP on GitHub's machine, checks the program's name and version, and records the commit. A new page says who signs which app and how. The guide of the Windows app says how to remove it. The licence note now says that a few parts of .NET inside the program are not open source.
+- **Why:** SignPath Foundation signs only builds that can be traced to the public source, and asks for such a page.
+- **Checked:** GitHub built the ZIP with the program, the licence and Microsoft's notices, and its checksum matched. The importer checks and the window walk-through passed there. **Not checked:** the ZIP on a real Windows PC, and the signing itself. No app is signed yet.
+- **Requested by:** maintainer. **Done by:** Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — An album in Docker can serve the home network
 - **What:** One line in a file `.env`, the computer's address at home, opens the album to the other devices. HTTPS and another port are one line each. On a Linux computer the album can use the computer's own network and then checks that callers are at home. Elsewhere the log and the admin page say that it cannot be sure.
 - **Why:** An album that only one computer can open is no family album. Docker hides who calls, so the album must say what it cannot check.

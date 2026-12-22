@@ -149,4 +149,6 @@ Uploaded originals stay off public routes, display and print copies have EXIF/GP
 
 For support without exposing personal details, see [preparing a sanitized support report](PRIVACY.md#reporting-a-problem). To report a vulnerability privately, see [`SECURITY.md`](SECURITY.md).
 
+**Code signing policy:** [who signs the apps, and how](docs/code-signing.md).
+
 [MIT License](LICENSE)

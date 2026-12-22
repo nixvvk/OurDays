@@ -17,7 +17,7 @@ The `scripts/` folder holds helper programs: they start a disposable demo, check
 - Checks that a running album answers correctly, without credentials (`check-install.py`).
 - Rehearses a fresh install and an upgrade with generated data (`rehearse-install.py`, `rehearse-update.py`).
 - Prepares the Samsung launcher with the family's own address (`stage-tv.py`).
-- Builds the Mac app and the release candidates (`build-app.sh`, `package-preview.sh`, `icon.swift`).
+- Builds the Mac app and the release candidates (`build-app.sh`, `package-preview.sh`, `package-windows.py`, `icon.swift`).
 - Runs the end-to-end journeys of the Mac importer against the album (`check-resume.py`, `check-weekend.sh`, `check-weekend.mjs`, `check-weekend-service.py`, `check-journey.sh`).
 - Prints a privacy-safe report for a bug report (`support-report.py`).
 - Tests the TV launcher and the helpers themselves.
@@ -81,6 +81,7 @@ The demo households:
 | `scripts/library-check.sh` | Builds the app and opens it in library-check mode. |
 | `scripts/sign-app.sh` | Shared hardened signing and Mac archive checks. |
 | `scripts/test-app-signing.sh` | Ad hoc ZIP and simulated notarization checks. |
+| `scripts/package-windows.py` | The Windows ZIP and its checksum, from a finished `dotnet publish` folder. |
 | `scripts/package-preview.sh` | Mac and Windows zip files and a checksum list from the committed HEAD. |
 
 ### Importer journeys
