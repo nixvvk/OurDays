@@ -3,7 +3,7 @@ title: Commands reference
 summary: Every command a person or agent can run in the repository, with purpose, options, whether it changes data, dry run, undo and exit codes.
 type: reference
 audience: [family, developer, agent]
-sources: [album/setup_readers.py, album/readers.py, album/home_album.py, album/container.py, Dockerfile, compose.yaml, album/local_album.py, album/album_config.py, album/restore_check.py, album/hosting/shared_edits.py, album/hosting/agent_upload.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/build_locales.py, album/refresh_static_frontend.py, album/tv_preview.py, album/privacy_worker.py, album/recognition/build_index.py, album/recognition/models.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/prepare_checks.py, album/recognition/standin.py, album/recognition/rebuild_check.py, scripts/, demo/, windows/check_service.py, windows/check_ui.py, Package.swift]
+sources: [album/setup_readers.py, album/readers.py, album/home_album.py, album/container.py, Dockerfile, compose.yaml, compose.linux.yaml, album/local_album.py, album/album_config.py, album/restore_check.py, album/hosting/shared_edits.py, album/hosting/agent_upload.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/build_locales.py, album/refresh_static_frontend.py, album/tv_preview.py, album/privacy_worker.py, album/recognition/build_index.py, album/recognition/models.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/prepare_checks.py, album/recognition/standin.py, album/recognition/rebuild_check.py, scripts/, demo/, windows/check_service.py, windows/check_ui.py, Package.swift]
 verified: bdb664e
 ---
 
@@ -76,7 +76,9 @@ Starts the lasting family album on this computer: the service and the pages, kep
 
 ### album/container.py, Dockerfile and compose.yaml
 
-`docker compose up -d` in the repository's folder builds the image and starts an album at `http://localhost:8770`, for this computer only. Make the folder `backup` first. An album in Docker for the whole home network is not ready yet. **Never forward this port on the router.**
+**Never forward this port on the router.** The album is for your home only.
+
+`docker compose up -d` in the repository's folder builds the image and starts an album at `http://localhost:8770`, for this computer only. Make the folder `backup` first. For the other devices at home, see [below](#docker-on-the-home-network).
 
 The image holds the album, Python 3.12, FFmpeg and Tesseract with English. It holds no recognition models. `container.py` is its start:
 
@@ -92,7 +94,7 @@ The album does not start without working readers, so no photo arrives before the
 | `docker compose logs -f album` | Follow the start. The setup code of a new album is here. |
 | `docker compose exec album python home_album.py add-admin NAME --folder /data/album` | Add an administrator or set a new password. |
 | `docker compose down` | Stop, and keep every volume. |
-| `container.py [options]` | The options of `home_album.py`. In `compose.yaml` they go into `command:`. The image's default is `--address http://localhost:8770`. |
+| `container.py [options]` | The options of `home_album.py`. In `compose.yaml` they go into `command:`. With an `--address` or `--proxy-url` of your own, the settings below are not used. |
 | `container.py --health` | The health check of the image: exit code 0 when `/api/health` answers 200. "starting" is normal while the readers download. |
 
 | In the container | Holds |
@@ -102,11 +104,30 @@ The album does not start without working readers, so no photo arrives before the
 | `/data/backup` (the folder `backup`) | Write this path as the backup folder on the admin page. A folder on another disk is better: change `source:` in `compose.yaml`. |
 | `/opt/ourdays/album/config/family.json` | Optional: your own settings file, read-only. |
 
+#### Docker on the home network
+
+Write a file `.env` beside `compose.yaml`, then run `docker compose up -d` again. Git ignores this file.
+
+| Line in `.env` | Meaning |
+|---|---|
+| `OURDAYS_HOME_ADDRESS=192.168.1.20` | This computer's address at home. The port opens on this address only, and the family types the same one. Tell the router to keep it. A public address or a name stops the start. |
+| `OURDAYS_PORT=8771` | Another port, from 1024 to 65535, inside and outside. Default 8770. |
+| `OURDAYS_HTTPS=1` | HTTPS with a certificate that the album makes itself and keeps in the volume `album`. Fetch its public part with `docker compose cp album:/data/album/https/ca.crt .` and trust it on each device ([SETUP.md](../../album/SETUP.md)). It cannot be switched off again. |
+| `COMPOSE_FILE=compose.yaml:compose.linux.yaml` | Docker on a Linux computer only: use the computer's own network. Needs Docker Compose 2.24. |
+
+**Who can open the album.** With `compose.linux.yaml` the album sees the real address of every caller and answers only the home network, as without Docker. Without it, Docker can hide the caller's address, and then everybody looks like home. The start and the admin page say so. The album still refuses an address that it does not know, but that stops only ordinary browsers. `compose.linux.yaml` refuses to start in Docker Desktop and WSL, where it could not keep its promise.
+
+**A new address with HTTPS** needs a new certificate, and every device has to trust it again: change `.env`, then `docker compose down`, `docker compose run --rm album --renew-https`, Ctrl+C when the album is running, and `docker compose up -d`.
+
+**The backup disk.** In a container two folders of one disk can look like two disks. The admin page then asks you to check it yourself.
+
+#### Good to know
+
 - The album runs as user 1000 without extra rights, and the rest of the system is read-only. On Linux, user 1000 needs to be able to write to the backup folder.
 - Changes data: yes, as `home_album.py` does. It also fills and cleans the volume `readers`.
 - Dry run: none.
 - Undo: `docker compose down`. **`docker compose down -v` also deletes the volumes, with all photos.**
-- Exit codes: 1 for a missing or closed volume, otherwise those of `home_album.py`.
+- Exit codes: 1 for a missing or closed volume and for a wrong setting, otherwise those of `home_album.py`.
 
 ### album/local_album.py
 

@@ -1062,6 +1062,9 @@ Status unavailable	Стан невідомий
 Configured	Налаштовано
 Setup incomplete. Uploads stay in private review.	Налаштування не завершено. Завантажені фото чекають приватної перевірки.
 Preview limits	Обмеження версії
+In Docker the album cannot see which disk this folder is on. Make sure that it is not the disk of the album.	У Docker альбом не бачить, на якому диску ця тека. Переконайтеся, що це не диск альбому.
+Only callers from home	Лише пристрої з дому
+In Docker the album cannot be sure that a caller is at home. Never forward its port on the router.	У Docker альбом не може бути певен, що пристрій справді вдома. Ніколи не відкривайте його порт на роутері.
 Save the backup folder again to check which disk it uses.	Збережіть теку резервних копій ще раз, щоб перевірити, на якому вона диску.
 No restore check yet for the latest backup.	Відновлення з останньої копії ще не перевіряли.
 The check did not finish. Run it again.	Перевірку не завершено. Запустіть її ще раз.

@@ -3,7 +3,7 @@ title: Settings reference
 summary: Every key of the family settings file, every environment variable, which settings can also be changed on the admin page, and which value wins.
 type: reference
 audience: [family, developer, agent]
-sources: [album/album_config.py, album/config/family.example.json, album/config/README.md, album/readers.py, album/setup_readers.py, album/home_album.py, album/local_album.py, album/refresh_static_frontend.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/people_live.py, album/hosting/ffmpeg_tools.py, album/hosting/training.py, album/hosting/photo_turns.py, album/tv_preview.py, scripts/stage-album.py, scripts/check-weekend-service.py, scripts/check-tv-browser.py]
+sources: [album/album_config.py, album/config/family.example.json, album/config/README.md, album/readers.py, album/setup_readers.py, album/home_album.py, album/container.py, album/local_album.py, album/refresh_static_frontend.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/people_live.py, album/hosting/ffmpeg_tools.py, album/hosting/training.py, album/hosting/photo_turns.py, album/tv_preview.py, scripts/stage-album.py, scripts/check-weekend-service.py, scripts/check-tv-browser.py]
 verified: bdb664e
 ---
 
@@ -144,6 +144,7 @@ A change to the file takes effect after the album is stopped and started again.
 | `OURDAYS_FACE_STATE` | `readers.activate()`, `training.py` | `'ready'` or `'failed'`, recorded after `readers.activate()` runs the startup synthetic face self-test (`readers.py --test-faces`). |
 | `OURDAYS_PRIVACY_DIR` | `readers.activate()`, `uploads.py` | Absolute path to the verified screening worker root (`~/.ourdays-readers/<key>-*`, holding `privacy_worker.py`, `venv/` and `clip/`). Overrides `<database dir>/privacy` when set. |
 | `OURDAYS_PRIVACY_STATE` | `readers.activate()`, `uploads.py`, `training.py` | `'ready'` or `'failed'`, recorded after `readers.activate()` runs the startup synthetic privacy self-test (`privacy_worker.py --self-test`). When `'failed'`, activates and enforces `privacy_gate` so new uploads wait for review instead of failing open. |
+| `OURDAYS_HOME_ADDRESS`, `OURDAYS_PORT`, `OURDAYS_HTTPS`, `OURDAYS_NETWORK` | `container.py` | Only in Docker: the address at home, the port, HTTPS, and `host` for the computer's own network. `compose.yaml` and `compose.linux.yaml` pass them on. See [commands](commands.md#docker-on-the-home-network). |
 | `OURDAYS_DRILL_DIR` | `Backup.drill_status` | Absolute private local directory holding the optional restore report. Defaults to the database directory. Choose a directory outside the web root and off the backup share. |
 | `OURDAYS_BACKUP_MEDIA_DIGESTS` | `Backup._locked_run`, `restore_check.py` | Set to `1` to compare each media file against the source and record digests for `--verify-media`. Off by default. |
 | `OURDAYS_BACKUP_FAMILY` | `Backup.private_config` | Absolute path of the private family file that a managed server copies into its backups. `home_album.py` does not need it: it sets the path itself. |

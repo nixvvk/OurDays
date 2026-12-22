@@ -6,10 +6,16 @@
 The image holds no recognition models. The first start downloads them into the `readers` volume with the checksums of
 setup_readers.py, and a page says that the album is still preparing. The album itself starts only when they work, so no
 photo arrives before the privacy check can look at it.
+
+compose.yaml passes three settings on, from the file `.env` beside it:
+    OURDAYS_HOME_ADDRESS    this computer's address at home, such as 192.168.1.20 (empty: this computer only)
+    OURDAYS_PORT            the port, the same inside and outside (empty: 8770)
+    OURDAYS_HTTPS           1 for HTTPS with the album's own certificate, which is kept in the `album` volume
 """
 import argparse
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -143,6 +149,76 @@ def prepare(folder, port, *, pause=None):
             server.server_close()
 
 
+def own_network():
+    """True when this container uses the network of a Linux computer itself. A container behind published ports has only
+    a virtual card, and Docker Desktop runs containers in a computer of its own, which sees no real addresses."""
+    machine = os.uname().release.lower()
+    return any(Path("/sys/class/net").glob("*/device")) and "linuxkit" not in machine and "microsoft" not in machine
+
+
+def options(args, env):
+    """The options of home_album.py: the ones given, after those that follow from the settings of compose.yaml."""
+    kind = "host" if env.get("OURDAYS_NETWORK") == "host" else "published"
+    if kind == "host" and not own_network():
+        raise SystemExit("compose.linux.yaml is for Docker on a Linux computer. Here the album cannot see who calls it. Use "
+                         "compose.yaml alone, with OURDAYS_HOME_ADDRESS. / compose.linux.yaml лише для Docker на комп'ютері "
+                         "з Linux. Тут використовуйте тільки compose.yaml і OURDAYS_HOME_ADDRESS.")
+    found = ["--container", kind]
+    if any(a.split("=")[0] in ("--address", "--proxy-url") for a in args):
+        return [*found, *args]
+    port, home = env.get("OURDAYS_PORT") or str(home_album.PORT), env.get("OURDAYS_HOME_ADDRESS") or ""
+    if not port.isascii() or not port.isdigit() or not 1024 <= int(port) <= 65535:
+        raise SystemExit("OURDAYS_PORT: a number from 1024 to 65535. / OURDAYS_PORT: число від 1024 до 65535.")
+    if home:
+        try:
+            good = home_album.home_address(ipaddress.IPv4Address(home))
+        except ValueError:
+            good = False
+        if not good:
+            raise SystemExit("OURDAYS_HOME_ADDRESS: the address of this computer at home, such as 192.168.1.20. "
+                             "/ OURDAYS_HOME_ADDRESS: адреса цього комп'ютера вдома, наприклад 192.168.1.20.")
+    secure = (env.get("OURDAYS_HTTPS") or "0").lower()
+    if secure not in ("0", "1"):
+        raise SystemExit("OURDAYS_HTTPS: 1 or 0. / OURDAYS_HTTPS: 1 або 0.")
+    if home or kind == "published":     # on the computer's own network the album finds the address itself
+        found += ["--address", f"{'https' if secure == '1' else 'http'}://{home or 'localhost'}:{port}"]
+    return [*found, "--port", port, *(["--https"] if secure == "1" else []), *args]
+
+
+def welcome(facts, code, kind):
+    """What the log says after a start: how to reach the album from outside the container."""
+    address, run = facts["address"], "docker compose exec album python home_album.py add-admin NAME --folder /data/album"
+    local = urlsplit(address).hostname in ("localhost", "127.0.0.1")
+    lines = [f"\n{facts['album']} is running.",
+             f"  Open it on {'this computer' if local else 'any device at home'}:  {address}/",
+             f"  Admin page:  {address}/admin.html",
+             f"  Add photos:  {address}/upload.html, or connect the Our Days app to {address}",
+             f"  TV view:     {address}/tv.html"]
+    if local:
+        lines += ["  For the other devices at home, write OURDAYS_HOME_ADDRESS into the file .env (docs/reference/commands.md)."]
+    if facts.get("tls"):
+        lines += ["  Certificate for your devices: docker compose cp album:/data/album/https/ca.crt .",
+                  f"    SHA-256 fingerprint {facts['tls'].get('fingerprint', '')}",
+                  f"    Renew before {facts['tls']['expires']}. Share only ca.crt."]
+    elif not local and address.startswith("http://"):
+        lines += ["  HTTP is not encrypted. OURDAYS_HTTPS=1 in the file .env turns HTTPS on."]
+    lines += [f"  Photos:      {facts['photos']} in {facts['events']} events; {facts['waiting']} waiting on the admin page",
+              "  Backup:      write /data/backup as the backup folder on the admin page"]
+    if facts["documentCheck"] == "off":
+        lines += ["  Document check: limited, text recognition is unavailable. Some documents may be missed."]
+    if code:
+        lines += [f"\n  Setup code:  {code}",
+                  "  Open the admin page and enter this code to become the first administrator. The code works once.",
+                  f"  A restart makes a new one. Or: {run}\n"]
+    elif not facts["admins"]:
+        lines += [f"  The admin page is closed until you add an administrator: {run}"]
+    if kind == "published" and not local:
+        lines += ["In Docker the album cannot be sure that a caller is at home."]
+    elif kind == "host":
+        lines += ["Only devices on the home network are answered."]
+    return "\n".join([*lines, "Never forward this port on your router. Stop with: docker compose down"])
+
+
 def page_port(args):
     """The port the album will use, or None with HTTPS: a page without its certificate would only show a warning."""
     parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
@@ -182,6 +258,7 @@ def main(args):
         setup_readers.check_platform()
         setup_readers.install(READERS, READERS / MARKER, workers_only=True)
         return 0
+    args = options(args, os.environ)
     for folder in (ALBUM, READERS):
         # Without a volume the photos would be gone with the container.
         if not os.path.ismount(folder):
