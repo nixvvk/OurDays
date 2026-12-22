@@ -359,7 +359,7 @@ class Backup:
   except (OSError,ValueError,TypeError,KeyError,RuntimeError):return None
  def first_videos(self,last):
   """{'count','bytes'} of the videos while no backup in this folder holds any: the first one can take hours and much space."""
-  if (last or {}).get('videos'):return None
+  if (last or {}).get('videos') or (last or {}).get('videosMissing'):return None
   try:from . import videos
   except ImportError:import videos
   with contextlib.closing(self.store.connect()) as db:found=videos.backup_files(db)[2]
@@ -393,7 +393,7 @@ class Backup:
    def copied(status,remaining,total):
     if status in (sqlite3.SQLITE_OK,sqlite3.SQLITE_DONE):self.advance()
    with opened(self.store.db,timeout=30) as src,opened(snapshot) as dst:src.backup(dst,pages=512,progress=copied)
-   required={'uploads/music':set(),'uploads/images':set(),'uploads/originals':set(),'uploads/video':set(),'site/media':set()};deleted=set();pending=0;self._videos=0
+   required={'uploads/music':set(),'uploads/images':set(),'uploads/originals':set(),'uploads/video':set(),'site/media':set()};deleted=set();pending=0;self._videos=0;self._missing=None
    self._retained_tombstones={'uploads/images':set(),'uploads/originals':set()}
    with opened(snapshot) as copy:
     copy.execute('PRAGMA journal_mode=DELETE')
@@ -440,6 +440,11 @@ class Backup:
       elif state in ('published','ready','similar','document','dismissed') or (ext and state not in ('duplicate','error')):
        if ext:required['uploads/originals'].add(ident+'.'+ext)
        required['uploads/images'].update(ident+'-'+size+'.jpg' for size in ('full','preview','thumb'))
+    if required['uploads/video']:
+     try:from . import video_backup
+     except ImportError:import video_backup
+     self._missing=video_backup.choose(self,target.parent.parent,copy,snapshot.stat().st_size,required)
+     if self._missing:self._videos-=self._missing['count']+self._missing['lost']
     if copy.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:
      raise ValueError('The copy of the database did not pass its check; the backup was stopped')
     try:from .shared_edits import recovery_record
@@ -453,6 +458,7 @@ class Backup:
    digest=file_sha256(snapshot,self.advance)
    part=target.with_name(target.name+'.part')
    recovery.update(albumId=owner,pendingUploads=pending,missingOriginals=legacy)
+   if self._missing:recovery['missingVideos']=self._missing['count']+self._missing['lost']
    try:
     with snapshot.open('rb') as source,open(part,'xb',opener=backup_opener) as out:
      for block in iter(lambda:source.read(1024*1024),b''):
@@ -597,6 +603,7 @@ class Backup:
    for old in copies[:-BACKUP_DATABASES]:
     if old!=target:old.unlink()
    result['ok']=True;result['videos']=self._videos
+   if self._missing:result['videosMissing']=self._missing
   except ValueError as e:result['error']=str(e)
   except sqlite3.Error:result['error']='The local database copy failed. Check free space and retry when the album is idle'
   except OSError:result['error']='The backup folder could not be read or written. Check that the disk or the network folder is connected'

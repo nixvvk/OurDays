@@ -429,6 +429,10 @@ if __name__ == '__main__':
     except (Exception, SystemExit):
         raise SystemExit('Check failed. Verify the local port, settings, space and completed backup. See hosting/README.md.') from None
     print(json.dumps(report, sort_keys=True))
+    if args.backup:
+        gone = json.loads((args.backup / 'ALBUM-BACKUP.json').read_text(encoding='utf-8')).get('missingVideos')
+        if gone:
+            print(f'Videos that are not in this backup: {gone}. A restore brings back only their pictures.', file=sys.stderr)
     # Only an unversioned record accepts an explicit catalog. Its counts
     # are useful evidence for a human but must never signal a verified drill.
     if args.catalog is not None:

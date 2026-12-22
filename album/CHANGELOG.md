@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A small backup disk still gets every photo
+- **What:** When the backup disk has no room for all videos, the database, the photos and the posters are copied first, then as many videos as fit. Admin and "Is everything ready?" say how many are missing and how much space they need. A restore names them and goes on.
+- **Why:** One large video must not stop the daily backup of the photos.
+- **Checked:** a real 300 MB disk image with five videos: three were saved, two were named, and the restore finished. **Not checked:** a full network disk, the pages in a browser.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — A full update needs no second space for originals and videos
 - **What:** On a disk that cannot clone files, the copy for going back gets a second name for each original and video instead of a second copy. When the disk cannot do that either, it copies as before. If a failed update changed such a file, the message says so.
 - **Why:** With videos, an album can fill more than half of its disk, and then it could not be updated.

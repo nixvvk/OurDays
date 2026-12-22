@@ -233,6 +233,15 @@ def restore(given, folder):
                 folder.rmdir()              # only when it is empty again
 
 
+def lost_videos(folder):
+    """Names and days of the videos that this backup had no room for."""
+    from hosting import video_backup
+    with contextlib.closing(sqlite3.connect(Path(folder) / 'album.sqlite3')) as db:
+        return [f"{json.loads(details).get('date', '')[:10]} {name}".strip() for ident, name, details in
+                (db.execute('SELECT id,name,details FROM video_files WHERE id=?', (ident,)).fetchone()
+                 for ident in sorted(video_backup.missing_ids(db)))]
+
+
 def main(given, folder, start=None, container=False):
     """The command. `start` is the command that opens the album; the automatic start needs none. Returns the exit code."""
     try:
@@ -246,6 +255,12 @@ def main(given, folder, start=None, container=False):
         return 130
     say(f"Restored: {counts['totalPhotos']} photos in {counts['totalEvents']} events, as of {record['at'][:10]}.",
         f"Відновлено: фото {counts['totalPhotos']}, подій {counts['totalEvents']}, станом на {record['at'][:10]}.")
+    if record.get('missingVideos'):
+        lost = sorted(lost_videos(folder))
+        say(f'Videos that were not in this backup: {len(lost)}. Only their pictures are back. Look for the videos in the libraries they came from:',
+            f'Відео, яких не було в цій копії: {len(lost)}. Повернулися лише їхні зображення. Шукайте ці відео в медіатеках, з яких вони надійшли:')
+        for line in lost[:20] + ([f'… +{len(lost) - 20}'] if len(lost) > 20 else []):
+            print('  ' + line)
     own = Path(__file__).resolve().parent / 'config/family.json'
     if own.exists() and own.read_bytes() != (Path(folder) / 'family.json').read_bytes():
         say(f'The album will use the settings in {own}, not the ones of the backup. Move that file away if you want those.',
