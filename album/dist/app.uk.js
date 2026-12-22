@@ -26,7 +26,6 @@ const visible=e=>{const p=AlbumCore.visible(e,state.family,state.place,state.mat
 const cover=e=>{const p=visible(e);return p.find(p=>p.id===e.cover)||p.find(p=>!AlbumVideo.is(p))||p[0]};
 const familyIsAll=()=>state.family.length===FamilyFilter.members.length;
 const plural=(n,a,b,c)=>n%10===1&&n%100!==11?a:n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?b:c;
-const photoCount=n=>Locale.count(n,'photo');
 const itemCount=items=>AlbumCore.itemWords(items,Locale.lang);
 const eventCount=n=>Locale.count(n,'event');
 const mobileLayout=matchMedia('(max-width:580px)');$('#filters-panel').open=!mobileLayout.matches;mobileLayout.addEventListener('change',()=>$('#filters-panel').open=!mobileLayout.matches);
@@ -211,18 +210,21 @@ function openEvent(id,push=true){id=state.eventRedirects[id]?.id||id;const e=sta
 function closeEvent(back=true){$('#lightbox').close();$('#stack-dialog').close();$('#event-dialog').close();if(back)history.replaceState(null,'',location.pathname+AlbumCore.searchState(state));observeImages()}
 // A photo that stands for a series of similar photos carries a sign with their number; the sign opens the whole series in its own window.
 const seriesIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="13" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 4h11a2 2 0 0 1 2 2v11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
-const seriesLabel=n=>n>2?`Показати всі ${n} схожі фото`:'Показати обидва фото';
+const seriesLabel=(n,video)=>video?(n>2?`Показати всі ${n} схожі відео`:'Показати обидва відео'):n>2?`Показати всі ${n} схожі фото`:'Показати обидва фото';
 function eventTile({photo,others,stack},e,p,day){
- const sign=others?`<button type="button" class="stack-badge" data-stack="${esc(stack)}" aria-label="${seriesLabel(others.length+1)}" title="${seriesLabel(others.length+1)}">${seriesIcon}${others.length+1}</button>`:'';
+ const sign=others?`<button type="button" class="stack-badge" data-stack="${esc(stack)}" aria-label="${seriesLabel(others.length+1,AlbumVideo.is(photo))}" title="${seriesLabel(others.length+1,AlbumVideo.is(photo))}">${seriesIcon}${others.length+1}</button>`:'';
  const dl=fmt(day),alt=Locale.eventTitle(e)+(dl?', '+dl:''),label=AlbumVideo.is(photo)?esc(AlbumVideo.label(photo,dl)):dl?`Відкрити фотографію, ${esc(dl)}`:esc(Locale.eventTitle(e));
  return `<div class="photo-tile"><button class="photo-open" data-photo="${esc(photo.id)}" aria-label="${label}">${imageHTML(photo,alt,'tile')}${AlbumVideo.badge(photo)}</button>${sign}${favMark(photo)}${readOnly?'':`<div class="photo-tools"><button data-cover="${esc(photo.id)}">${photo.id===p.id?'✓ Обкладинка':'Зробити обкладинкою'}</button><button data-hide="${esc(photo.id)}">Прибрати з події</button></div>`}</div>`;
 }
 function openStack(id){
  const e=state.current,tile=AlbumCore.stackTiles(visible(e),e.stacks).find(t=>t.stack===id);if(!tile)return;
  const photos=[tile.photo,...tile.others],day=photo=>photoDateLabel(photo),link=$('#stack-review');
- $('#stack-title').textContent=`Схожі фото · ${photoCount(photos.length)}`;
+ const film=AlbumVideo.is(tile.photo);
+ $('#stack-title').textContent=(film?'Схожі відео · ':'Схожі фото · ')+itemCount(photos);
+ link.textContent=film?'Вибрати відео для показу':'Вибрати фото для показу';
+ $('.stack-note').textContent=film?'Альбом показує одне відео з цієї серії. Решта залишається тут.':'Альбом показує одне фото з цієї серії. Решта залишається тут.';
  link.hidden=!readOnly||!canEdit;link.href=(Locale.lang==='uk'?'/admin-uk.html':'/admin.html')+'?stack='+encodeURIComponent(id);
- $('#stack-photos').innerHTML=photos.map((photo,i)=>{const dl=day(photo),alt=Locale.eventTitle(e)+(dl?', '+dl:''),label=dl?`Відкрити фотографію, ${esc(dl)}`:esc(Locale.eventTitle(e));return `<div class="photo-tile"><button class="photo-open" data-series-photo="${esc(photo.id)}" aria-label="${label}">${imageHTML(photo,alt,'whole')}</button>${i?'':'<span class="stack-shown">Показано в альбомі</span>'}${favMark(photo)}</div>`}).join('');
+ $('#stack-photos').innerHTML=photos.map((photo,i)=>{const dl=day(photo),alt=Locale.eventTitle(e)+(dl?', '+dl:''),label=AlbumVideo.is(photo)?esc(AlbumVideo.label(photo,dl)):dl?`Відкрити фотографію, ${esc(dl)}`:esc(Locale.eventTitle(e));return `<div class="photo-tile"><button class="photo-open" data-series-photo="${esc(photo.id)}" aria-label="${label}">${imageHTML(photo,alt,'whole')}${AlbumVideo.badge(photo)}</button>${i?'':'<span class="stack-shown">Показано в альбомі</span>'}${favMark(photo)}</div>`}).join('');
  // Inside the series window the full-size viewer walks through this series only.
  $('#stack-photos').querySelectorAll('[data-series-photo]').forEach(b=>b.onclick=()=>openLight(b.dataset.seriesPhoto,photos));
  $('#stack-dialog').showModal();observeImages();

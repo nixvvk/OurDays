@@ -95,7 +95,8 @@ Built in P5-B4: "The check of its pictures" in [the album service](../parts/albu
 
 - **Exact**: the same `sha256`. One video is kept, and the second library is recorded as another source of it.
 - **Likely**: the length differs by at most 0.5 seconds, the start by at most 2 seconds as moments in time, and frames at a tenth, a half and nine tenths of the video all look alike. The later one goes behind the first and appears in Similar photos, where a parent can separate them.
-- When a time is uncertain or missing, there is no automatic stack. The pair goes to Similar photos as a question.
+- Built in P5-R5 (`hosting/video_twins.py`). A likely copy of a hidden video waits for an administrator instead.
+- When a time is uncertain or missing, there is no automatic stack. The pair goes to Similar photos as a question (not built yet).
 
 ## 5. Placement and repeat imports
 

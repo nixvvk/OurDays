@@ -58,6 +58,13 @@ test('a private video is allowed only after the box is ticked',async()=>{
  assert.deepEqual(JSON.parse(JSON.stringify(p.sent[1][1])),{video:ID,action:'dismiss'});
  assert.equal(p.asked.length,3,'the list is read again after each step');
 });
+test('a copy of a hidden video says so',async()=>{
+ for(const [lang,words] of [['en',/Looks the same as a hidden video/],['uk',/Виглядає так само, як приховане відео/]]){
+  const p=page(lang,[held({private:false,likeHidden:true,found:[]}),held({private:false,found:[]})]);
+  await p.ctx.HeldVideos.load();
+  assert.equal((p.box.innerHTML.match(new RegExp(words,'g'))||[]).length,1);
+ }
+});
 test('an undated video needs a day, and the last step can be undone',async()=>{
  const p=page('en',[held({private:false,date:''})],{step:'held-1',videos:1,allowed:0});await p.ctx.HeldVideos.load();
  await press(p.box,{videoAllow:''});
