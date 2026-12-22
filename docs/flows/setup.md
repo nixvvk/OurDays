@@ -31,7 +31,7 @@ A coding agent must stop at these steps and let the person act. `AGENTS.md` and 
 
 | Step | Why |
 |---|---|
-| Type the administrator password | It is asked in the terminal and goes nowhere else. It must never be in a command, a chat or an environment variable. |
+| Choose the administrator password | It is typed on the admin page with the setup code, or in the terminal, and goes nowhere else. It must never be in a command, a chat or an environment variable. |
 | Allow incoming connections when the operating system asks (Mac) or allow private networks (Windows) | Without it other devices cannot open the album. |
 | Choose which devices trust the album's certificate | A certificate authority grants broad trust. The owner compares the fingerprint and decides. |
 | Choose the family's people, homes and photos | These are private and decide how photos are grouped. |
@@ -74,11 +74,11 @@ The keys are described in the [settings reference](../reference/settings.md). Gi
 | Person does | System does |
 |---|---|
 | Runs `.venv/bin/python home_album.py` in a terminal. | Checks that the port (8770) is free, makes the album folder (`OurDaysAlbum` in the home folder, mode 0700), writes `family.json` with this computer's address into it, builds the pages into `web/`, creates the database, starts the service and stores the homes for the trip rule. |
-| Types an administrator name and, twice, a password of at least 10 characters when asked. | Stores a PBKDF2 hash. The question appears only when no administrator exists and standard input is a terminal. |
 | Allows the operating system's firewall question. | |
-| Reads the printed addresses and leaves the program running. | Prints the album address, the admin page, the upload page, the TV page, the family, the photo counts, the state of the document check and the album folder. |
+| Reads the printed addresses and leaves the program running. | Prints the one-time setup code, the album address, the admin page, the upload page, the TV page, the family, the photo counts, the state of the document check and the album folder. |
+| Opens the admin page and enters the setup code, a name and, twice, a password of at least 10 characters. | Stores a PBKDF2 hash, signs the person in and closes the setup code for good. |
 
-Started without a terminal (a script or a start-up job), the program does not ask and the admin page stays closed. Add an administrator later with `home_album.py add-admin NAME`, in a terminal, with the same `--folder` and other options. A password is also accepted twice on standard input, one per line.
+The setup code is made only for a new album without an administrator. It is also printed when the program runs without a terminal, for example in a container log. Ten wrong tries cancel it, and a restart makes a new one. An administrator can also be added with `home_album.py add-admin NAME`, in a terminal, with the same `--folder` and other options. A password is also accepted twice on standard input, one per line.
 
 The album binds to the home network only when this computer has a home-network address; otherwise it binds to 127.0.0.1 and says so. Every request from an address outside the home ranges is answered with 403. `--this-computer-only` forces 127.0.0.1.
 
@@ -134,7 +134,7 @@ flowchart TD
     M -- "Automatic service (fresh folder)" --> S["album-service.py install (family.json optional)"]
     M -- "Foreground terminal" --> B["setup_readers.py (family.json optional)"]
     B --> C["home_album.py (activates offline readers)"]
-    S --> D["First administrator: person types password"]
+    S --> D["First administrator: setup code on the admin page, or the installer's question"]
     C --> D
     D --> E["Phone and TV open the address"]
     E --> F{"Encrypt?"}
@@ -161,7 +161,8 @@ flowchart TD
 | A phone cannot open the address | Wrong network, guest isolation, or a firewall that blocks Python. |
 | `Invalid site address` (403) | The album was opened by a name it does not know. Use the printed address or list the name in `server.otherHosts`. |
 | `The album answers on the home network only` (403) | The request came from outside the home ranges, for example over a VPN. |
-| The admin page is closed | No administrator yet. Run `add-admin`. |
+| The admin page asks for a setup code | A new album. The code is in the terminal or log where the album was started. Start it again for a new one. |
+| The admin page is closed | No administrator, and no setup code: ten wrong tries cancelled it, or every administrator was removed. Start the album again, or run `add-admin`. |
 | `check-install.py` prints `certificate or TLS issue` | The device does not trust the authority. Use `--ca-file` for one check. |
 
 ## How to undo
@@ -183,6 +184,6 @@ flowchart TD
 - `album/hosting/shared_edits.py`: `serve`, `add-admin`, `Admin`.
 - `scripts/try-demo.py`, `scripts/check-install.py`, `scripts/stage-tv.py`.
 - Routes the check uses: `/api/health`, `/api/import/info`, `/api/uploads/status`, `/api/admin/session`, `/`, `/uk.html`, `/admin.html`, `/upload.html`, `/tv.html`. The certificate route is `/api/tls/ca`.
-- Tests: `album/test_home_album.py`, `album/test_local_album.py`, `album/test_config.py`, `scripts/rehearse-install.py`.
+- Tests: `album/test_home_album.py`, `album/test_setup_code.py`, `album/test_local_album.py`, `album/test_config.py`, `scripts/rehearse-install.py`.
 
 Related: [commands](../reference/commands.md), [settings](../reference/settings.md), [backup and restore](backup-and-restore.md), [scripts and demo](../parts/scripts-and-demo.md).

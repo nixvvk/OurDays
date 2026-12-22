@@ -70,7 +70,7 @@ Starts the lasting family album on this computer: the service and the pages, kep
 - Dry run: none.
 - Undo: stop with Ctrl+C or the system stop signal (SIGTERM stops it cleanly). Remove an administrator with `shared_edits.py remove-admin`.
 - Exit codes: 0 after a clean stop or a stored administrator; 1 for a refused start (port taken, folder in use, wrong Python, missing or invalid family file, HTTPS problem) and for a failed `add-admin`; 2 for a wrong option. `add-admin` without a name exits 2, and without an existing album exits 1.
-- Without a terminal and without an administrator the program does not ask; the admin page stays closed.
+- A new album without an administrator: the program asks nothing and prints a one-time setup code, in a terminal and in a log alike. Enter it on the admin page to make the first administrator. A restart prints a new code. `add-admin` works too and cancels the code.
 
 ### album/local_album.py
 
@@ -138,7 +138,7 @@ Creates an administrator, or sets a new password for the name. Asks twice for th
 
 ### shared_edits.py remove-admin NAME [--db FILE]
 
-Removes an administrator. With none left, the shared setup password of older installations works again.
+Removes an administrator. With none left, the shared setup password of older installations works again. A setup code is never made again: use `add-admin`.
 
 - Changes data: yes. Dry run: none. Undo: `add-admin NAME` with a new password.
 - Exit codes: 0 removed; 1 `Administrator not found` or no database.

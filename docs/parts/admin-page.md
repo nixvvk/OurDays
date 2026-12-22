@@ -3,7 +3,7 @@ title: Admin page
 summary: Every section and button of the admin page (admin.html), what each one changes, whether it can be undone, and what needs sign-in.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py]
+sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin-setup.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py]
 verified: cc7e665
 ---
 
@@ -81,9 +81,11 @@ See [Pets](#pets-admin-pets) for reviewing animal photos, possible matches and c
 | Rule | Value |
 |---|---|
 | Who can open the data | Only a caller whose address is a private (home network) address. The service checks `X-Real-IP` and `X-Forwarded-For`. Others get "This page is available only from the home network". |
-| Before any account exists | One shared password, set at installation. The page shows only a password field. |
+| A new album | The page asks for the setup code, a name and a new password (twice). The code is shown where the album was started: in the terminal or the container log. It makes the first administrator and signs that person in. |
+| Before any account exists, in an older installation | One shared password, set at installation. The page shows only a password field. |
 | After the first account | Everyone signs in with a name and a password. Creating the first account turns the shared password off and signs every browser out. |
 | Session | 12 hours. A cookie (`album_admin`), HTTP-only, same-site strict, `Secure` over HTTPS, valid for the admin address only. An expired session shows "Your session has ended. Please sign in again." |
+| Wrong setup codes | Ten wrong codes cancel the code. A restart of the album makes a new one. |
 | Wrong passwords | Five wrong tries in 15 minutes pause sign-in on all devices (the service answers "Too many wrong attempts. Wait 15 minutes."). Each wrong try also waits one second. |
 | Plain HTTP | On an address that is not this computer, the page warns that the connection is not encrypted. |
 | Forgotten password | Cannot be reset on the page. It is set again with a command on the server (see `album/hosting/README.md`). |
@@ -473,7 +475,7 @@ Below that sits a table of the last 200 recorded actions: time, administrator, w
 
 | Item | Path and names |
 |---|---|
-| Page | `album/dist/admin.html`, `album/dist/admin.js` (`openTool`, `renderHeld`, `renderReview`, `renderSeries`, `confirmAction`, `confirmMany`, `askAdmin`, `carePlan`) |
+| Page | `album/dist/admin.html`, `album/dist/admin-setup.js` (the setup-code form), `album/dist/admin.js` (`openTool`, `renderHeld`, `renderReview`, `renderSeries`, `confirmAction`, `confirmMany`, `askAdmin`, `carePlan`) |
 | Sign-in and routes | `album/hosting/shared_edits.py`: `Handler.admin_request`, `Admin.verify`, `login`, `guard` |
 | Hide, restore, delete | `Admin.listing`, `restore`, `restore_event`, `restore_many`, `delete`, `delete_many`, `restore_removed_event` |
 | Held uploads | `Admin.held_list`, `held_decide`, `held_add`, `held_add_many`, `held_undo`; `album/hosting/uploads.py`: `held_dismiss`, `held_add_behind`, `held_return` |

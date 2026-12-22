@@ -20,7 +20,7 @@ For the parts behind these routes see [the album service](../parts/album-service
 | Caller | Meaning |
 |---|---|
 | Anyone | Any device that reaches the album on the home network by one of its own names. There is no sign-in. |
-| Administrator | A signed-in administrator, from a home-network address. Every `/api/admin/*` route except the three in "Sign-in" needs this. |
+| Administrator | A signed-in administrator, from a home-network address. Every `/api/admin/*` route except the four in "Sign-in" needs this. |
 | This computer | Not a route property. `home_album.py --this-computer-only` binds the service to `127.0.0.1`, so every route is then reachable from this computer only. |
 
 The service trusts the home network. The "Anyone" routes can add, move and favourite photos and change event texts. They cannot return hidden photos, restore removed events or delete for good. Those need an administrator.
@@ -481,15 +481,18 @@ Each photo may carry its own `scans` object replacing the batch choice, for exam
 
 ## Administrator
 
-All routes below need a signed-in administrator, except the three in "Sign-in". Every answer carries `X-Robots-Tag: noindex, nofollow`.
+All routes below need a signed-in administrator, except the four in "Sign-in". Every answer carries `X-Robots-Tag: noindex, nofollow`.
 
 ### Sign-in
 
 #### GET /api/admin/session
-Response `{"configured", "authenticated", "accounts", "name", "waiting"?}`. `accounts` is true when named administrators exist. `waiting` (the inbox total) is present only when signed in.
+Response `{"configured", "authenticated", "accounts", "name", "setup"?, "waiting"?}`. `accounts` is true when named administrators exist. `setup` is present, and true, only while a new album waits for its first administrator and has a setup code; the code itself is never in an answer. `waiting` (the inbox total) is present only when signed in.
 
 #### POST /api/admin/login
 Request `{"password", "name"?}`. `name` is needed once named administrators exist. Response `{"ok": true}` and the cookie. `503` when no administrator or setup password exists; `403` "Wrong name or password"; `429`.
+
+#### POST /api/admin/setup
+Makes the first administrator of a new album and signs that person in. Request `{"code", "name", "password"}`; `code` is the one-time code that `home_album.py` prints, and only its digits count. Response `{"ok": true}` and the cookie. `400` for a name or password that does not fit (the code stays usable); `403` for a wrong code or an `Origin` that is not the album's own address; `404` when there is no code to use: after the first administrator, after ten wrong codes, with the automatic start, and in every album that ever had an administrator.
 
 #### POST /api/admin/logout
 Request `{}`. Response `{"ok": true}` and an expired cookie.

@@ -251,3 +251,6 @@ Method not allowed	Метод не дозволено
 None of the photos in this highlight could be read.	Жодне фото цієї добірки не вдалося прочитати.
 This highlight is already private	Цю добірку вже бачать лише адміністратори
 There is no change left to undo for this highlight	У цій добірці вже немає змін, які можна скасувати
+There is no setup code to use. Sign in, or start the album again for a new code.	Немає чинного коду налаштування. Увійдіть або запустіть альбом знову, щоб отримати новий код.
+Too many wrong tries: this setup code is cancelled. Start the album again for a new one.	Забагато неправильних спроб: цей код налаштування скасовано. Запустіть альбом знову, щоб отримати новий.
+Wrong setup code. It is shown where the album was started.	Неправильний код налаштування. Його показано там, де запускали альбом.

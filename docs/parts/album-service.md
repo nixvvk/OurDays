@@ -3,7 +3,7 @@ title: The album service
 summary: What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
 type: part
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/error_log.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
 verified: bdb664e
 ---
 
@@ -144,6 +144,7 @@ A photo deleted for good is listed in `admin_purged` and stays hidden wherever i
 - **No internet.** Nothing in the service calls out. `/api/tls/ca` serves only the public certificate.
 - **Two kinds of caller.** Anyone on the home network may view, upload, favourite, download and edit event texts. Only a signed-in administrator may see hidden or held photos, return a hidden photo, restore a removed event, delete for good, or change members, settings, accounts and backup.
 - **Passwords.** PBKDF2-SHA256, 600,000 rounds, random salt. Only hashes are stored. A wrong name takes as long as a wrong password. Five wrong passwords in 15 minutes lock sign-in for everyone. Passwords are never logged.
+- **Setup code.** Anyone at home can open a new album first, so the page alone does not make an administrator. `home_album.py` prints eight random digits; the service keeps only their SHA-256 hash, in memory. Each wrong code waits one second, ten cancel it, and a restart makes a new one. The setting `setup.finished` is written together with the first administrator, so the code never returns, also when every administrator is removed. The automatic start (`runner.py`) makes no code: its output is not shown, and its installer asks in the terminal.
 - **Sessions.** A random token in an `HttpOnly`, `SameSite=Strict` cookie scoped to `/api/admin/`. 12 hours. The service stores a hash of the token.
 - **What the public never gets.** A hidden photo, a removed event and a photo held for review are never served to the album pages: the year routes and `/api/upload-media/` leave them out. After completion, held and hidden pictures require an administrator. During an upload the sender can preview its own batch subject to private screening. For older archives served as static files, a managed host must protect those files separately. The service controls only requests that reach it. A new empty album has no legacy static archive. The home places (`grouping.homes`) and birthdays are never sent to a browser. The original file of an upload is never served. Downloads are redrawn or stripped of place, camera and date.
 - **Deleted for good is erased.** The upload's three images and original, its favourite mark, face points, cover votes and `person_*` rows go. A record of its hash and fingerprint (no pixels) stays so the same picture cannot be added again.
@@ -185,6 +186,7 @@ An administrator sets a folder on this computer or on a network folder this comp
 | Function | Route | What it does |
 |---|---|---|
 | Sign in and out | `/api/admin/session`, `/login`, `/logout` | Named administrators, or the shared setup password while there are none. |
+| First administrator | `/api/admin/setup` | With the one-time setup code of a new album (`setup_code.py`). Closed for good once an administrator exists. |
 | Manage administrators | `/api/admin/accounts`, `/accounts/add`, `/accounts/password`, `/accounts/remove` | Each action asks for the acting administrator's password again. |
 | Family members | `/api/admin/members`, `/people/relative` | Names, aliases, birthdays, pets. A name that photos carry cannot be dropped. |
 | Album texts | `/api/admin/settings`, `/settings/reset` | Name, caption, upload note, decoration. |
@@ -243,6 +245,7 @@ Run as `python shared_edits.py <command>` by whoever runs the album. Commands wi
 | Family members | 1 to 40; up to 30 aliases each |
 | Administrator name, password | up to 30 characters; 10 to 1,000 |
 | Sign-in | 12 hours; 5 wrong passwords in 15 minutes lock everyone |
+| Setup code | 8 digits; 10 wrong tries cancel it |
 | Backup | one run at a time; a daily run; 7 database copies; stalled after 15 minutes without progress |
 | Database | Schema 17 separates manual event votes from reversible automatic cover choices, stores per-filter opt-in switches (`training_audit.enabled`), and tracks face-job revision retries (`revision_retries`, `resume_after`). A newer schema is refused. |
 | Methods | `GET` and `POST` only |
@@ -260,7 +263,7 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Tests that cover it
 
-From `album/`: `python3 -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_https_client test_config`.
+From `album/`: `python3 -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_setup_code test_https_client test_config`.
 
 - `test_shared_edits.py`: schema steps and refusal of a newer database, event saves and versions, health, the certificate route.
 - `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, backup and restore, favourites, downloads, originals, focus points, archive fold.

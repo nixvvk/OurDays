@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A new album makes its first administrator with a one-time code
+- **What:** A new album shows a one-time setup code when it starts. Enter it on the admin page to make the first administrator. The terminal no longer asks for a name and password.
+- **Why:** The question in the terminal cannot work in a container, and it stopped people at the first step.
+- **Checked:** All album, page, service, installer and reader tests on the exact combined result on a Mac, and the scan for private data. Both forms in a browser at 375 px in English and Ukrainian. **Not checked:** A real phone, other browsers, and a real container.
+- **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The README shows the TV first
 - **What:** The first screen says what Our Days is, shows the TV view of the demo, gives the three demo commands and says how the project is made. The details follow below in shorter form.
 - **Why:** A visitor saw long technical text first, and a picture of the Mac importer.
