@@ -112,3 +112,39 @@ test('without held videos nothing is shown',async()=>{
  const p=page('en',[]);await p.ctx.HeldVideos.load();assert.equal(p.box.hidden,true);assert.equal(p.panel.hidden,true);
  p.ctx.api=async()=>{throw Object.assign(Error('x'),{status:404})};await p.ctx.HeldVideos.load();
 });
+
+// Teach, play from a track, and Results use a separate path from photo recognition.
+for(const lang of ['en','uk'])test('Private video tracks in People · '+lang,async()=>{
+ const file=lang==='uk'?'admin-video-people.uk.js':'admin-video-people.js';
+ const html=fs.readFileSync(lang==='uk'?'dist/admin-uk.html':'dist/admin.html','utf8');
+ assert.ok(html.includes('src="/'+file+'"'));
+ const box={hidden:true,replaceChildren(){this.innerHTML=''},setAttribute(){},removeAttribute(){}};
+ const sent=[];
+ const f={id:1,video:ID,at:1.75,crop:'AA==',names:['a'],member:'a'};
+ const data={waiting:2,unread:0,failed:[ID],members:['a'],faces:[f],checks:[{member:'a',taught:2,state:'running',planned:100,done:2}],question:f,offset:0,total:1};
+ const ctx={$:s=>s==='#video-people'?box:null,esc:s=>String(s).replace(/</g,'&lt;'),tabSignal:()=>null,Locale:{member:()=>'<Lia>'},
+  api:async(path,payload)=>{assert.equal(path,'/api/admin/people/videos');sent.push(payload);return data}};
+ vm.createContext(ctx);
+ vm.runInContext(fs.readFileSync('dist/'+file,'utf8')+';globalThis.page=VideoPeople',ctx);
+ await ctx.page.open(false);
+ assert.match(box.innerHTML,lang==='uk'?/Обличчя у відео/:/Faces in videos/);
+ assert.ok(!box.innerHTML.includes('<Lia>'));
+ assert.match(box.innerHTML,lang==='uk'?/Не вдалося прочитати це відео/:/This video could not be read/);
+ const player={hidden:true,async play(){this.played=true}};
+ const click=dataset=>box.onclick({stopPropagation(){},target:{closest(){return {dataset,nextElementSibling:player,
+  closest(){return {dataset:{member:'a',face:'1'},querySelector:()=>({value:'a'})}}}}}});
+ await click({play:'1.75'});
+ assert.equal(player.currentTime,1.75);
+ assert.equal(player.played,true);
+ await click({choice:'teach'});
+ assert.equal(sent.at(-1).action,'teach');
+ await ctx.page.open(true);
+ assert.ok(box.innerHTML.includes('2 / 100'));
+ await click({choice:'resume'});
+ assert.ok(box.innerHTML.includes('data-choice="unsure"'));
+ await click({choice:'unsure'});
+ assert.equal(sent.at(-1).answer,'unsure');
+ assert.equal(sent.at(-1).face,1);
+ ctx.page.clear();
+ assert.equal(box.innerHTML,'');
+});

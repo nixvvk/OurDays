@@ -2315,6 +2315,7 @@ const pauseWarning='Correcting an automatic name can pause all automatic names f
 const resultPath='/api/admin/recognition/results';
 const resultLabels={confirmed:'Confirmed by you',found:'Found by the album',waiting:'Awaiting review',tagged:'Library tags'};
 function resetRecognition(){
+ if(typeof VideoPeople!=='undefined')VideoPeople.clear();
  const r=recognition;
  if(!r)return;
  recognition=null;
@@ -2344,6 +2345,7 @@ function startRecognition(kind,results){
 function selectRecognitionTab(r,results){
  closeViewer();
  if(r.kind==='people')resetFacesTraining();
+ if(r.kind==='people'&&typeof VideoPeople!=='undefined')VideoPeople.open(results);
  r.pageVersion++;
  r.results=results;r.detail=null;r.auditMember='';
  r.teach.hidden=results;r.report.hidden=!results;
@@ -2712,6 +2714,7 @@ async function openPeople(version){
   unavailable.querySelector('span').textContent=$('#admin-status').textContent||
    'Check face recognition in Album settings. You can still review pets and edit profiles.';
   unavailable.hidden=false;
+  if(typeof VideoPeople!=='undefined')VideoPeople.open(request==='results',true);
   return;
  }
  const same=saved&&resumeCard(saved,state);

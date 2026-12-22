@@ -31,6 +31,19 @@ class Reader:
 
 
 class VideoTracks(unittest.TestCase):
+    def test_question_requires_a_clear_match_without_overlap_or_chaining(self):
+        from .video_tracks import Questions
+        draw = Questions()
+        def add(key, start, angle):
+            vector = np.zeros(128, np.float32)
+            vector[:2] = np.cos(angle), np.sin(angle)
+            return draw.add(key, start, start + 500, vector)
+        self.assertEqual(add(1, 0, 0), 1)
+        self.assertEqual(add(2, 1000, .6), 1)
+        self.assertEqual(add(3, 2000, 1.2), 3)
+        self.assertEqual(add(4, 2400, 1.2), 4)
+        self.assertEqual(add(5, 4000, 1.2), 5)
+
     def test_crossing_best_face_gap_and_quality(self):
         frames = [(ms, np.full((120, 200, 3), level, np.uint8))
                   for ms, level in [(0, 20), (500, 90), (1000, 120), (3000, 200)]]

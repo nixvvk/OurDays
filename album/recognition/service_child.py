@@ -29,7 +29,7 @@ def watch_parent():
 if __name__ == '__main__':
     watch_parent()
     task = sys.argv.pop(1)
-    if task not in ('read', 'plan'):
+    if task not in ('read', 'plan', 'video_tracks'):
         raise SystemExit(2)
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     if task == 'read':

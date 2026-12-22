@@ -95,6 +95,11 @@ def view(admin):
 
 
 def clear(people, db, schemas):
+    try:
+        from . import video_people
+    except ImportError:
+        import video_people
+    video_people.clear(db)
     for table in ('person_choice','person_exclusion','person_system','person_sample','person_audit','person_other',
                   'person_round_step','person_focus_step','person_check_run','person_check','person_face_link',
                   'person_face','person_request','person_rejected'):

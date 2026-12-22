@@ -129,6 +129,11 @@ def prepare(people, db):
 
 
 def erase(people, db, member, rows, schemas):
+    try:
+        from . import video_people
+    except ImportError:
+        import video_people
+    video_people.clear(db, member)
     banned = defaultdict(list)
     for i,p,box in rows:
         banned[p].append(box)

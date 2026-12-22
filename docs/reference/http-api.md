@@ -1110,6 +1110,14 @@ Add the boolean `enabled`. Enabling requires a passed check for the current rule
 
 Add the string `face` and its `photo` id from any page. Removing a system name prevents it from returning automatically. A mismatched face and photo returns 409. This check also applies to a refusal during repeat verification.
 
+#### GET /api/admin/people/videos
+
+Administrator only. Returns the waiting and unread video counts, reader availability, member IDs and a page of up to eight private faces. Each has a track ID, video ID, playback offset in seconds, base64 JPEG crop and saved or enabled names. No vectors are returned.
+
+#### POST /api/admin/people/videos
+
+Administrator only. Use `action=list` with `offset` for another page or `results=true` for per-person checks. With a member ID, Results also returns the next question. Use `teach` with `face` and `member` (empty to clear), `start` with a member, `answer` with member, face and `yes`, `no` or `unsure`, or `toggle` with member and boolean `on`. For a two-person import, `teach` queues placement when two different people have been confirmed. Otherwise the `place` action requires the video ID and the exact sorted list of confirmed `names`. A stale list returns 409. See [video checks](../parts/recognition.md#video-tracks).
+
 #### GET /api/admin/people/other-faces
 
 With administrator access, request `offset` and `limit` (up to 24 groups). The optional `state` is `open`, `later` or `not_relative`. Returns a revision, total and items in descending photo count. Each item lists its id, photo and event counts, years, companion ids and up to six faces. Crops require an administrator session. Keep face ids as strings.

@@ -1217,6 +1217,11 @@ class UploadStore:
      more=self.index_ready and processing.work(db,self.processing_handlers,self.processing_commit,admission=self.available,model_slot=self.model_slot,rates=self.processing_rates)
      self.processing_error=False
      if more:continue
+    reader=getattr(self.processing_handlers.get('faces'),'reader',None)
+    if reader:
+     try:from . import video_people
+     except ImportError:import video_people
+     if video_people.read_next(self,reader):continue
    except Exception as e:
     # A queue contention or retry is independent of the upload index.
     error_log.report(e)
