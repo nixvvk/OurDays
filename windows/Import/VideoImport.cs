@@ -81,6 +81,16 @@ public sealed partial class AlbumClient
         return await sender.Run(chosen, runProgress).ConfigureAwait(false);
     }
 
+    // Asks only for what the album had before. Nothing is sent.
+    public async Task<VideoPreview> PreviewVideos(
+        Selection review, string localKey, StateStore store, IProgress<VideoProgress>? progress = null, CancellationToken stop = default)
+    {
+        if (review.Count == 0) return new(0, 0, 0, 0, 0);
+        var limits = new VideoLimits(1, review.Album.Limits.MaxFileBytes, 1, 1, 0, review.Album.Limits.Formats);
+        var sender = new VideoSender(this, review.Album, limits, review, review.Library.LibraryId(localKey), store, progress, TimeSpan.Zero, stop);
+        return await sender.Look(review.Reviewed()).ConfigureAwait(false);
+    }
+
     private static ImportProblem FolderGone() =>
         new("The chosen folder is no longer available. Reconnect the drive or check the folder, then try again.");
 
@@ -115,10 +125,10 @@ public sealed partial class AlbumClient
             await ReadRun().ConfigureAwait(false);
             if (saved.Delivery is { Sealed: true })
             {
-                (total, warning) = await Follow(runProgress).ConfigureAwait(false);
+                (total, warning) = await Follow(null).ConfigureAwait(false);        // not the end: more videos can follow
             }
 
-            var items = chosen.Select(c => new Item(c, Library.Digest(libraryId + "\n" + c.Photo.Relative), review.DateHint(c.Photo))).ToArray();
+            var items = Items(chosen);
             var (known, refused) = await Known(items).ConfigureAwait(false);
             await GiveUp(items, known).ConfigureAwait(false);
             for (int n = 0; n < items.Length; n++)
@@ -138,8 +148,19 @@ public sealed partial class AlbumClient
             }
 
             if (saved.Delivery is not { Sent.Length: > 0 }) return new(total, [.. skipped], stopped, warning);
-            var (after, late) = await Follow(runProgress).ConfigureAwait(false);
+            var (after, late) = await Follow(stopped == null ? runProgress : null).ConfigureAwait(false);
             return new(total.Plus(after), [.. skipped], stopped, late ?? warning);
+        }
+
+        private Item[] Items(Choice[] chosen) =>
+            [.. chosen.Select(c => new Item(c, Library.Digest(libraryId + "\n" + c.Photo.Relative), review.DateHint(c.Photo)))];
+
+        public async Task<VideoPreview> Look(Choice[] chosen)
+        {
+            var items = Items(chosen);
+            var (known, refused) = await Known(items).ConfigureAwait(false);
+            var ready = items.Where(i => !known.Contains(i.Id) && !refused.Contains(i.Id)).Select(i => i.Choice.Photo).ToArray();
+            return new(ready.Length, ready.Sum(v => v.Seconds ?? 0), ready.Sum(v => v.Bytes), known.Count, refused.Except(known).Count());
         }
 
         // Ask the album which of these it had before. An earlier edit is not sent either: it would become a second video.

@@ -32,6 +32,7 @@ public partial class MainWindow
 
     private void UpdateMinimumNotes()
     {
+        UpdateVideoNotes();
         bool two = selection?.Minimum == 2;
         MinimumHint.Text = Strings.T(
             "Two different people, or one person and an included pet. This already applies “Only with others” to everyone.",

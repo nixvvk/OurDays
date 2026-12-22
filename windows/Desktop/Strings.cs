@@ -198,6 +198,10 @@ internal static class Strings
         w.ApplyCheckedButton.Content = "Застосувати до позначених";
         w.ApplyUnlabelledButton.Content = "Надіслати позначені без імен";
         w.RemoveCheckedButton.Content = "Зняти позначені";
+        w.MediaLabel.Text = "Що імпортувати";
+        w.MediaPhotosItem.Content = "Лише фото";
+        w.MediaVideosItem.Content = "Лише відео";
+        w.MediaBothItem.Content = "Фото й відео";
         w.MinimumLabel.Text = "Скільки вибраних людей має бути на фото";
         w.MinimumOneItem.Content = "Принаймні одна";
         w.MinimumTwoItem.Content = "Принаймні дві";
