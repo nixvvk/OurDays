@@ -69,6 +69,7 @@ class FaceList(Placing):
         with closing(self.store.connect()) as db, db:       # a check that passed gives the second face its name
             db.execute("INSERT INTO video_check(member,state,total,planned,enabled) VALUES(?,'passed',1,1,1)", (self.other,))
             db.execute('INSERT INTO video_draw(member,face,video,position) VALUES(?,?,?,0)', (self.other, second['id'], video))
+            db.execute('INSERT INTO person_birthday VALUES(?,?)', (self.other, '1980-01-01'))       # a child needs a confirmed year nearby
         self.assertEqual(views(self.other)['found'], [('upload-' + video, 'videos')])
         self.assertEqual(views(self.member), mine)
         self.ask_faces(action='teach', face=first['id'], member='')

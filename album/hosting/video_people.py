@@ -90,6 +90,12 @@ def create(db):
             db.execute(f'ALTER TABLE video_face ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0')
     db.execute('CREATE INDEX IF NOT EXISTS video_draw_face ON video_draw(face)')
     db.execute('CREATE INDEX IF NOT EXISTS video_face_member ON video_face(member)')
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings'").fetchone():
+        # Automatic names appear and go at once, like those of photos: the family's pages are built again.
+        for table in ('video_check', 'video_draw'):
+            for change in ('INSERT', 'UPDATE', 'DELETE'):
+                db.execute(f"""CREATE TRIGGER IF NOT EXISTS rev_{table}_{change.lower()} AFTER {change} ON {table} BEGIN
+                    INSERT INTO settings VALUES('revision.people','1','') ON CONFLICT(key) DO UPDATE SET value=value+1; END""")
     db.execute('CREATE TABLE IF NOT EXISTS video_epoch(id INTEGER PRIMARY KEY, revision INTEGER)')
     db.execute('INSERT OR IGNORE INTO video_epoch VALUES(1,0)')
     # A gallery change changes the rule being tested, including its nearest competing name.
@@ -282,10 +288,11 @@ def origins(db):
     """{(photo id, member): was it an administrator} for the names that come from faces in videos."""
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_face'").fetchone():
         return {}
-    names = {('upload-' + video, automatic(db, face)): False for face, video in db.execute(
-        'SELECT DISTINCT d.face,f.video FROM video_draw d JOIN video_face f ON f.id=d.face WHERE f.member IS NULL AND NOT f.aside')}
+    names = {('upload-' + video, member): False for video, member in db.execute("""SELECT f.video,min(d.member)
+        FROM video_check c JOIN video_draw d USING(member) JOIN video_face f ON f.id=d.face
+        WHERE c.state='passed' AND c.enabled=1 AND f.member IS NULL AND NOT f.aside GROUP BY f.id HAVING count(*)=1""")}
     names.update({('upload-' + video, member): True for video, member in db.execute('SELECT video,member FROM video_face WHERE member IS NOT NULL')})
-    return {key: sure for key, sure in names.items() if key[1]}
+    return names
 
 
 def dated(db, video):
@@ -308,7 +315,8 @@ def place(db, video, members, approved):
     if not row:
         raise FileExistsError
     minimum = json.loads(row[1]).get('import', {}).get('minimumMembers', 1)
-    names = confirmed(db, video) if minimum == 2 else names_for(db, video)
+    kept = confirmed(db, video)
+    names = kept if minimum == 2 else names_for(db, video)
     if names != approved:
         raise FileExistsError
     if not set(names).issubset(members) or len(names) < max(1, minimum):
@@ -317,7 +325,8 @@ def place(db, video, members, approved):
     if not details.get('date'):
         raise ValueError('Enter the day when this video was made')
     details.pop('awaitPeople')
-    details['asked'].update(recognize=False, members=sorted(names))
+    # A name from a passed check is laid over the event when it is read, so it can be turned off again.
+    details['asked'].update(recognize=False, members=kept)
     db.execute("UPDATE video_files SET status='ready',details=? WHERE id=?", (json.dumps(details), video))
 
 
