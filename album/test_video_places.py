@@ -143,7 +143,7 @@ class PlaceTests(Placing):
         event, = self.where(video)
         self.assertEqual(self.admin(PATH)[1]['unread'], 1)
         with closing(self.store.connect()) as db, db:
-            vp.save(db, video, [(1, 200, vector(1), b'crop')])
+            vp.save(db, video, [(1, 200, vector(1), b'crop', 1)])
         face, = self.admin(PATH)[1]['faces']
         self.assertTrue(face['published'])
         self.assertEqual(self.admin(PATH, dict(action='teach', face=face['id'], member=self.member))[0], 200)

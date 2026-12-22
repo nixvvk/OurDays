@@ -220,7 +220,7 @@ Proposals made by the checks that run on the home server: "Possible documents" a
 
 Training has separate entries for **People** and **Pets**. People needs the optional private face index. The settings show “Off” or “No faces indexed” when the index is unavailable. See [Recognition](recognition.md).
 
-**Faces in videos** includes cleared videos waiting for names and visible unnamed videos already in events. **Save name in album** updates a published video where it is. Hidden videos are excluded. Teach shows how many videos are left. The album reads them in the background after photos. Use **Play from here** to see a face in context, then select the person and save the name. Keep at least two examples from different videos for each person you want to check. A video without a usable face stays private.
+**Faces in videos** includes cleared videos waiting for names and visible unnamed videos already in events. **Save name in album** updates a published video where it is. Hidden videos are excluded. Teach shows how many videos are left. The album reads them in the background after photos. Clear repeat appearances in one video share one question. Use **Play from here** to see a face in context, then select the person and save the name. Keep at least two examples from different videos for each person you want to check. A video without a usable face stays private.
 
 In Results, start a [separate video check](recognition.md#video-tracks) for a person when enough new matches are available. Answer Yes, No or Not sure. A passed photo check never turns on video names. After a successful video check, turn on names for that person if you want to use them on the checked group. You can turn them off again. Changing teaching examples resets video checks.
 

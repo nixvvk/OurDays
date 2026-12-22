@@ -119,20 +119,45 @@ def tracks(frames, reader: Extractor):
     yield from active
 
 
+class Questions:
+    """Group only within a single clip. Require direct agreement with every earlier appearance."""
+    def __init__(self):
+        self.groups = {}
+
+    def add(self, key, start, end, vector):
+        matches = []
+        for first, group in self.groups.items():
+            if all((end < a or b < start) and float(vector @ other) >= .78 for a, b, other in group):
+                matches.append(first)
+        # Keep ambiguous tracks separate. Bound the work on long crowded clips.
+        if len(matches) == 1:
+            first = matches[0]
+            self.groups[first].append((start, end, vector))
+            return first
+        self.groups[key] = [(start, end, vector)]
+        if len(self.groups) > 256:
+            del self.groups[next(iter(self.groups))]
+        return key
+
+
 def index_video(db, video, path, reader: Extractor, *, stopped=lambda: False):
     """Replace one video's tracks in a private worker database after a complete read."""
     db.execute("""CREATE TABLE IF NOT EXISTS video_tracks(
         video TEXT NOT NULL, track INTEGER NOT NULL,
         start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, play_ms INTEGER NOT NULL,
         vector BLOB NOT NULL, crop BLOB NOT NULL, PRIMARY KEY(video,track))""")
+    if 'question' not in {row[1] for row in db.execute('PRAGMA table_info(video_tracks)')}:
+        db.execute('ALTER TABLE video_tracks ADD COLUMN question INTEGER')
+    questions = Questions()
     db.execute('SAVEPOINT read_video')
     try:
         db.execute('DELETE FROM video_tracks WHERE video=?', (video,))
         count = 0
         for count, item in enumerate(tracks(samples(path, stopped), reader), 1):
-            db.execute('INSERT INTO video_tracks VALUES(?,?,?,?,?,?,?)',
+            question = questions.add(count, item.start, item.end, item.vector)
+            db.execute('INSERT INTO video_tracks VALUES(?,?,?,?,?,?,?,?)',
                        (video, count, item.start, item.end, item.best,
-                        item.vector.astype('<f4').tobytes(), item.crop))
+                        item.vector.astype('<f4').tobytes(), item.crop, question))
         if stopped():
             raise InterruptedError
     except BaseException:

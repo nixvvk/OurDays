@@ -66,6 +66,8 @@ def create(db):
         'CREATE TABLE IF NOT EXISTS video_used(member TEXT,video TEXT,PRIMARY KEY(member,video))',
     ):
         db.execute(sql)
+    if 'question' not in {row[1] for row in db.execute('PRAGMA table_info(video_face)')}:
+        db.execute('ALTER TABLE video_face ADD COLUMN question INTEGER')
     db.execute('CREATE INDEX IF NOT EXISTS video_draw_face ON video_draw(face)')
     db.execute('CREATE INDEX IF NOT EXISTS video_face_member ON video_face(member)')
     db.execute('CREATE TABLE IF NOT EXISTS video_epoch(id INTEGER PRIMARY KEY, revision INTEGER)')
@@ -175,12 +177,12 @@ def toggle(db, member, on):
 
 def save(db, video, rows):
     db.execute('INSERT INTO video_read VALUES(?)', (video,))
-    for track, ms, vector, crop in rows:
+    for track, ms, vector, crop, question in rows:
         unit(vector)
         if not crop or len(crop) > 200000 or ms < 0:
             raise ValueError('Invalid request')
-        db.execute('INSERT INTO video_face(video,track,play,vector,crop) VALUES(?,?,?,?,?)',
-                   (video, track, ms, vector, crop))
+        db.execute('INSERT INTO video_face(video,track,play,vector,crop,question) VALUES(?,?,?,?,?,?)',
+                   (video, track, ms, vector, crop, question))
 
 
 def read_next(store, reader):
@@ -224,7 +226,7 @@ def scan(store, reader, video, epoch):
                 raise FileExistsError
             if not any(v == video for v, _ in eligible(store, db, unread=True)):
                 raise FileExistsError
-            save(db, video, source.execute('SELECT track,play_ms,vector,crop FROM video_tracks WHERE video=?', (video,)))
+            save(db, video, source.execute('SELECT track,play_ms,vector,crop,question FROM video_tracks WHERE video=?', (video,)))
 
 
 def automatic(db, face):
@@ -260,12 +262,13 @@ def place(db, video, members, approved):
 def teach(db, key, member):
     if type(key) is not int:
         raise ValueError('Invalid request')
-    row = db.execute("""SELECT video,published,member FROM video_face JOIN review_video USING(video)
+    row = db.execute("""SELECT video,published,member,coalesce(question,track) FROM video_face JOIN review_video USING(video)
                         WHERE id=?""", (key,)).fetchone()
     if not row:
         raise FileExistsError
-    video, published, previous = row
-    db.execute('UPDATE main.video_face SET member=? WHERE id=?', (member or None, key))
+    video, published, previous, group = row
+    db.execute('UPDATE main.video_face SET member=? WHERE video=? AND coalesce(question,track)=?',
+               (member or None, video, group))
     if not published:
         return
     # Change only the labels on the existing timeline entry, never regroup a published video.
@@ -315,9 +318,10 @@ def summary(db, members, offset, reader, selected, results):
     if results:
         result['total'] = 0
         return result
-    result['total'] = db.execute('SELECT count(*) FROM video_face').fetchone()[0]
+    representatives = 'SELECT min(id) FROM video_face GROUP BY video,coalesce(question,track)'
+    result['total'] = db.execute('SELECT count(*) FROM (' + representatives + ')').fetchone()[0]
     result['offset'] = offset = min(offset, max(0, result['total'] - 1) // PAGE * PAGE)
-    for row in db.execute(fields + 'ORDER BY video,track LIMIT ? OFFSET ?', (PAGE, offset)):
+    for row in db.execute(fields + 'WHERE id IN (' + representatives + ') ORDER BY video,track LIMIT ? OFFSET ?', (PAGE, offset)):
         info = face_info(row)
         info['published'] = bool(db.execute('SELECT published FROM review_video WHERE video=?', (info['video'],)).fetchone()[0])
         info['automatic'] = automatic(db, row[0])

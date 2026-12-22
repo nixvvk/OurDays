@@ -90,7 +90,8 @@ class Review(VideoAlbum):
         self.assertEqual(self.fetch(PATH)[0], 401)
         self.assertEqual(self.as_admin(PATH)[0], 200)
         with closing(self.store.connect()) as db, db:
-            vp.save(db, video, [(1, 500, vector(0), b'crop'), (2, 900, vector(1), b'crop')])
+            vp.save(db, video, [(1, 500, vector(0), b'crop', 1), (2, 900, vector(1), b'crop', 2),
+                                (3, 5000, vector(0), b'crop', 1)])
         def request(**body):
             code, raw, _ = self.as_admin(PATH, body or None)
             self.assertEqual(code, 200, raw)
@@ -100,6 +101,8 @@ class Review(VideoAlbum):
         one, two = data['faces']
         a, b = data['members'][:2]
         request(action='teach', face=one['id'], member=a)
+        with closing(self.store.connect()) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM video_face WHERE member=?', (a,)).fetchone()[0], 2)
         self.assertNotEqual(self.as_admin(PATH, dict(action='place', video=video, names=[a]))[0], 200)
         request(action='teach', face=two['id'], member=b)
         self.assertEqual(self.as_admin(PATH, dict(action='place', video=video, names=[a]))[0], 409)
@@ -118,8 +121,8 @@ class Review(VideoAlbum):
             self.assertEqual(job, 'video_tracks')
             self.assertEqual(args[1], self.store.videos.target(video, 'play'))
             with closing(sqlite3.connect(args[-1])) as db, db:
-                db.execute('CREATE TABLE video_tracks(video,track,play_ms,vector,crop)')
-                db.execute('INSERT INTO video_tracks VALUES(?,1,1750,?,?)', (video, vector(1), b'crop'))
+                db.execute('CREATE TABLE video_tracks(video,track,play_ms,vector,crop,question)')
+                db.execute('INSERT INTO video_tracks VALUES(?,1,1750,?,?,1)', (video, vector(1), b'crop'))
         reader = SimpleNamespace(child=child, path=self.base / 'reader', models=self.base / 'models')
         with patch.object(self.store.videos, 'photos_wait', return_value=True) as pending:
             def read():
