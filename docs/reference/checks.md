@@ -3,13 +3,13 @@ title: Checks reference
 summary: Every test suite and GitHub workflow of the repository, what each covers, how to run it, what it needs, which jobs run on a pull request and on main, and what is run locally before a merge.
 type: reference
 audience: [developer, agent]
-sources: [.github/workflows/album.yml, .github/workflows/docs.yml, .github/workflows/size.yml, .github/workflows/home-service.yml, .github/workflows/importers.yml, .github/workflows/installation.yml, .github/workflows/journey.yml, .github/workflows/readers.yml, .github/workflows/docker.yml, album/AGENTS.md, AGENTS.md, CONTRIBUTING.md, docs/Preview-3.md, docs/First-install.md, docs/Update-drill.md, docs/Package-preview.md, docs/TV-testing.md, album/recognition/README.md, scripts/, demo/, album/test_readers.py, album/test_restore_guide.py, album/test_admin.py, album/test_config.py, album/test_home_album.py, album/test_https_client.py, album/test_import.py, album/test_local_album.py, album/test_shared_edits.py, album/test_uploads.py]
+sources: [.github/workflows/album.yml, .github/workflows/docs.yml, .github/workflows/size.yml, .github/workflows/home-service.yml, .github/workflows/importers.yml, .github/workflows/installation.yml, .github/workflows/journey.yml, .github/workflows/readers.yml, .github/workflows/docker.yml, .github/workflows/windows-package.yml, album/AGENTS.md, AGENTS.md, CONTRIBUTING.md, docs/Preview-3.md, docs/First-install.md, docs/Update-drill.md, docs/Package-preview.md, docs/TV-testing.md, album/recognition/README.md, scripts/, demo/, album/test_readers.py, album/test_restore_guide.py, album/test_admin.py, album/test_config.py, album/test_home_album.py, album/test_https_client.py, album/test_import.py, album/test_local_album.py, album/test_shared_edits.py, album/test_uploads.py]
 verified: bdb664e
 ---
 
 # Checks reference
 
-The repository has seven GitHub workflows and a set of test suites that a person can run locally. The album suites run on every pull request that touches `album/`, on Linux and Windows. Documentation and restore-guide checks run on every pull request that touches Markdown files or `scripts/check-docs.py`. After a merge the full suites run on Linux, macOS and Windows. A reviewer also runs the album suites on a Mac before a merge.
+The repository has nine GitHub workflows and a set of test suites that a person can run locally. The album suites run on every pull request that touches `album/`, on Linux and Windows. Documentation and restore-guide checks run on every pull request that touches Markdown files or `scripts/check-docs.py`. After a merge the full suites run on Linux, macOS and Windows. A reviewer also runs the album suites on a Mac before a merge.
 
 ## Local run expected before a merge
 
@@ -33,7 +33,7 @@ To repeat the Linux documentation checks locally, use a checkout with full Git h
 
 ## Workflows
 
-All nine workflows have read-only permissions (`contents: read`). Code workflows exclude Markdown-only edits (`!**/*.md`), while `docs.yml` runs specifically when Markdown files or the documentation checker change. The table shows when each runs.
+All ten workflows have read-only permissions (`contents: read`). Code workflows exclude Markdown-only edits (`!**/*.md`), while `docs.yml` runs specifically when Markdown files or the documentation checker change. The table shows when each runs.
 
 | Workflow (file) | Jobs | Runs on a pull request when these paths change | Runs on a push to main | By hand |
 |---|---|---|---|---|
@@ -41,6 +41,7 @@ All nine workflows have read-only permissions (`contents: read`). Code workflows
 | "Documentation checks" (`docs.yml`) | `docs` | `**/*.md`, `scripts/check-docs.py`, `scripts/test_check_docs.py`, `scripts/check-private.py`, `scripts/test_check_private.py`, `.github/workflows/docs.yml` | covered by `album.yml` | yes |
 | "File size" (`size.yml`) | `size` | source files of every kind (`**/*.py`, `**/*.js`, `**/*.swift`, `**/*.cs` and the others in the workflow), `scripts/size-limits.txt`, `.github/workflows/size.yml` | no | yes |
 | "Import apps" (`importers.yml`) | `mac`, `windows` | `Sources/**`, `Resources/**`, `Package.swift`, `windows/**`, `scripts/*app*`, `scripts/check-resume.py`, `scripts/package-preview.sh` | only when those paths or the workflow file changed | yes |
+| "Windows package" (`windows-package.yml`) | `package` | `scripts/package-windows.py`, `scripts/test_package_windows.py`, `windows/Desktop/Desktop.csproj`, `windows/Directory.Build.props`, `.github/workflows/windows-package.yml` | no | yes, with a release tag or without one for a rehearsal |
 | "Offline readers on Ubuntu" (`readers.yml`) | `readers` | none | weekly, with verified downloads cached by checksum | yes |
 | "Album in Docker" (`docker.yml`) | `docker` | `Dockerfile`, `.dockerignore`, `compose*.yaml`, the start, reader, backup and restore files of the album it lists, `scripts/check-docker.py`, `.github/workflows/docker.yml` | when these or anything in `album/**` changed | yes |
 | "Home service rehearsal" (`home-service.yml`) | `native` | `scripts/*album-service.py`, `scripts/home_service/**`, `.github/workflows/home-service.yml` | same paths | yes |
@@ -64,6 +65,7 @@ The matrix expressions test `github.event_name == 'pull_request'` and pick one o
 | `docker` (`docker.yml`) | `ubuntu-latest` (Intel) and `ubuntu-24.04-arm` (ARM), Python 3.12 and the Docker of the machine. | same |
 | `mac` (`importers.yml`) | `macos-latest`, Python 3.12 | same |
 | `windows` (`importers.yml`) | `windows-latest`, .NET 10 | same |
+| `package` (`windows-package.yml`) | `windows-latest`, .NET 10 (`timeout-minutes: 20`) | by hand (`workflow_dispatch`) |
 | `weekend` (`journey.yml`) | `macos-latest` or the [household Mac](../guides/home-mac-runner.md), Python 3.12 | same |
 
 A newer push to `main` replaces a pending or running check of the same workflow on `main`. Manual runs are independent. Only `album.yml` replaces older runs of the same pull request when another commit arrives. The `test` job has 45 minutes on macOS and 30 minutes on Linux and Windows. The `recognition`, `windows` and `weekend` jobs each have 20 minutes, `mac` and `docker` have 30 and `setup` has 12.
@@ -73,6 +75,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | Job | Steps |
 |---|---|
 | `docs` | Fetch full Git history (`fetch-depth: 0`), install `album/hosting/requirements.txt`, and run `scripts/check-docs.py`, `scripts/test_check_docs.py`, `scripts/test_check_private.py` and `album/test_restore_guide.py`. |
+| `package` | Check that the tag and the app version agree, run `scripts/test_package_windows.py` and the importer checks, build one self-contained `OurDays.exe`, check its product name, company and version, make the ZIP and its checksum, and keep them for 14 days as an artifact. No secrets, no signing, no publishing. |
 | `native` | With the example family on a fresh hosted machine, register the sign-in job, stop and reload it through the OS, check a rejected update returns to the original release, then remove the job. A full machine reboot and pre-login boot mode are separate device checks. |
 | `test` | Run `test-album-service.py` and `test-service-setup.py` with temporary folders and no OS registration in addition to the album suite. Install `hosting/requirements.txt` (Pillow, pillow-heif). On Linux fetch full Git history, install `tesseract-ocr`, check the documentation, test the checker and rehearse the restore guide. Run `python ../scripts/test-support-report.py`. Run the four Node suites. Run the nine Python suites (`test_readers` plus the eight service suites) with `PYTHONWARNINGS=error::EncodingWarning`. Working directory `album/`. |
 | `recognition` | Install the requirements plus `numpy` and `opencv-python-headless`. Run all tests under `recognition/` and fail if any is skipped. Needs no model file. |

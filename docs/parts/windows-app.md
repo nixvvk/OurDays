@@ -205,7 +205,7 @@ The result page lists: "added", "already handled by this album", "waiting for re
 
 ## Limits
 
-- Windows x64. The build is unsigned. A Mac can run the engine checks but not the window.
+- Windows x64. The build is unsigned ([code signing policy](../code-signing.md)). A Mac can run the engine checks but not the window.
 - Automated UI checks run on GitHub's Windows runner with made-up photos and an injected folder path; native Windows Explorer folder dialog interaction, physical sleep/wake, high-DPI display scaling and real Google Takeout exports still require a real Windows PC.
 - 40 MB per file and 300 files per batch on the album, but the app sends at most 100 files per batch. The formats come from the album: JPEG, PNG, HEIC, HEIF and WebP.
 - Each original has 15 minutes to upload. Other requests time out after 3 minutes. The checks of one batch are polled every 0.75 seconds for up to 30 minutes.

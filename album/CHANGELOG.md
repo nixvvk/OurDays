@@ -2,6 +2,27 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — GitHub tries the album in Docker on Intel and ARM
+- **What:** A new check starts the previous version with `docker compose up`, adds made-up photos, backs up, updates to the new version and restores into an empty album. It also tries another port, HTTPS, and on Linux the computer's own network, where a caller with a public address must be refused.
+- **Why:** An update or a restore that loses photos must not reach a family. Docker runs on two kinds of processors, and we had tried only one.
+- **Checked:** the first version of the check passed on GitHub's Intel and ARM machines, and the whole check passed in Linux on a Mac. When the restore left out the pictures on purpose, the check failed. **Not checked:** Docker Desktop on a Mac or Windows.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — GitHub can build the Windows app, and a code signing policy
+- **What:** A workflow, started by hand with a release tag, builds the Windows ZIP on GitHub's machine, checks the program's name and version, and records the commit. A new page says who signs which app and how. The guide of the Windows app says how to remove it. The licence note now says that a few parts of .NET inside the program are not open source.
+- **Why:** SignPath Foundation signs only builds that can be traced to the public source, and asks for such a page.
+- **Checked:** GitHub built the ZIP with the program, the licence and Microsoft's notices, and its checksum matched. The importer checks and the window walk-through passed there. **Not checked:** the ZIP on a real Windows PC, and the signing itself. No app is signed yet.
+- **Requested by:** maintainer. **Done by:** Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — An album in Docker can serve the home network
+- **What:** One line in a file `.env`, the computer's address at home, opens the album to the other devices. HTTPS and another port are one line each. On a Linux computer the album can use the computer's own network and then checks that callers are at home. Elsewhere the log and the admin page say that it cannot be sure.
+- **Why:** An album that only one computer can open is no family album. Docker hides who calls, so the album must say what it cannot check.
+- **Checked:** All album, page, service and installer tests on the exact combined result on a Mac, and the scan for private data. By od-dev in real Docker on an ARM Mac with made-up data: the home address, another port, HTTPS, wrong settings, and the Linux file inside Colima's Linux. **Not checked:** Docker Desktop, WSL, a second device at home.
+- **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The album can run in Docker on one computer
 - **What:** `docker compose up -d` builds the image and starts an album at `http://localhost:8770`, for this computer only. The first start downloads the photo readers and shows a page meanwhile. The album opens only when the privacy check works.
 - **Why:** People who run a home server asked for Docker. It is the shortest way in for them.

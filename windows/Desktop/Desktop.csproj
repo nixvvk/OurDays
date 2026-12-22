@@ -9,9 +9,17 @@
     <Version>0.1.0-preview.4.3.1</Version>
     <RootNamespace>OurDays.Desktop</RootNamespace>
     <Product>Our Days</Product>
+    <!-- The product name and version must stay the same in every file of one build: the signing service checks them. -->
+    <Company>Our Days project</Company>
+    <Copyright>Copyright (c) 2026 nixvvk. MIT License.</Copyright>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Description>Selective family photo import</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Import/Import.csproj" />
+  </ItemGroup>
+  <!-- On Windows the SDK brings the program host without its licence. The same version from NuGet has the notices for the ZIP. -->
+  <ItemGroup Condition="'$(PublishSingleFile)' == 'true' And $([MSBuild]::IsOSPlatform('Windows'))">
+    <PackageDownload Include="Microsoft.NETCore.App.Host.win-x64" Version="[$(BundledNETCoreAppPackageVersion)]" />
   </ItemGroup>
 </Project>
