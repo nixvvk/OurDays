@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A reader that finds the faces of a video
+
+- **What:** `recognition.video_tracks` looks at a video twice a second, follows each face and keeps one clear picture of it with its time, in a private file. It is a part to build on: the album does not start it yet.
+- **Why:** Families want to find people in videos too.
+- **Checked:** The recognition tests with invented faces, and invented clips with other frame rates. **Not checked:** how well it finds real people.
+- **Requested by:** owner. **Done by:** od-astra, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Videos without names can be added, and the whole way of a video is checked
 
 - **What:** "Videos to check" in Admin also lists videos in which nobody is named yet. An administrator adds all of them on a page at once, and can undo it. What the privacy or document check held comes first and stays one by one, and one decision is enough. Videos of an import that asked for two family members keep waiting, and the page says how many. `scripts/check-videos.py` sends an invented library from the Mac engine to the player in the browser with nothing replaced.
