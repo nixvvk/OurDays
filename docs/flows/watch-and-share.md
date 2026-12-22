@@ -53,7 +53,7 @@ A family member opens the album address on a phone or computer, finds an event, 
 ### Download for printing
 
 1. **Person:** presses "Download photos" in an event window, or turns on "Favourites" and presses "Download these photos", or presses the download arrow in the viewer for one photo.
-2. **System (event or favourites):** sends the list of photo ids. The service checks each photo is still shown, estimates the size, keeps the list for 10 minutes and answers with an address. The browser starts the download: a zip named after the event (or "Favourites 2026"), with one JPEG per photo, one photo per series, named by capture time.
+2. **System (event or favourites):** sends the list of photo ids. The service checks each photo is still shown, estimates the size, keeps the list for 10 minutes and answers with an address. The browser starts the download: a zip named after the event (or "Favourites 2026"), with one JPEG per photo, one photo per series, named by capture time. When the set also has videos, the page first says how large they are and asks whether to add them.
 3. **System (one photo):** sends one JPEG directly.
 4. **Person:** finds the file in the browser's downloads and prints it.
 
@@ -78,7 +78,7 @@ sequenceDiagram
 - A file in another format (HEIC, PNG, WebP), a JPEG with a second picture or gain map, or a file the service cannot parse is redrawn upright as a JPEG at quality 95. Only the colour profile is kept.
 - So no location, camera, owner or text metadata is inside a downloaded file.
 - What remains visible: the file name is the capture date and time (`2024-06-01_10-00-00.jpg`), the zip entry times are the capture time, and the picture itself. A photo with no valid date is named `photo`.
-- Limits: up to 2,000 photos and about 3 GiB per download, estimated before. A zip holds about 4 GiB; photos that do not fit are left out and `NOT-ALL-PHOTOS.txt` says how many.
+- Limits: up to 2,000 photos and about 3 GiB of photos per download, estimated before. Videos do not count for the 3 GiB. An archive over 4 GB uses the ZIP64 form; a very old program may not open it.
 
 ## What can go wrong and what the person sees
 
@@ -108,11 +108,11 @@ sequenceDiagram
 | Year list and years | `GET /api/library`, `/api/library/year/YYYY` | `UploadStore.catalog`, `Admin.public_year` |
 | Edits and flags | `GET /api/album-edits` | `Store.all` |
 | Hearts | `GET`, `POST /api/favourites` | `Admin.favourites`, `favourite` |
-| Prepare a download | `POST /api/download` | `Admin.download_prepare` |
-| Fetch the zip | `GET /api/download/<token>` | `Admin.download_files`, `zip_stream`, `print_copy` |
-| One photo | `GET /api/download/photo/<id>` | `Admin.download_photo`, `print_copy` |
+| Prepare a download | `POST /api/download` | `Downloads.prepare` (`hosting/downloads.py`) |
+| Fetch the zip | `GET /api/download/<token>` | `Downloads.files`, `zip_stream`, `print_copy` |
+| One photo | `GET /api/download/photo/<id>` | `Downloads.photo`, `print_copy` |
 | TV data | `/api/library`, year addresses, `/api/album-edits`, `/api/settings` | `album/dist/tv.js` |
 | Play a video | `GET /api/upload-media/<id>/play` | `Videos.play`; `album/dist/album-video.js` |
-| Page logic | n/a | `album/dist/app.js`: `downloadSet`, `toggleFavourite`, `loadFavourites`; `album/dist/tv.js`: `play`, `changeFilter` |
+| Page logic | n/a | `album/dist/album-download.js`: `start`; `album/dist/app.js`: `toggleFavourite`, `loadFavourites`; `album/dist/tv.js`: `play`, `changeFilter` |
 
 See [Album pages](../parts/album-pages.md), [TV page](../parts/tv.md) and the [HTTP API reference](../reference/http-api.md).

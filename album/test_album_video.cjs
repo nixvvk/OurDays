@@ -114,7 +114,6 @@ test('the viewer of the page walks through photos and videos in both languages',
   assert.equal(nodes['.light-fav'].attributes['aria-pressed'],'false');
   assert.match(app,/onkeydown=e=>\{if\(AlbumVideo\.owns\(e\)\)return;/);
   assert.match(app,/touches\.length===1&&!AlbumVideo\.owns\(e\)/);
-  assert.match(app,/hidden=!canDownload\|\|visible\(state\.current\)\.every\(AlbumVideo\.is\)/);
  }
 });
 test('the site build knows every script and style of the album page',()=>{

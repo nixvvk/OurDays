@@ -9491,11 +9491,6 @@ class DownloadTests(AdminBase):
   out=io.BytesIO();Image.new('RGB',(64,48),(200,200,10)).save(out,'MPO',save_all=True,append_images=[Image.new('RGB',(32,24),(1,2,3))]);(self.root/'media/a.jpg').write_bytes(out.getvalue())
   self.assertEqual(Image.open(io.BytesIO(out.getvalue())).format,'MPO');body=self.fetch('/api/download/photo/photo-a')[2];saved=Image.open(io.BytesIO(body))
   self.assertEqual((saved.format,saved.size,body.count(b'\xff\xd8\xff')),('JPEG',(64,48),1))
- def test_an_archive_too_big_for_a_plain_zip_says_what_it_left_out(self):
-  d=self.archive(['photo-a','photo-b','photo-c']);two=sum(len(self.fetch(f'/api/download/photo/photo-{n}')[2]) for n in 'ab')
-  with patch('hosting.shared_edits.DOWNLOAD_ROOM',two+2048+100):status,headers,body=self.fetch(d['url'])   # room for two photos
-  z=zipfile.ZipFile(io.BytesIO(body));self.assertIsNone(z.testzip())
-  self.assertEqual([i.filename for i in z.infolist()],['2020-05-01_10-00-00.jpg','2020-05-02_10-00-00.jpg','NOT-ALL-PHOTOS.txt']);self.assertIn(b'1 photos did not fit',z.read('NOT-ALL-PHOTOS.txt'))
  def test_a_set_of_photos_comes_as_one_archive_named_by_capture_time(self):
   d=self.archive(['photo-c','photo-a','photo-a','photo-nowhere','photo-x','photo-y'],'Porto · 1–3 May 2020 / ..\\x');self.assertEqual(d['photos'],4);self.assertRegex(d['url'],'^/api/download/[A-Za-z0-9_-]{20,40}$')
   self.assertEqual(d['bytes'],sum((self.root/f'media/{n}.jpg').stat().st_size for n in 'caaa'))
@@ -9519,10 +9514,10 @@ class DownloadTests(AdminBase):
   self.assertEqual(self.request('/api/download',{'photos':['photo-a']},{'Origin':'http://elsewhere.example'})[0],403)
   self.assertEqual(self.request('/api/download',{'photos':['photo-a']},{'Content-Type':'text/plain'})[0],415)
   self.assertEqual(self.fetch('/api/download/'+'a'*24)[0],404);self.assertEqual(self.fetch('/api/download/short')[0],404)
-  d=self.archive(['photo-a']);token=d['url'].rsplit('/',1)[1];admin=self.server.admin;admin.downloads[token]=(time.time()-1,*admin.downloads[token][1:])
+  d=self.archive(['photo-a']);token=d['url'].rsplit('/',1)[1];kept=self.server.admin.downloads;kept.prepared[token]=(time.time()-1,*kept.prepared[token][1:])
   status,headers,body=self.fetch(d['url']);self.assertEqual((status,json.loads(body)),(404,{'error':'This download is no longer available. Start it again'}))
   for n in range(60):self.archive(['photo-a'])
-  self.assertLessEqual(len(admin.downloads),50)   # prepared archives are not remembered without end
+  self.assertLessEqual(len(kept.prepared),50)   # prepared archives are not remembered without end
 @unittest.skipUnless(HAVE_IMAGES,'needs Pillow and pillow-heif (.venv-upload)')
 class OriginalsTests(AdminBase):
  """The file as it was uploaded stays as the original: prints are made from it, and it is never served as it is."""

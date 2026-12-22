@@ -95,7 +95,7 @@ function render(){
  $('#timeline').innerHTML=list.length?(state.fav&&canDownload?'<p class="fav-download"><button class="text-button download-button" id="download-favourites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg><span>Download these photos</span></button></p>':'')+[...groups].map(([m,events],gi)=>`<section class="month-section" id="month-${esc(m)}"><div class="month-heading"><h2>${groupHeading(m)}</h2><span>${eventCount(events.length)}</span></div><div class="event-grid">${events.map((e,i)=>card(e,gi===0&&i===0||events.length===1)).join('')}</div></section>`).join(''):`<div class="empty"><p class="eyebrow">OUR ALBUM · ${esc(yearLabel(state.year))}</p><h2>${state.fav?'No favourites here yet':'No matching photos yet'}</h2><p class="muted">${state.fav?'Open a photo and press the heart to add it.':hiddenByPeople?'Some photos in this year are hidden by your current people filter.':state.family.length?'Try another year, place or family selection.':'Select at least one family member.'}</p><div class="empty-actions">${hiddenByPeople?'<button class="primary first-photos" id="show-added-photos">Show added photos</button>':''}<button class="text-button" id="reset-filters">Reset filters</button></div></div>`;
  $('#show-added-photos')?.addEventListener('click',()=>{state.family=FamilyFilter.all();state.fromLink=true;syncURL(true);render()});
  $('#reset-filters')?.addEventListener('click',resetFilters);
- $('#download-favourites')?.addEventListener('click',e=>downloadSet(list.flatMap(shownPhotos),`Favourites ${yearLabel(state.year)}`,e.currentTarget));
+ $('#download-favourites')?.addEventListener('click',e=>AlbumDownload.start(list.flatMap(shownPhotos),`Favourites ${yearLabel(state.year)}`,e.currentTarget,toast));
  document.querySelectorAll('[data-event]').forEach(b=>b.onclick=()=>openEvent(b.dataset.event));
  window.OnThisDay?.render();applyMode();observeImages();
 }
@@ -228,16 +228,8 @@ function openStack(id){
 }
 // The photos an event shows as tiles right now: the current filters applied, one photo per series.
 function shownPhotos(e){const days=new Map();for(const p of visible(e)){const day=photoDayKey(p);if(!days.has(day))days.set(day,[]);days.get(day).push(p)}return [...days.values()].flatMap(photos=>AlbumCore.stackTiles(photos,e.stacks).map(t=>t.photo.id))}
-// Photos as files, for printing: the home server packs the listed photos into one archive, named by capture time, with no location inside.
-async function downloadSet(ids,title,button){
- if(!ids.length||button.disabled)return;button.disabled=true;
- try{const r=await fetch('/api/download',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({photos:ids,title})}),d=await r.json();if(!r.ok)throw Error(Locale.error(d.error)||'Could not prepare the download');
-  const a=document.createElement('a');a.href=d.url;a.download='';document.body.append(a);a.click();a.remove();toast('The download is starting')}
- catch(err){toast(err.message)}
- button.disabled=false
-}
 function renderEvent(){
- $('#download-event').hidden=!canDownload||visible(state.current).every(AlbumVideo.is);
+ $('#download-event').hidden=!canDownload||!visible(state.current).length;
  const reviewLink = $('#review-event-series');
  reviewLink.hidden = !readOnly || !canEdit || state.current.deleted;
  const adminPage = Locale.lang === 'uk' ? '/admin-uk.html' : '/admin.html';
@@ -472,7 +464,7 @@ $('.brand').onclick=e=>{e.preventDefault();resetFilters();setMode('album');windo
 $('#close-event').onclick=()=>closeEvent();$('#close-stack').onclick=()=>$('#stack-dialog').close();$('#event-dialog').addEventListener('cancel',()=>{history.replaceState(null,'',location.pathname+AlbumCore.searchState(state));observeImages()});
 
 $('#edit-event').onclick=openEdit;$('#close-edit').onclick=()=>$('#edit-dialog').close();
-$('.light-close').onclick=()=>{lightVersion++;$('#lightbox').close();afterLight()};$('.light-prev').onclick=()=>stepLight(-1);$('.light-next').onclick=()=>stepLight(1);$('.light-fav').onclick=toggleFavourite;$('#download-event').onclick=e=>downloadSet(shownPhotos(state.current),Locale.eventTitle(state.current),e.currentTarget);$('#fav-filter').onclick=()=>{state.fav=!state.fav;syncURL(true);updateKindButtons();render()};
+$('.light-close').onclick=()=>{lightVersion++;$('#lightbox').close();afterLight()};$('.light-prev').onclick=()=>stepLight(-1);$('.light-next').onclick=()=>stepLight(1);$('.light-fav').onclick=toggleFavourite;$('#download-event').onclick=e=>AlbumDownload.start(shownPhotos(state.current),Locale.eventTitle(state.current),e.currentTarget,toast);$('#fav-filter').onclick=()=>{state.fav=!state.fav;syncURL(true);updateKindButtons();render()};
 $('#lightbox').onkeydown=e=>{if(AlbumVideo.owns(e))return;if(e.key==='ArrowRight')stepLight(1);if(e.key==='ArrowLeft')stepLight(-1);if(e.key==='f'||e.key==='F')toggleFavourite()};
 let touchStart=null;$('#lightbox').addEventListener('touchstart',e=>{touchStart=e.touches.length===1&&!AlbumVideo.owns(e)?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null},{passive:true});$('#lightbox').addEventListener('touchend',e=>{if(!touchStart||!e.changedTouches.length)return;const dx=e.changedTouches[0].clientX-touchStart.x,dy=e.changedTouches[0].clientY-touchStart.y;touchStart=null;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5)stepLight(dx<0?1:-1)},{passive:true});
 $('#edit-form').onsubmit=async e=>{e.preventDefault();const button=e.submitter;button.disabled=true;const payload=Object.fromEntries(new FormData(e.target));for(const key of ['title','place','notes'])if(payload[key]===editValue(state.current,key))delete payload[key];if(placeChoice!==undefined&&(placeChoice||state.current.placeAt))payload.placeAt=placeChoice;if(canRemovePhotos)payload.hiddenPhotos=[...editHidden];if(canRemoveEvents)payload.deleted=editDeleted;const ok=await updateEvent(payload);button.disabled=false;if(ok){$('#edit-dialog').close();if(state.current.deleted){closeEvent();toast('Event removed. An administrator can restore it.')}else toast('Memory saved')}else $('#save-error').textContent=sharedEditError||'Could not save. Check your connection.'};

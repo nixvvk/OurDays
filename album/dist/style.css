@@ -229,6 +229,10 @@ a.private:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* A video in the viewer: as large as fits between the buttons, in the shape of the video. */
 #light-video{width:min(87vw,calc(85dvh * var(--video-shape)));height:auto;aspect-ratio:var(--video-shape);object-fit:contain}
 @media(max-width:580px){#light-video{width:min(100vw,calc((100dvh - 156px - 2 * env(safe-area-inset-bottom)) * var(--video-shape)))}}
+#download-dialog{width:min(420px,calc(100vw - 32px));max-width:none;height:fit-content;max-height:90vh;padding:24px;border-radius:12px}
+#download-dialog p{margin:0 0 18px;line-height:1.5}
+#download-dialog button{display:block;width:100%;min-height:48px;margin-top:10px}
+#download-dialog .second{border:1px solid var(--line);border-radius:5px;padding:12px 20px}
 .fav-mark{position:absolute;left:8px;top:8px;width:24px;height:24px;border-radius:50%;background:var(--fav-mark-bg);display:grid;place-items:center;pointer-events:none;box-shadow:0 1px 3px var(--fav-mark-shadow)}.fav-mark svg{width:14px;height:14px;fill:var(--badge-alert)}
 .light-fav{position:absolute;top:15px;right:90px;width:48px;height:48px;display:grid;place-items:center;border-radius:50%;background:var(--lightbox-control-bg);z-index:2}.light-fav svg{width:26px;height:26px;fill:none;stroke:var(--ink-on-dark);stroke-width:1.6}.light-fav[aria-pressed="true"] svg{fill:var(--badge-fav-active);stroke:var(--badge-fav-active)}.light-fav:disabled{opacity:.6}
 @media(max-width:580px){.light-fav{top:max(10px,env(safe-area-inset-top));right:max(68px,calc(env(safe-area-inset-right) + 68px))}}

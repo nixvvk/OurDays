@@ -219,7 +219,7 @@ class SiteSettingsTests(unittest.TestCase):
     """The album's name, caption, upload note, decoration and members reach pages two ways that must agree:
     written into the built pages by the site build, and served live by the album service."""
     def test_page_sources_name_no_family(self):
-        for path in [*(ROOT / 'dist').glob('*.html'), ROOT / 'dist/app.js', ROOT / 'dist/upload.js', ROOT / 'dist/admin.js', ROOT / 'dist/admin-setup.js', ROOT / 'dist/admin-welcome.js', ROOT / 'dist/admin-videos.js', ROOT / 'dist/album-video.js', ROOT / 'dist/tv.js',
+        for path in [*(ROOT / 'dist').glob('*.html'), ROOT / 'dist/app.js', ROOT / 'dist/upload.js', ROOT / 'dist/admin.js', ROOT / 'dist/admin-setup.js', ROOT / 'dist/admin-welcome.js', ROOT / 'dist/admin-videos.js', ROOT / 'dist/album-video.js', ROOT / 'dist/album-download.js', ROOT / 'dist/tv.js',
                      ROOT / 'hosting/shared_edits.py', ROOT / 'hosting/uploads.py', ROOT / 'hosting/agent_upload.py']:
             text = path.read_text(encoding='utf-8').lower()
             for name in ('smith', 'сміт', 'ганна', 'hanna', 'лео', 'mimi', '192.168'): self.assertNotIn(name, text, path.name)

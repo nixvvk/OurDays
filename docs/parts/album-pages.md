@@ -3,7 +3,7 @@ title: Album pages
 summary: What the family sees and can do on the album website (timeline, filters, places, event window, viewer, favourites, downloads, series, languages) and how those pages are built and translated.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/on-this-day.js, album/dist/album-video.js, album/hosting/on_this_day.py, album/dist/highlight-player.js, album/dist/highlight-player.css, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/dist/theme-dark.css, album/dist/theme-christmas.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_album_video.cjs, album/test_theme_tokens.cjs, album/test_dark_theme.cjs, album/test_christmas_theme.cjs]
+sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/on-this-day.js, album/dist/album-video.js, album/dist/album-download.js, album/hosting/on_this_day.py, album/hosting/downloads.py, album/dist/highlight-player.js, album/dist/highlight-player.css, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/dist/theme-dark.css, album/dist/theme-christmas.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_album_video.cjs, album/test_album_download.cjs, album/test_downloads.py, album/test_theme_tokens.cjs, album/test_dark_theme.cjs, album/test_christmas_theme.cjs]
 verified: 6aa58bb
 ---
 
@@ -121,7 +121,7 @@ A video lies among the photos of its event. Its tile, and its card in "On this d
 - The arrow keys move through the event until the player has the focus. Then they belong to the player. A swipe moves on too, except over the lower part of the player, where its time slider is, and in full screen.
 - When a video cannot play, its picture stays with the sentence "This video cannot be played right now." The next photo opens as usual.
 - The position, the date and the heart work as for a photo. The download button saves the copy for watching, named by the time of the video.
-- The counts of photos include the videos. "Download photos" leaves the videos out, and is not there when an event has only videos.
+- The counts of photos include the videos.
 
 ### Series (expandable stacks)
 
@@ -165,7 +165,9 @@ A heart on a photo belongs to the whole family, not to a person. It is stored on
 | "Download these photos" with the Favourites chip on | One zip archive of the hearted photos of the open year, one per series. |
 | The download button in the viewer | One JPEG of that photo. For a video, its copy for watching (MP4). |
 
-How it works: the page sends the list of photo ids to `/api/download`. The service keeps the list for 10 minutes and answers with a one-time address. The browser fetches it as a stream. Up to 2,000 photos and an estimated 3 GiB go into one archive; other formats count three times their size in the estimate. If a zip would pass its size limit, the photos that do not fit are left out and a file `NOT-ALL-PHOTOS.txt` says how many. A photo hidden after the list was made is left out.
+When the set also has videos, the page says how many and how large they are, and asks: "Photos only", "Photos and videos" or "Cancel". A set with only videos offers "Download videos". The archive gets the copies for watching.
+
+How it works: the page sends the list of photo ids to `/api/download`. The service keeps the list for 10 minutes and answers with a one-time address. The browser fetches it as a stream. Up to 2,000 photos and videos go into one archive. The photos may have an estimated 3 GiB; other formats than JPEG count three times their size in the estimate. Videos do not count for this limit. An archive over 4 GB uses the ZIP64 form, which current systems open. A photo or video hidden after the list was made is left out.
 
 What a download carries:
 
@@ -173,7 +175,7 @@ What a download carries:
 - A plain JPEG keeps its picture bytes unchanged. The service removes every descriptive block (place, camera, date, comments, embedded previews). It keeps only what is needed to draw the picture: the JFIF header, the colour profile, the Adobe colour marker, and a minimal block that says how to turn the picture.
 - Any other file (HEIC, PNG, WebP, a JPEG with a second picture or a gain map, a file the service cannot parse) is redrawn upright as a JPEG at quality 95, with the colour profile and no other metadata.
 - No location, camera or text metadata is inside a downloaded file.
-- The file name is the capture time, for example `2024-06-01_10-00-00.jpg` (the date only when no time is known, `photo` when no valid date). A repeated name gets `_2`, `_3`. The time stamps inside the zip are the capture time as well. The capture time is therefore visible in the name.
+- The file name is the capture time, for example `2024-06-01_10-00-00.jpg` (the date only when no time is known, `photo` when no valid date); a video ends in `.mp4`. A repeated name gets `_2`, `_3`. The time stamps inside the zip are the capture time as well. The capture time is therefore visible in the name.
 - The archive is named after the event title (letters, digits and a few signs, up to 80 characters), or "photos".
 - Hidden photos, photos in removed events and photos deleted for good cannot be downloaded.
 
@@ -258,20 +260,22 @@ For the translation rules and the other word lists, see [album/locales/README.md
 | Item | Path and names |
 |---|---|
 | Page structure | `album/dist/index.html`, `album/dist/uk.html` (generated) |
-| Page logic | `album/dist/app.js`: `render`, `renderEvent`, `openStack`, `openLight`, `updateEvent`, `downloadSet`, `loadFavourites`, `toggleFavourite`, `paintMap` |
+| Page logic | `album/dist/app.js`: `render`, `renderEvent`, `openStack`, `openLight`, `updateEvent`, `loadFavourites`, `toggleFavourite`, `paintMap` |
 | Videos | `album/dist/album-video.js`: `badge`, `label`, `show`, `stop`, `owns`, `save` |
+| Downloads | `album/dist/album-download.js`: `start`, `choose`; `album/hosting/downloads.py`: `Downloads.prepare`, `files`, `photo`, `zip_stream` |
 | On this day | `album/dist/on-this-day.js`: `cards`, `ago`, `render`; `album/hosting/on_this_day.py`: `find`, `answer`, `reply` |
 | Pure rules | `album/dist/album-core.js`: `visible`, `urlState`, `searchState`, `countYear`, `cardTitle`, `stackTiles`, `tucked`, `cropPosition` |
 | People filter | `album/dist/family-filter.js`: `create`, `matches`, `fromSettings` |
 | Language | `album/dist/locale.js`, `album/dist/locale-data.js` (generated), `album/locales/*.tsv` |
 | Name and design templates | `album/dist/site-settings.js`, `album/dist/seasonal.css`, `album/dist/theme-dark.css`, `album/dist/theme-christmas.css` |
 | Build | `album/build_locales.py`: `build`, `family`, `translate`; `album/refresh_static_frontend.py`: `frontend`, `site_texts`, `hashed_copy` |
-| Edit rules | `album/hosting/shared_edits.py`: `Store.save`, `public_edit`; `Admin.public_year`, `favourite`, `favourites`, `download_prepare`, `download_files`, `download_photo`, `print_copy`, `zip_stream` |
+| Edit rules | `album/hosting/shared_edits.py`: `Store.save`, `public_edit`; `Admin.public_year`, `favourite`, `favourites`, `print_copy` |
 
 ## Tests that cover it
 
 - `album/test_album_core.js`: address round trip, year counts, card titles, place fallback, stacks, crop position.
 - `album/test_album_video.cjs`: a video waits for the person, leaving it ends its transfer, a video that cannot play, the keys and swipes of the player, the saved file, both languages.
+- `album/test_album_download.cjs`, `album/test_downloads.py`: the question about videos, an archive with videos, files that go through memory in pieces, the large form of a zip, and what was hidden since.
 - `album/test_on_this_day.py`, `album/test_on_this_day.cjs`: the right days around New Year and 29 February, only visible photos, a hidden photo disappears at once, the words in both languages.
 - `album/test_family_filter.cjs`: any and all-together matching, aliases, hidden photos and removed events.
 - `album/test_locales.cjs`: Ukrainian plurals, language switch, stored text translation, service messages, generated pages are current.
