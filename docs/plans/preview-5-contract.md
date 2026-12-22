@@ -27,7 +27,7 @@ The reasons and the server side are in [the Preview 5 design notes](preview-5-de
 
 ## 1. What the album announces
 
-Two additions to `GET /api/import/info`. `knownDetails` is built. The field `video` is built too and stays off until the album can place a video into an event (P5-R3):
+Two additions to `GET /api/import/info`. `knownDetails` is built. The field `video` is built too and stays off until videos are switched on (P5-R3):
 
 ```json
 {"contract": 2, "knownDetails": true,

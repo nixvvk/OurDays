@@ -493,8 +493,8 @@ function renderImports(){
  const cards=rows.slice(0,importsShown).map(imp=>{
   const when=imp.created?new Date(imp.created).toLocaleString(Locale.locale):'';
   const who=senderLabel(imp.sender);
-  const count=Number(imp.photos)||0;
-  return `<div class="held-group import-row" data-import-batch="${esc(imp.batch)}"><p><strong>${esc(who)}</strong><small>${when?esc(when)+' · ':''}${photoWord(count)}</small></p><div class="import-actions">${imp.undo?`<button type="button" class="text-button" data-import-undo="${esc(imp.undo)}">Undo hiding this import</button>`:(count?`<button type="button" class="admin-delete" data-import-hide="${esc(imp.batch)}">Hide everything from this import</button>`:'')}</div></div>`;
+  const videos=Number(imp.videos)||0,count=(Number(imp.photos)||0)+videos;   // an import has photos or videos, never both
+  return `<div class="held-group import-row" data-import-batch="${esc(imp.batch)}"><p><strong>${esc(who)}</strong><small>${when?esc(when)+' · ':''}${videos?Locale.count(videos,'video'):photoWord(count)}</small></p><div class="import-actions">${imp.undo?`<button type="button" class="text-button" data-import-undo="${esc(imp.undo)}">Undo hiding this import</button>`:(count?`<button type="button" class="admin-delete" data-import-hide="${esc(imp.batch)}">Hide everything from this import</button>`:'')}</div></div>`;
  });
  const more=hasMoreImports()?`<button type="button" id="admin-imports-more" class="text-button" data-imports-more${importsMoreBusy?' disabled':''}>Show older imports</button>`:'';
  list.innerHTML=runs.map(importStatus).join('')+cards.join('')+more;
@@ -564,8 +564,8 @@ async function hideImport(batch,button){
    toast(shared?`No photos to hide. Photos also in another import stay visible (${shared}).`:'There are no visible photos left to hide from this import.');
    return false;
   }
-  const details=[`Photos to hide: ${count}. You can undo this step or restore them later from Hidden photos.`,shared?`Photos also sent in another import will stay visible: ${shared}.`:''].filter(Boolean).join('\n\n');
-  const result=await askAdmin('history',`Hide photos from this import (${count})?`,'Hide everything from this import',details,{danger:true,submit:()=>api('/api/admin/imports/hide',{batch,ticket:preview.ticket})});
+  const details=[`To hide: ${count}. You can undo this step or restore them later from Hidden photos.`,shared?`Photos also sent in another import will stay visible: ${shared}.`:''].filter(Boolean).join('\n\n');
+  const result=await askAdmin('history',`Hide this import (${count})?`,'Hide everything from this import',details,{danger:true,submit:()=>api('/api/admin/imports/hide',{batch,ticket:preview.ticket})});
   if(result){
    toast(`Photos hidden: ${result.count}`);
    data=null;

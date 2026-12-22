@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Videos go into events
+- **What:** A finished import puts its videos into events by the rules for photos: the week at home, the trip, or a new event. A video that an administrator allows later goes there by itself, and Undo takes it out again. "Hide everything from this import" includes videos. Videos are still switched off, so no app sends them yet.
+- **Why:** The last step before families can import videos.
+- **Checked:** a trip that a person named keeps its title, dates and cover; a stop in the middle, repeats, two copies, a failing import, undo and a hidden import. **Not checked:** a real app, videos from real phones, the admin page by hand.
+- **Requested by:** maintainer. **Done by:** Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The album tells an app about earlier edits and files it can never use
 - **What:** The answer to "which of these do you have?" takes photos and videos, and has two more lists: items of which the album has only an earlier edit, and files it can never use. The code is in its own file, `hosting/known.py`.
 - **Why:** Today an edited photo is sent again as a second picture, and a file the album cannot use is sent again with each import.
