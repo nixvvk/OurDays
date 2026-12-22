@@ -8,9 +8,10 @@ import socket
 import subprocess
 import sys
 
+from home_service import preflight
 from home_service.erase import console_output, erase as erase_retired
 from home_service.host import read
-from home_service.manager import Manager, SOURCE, exclusive, install, probe, stage, update_checkout
+from home_service.manager import Manager, SOURCE, check_python, exclusive, install, probe, stage, update_checkout
 from home_service.native import register
 
 
@@ -83,7 +84,10 @@ def listener(args, parser):
     with socket.socket() as test:
         if os.name == "nt":
             test.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        test.bind(("0.0.0.0" if args.lan else "127.0.0.1", port))
+        try:
+            test.bind(("0.0.0.0" if args.lan else "127.0.0.1", port))
+        except OSError as error:
+            parser.error(f"Cannot listen on port {port} ({error.strerror}). Choose a free --port / Виберіть вільний --port")
     return config
 
 
@@ -94,6 +98,8 @@ def main():
     create = sub.add_parser("install", help="create a new private album and start it at sign-in")
     create.add_argument("--family", type=Path, help="family settings file (default: album/config/family.json when it exists)")
     create.add_argument("--folder", type=Path, default=Path.home() / "OurDaysAlbum")
+    create.add_argument("--admin", metavar="NAME", help="first administrator (default: asked in the terminal)")
+    create.add_argument("--password-stdin", action="store_true", help="read the password as one line from a private pipe")
     create.add_argument("--port", type=int, help="local listener port (default 8770 or the direct HTTPS port)")
     create.add_argument("--proxy-url", help="family HTTPS address on this computer’s reverse proxy")
     create.add_argument("--cert-file", type=Path, help="existing full certificate chain in PEM format")
@@ -106,8 +112,12 @@ def main():
     update.add_argument("--full", action="store_true", help="force a full update even for version-only changes")
     update.add_argument("--proxy-url", help="move a loopback installation behind a local HTTPS proxy")
     for action in (create, update):
-        action.add_argument("--manual-readers", action="store_true",
+        choice = action.add_mutually_exclusive_group()
+        choice.add_argument("--manual-readers", action="store_true",
                             help="Provide readers separately / Встановити зчитувачі окремо")
+        choice.add_argument("--readers-folder", type=Path, help="use the files that readers-only saved, without a download")
+    cache = sub.add_parser("readers-only", help="only download and check the reader files, for a later installation")
+    cache.add_argument("--readers-folder", type=Path, required=True, help="where to keep them")
     sub.add_parser("status", help="check the running service")
     sub.add_parser("stop", help="pause the album, keeping registration")
     sub.add_parser("start", help="resume a deliberately stopped album")
@@ -118,6 +128,19 @@ def main():
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         parser.error("Use a regular account")
     os.umask(0o077)
+    if args.action in ("install", "update", "readers-only"):
+        check_python()
+        if args.readers_folder:
+            args.readers_folder = args.readers_folder.expanduser().resolve()
+    if args.action == "readers-only":
+        preflight.readers_fit(False)
+        preflight.capacity((args.readers_folder, preflight.READER_CACHE))
+        subprocess.run([sys.executable, "-I", "-B", SOURCE / "album/setup_readers.py",
+                        "--download-only", args.readers_folder], check=True)
+        print("Reader files are ready. No service was created. / Файли зчитувачів готові. Службу не створено.")
+        return
+    if args.action in ("install", "update") and args.readers_folder and not args.readers_folder.is_dir():
+        parser.error("Choose a --readers-folder that readers-only filled")
     root = Path.home() / ".ourdays-service"
     if root.is_symlink():
         parser.error("Unexpected service folder link")
@@ -127,8 +150,9 @@ def main():
         family = args.family.expanduser() if args.family is not None else SOURCE / "album/config/family.json"
         if args.family is None and not os.path.lexists(family):
             family = None  # a new album with built-in settings
-        install(root, config, family, args.boot,
-                prepare=partial(stage, manual_readers=args.manual_readers))
+        preflight.runtime(root, args.manual_readers, (Path(config["folder"]), preflight.EMPTY_ALBUM))
+        install(root, config, family, args.boot, administrator=(args.admin, args.password_stdin),
+                prepare=partial(stage, manual_readers=args.manual_readers, readers_folder=args.readers_folder))
     else:
         with exclusive(root):
             manager = Manager(root)
@@ -144,7 +168,8 @@ def main():
                     args.proxy_url = home_album.proxy_origin(args.proxy_url)
                     if manager.config["https"] or not manager.config["this_computer_only"]:
                         parser.error("Use update --proxy-url only for an existing loopback HTTP listener")
-                update_checkout(manager, manual_readers=args.manual_readers, proxy_url=args.proxy_url, full=args.full)
+                update_checkout(manager, manual_readers=args.manual_readers, readers_folder=args.readers_folder,
+                                proxy_url=args.proxy_url, full=args.full)
             elif args.action == "stop":
                 manager.stop()
                 print("Album stopped. Run start to resume.")

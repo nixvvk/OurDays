@@ -1,0 +1,267 @@
+"""What the automatic start checks before it downloads anything. Fake downloads, fake registration, a fictional family."""
+from contextlib import closing
+import http.client
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from home_service import manager, native, preflight
+from home_service.host import read, write
+
+FAMILY = ROOT / "album/fixtures/lantern-bay-family.json"
+SECRET = "made-up password 1"
+
+
+def terminal(text):
+    stream = io.StringIO(text)
+    stream.isatty = lambda: True
+    return stream
+
+
+class SetupChecks(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.root, self.folder = self.base / ".ourdays-service", self.base / "OurDaysAlbum"
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            self.port = sock.getsockname()[1]
+        self.config = dict(folder=str(self.folder), port=self.port, https=False, address=None, this_computer_only=True)
+        self.download = Mock(side_effect=AssertionError("downloaded"))
+        self.registered = Mock(side_effect=AssertionError("registered"))
+
+    def install(self, administrator=("Mum", True), stdin=SECRET + "\n", family=FAMILY, boot=False):
+        with patch.object(sys, "stdin", io.StringIO(stdin) if isinstance(stdin, str) else stdin), \
+                patch.object(sys, "stderr", io.StringIO()) as self.shown:
+            manager.install(self.root, self.config, family, boot, self.download, self.registered,
+                            administrator=administrator)
+
+    def nothing_happened(self):
+        self.download.assert_not_called()
+        self.registered.assert_not_called()
+        self.assertFalse(self.root.exists() or self.folder.exists())
+
+    def test_no_service_registration_stops_before_the_questions_and_the_download(self):
+        with patch.object(native, "check", side_effect=RuntimeError("Enable lingering")), \
+                patch.object(preflight, "administrator") as asked:
+            with self.assertRaisesRegex(RuntimeError, "lingering"):
+                self.install(boot=True)
+            asked.assert_not_called()
+        self.nothing_happened()
+
+    def test_a_broken_family_file_stops_before_the_download(self):
+        broken = self.base / "family.json"
+        broken.write_text('{"members": 3}', encoding="utf-8")
+        with patch.object(native, "check") as check, self.assertRaises(ValueError):
+            self.install(family=broken)
+        check.assert_not_called()
+        self.nothing_happened()
+
+    def test_wrong_administrator_input_stops_before_the_download(self):
+        with patch.object(native, "check"):
+            for who, typed, message in [
+                    (("Mum", True), "short\n", "10 characters"), (("Mum", True), "", "was given"),
+                    (("<b>", True), SECRET + "\n", "Administrator name"), ((None, True), SECRET + "\n", "--admin NAME"),
+                    (("Mum", True), terminal(SECRET + "\n"), "--password-stdin"), (("Mum", True), None, "--admin NAME"),
+                    ((None, False), f"Mum\n{SECRET}\nanother password\n", "differ"), ((None, False), "Mum\n", "was given")]:
+                with self.subTest(who=who, message=message), self.assertRaisesRegex(ValueError, message) as stopped:
+                    self.install(who, typed)
+                self.assertNotIn(SECRET, str(stopped.exception) + self.shown.getvalue())
+        self.nothing_happened()
+
+    def test_a_person_at_the_terminal_gets_three_tries_and_a_hidden_password(self):
+        with patch.object(sys, "stdin", terminal("_\nMum\nMum\n")), patch.object(sys, "stderr", io.StringIO()), \
+                patch.object(sys, "stdout", io.StringIO()), \
+                patch.object(preflight.getpass, "getpass", side_effect=[SECRET, "different", SECRET, SECRET]):
+            self.assertEqual(preflight.administrator(), ("Mum", SECRET))
+        def visible(prompt):
+            preflight.warnings.warn("Can not control echo", preflight.getpass.GetPassWarning)
+        with patch.object(sys, "stdin", terminal("Mum\n")), patch.object(sys, "stdout", io.StringIO()), \
+                patch.object(preflight.getpass, "getpass", side_effect=visible):
+            with self.assertRaisesRegex(ValueError, "Cannot hide"):
+                preflight.administrator()
+
+    def test_reservations_on_one_disk_are_added_up(self):
+        with patch.object(shutil, "disk_usage", return_value=Mock(free=150 * 1024 ** 2)):
+            preflight.capacity((self.root, 100))
+            with self.assertRaisesRegex(RuntimeError, "200 MiB"):
+                preflight.capacity((self.root, 100), (self.folder, 100))
+            with patch.object(preflight, "readers_fit"), self.assertRaisesRegex(RuntimeError, "4096 MiB"):
+                preflight.runtime(self.root, False)
+        blocked = self.base / "file"
+        blocked.write_text("x", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "writable"):
+            preflight.capacity((blocked / "album", 1))
+
+    def command(self, *arguments):
+        """Run scripts/album-service.py in this process with an empty home folder. Returns the fake `install`."""
+        import runpy
+        cli = ROOT / "scripts/album-service.py"
+        with patch.object(manager, "install") as install, patch.object(Path, "home", return_value=self.base), \
+                patch.object(sys, "argv", [str(cli), *map(str, arguments)]), patch("os.umask"), \
+                patch("os.geteuid", return_value=1000, create=True), patch.object(sys, "path", sys.path.copy()), \
+                patch.object(sys, "stderr", io.StringIO()) as self.shown, patch.object(sys, "stdout", io.StringIO()), \
+                patch.object(manager, "Manager", side_effect=StopIteration):
+            try:
+                runpy.run_path(str(cli))["main"]()
+            except StopIteration:
+                pass
+        return install
+
+    def test_the_command_checks_the_computer_the_disk_and_the_port_first(self):
+        arguments = ("install", "--family", FAMILY, "--port", self.port, "--admin", "Mum", "--password-stdin")
+        with patch.object(preflight, "readers_fit", side_effect=ValueError("no packages for this computer")):
+            with self.assertRaisesRegex(ValueError, "no packages"):
+                self.command(*arguments)
+        with patch.object(preflight, "readers_fit"), patch.object(shutil, "disk_usage", return_value=Mock(free=2 ** 30)):
+            with self.assertRaisesRegex(RuntimeError, "4224 MiB"):
+                self.command(*arguments)
+            install = self.command(*arguments, "--manual-readers")
+        self.assertEqual(install.call_args.kwargs["administrator"], ("Mum", True))
+        with socket.socket() as busy:
+            busy.bind(("127.0.0.1", self.port))
+            busy.listen()
+            with self.assertRaises(SystemExit):
+                self.command(*arguments)
+            self.assertIn("free --port", self.shown.getvalue())
+        self.assertFalse(self.root.exists())
+
+    def test_readers_only_downloads_without_a_service(self):
+        cache = self.base / "readers"
+        with patch.object(preflight, "readers_fit") as fits, patch.object(preflight, "capacity"), \
+                patch.object(subprocess, "run") as run:
+            install = self.command("readers-only", "--readers-folder", cache)
+        fits.assert_called_once_with(False)
+        self.assertEqual(run.call_args.args[0][-2:], ["--download-only", cache])
+        self.assertEqual(run.call_count, 1)
+        install.assert_not_called()
+        self.assertFalse(self.root.exists())
+        with self.assertRaises(SystemExit):     # an installation from a folder nobody filled
+            self.command("install", "--readers-folder", cache)
+        self.assertIn("readers-only", self.shown.getvalue())
+
+    def test_an_update_that_does_not_fit_keeps_the_running_release(self):
+        candidate = self.root / "releases/new"
+        (self.root / "releases/old").mkdir(parents=True)
+        candidate.mkdir()
+        service = Mock(root=self.root, config=self.config)
+        service.active.return_value = "old"
+        with patch.object(manager, "extract", return_value=candidate), patch.object(manager, "prepare_runtime") as prepare, \
+                patch.object(manager.metadata, "compatible", return_value=None), \
+                patch.object(preflight, "runtime", side_effect=RuntimeError("Free at least")):
+            with self.assertRaisesRegex(RuntimeError, "Free at least"):
+                manager.update_checkout(service)
+        prepare.assert_not_called()
+        service.update.assert_not_called()
+        self.assertFalse(candidate.exists())
+
+    def test_the_password_reaches_only_the_album_and_as_a_hash(self):
+        """A failed download first, then the same command again: the second one makes the album and its administrator."""
+        spec = importlib.util.spec_from_file_location("service_tests", ROOT / "scripts/test-album-service.py")
+        helpers = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helpers)
+        helper = helpers.ServiceTests()
+        helper.root, helper.base = self.root, self.base
+        self.addCleanup(helper.doCleanups)
+        with patch.object(native, "check"):
+            self.download.side_effect = OSError("network")
+            with self.assertRaisesRegex(OSError, "network"):
+                self.install()
+            self.assertFalse(self.root.exists() or self.folder.exists())
+
+            def staged(root, https):
+                release = helper.release("first")
+                with (release / "album/home_album.py").open("a", encoding="utf-8") as file:
+                    file.write("\noriginal = build\ndef build(*args, **kwargs):\n"
+                               "    kwargs['document_check'] = lambda p: {'suspected': False, 'reason': ''}\n"
+                               "    return original(*args, **kwargs)\n")
+                return release
+            self.download.side_effect = staged
+            self.registered.side_effect = helper.start
+            with patch.object(manager.subprocess, "run", wraps=subprocess.run) as runs:
+                self.install()
+            for call in runs.call_args_list:
+                self.assertNotIn(SECRET, str(call.args) + str(call.kwargs.get("env")))
+        for path in self.root.glob("*.json"):
+            self.assertNotIn(SECRET.encode(), path.read_bytes())
+        with closing(sqlite3.connect(self.folder / "album.sqlite3")) as db:
+            (name, stored), = db.execute("SELECT name,hash FROM admins")
+            self.assertEqual(name, "Mum")
+            self.assertRegex(stored, r"^pbkdf2_sha256\$")
+            self.assertEqual(db.execute("SELECT value FROM settings WHERE key='setup.finished'").fetchone(), ("true",))
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20)
+        with closing(connection):
+            connection.request("POST", "/api/admin/login", json.dumps({"name": "Mum", "password": SECRET}),
+                               {"Content-Type": "application/json"})
+            self.assertEqual(connection.getresponse().status, 200)
+        with patch.object(native, "check"), self.assertRaisesRegex(RuntimeError, "new private album folder"):
+            self.install()      # a repeated setup never touches the album that is there
+
+    def test_the_checks_match_the_albums_own_rules(self):
+        sys.path.insert(0, str(ROOT / "album"))
+        self.addCleanup(sys.path.remove, str(ROOT / "album"))
+        from hosting.shared_edits import Admin
+        for name in ("Mum", " Mum  Two ", "Бабуся", "O'Neil-1.", "", "_x", "<b>", "x" * 31, "a,b"):
+            for password in (SECRET, "short", "x" * 1001):
+                def answer(function):
+                    try:
+                        return function()
+                    except ValueError:
+                        return None
+                with patch.object(sys, "stdin", io.StringIO(password + "\n")):
+                    ours = answer(lambda: preflight.administrator(name or " ", True)[0])
+                theirs = answer(lambda: Admin.new_password(password) and Admin.account_name(name))
+                self.assertEqual(ours, theirs, (name, len(password)))
+
+    def test_registration_is_checked_without_registering(self):
+        with patch.object(native.sys, "platform", "win32"), patch.object(native.subprocess, "check_call") as run:
+            native.check(self.root, True)
+            self.assertEqual(run.call_args.kwargs["env"]["OURDAYS_ACTION"], "check")
+        fake_pwd = Mock(getpwuid=Mock(return_value=Mock(pw_name="tester")))
+        with patch.object(native.sys, "platform", "darwin"), patch.dict(sys.modules, {"pwd": fake_pwd}), \
+                patch.object(native.os, "getuid", return_value=501, create=True), \
+                patch.object(Path, "home", return_value=self.base), patch.object(native.subprocess, "check_call") as run:
+            native.check(self.root, False)
+            self.assertEqual(run.call_args.args[0], ["/bin/launchctl", "print", "gui/501"])
+            self.assertFalse((self.base / "Library").exists())
+            run.side_effect = subprocess.CalledProcessError(125, "launchctl")
+            with self.assertRaisesRegex(RuntimeError, "not signed in"):
+                native.check(self.root, False)
+            run.side_effect = None
+            agent = self.base / "Library/LaunchAgents" / (native.LABEL + ".plist")
+            agent.parent.mkdir(parents=True)
+            agent.write_bytes(b"another album")
+            with self.assertRaisesRegex(RuntimeError, "already exists"):
+                native.check(self.root, False)
+        with patch.object(native.sys, "platform", "linux"), patch.object(Path, "home", return_value=self.base), \
+                patch.object(native.os, "getuid", return_value=1001, create=True), \
+                patch.object(native.subprocess, "check_call") as run, \
+                patch.object(native.subprocess, "check_output", return_value=b"no") as state:
+            with self.assertRaisesRegex(RuntimeError, "lingering"):
+                native.check(self.root, True)
+            with patch.object(Path, "is_socket", return_value=False), self.assertRaisesRegex(RuntimeError, "No service manager"):
+                native.check(self.root, False)
+            state.return_value = b"not-found\n"
+            with patch.object(Path, "is_socket", return_value=True):
+                native.check(self.root, False)
+            self.assertIn("/run/user/1001/bus", state.call_args.kwargs["env"]["DBUS_SESSION_BUS_ADDRESS"].replace(os.sep, "/"))
+            run.assert_not_called()
+            self.assertFalse((self.base / ".config").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

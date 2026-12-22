@@ -1046,7 +1046,7 @@ class PrecomputedPromptTests(unittest.TestCase):
             digest = hashlib.sha256(payload).hexdigest()
             fixtures.append((group, name, len(payload), digest, f"https://example.invalid/{name}", payload))
 
-        def fake_asset(cache, name, limit, digest, url):
+        def fake_asset(cache, name, limit, digest, url, **_):
             payload = next(row[5] for row in fixtures if row[1] == name)
             target = cache / digest
             target.write_bytes(payload)

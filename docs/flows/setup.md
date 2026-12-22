@@ -18,7 +18,7 @@ A family album runs on one computer at home. You can try a disposable demo first
 
 ## Before you start
 
-- A computer that stays on while the family uses the album (Mac, Linux or Windows), with about 3 GB of free space for the pinned local reader models and runtime plus space for photos.
+- A computer that stays on while the family uses the album (Mac, Linux or Windows), with about 4 GB of free space for setting up the pinned local readers (about 1.9 GB stays in use) plus space for photos.
 - **64-bit CPython 3.12+** (CPython 3.12 recommended for prebuilt ONNX Runtime wheel coverage) and git. `home_album.py`, `setup_readers.py` and `try-demo.py` stop at once with a message when Python is older than 3.12.
 - The home network. The album answers devices on home-network addresses only.
 - Recommended: `tesseract` with English data (`eng`), which lets the album run OCR text checks on documents alongside the visual screening worker.
