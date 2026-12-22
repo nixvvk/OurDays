@@ -8,11 +8,14 @@ from pathlib import Path
 import platform
 import shlex
 import shutil
+import ssl
 import subprocess
 import sys
 import sysconfig
 import tempfile
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 import venv
 
@@ -20,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import readers
 from privacy_worker import CLIP_FILES, CLIP_REVISION, verify_file
-from recognition.models import MODELS
+from recognition.models import MODELS, https_context
 
 LOCK = HERE / "workers.lock"
 BASE = HERE.parent / "scripts/home_service/requirements.lock"
@@ -120,6 +123,29 @@ class SecureRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+class Untrusted(ValueError):
+    """The certificate of a download was refused. The text says the one thing to do."""
+
+    def __init__(self, url, error, certificates):
+        host = urllib.parse.urlsplit(url).hostname
+        if error.verify_code in (9, 10):                # not valid yet, or expired
+            todo = ("Set the right date and time on this computer, then repeat this command.",
+                    "Встановіть на цьому комп’ютері правильну дату й час і повторіть цю команду.")
+        elif certificates:
+            todo = ("A virus scanner or a company network probably reads the traffic: set SSL_CERT_FILE to its certificate file "
+                    "(PEM), then repeat this command.",
+                    "Імовірно, трафік читає антивірус або мережа компанії: вкажіть у SSL_CERT_FILE файл її сертифіката (PEM) "
+                    "і повторіть цю команду.")
+        elif sys.platform == "darwin":
+            script = "/Applications/Python {}.{}/Install Certificates.command".format(*sys.version_info)
+            todo = (f'Open "{script}", then repeat this command.', f"Відкрийте «{script}» і повторіть цю команду.")
+        else:
+            todo = ("Install the certificates of this system (often the package ca-certificates), then repeat this command.",
+                    "Встановіть сертифікати цієї системи (часто це пакет ca-certificates) і повторіть цю команду.")
+        super().__init__(f"The certificate of {host} could not be checked. {todo[0]}\n"
+                         f"Не вдалося перевірити сертифікат {host}. {todo[1]}")
+
+
 def asset(cache, name, limit, digest, url, *, offline=False):
     """Reuse complete verified assets only. An interrupted file never becomes a model."""
     path = cache / digest
@@ -133,7 +159,8 @@ def asset(cache, name, limit, digest, url, *, offline=False):
         raise ValueError(f"{name} is missing or damaged in the reader folder")
     readers.say("Downloading", "Завантаження", f" {name}")
     deadline = time.monotonic() + 1800
-    fetch = urllib.request.build_opener(SecureRedirect())
+    context = https_context()
+    fetch = urllib.request.build_opener(SecureRedirect(), urllib.request.HTTPSHandler(context=context))
     progress_min = 4 * 1024 * 1024
     progress_step = 50 * 1024 * 1024
     try:
@@ -177,6 +204,10 @@ def asset(cache, name, limit, digest, url, *, offline=False):
         verify_file(temp, temp.stat().st_size, digest)
         os.replace(temp, path)
         return path
+    except urllib.error.URLError as error:
+        if isinstance(error.reason, ssl.SSLCertVerificationError):
+            raise Untrusted(url, error.reason, context.cert_store_stats()["x509"]) from None
+        raise
     finally:
         if "temp" in locals():
             temp.unlink(missing_ok=True)
@@ -317,6 +348,8 @@ def main():
         try:
             check_platform()
             download(args.download_only.expanduser().resolve())
+        except Untrusted as error:
+            raise SystemExit(str(error)) from None
         except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as error:
             raise SystemExit(f"Download stopped ({error}). Repeat with the same folder to keep verified files. "
                              "/ Завантаження зупинено. Повторіть з тією самою текою.") from None
@@ -332,6 +365,8 @@ def main():
         install(Path.home() / ".ourdays-readers", readers.MARKER, workers_only=args.workers_only,
                 manual=args.manual_readers,
                 readers_folder=args.readers_folder.expanduser().resolve() if args.readers_folder else None)
+    except Untrusted as error:
+        raise SystemExit(str(error)) from None
     except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as error:
         if args.readers_folder:
             raise SystemExit(f"Offline setup stopped ({error}). Fill the folder again with readers-only on the same kind "

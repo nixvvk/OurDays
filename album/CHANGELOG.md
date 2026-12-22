@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Setup works with Python from python.org on a Mac
+- **What:** The photo readers download without a manual step. A Python that has no certificates uses the list of its own pip, and the check stays on. A refused certificate says the one thing to do, in both languages.
+- **Why:** In Preview 4.4 setup stopped at the download of the face models with a misleading message, until somebody ran "Install Certificates.command".
+- **Checked:** the same command with Python 3.12 from python.org before and after, one model with Python 3.15, and two refusals over real connections. **Not checked:** a full setup from nothing, Windows and Linux by hand.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Preview 4.4 for the album and both import apps
 - **What:** The album, the Windows app and the Mac build report Preview 4.4. The known limits name it and say what Docker cannot check. The release script can take the Windows ZIP that GitHub built from the same commit. The roadmap says what was released.
 - **Why:** The owner decided to release "Easy start" with unsigned apps. Videos stayed out: they need a newer database version.
