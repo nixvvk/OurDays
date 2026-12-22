@@ -1,11 +1,13 @@
 #!/bin/bash
-# Prepare local candidates. Never create a tag, push, upload, or publish.
+# Prepare local candidates. Only signed builds go to Apple for notarization. Never publish.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $(uname -s) != Darwin || $(uname -m) != arm64 || $# -ne 1 ]]; then
     echo "Use an Apple Silicon Mac and pass a reviewed preview tag or --rehearse." >&2
     exit 2
 fi
+source scripts/sign-app.sh
+configure_signing "$1"
 rev=$(git rev-parse --verify HEAD)
 if [[ "$1" == --rehearse ]]; then
     label="rehearsal"
@@ -49,11 +51,7 @@ content = Path(sys.argv[1]).read_bytes()
 if any(bytes(path) in content for path in (Path.home(), Path.cwd())):
     raise SystemExit('Local user paths found in the Mac executable')
 CHECK_PATHS
-codesign --force --sign - "$app"
-codesign --verify --strict "$app"
-ditto -c -k --keepParent "$app" "$work/assets/OurDays-macOS-arm64.zip"
-ditto -x -k "$work/assets/OurDays-macOS-arm64.zip" "$work/unpacked"
-codesign --verify --strict "$work/unpacked/Our Days.app"
+package_mac "$app" "$work"
 dotnet publish windows/Desktop -c Release -r win-x64 --self-contained true \
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
     -p:EnableCompressionInSingleFile=true -p:DebugType=none -o "$work/windows"
@@ -94,4 +92,9 @@ shasum -a 256 ./*.zip > SHA256SUMS.txt
 shasum -a 256 -c SHA256SUMS.txt
 printf '%s %s\n' "$label" "$rev" > ../revision.txt
 echo "$label packages at $work/assets"
-echo "Mac ad hoc signature. Windows unsigned. No publishing performed."
+if [[ -n "$identity" ]]; then
+    echo "Mac Developer ID signature and notarization verified."
+else
+    echo "Mac ad hoc signature only. No notarization."
+fi
+echo "Windows unsigned. No publishing performed."

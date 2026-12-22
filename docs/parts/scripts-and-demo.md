@@ -24,7 +24,7 @@ The `scripts/` folder holds helper programs: they start a disposable demo, check
 
 ## What it does not do
 
-- It does not create tags, push, upload or publish. `package-preview.sh` prepares files in `build/` only.
+- It does not create tags, push or publish. With Developer ID configured, `package-preview.sh` sends the Mac ZIP to Apple for notarization. Rehearsals stay local.
 - It does not install a service, a start-up job or a system certificate.
 - It does not read a real photo library. The Mac app's `library-check.sh` opens the app, which asks for Photos access itself.
 - It does not send anything outside the computer, except `try-demo.py --install`, which downloads the packages named in `album/hosting/requirements.txt`.
@@ -78,6 +78,8 @@ The demo households:
 | `scripts/build-app.sh` | `build/Our Days.app`, ad hoc signed. |
 | `scripts/icon.swift` | The app icon in all sizes. |
 | `scripts/library-check.sh` | Builds the app and opens it in library-check mode. |
+| `scripts/sign-app.sh` | Shared hardened signing and Mac archive checks. |
+| `scripts/test-app-signing.sh` | Ad hoc ZIP and simulated notarization checks. |
 | `scripts/package-preview.sh` | Mac and Windows zip files and a checksum list from the committed HEAD. |
 
 ### Importer journeys
