@@ -1984,7 +1984,7 @@ class Admin:
    for photo,member in rows:
     if photo in tags:out.setdefault(member,set()).add(photo)
    return out
-  named+=[k for k,sure in films.items() if sure];found+=[k for k,sure in films.items() if not sure]
+  named+=[k for k,sure in films.items() if sure]
   named,found,waiting=by_member(named),by_member(found),by_member(waiting)
   counts={}
   for m in live['members']:

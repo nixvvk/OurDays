@@ -4,11 +4,14 @@ from contextlib import closing
 import json
 import unittest
 
-from hosting import uploads
+from hosting import uploads, video_people
+from test_video_people import PATH, vector
 from test_video_places import HOME, Placing
 
 
 class NameTests(Placing):
+    view = 'tagged'
+
     def setUp(self):
         super().setUp()
         self.video = self.ready(where=HOME)
@@ -36,7 +39,7 @@ class NameTests(Placing):
         return json.loads(body)
 
     def page(self, member):
-        status, answer = self.admin(f'/api/admin/recognition/results/{member}?view=tagged')
+        status, answer = self.admin(f'/api/admin/recognition/results/{member}?view={self.view}')
         self.assertEqual(status, 200, answer)
         return answer['photos']
 
@@ -61,6 +64,28 @@ class NameTests(Placing):
         self.name(self.other)
         self.assertEqual((here(self.member), here(self.other)), ({0}, {1}))
 
+    def test_a_name_from_a_passed_check_is_everywhere_and_goes_when_it_is_turned_off(self):
+        ways = lambda: set(self.found(self.member).values())
+        with closing(self.store.connect()) as db, db:
+            video_people.save(db, self.video, [(1, 500, vector(0), b'crop', 1)])
+            face, = db.execute('SELECT id FROM video_face').fetchone()
+            db.execute("INSERT INTO video_check(member,state,total,planned) VALUES(?,'passed',120,104)", (self.member,))
+            db.execute('INSERT INTO video_draw(round,face,video,position) VALUES(1,?,?,110)', ( face, self.video))
+            db.execute('INSERT INTO person_birthday VALUES(?,?)', (self.member, '1980-01-01'))
+        self.view = 'found'
+        self.assertEqual(ways(), {0})
+        turn = lambda on: self.assertEqual(self.admin(PATH, {'action': 'toggle', 'member': self.member, 'on': on})[0], 200)
+        turn(True)
+        self.assertEqual(ways(), {1}, self.found(self.member))
+        with closing(self.store.connect()) as db:           # nothing is written into the event
+            self.assertNotIn(uploads.MEMBERS[self.member], str([item for event in self.store.events(db) for item in event['photos'] if item['id'] == self.id]))
+        turn(False)
+        self.assertEqual(ways(), {0})
+        turn(True)
+        for born, expected in (('2020-01-01', {0}), ('2027-01-01', {0}), ('1980-01-01', {1})):      # a child changes, so it needs a confirmed year nearby
+            with closing(self.store.connect()) as db, db:
+                db.execute('UPDATE person_birthday SET born=?', (born,))
+            self.assertEqual(ways(), expected, born)
 
     def test_the_page_of_a_person_plays_the_video(self):
         self.name(self.member)

@@ -68,7 +68,8 @@ class FaceList(Placing):
         self.assertEqual(views(self.other), {'confirmed': [], 'found': [], 'tagged': []})
         with closing(self.store.connect()) as db, db:       # a check that passed gives the second face its name
             db.execute("INSERT INTO video_check(member,state,total,planned,enabled) VALUES(?,'passed',1,1,1)", (self.other,))
-            db.execute('INSERT INTO video_draw(member,face,video,position) VALUES(?,?,?,0)', (self.other, second['id'], video))
+            db.execute('INSERT INTO video_draw(round,face,video,position) VALUES(1,?,?,0)', ( second['id'], video))
+            db.execute('INSERT INTO person_birthday VALUES(?,?)', (self.other, '1980-01-01'))       # a child needs a confirmed year nearby
         self.assertEqual(views(self.other)['found'], [('upload-' + video, 'videos')])
         self.assertEqual(views(self.member), mine)
         self.ask_faces(action='teach', face=first['id'], member='')
@@ -175,8 +176,8 @@ class FaceList(Placing):
         video = self.film('v-1', 9, 5)
         first, second = self.faces()
         with closing(self.store.connect()) as db, db:
-            db.execute("INSERT INTO video_check VALUES(?,'passed',1,1,1)", (self.member,))
-            db.execute('INSERT INTO video_draw VALUES(?,?,?,0,NULL)', (self.member, second['id'], video))
+            db.execute("INSERT INTO video_check VALUES(1,?,'passed',1,1,1)", (self.member,))
+            db.execute('INSERT INTO video_draw(round,face,video,position) VALUES(1,?,?,0)', ( second['id'], video))
         self.assertEqual(self.counts(), (1, 1, 0, 1))
         named, = self.faces('named')
         self.assertEqual((named['id'], named['member'], named['automatic']), (second['id'], None, self.member))

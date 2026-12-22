@@ -195,6 +195,38 @@ test('the faces still to name come first, and each tab says how many it has · '
  assert.match(box.innerHTML,uk?/<p>Тут нічого немає<\/p>/:/<p>Nothing here<\/p>/);
 });
 }
+test('a person’s video check says what it covers, and a new one can start beside it',async()=>{
+ for(const lang of ['en','uk']){
+  const row={member:'a',taught:2,planned:104,done:104,enabled:true,covered:126,available:0,needed:100,state:'passed'};
+  const data={waiting:2,unread:0,failed:[],members:['a'],faces:[],counts:counts(),checks:[row],offset:0,total:0};
+  const {ctx,box,click,last}=people(lang,data);
+  const start=/data-choice="start"/,off=/data-choice="toggle" data-on="false"/;
+  await ctx.page.open(true);
+  assert.match(box.innerHTML,/104 \/ 104/);assert.match(box.innerHTML,off);assert.doesNotMatch(box.innerHTML,start);
+  assert.match(box.innerHTML,lang==='uk'?/Відео, які охоплює перевірка: 126/:/Videos covered by a check: 126/);
+  row.available=150;row.needed=117;
+  await click({choice:'toggle',on:'false'});
+  assert.match(box.innerHTML,/150 \/ 117/);assert.match(box.innerHTML,start);assert.match(box.innerHTML,off);
+  if(lang==='uk')assert.doesNotMatch(box.innerHTML.replace(/<[^>]*>|&lt;Lia>/g,' '),/[A-Za-z]{3}/,'no English is left');
+  await click({choice:'start'});assert.equal(last().action,'start');
+  Object.assign(row,{state:'paused',covered:0,enabled:false,available:3,needed:100});
+  await ctx.page.open(true);
+  assert.match(box.innerHTML,lang==='uk'?/призупинено/:/Automatic names paused/);assert.match(box.innerHTML,/3 \/ 100/);
+  assert.doesNotMatch(box.innerHTML,/data-choice="(start|toggle)"/);
+ }
+});
+test('another answer than an automatic name asks first, because it pauses the names of that person',async()=>{
+ const data={waiting:2,unread:0,failed:[],members:['a','b'],faces:[face({automatic:'a'})],counts:counts(),checks:[],offset:0,total:1};
+ const {ctx,said,click,last}=people('en',data),asked=[];
+ let yes=false;ctx.pauseWarning='It pauses';ctx.confirm=text=>{asked.push(text);return yes};
+ await ctx.page.open(false);
+ await click({choice:'teach'},{value:'a'});assert.deepEqual([last().member,asked.length],['a',0],'the same name is no correction');
+ await click({choice:'aside'});await click({choice:'teach'},{value:'b'});
+ assert.deepEqual([asked,last().member],[['It pauses','It pauses'],'a']);
+ yes=true;data.paused=['a'];
+ await click({choice:'teach'},{value:'b'});assert.equal(last().member,'b');
+ assert.match(said.at(-1),/Automatic naming paused/);
+});
 test('an answer can be undone, with the name the face had before',async()=>{
  const data={waiting:2,unread:0,failed:[],members:['a','b'],faces:[face()],counts:counts(),checks:[],offset:0,total:12};
  const {ctx,box,said,click,last}=people('en',data),undo=/data-choice="undo"/;
