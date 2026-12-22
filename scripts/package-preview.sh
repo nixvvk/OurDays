@@ -1,5 +1,6 @@
 #!/bin/bash
 # Prepare local candidates. Only signed builds go to Apple for notarization. Never publish.
+# OURDAYS_WINDOWS_BUILD may name the unpacked artifact of the "Windows package" workflow. Then no .NET SDK is needed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $(uname -s) != Darwin || $(uname -m) != arm64 || $# -ne 1 ]]; then
@@ -8,6 +9,8 @@ if [[ $(uname -s) != Darwin || $(uname -m) != arm64 || $# -ne 1 ]]; then
 fi
 source scripts/sign-app.sh
 configure_signing "$1"
+ready="${OURDAYS_WINDOWS_BUILD:-}"
+[[ -z "$ready" ]] || ready=$(cd "$ready" && pwd -P)
 rev=$(git rev-parse --verify HEAD)
 if [[ "$1" == --rehearse ]]; then
     label="rehearsal"
@@ -35,8 +38,17 @@ if [[ "$label" != rehearsal ]]; then
     [[ $(plutil -extract CFBundleVersion raw Resources/Info.plist) == "${label#v0.1.0-preview.}" ]]
     [[ $(plutil -extract CFBundleShortVersionString raw Resources/Info.plist) == 0.1.0 ]]
 fi
+if [[ -n "$ready" ]]; then
+    # The workflow ran the Windows checks. Take its ZIP only when it comes from this very commit.
+    version=$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' windows/Desktop/Desktop.csproj)
+    if [[ $(tr -d '\r' < "$ready/revision.txt") != "$version $rev" ]]; then
+        echo "The Windows build is from another commit or version." >&2
+        exit 2
+    fi
+    (cd "$ready" && tr -d '\r' < SHA256SUMS-Windows.txt | shasum -a 256 -c -)
+fi
 swift run ImportChecks
-dotnet run --project windows/Checks
+[[ -n "$ready" ]] || dotnet run --project windows/Checks
 bash scripts/build-app.sh
 app="build/Our Days.app"
 binary="$app/Contents/MacOS/OurDays"
@@ -52,11 +64,15 @@ if any(bytes(path) in content for path in (Path.home(), Path.cwd())):
     raise SystemExit('Local user paths found in the Mac executable')
 CHECK_PATHS
 package_mac "$app" "$work"
-dotnet publish windows/Desktop -c Release -r win-x64 --self-contained true \
-    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
-    -p:EnableCompressionInSingleFile=true -p:DebugType=none -o "$work/windows"
-python3 scripts/package-windows.py --published "$work/windows" --out "$work/assets"
-rm "$work/assets/SHA256SUMS-Windows.txt"
+if [[ -n "$ready" ]]; then
+    cp "$ready/OurDays-Windows-x64.zip" "$work/assets/"
+else
+    dotnet publish windows/Desktop -c Release -r win-x64 --self-contained true \
+        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+        -p:EnableCompressionInSingleFile=true -p:DebugType=none -o "$work/windows"
+    python3 scripts/package-windows.py --published "$work/windows" --out "$work/assets"
+    rm "$work/assets/SHA256SUMS-Windows.txt"
+fi
 cd "$work/assets"
 unzip -tq OurDays-Windows-x64.zip
 shasum -a 256 ./*.zip > SHA256SUMS.txt

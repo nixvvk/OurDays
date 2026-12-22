@@ -28,7 +28,12 @@ a second computer before importing a large library. Keep your originals.
   the album can view photos. HTTP sends data and passwords unencrypted.
   Sign in on the album computer or use trusted HTTPS. Never forward a port.
 
-• Mac. Preview 4.3.1 targets Apple Silicon and macOS 14+. It has an ad hoc
+• Docker. The album can also run in Docker. On a Mac or Windows computer
+  it then cannot check that a visitor is at home, and Admin says so.
+  Docker Desktop has not been tried yet. The usual setup is the safer
+  choice there.
+
+• Mac. Preview 4.4 targets Apple Silicon and macOS 14+. It has an ad hoc
   signature and is not notarized. Choose Apple Photos, Google Takeout
   or a local folder. Sending unlabelled photos for private review requires
   a compatible album. The reader depends on Apple's Photos layout and can
@@ -37,7 +42,7 @@ a second computer before importing a large library. Keep your originals.
   name, link to someone in the album, skip it or choose Create new
   member. Creation starts off and requires administrator sign-in.
 
-• Windows. Preview 4.3.1 for x64 is unsigned. Use one folder with all the
+• Windows. Preview 4.4 for x64 is unsigned. Use one folder with all the
   Takeout ZIP parts, an extracted export or an ordinary photo folder.
   Keep JSON files with the images. Review people and dates before sending.
   Sending unlabelled photos requires a compatible album. Check the
@@ -109,7 +114,12 @@ Our Days · Обмеження попередньої версії
   шифрування. Входьте на комп’ютері з альбомом або через довірене
   HTTPS-з’єднання. Не відкривайте порт в інтернет.
 
-• Mac. Preview 4.3.1 для Apple Silicon і macOS 14+ має локальний підпис.
+• Docker. Альбом може працювати й у Docker. На комп’ютері з Mac чи
+  Windows він тоді не може перевірити, чи відвідувач удома, і попереджає
+  про це в адмініструванні. Docker Desktop ще не перевірено. Там краще
+  вибрати звичайне встановлення.
+
+• Mac. Preview 4.4 для Apple Silicon і macOS 14+ має локальний підпис.
   Застосунок не пройшов нотаризацію Apple. Виберіть Фото Apple,
   Google Takeout чи звичайну папку. Для приватного перегляду фото без
   імен потрібен сумісний альбом. Оновлення системи може змінити формат
@@ -120,7 +130,7 @@ Our Days · Обмеження попередньої версії
   «Створити нового учасника». За замовчуванням створення вимкнено.
   Щоб додати учасників, увійдіть як адміністратор.
 
-• Windows. Preview 4.3.1 для x64 не має цифрового підпису. Виберіть теку
+• Windows. Preview 4.4 для x64 не має цифрового підпису. Виберіть теку
   з усіма ZIP-частинами одного експорту Takeout, розпакований експорт
   або звичайну теку з фото. Зберігайте файли JSON поруч із фото.
   Перевірте імена й дати перед надсиланням. Для фото без імен потрібен
