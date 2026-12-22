@@ -1,9 +1,9 @@
 ---
 title: Start the album automatically
-summary: Install a new home album at sign-in, verify it, update it safely, and remove its startup job.
+summary: Install a new home album at sign-in, or bring one back from a backup, verify it, update it safely, and remove its startup job.
 type: part
 audience: [family, developer, agent]
-sources: [scripts/album-service.py, scripts/home_service/preflight.py, scripts/home_service/erase.py, scripts/home_service/manager.py, scripts/home_service/recovery.py, scripts/home_service/metadata.py, scripts/home_service/maintenance.py, scripts/home_service/native.py, scripts/home_service/host.py, scripts/home_service/runner.py, scripts/test-album-service.py, album/setup_readers.py, album/readers.py]
+sources: [scripts/album-service.py, scripts/home_service/preflight.py, scripts/home_service/erase.py, scripts/home_service/manager.py, scripts/home_service/recovery.py, scripts/home_service/metadata.py, scripts/home_service/maintenance.py, scripts/home_service/native.py, scripts/home_service/host.py, scripts/home_service/runner.py, scripts/test-album-service.py, album/restore.py, album/setup_readers.py, album/readers.py]
 verified: bdb664e
 ---
 
@@ -56,6 +56,29 @@ python3 scripts/album-service.py readers-only --readers-folder DIR
 ```
 
 This saves and checks the packages and models, about 2 GB of space, and creates no service and no album. Copy the folder to the album computer and add `--readers-folder DIR` to `install` or `update`. The readers then come only from that folder. A missing or damaged file stops the setup. The folder fits only the version of Our Days that filled it.
+
+## Restore a backup
+
+After a broken computer, or for a move to a new one, one command installs the automatic start and brings the album back. Connect the disk with the backup, do step 1 of the [first install](#first-install), then run on macOS or Linux (on Windows with `py`):
+
+```sh
+python3 scripts/album-service.py install --restore "/path/to/the backup folder"
+```
+
+This is the folder chosen on the admin page, or `album-backup` inside it. The command asks nothing: the family settings and the administrators with their passwords come from the backup, even when this computer has an `album/config/family.json`. So `--family`, `--admin` and `--backup-folder` do not go with it.
+
+1. **Before any download** it checks the computer, the port, the free space for the readers and for the whole backup, and the backup itself: the database and the settings against their digests, the number and size of all files, and that this version can read the database.
+2. It downloads what an installation needs.
+3. It copies the backup into the new album folder and checks the copy, as described in [Restore for real](flows/backup-and-restore.md#restore-for-real). The backup is only read.
+4. Only then does it register the service. It starts the album and compares the number of photos and events with the backup once more.
+
+**When something fails or you press Ctrl+C before step 4,** the album folder is empty again and no service exists. Correct the cause and repeat the same command. After a power cut, the command names the folder of the unfinished installation: rename that folder first.
+
+**The address is not taken from the backup,** because the new computer usually has another one. Without an option the album opens only on this computer. If the family used it with HTTPS, the command stops at once and asks for `--lan --https --address URL` or `--proxy-url URL`. With the album's own certificate every device has to [trust the new one](../album/SETUP.md#built-in-https).
+
+**Afterwards** sign in with the old password and look at the album. Then choose the backup folder again on the admin page. It may be the same one.
+
+**If it says that the automatic start is not ready,** the photos are all back, but the service could not be registered or did not start. Find the cause with [the help below](#when-status-cannot-reach-the-album). To begin again, run `remove` if the job is registered. Then rename `~/.ourdays-service` and the album folder, and repeat the command. Do the same to put a backup in the place of an album that is already installed here. Delete the renamed folders only when the new album is right.
 
 ## Verify
 

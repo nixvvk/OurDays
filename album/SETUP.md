@@ -202,7 +202,7 @@ The folder is readable by your account only. A backup is the backup folder set o
 .venv/bin/python home_album.py --restore "/path/to/the backup folder"
 ```
 
-This checks the backup and copies it into a new, empty `OurDaysAlbum` (or `--folder`). It never writes to the backup, and it says when the album is ready to start. Then choose the backup folder again on the admin page. To only test a backup, use `restore_check.py --backup PATH --scratch FOLDER`. Details, and the restore by hand for older backups: [Backup and restore](../docs/flows/backup-and-restore.md#restore-for-real).
+This checks the backup and copies it into a new, empty `OurDaysAlbum` (or `--folder`). It never writes to the backup, and it says when the album is ready to start. Then choose the backup folder again on the admin page. For an album that starts automatically, use `album-service.py install --restore` instead: [Restore a backup](../docs/Home-service.md#restore-a-backup). To only test a backup, use `restore_check.py --backup PATH --scratch FOLDER`. Details, and the restore by hand for older backups: [Backup and restore](../docs/flows/backup-and-restore.md#restore-for-real).
 
 ## Built-in HTTPS
 

@@ -303,21 +303,47 @@ class Manager:
         shutil.rmtree(scratch)
 
 
+def restored(root, config, release, backup):
+    """Fill the new album from its backup. Nothing is registered yet, so a failure leaves no service behind."""
+    write(root / "config.json", config)
+    child = subprocess.Popen([read(release / "python.json"), "-I", "-B",
+                              str(release / "scripts/home_service/runner.py"), "--restore", backup["folder"]])
+    try:
+        code = child.wait()
+    except BaseException:
+        child.wait()        # Ctrl+C reaches it too. Let it empty the album folder, however large the copy is.
+        raise
+    if code:
+        raise RuntimeError("Nothing was restored and no service was registered. Correct the problem and repeat the same command "
+                           "/ Нічого не відновлено, службу не зареєстровано. Усуньте причину й повторіть ту саму команду")
+
+
 def install(root, config, family, boot, prepare=stage, register=native.register, *, administrator=None,
-            backup_folder=None):
+            backup_folder=None, restore=None):
     """`administrator` is (name, password from standard input) as the command line gives them. Everything that can stop
-    an installation is asked before `prepare` downloads anything. None leaves the question to the staged release."""
+    an installation is asked before `prepare` downloads anything. None leaves the question to the staged release.
+    `restore` is the answer of preflight.backup_to_restore: settings and administrators then come from that backup."""
     check_python()
     folder = Path(config["folder"])
-    if (root.exists() or folder.exists() or root in folder.parents or folder in root.parents
+    if root.exists() and not (root / "job.json").exists():
+        raise RuntimeError(f"An installation that did not finish is in {root}. When none is running, rename that folder and "
+                           "repeat the command / Тут незавершене встановлення. Якщо воно вже не триває, перейменуйте цю теку "
+                           "й повторіть команду")
+    # After a restore that was cut off the folder may be there: preflight.backup_to_restore has looked inside.
+    if (root.exists() or (folder.exists() and restore is None) or root in folder.parents or folder in root.parents
             or root == folder or SOURCE in folder.parents or folder == SOURCE):
         raise RuntimeError("Use a new private album folder outside the checkout")
     if family is not None and not family.is_file():
         raise RuntimeError(f"{family}: not found. Check --family, or leave it out to start without a settings file")
-    if administrator is not None:
+    backup = None
+    if restore is not None:
+        native.check(root, boot)
+        administrator = None
+    elif administrator is not None:
         if family is not None:
             preflight.family_file(family)
-        backup = preflight.backup_folder(backup_folder, folder, root) if backup_folder is not None else None
+        if backup_folder is not None:
+            backup = preflight.backup_folder(backup_folder, folder, root)
         native.check(root, boot)
         administrator = preflight.administrator(*administrator)
     root.mkdir(mode=0o700)
@@ -325,9 +351,22 @@ def install(root, config, family, boot, prepare=stage, register=native.register,
     # failed stage aside so the exact same install command is safe to repeat.
     try:
         release = prepare(root, config["https"])
+        if restore is not None:
+            restored(root, config, release, restore)
     except BaseException:
         root.rename(root.with_name(root.name + "-unfinished-" + secrets.token_hex(5)))
         raise
+    try:
+        finish(root, config, family, boot, release, register, administrator, backup, restore)
+    except BaseException:
+        if restore is not None:
+            recovery.say(f"The album is restored in {folder}, but its automatic start is not ready. See docs/Home-service.md, "
+                         "Restore a backup. / Альбом відновлено, але автоматичний запуск не готовий.")
+        raise
+
+
+def finish(root, config, family, boot, release, register, administrator, backup, restore):
+    """The release is ready: make or open the album with it, then register and start the service."""
     with exclusive(root):
         write(root / "config.json", config)
         write(root / "registration.json", {"python": sys._base_executable, "boot": boot})
@@ -350,7 +389,7 @@ def install(root, config, family, boot, prepare=stage, register=native.register,
         manager.request("pause")
         register(root, sys._base_executable, boot)
         try:
-            manager.activate(release.name)
+            manager.activate(release.name, restore and restore["totals"])
         except BaseException:
             if read(manager.job)["mode"] != "active":
                 manager.request("pause")
