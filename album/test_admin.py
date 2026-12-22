@@ -9983,6 +9983,8 @@ class BackupTests(AdminBase):
   u.index_skipped=2
   points=self.request('/api/admin/ready')[1]['points']
   self.assertEqual(points[[p['id'] for p in points].index('originals')+1],{'id':'archive','state':'needs','count':2})
+  u.index_held=True
+  self.assertIn({'id':'archive','state':'needs','count':2,'waiting':True},self.request('/api/admin/ready')[1]['points'])
 
  def test_date_correction_moves_a_stack_and_restores_the_original_event(self):
   import restore_check

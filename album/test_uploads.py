@@ -740,8 +740,12 @@ class UploadTests(unittest.TestCase):
  def test_a_missing_picture_folder_still_holds_uploads(self):
   self.archive(8)
   for i in range(8):(self.web/f'media/a{i}.jpg').unlink()
-  with self.assertRaises(OSError):self.store.rebuild_index()
-  self.assertFalse(self.store.index_ready)
+  store=self.store;store.rebuild_index()
+  self.assertFalse(store.index_ready);self.assertTrue(store.index_held);self.assertEqual(store.index_skipped,8)
+  self.assertIn('picture folder',store.status()['error']);self.assertGreater(store.index_retry,time.monotonic()+50)
+  for i in range(8):(self.web/f'media/a{i}.jpg').write_bytes(photo(50+i))
+  store.rebuild_index()
+  self.assertTrue(store.index_ready);self.assertFalse(store.index_held);self.assertEqual((store.index_skipped,store.status()['error']),(0,''))
  def test_a_picture_deleted_for_good_is_not_counted_as_unreadable(self):
   self.archive(2,{1})
   with self.store.connect() as con:con.execute("INSERT INTO removed_photos VALUES('a1',NULL,NULL,'')")

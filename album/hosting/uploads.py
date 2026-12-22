@@ -978,7 +978,7 @@ class UploadStore:
   self.lock=threading.RLock();self.wake=threading.Event();self.stop=threading.Event()
   self._world_lock=threading.Lock()
   self.match_hashes=None;self._removed_cache=None;self._events_cache=None;self._events_cache_lock=threading.RLock()
-  self.index_ready=False;self.index_error='';self.index_skipped=0;self.base_key=None;self.base=[];self.manifest={};self._base_state=None
+  self.index_ready=False;self.index_error='';self.index_skipped=0;self.index_held=False;self.index_retry=0;self.base_key=None;self.base=[];self.manifest={};self._base_state=None
   self.reader_version='';self.reader_failed=False
   self.ocr_function=ocr_function;self.languages='eng';self.available=ocr_function is not None
   if not self.available:
@@ -1178,9 +1178,6 @@ class UploadStore:
     except Exception as e:
      if p['id'] in removed:continue
      skipped+=1
-     if skipped>allowed:
-      flush()
-      raise
      error_log.report(e)
      continue
     fp.update(id=p['id'],src=p.get('thumb',p['src']),eventId=event['id'],date=p['date'])
@@ -1191,10 +1188,15 @@ class UploadStore:
   flush()
   with self.lock:
    if key==self.base_key:
+    self.index_skipped=skipped;self.index_held=skipped>allowed
+    if self.index_held:
+     self.index_retry=time.monotonic()+60
+     self.index_error='Many archive pictures cannot be read. New photos wait until the picture folder is back.'
+     return
     self.match_hashes=None
     if self.thread:
      with closing(self.connect()) as con:self.prepare_matches(con)
-    self.index_skipped=skipped;self.index_ready=True;self.index_error=''
+    self.index_ready=True;self.index_error=''
  def background(self):
   # A long handler must never occupy the worker that admits new uploads.
   try:from . import processing
@@ -1220,7 +1222,7 @@ class UploadStore:
   while not self.stop.is_set():
    try:
     self._base_events()
-    if not self.index_ready:self.rebuild_index()
+    if not self.index_ready and time.monotonic()>=self.index_retry:self.rebuild_index()
     if self.available and self.index_ready and self.finish_in_background and time.monotonic()>=next_finish:
      next_finish=time.monotonic()+1
      if self.dispatch.step(self,self.finish_in_background):self.index_error='';continue

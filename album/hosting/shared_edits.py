@@ -2549,7 +2549,7 @@ class Admin:
    gaps=missing_originals(db)
   for key,count in (('waiting',waiting),('originals',gaps)):
    add(key,'needs' if count else 'done',count=count)
-  if uploads.index_skipped:add('archive','needs',count=uploads.index_skipped)
+  if uploads.index_skipped:add('archive','needs',count=uploads.index_skipped,**({'waiting':True} if uploads.index_held else {}))
   for key in ('documents','privacy','faces'):
    add(key,training.reader_state(uploads,key))
   return {'points':rows}

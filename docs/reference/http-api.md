@@ -629,7 +629,7 @@ Requires an administrator session. Returns ten points in the order shown (`signI
 
 - States are `done`, `needs`, `off` and `unknown`. Only counts and the last local drill timestamp are included. The service does not access the backup disk. Only a passing check of the current backup counts as done.
 - Built-in HTTPS is verified locally. A forwarded HTTPS header alone gives unknown. Space covers the database and upload folders with room for one maximum-size upload and the reserve.
-- `waiting` counts queued and processing transfers and retryable original writes. `originals` counts published uploads without a recorded original. Neither count includes a review queue. `archive` counts pictures left out of the comparison with new uploads since the last start or archive change. A new copy of such a picture is not recognised as a duplicate.
+- `waiting` counts queued and processing transfers and retryable original writes. `originals` counts published uploads without a recorded original. Neither count includes a review queue. `archive` counts pictures left out of the comparison with new uploads since the last start or archive change. A new copy of such a picture is not recognised as a duplicate. With `waiting: true`, so many are unreadable that no upload is checked until the picture folder is back.
 - An absent check is `off`. A failed or missing configured check reports `needs`. Privacy and faces report `done` once verified by setup or a live run, and `unknown` if configured manually without verification. Opening this page runs no recognition.
 
 #### GET /api/admin/processing
