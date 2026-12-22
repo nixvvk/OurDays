@@ -94,7 +94,7 @@ public partial class MainWindow : Window
         try
         {
             var existing = store.Load(selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation);
-            store.Save(selection.ExportState(existing));
+            store.Save(selection.ExportState(existing) with { Media = wantedMedia });
         }
         catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException)
         {
@@ -291,7 +291,7 @@ public partial class MainWindow : Window
                 RenderLabels();
                 RenderMemberRules();
                 SyncPetsControl();
-                Next.Content = Strings.T("Review photos", "Переглянути фото");
+                ShowMedia();
                 Next.IsEnabled = selection.ConflictingRuleMembers().Length == 0;
                 break;
             case 3:
@@ -356,19 +356,9 @@ public partial class MainWindow : Window
                         $"{items.Sum(p => p.Bytes) / 1048576d:N1} MB before duplicate checks\n",
                         $"{items.Sum(p => p.Bytes) / 1048576d:N1} МБ до перевірки дублікатів\n") +
                         string.Join("\n", breakdownLines);
-                    if (s.SkippedAlone > 0)
-                    {
-                        var names = s.AloneOnlyMemberNames();
-                        string who = names.Length > 0 ? $" ({string.Join(", ", names)})" : "";
-                        AloneStatus.Text = Strings.T(
-                            $"Skipped {s.SkippedAlone:N0}: only one selected member recognised{who}. Check skipped photos on this PC.",
-                            $"Пропущено {s.SkippedAlone:N0}: упізнано лише одного вибраного учасника{who}. Перевірте пропущені фото на цьому ПК.");
-                        AloneBanner.Visibility = Visibility.Visible;
-                    }
-                    else
-                    {
-                        AloneBanner.Visibility = Visibility.Collapsed;
-                    }
+                    AloneStatus.Text = LeftOutReport();
+                    AloneBanner.Visibility = AloneStatus.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                    ShowAloneExamples.Visibility = s.SkippedAlone + s.SkippedFew > 0 ? Visibility.Visible : Visibility.Collapsed;
                     Warning.Text = (s.Album.Address.Scheme == "http"
                         ? Strings.T("HTTP is unencrypted on your network. ", "HTTP передає дані мережею без шифрування. ")
                         : "") +
@@ -382,6 +372,7 @@ public partial class MainWindow : Window
                 Next.Content = finished ? Strings.T("New import", "Новий імпорт")
                     : hasPending ? TextForPreview("Resume import", "Продовжити імпорт")
                     : Strings.T("Send to album", "Надіслати в альбом");
+                ShowVideos();
                 break;
         }
     }
@@ -390,7 +381,7 @@ public partial class MainWindow : Window
 
     // An incomplete Takeout export can no longer be sent "with the parts I have": a lost copy may carry a Keep out label.
     private bool CanContinueFromAlbumStep() =>
-        library != null && library.Photos.Count > 0 && !NeedsIncompleteArchiveOptIn(library);
+        library != null && library.Photos.Count + library.VideoFiles > 0 && !NeedsIncompleteArchiveOptIn(library);
 
 
     private async void NextClick(object sender, RoutedEventArgs args) => await RunStep(checkOnly: false);
@@ -536,6 +527,7 @@ public partial class MainWindow : Window
         if (finished) { Reset(); return; }
         if (step == 2)
         {
+            if (!VideoChoiceMade()) return;
             if (selection!.ConflictingRuleMembers().Length > 0)
             {
                 Feedback.Text = Strings.TranslateProblem("Give every label for the same person the same rule before sending.");
@@ -573,7 +565,8 @@ public partial class MainWindow : Window
             }
             rulesChanged = false;
             SaveChoices();
-            ShowStep(3);
+            if (VideosOnly) await PreviewImport();
+            else ShowStep(3);
             return;
         }
         if (step == 3)
@@ -584,7 +577,7 @@ public partial class MainWindow : Window
                 return;
             }
             SaveChoices();
-            if (selection!.Count > 0) ShowStep(4);
+            if (selection!.Count > 0 || VideosReady) await PreviewImport();
             return;
         }
         string? chosenFolder = null;
@@ -619,6 +612,7 @@ public partial class MainWindow : Window
                 bool takeout = Google.IsChecked == true;
                 var count = new Progress<int>(n => { if (active == operation) Feedback.Text = Strings.T($"Scanning · {n:N0} photos", $"Сканування · {n:N0} фото"); });
                 library?.ReleaseArchives();
+                ForgetVideos();
                 library = await Task.Run(() => Library.Scan(path, takeout, stop, count), stop);
                 ShowStep(1);
             }
@@ -633,9 +627,11 @@ public partial class MainWindow : Window
                 }
                 Feedback.Text = Strings.T("Reading album settings…", "Зчитуємо налаштування альбому…");
                 var target = await client.Connect(Address.Text, stop);
+                ForgetVideos();
                 selection = new Selection(library!, target);
                 activeAlbumAddress = target.Address;
                 var prior = store.Load(target.Address, target.Info.AlbumId, target.Info.Generation);
+                wantedMedia = MediaChoice.For(prior);
                 bool hasHistory = prior != null && prior.Receipts.Count > 0;
                 if (prior != null)
                 {
@@ -700,7 +696,8 @@ public partial class MainWindow : Window
                 ShowComparison();
                 var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = Strings.TranslateProgress(text); });
                 var runProgress = new Progress<BackgroundRunProgress>(bg => { if (active == operation) UpdateBackgroundRunUi(bg); });
-                var outcome = await client.SendWithState(selection!, ProfileKey(), store, progress, stop, preMatched, disputed, runProgress: runProgress);
+                var sent = await SendChosen(progress, runProgress, preMatched, disputed, stop);
+                var outcome = sent.Photos ?? new SendOutcome(new(0, 0, 0, 0), ResumeReport.Empty, []);
                 ClearExactSession();
                 var result = outcome.Summary;
                 finished = true;
@@ -715,10 +712,15 @@ public partial class MainWindow : Window
                         $"\nEarlier background import finished: {prevRun.Added:N0} added · {prevRun.AlreadyInAlbum:N0} already here · {prevRun.Waiting:N0} waiting · {prevRun.Failed:N0} failed",
                         $"\nПопередній фоновий імпорт завершено: додано {prevRun.Added:N0} · уже в альбомі {prevRun.AlreadyInAlbum:N0} · очікує {prevRun.Waiting:N0} · помилок {prevRun.Failed:N0}")
                     : "";
-                Details.Text = FormatSendDetails(result, disputedNote + earlierNote, resumeNote, skippedNote);
-                if (!string.IsNullOrEmpty(outcome.Warning))
+                Details.Text = string.Join("\n\n", new[]
                 {
-                    string translatedWarning = Strings.TranslateProblem(outcome.Warning);
+                    sent.Photos == null ? "" : FormatSendDetails(result, disputedNote + earlierNote, resumeNote, skippedNote),
+                    sent.Videos == null ? "" : VideoResult(sent.Videos)
+                }.Where(part => part != ""));
+                string? warning = outcome.Warning ?? sent.Videos?.Warning;
+                if (!string.IsNullOrEmpty(warning))
+                {
+                    string translatedWarning = Strings.TranslateProblem(warning);
                     Warning.Text = translatedWarning;
                     Notice.Visibility = Visibility.Visible;
                     Feedback.Text = translatedWarning;
@@ -904,6 +906,7 @@ public partial class MainWindow : Window
             Google.IsChecked = takeout;
             FolderRadio.IsChecked = !takeout;
             library?.ReleaseArchives();
+            ForgetVideos();
             library = await Task.Run(() => Library.Scan(savedRoot, takeout, stop), stop);
             Address.Text = saved.Address;
             if (NeedsIncompleteArchiveOptIn(library))
@@ -919,6 +922,7 @@ public partial class MainWindow : Window
             selection = new Selection(library, target);
             activeAlbumAddress = target.Address;
             var matched = store.Load(target.Address, target.Info.AlbumId, target.Info.Generation);
+            wantedMedia = MediaChoice.For(matched);
             if (matched != null)
             {
                 selection.RestoreFrom(matched);
@@ -1209,6 +1213,7 @@ public partial class MainWindow : Window
 
     private void SyncUnlabelledControls()
     {
+        SyncMinimumControls();
         syncingUnlabelled = true;
         try
         {
@@ -1247,6 +1252,7 @@ public partial class MainWindow : Window
         if (syncingUnlabelled || selection == null || !selection.Album.Info.UnlabelledImport) return;
         selection.SetIncludeUnlabelled(IncludeUnlabelledCheck.IsChecked == true);
         UpdateUnlabelledFaceWarning();
+        UpdateMinimumNotes();
         rulesChanged = true;
         SaveChoices();
     }
@@ -1352,6 +1358,7 @@ public partial class MainWindow : Window
         handedOffDuringSend = false;
         activeAlbumAddress = null;
         selection = null;
+        ForgetVideos();
         library?.ReleaseArchives();
         library = null;
         marked.Clear();
@@ -1386,7 +1393,7 @@ public partial class MainWindow : Window
             Strings.T("Reconnecting resets this selection. Continue?", "Повторне під’єднання скине цей вибір. Продовжити?"),
             "Our Days", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
         if (step == 1) Reset();
-        else ShowStep(step - 1);
+        else ShowStep(step == 4 && VideosOnly ? 2 : step - 1);
     }
     private void RestartClick(object sender, RoutedEventArgs e) => Reset();
     private void StopClick(object sender, RoutedEventArgs e) => active?.Cancel();

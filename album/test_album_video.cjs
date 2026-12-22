@@ -124,3 +124,18 @@ test('the site build knows every script and style of the album page',()=>{
   for(const name of names)assert.ok(build.includes(`'${name}'`),name);
  }
 });
+test('the count beside a person names photos and videos in both languages',()=>{
+ for(const name of ['app.js','app.uk.js']){
+  const uk=name==='app.uk.js',{ctx,nodes}=viewer(uk?'uk':'en'),app=fs.readFileSync('dist/'+name,'utf8'),AlbumCore=require('./dist/album-core.js');
+  ctx.document.querySelectorAll=()=>[];
+  const any=()=>({innerHTML:'',textContent:'',setAttribute(){},addEventListener(){},classList:{toggle(){}}}),member={id:'anna',label:'Anna'},group={id:'family',label:'Family'};
+  Object.assign(ctx,{$:key=>nodes[key]||=any(),esc:text=>String(text),yearLabel:text=>text,groupLabels:{},familyIsAll:()=>true,eventCount:String,visible:e=>e.photos,itemCount:items=>AlbumCore.itemWords(items,uk?'uk':'en'),
+   state:{family:['anna'],match:'any',place:'all',query:'',year:'2026',expandedGroups:new Set(),events:[{photos:[{people:['anna']},{people:['anna'],media:'video'},{people:[],media:'video'}]}]},
+   FamilyFilter:{members:[member],unhidden:e=>e.photos,people:p=>p.people,nonEmptyGroups:()=>[group],groupMembers:()=>[member],groups:[group],groupState:()=>'all'}});
+  vm.runInContext(app.slice(app.indexOf('function renderFamily('),app.indexOf('\n}\n',app.indexOf('function renderFamily('))+3),ctx);
+  ctx.renderFamily([]);
+  const html=nodes['#family-members'].innerHTML;
+  assert.ok(html.includes(uk?'title="Anna · 2026: 1 фото, 1 відео"':'title="Anna · 2026: 1 photo, 1 video"'),html);
+  assert.match(html,/member-count" aria-hidden="true">2</);
+ }
+});

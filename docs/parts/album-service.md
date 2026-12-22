@@ -258,7 +258,7 @@ How far the videos are is the stage `video` of the import progress (`Videos.prog
 `video_places.py` puts a ready video into an event when its app finishes the import. `UploadStore.auto_groups` chooses the event and `UploadStore._into_events` writes it, both for photos and videos, so the rules are the same. No other photo moves, and an event that a person changed keeps its title, dates, kind and cover.
 
 - **Later:** a video that an administrator allows after its import was finished is placed by the worker of `videos.py`. An import that fails there is reported and tried again, and holds up no other.
-- **Who is in it** comes from the app and is kept with the video (`details.asked`), also while it waits. A video without names waits as `similar` with `awaitPeople` until an administrator allows it. It then goes into its event without names. A video that the check held and an administrator allowed does not wait again: one decision is enough. When the import asked for two family members (`minimumMembers`), its videos without names stay out of the list and are only counted.
+- **Who is in it** comes from the app and is kept with the video (`details.asked`), also while it waits. A video without names waits as `similar` with `awaitPeople` until an administrator allows it. It then goes into its event without names. A video that the check held and an administrator allowed does not wait again: one decision is enough. When the import asked for two family members (`minimumMembers`), its videos without names are only counted, and listed when the page asks (`few=1`). An administrator can add them by hand, without the rule.
 - **A likely copy** (`video_twins.py`) goes behind the first video, in a stack in the event of the first. The lengths differ by at most 0.5 seconds, the starts by at most 2 seconds as moments in time, and the pictures at a tenth, a half and nine tenths of the video look alike, by the rule for uploaded photos. Nothing is hidden, and an administrator separates them under Similar photos, "Groups and covers". What the pictures look like is noted at the end of the check (`details.prints`).
 - **No stack without a sure time:** when a time has no time zone, is only the creation time of the file, or is missing, both videos stay visible.
 - **A likely copy of a hidden video** does not appear by itself. It waits as `similar` with `likeHidden` until an administrator allows it or sets it aside.
@@ -312,7 +312,7 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Tests that cover it
 
-From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_known test_videos test_video_copies test_video_frames test_video_review test_video_face_list test_video_places test_video_twins test_video_progress test_video_backup test_kept_files test_stills test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
+From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_known test_videos test_video_copies test_video_frames test_video_review test_video_face_list test_video_places test_video_names test_video_twins test_video_progress test_video_backup test_kept_files test_stills test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
 
 - `test_shared_edits.py`: schema steps and refusal of a newer database, event saves and versions, health, the certificate route.
 - `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, favourites, downloads, originals, focus points, archive fold. It shares `test_admin_base.py` with the two backup suites.
@@ -326,6 +326,7 @@ From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup tes
 - `test_video_twins.py`: when two videos are likely the same, the stack they make, separating them, a copy of a hidden video, and undo.
 - `test_video_face_list.py`: the list "Faces in videos", with invented tracks: its order, a name, a face put aside, Undo, and names that go along with a video.
 - `test_video_places.py`: which event a video joins, a trip that a person named, a stop and a repeat, videos allowed later, undo, and a whole import that is hidden.
+- `test_video_names.py`: a name that comes later or is taken away changes every way from a person to a video.
 - `test_video_progress.py`: the stage `video` and the time left, for an app and for an administrator.
 - `test_video_backup.py`: which videos a backup holds, a deleted or lost video, the size before the first one, a disk that is too small, a restored album that plays a video, and a missing video that is sent again.
 - `test_kept_files.py`: no album code writes into a file that is already in `uploads/originals` or `uploads/video`. The larger suites import it, so it watches their tests too.

@@ -200,6 +200,6 @@ test('the album page takes its counts from one place; similar photos and videos 
  for(const name of ['app.js','app.uk.js']){
   const app=require('node:fs').readFileSync('dist/'+name,'utf8');
   assert.doesNotMatch(app,/photoCount\(/,name);
-  assert.equal(app.match(/itemCount\(/g).length,7,name);
+  assert.equal(app.match(/itemCount\(/g).length,8,name);
  }
 });

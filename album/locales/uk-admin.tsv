@@ -1765,7 +1765,13 @@ Step undone. The video waits again.	Крок скасовано. Відео зн
 Nobody is named in this video yet	На цьому відео ще нікого не названо
 Undo all (	Скасувати всі (
 Videos that wait until two family members are named in them:	Відео, які чекають, доки на них назвуть двох членів родини:
-. Their import asked for this, so there is nothing to decide here.	. Так вибрано під час їхнього імпорту, тож тут нічого вирішувати.
+. Their import asked for this. 	. Так вибрано під час їхнього імпорту. 
+They come after all others. You can add them, but then the album does not check the rule of two for them.	Вони йдуть після всіх інших. Їх можна додати, але тоді альбом не перевіряє для них правило двох.
+The album cannot name people in videos yet.	Альбом поки не вміє розпізнавати людей на відео.
+Add those on this page that wait for two names (	Додати ті на цій сторінці, що чекають на двох (
+Show them	Показати їх
+Do not show them	Не показувати їх
+Waits for two names. If you allow it, this rule is not checked.	Чекає на двох членів родини. Якщо дозволити, це правило не перевіряється.
 In some videos nobody is named yet. The checks of their pictures found nothing. You can add them without names.	На деяких відео ще нікого не названо. Перевірка їхніх кадрів нічого не знайшла. Їх можна додати без імен.
 Add all on this page (	Додати всі на цій сторінці (
 Steps undone. The videos wait again.	Кроки скасовано. Відео знову чекають.

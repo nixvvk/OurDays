@@ -3,7 +3,7 @@ title: Windows import app
 summary: What the Windows app "Our Days" reads from a Google Takeout export or a photo folder, what it sends to the album, what it keeps on the PC, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Import/ZipArchivePool.cs, windows/Import/Movie.cs, windows/Import/VideoImport.cs, windows/Import/VideoState.cs, windows/Checks/Program.cs, windows/Checks/VideoChecks.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, album/IMPORT.md]
+sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Rules.cs, windows/Desktop/Videos.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Import/ZipArchivePool.cs, windows/Import/Movie.cs, windows/Import/VideoChoice.cs, windows/Import/VideoImport.cs, windows/Import/VideoState.cs, windows/Checks/Program.cs, windows/Checks/VideoChecks.cs, windows/Checks/VideoChoiceChecks.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, album/IMPORT.md]
 verified: bdb664e
 ---
 
@@ -26,7 +26,7 @@ The Windows app is a window with five steps. It scans a folder on the PC — eit
 
 - It does not detect faces locally and does not sign in to Google. For Takeout it uses only the labels that Google wrote into the sidecar files; for photos without labels (or ordinary folders), photos are either tagged by hand or sent explicitly without names (`recognize: true` when `unlabelledImport` is advertised) for private identification on the server.
 - It does not read photos from Apple Photos, a network drive or a cloud-synced folder. Choosing a network path fails with "Choose a local folder on this PC."
-- It does not send videos yet: the engine can (see [Videos](#videos)), but no screen offers them. It never sends links, hidden files, system files, offline cloud placeholders, dot-files or files with names that look like screenshots.
+- It never sends links, hidden files, system files, offline cloud placeholders, dot-files or files with names that look like screenshots.
 - It cannot send a pet-only photo without a named pet member. A pet appears only if the person tags it as a named album member (`kind: "pet"`). The app always sends `pet: false`.
 - It does not screen documents or private content locally. The album checks files after it receives them. The app says "Check the pictures yourself for private content."
 - Ordinary sending skips photos that are already in the album without changing them; adding missing names or source links to already-imported photos uses the separate HTTPS administrator-approved **Check for changes** comparison (`CompareExactBySha`). See [Import again](../flows/import-again.md).
@@ -44,7 +44,8 @@ Every function of the [Mac app](mac-app.md) and where the Windows app stands:
 | People rules: Include / Only together with others / No rule / Keep out (Keep out vetoes whole photo) | Has (W1) | Takeout labels map to Include / Only together with others / No rule / Keep out; manual folder tagging applies the same "Only together with others" check, counting distinct members including named pets, and warns if a single person is set to "Only together with others". |
 | Unnamed face group review & Vision dog/cat detection (`pet: true`) | Not needed | Windows has no local face/animal vision index; named pets can be tagged as album members. |
 | Privacy confirmation step ("unnamed people check") | Has (adapted) | Step 3 warns about missing/incorrect labels and Step 1 reminds to check private pictures yourself. |
-| Minimum included people & Favorites filter | Not needed | Google Photos favourites (`favorited`) are read but not carried into the album (the import contract has no favourite field); ordinary folders carry none. Manual review covers subsetting. |
+| Included people per photo ("At least one" / "At least two") | Has | Chosen on the People step and remembered per album. The same rule and case table as the Mac app. |
+| Favorites filter | Not needed | Google Photos favourites (`favorited`) are read but not carried into the album (the import contract has no favourite field); ordinary folders carry none. Manual review covers subsetting. |
 | Skip screenshots & hidden files | Has | Skips hidden/system/offline/link/dot items and common EN/UK/RU screenshot filenames. |
 | Start date filter (suggest 30 days before album's newest photo) | Has (P3) | Reads JPEG (`APP1`, including large ICC/XMP headers), PNG (`eXIf`), ISO-BMFF `.heic`/`.heif`/`.avif` and `.webp` EXIF dates plus Takeout dates during scan before sending, and suggests 30 days before the album's newest photo on a computer without history. |
 | Check this album before sending (metadata only, "Not checked yet") | Has | Step 5 "Check this album" queries `/api/import/known` without creating a batch or sending bytes. |
@@ -99,6 +100,10 @@ The Selection object holds the choices of one review.
 - Nothing starts selected.
 - Takeout rules. Each distinct label (ignoring case) has a rule: "No rule", "Keep out", "Include · member", or "Only together with others · member" (members are grouped by `group`: Family, Relatives, Friends, Pets, defaulting from `kind` on older servers). A photo whose labels include any "Keep out" label is excluded entirely, even when another label on it is included. A photo whose only included people are marked "Only together with others" is kept out unless another distinct included member (including a named pet) is also on the photo. Any other photo with at least one mapped label is selected with those members. A photo with no mapped label is not selected. The member list marks "(match)" where the label equals the member's name or an alias, ignoring case.
 - Applying rules (pressing "Review photos" after a change) clears every earlier choice, including manual tagging on the Review step. The page says "Changing rules resets manual edits."
+- Included people per photo. "At least one" is the start. "At least two" needs two different included members, or one and an included pet. Several labels of one member count once. Photos with fewer people stay on this PC. The Review and Send steps count them, "Show examples" shows some, and their tags come back when the rule goes back to "At least one".
+  - Photos without names: the app sends them only when the album advertises `minimumMembers`. It then opens each batch with `minimumMembers: 2`, and the album applies the rule after recognition. An older album gets none of them, and the window says so.
+  - An unfinished batch keeps the rule it was opened with. After a change of the rule, photos without names go into a new batch, and an unfinished video starts again.
+  - The saved state of an album with this rule has version 3. An older app refuses to read it, because it would send photos with one person.
 - Manual tags. On the Review step the person checks photos on the current page, ticks members, and presses "Apply to checked". This replaces the tags of those photos. A photo needs at least one member, and manual folders pass through the same "Only together with others" rule (if a photo has only one person marked "Only together with others", it is skipped until another member is added or the rule is changed). Excluded photos cannot be tagged. "Remove checked" unselects them.
 - Each page shows 24 photos. Checks apply to the current page only. "Check page" ticks all on the page and "Clear checks" clears them. "Review import" is refused while any check mark is set ("Apply or clear the checkmarks on this page first.").
 - Filter: "All available", "Selected only", "Not selected". The search box matches the relative path.
@@ -133,7 +138,7 @@ Until every page of the reply arrives, previous imports stay "Not checked yet". 
 |---|---|
 | `GET /api/import/info`, `GET /api/uploads/status` | Nothing |
 | `POST /api/import/known` | `source` (`google-takeout` or `windows-folder`), a library ID, and for each selected photo an opaque ID and the file's modified time. Up to 2,000 per request |
-| `POST /api/import/batches` | `source` and the library ID |
+| `POST /api/import/batches` | `source` and the library ID; `minimumMembers: 2` for "At least two" when the album supports it |
 | `POST /api/uploads/batches/<batch>/files` | The original file bytes. Headers: `X-Upload-Id` and `X-Source-Id` (the opaque ID), `X-Source-Rev` (modified time, UTC), `X-File-Name` (opaque ID plus extension), `X-Taken-At` (when known), `X-Location` (Takeout location, when known) |
 | `POST /api/import/batches/<batch>/queue`, `POST /api/import/runs/status` | Background handoff choices (`run`, `photos`, including `recognize: true` for explicitly unlabelled items) and run sealing / five-stage progress polling when `backgroundImport` is true |
 | `GET /api/uploads/batches/<batch>` | Batch state and final file receipts |
@@ -157,11 +162,23 @@ Address rules (`AlbumClient.Origin`): `https` with any host, or `http` only for 
 ### What it remembers on the PC
 
 - `%LOCALAPPDATA%\OurDays\import.key`: 32 random bytes created on the first album comparison or send, restricted to the current Windows user. It feeds the library ID and the photo IDs. If the key is lost or the folder path changes, the album sees a different library and the photos are sent again.
-- `%LOCALAPPDATA%\OurDays\album-<hash>.json`: one JSON file per album address (atomic write via temporary file with `WriteThrough` flush + move, restricted to the current Windows user). It holds the saved source type, folder path, label rules, manual photo choices, previously seen file paths (so newly added files in the same folder still follow your rules while earlier manual choices stay intact), Takeout time zone choices, any unfinished batch checkpoint (saved when a batch begins and cleared when it ends), and earlier per-photo receipts. It holds no photo bytes or passwords.
+- `%LOCALAPPDATA%\OurDays\album-<hash>.json`: one JSON file per album address (atomic write via temporary file with `WriteThrough` flush + move, restricted to the current Windows user). It holds the saved source type, folder path, label rules, manual photo choices, what to import, previously seen file paths (so newly added files in the same folder still follow your rules while earlier manual choices stay intact), Takeout time zone choices, any unfinished batch checkpoint (saved when a batch begins and cleared when it ends), and earlier per-photo receipts. It holds no photo bytes or passwords.
 
 ### Videos
 
-The engine finds and sends videos by the rules of [album/IMPORT.md](../../album/IMPORT.md#videos). The window does not use this yet.
+The engine finds and sends videos by the rules of [album/IMPORT.md](../../album/IMPORT.md#videos).
+
+**What to import** on the People step offers "Photos only", "Videos only" and "Photos and videos", with the words of the [Mac app](mac-app.md#import-videos). A new import starts with both when the folder has videos and the album takes them. Otherwise it starts with photos and says nothing. The choice is remembered for each album. An import from before the app knew videos stays with "Photos only".
+
+1. When the choice includes videos, the app asks whether the album takes them, and then searches the same folder or export. An album without videos, or one that cannot count people for "At least two", still gets the photos.
+2. The start date, the archived choice and, in Takeout, the rules for labels also apply to videos. Labels that only videos carry join the list. A video without labels goes without names. In a plain folder all videos do, because tags are only for photos.
+3. Videos over ten minutes, or of unknown length, stay out until "Include videos longer than 10 minutes" is ticked. "I’ve checked which videos may be sent" must be ticked to go on.
+4. The last page shows the count, length and size, what the album had before, what was left out and why, and the free space of the album. Nothing has been sent at that point.
+5. Photos go first. When the album finishes them in the background, the videos do not wait for that. The page shows the bytes of the current video. "Safe to close" appears only when everything has arrived.
+6. An unfinished photo import has to be finished before videos can be chosen. An unfinished video goes on when the same folder and videos are chosen again.
+
+Videos without names wait in the album under "Videos to check", where an administrator adds them.
+
 
 - **Finding.** `Library.Scan(…, videos: true)` gives a library of its own that holds only MOV, MP4 and M4V files. Labels, sidecar dates, places, copies and Keep out follow the same rules as for photos. The scan for photos does not change. The moving part of a Live Photo is left out: a video of at most 10 seconds with the name of a photo in the same folder, and its copies in other folders. A longer one is a video of its own, because some cameras number photos and videos together. When the length cannot be read, as in a packed ZIP entry with its index at the end, a file of at most 40 MB counts as a moving part.
 - **The date.** Only the sidecar and the date that an Apple camera writes count as sure. The plain creation time in a video file is often the time of an export, so the app leaves it to the album. In a ZIP part the camera's date is read only when the index of the video comes before its pictures.
@@ -235,11 +252,14 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | `windows/Import/ZipArchivePool.cs` | `ZipArchivePool`, `ZipLocation`: reading files inside ZIP parts |
 | `windows/Import/Movie.cs` | `Movie.Read` (length and camera day), `LivePhotos` |
 | `windows/Import/VideoImport.cs` | `AlbumClient.AskVideos`, `ForVideos`, `SendVideos` |
+| `windows/Import/VideoChoice.cs` | `VideoChoice` (which videos), `ImportRun` (photos, then videos, and going on after a stop) |
 | `windows/Import/VideoState.cs` | `StateStore.LoadVideos`, `SaveVideos` |
 | `windows/Import/StateStore.cs` | `StateStore` (`Load`, `LoadLatestPending`, `Save`, `ClearPending`), `SavedAlbumState`, `PendingBatch`, `ResumeReport`, `SendOutcome` |
 | `windows/Import/AlbumClient.cs` | `AlbumClient` (`Origin`, `Connect`, `Compare`, `Send`, `SendWithState`, `Upload`), `Summary` |
 | `windows/Desktop/MainWindow.xaml`, `MainWindow.xaml.cs` | The window, steps, `NextClick`, `ProfileKey` |
 | `windows/Desktop/Review.cs` | Label list, review cards, tagging, zones, thumbnails |
+| `windows/Desktop/Rules.cs` | "Included people per photo" and the report of photos left out |
+| `windows/Desktop/Videos.cs` | "What to import", the video preview, progress and result |
 | `windows/Desktop/Strings.cs` | Full English and Ukrainian window strings and error/progress translations |
 | `windows/Desktop/UiSelfCheck.cs` | Automated WPF UI verification mode (`--verify-ui`) driving real controls via `ButtonAutomationPeer` |
 | `windows/Checks/DesktopUiCheck.cs` | Launches real `OurDays.exe` against a loopback album on Windows: all 5 steps, mid-import close, resume, repeat and Ukrainian UI |
@@ -250,7 +270,9 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | Check | How to run | Covers |
 |---|---|---|
 | `windows/Checks` | `dotnet run --project windows/Checks` (set `TMPDIR=/private/tmp` on a Mac) | Address rules, sidecar name variants, ties, ignored files, counts without names, time zone and daylight saving, joint veto, private by default, persistent resume (P1), resilience (P2), EXIF start-date filter (P3), optional sender picker (E3), album identity & restore generation (H5), and on Windows the real WPF window walk-through with mid-import close, resume, repeat and Ukrainian UI (P4) |
+| `windows/Checks/MinimumChecks.cs` | runs with `windows/Checks` | "At least two": labels, tags, photos without names, saved state, batches and videos after a change of the rule |
 | `windows/Checks/VideoChecks.cs` | runs with `windows/Checks` | Videos: length and camera day, damaged files, folders and Takeout in ZIP parts, pieces, lost answers, going on after a stop, refusals, the background queue |
+| `windows/Checks/VideoChoiceChecks.cs` | runs with `windows/Checks` | "What to import": rules and labels, ten minutes, preview, photos before videos, going on after a stop. `DesktopUiCheck.cs` walks the real window through it on Windows |
 | `windows/check_service.py` | `python3 windows/check_service.py` | Both sources against a disposable real album on loopback: originals, dates, tags, and a repeat import |
 | `windows/check_ui.py` | `python windows/check_ui.py` (on Windows) | Real WPF desktop window end-to-end against a disposable real album service: all 5 steps, mid-import window close, Resume import, final counts/people, and repeat run sending nothing again |
 | `album/test_import.py` | `python3 -m unittest test_import` in `album/` | The album side of each request |

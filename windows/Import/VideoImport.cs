@@ -75,9 +75,20 @@ public sealed partial class AlbumClient
             throw new ImportProblem("The album or its members changed. Reconnect and review your choices.");
         if (chosen.Any(c => c.Recognize) && !album.Info.UnlabelledImport)
             throw new ImportProblem("Update the album server to import videos without names. No videos sent.");
+        if (review.BatchMinimum != null && !album.Info.MinimumMembers && chosen.Any(c => c.Recognize)) throw Selection.NeedsMinimum();
 
         var sender = new VideoSender(this, album, limits, review, library.LibraryId(localKey), store, progress, pollInterval ?? TimeSpan.FromSeconds(2), stop);
         return await sender.Run(chosen, runProgress).ConfigureAwait(false);
+    }
+
+    // Asks only for what the album had before. Nothing is sent.
+    public async Task<VideoPreview> PreviewVideos(
+        Selection review, string localKey, StateStore store, IProgress<VideoProgress>? progress = null, CancellationToken stop = default)
+    {
+        if (review.Count == 0) return new(0, 0, 0, 0, 0);
+        var limits = new VideoLimits(1, review.Album.Limits.MaxFileBytes, 1, 1, 0, review.Album.Limits.Formats);
+        var sender = new VideoSender(this, review.Album, limits, review, review.Library.LibraryId(localKey), store, progress, TimeSpan.Zero, stop);
+        return await sender.Look(review.Reviewed()).ConfigureAwait(false);
     }
 
     private static ImportProblem FolderGone() =>
@@ -89,6 +100,7 @@ public sealed partial class AlbumClient
     {
         private readonly Uri url = album.Address;
         private readonly string source = review.Library.Source;
+        private readonly int? minimum = album.Info.MinimumMembers ? review.BatchMinimum : null;
         private SavedVideos saved = store.LoadVideos(album, libraryId);
         private VideoProgress at = new(VideoStep.Checking, 0, 0);
         private byte[] buffer = [];
@@ -113,10 +125,10 @@ public sealed partial class AlbumClient
             await ReadRun().ConfigureAwait(false);
             if (saved.Delivery is { Sealed: true })
             {
-                (total, warning) = await Follow(runProgress).ConfigureAwait(false);
+                (total, warning) = await Follow(null).ConfigureAwait(false);        // not the end: more videos can follow
             }
 
-            var items = chosen.Select(c => new Item(c, Library.Digest(libraryId + "\n" + c.Photo.Relative), review.DateHint(c.Photo))).ToArray();
+            var items = Items(chosen);
             var (known, refused) = await Known(items).ConfigureAwait(false);
             await GiveUp(items, known).ConfigureAwait(false);
             for (int n = 0; n < items.Length; n++)
@@ -136,8 +148,19 @@ public sealed partial class AlbumClient
             }
 
             if (saved.Delivery is not { Sent.Length: > 0 }) return new(total, [.. skipped], stopped, warning);
-            var (after, late) = await Follow(runProgress).ConfigureAwait(false);
+            var (after, late) = await Follow(stopped == null ? runProgress : null).ConfigureAwait(false);
             return new(total.Plus(after), [.. skipped], stopped, late ?? warning);
+        }
+
+        private Item[] Items(Choice[] chosen) =>
+            [.. chosen.Select(c => new Item(c, Library.Digest(libraryId + "\n" + c.Photo.Relative), review.DateHint(c.Photo)))];
+
+        public async Task<VideoPreview> Look(Choice[] chosen)
+        {
+            var items = Items(chosen);
+            var (known, refused) = await Known(items).ConfigureAwait(false);
+            var ready = items.Where(i => !known.Contains(i.Id) && !refused.Contains(i.Id)).Select(i => i.Choice.Photo).ToArray();
+            return new(ready.Length, ready.Sum(v => v.Seconds ?? 0), ready.Sum(v => v.Bytes), known.Count, refused.Except(known).Count());
         }
 
         // Ask the album which of these it had before. An earlier edit is not sent either: it would become a second video.
@@ -157,12 +180,14 @@ public sealed partial class AlbumClient
             return (known, refused);
         }
 
-        // A video that was on its way and is no longer chosen, or has changed since: the album can delete its part.
+        // A video that was on its way and is no longer chosen, or has changed since: the album can delete its part. The rule for
+        // two people belongs to the batch, so after a change of it a video starts again.
         private async Task GiveUp(Item[] items, HashSet<string> known)
         {
             foreach (var old in saved.Transfers)
             {
-                if (items.Any(i => i.Id == old.Id && i.Choice.Photo.Revision == old.Revision && i.Choice.Photo.Bytes == old.Bytes) && !known.Contains(old.Id)) continue;
+                if (items.Any(i => i.Id == old.Id && i.Choice.Photo.Revision == old.Revision && i.Choice.Photo.Bytes == old.Bytes)
+                    && old.MinimumMembers == minimum && !known.Contains(old.Id)) continue;
                 if (old is { Batch: { } batch, Video: { } video, Sent: false })
                     await Ask($"api/import/batches/{batch}/videos/{video}/cancel", () => Body(new { })).ConfigureAwait(false);
                 Forget(old);
@@ -202,7 +227,7 @@ public sealed partial class AlbumClient
             {
                 Report(VideoStep.Preparing, 0, photo.Bytes);
                 var (sha, seconds) = await file.Describe().ConfigureAwait(false);
-                video = new(item.Id, photo.Revision, photo.Bytes, NewClient(), sha, seconds);
+                video = new(item.Id, photo.Revision, photo.Bytes, NewClient(), sha, seconds, MinimumMembers: minimum);
                 Save(video);
             }
             for (int attempt = 0; ; attempt++)
@@ -213,6 +238,7 @@ public sealed partial class AlbumClient
                     {
                         var fields = new Dictionary<string, object?> { ["source"] = source, ["library"] = libraryId, ["media"] = "video" };
                         if (album.Info.RecordsSenders && !string.IsNullOrWhiteSpace(review.SenderId)) fields["sender"] = review.SenderId;
+                        if (minimum != null) fields["minimumMembers"] = minimum;
                         var batch = await Post<Batch>("api/import/batches", fields, HttpStatusCode.Created).ConfigureAwait(false);
                         if (!Hex(batch.Id)) throw Unexpected();
                         Save(video = video with { Batch = batch.Id });

@@ -5,6 +5,12 @@ namespace OurDays.Desktop;
 
 public partial class App : Application
 {
+    public App()
+    {
+        string[] args = Environment.GetCommandLineArgs();
+        if (args.Contains("--verify-ui")) UiSelfCheck.SetLanguage(args);
+    }
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);

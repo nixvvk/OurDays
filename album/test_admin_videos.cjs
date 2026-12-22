@@ -92,7 +92,28 @@ for(const lang of ['en','uk'])test(lang+' videos without names are added togethe
 });
 test('when nothing is to decide the page still says what waits for names',async()=>{
  const p=page('en',[],null,3);await p.ctx.HeldVideos.load();
- assert.equal(p.box.hidden,false);assert.match(p.box.innerHTML,/named in them: 3\./);assert.doesNotMatch(p.box.innerHTML,/data-video-all/);
+ assert.equal(p.box.hidden,false);assert.match(p.box.innerHTML,/named in them: 3\./);assert.doesNotMatch(p.box.innerHTML,/data-video-all|data-video-pairs/);
+});
+for(const lang of ['en','uk'])test(lang+' videos that wait for two names are shown on request and added apart from the others',async()=>{
+ const plain=(id,few)=>held({id:id.repeat(32),private:false,found:[],unnamed:true,few});
+ const p=page(lang,[held(),plain('b',false)],null,2);p.answer.total=14;await p.ctx.HeldVideos.load();
+ assert.equal(p.asked[0],'/api/admin/videos/held?offset=0');
+ assert.match(p.box.innerHTML,lang==='uk'?/>Показати їх</:/>Show them</);
+ assert.doesNotMatch(p.box.innerHTML,lang==='uk'?/правило двох/:/rule of two/);
+ p.answer.offset=12;p.answer.videos=[plain('b',false),plain('c',false),plain('d',true),{...plain('e',true),unnamed:false,likeHidden:true}];
+ await press(p.box,{videoTwo:''});
+ assert.equal(p.asked[1],'/api/admin/videos/held?offset=12&few=1','the first page with them');
+ assert.match(p.box.innerHTML,lang==='uk'?/не перевіряє для них правило двох/:/does not check the rule of two for them/);
+ assert.match(p.box.innerHTML,lang==='uk'?/13–16 з 16/:/13–16 of 16/);
+ assert.match(p.box.innerHTML,/data-video-all>[^<]*\(2\)/);
+ assert.match(p.box.innerHTML,/data-video-pairs>[^<]*\(1\)/,'not a copy of a hidden one');
+ if(lang==='uk')assert.doesNotMatch(p.box.innerHTML.replace(/<[^>]*>/g,' '),/[A-Za-z]{3}/,'no English is left');
+ const ids=()=>p.sent.splice(0).map(([,body])=>body.video[0]).join('');
+ await press(p.box,{videoAll:''});assert.equal(ids(),'bc');
+ await press(p.box,{videoPairs:''});assert.equal(ids(),'d');
+ await press(p.box,{videoTwo:''});assert.equal(p.asked.at(-1),'/api/admin/videos/held?offset=0');
+ await press(p.box,{videoTwo:''});p.answer.few=0;await p.ctx.HeldVideos.load();await p.ctx.HeldVideos.load();
+ assert.doesNotMatch(p.asked.at(-1),/few/,'none is left, so the list is the ordinary one again');
 });
 test('an error in the middle of "add all" leaves the rest and says so',async()=>{
  const p=page('en',['b','c'].map(id=>held({id:id.repeat(32),private:false,found:[],unnamed:true})));await p.ctx.HeldVideos.load();
@@ -211,4 +232,14 @@ test('a video is added with the names the page shows, and a suggested name is on
  ctx.confirm=text=>{asked.push(text);return true};
  await click({choice:'place'},{card:{video:ID,names:'["a"]'}});
  assert.deepEqual([last().action,last().video,last().names],['place',ID,['a']]);assert.match(asked[0],/<Lia>/);
+});
+test('a video among the results of a person plays there, and loads nothing before that',()=>{
+ for(const lang of ['en','uk']){
+  const {ctx}=page(lang,[]);ctx.AlbumVideo={clock:()=>'0:08',spoken:()=>'8 s'};
+  const film=ctx.videoResult({thumb:'/a',play:'/play"',seconds:8},'2003 · Hill &lt;b&gt;');
+  assert.match(film,/<video class="result-photo" controls playsinline preload="none" poster="\/a" src="\/play&quot;"/);
+  assert.ok(film.includes(`<small>${lang==='uk'?'Відео':'Video'} 0:08 · 2003 · Hill &lt;b&gt;</small>`));
+  assert.doesNotMatch(film,/<img|data-full/);
+  assert.match(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),/if\(p\.media==='video'\)return `<article>\$\{videoResult\(p,label\)\}/);
+ }
 });

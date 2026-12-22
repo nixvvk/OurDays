@@ -2,6 +2,46 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — People filters, pages and the TV count videos rightly
+
+- **What:** The count beside a person names photos and videos apart. On a person’s page for administrators a video plays. On the TV, an event keeps a photo as its cover while one is left. A name that is added or taken away later changes all of them.
+- **Why:** Now that videos can have names, they must be found by them.
+- **Checked:** The album and page tests, and the album, person and TV pages in Chrome, in both languages. **Not checked:** Safari, a real phone, a real TV.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — Videos that wait for two family members can be added by hand
+
+- **What:** Videos to check can show the videos that wait until two family members are named in them. An administrator adds one or all on a page, and can undo it. The page says that the rule of two is then not checked.
+- **Why:** Without this they could wait for ever when the album does not know the people in them.
+- **Checked:** The album and page tests, and the page in Chrome at phone and desktop width, in both languages. **Not checked:** Safari, a real phone, the new sentence in the running Mac app.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — The Windows app imports photos, videos or both
+
+- **What:** The Windows app offers photos, videos or both, from Google Takeout and from folders, and remembers the choice. Labels and Keep out also apply to videos. Before sending, it shows how many videos there are, their length and size, and what stays out. After a stop it goes on without sending a photo again.
+- **Why:** Families without a Mac have videos too.
+- **Checked:** The Windows checks on GitHub; the real window goes through the whole import in both languages. **Not checked:** how the page looks, real videos from a phone, a very long video.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — The Windows app can ask for at least two family members
+
+- **What:** The Windows app has the rule of the Mac app: at least one or at least two included people in each photo. It is remembered for each album. An older app refuses saved choices with two, because it would send too much.
+- **Why:** Families want the same rule on both computers.
+- **Checked:** The Windows checks on GitHub, with the real window. **Not checked:** the app by hand on a Windows computer.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — An administrator can name the people in a video
+
+- **What:** The album looks for faces in its videos by itself, one video at a time and only while no photo waits. In People, an administrator sees each face, plays the video from that place and says who it is. The video stays in its event and gets the name. A video of an import that asked for two family members goes into the album when two are named. A separate check for each person comes before any automatic name in videos. A video that cannot be read is tried three times.
+- **Why:** Families want to find people in videos too.
+- **Checked:** The album, page and recognition tests with made-up faces. Four cases by hand with invented data: a photo that arrives while a video is read, a broken video, an album at rest, and forgetting everybody. **Not checked:** real faces, the reader with its models inside the album, how the new list looks, a weak computer.
+- **Requested by:** owner. **Done by:** od-astra, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — A reader that finds the faces of a video
 
 - **What:** `recognition.video_tracks` looks at a video twice a second, follows each face and keeps one clear picture of it with its time, in a private file. It is a part to build on: the album does not start it yet.

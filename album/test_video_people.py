@@ -145,6 +145,13 @@ class Review(VideoAlbum):
             process.wait.assert_called_with(timeout=480)
             reader.child('plan')
             process.wait.assert_called_with(timeout=480)
+            process.wait.return_value = 3
+            with self.assertRaises(RuntimeError):
+                reader.child('video_tracks')
+            self.assertFalse(reader.failed, 'a bad video is no broken reader')
+            with self.assertRaises(RuntimeError):
+                reader.child('plan')
+            self.assertTrue(reader.failed)
 
     def test_three_failed_reads_survive_restart_and_scale_with_duration(self):
         from types import SimpleNamespace

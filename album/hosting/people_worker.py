@@ -97,7 +97,9 @@ class Reader:
             raise
         except OSError:
             pass
-        self.failed = True
+        # One bad video says nothing about the reader. Photos would show that it is broken.
+        if module != 'video_tracks':
+            self.failed = True
         raise RuntimeError('Face worker unavailable')
 
     def sweep(self):

@@ -19,6 +19,14 @@ internal static class UiSelfCheck
 {
     private sealed record CheckResult(bool Ok, string Mode, string[] Steps, string? Details, string? Error);
 
+    // Before the window's loop starts. A language set inside an async method ends with it, and then a pressed button
+    // answered in the language of the PC while the rest of the window was Ukrainian.
+    public static void SetLanguage(string[] args)
+    {
+        var language = new CultureInfo(args.Contains("--uk") ? "uk-UA" : "en-US");
+        CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentUICulture = language;
+    }
+
     public static async Task<int> RunAsync(string[] args)
     {
         var steps = new List<string>();
@@ -46,19 +54,6 @@ internal static class UiSelfCheck
             string? tagFile = opts.GetValueOrDefault("tag-file");
             string? tagMember = opts.GetValueOrDefault("tag-member");
             string? tagDate = opts.GetValueOrDefault("tag-date");
-
-            if (ukrainian)
-            {
-                var uk = new CultureInfo("uk-UA");
-                CultureInfo.CurrentUICulture = uk;
-                CultureInfo.DefaultThreadCurrentUICulture = uk;
-            }
-            else
-            {
-                var en = new CultureInfo("en-US");
-                CultureInfo.CurrentUICulture = en;
-                CultureInfo.DefaultThreadCurrentUICulture = en;
-            }
 
             window = new MainWindow(stateDir, () => folder);
             window.Show();
@@ -142,6 +137,14 @@ internal static class UiSelfCheck
             {
                 ConfigurePeopleRules(window, keepOutLabel);
             }
+            if (mode == "full")
+            {
+                window.MinimumPicker.SelectedIndex = 1;
+                Check(activeSelection.Minimum == 2 && window.MinimumHint.Visibility == Visibility.Visible, "Expected the rule for two people and its hint");
+                window.MinimumPicker.SelectedIndex = 0;
+                Check(activeSelection.Minimum == 1 && window.MinimumHint.Visibility == Visibility.Collapsed, "Expected the rule for one person without a hint");
+                steps.Add("step-2-minimum-picked");
+            }
             if (mode == "dark-theme")
             {
                 window.CreateMemberPanel.Visibility = Visibility.Visible;
@@ -162,6 +165,14 @@ internal static class UiSelfCheck
                 steps.Add("step-2-unlabelled-enabled");
             }
             steps.Add("step-2-rules-configured");
+
+            if (mode is "videos" or "videos-again")
+            {
+                string result = mode == "videos" ? await ImportPhotosAndVideos(window, steps) : await ChangeWhatToImport(window, steps);
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], result, null));
+                return 0;
+            }
 
             // Step 2 -> Step 3: review photos.
             Click(window.Next);
@@ -308,6 +319,49 @@ internal static class UiSelfCheck
             Console.Error.WriteLine($"UiSelfCheck failed ({mode}): {ex}");
             return 1;
         }
+    }
+
+    // "Photos and videos": the search, the box that must be ticked, one tagged photo, the preview and the import itself.
+    private static async Task<string> ImportPhotosAndVideos(MainWindow window, List<string> steps)
+    {
+        await WaitUntil(() => !window.IsBusy && window.VideoConsentCheck.Visibility == Visibility.Visible, "videos found without a question");
+        Check(window.MediaPicker.SelectedIndex == 2, $"Expected to start with photos and videos, got {window.MediaPicker.SelectedIndex}");
+        window.MediaPicker.SelectedIndex = 0;
+        Check(window.VideoOptions.Visibility == Visibility.Collapsed, "Expected no questions about videos for photos only");
+        window.MediaPicker.SelectedIndex = 2;
+        await WaitUntil(() => !window.IsBusy && window.VideoConsentCheck.Visibility == Visibility.Visible, "videos chosen again");
+        steps.Add("step-2-videos-found");
+        // A press works a moment later (WPF puts it in its queue), so wait for the words.
+        Click(window.Next);
+        await WaitUntil(() => window.Feedback.Text.Length > 0 || window.CurrentStep != 2, "an answer to Next without the tick");
+        Check(window.CurrentStep == 2, "Expected to stay until the videos are confirmed");
+        Check(window.Feedback.Text.Contains(window.VideoConsentCheck.Content.ToString()!, StringComparison.Ordinal), $"Expected the box “{window.VideoConsentCheck.Content}”, got: {window.Feedback.Text}");
+        window.VideoConsentCheck.IsChecked = true;
+        Click(window.Next);
+        await WaitUntil(() => window.CurrentStep == 3 && !window.IsBusy, "Step 3 review visible for videos");
+        window.MarkedPhotos.First().Value.IsChecked = true;
+        window.Tags.Children.OfType<CheckBox>().First().IsChecked = true;
+        Click(window.ApplyCheckedButton);
+        Click(window.Next);
+        await WaitUntil(() => window.CurrentStep == 4 && !window.IsBusy, "Step 4 with the video preview");
+        Check(window.VideoPanel.Visibility == Visibility.Visible && window.VideoReport.Text.Contains(": 1 ·", StringComparison.Ordinal), $"Expected one video in the preview, got: {window.VideoReport.Text}");
+        steps.Add("step-4-video-preview");
+        Click(window.Next);
+        await WaitUntil(() => window.IsFinished && !window.IsBusy, "photos and videos imported", TimeSpan.FromSeconds(60));
+        Check(string.IsNullOrEmpty(window.Feedback.Text), $"Unexpected feedback after videos: '{window.Feedback.Text}'");
+        steps.Add("videos-finished");
+        return window.Details.Text;
+    }
+
+    // A later start: which choice it begins with, and another one for the next start.
+    private static async Task<string> ChangeWhatToImport(MainWindow window, List<string> steps)
+    {
+        await WaitUntil(() => !window.IsBusy && window.VideoConsentCheck.Visibility == Visibility.Visible, "the remembered choice");
+        string began = window.MediaPicker.SelectedIndex.ToString(CultureInfo.InvariantCulture);
+        steps.Add("began-with-" + began);
+        window.MediaPicker.SelectedIndex = 1;
+        await WaitUntil(() => !window.IsBusy && window.VideoOptions.Visibility == Visibility.Visible, "videos only");
+        return began;
     }
 
     private static void ConfigurePeopleRules(MainWindow window, string? keepOutLabel)
