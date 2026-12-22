@@ -460,6 +460,8 @@ def change(admin, db, action, body, stamp, *, retry=3, still=None):
                 choices = {k:(('confirm' if k in lone else 'separate') if v=='own' else v) for k,v in picks.items()}
             else:
                 new, clean = check(body)
+                if any(h['lat'] == h['lon'] == 0 for h in clean):
+                    raise ValueError('Choose the town of this home. 0,0 is not a place')
                 choices=body.get('choices',{})
             if not isinstance(choices,dict) or not all(isinstance(v,str) for v in choices.values()):
                 raise ValueError('Invalid request')
