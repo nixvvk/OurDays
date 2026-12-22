@@ -171,6 +171,7 @@ These are constants in the code, not settings.
 | Administrator name | up to 30 characters, letters, digits, space, `.`, `'`, `-` | `shared_edits.py` |
 | Administrator session | 12 hours, also over a restart of the service | `shared_edits.py`, `sign_ins.py` |
 | Certificate reminder | from 30 days before the end of the album's own certificate | `shared_edits.py` |
+| A video that was set aside | its files are deleted after 30 days; until then the step can be undone | `video_review.py` |
 | Sign-in lockout | 5 wrong passwords in 15 minutes, for everyone | `shared_edits.py` |
 | Backup interval | 24 hours after the last good run; 1 hour after a failed run | `Backup` |
 | Backup database copies kept | 7 | `Backup` |

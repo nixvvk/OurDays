@@ -30,7 +30,7 @@ const HeldVideos=(()=>{
   if(node.hidden)return node.replaceChildren();
   $('#admin-held').hidden=false;           // renderHeld hides it when no photo waits
   const pages=total>page?`<p class="held-pages"><button type="button" class="text-button" data-video-page="${offset-page}" ${offset?'':'disabled'}>Previous videos</button> ${offset+1}–${offset+videos.length} of ${total} <button type="button" class="text-button" data-video-page="${offset+page}" ${offset+page<total?'':'disabled'}>More videos</button></p>`:'';
-  node.innerHTML=`<h3>Videos to check (${total})</h3><p class="muted">The album checks pictures of each video, not its sound. Watch a video before you allow it.</p>${
+  node.innerHTML=`<h3>Videos to check (${total})</h3><p class="muted">The album checks pictures of each video, not its sound. Watch a video before you allow it. The files of a video that you set aside are deleted after 30 days. Until then you can undo the step.</p>${
    last?`<p><small>${last.allowed?'Last step: allowed.':'Last step: set aside.'}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">Undo</button></p>`:''}
    <div class="admin-grid held-video-grid">${videos.map(card).join('')}</div>${pages}`;
  }
@@ -60,7 +60,7 @@ const HeldVideos=(()=>{
   }
   await heldRun(async()=>{
    await api('/api/admin/videos/decide',{video:video.id,action,...(action==='allow'?{privacyChecked:checked,...(date?{date}:{})}:{})});
-   toast(action==='allow'?'Allowed. The album adds the video with its import.':'Set aside. It stays out of the album.');
+   toast(action==='allow'?'Allowed. The album adds the video with its import.':'Set aside. It stays out of the album, and its files are deleted after 30 days.');
    await load();
   });
  }

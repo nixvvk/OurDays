@@ -1747,14 +1747,14 @@ Allow this video	Дозволити це відео
 Previous videos	Попередні відео
 More videos	Наступні відео
 Videos to check (	Відео для перевірки (
-The album checks pictures of each video, not its sound. Watch a video before you allow it.	Альбом перевіряє кадри кожного відео, але не звук. Перегляньте відео, перш ніж дозволити його.
+The album checks pictures of each video, not its sound. Watch a video before you allow it. The files of a video that you set aside are deleted after 30 days. Until then you can undo the step.	Альбом перевіряє кадри кожного відео, але не звук. Перегляньте відео, перш ніж дозволити його. Файли відкладеного відео буде видалено через 30 днів. До того крок можна скасувати.
 Last step: allowed.	Останній крок: дозволено.
 Last step: set aside.	Останній крок: відкладено.
 This picture cannot be shown now. Play the video instead.	Зараз цей кадр не можна показати. Відтворіть відео.
 Watch the video and tick the box first.	Спершу перегляньте відео й поставте позначку.
 Enter the day when this video was made.	Вкажіть день, коли знято це відео.
 Allowed. The album adds the video with its import.	Дозволено. Альбом додасть відео разом з його імпортом.
-Set aside. It stays out of the album.	Відкладено. До альбому не потрапить.
+Set aside. It stays out of the album, and its files are deleted after 30 days.	Відкладено. До альбому не потрапить, а його файли буде видалено через 30 днів.
 Step undone. The video waits again.	Крок скасовано. Відео знову чекає.
 Allowed a held video	Дозволено затримане відео
 Set a held video aside	Відкладено затримане відео

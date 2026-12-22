@@ -5142,6 +5142,7 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
   live=server.store.site_settings();server.uploads.set_members(live['members'],live['site']['sourceLanguage'])
  server.admin=Admin(server.store,admin_password_file);server.backup=Backup(server.store);server.store.backup=server.backup
  if uploads:
+  server.uploads.videos.unlink=lambda idents:server.backup.unlink_or_defer(server.uploads,idents)
   try:from .import_update import Checks
   except ImportError:from import_update import Checks
   server.backup.album_id()

@@ -4,13 +4,14 @@ from contextlib import closing
 import io
 import json
 import os
+from pathlib import Path
 import time
 import unittest
 from unittest.mock import patch
 
 from PIL import Image
 
-from hosting import ffmpeg_tools, video_frames, videos
+from hosting import ffmpeg_tools, video_frames, video_review, videos
 from test_video_copies import generate
 from test_videos_base import VideoAlbum
 
@@ -131,6 +132,59 @@ class DecisionTests(Reviewing):
         self.store.videos.expire()
         self.assertEqual((self.state(allowed)[0], self.row(unseen)), ('ready', None))
 
+    def files(self, video):
+        return [path.name for path in (self.root / 'uploads').rglob(f'*{video}*')]
+
+    def later(self, days):
+        """Move every decision into the past."""
+        self.change("UPDATE video_files SET details=json_set(details,'$.held.at',json_extract(details,'$.held.at')-?) WHERE json_extract(details,'$.held.at')>0", int(days * 86400))
+
+    def test_a_video_set_aside_goes_after_thirty_days_and_no_other(self):
+        aside, allowed, waiting = self.held(**PRIVATE, lat=.5), self.held('v-2'), self.held('v-3', 'document')
+        for video in (aside, allowed, waiting):
+            (self.root / f'uploads/originals/{video}.mp4').write_bytes(b'original')
+        self.change("INSERT OR REPLACE INTO upload_hints VALUES(?,'asset-1','1','2026-07-04T20:30:00',.5,-30.5)", aside)
+        self.decide('dismiss', aside)
+        step = self.waiting()['last']['step']
+        self.decide('allow', allowed)
+        others = self.state(waiting)
+        self.later(29.9)
+        self.store.videos.expire()
+        self.assertEqual((self.state(aside)[0], len(self.files(aside))), ('dismissed', 5))
+        self.later(.2)
+        self.store.videos.expire()
+        self.assertEqual((self.state(aside), self.files(aside)), (('removed', {}), []))
+        with closing(self.store.connect()) as db:
+            self.assertEqual(tuple(db.execute('SELECT asset,taken,lat,lon FROM upload_hints WHERE file=?', (aside,)).fetchone()), ('asset-1', None, None, None))
+        self.assertEqual((self.state(allowed)[0], len(self.files(allowed)), self.state(waiting), len(self.files(waiting))), ('ready', 5, others, 5))
+        self.assertEqual(self.admin('/api/admin/held/undo', {'batch': step})[0], 404)
+        self.assertEqual(self.as_admin(f'/api/admin/upload-media/{aside}/play')[0], 404)
+        again = self.start(b'v-1' * 50, client='v-9')[1]
+        self.assertEqual((again['state'], self.state(again['video'])[0]), ('received', 'removed'), 'it stays out')
+        self.assertEqual(self.waiting()['last']['allowed'], 1)
+        page = (Path(__file__).parent / 'dist/admin-videos.js').read_text(encoding='utf-8')
+        self.assertEqual(page.count(f'are deleted after {video_review.ASIDE_DAYS} days.'), 2, 'the page says so')
+
+    def test_a_video_that_came_back_from_its_step_has_its_time_again(self):
+        video = self.held()
+        self.decide('dismiss', video)
+        self.later(29)
+        self.admin('/api/admin/held/undo', {'batch': self.waiting()['last']['step']})
+        self.decide('dismiss', video)
+        self.later(2)
+        self.store.videos.expire()
+        self.assertEqual((self.state(video)[0], len(self.files(video))), ('dismissed', 4))
+
+    def test_a_stop_before_the_files_are_gone_is_made_up_at_the_next_start(self):
+        video = self.held()
+        self.decide('dismiss', video)
+        self.later(31)
+        with patch.object(self.store.videos, 'unlink'):
+            self.store.videos.expire()
+        self.assertEqual((self.state(video)[0], len(self.files(video))), ('removed', 4))
+        self.restart()
+        self.assertEqual(self.files(video), [])
+
     def test_a_discarded_import_takes_its_videos_and_gives_them_back(self):
         videos_ = [self.held(**PRIVATE), self.held('v-2', 'document'), self.held('v-3', 'ready')]
         self.change('INSERT INTO import_runs(token,source,library,started) VALUES(?,?,?,?)', 'a' * 64, 'apple-photos', 'LIB-1', 1)
@@ -141,6 +195,7 @@ class DecisionTests(Reviewing):
         self.assertEqual(status, 200, done)
         self.assertEqual([self.state(video)[0] for video in videos_], ['dismissed'] * 3)
         self.assertEqual(self.waiting()['last']['step'], done['heldBatch'])
+        self.assertTrue(all(abs(self.state(video)[1]['held']['at'] - time.time()) < 60 for video in videos_), 'their thirty days begin now')
         self.assertEqual(self.admin('/api/admin/held/undo', {'batch': done['heldBatch']})[1]['returned'], 3)
         self.assertEqual([self.state(video)[0] for video in videos_], ['similar', 'document', 'similar'], 'a person decides about the one that was ready')
         with closing(self.store.connect()) as db:
