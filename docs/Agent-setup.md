@@ -78,7 +78,8 @@ Open the loopback address printed by the program. Try an event, switch between E
 ```
 
   (Append `--manual-readers` only if the owner declines the ~660 MB model downloads and wants base image packages alone. After installing Tesseract or ffmpeg later, rerun `setup_readers.py` and restart the album.)
-- Create the private config **only if missing**. In a POSIX shell use `test -e config/family.json || cp config/family.example.json config/family.json`. In PowerShell use `if (!(Test-Path config/family.json)) { Copy-Item config/family.example.json config/family.json }`.
+- A new album can start without a settings file: it is called "Our Days" and has no people or homes until they are added on the admin page. Ask the owner whether to prepare the file. If not, start without `--family`.
+- Otherwise create the private config **only if missing**. In a POSIX shell use `test -e config/family.json || cp config/family.example.json config/family.json`. In PowerShell use `if (!(Test-Path config/family.json)) { Copy-Item config/family.example.json config/family.json }`.
 - Help the owner complete [the configuration](../album/config/README.md) locally. Replace sample people, aliases and sample homes. Keep member IDs stable. Use English as the source language with optional Ukrainian labels. Home locations and dates affect event grouping. Keep these private. Prefer an unsynced config outside the checkout for ongoing use. If using the default ignored location, check `git check-ignore config/family.json` before using real data. The standard launcher builds the pages in the data directory. Never generate tracked pages from a household config.
 
 ```sh

@@ -62,6 +62,12 @@ def _labels(value, where, languages, source):
     return dict(value)
 
 
+def new_album():
+    """The settings of a new album whose family has written no settings file. People and homes are added on the admin page."""
+    return {'site': {'title': {'en': 'Our Days', 'uk': 'Наші дні'}, 'caption': {'en': 'Family album', 'uk': 'Сімейний альбом'},
+                     'sourceLanguage': 'en', 'languages': ['en', 'uk']}, 'members': [], 'homes': []}
+
+
 class Config:
     def __init__(self, data):
         _need(isinstance(data, dict), 'the settings file must hold one JSON object')

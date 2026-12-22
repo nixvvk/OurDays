@@ -4,7 +4,8 @@ SETUP.md walks through it.
 Run it with the Python of SETUP.md, step 1 (`.venv/bin/python`), which has the packages the album needs:
 
     .venv/bin/python home_album.py                       start the album; the first start makes it and asks for an administrator
-    .venv/bin/python home_album.py --family FILE         your family settings (default: config/family.json)
+    .venv/bin/python home_album.py --family FILE         your family settings (default: config/family.json when it
+                                                         exists, then the album's own copy; a new album needs none)
     .venv/bin/python home_album.py --folder DIR          where the album is kept (default: OurDaysAlbum in your home folder)
     .venv/bin/python home_album.py --port 8770
     .venv/bin/python home_album.py --https               enable HTTPS and print the public CA fingerprint
@@ -27,6 +28,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import local_album as local
 
+SETTINGS = ROOT / 'config/family.json'
 PORT = 8770
 FOLDER = Path.home() / 'OurDaysAlbum'
 HOME_NETWORKS = [ipaddress.ip_network(n) for n in ('127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '::1/128', 'fc00::/7', 'fe80::/10')]
@@ -129,12 +131,25 @@ def home_handler(base, client_check=home_address):
     return Home
 
 
+def settings_source(folder, given=None):
+    """The settings file this start uses: the one named, config/family.json, or the copy the album kept from an earlier
+    start. None: a new album without a settings file. An existing album never falls back to empty settings."""
+    if given is not None: return Path(given)
+    # A link to a file that is gone counts as present: the start then says so, and does not begin with an empty family.
+    for path in (SETTINGS, Path(folder) / 'family.json'):
+        if os.path.lexists(path): return path
+    if (Path(folder) / 'album.sqlite3').exists():
+        raise SystemExit(f'{folder} holds an album without its family.json. Start it with --family FILE (a backup keeps the file in private/family.json).')
+    return None
+
+
 def family_for_home(source, folder, address, prepare=None, *, explicit=False):
     """The family's settings as this album uses them: the same file with this computer's address as the album's
     address. Kept in the album folder, outside anything a browser can download, and readable by its owner only."""
-    try: raw = json.loads(Path(source).read_text(encoding='utf-8-sig'))     # with or without the mark some Windows editors put first
+    import album_config
+    try: raw = json.loads(Path(source).read_text(encoding='utf-8-sig')) if source else album_config.new_album()     # with or without the mark some Windows editors put first
     except UnicodeDecodeError: raise SystemExit(f'{source}: save it as UTF-8 text (in Notepad: Save as, Encoding: UTF-8)')
-    except FileNotFoundError: raise SystemExit(f'{source}: not found.\nCopy config/family.example.json to config/family.json, put your family in it (SETUP.md, step 2) and start again.')
+    except FileNotFoundError: raise SystemExit(f'{source}: not found.\nCopy config/family.example.json to config/family.json, put your family in it (SETUP.md, step 2) and start again. A new album also starts without --family.')
     except json.JSONDecodeError as e: raise SystemExit(f'{source}: not valid JSON ({e})')
     if not isinstance(raw, dict): raise SystemExit(f'{source}: expected a family settings file (config/README.md)')
     server = raw.get('server') if isinstance(raw.get('server'), dict) else {}
@@ -146,7 +161,6 @@ def family_for_home(source, folder, address, prepare=None, *, explicit=False):
         aliases = aliases + [server['host'].split(':')[0]]
     raw['server'] = {'url': address, 'host': address.split('//')[-1],
                      'otherHosts': sorted({h.lower() for h in aliases} - {urlsplit(address).hostname})}
-    import album_config
     target = Path(folder) / 'family.json'; draft = Path(folder) / 'family.json.new'
     draft.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding='utf-8'); os.chmod(draft, 0o600)
     try: settings = album_config.load(draft)
@@ -220,7 +234,7 @@ def select_catalog(web, db, catalog):
 
 def build(folder, family, port=None, address=None, this_computer_only=False, client_check=home_address, document_check=None, https=False, renew_https=False, catalog=None, rehearsal=False, proxy_url=None, cert_file=None, key_file=None):
     """Make or open the album in `folder` for the family in `family` and return (server, facts). The server is ready but
-    not yet serving: call serve_forever()."""
+    not yet serving: call serve_forever(). `family` None: see settings_source."""
     from hosting import shared_edits, uploads
     folder = Path(folder); web = folder / 'web'; db = folder / 'album.sqlite3'
     first_start = not db.exists()
@@ -230,6 +244,7 @@ def build(folder, family, port=None, address=None, this_computer_only=False, cli
     if folder.exists() and first_start and any(folder.iterdir()) and not interrupted_setup(folder):
         raise SystemExit(f'{folder} already holds other files. Choose an empty folder for the album, or a new name: it is made for you.')
     shared_edits.check_compatible(db)  # before rebuilding pages or replacing settings
+    family = settings_source(folder, family)
     explicit = bool(address or proxy_url)
     try:
         port = listener_port(port, address, https)
@@ -333,7 +348,7 @@ def main():
     p = argparse.ArgumentParser(description='The album for your own family, on a computer at home. See SETUP.md.')
     p.add_argument('command', nargs='?', choices=['add-admin'], help='add-admin NAME: add an administrator or set a new password')
     p.add_argument('name', nargs='?')
-    p.add_argument('--family', default=str(ROOT / 'config/family.json'), help='your family settings file (default: config/family.json)')
+    p.add_argument('--family', help='your family settings file (default: config/family.json, then the copy in the album folder; a new album needs none)')
     p.add_argument('--folder', default=str(FOLDER), help=f'where the album is kept (default: {FOLDER})')
     p.add_argument('--catalog', help='recorded /assets/ catalog path for a restored album')
     p.add_argument('--port', type=int)
@@ -362,7 +377,7 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     import readers
     readers.activate()
-    try: server, facts = build(folder, Path(a.family).expanduser(), a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https, catalog=a.catalog, proxy_url=a.proxy_url, cert_file=a.cert_file, key_file=a.key_file)
+    try: server, facts = build(folder, Path(a.family).expanduser() if a.family is not None else None, a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https, catalog=a.catalog, proxy_url=a.proxy_url, cert_file=a.cert_file, key_file=a.key_file)
     except OSError as e:
         if e.errno == 13:
             sys.exit('This account cannot bind the port. Use --proxy-url https://photos.example.org '
@@ -394,7 +409,7 @@ def main():
         if a.proxy_url: print(f"  Open it on any device at home:   {address}/")
         elif facts['homeNetwork']: print(f"  Open it on any device at home:   {address}/\n  On this computer:                {facts['here']}/")
         else: print(f"  Open it on this computer:        {facts['here']}/\n  It answers this computer only" + ('.' if a.this_computer_only else ': no home network was found.'))
-        print(f"  Family:                          {', '.join(facts['members'])}")
+        print(f"  Family:                          {', '.join(facts['members']) or 'nobody yet: add people on the admin page'}")
         print(f"  Photos:                          {facts['photos']} in {facts['events']} events; {facts['waiting']} waiting on the admin page")
         print(f"  Add photos with the app:         connect the Our Days app to {facts['numbers'] if address.startswith('http://') else address}")
         print(f"  Add photos in a browser:         {address}/upload.html")

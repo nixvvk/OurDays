@@ -92,7 +92,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     create = sub.add_parser("install", help="create a new private album and start it at sign-in")
-    create.add_argument("--family", type=Path, default=SOURCE / "album/config/family.json")
+    create.add_argument("--family", type=Path, help="family settings file (default: album/config/family.json when it exists)")
     create.add_argument("--folder", type=Path, default=Path.home() / "OurDaysAlbum")
     create.add_argument("--port", type=int, help="local listener port (default 8770 or the direct HTTPS port)")
     create.add_argument("--proxy-url", help="family HTTPS address on this computer’s reverse proxy")
@@ -124,7 +124,10 @@ def main():
     if args.action == "install":
         config = listener(args, parser)
         from functools import partial
-        install(root, config, args.family.expanduser(), args.boot,
+        family = args.family.expanduser() if args.family is not None else SOURCE / "album/config/family.json"
+        if args.family is None and not os.path.lexists(family):
+            family = None  # a new album with built-in settings
+        install(root, config, family, args.boot,
                 prepare=partial(stage, manual_readers=args.manual_readers))
     else:
         with exclusive(root):
