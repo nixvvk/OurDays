@@ -198,6 +198,14 @@ Saves a change to one event. The id is percent-decoded. An old id that the archi
 - It returns `{"events": [...]}` across years, restricted to trips with visible photos. It uses the year response rules for hidden photos, rotations, covers and stacks.
 - The response uses HTTP 200 on success or 503 if the library cannot be read.
 
+### GET /api/on-this-day
+
+- Who: anyone. Needs uploads. `?date=YYYY-MM-DD` is required: the device sends its own date, because the server can be in another time zone.
+- Response: `{"date", "near", "events": [<event>, ...]}`, newest first, at most 24 events. Each event follows the rules of the year response, without `hiddenPhotos`, and has only the photos of that day and `yearsAgo` (1 or more). Its cover is one of those photos.
+- When no visible photo has that day, the answer looks three days before and after and sets `near: true`. When there is still nothing, `events` is empty.
+- Photos without an exact day, removed events and trips that wait for a decision are left out. A photo from 29 February also counts on 28 February when this year has no 29th.
+- Codes: `200`; `400` for anything that is not a full date; `503` for any other failure.
+
 ### GET /api/library/year/<yyyy>
 
 - Who: anyone. Needs uploads. The year is four digits or `unknown`. Follow the catalog URL. For example, `/api/library/year/unknown` is the final section. Its events have `"datePrecision":"unknown"` and empty start, end and photo date strings. Year-only events come last in their own year. Their dates use four digits such as `"1975"` with `"datePrecision":"year"`. The photos carry the same precision. Skip both kinds when computing days or anniversaries.

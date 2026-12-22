@@ -97,7 +97,7 @@ function render(){
  $('#reset-filters')?.addEventListener('click',resetFilters);
  $('#download-favourites')?.addEventListener('click',e=>downloadSet(list.flatMap(shownPhotos),`Favourites ${yearLabel(state.year)}`,e.currentTarget));
  document.querySelectorAll('[data-event]').forEach(b=>b.onclick=()=>openEvent(b.dataset.event));
- applyMode();observeImages();
+ window.OnThisDay?.render();applyMode();observeImages();
 }
 function groupSummaryText(chosen){
  const groups=FamilyFilter.nonEmptyGroups();
@@ -555,6 +555,12 @@ if(familyHighlights){
  window.addEventListener('focus',loadFamilyHighlights);
  loadFamilyHighlights();
 }
+// Earlier years on this day. A card opens its event in the event's own year, at that day.
+window.OnThisDay?.start({visible:e=>AlbumCore.visible(e,state.family,'all',state.match,activePrefs()),title:e=>e.titleSource==='person'||e.titleUk?Locale.eventTitle(e):AlbumCore.cardTitle(Locale.eventTitle(e),String(e.start||'').slice(0,4),monthNames()).title,lang:Locale.lang,image:imageHTML,observe:observeImages,open:async(e,photo)=>{
+ Object.assign(state,{place:'all',query:'',kind:'all',fav:false,mode:'album'});$('#search').value='';updateKindButtons();
+ const year=String(e.start||'').slice(0,4);if(state.year!==year||!state.events.length)await changeYear(year);else render();
+ openEvent(e.id);$('#event-content').querySelector(`[data-photo="${cssAttr(photo)}"]`)?.scrollIntoView({block:'center'});
+}});
 // A signed-in administrator sees on the admin link how much waits there. Everyone else gets no mark.
 fetch('/api/admin/session',{cache:'no-store',credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(s=>{
  const link=document.querySelector('.private');if(!s||!s.authenticated||!s.waiting||!link)return;

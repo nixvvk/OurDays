@@ -3,7 +3,7 @@ title: TV page and Samsung launcher
 summary: What the read-only TV page shows, how the remote works, what never appears there, and how the Samsung launcher connects a TV to the home album.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/tv.html, album/dist/tv.js, album/dist/highlight-player.js, album/dist/highlight-player.css, album/dist/tv.css, album/dist/theme-tv.css, album/tv_preview.py, tv/index.html, tv/launch.js, tv/launch.css, tv/config.xml, tv/README.md, scripts/stage-tv.py, scripts/test-tv-stage.py, scripts/test-tv-launch.cjs, scripts/check-tv-browser.py, album/test_tv.cjs, album/test_theme_tokens.cjs, album/test_tv_themes.cjs, docs/TV-platforms.md, docs/TV-testing.md, docs/guides/build-a-tv-app.md]
+sources: [album/dist/tv.html, album/dist/tv.js, album/dist/on-this-day.js, album/dist/highlight-player.js, album/dist/highlight-player.css, album/dist/tv.css, album/dist/theme-tv.css, album/tv_preview.py, tv/index.html, tv/launch.js, tv/launch.css, tv/config.xml, tv/README.md, scripts/stage-tv.py, scripts/test-tv-stage.py, scripts/test-tv-launch.cjs, scripts/check-tv-browser.py, album/test_tv.cjs, album/test_theme_tokens.cjs, album/test_tv_themes.cjs, docs/TV-platforms.md, docs/TV-testing.md, docs/guides/build-a-tv-app.md]
 verified: cff8d0b
 ---
 
@@ -44,6 +44,7 @@ The page reads data and media from the album origin. JSON requests use `cache: '
 | each year's address (`/api/library/year/YYYY` or `/api/library/year/unknown`) | The events of a year. Up to three years load at the same time. |
 | `/api/album-edits` | The latest edits: titles, hidden photos, removed events. One snapshot is applied to every year. |
 | `/api/settings` | The album name, family members and their library names, so a settings change shows after "Refresh". |
+| `/api/on-this-day?date=YYYY-MM-DD` | Photos from this day in earlier years. The page asks again after midnight. |
 | `/api/highlights` and `/api/highlights/<id>` | The approved list and the current family version of the chosen show. An open TV watches for changes and stops a show withdrawn by an administrator. |
 | `/api/highlights/<id>/audio/<track>` | Music for that show. A player can request part of a track. |
 | photo addresses in the data | Covers use the preview, then the thumbnail, then the full image; slides use the full image. |
@@ -71,6 +72,7 @@ The page has two screens. The browse screen has the filter row, the year row, an
 - Filter row: "↻ Refresh", "All events", "Trips", "Everyone", one button per non-empty people group, the mode button and the language button. Down on a group shows a row with its people; Up or Back returns to the groups, and Down goes on to the years.
 - Year row: "★ Surprise me", "All years", then one button per year, with the unknown-year section (`unknown`, labelled from `site.oldPhotosTitle` or "Old photos") always last. Events with only a year show the year alone without a day, and events with no date omit the date from cards, captions and title cards.
 - Highlights shows approved selections with visible photos. Each keeps its own people and dates when you change the event filters.
+- The first card in that row is "On this day", or "Around this day" when only the three days before and after have photos. It names the years and follows the people filter. OK plays the photos of that day from every year, newest first, and returns to the card. Without highlights the row is called "Memories".
 - A status line says what is shown, for example the period, the number of events and photos, and the people selected. An empty result says "No matching events. Try another year or choose Everyone."
 - A hint bar shows the keys that work in the current zone.
 
@@ -179,7 +181,7 @@ The widget asks for two privileges: `internet` and `tv.inputdevice`. Background 
 |---|---|
 | Page | `album/dist/tv.html`, `album/dist/tv.css`, `album/dist/theme-tv.css`, `album/dist/tv.js` |
 | Pure logic | `tv.js` exports `visibleEvents`, `moveInGrid`, `dateRange`, `keyName` (as `TvCore`) |
-| Screens and keys | `tv.js`: `browseKey`, `playerKey`, `play`, `show`, `surprise`, `changeFilter`, `start`, `resume` |
+| Screens and keys | `tv.js`: `browseKey`, `playerKey`, `play`, `show`, `surprise`, `changeFilter`, `memoryCard`, `start`, `resume` |
 | Launcher | `tv/index.html`, `tv/launch.js`, `tv/launch.css`, `tv/config.xml` |
 | Staging | `scripts/stage-tv.py`: `album_origin`, `stage`, `unsigned` |
 | Desktop preview | `album/tv_preview.py` |

@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The album shows this day in earlier years
+- **What:** The first page shows a row of cards with events from the same day in earlier years, and the TV has a card that plays them. When the day has none, they look three days before and after. The people filter applies, and hidden photos stay out.
+- **Why:** A family has a reason to open the album on an ordinary day.
+- **Checked:** All album, page, service, installer and reader tests on the exact combined result on a Mac, and the scan for private data. The demo album in a browser at desktop, phone and TV size, in English and Ukrainian. Speed with 50,000 made-up photos: 0.011 seconds. **Not checked:** A real TV and a real phone.
+- **Requested by:** maintainer. **Done by:** Claude. Nobody else reviewed it.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Administrators stay signed in through a restart
 - **What:** A sign-in lasts 12 hours, also when the album restarts. A sign-out, a new password, a removed account and a restored backup end it. "Is everything ready?" reminds 30 days before the certificate of the album ends.
 - **Why:** Every restart signed all administrators out, and an expired certificate cut a family off without a warning.

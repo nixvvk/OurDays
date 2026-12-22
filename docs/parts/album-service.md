@@ -263,7 +263,7 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Tests that cover it
 
-From `album/`: `python3 -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_setup_code test_sign_ins test_https_client test_config`.
+From `album/`: `python3 -m unittest test_shared_edits test_admin test_uploads test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config`.
 
 - `test_shared_edits.py`: schema steps and refusal of a newer database, event saves and versions, health, the certificate route.
 - `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, backup and restore, favourites, downloads, originals, focus points, archive fold.

@@ -221,6 +221,16 @@ def measure_size(count, *, no_ocr=False):
                     assert f.result()[0] == 200
             tv_all_years_s = time.perf_counter() - t0
 
+            # This day in earlier years, for the album's first page and the TV: a day that has photos, in a year when
+            # the answer is not kept in memory, so every request does the whole search.
+            memory_day = f"2100-{first_photo['date'][5:10]}"
+            memory_times = []
+            for _ in range(5):
+                s0 = time.perf_counter()
+                st, _, memory_raw = req(port, 'GET', f'/api/on-this-day?date={memory_day}')
+                assert st == 200 and json.loads(memory_raw)['events'], st
+                memory_times.append(time.perf_counter() - s0)
+
             # 4. Admin page overview (cold + warm parallel fetches from admin.js).
             st, hdrs, _ = req(port, 'POST', '/api/admin/login',
                               body=json.dumps({'name': 'bench', 'password': 'bench-password-123'}).encode(),
@@ -290,6 +300,7 @@ def measure_size(count, *, no_ocr=False):
                 'seed_s': round(seed_s, 2), 'startup_s': round(startup_s, 3),
                 'one_more_photos': one_more,
                 'open_year_cold_s': round(year_times[0], 3), 'open_year_s': round(statistics.median(year_times), 3),
+                'on_this_day_s': round(statistics.median(memory_times), 3), 'on_this_day_kb': round(len(memory_raw) / 1024, 1),
                 'tv_first_picture_s': round(tv_first_s, 3), 'tv_all_years_s': round(tv_all_years_s, 3),
                 'admin_page_s': round(admin_page_s, 3), 'admin_page_warm_s': round(admin_page_warm_s, 3),
                 'admin_breakdown_s': admin_breakdown,
@@ -304,14 +315,14 @@ def measure_size(count, *, no_ocr=False):
 
 def format_table(rows):
     headers = ['Photos', 'One more: shapes / texture / gradient (total)', 'Open a year (med)',
-               'TV first picture', 'TV All years', 'Admin overview (cold / warm)', 'Backup (initial / incremental)']
+               'TV first picture', 'TV All years', 'On this day', 'Admin overview (cold / warm)', 'Backup (initial / incremental)']
     lines = ['| ' + ' | '.join(headers) + ' |', '| ' + ' | '.join(['---'] * len(headers)) + ' |']
     for r in rows:
         om = r['one_more_photos']
         lines.append('| ' + ' | '.join([
             f"{r['photos']:,}",
             f"{om['shapes']['total_s']:.3f}s / {om['texture']['total_s']:.3f}s / {om['gradient']['total_s']:.3f}s",
-            f"{r['open_year_s']:.3f}s", f"{r['tv_first_picture_s']:.3f}s", f"{r['tv_all_years_s']:.3f}s",
+            f"{r['open_year_s']:.3f}s", f"{r['tv_first_picture_s']:.3f}s", f"{r['tv_all_years_s']:.3f}s", f"{r['on_this_day_s']:.3f}s",
             f"{r['admin_page_s']:.3f}s / {r['admin_page_warm_s']:.3f}s",
             f"{r['backup_initial_s']:.2f}s / {r['backup_incremental_s']:.2f}s",
         ]) + ' |')

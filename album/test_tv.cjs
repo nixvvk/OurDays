@@ -21,6 +21,18 @@ test('shared edit can hide a photo the year data still lists',()=>{
  const shown=visibleEvents([{id:'a',start:'2026-01-01',photos:[photo('a1'),photo('a2')]}],{a:{hiddenPhotos:['a1']}});
  assert.deepStrictEqual(shown[0].photos.map(p=>p.id),['a2']);
 });
+test('the card of this day follows the people filter and names the years of its photos',()=>{
+ const {memoryCard}=require('./dist/tv.js'),shot=(id,date,people=[])=>({...photo(id),date,people});
+ const events=['2025','2022','2020','2018'].map((y,i)=>({id:y,start:y+'-12-20',cover:'c'+i,photos:[shot('c'+i,y+'-12-24T10:00:00')]}));
+ const [card]=memoryCard({near:false,events},{mode:'any'},false);
+ assert.equal(card.title,'On this day');assert.equal(card.line,'2025 · 2022 · 2020 …');
+ assert.deepEqual(card.events.map(e=>e.id),['2025','2022','2020','2018']);
+ // Around New Year the photo's own year counts, not the year of the anniversary.
+ const [around]=memoryCard({near:true,events:[{id:'n',start:'2020-12-30',photos:[shot('n','2020-12-30T10:00:00')]}]},{mode:'any'},true);
+ assert.equal(around.title,'Приблизно цими днями');assert.equal(around.line,'2020');
+ assert.deepEqual(memoryCard({near:false,events},{people:['nobody'],mode:'any'},false),[]);
+ assert.deepEqual(memoryCard(null,{mode:'any'},false),[]);
+});
 test('pending short trips stay off both TV views',()=>{
  const e={id:'stop',start:'2025-01-03',kind:'trip',shortTrip:true,photos:[photo('x')]};
  for(const trips of [true,false]){
