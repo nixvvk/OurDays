@@ -30,7 +30,7 @@ const HeldVideos=(()=>{
   if(node.hidden)return node.replaceChildren();
   $('#admin-held').hidden=false;           // renderHeld hides it when no photo waits
   const pages=total>page?`<p class="held-pages"><button type="button" class="text-button" data-video-page="${offset-page}" ${offset?'':'disabled'}>Попередні відео</button> ${offset+1}–${offset+videos.length} з ${total} <button type="button" class="text-button" data-video-page="${offset+page}" ${offset+page<total?'':'disabled'}>Наступні відео</button></p>`:'';
-  node.innerHTML=`<h3>Відео для перевірки (${total})</h3><p class="muted">Альбом перевіряє кадри кожного відео, але не звук. Перегляньте відео, перш ніж дозволити його.</p>${
+  node.innerHTML=`<h3>Відео для перевірки (${total})</h3><p class="muted">Альбом перевіряє кадри кожного відео, але не звук. Перегляньте відео, перш ніж дозволити його. Файли відкладеного відео буде видалено через 30 днів. До того крок можна скасувати.</p>${
    last?`<p><small>${last.allowed?'Останній крок: дозволено.':'Останній крок: відкладено.'}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">Скасувати</button></p>`:''}
    <div class="admin-grid held-video-grid">${videos.map(card).join('')}</div>${pages}`;
  }
@@ -60,7 +60,7 @@ const HeldVideos=(()=>{
   }
   await heldRun(async()=>{
    await api('/api/admin/videos/decide',{video:video.id,action,...(action==='allow'?{privacyChecked:checked,...(date?{date}:{})}:{})});
-   toast(action==='allow'?'Дозволено. Альбом додасть відео разом з його імпортом.':'Відкладено. До альбому не потрапить.');
+   toast(action==='allow'?'Дозволено. Альбом додасть відео разом з його імпортом.':'Відкладено. До альбому не потрапить, а його файли буде видалено через 30 днів.');
    await load();
   });
  }

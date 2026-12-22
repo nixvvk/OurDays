@@ -403,7 +403,7 @@ class Backup:
     # Only the copy is marked. Its first startup after recovery consumes
     # the marker atomically, even when restoring the same old backup again.
     copy.execute("INSERT OR REPLACE INTO settings VALUES('restore.pending','true',?)",(now(),))
-    self._music_removed=set()
+    self._music_removed=set();self._expired=set()
     if copy.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='music_track'").fetchone():
      required['uploads/music']={ident+'.'+ext for ident,ext in copy.execute('SELECT id,format FROM music_track')}
      if required['uploads/music'] and not getattr(self.store,'uploads',None):raise ValueError(MISSING_SOURCE)
@@ -421,7 +421,7 @@ class Backup:
      except ImportError:import videos
      videos.forget_unfinished(copy)
      files,gone,found=videos.backup_files(copy)
-     deleted|=gone;self._videos=found['count']
+     self._expired=videos.removed_ids(copy);deleted|=gone|self._expired;self._videos=found['count']
      for name in files:required[name]|=files[name]
      uploads_obj=getattr(self.store,'uploads',None)
      img_root=(uploads_obj.root/'images') if uploads_obj else None
@@ -531,8 +531,9 @@ class Backup:
     if unexplained and not removals:
      result['heldRemovals']+=len(unexplained)
      raise ValueError('An album file is missing. Check the source before backing up again')
-    if extra and len(extra)>max(20,len(there)//20) and not removals:
-     result['heldRemovals']+=len(extra)
+    asked=[f for f in extra if not name.startswith('uploads/') or f[:32] not in self._expired]
+    if len(asked)>max(20,len(there)//20) and not removals:
+     result['heldRemovals']+=len(asked)
      raise ValueError('Check pending removals before completing the backup')
     plan.append((source,root/name,todo,extra,have,len(there)))
    if missing_count:
