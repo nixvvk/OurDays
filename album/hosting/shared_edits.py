@@ -2397,9 +2397,9 @@ class Admin:
   self.highlight_changes=HighlightChanges()
   self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self._hidden_lock=threading.RLock();self.cache_key=None;self.cache=frozenset();self.live_photos=frozenset();self.actor=threading.local()
   self._projection_lock=threading.RLock();self._projection_stamp=None;self._projection_bytes={}
-  try:from . import setup_code
-  except ImportError:import setup_code
-  self.setup=setup_code.SetupCode(self,now)
+  try:from . import setup_code,sign_ins
+  except ImportError:import setup_code,sign_ins
+  self.setup=setup_code.SetupCode(self,now);self.sign_ins=sign_ins.SignIns(store,ADMIN_SESSION_SECONDS)
   self.people=PeopleReview(self)
   self.turns=photo_turns.Review(self)
   self.privacy_scan=privacy_scan.Scan(self)
@@ -2461,6 +2461,7 @@ class Admin:
  def drop_sessions(self,name=None,keep=''):
   kept=hashlib.sha256(keep.encode()).hexdigest() if keep else None
   with self.lock:self.sessions={k:v for k,v in self.sessions.items() if k==kept or (name is not None and v[1]!=name)}
+  self.sign_ins.end_all(None if name is None else person_key(name),keep)
  def add_account(self,name,password,current):
   """Add an administrator. Asks for the acting administrator's own password again. The first account replaces the
   shared setup password: from then on everyone signs in by name."""
@@ -2531,7 +2532,9 @@ class Admin:
   rows=[]
   def add(key,state,**facts):rows.append({'id':key,'state':state,**facts})
   add('signIn','done' if self.configured() else 'needs')
-  add('secure',secure)
+  ends=getattr(self,'certificate_ends',None)      # only of a certificate that the album itself serves
+  if secure=='done' and ends is not None and ends-time.time()<=30*86400:add('secure','needs',expires=datetime.datetime.fromtimestamp(ends,datetime.timezone.utc).isoformat())
+  else:add('secure',secure)
   uploads=getattr(self.store,'uploads',None)
   paths=[Path(self.store.db).parent]
   if uploads:paths.append(uploads.root)
@@ -2751,20 +2754,25 @@ class Admin:
   with contextlib.closing(self.store.connect()) as db,db:db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),action,photo,event,kind,getattr(self.actor,'name','') or ''))
  def login(self,password,name=None):
   if not self.configured():raise RuntimeError('Administrator sign-in is not set up yet. Ask the person who installed the album to create an administrator.')
-  return self.open_session(self.verify(name,password))
- def open_session(self,who):
+  account=self.sign_ins.account(person_key(name)) if isinstance(name,str) else None
+  return self.open_session(self.verify(name,password),account)
+ def open_session(self,who,account=None):
+  """Named sign-ins are kept through a restart (sign_ins.py). One with the shared setup password is not."""
   token=secrets.token_urlsafe(32)
-  with self.lock:
-   moment=time.monotonic();self.sessions={k:v for k,v in self.sessions.items() if v[0]>moment};self.sessions[hashlib.sha256(token.encode()).hexdigest()]=(moment+ADMIN_SESSION_SECONDS,who)
+  if who:self.sign_ins.add(token,person_key(who),account or self.sign_ins.account(person_key(who)))
+  else:
+   with self.lock:
+    moment=time.monotonic();self.sessions={k:v for k,v in self.sessions.items() if v[0]>moment};self.sessions[hashlib.sha256(token.encode()).hexdigest()]=(moment+ADMIN_SESSION_SECONDS,who)
   self.actor.name=who;self.log('login');return token
  def who(self,token):
   """The signed-in administrator's name ('' for the shared setup password), or None when not signed in."""
   if not token:return None
   with self.lock:expires,name=self.sessions.get(hashlib.sha256(token.encode()).hexdigest(),(0,''))
-  return name if expires>time.monotonic() else None
+  return name if expires>time.monotonic() else self.sign_ins.who(token)
  def valid(self,token):return self.who(token) is not None
  def logout(self,token):
   with self.lock:self.sessions.pop(hashlib.sha256((token or '').encode()).hexdigest(),None)
+  self.sign_ins.end(token)
   self.log('logout')
  def fingerprint(self,current=None,scope=None):
   # Capture the catalogue key before the transaction. Writers compare the

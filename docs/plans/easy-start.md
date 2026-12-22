@@ -15,6 +15,18 @@ verified: 68b8a48
 
 **Built:** a start without a settings file, the first administrator by a one-time code, and the welcome page. See [setup](../flows/setup.md), [the album service](../parts/album-service.md) and [the admin page](../parts/admin-page.md).
 
+### Sign-ins and the certificate reminder
+
+**Built.** Two small things that made a new family sign in again or lose the connection:
+
+- **Sign-ins last through a restart.** They are in a file of their own beside the database, `<database>.sign-ins.sqlite3`, not in the database. So the database version stays 17, and a family that tries this release can go back without a backup.
+  - One row is one sign-in: a hash of the token, the account, a proof made from the stored password hash, the start and the end 12 hours later.
+  - A sign-out, a new password, a removed account and a restored backup end it.
+  - The file is never in a backup. When it is missing, damaged or locked, the album starts and people sign in again. It never lets anybody in.
+- **A reminder 30 days before the certificate ends.** "Is everything ready?" gets the date in an extra field, `expires`, which older pages ignore. It covers only a certificate that the album itself serves, not one of a proxy.
+
+See [the data model](../reference/data-model.md) and [the HTTP API](../reference/http-api.md).
+
 ## 2. "On this day"
 
 - The album's first page and the TV show events and photos from the same day in earlier years. When there are none, they look three days before and after. When there is still nothing, nothing is shown.

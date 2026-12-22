@@ -44,6 +44,7 @@ Left out:
 - The built pages. They come from the project.
 - The HTTPS identity folder `https/` of a home album. A fresh restore needs a new certificate and new trust on devices, unless that folder is restored separately.
 - The rebuildable people and screening caches (`.people.sqlite3`, `.screening.sqlite3`) and screening worker. Decisions, group changes, rule versions, questions, answers, journal entries and progress remain in the main database.
+- Administrator sign-ins (`.sign-ins.sqlite3`). After a restore everybody signs in again.
 - Anything else in the album folder.
 
 The copy holds every photo and the administrators' password hashes. Choose a private folder.
