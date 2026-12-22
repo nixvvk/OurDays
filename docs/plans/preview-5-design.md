@@ -61,7 +61,7 @@ Many features read every item of an event as a photo. One shared function decide
 
 Card P5-B2 adds that function with a test that puts one video into an event and runs each feature. A video may be an event's cover only when the event has no photo.
 
-Deleting a video for good removes all its files. It also records the file's `sha256`, so the same video stays out later.
+Deleting a video for good removes all its files (built in P5-B2). It also records the file's `sha256`, so the same video stays out later.
 
 ## 2. From received to ready
 
@@ -77,7 +77,7 @@ A video that ends as `error` appears in Sort imports.
 
 ### Playing
 
-`GET /api/upload-media/<id>/play` sends the copy for watching and supports byte ranges, which Safari and TVs need. Music already does this, and both use the same code. A held or hidden video follows the same rules as a held or hidden photo.
+Built in P5-B2; see [the HTTP API](../reference/http-api.md#get-apiupload-mediaidplay). `GET /api/upload-media/<id>/play` sends the copy for watching and supports byte ranges, which Safari and TVs need. Music already does this, and both use the same code. A held or hidden video follows the same rules as a held or hidden photo.
 
 ## 3. Privacy and documents
 
