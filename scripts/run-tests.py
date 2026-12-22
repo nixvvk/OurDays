@@ -20,7 +20,7 @@ from pathlib import Path
 
 ALBUM = Path(__file__).resolve().parents[1] / 'album'
 SUITES = ['test_readers', 'test_shared_edits', 'test_admin', 'test_uploads', 'test_import', 'test_local_album',
-          'test_home_album', 'test_https_client', 'test_config']
+          'test_home_album', 'test_setup_code', 'test_https_client', 'test_config']
 GROUP = 12
 
 

@@ -32,6 +32,10 @@ function toast(text,label,undo){
  toast.timer=setTimeout(()=>{t.classList.remove('show');if(undo)t.replaceChildren()},undo?8500:3500);
 }
 let byName=false;
+function warnUnprotected(){
+ const unprotected=location.protocol==='http:' && !['127.0.0.1','localhost','[::1]'].includes(location.hostname);
+ $('#insecure-login').hidden=!unprotected;
+}
 function showLogin(message=''){
  if(activeTool==='highlights')HighlightEditor.reset();
  if(activeTool==='music')resetMusic();
@@ -84,8 +88,7 @@ function showLogin(message=''){
  $('#login-name').hidden=!byName;
  const login=$('#admin-login');
  login.elements.name.required=byName;
- const unprotected=location.protocol==='http:' && !['127.0.0.1','localhost','[::1]'].includes(location.hostname);
- $('#insecure-login').hidden=!unprotected;
+ warnUnprotected();
  $('#admin-workspace').hidden=true;$('#admin-logout').hidden=true;
  document.body.classList.remove('signed-in');
  login.hidden=false;
@@ -6817,7 +6820,7 @@ api('/api/health').then(data=>{
   label.hidden=false;
  }
 }).catch(()=>{});
-(async()=>{try{const s=await api('/api/admin/session');byName=s.accounts;if(!s.configured){$('#admin-status').textContent='Administrator sign-in is not set up yet. Ask the person who installed the album to create an administrator.';return}if(s.authenticated)await load();else showLogin()}catch(err){$('#admin-status').textContent=err.status===404?'This page will work once the service on the home server is updated.':err.message}})();
+(async()=>{try{const s=await api('/api/admin/session');byName=s.accounts;if(s.setup){showSetup();return}if(!s.configured){$('#admin-status').textContent='Administrator sign-in is not set up yet. Ask the person who installed the album to create an administrator.';return}if(s.authenticated)await load();else showLogin()}catch(err){$('#admin-status').textContent=err.status===404?'This page will work once the service on the home server is updated.':err.message}})();
 $('#admin-removed-list').addEventListener('click',async ev=>{
  const b=ev.target.closest('[data-restore-removed]');if(!b)return;
  const s=b.closest('[data-removed]'),id=s.dataset.removed;

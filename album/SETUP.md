@@ -129,14 +129,14 @@ For a new installation that starts at sign-in or boot, use CPython 3.12 or later
 The first start:
 
 1. makes the album folder, `OurDaysAlbum` in your home folder;
-2. asks for an **administrator**: a name, and a password of at least 10 characters, typed twice (nothing shows while you type). The administrator signs in to the admin page to look at held photos, hide or return photos and change settings. Choose a parent;
-3. prints the album's address, for example `http://192.168.0.23:8770/`.
+2. prints the album's address, for example `http://192.168.0.23:8770/`;
+3. prints a **setup code** of eight digits. Open the admin page, enter the code, and choose a name and a password of at least 10 characters. This makes the first **administrator**: the person who looks at held photos, hides or returns photos and changes settings. Choose a parent. The code works once; keep it to yourself until then.
 
 On a Mac, the system may ask whether Python may accept incoming connections. Allow it, or other devices cannot open the album. On Windows, Windows Security asks the same: allow it for private networks, and check that your home network is set as a private network in the Windows network settings.
 
 Leave the program running. Stop it with Ctrl+C. Start it again with the same command: the album is kept.
 
-Run it in a terminal the first time. Started without one (from a script or a start-up job), it does not ask and the admin page stays closed until you add an administrator: see "Day to day".
+Lost the code, or typed it wrong ten times? Stop the album and start it again: it prints a new one. To make the administrator in a terminal instead, see "Day to day".
 
 ## 4. Open it
 

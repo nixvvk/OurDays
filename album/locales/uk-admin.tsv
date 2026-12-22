@@ -1696,3 +1696,7 @@ The album and TV will show the previous approved version.	В альбомі й �
 Hid a highlight from the family	Приховано добірку від родини
 Undid a highlight change	Скасовано зміну добірки
 Approved a highlight for the family	Затверджено добірку для родини
+Setup code	Код налаштування
+Create administrator	Створити адміністратора
+The passwords differ. Type the same password twice.	Паролі не збігаються. Введіть двічі той самий пароль.
+This album has no administrator yet. Enter the setup code shown where the album was started: in the terminal or in the container log.	Цей альбом ще не має адміністратора. Введіть код налаштування, показаний там, де запускали альбом: у терміналі або в журналі контейнера.

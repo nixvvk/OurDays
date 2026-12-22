@@ -356,6 +356,7 @@ The `settings` table. Values are JSON text.
 | `restore.pending` | `'true'` written only into backup database snapshots and consumed on the first upload-enabled start of a restored copy | `Backup`, `Store` | Transient snapshot marker |
 | `recognition.restore`, `recognition.note` | Snapshot timestamp marker (`recognition.restore`) consumed by `forget_history.inspect()` on restore, and warning JSON (`recognition.note`: `{"missing": true, "at": ...}`) when `recognition-history/` was absent on restore | `Backup`, `hosting/forget_history.py` | Cleared once Forget history is reconciled |
 | `processing.retry` | JSON idempotency receipt for `POST /api/admin/processing/retry` | `hosting/processing.py` | Overwritten on the next retry action |
+| `setup.finished` | `true` once the album has had an administrator. A one-time setup code is never made again | `SetupCode.finish` | No |
 | `series.fallback` | `'1'` or `'0'`: whether the latest completed stack or scene pass kept the starter model | `Store`, `hosting/training.py` | Updated on each completed series pass |
 | `backup.folder` | absolute path of the backup folder | admin page "Backup" | Yes, by saving the folder again |
 | `backup.home` | `true` when the backup shared the database volume at setup. Prevents fallback to that volume after a disconnect | admin page | Yes |
