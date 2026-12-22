@@ -14,8 +14,9 @@ from email.parser import BytesHeaderParser
 from pathlib import Path
 
 try:
-    from . import highlights
+    from . import ffmpeg_tools, highlights
 except ImportError:
+    import ffmpeg_tools
     import highlights
 
 MAX_BYTES = 50 * 1024 * 1024
@@ -71,13 +72,8 @@ def fields(handler):
 
 
 def _binary(program):
-    # A background service may have a shorter PATH than the installer.
-    ffmpeg = Path(os.environ.get('OURDAYS_FFMPEG', ''))
-    if ffmpeg.is_absolute() and ffmpeg.is_file():
-        binary = ffmpeg if program == 'ffmpeg' else ffmpeg.with_name('ffprobe' + ('.exe' if os.name == 'nt' else ''))
-        if binary.is_file() and os.access(binary, os.X_OK):
-            return str(binary)
-    return program
+    ffmpeg, ffprobe = ffmpeg_tools.find()
+    return (ffmpeg if program == 'ffmpeg' else ffprobe) or program
 
 
 def _run(command):

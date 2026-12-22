@@ -40,23 +40,55 @@ def guidance():
         "додайте його до PATH і повторіть налаштування.")
 
 
+PARTS = {
+    "ffprobe": ("ffprobe", "ffprobe"),
+    "h264-decode": ("reading H.264 video", "читання відео H.264"),
+    "h264-encode": ("making H.264 video", "створення відео H.264"),
+    "hevc-decode": ("reading HEVC video from phones", "читання відео HEVC з телефонів"),
+    "aac-encode": ("making AAC sound", "створення звуку AAC"),
+    "zscale": ("zscale", "zscale"),
+    "tonemap": ("tonemap", "tonemap"),
+}
+
+
 def video():
-    """ffmpeg for highlight videos, or None. Optional: without it the album works and only video export is off."""
-    exe = shutil.which("ffmpeg")
-    if not exe:
-        return None
-    try:
-        subprocess.check_output([exe, "-hide_banner", "-version"], timeout=8, stderr=subprocess.STDOUT)
-        return str(Path(exe).resolve())
-    except (OSError, subprocess.SubprocessError):
-        return None
+    """Say what the ffmpeg of this computer can do. Return the path to record, or None when none runs.
+    Optional: without it the album installs and works for photos."""
+    # Here and not at the top: the face self-test runs this file isolated, without the album's folder on its path.
+    from hosting import ffmpeg_tools
+    result = ffmpeg_tools.choose()
+    video_guidance(result)
+    return None if "ffmpeg" in result["missing"] else result["ffmpeg"]
 
 
-def video_guidance():
-    say("Video export unavailable. To save highlights as videos, install ffmpeg and run setup again. "
-        "Ubuntu: sudo apt install ffmpeg. macOS: brew install ffmpeg. Windows: install ffmpeg and add it to PATH.",
-        "Експорт відео недоступний. Щоб зберігати добірки як відео, встановіть ffmpeg, "
-        "додайте його до PATH і повторіть налаштування.")
+def video_guidance(result):
+    missing = result["missing"]
+    english, ukrainian = (", ".join(PARTS[m][n] for m in missing if m in PARTS) for n in (0, 1))
+    if result["state"] == "ready":
+        say("Video: ffmpeg is ready.", "Відео: ffmpeg готовий.")
+    elif result["state"] == "no-hdr":
+        say(f"Video: ffmpeg works, but this build cannot turn HDR video into normal colours (missing: {english}).",
+            f"Відео: ffmpeg працює, але ця збірка не перетворює HDR-відео на звичайні кольори (бракує: {ukrainian}).")
+    elif not result["ffmpeg"]:
+        say("Video: ffmpeg was not found. The album works for photos. Highlight videos and adding music need ffmpeg.",
+            "Відео: ffmpeg не знайдено. Альбом працює для фото. Для відео з добірок і додавання музики потрібен ffmpeg.")
+    elif "ffmpeg" in missing:
+        say("Video: ffmpeg is installed but does not run. The album works for photos. Install ffmpeg again.",
+            "Відео: ffmpeg встановлено, але він не запускається. Альбом працює для фото. Встановіть ffmpeg ще раз.")
+    else:
+        say(f"Video: this ffmpeg is not enough for family videos (missing: {english}). The album works for photos.",
+            f"Відео: цього ffmpeg замало для сімейних відео (бракує: {ukrainian}). Альбом працює для фото.")
+    if result["h264Encoders"]:
+        offered, works = ", ".join(result["h264Encoders"]), ", ".join(result["h264Works"])
+        say(f"H.264 encoders in this build: {offered}. Working here: {works or 'none'}.",
+            f"Кодувальники H.264 у цій збірці: {offered}. Працюють тут: {works or 'жоден'}.")
+    if "ffmpeg" not in missing and "libx264" not in result["h264Works"]:
+        say("Saving highlights as videos needs the libx264 encoder, which does not work in this build.",
+            "Щоб зберігати добірки як відео, потрібен кодувальник libx264, а в цій збірці він не працює.")
+    if missing:
+        say("To get everything, install this ffmpeg and run setup again.",
+            "Щоб мати все, встановіть такий ffmpeg і повторіть налаштування.",
+            " macOS: brew install ffmpeg-full. Ubuntu: sudo apt install ffmpeg. Windows: winget install Gyan.FFmpeg.")
 
 
 OFFLINE = {"HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1"}

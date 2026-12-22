@@ -81,7 +81,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 
 | Suite | Covers | Run with | Needs |
 |---|---|---|---|
-| `album/test_readers.py` | Local reader setup (`setup_readers.py`), `readers.activate()`, SHA-256 verification, offline probes, optional `clip/prompts.f32` precomputation and `Admin.optional_tools`. | `python3 -m unittest test_readers` in `album/` | Pillow packages |
+| `album/test_readers.py` | Local reader setup (`setup_readers.py`), `readers.activate()`, SHA-256 verification, offline probes, optional `clip/prompts.f32` precomputation, `Admin.optional_tools`, and finding and checking ffmpeg (`hosting/ffmpeg_tools.py`) with stand-in programs. One test checks the real ffmpeg and is skipped without it; the CI job that installs ffmpeg requires it. | `python3 -m unittest test_readers` in `album/` | Pillow packages |
 | `album/test_shared_edits.py` | Database versions and upgrade, shared edits, event naming. | `python3 -m unittest test_shared_edits` in `album/` | Pillow packages |
 | `album/test_admin.py` | The admin side: sign-in, held photos, hide, restore and delete, People review, series and stacks, event covers, inbox, backup and archive fold. The largest suite. | `python3 -m unittest test_admin` | Pillow packages |
 | `album/test_uploads.py` | Receiving, checking and publishing uploads: privacy and document checks, duplicates, trip rule, fingerprints and orientation. | `python3 -m unittest test_uploads` | Pillow packages; tesseract for the OCR test (skipped without) |

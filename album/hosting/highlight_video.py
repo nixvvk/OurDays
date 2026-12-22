@@ -19,8 +19,9 @@ from contextlib import closing
 from pathlib import Path
 
 try:
-    from . import highlights
+    from . import ffmpeg_tools, highlights
 except ImportError:
+    import ffmpeg_tools
     import highlights
 
 SIZES = {'1080p': (1920, 1080), '4k': (3840, 2160)}
@@ -59,18 +60,8 @@ class Outdated(Stopped):
 
 
 def ffmpeg_path():
-    """The ffmpeg the album uses: the one setup recorded, else the first on PATH or in the usual places."""
-    # The same rule as music (hosting/music.py): an absolute, executable OURDAYS_FFMPEG from setup wins.
-    configured = Path(os.environ.get('OURDAYS_FFMPEG', ''))
-    if configured.is_absolute() and configured.is_file() and os.access(configured, os.X_OK):
-        return str(configured)
-    found = shutil.which('ffmpeg')
-    if found:
-        return found
-    for candidate in ('/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg'):
-        if Path(candidate).is_file() and os.access(candidate, os.X_OK):
-            return candidate
-    return None
+    """The ffmpeg the album uses, found the same way as for music and setup."""
+    return ffmpeg_tools.find()[0]
 
 
 def video_root(admin):

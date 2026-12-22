@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Setup finds ffmpeg and says what is missing
+- **What:** Setup finds ffmpeg and ffprobe, checks whether the build can handle family videos and HDR, and says in English and Ukrainian what is missing and how to install it. The recorded ffmpeg survives a Homebrew upgrade. Folders that any Windows account can create are not searched.
+- **Why:** Videos in Preview 5 need both programs, and families should learn about a gap during setup.
+- **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** No real ffmpeg was used on the reviewer's Mac.
+- **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Plan Preview 5: import contract v2.2, videos, repeat imports and Docker
 - **What:** Two new pages describe what Preview 5 will add: resumable video upload, batches of photos or of videos, how videos are stored, checked, played and placed, importing a library again without second copies, and the album in Docker. Nothing in them is built yet, and both pages say so.
 - **Why:** The import contract and the database change, so the design comes before the code. Several people can then build at once.

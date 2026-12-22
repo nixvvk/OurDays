@@ -69,11 +69,22 @@ Install Tesseract with English for local text checks on documents.
 - Linux: `sudo apt install tesseract-ocr tesseract-ocr-eng`
 - Windows: the installer linked from the tesseract project's installation page. Afterwards `tesseract --version` must work in a new PowerShell window; if it does not, add its folder to PATH.
 
-Optional: install ffmpeg to save highlights as videos. It comes with ffprobe; the album uses both to add music for highlights. The album does not install ffmpeg itself: setup checks for it, records where it is, and tells you how to install it if it is missing. Without it the album works as usual; only video export and adding music are unavailable.
+Optional: install ffmpeg to save highlights as videos. It comes with ffprobe; the album uses both to add music for highlights. The album does not install ffmpeg itself. Without it the album installs and works for photos; only video export and adding music are unavailable.
 
-- Mac: `brew install ffmpeg`
+- Mac: `brew install ffmpeg-full`. The plain `ffmpeg` of Homebrew also makes highlight videos, but it has no `zscale` filter, so it cannot turn HDR video into normal colours. Homebrew keeps `ffmpeg-full` out of PATH; setup finds it there.
 - Linux: `sudo apt install ffmpeg`
-- Windows: a build linked from the ffmpeg download page. Afterwards `ffmpeg -version` must work in a new PowerShell window; if it does not, add its `bin` folder to PATH.
+- Windows: `winget install Gyan.FFmpeg`, then open a new PowerShell window. For a build you unpacked yourself, add its `bin` folder to PATH.
+
+Setup looks for ffmpeg on PATH and then in the usual folders, and records the most capable one. It encodes half a second of a generated picture and tone to see what works on this computer, needs no network for that, and says one of these in English and Ukrainian:
+
+| Setup says | Meaning |
+| --- | --- |
+| ffmpeg is ready | It reads H.264 and HEVC, makes H.264 and AAC, and has the filters for HDR (`zscale`, `tonemap`). |
+| ffmpeg works, but this build cannot turn HDR video into normal colours | Everything else works. |
+| this ffmpeg is not enough for family videos | The message names what is missing. |
+| ffmpeg was not found, or does not run | Photos work. Install ffmpeg and repeat setup. |
+
+Setup also lists the H.264 encoders of the build and which of them work here. Saving highlights as videos needs `libx264`, which only GPL builds of ffmpeg have. Other builds are not refused.
 
 After adding Tesseract or ffmpeg, repeat setup and restart the album. Check **Admin → Is everything ready?** before importing. If a reader fails, the album still starts. A failed privacy reader keeps new uploads waiting. Without OCR, text is unchecked even though the visual and screenshot checks can still run. The server works offline after setup. To repair an installation repeat setup from this same virtual environment, then restart.
 

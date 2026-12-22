@@ -11946,12 +11946,12 @@ class MusicTests(AdminBase):
    self.assertFalse(file.exists())
  def test_music_finds_the_recorded_tools_off_path(self):
   import os
-  from hosting import music
+  from hosting import ffmpeg_tools,music
   suffix='.exe' if os.name=='nt' else ''
   encoder=self.root/('ffmpeg'+suffix)
   probe=self.root/('ffprobe'+suffix)
   encoder.touch(mode=0o700)
-  with patch.dict(os.environ,{'OURDAYS_FFMPEG':str(encoder),'PATH':''}):
+  with patch.dict(os.environ,{'OURDAYS_FFMPEG':str(encoder),'PATH':''}),patch.object(ffmpeg_tools,'USUAL',()):
    self.assertEqual(music._binary('ffmpeg'),str(encoder))
    self.assertEqual(music._binary('ffprobe'),'ffprobe')
    probe.touch(mode=0o700)
