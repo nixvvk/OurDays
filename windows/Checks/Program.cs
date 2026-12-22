@@ -315,6 +315,9 @@ try
     await CheckWindowsDarkThemeAndHandoffFollowUps(root.FullName);
     Console.WriteLine("Windows Dark/Light theme contrast and background handoff follow-ups passed.");
 
+    await VideoChecks.Run(root.FullName);
+    Console.WriteLine("Windows videos: folders, Takeout, pieces, resume, refusals and queue passed.");
+
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())
     {

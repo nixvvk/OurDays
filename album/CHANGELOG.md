@@ -2,6 +2,22 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A likely copy of a video goes behind the first one
+
+- **What:** When the same video comes from two libraries with different bytes, the album shows one and keeps the other behind it, as it does with similar photos. Length, start and three pictures must agree. An administrator can choose the other one or separate them. A likely copy of a hidden video waits for an administrator.
+- **Why:** Two parents often have the same video, one of them smaller, and both would show.
+- **Checked:** The album and page tests, one of them with real FFmpeg clips; the changed pages in Chrome at phone and desktop width, in both languages. **Not checked:** real videos from two libraries, Safari, a real phone, Windows by hand.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-22 — The Windows app can find and send videos
+
+- **What:** The Windows engine finds videos in folders and Google Takeout exports and sends them in pieces, one at a time, and an interrupted one goes on where it stopped. No screen offers them yet. A video of at most 10 seconds beside a photo of the same name counts as part of a Live Photo and is left out.
+- **Why:** Families without a Mac have videos too. The engine comes first, so that the screen can be the same as on the Mac.
+- **Checked:** The Windows checks on GitHub, and a run against the real album server with two invented clips that was stopped in the middle. **Not checked:** a real Takeout export with videos, a file of several gigabytes, the app by hand.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The Mac app sends videos
 
 - **What:** "What to import" asks for photos, videos or both, for Apple Photos, Google Takeout and folders. Videos go one at a time and in pieces, and an interrupted one goes on where it stopped. The file from Photos is copied byte for byte, so HDR stays. An album with the background queue works on one video while the Mac sends the next.
