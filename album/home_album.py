@@ -163,7 +163,7 @@ def family_for_home(source, folder, address, prepare=None, *, explicit=False):
                      'otherHosts': sorted({h.lower() for h in aliases} - {urlsplit(address).hostname})}
     target = Path(folder) / 'family.json'; draft = Path(folder) / 'family.json.new'
     draft.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding='utf-8'); os.chmod(draft, 0o600)
-    try: settings = album_config.load(draft)
+    try: settings = album_config.load(draft, new=not (Path(folder) / 'album.sqlite3').exists())
     except album_config.ConfigError as e: draft.unlink(); raise SystemExit(str(e).replace(str(draft), str(source)))
     if prepare:
         try:

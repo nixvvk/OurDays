@@ -59,7 +59,7 @@ Type names: text = a short line (1 to 200 characters, no control characters, no 
 | `homes[].id` | text of 1 to 32 characters, same pattern as `members[].id`, unique | yes | none | Short id. It appears in the ids of home events. | no |
 | `homes[].name` | text | yes | none | Used in event titles such as "Porto · 7–13 July 2026". | no |
 | `homes[].place` | text | yes | none | The place label of home events. | no |
-| `homes[].lat` | number from -90 to 90 | yes | none | Latitude of the home city. | no |
+| `homes[].lat` | number from -90 to 90 | yes | none | Latitude of the home city. A new album does not start with a home at exactly 0,0. | no |
 | `homes[].lon` | number from -180 to 180 | yes | none | Longitude of the home city. | no |
 | `homes[].from` | date or `null` | yes | none (`null` = no start) | First day at this home. | no |
 | `homes[].until` | date or `null` | yes | none (`null` = no end) | Last day at this home. `from` must not be after `until`. Periods must not overlap. | no |
