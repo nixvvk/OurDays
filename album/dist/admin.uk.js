@@ -6650,6 +6650,7 @@ async function load(){
  watchImports(++importSession);
  $('#admin-logout').hidden=false;
  $('#admin-status').textContent='';
+ if(await Welcome.open())return;
  await openTool();
 }
 // "Stacks of similar photos": the album shows one photo of a stack. A click on another photo shows that one instead.

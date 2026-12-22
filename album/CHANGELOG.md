@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A new album asks three questions after the first sign-in
+- **What:** After the first sign-in, a new album asks for its name, the people and pets, and the home town. Every question can be skipped.
+- **Why:** A new family had to find three different pages before the album knew who they are.
+- **Checked:** All album, page, service, installer and reader tests on the exact combined result on a Mac, and the scan for private data. Both languages in a browser at 375 px. **Not checked:** A real phone and other browsers. The Skip buttons, a restart in the middle, and an album that already has photos, in a real browser.
+- **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — A new album makes its first administrator with a one-time code
 - **What:** A new album shows a one-time setup code when it starts. Enter it on the admin page to make the first administrator. The terminal no longer asks for a name and password.
 - **Why:** The question in the terminal cannot work in a container, and it stopped people at the first step.

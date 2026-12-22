@@ -3,7 +3,7 @@ title: Admin page
 summary: Every section and button of the admin page (admin.html), what each one changes, whether it can be undone, and what needs sign-in.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin-setup.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py]
+sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin-setup.js, album/dist/admin-welcome.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py]
 verified: cc7e665
 ---
 
@@ -90,6 +90,14 @@ See [Pets](#pets-admin-pets) for reviewing animal photos, possible matches and c
 | Plain HTTP | On an address that is not this computer, the page warns that the connection is not encrypted. |
 | Forgotten password | Cannot be reset on the page. It is set again with a command on the server (see `album/hosting/README.md`). |
 | Read without sign-in | `GET /api/admin/session`, `/api/health`. Everything else under `/api/admin/` answers 401. |
+
+**The welcome page.** After the first sign-in to an album that nobody has set up (no people, no homes, the name it started with), three questions come before the tools:
+
+1. the album's name, in each of its languages; the main language is required;
+2. the people and pets, each with a name;
+3. the town the family lives in, found by name in the album's own list. Nothing is sent outside the home.
+
+Each step saves at once, can be skipped, and can be changed later in "Album settings", "Family" and "Events & trips". The browser remembers the step, so a restart in the middle continues there; when the questions are done or skipped, that browser does not ask again. If a home would move photos that are already in events, the page changes nothing and points to "Events & trips", which shows the changes first.
 
 The page is not indexed by search engines. The album page shows a number on its "Just for us" link for a signed-in browser: the total waiting items (the same number as the "Next step" on the overview).
 
@@ -475,7 +483,7 @@ Below that sits a table of the last 200 recorded actions: time, administrator, w
 
 | Item | Path and names |
 |---|---|
-| Page | `album/dist/admin.html`, `album/dist/admin-setup.js` (the setup-code form), `album/dist/admin.js` (`openTool`, `renderHeld`, `renderReview`, `renderSeries`, `confirmAction`, `confirmMany`, `askAdmin`, `carePlan`) |
+| Page | `album/dist/admin.html`, `album/dist/admin-setup.js` (the setup-code form), `album/dist/admin-welcome.js` (the welcome page), `album/dist/admin.js` (`openTool`, `renderHeld`, `renderReview`, `renderSeries`, `confirmAction`, `confirmMany`, `askAdmin`, `carePlan`) |
 | Sign-in and routes | `album/hosting/shared_edits.py`: `Handler.admin_request`, `Admin.verify`, `login`, `guard` |
 | Hide, restore, delete | `Admin.listing`, `restore`, `restore_event`, `restore_many`, `delete`, `delete_many`, `restore_removed_event` |
 | Held uploads | `Admin.held_list`, `held_decide`, `held_add`, `held_add_many`, `held_undo`; `album/hosting/uploads.py`: `held_dismiss`, `held_add_behind`, `held_return` |

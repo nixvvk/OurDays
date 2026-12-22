@@ -219,7 +219,7 @@ class SiteSettingsTests(unittest.TestCase):
     """The album's name, caption, upload note, decoration and members reach pages two ways that must agree:
     written into the built pages by the site build, and served live by the album service."""
     def test_page_sources_name_no_family(self):
-        for path in [*(ROOT / 'dist').glob('*.html'), ROOT / 'dist/app.js', ROOT / 'dist/upload.js', ROOT / 'dist/admin.js', ROOT / 'dist/admin-setup.js', ROOT / 'dist/tv.js',
+        for path in [*(ROOT / 'dist').glob('*.html'), ROOT / 'dist/app.js', ROOT / 'dist/upload.js', ROOT / 'dist/admin.js', ROOT / 'dist/admin-setup.js', ROOT / 'dist/admin-welcome.js', ROOT / 'dist/tv.js',
                      ROOT / 'hosting/shared_edits.py', ROOT / 'hosting/uploads.py', ROOT / 'hosting/agent_upload.py']:
             text = path.read_text(encoding='utf-8').lower()
             for name in ('smith', 'сміт', 'ганна', 'hanna', 'лео', 'mimi', '192.168'): self.assertNotIn(name, text, path.name)
@@ -305,7 +305,7 @@ class UkrainianPagesTests(unittest.TestCase):
         page = (ROOT / 'dist/uk.html').read_text(encoding='utf-8'); self.assertIn('<html lang="uk">', page); self.assertIn('src="/app.uk.js"', page)
         for english in ('Add photos', 'Search the album', 'Who is in the photo'):
             if english in (ROOT / 'dist/index.html').read_text(encoding='utf-8'): self.assertNotIn(english, page)
-        sources = ''.join((ROOT / 'dist' / n).read_text(encoding='utf-8') for n in ('index.html', 'app.js', 'upload.html', 'upload.js', 'admin.html', 'admin.js', 'admin-setup.js'))
+        sources = ''.join((ROOT / 'dist' / n).read_text(encoding='utf-8') for n in ('index.html', 'app.js', 'upload.html', 'upload.js', 'admin.html', 'admin.js', 'admin-setup.js', 'admin-welcome.js'))
         # Two Ukrainian texts belong in the English sources: the language's own name in the picker, and text a script picks by language.
         sources = re.sub(r"Locale\.lang==='uk'\?'[^']*'", '', sources.replace('Українська', ''))
         self.assertNotRegex(sources, '[А-Яа-яЁёІіЇїЄєҐґ]')

@@ -77,6 +77,7 @@ The keys are described in the [settings reference](../reference/settings.md). Gi
 | Allows the operating system's firewall question. | |
 | Reads the printed addresses and leaves the program running. | Prints the one-time setup code, the album address, the admin page, the upload page, the TV page, the family, the photo counts, the state of the document check and the album folder. |
 | Opens the admin page and enters the setup code, a name and, twice, a password of at least 10 characters. | Stores a PBKDF2 hash, signs the person in and closes the setup code for good. |
+| Answers three short questions, or skips them: the album's name, the people and pets, the home town by name. | Saves each answer at once. See [the welcome page](../parts/admin-page.md). |
 
 The setup code is made only for a new album without an administrator. It is also printed when the program runs without a terminal, for example in a container log. Ten wrong tries cancel it, and a restart makes a new one. An administrator can also be added with `home_album.py add-admin NAME`, in a terminal, with the same `--folder` and other options. A password is also accepted twice on standard input, one per line.
 
