@@ -131,7 +131,7 @@ Options, exit codes and what each command changes are in [commands](../reference
 ## Limits
 
 - `rehearse-update.py` needs the git tag `v0.1.0-preview.2` at one fixed commit and fails on a clone without it.
-- `package-preview.sh` needs an Apple Silicon Mac with Swift and a .NET 10 SDK.
+- `package-preview.sh` needs an Apple Silicon Mac with Swift, and a .NET 10 SDK or the finished build of the "Windows package" workflow (`OURDAYS_WINDOWS_BUILD`).
 - `check-journey.sh` and `check-weekend.sh` need a Mac with Swift. The journey needs Chrome, tesseract with English data and the album environment.
 - `check-tv-browser.py` and `check-weekend-service.py` default to the macOS path of Chrome; set `CHROME` elsewhere.
 - Several helper tests are not run by any workflow (see [checks](../reference/checks.md#test-suites)).
