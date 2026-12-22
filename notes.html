@@ -50,12 +50,40 @@
         <h1 id="headline">What changed,<br> <em>and why.</em></h1>
         <p class="lead">After each release we write a short note: what was added, why it matters and what is still missing. It is for families, for whoever runs the album at home, and for the assistants who help them.</p>
         <div class="actions">
-          <a class="primary" href="#preview-4-3-1">Read the latest note ↓</a>
+          <a class="primary" href="#preview-4-4">Read the latest note ↓</a>
           <a class="textlink" href="feed.xml">Follow the feed →</a>
         </div>
       </div>
     </section>
     <div class="wrap guide notes">
+      <section id="preview-4-4" aria-labelledby="preview-4-4-title">
+        <div>
+          <h2 id="preview-4-4-title">Preview 4.4</h2>
+          <p class="note-meta"><time datetime="2026-12-22">22 December 2026</time> · <code>v0.1.0-preview.4.4</code></p>
+          <p>An easier first evening, and a look back at this day in earlier years.</p>
+          <p class="note-links"><a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.4.4">Downloads and checksums</a> · <a href="https://github.com/nixvvk/OurDays/compare/v0.1.0-preview.4.3.1...v0.1.0-preview.4.4">Every change</a></p>
+        </div>
+        <div>
+          <h3>An easier start</h3>
+          <p>A new album no longer needs a settings file. It shows a one-time code, and with it you make the first administrator in the browser. Then it asks three questions: the album’s name, who is in the family and where home is. You can skip each one.</p>
+          <p>The automatic start now checks the computer and asks everything first. After that it downloads and works alone. It can also set the backup folder.</p>
+
+          <h3>On this day</h3>
+          <p>The first page shows events from this day in earlier years, and the TV can play them. When there are none, the album looks three days before and after.</p>
+
+          <h3>Docker</h3>
+          <p><code>docker compose up -d</code> starts an album on one computer, and one more line opens it to the other devices at home. The <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.4.4/docs/guides/docker.md">Docker guide</a> has the steps.</p>
+
+          <h3>If the computer breaks</h3>
+          <p>One command brings the album back from its backup into a new, empty album. The backup itself is only read.</p>
+
+          <h3>Smaller things</h3>
+          <p>Administrators stay signed in for 12 hours, even when the album restarts. In the Mac app, “At least two” also covers photos without names. One unreadable picture no longer stops the uploads.</p>
+
+          <h3>Still missing</h3>
+          <p>Videos are not part of this release. The Mac and Windows apps are not signed yet, so your system warns when you first open them. Docker Desktop on a Mac or Windows has not been tried. See the <a href="https://github.com/nixvvk/OurDays/blob/main/album/dist/known-limits.txt">known limits</a>.</p>
+        </div>
+      </section>
       <section id="preview-4-3-1" aria-labelledby="preview-4-3-1-title">
         <div>
           <h2 id="preview-4-3-1-title">Preview 4.3.1</h2>
