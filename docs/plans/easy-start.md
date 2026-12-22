@@ -1,6 +1,6 @@
 ---
 title: "Easy start plan: a shorter way in, and signed apps"
-summary: How a family will start an album without editing a settings file, what "On this day" shows, and how the Mac and Windows apps get signed. Not in the album yet.
+summary: How a family will start an album without editing a settings file, and how the Mac and Windows apps get signed. What is built already is marked.
 type: overview
 audience: [developer, agent]
 sources: [album/home_album.py, album/album_config.py, album/hosting/shared_edits.py, scripts/build-app.sh, scripts/package-preview.sh]
@@ -29,10 +29,7 @@ See [the data model](../reference/data-model.md) and [the HTTP API](../reference
 
 ## 2. "On this day"
 
-- The album's first page and the TV show events and photos from the same day in earlier years. When there are none, they look three days before and after. When there is still nothing, nothing is shown.
-- Only what the family can see already: no hidden, held or removed photos.
-- The server answers one small request, `GET /api/on-this-day?date=MM-DD`, and keeps the answer until the album changes or the day ends. The device sends its own date, because the server can be in another time zone.
-- It must stay quick on a weak home server with 50,000 photos. Measure it with `scripts/measure-speed.py`.
+**Built:** see [the album pages](../parts/album-pages.md#on-this-day) and [the TV](../parts/tv.md#screens).
 
 ## 3. Signed apps
 

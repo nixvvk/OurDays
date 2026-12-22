@@ -9,7 +9,7 @@ verified: 68b8a48
 
 # Speed measurements
 
-`scripts/measure-speed.py` seeds disposable home albums with 1,000, 10,000 and 50,000 made-up photos (25 photos per event across 10 years, using `album/config/family.example.json`) inside a temporary directory and measures six everyday operations against the real loopback HTTP service.
+`scripts/measure-speed.py` seeds disposable home albums with 1,000, 10,000 and 50,000 made-up photos (25 photos per event across 10 years, using `album/config/family.example.json`) inside a temporary directory and measures seven everyday operations against the real loopback HTTP service.
 
 ## Measured environment
 
@@ -36,6 +36,14 @@ Other album, TV, admin and backup operations:
 | 1,000 | 40 | 0.007s / 0.001s | 0.022s | 0.164s | 0.143s / 0.044s | 1.0s / 0.4s |
 | 10,000 | 400 | 0.011s / 0.002s | 0.037s | 0.205s | 0.881s / 0.052s | 10.3s / 3.7s |
 | 50,000 | 2,000 | 0.129s / 0.002s | 0.169s | 1.096s | 4.728s / 0.144s | 59.0s / 18.1s |
+
+"On this day" (`/api/on-this-day`), measured later on the same Mac, for a day with 8 to 10 events and 200 to 250 photos in earlier years. The answer has 86 to 108 KB. Every request here does the whole search; the answer for today's date is kept in memory:
+
+| Photos | On this day |
+| --- | --- |
+| 1,000 | 0.007s |
+| 10,000 | 0.008s |
+| 50,000 | 0.011s |
 
 Cold admin overview, by request (fetched in parallel as `album/dist/admin.js` does):
 

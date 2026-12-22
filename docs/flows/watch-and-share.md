@@ -28,12 +28,13 @@ A family member opens the album address on a phone or computer, finds an event, 
 ### Browse on a phone or computer
 
 1. **Person:** opens the album address. **System:** loads the list of years and opens the newest year. On a phone the filter panel starts closed.
-2. **Person:** picks a year with the year buttons, "Newer" or "Older", or the year list. **System:** loads that year's events and shows them by month. The month rail jumps to a month.
-3. **Person:** narrows the view: "Trips" or "Moments", a place under "Where we have been", people under "Who is in the photo", or words in the search box. **System:** shows only matching photos and events, with counts. The address changes, so the view can be sent to someone as a link.
-4. **Person:** presses an event card. **System:** opens the event window with the story, the photos by day, a map and facts.
-5. **Person:** presses a photo. **System:** opens the viewer. The person moves with the arrows, a swipe or the buttons, and closes it with the cross or Esc.
-6. **Person:** presses the number sign on a tile. **System:** opens the series window with every near-identical photo.
-7. **Person (optional):** opens the "Places" tab. **System:** shows the map and the places; a pin opens its event.
+2. **Person (optional):** selects a card under "On this day". **System:** opens that event from an earlier year at that day.
+3. **Person:** picks a year with the year buttons, "Newer" or "Older", or the year list. **System:** loads that year's events and shows them by month. The month rail jumps to a month.
+4. **Person:** narrows the view: "Trips" or "Moments", a place under "Where we have been", people under "Who is in the photo", or words in the search box. **System:** shows only matching photos and events, with counts. The address changes, so the view can be sent to someone as a link.
+5. **Person:** presses an event card. **System:** opens the event window with the story, the photos by day, a map and facts.
+6. **Person:** presses a photo. **System:** opens the viewer. The person moves with the arrows, a swipe or the buttons, and closes it with the cross or Esc.
+7. **Person:** presses the number sign on a tile. **System:** opens the series window with every near-identical photo.
+8. **Person (optional):** opens the "Places" tab. **System:** shows the map and the places; a pin opens its event.
 
 ### Watch on the TV
 

@@ -3,7 +3,7 @@ title: Album pages
 summary: What the family sees and can do on the album website (timeline, filters, places, event window, viewer, favourites, downloads, series, languages) and how those pages are built and translated.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/highlight-player.js, album/dist/highlight-player.css, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/dist/theme-dark.css, album/dist/theme-christmas.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_theme_tokens.cjs, album/test_dark_theme.cjs, album/test_christmas_theme.cjs]
+sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/on-this-day.js, album/hosting/on_this_day.py, album/dist/highlight-player.js, album/dist/highlight-player.css, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/dist/theme-dark.css, album/dist/theme-christmas.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_theme_tokens.cjs, album/test_dark_theme.cjs, album/test_christmas_theme.cjs]
 verified: 6aa58bb
 ---
 
@@ -14,6 +14,7 @@ The album pages are the website the family opens on a phone or a computer: `/` i
 ## What it does
 
 - Shows the album as a timeline of events, one year at a time, with month links.
+- Shows what happened on this day in earlier years, above everything else.
 - Filters by kind (trips or everyday moments), by country or place, by family members, by favourites, and by a search text.
 - Shows a world map of places and a small map inside each event.
 - Opens an event in a window with its story, photos by day, route and facts.
@@ -49,6 +50,15 @@ After the first load the page asks the service again for `/api/album-edits` and 
 The address always carries the state, so a link can be shared: `year`, `people` (member ids, left out when everyone is selected), `match=all`, `place`, `q` (search text), `kind` (`trip` or `day`), `view=places`, `fav=1`, and `#event=<event id>` for an open event. An unknown year falls back to the newest one. An old event id is redirected through `eventRedirects` from the library answer.
 
 Photos load only when they come near the screen. Each image picks a thumbnail, preview or full size by the width of its box. Covers and tiles are cropped to fit; the crop keeps the middle of the faces in view when the service knows it (`focus`) and leans to the upper part of a portrait photo when it does not.
+
+### On this day
+
+Above Highlights, a row of cards shows events with photos from the same day in earlier years, newest first. When the day has none, the row looks three days before and after and is called "Around this day". When there is still nothing, there is no row.
+
+- A card follows the people filter, but not the year, the place or the search. It shows a photo of that day, not the cover of the whole trip.
+- Selecting a card clears the place, the search and the kind, opens the event in its own year and scrolls to that day.
+- The page asks again when it gets the focus and after midnight. The server leaves out hidden photos each time.
+- Photos with only a year, or with no date, have no day to remember.
 
 ### Highlights
 
@@ -238,6 +248,7 @@ For the translation rules and the other word lists, see [album/locales/README.md
 |---|---|
 | Page structure | `album/dist/index.html`, `album/dist/uk.html` (generated) |
 | Page logic | `album/dist/app.js`: `render`, `renderEvent`, `openStack`, `openLight`, `updateEvent`, `downloadSet`, `loadFavourites`, `toggleFavourite`, `paintMap` |
+| On this day | `album/dist/on-this-day.js`: `cards`, `ago`, `render`; `album/hosting/on_this_day.py`: `find`, `answer`, `reply` |
 | Pure rules | `album/dist/album-core.js`: `visible`, `urlState`, `searchState`, `countYear`, `cardTitle`, `stackTiles`, `tucked`, `cropPosition` |
 | People filter | `album/dist/family-filter.js`: `create`, `matches`, `fromSettings` |
 | Language | `album/dist/locale.js`, `album/dist/locale-data.js` (generated), `album/locales/*.tsv` |
@@ -248,6 +259,7 @@ For the translation rules and the other word lists, see [album/locales/README.md
 ## Tests that cover it
 
 - `album/test_album_core.js`: address round trip, year counts, card titles, place fallback, stacks, crop position.
+- `album/test_on_this_day.py`, `album/test_on_this_day.cjs`: the right days around New Year and 29 February, only visible photos, a hidden photo disappears at once, the words in both languages.
 - `album/test_family_filter.cjs`: any and all-together matching, aliases, hidden photos and removed events.
 - `album/test_locales.cjs`: Ukrainian plurals, language switch, stored text translation, service messages, generated pages are current.
 - `album/test_theme_tokens.cjs`, `album/test_dark_theme.cjs`, `album/test_christmas_theme.cjs`: no hardcoded colours outside `:root`, every colour variable defined, Dark overrides every admin token without tinting photos, Christmas stays print-safe and pauses when hidden, and text/background pairs meet 4.5:1 WCAG AA contrast.
