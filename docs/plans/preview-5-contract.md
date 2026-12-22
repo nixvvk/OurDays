@@ -27,10 +27,10 @@ The reasons and the server side are in [the Preview 5 design notes](preview-5-de
 
 ## 1. What the album announces
 
-Two additions to `GET /api/import/info`:
+Three additions to `GET /api/import/info`:
 
 ```json
-{"contract": 2, "knownDetails": true,
+{"contract": 2, "knownDetails": true, "minimumMembers": true,
  "video": {"version": 1, "maxBytes": 4294967296, "maxBatch": 20, "chunkBytes": 8388608,
            "freeBytes": 812000000000, "formats": ["mov", "mp4", "m4v"]}}
 ```
@@ -38,6 +38,7 @@ Two additions to `GET /api/import/info`:
 | Field | Meaning |
 |---|---|
 | `knownDetails` | `known` also answers `older` and `refused` (section 2). |
+| `minimumMembers` | A batch may carry the rule "at least two family members" for photos without names (section 3). |
 | `video` | Present only when the album can take videos now: FFmpeg passed its check, the privacy check is on, and originals can be kept. |
 | `video.maxBytes` | Limit for one video. 4 GiB by default, set by the administrator. |
 | `video.maxBatch` | Videos in one batch. |
@@ -75,6 +76,20 @@ An item is in at most one list. A transfer that never finished is in none.
 - There is no `both`. **Photos and videos** in the app means photo batches and video batches in the same run. A batch is placed only when all its files are checked, so one long video in a mixed batch would hold back every photo beside it.
 - Apps send photo batches first.
 - Send `media` only when `video` is announced. An older album refuses unknown fields.
+
+### At least two family members
+
+The apps check this rule themselves for photos with names. A photo without names has nobody to count until the album has looked at its faces, so the batch carries the rule:
+
+```json
+{"source": "apple-photos", "library": "8E1C6A0C-…", "minimumMembers": 2}
+```
+
+- The only value is `2`. Without the field the batch has no such rule, as today.
+- It applies only to files sent with `recognize: true`. Pets do not count.
+- Such a file is published only when at least two different members in it are confirmed, by a person or by automatic naming that is switched on for them.
+- With fewer it stays private under **Sort imports**, in a group of its own, "Fewer than two family members". An administrator may still add it. Nothing is deleted.
+- Send the field only when `minimumMembers` is announced. Without the announcement an app that has "At least two" chosen sends no photos without names, and says why in one sentence.
 
 ## 4. Sending one video
 

@@ -66,7 +66,7 @@ These are facts about the current code, so that nobody plans around a function t
 - New events are titled with their place and days. The library that writes richer names (`album/hosting/event_names.py`) is tested but not connected.
 - Ordinary sending never changes a photo that is already in the album. Adding missing names or source links to already-imported photos is a separate administrator-approved **Check for changes** step on HTTPS albums (Mac and Windows apps).
 - Search, Places and Favourites filter one year at a time.
-- The TV page and the Mac app use English only (the web album, upload page, admin page and Windows app support English and Ukrainian).
+- The Mac app has Ukrainian only in its import steps. The web album, upload page, admin page, TV page and Windows app support English and Ukrainian.
 - The apps are previews, and only a Samsung launcher is packaged in this repository. For other TV brands, see the [building guide for other TV brands](guides/build-a-tv-app.md).
 
 Tested devices and further limits: [known limits](../album/dist/known-limits.txt).
