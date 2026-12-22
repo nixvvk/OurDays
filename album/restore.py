@@ -85,7 +85,7 @@ def clear(folder, stage):
     for name in MOVED[:-1]:
         remove(folder / name)
     for entry in stage.iterdir():
-        if entry.name != LOCK:
+        if not entry.name.startswith(LOCK):     # SQLite keeps a journal beside the lock, and Windows removes no open file
             remove(entry)
 
 
