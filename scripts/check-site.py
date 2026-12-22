@@ -239,7 +239,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
     parsed: dict[str, SiteHTMLParser] = {}
     external_urls: set[str] = set()
     referenced_images: set[Path] = set()
-    release = "v0.1.0-preview.4.3.1"
+    release = "v0.1.0-preview.4.4"
     label = "Preview " + release.split("-preview.")[-1]
 
     for page_name in PAGES + NOTES:
