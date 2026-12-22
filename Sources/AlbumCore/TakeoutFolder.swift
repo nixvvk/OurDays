@@ -97,7 +97,7 @@ enum TakeoutFolder {
         return folders.contains(product.lowercased())
     }
 
-    static func entries(_ url: URL, skipping: inout Set<String>, plain: Bool = false) throws -> [TakeoutSource.Entry] {
+    static func entries(_ url: URL, skipping: inout Set<String>, plain: Bool = false, videos: Bool = false) throws -> [TakeoutSource.Entry] {
         let root = URL(fileURLWithPath: try resolved(url), isDirectory:true)
         guard root.path != "/", !root.pathComponents.contains(where: { $0.lowercased().hasSuffix(".photoslibrary") })
         else { throw TakeoutIssue.layout }
@@ -152,7 +152,7 @@ enum TakeoutFolder {
                 }
                 let ext = file.pathExtension.lowercased()
                 guard value.st_mode & S_IFMT == S_IFREG,
-                      (!plain && ext == "json") || TakeoutSource.formats.contains(ext) else { continue }
+                      (!plain && ext == "json") || TakeoutSource.formats.contains(ext) || (videos && TakeoutSource.videoFormats.contains(ext)) else { continue }
                 let path = String(file.path.dropFirst(root.path.count+1))
                 let stamp = Stamp(value, available: local)
                 let item = TakeoutSource.Entry(path: path, stamp: stamp) { buffers, checkCancel, consume in

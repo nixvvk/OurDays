@@ -29,7 +29,7 @@ A family member picks, on their own computer, the people whose photos should go 
 
 On Mac, use **Choose photo folder…** for [ordinary photos without labels](../parts/mac-app.md#import-a-folder-without-people-labels). For a Google export, use **Google Photos Takeout** and enable **Include photos without names**. New unnamed photos wait privately until confirmed or reliably identified by an enabled rule. See **Sort imports** for unresolved pictures.
 
-The numbers follow the Mac app. "Album" means the album service.
+The numbers follow the Mac photo flow. "Album" means the album service. Choose **What to import** before the photo scan. [Videos only](../parts/mac-app.md#import-videos) skips the People index and photo transfers. **Photos and videos** sends photos first, followed by separate video batches when the connected album supports them and you have confirmed the selection.
 
 1. In Our Days, check the suggested System Photo Library. Use **Browse…** or drag the library from Finder to change it. Choose **Use this library** and allow full Photos access.
    System: the app opens the library's database read-only, reads the People and pets, lists the visible still images, and loads the history file kept for that library on the Mac. Photos still missing from the index are skipped and counted. The scan stops if more than 1% of visible stills are missing or no usable match is found.

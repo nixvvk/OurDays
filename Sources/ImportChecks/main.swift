@@ -624,6 +624,13 @@ precondition(sizes == [2000, 2000, 1] && knownProgress.already == 4001 && confir
 print("Known preflight split 4001 photos into three requests without reading image data")
 
 // A comparison is an explicit metadata-only request. No batch or photo bytes.
+let previousEdit = try AlbumClient(sendHistory.address) { request in
+    let query = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String:Any]
+    let id = (query["photos"] as! [[String:String]])[0]["id"]!
+    return (try JSONSerialization.data(withJSONObject: ["known": [], "older": [id]]), 200)
+}
+let repeatCheck = try await LibraryComparison.check([selected[0]], history: sendHistory, client: previousEdit)
+precondition(repeatCheck.count(at: sendHistory.address) == 1, "Do not resend an edited item")
 let emptyAlbum = try AlbumClient(sendHistory.address) { request in
     precondition(request.url?.path == "/api/import/known")
     return (Data(#"{"known":[]}"#.utf8), 200)
@@ -658,3 +665,5 @@ print("Preview distinguishes complete, missing, interrupted and unrelated librar
 try checkFingerprints()
 try checkImportDates()
 try checkOrientations()
+try await checkVideos()
+try await checkFileVideos()

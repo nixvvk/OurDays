@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The Mac app sends videos
+
+- **What:** "What to import" asks for photos, videos or both, for Apple Photos, Google Takeout and folders. Videos go one at a time and in pieces, and an interrupted one goes on where it stopped. The file from Photos is copied byte for byte, so HDR stays. An album with the background queue works on one video while the Mac sends the next.
+- **Why:** The album could take videos, but no app could send them.
+- **Checked:** The import checks with invented clips: a lost answer, a full disk, a missing and a damaged export, a video edited after it was sent, a long video beside a photo of the same name. **Not checked:** a real Photos library with an iCloud, an edited and a slow-motion video, and a real Takeout export with videos.
+- **Requested by:** owner. **Done by:** od-astra, reviewed by Claude, who fixed the resume after an edit, old exports left on the Mac and long videos beside a photo.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The admin totals name videos, and the TV page is checked in a real browser
 
 - **What:** The Overview says "19 photos, 4 videos" where it counted videos as photos. The check that walks through the TV page and its launcher with the remote works again, and GitHub runs it with the album tests. It fails when the page asks for something its invented album does not have.

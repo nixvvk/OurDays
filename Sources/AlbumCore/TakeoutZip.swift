@@ -188,7 +188,7 @@ struct TakeoutZip: Sendable {
     typealias Issue = TakeoutArchiveIssue
     static let max32 = 0xffffffff
 
-    static func entries(_ parts: [URL], pool: ZipHandlePool? = nil) throws -> [TakeoutSource.Entry] {
+    static func entries(_ parts: [URL], pool: ZipHandlePool? = nil, videos: Bool = false) throws -> [TakeoutSource.Entry] {
         guard !parts.isEmpty, parts.count <= 1000 else { throw Issue.parts }
         let sorted = parts.sorted { $0.lastPathComponent < $1.lastPathComponent }
         let first = sorted[0].deletingPathExtension().lastPathComponent
@@ -206,7 +206,7 @@ struct TakeoutZip: Sendable {
             try Task.checkCancellation()
             let (identity, size) = try fileInfo(url)
             let zip = Self(url: url, size: size, identity: identity, pool: sharedPool)
-            try zip.scan { path, hint, stream in
+            try zip.scan(videos: videos) { path, hint, stream in
                 guard entries.count < 500_000 else { throw Issue.large }
                 entries.append(.init(path: path, hint: hint, stream: stream))
             }
@@ -313,7 +313,7 @@ struct TakeoutZip: Sendable {
         throw Issue.damaged
     }
 
-    func scan(_ add: (String, TakeoutSource.Hint?,
+    func scan(videos: Bool, _ add: (String, TakeoutSource.Hint?,
                       @escaping @Sendable (inout TakeoutSource.StreamBuffers, () throws -> Void, TakeoutSource.ChunkConsumer) throws -> Bool) throws -> Void) throws {
         let (count, length, offset, data) = try pool.withDescriptor(for: self, checkCancel: { try Task.checkCancellation() }) { fd in
             let (count, length, offset) = try directory(fd)
@@ -334,7 +334,7 @@ struct TakeoutZip: Sendable {
             let mode = try data.field(p+40) & 0o170000
             if mode == 0o120000 { continue } // Never interpret link text as a photo or label.
             let ext = (path as NSString).pathExtension.lowercased()
-            if path.hasSuffix("/") || !(TakeoutSource.formats.contains(ext) || ext == "json") { continue }
+            if path.hasSuffix("/") || !(TakeoutSource.formats.contains(ext) || ext == "json" || (videos && TakeoutSource.videoFormats.contains(ext))) { continue }
             guard flags & 0x41 == 0, [0,8].contains(method) else { throw Issue.damaged }
             var fields = try [data.field(p+24,4), data.field(p+20,4), data.field(p+42,4)]
             var i = nameEnd
