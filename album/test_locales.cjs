@@ -1933,6 +1933,11 @@ for(const lang of ['en','uk']){
   const renew=ctx.normalizeReady({points:[{id:'secure',state:'needs',expires:'2030-07-14T12:00:00+00:00'}]})[1];
   assert.match(ctx.readyInfo(renew).needs,lang==='uk'?/^Оновіть сертифікат HTTPS до .*2030/:/^Renew the HTTPS certificate by .*2030/);
   assert.equal(ctx.normalizeReady({points:[{id:'secure',state:'needs',expires:'soon'}]})[1].expires,undefined);
+  // Docker: one more point after the connection, and an honest answer about the backup disk.
+  const docker=ctx.normalizeReady({points:[{id:'callers',state:'unknown'},{id:'archive',state:'needs',count:1},{id:'backupDisk',state:'unknown',container:true}]});
+  assert.deepEqual([...docker].map(p=>p.id),['signIn','secure','callers','space','backupDisk','restoreCheck','waiting','originals','archive','documents','privacy']);
+  assert.match(ctx.readyInfo(docker[2]).unknown,lang==='uk'?/не може бути певен.*роутері/:/cannot be sure.*router/);
+  assert.match(ctx.readyInfo(docker[4]).unknown,lang==='uk'?/не бачить, на якому диску/:/cannot see which disk/);
   // Missing point (originals) renders as unknown, not done.
   const origRow=list.children.find(li=>li.dataset.readyId==='originals');
   assert.equal(origRow.dataset.readyState,'unknown');

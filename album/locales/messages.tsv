@@ -133,9 +133,11 @@ This step can no longer be undone. Refresh the page.	Цей крок уже не
 Invalid choice	Неправильний вибір
 Invalid backup folder	Неправильна тека для резервної копії
 Give the full path of the backup folder, starting from the disk or the root folder	Вкажіть повний шлях до теки резервної копії, починаючи з диска або кореневої теки
+This folder does not exist in the container. Write /data/backup, the backup folder of compose.yaml	У контейнері немає такої теки. Напишіть /data/backup: це тека резервних копій із compose.yaml
 This folder does not exist on the computer that runs the album. Connect the disk or the network folder first	Такої теки немає на комп’ютері, де працює альбом. Спершу під’єднайте диск або мережеву теку
 The backup folder cannot be inside the album’s own folders	Тека резервної копії не може бути всередині власних тек альбому
 This folder already holds an “album-backup” folder that this album did not make. Choose another folder	У цій теці вже є тека «album-backup», яку створив не цей альбом. Виберіть іншу теку
+The album cannot write to this folder. In Docker, user 1000 needs the right to write there, and Docker must be allowed to use the folder. Check both, then start the album again	Альбом не може записувати в цю теку. У Docker право запису потрібне користувачу 1000, а Docker повинен мати дозвіл користуватися текою. Перевірте обидва і запустіть альбом знову
 The album cannot write to this folder. Check that the disk is connected and that the album service is allowed to use it	Альбом не може записувати в цю теку. Перевірте, чи під’єднано диск і чи дозволено службі альбому ним користуватися
 A backup is already running	Резервне копіювання вже триває
 No backup folder is set	Теку для резервної копії не вказано

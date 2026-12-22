@@ -775,6 +775,25 @@ class BackupTests(BackupBase):
   self.assertIn('not connected',self.request('/api/admin/backup')[1]['last']['error'])
   self.keeper.write('backup.home',None)
   self.assertIsNone(self.request('/api/admin/backup')[1]['sameDisk'])
+ def test_in_a_container_only_the_same_disk_is_certain(self):
+  self.login();self.keeper.container=True
+  for shared,answer,state in ((False,None,'unknown'),(True,True,'needs')):
+   with patch.object(self.keeper,'disk_check',return_value=(False,shared)):
+    status,d=self.request('/api/admin/backup',{'folder':str(self.folder)});self.assertEqual(status,200,d)
+   self.assertIs(d['sameDisk'],answer);self.assertIs(d['container'],True)
+   point=next(p for p in self.request('/api/admin/ready')[1]['points'] if p['id']=='backupDisk')
+   self.assertEqual(point,{'id':'backupDisk','state':state,'container':True})
+  self.keeper.container=False
+  self.assertNotIn('container',self.request('/api/admin/backup')[1])
+ def test_in_a_container_a_refused_folder_says_what_to_do_there(self):
+  self.login();self.keeper.container=True
+  status,d=self.request('/api/admin/backup',{'folder':str(self.folder/'on-the-computer')})
+  self.assertEqual(status,400);self.assertIn('Write /data/backup',d['error'])
+  with patch('hosting.backup.backup_directory',side_effect=PermissionError):
+   status,d=self.request('/api/admin/backup',{'folder':str(self.folder)})
+   self.assertEqual(status,400);self.assertIn('user 1000',d['error'])
+   self.keeper.container=False
+   self.assertNotIn('Docker',self.request('/api/admin/backup',{'folder':str(self.folder)})[1]['error'])
  def test_a_folder_that_fell_back_to_the_albums_own_disk_is_not_used(self):
   disk=self.folder/'disk';disk.mkdir();self.new_event(2);self.login()
   self.request('/api/admin/backup',{'folder':str(disk)});self.assertTrue((disk/'album-backup/ALBUM-BACKUP.json').is_file())   # saving the folder marks it
