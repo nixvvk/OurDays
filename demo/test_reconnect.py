@@ -68,7 +68,7 @@ def fictional(https=False):
             context = ssl.create_default_context(cafile=str(Path(root) / 'https' / 'ca.crt'))
         meter = Meter()
         meter.instrument(server)
-        thread = threading.Thread(target=server.serve_forever)
+        thread = threading.Thread(target=server.serve_forever, args=(.02,))
         thread.start()
         try:
             yield server, meter, facts, context
