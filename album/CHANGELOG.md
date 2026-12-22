@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Admin says how much room the album takes
+- **What:** "Free disk space" on the overview names the free space and what photos, videos and music take. The warning now comes below 20 GB, or below a tenth of a smaller disk. Before, it came when hardly one upload had room. The sizes are added up in the background, at most once an hour, so the page never waits for a slow disk.
+- **Why:** Videos fill a disk much faster than photos.
+- **Checked:** the suites, and the line with invented sizes on the demo album's page in Chrome, phone-wide, in both languages. **Not checked:** how long the adding up takes on a slow disk with a large album.
+- **Requested by:** owner. **Done by:** Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Download photos and videos together
 - **What:** When an event or the favourites also have videos, the page says how many and how large they are, and asks: "Photos only", "Photos and videos" or "Cancel". The archive gets the copies for watching, without any place inside. An archive may be larger than 4 GB now, so no photo is left out for lack of room.
 - **Why:** The download left videos out without a word, and a set with only videos could not be downloaded.
