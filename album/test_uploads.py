@@ -931,29 +931,37 @@ class ErrorLogTests(unittest.TestCase):
   self.error_log=error_log;self.log=io.StringIO()
   for change in (patch.dict(error_log._seen,clear=True),contextlib.redirect_stderr(self.log)):
    change.__enter__();self.addCleanup(change.__exit__,None,None,None)
- def fail(self,exc):
+ # Never call this helper `fail`: that name is how unittest reports a failed assertion.
+ def report(self,exc):
   try:raise exc
   except Exception as e:self.error_log.report(e)
  def test_only_the_type_and_our_own_line_are_written(self):
   try:json.loads('{Lia at Seaside')  # raised inside the standard library
   except ValueError as e:self.error_log.report(e)
   self.assertRegex(self.log.getvalue(),r'\AUnexpected error: JSONDecodeError at test_uploads\.py:\d+\n\Z')
+ def test_a_file_beside_the_album_is_not_its_own_code(self):
+  # Python keeps the path as it was given, for example ../scripts/x.py when started from the album folder.
+  outside=str(self.error_log.ALBUM/'..'/'scripts'/'lia-tool.py')
+  try:exec(compile('raise OSError()',outside,'exec'),{})
+  except OSError as e:
+   e.__traceback__=e.__traceback__.tb_next;self.error_log.report(e)
+  self.assertEqual(self.log.getvalue(),'Unexpected error: OSError at unknown place\n')
  def test_the_same_error_is_written_once_in_ten_minutes_with_a_count(self):
   from unittest.mock import patch
   with patch.object(self.error_log.time,'monotonic',side_effect=[0,1,2,601,602]):
-   for _ in range(4):self.fail(OSError('/private/lia.jpg'))
-   self.fail(KeyError('Lia'))
+   for _ in range(4):self.report(OSError('/private/lia.jpg'))
+   self.report(KeyError('Lia'))
   lines=self.log.getvalue().splitlines()
   self.assertEqual(len(lines),3)
   self.assertTrue(lines[1].endswith('(2 more since the last line)'));self.assertIn('KeyError',lines[2])
   self.assertNotIn('lia',self.log.getvalue().lower())
  def test_a_lost_connection_is_silent_and_a_missing_log_stops_nothing(self):
   import contextlib
-  self.fail(BrokenPipeError());self.fail(ConnectionResetError())
+  self.report(BrokenPipeError());self.report(ConnectionResetError())
   self.assertEqual(self.log.getvalue(),'')
   closed=io.StringIO();closed.close()
   for stream in (None,closed):
-   with contextlib.redirect_stderr(stream):self.fail(RuntimeError())
+   with contextlib.redirect_stderr(stream):self.report(RuntimeError())
    self.error_log._seen.clear()
 
 class HTTPUploadTests(unittest.TestCase):

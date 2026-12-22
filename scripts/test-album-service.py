@@ -178,7 +178,6 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
         import contextlib
         import io
         import os
-        import re
         from home_service import host
         sys.path.insert(0, str(ROOT / "album"))
         self.addCleanup(sys.path.remove, str(ROOT / "album"))
@@ -186,21 +185,20 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
         root = self.base / "service"
         root.mkdir()
         kept = root / "recent-errors.txt"
-        # What the album really writes, first and repeated, has the form that the supervisor knows.
+        # What the album really writes, first and repeated, has the form that the supervisor knows. The error comes
+        # from inside the album, so the place does not depend on the folder this test is started from.
         real = io.StringIO()
         with patch.dict(error_log._seen, clear=True), contextlib.redirect_stderr(real), patch.object(
                 error_log.time, "monotonic", side_effect=[0, 1, 700]):
             for _ in range(3):
                 try:
-                    raise OSError("/private/lia.jpg")
-                except OSError as exc:
+                    error_log.place("/private/lia.jpg")
+                except AttributeError as exc:
                     error_log.report(exc)
         lines = real.getvalue().splitlines()
         self.assertEqual(len(lines), 2)
         for line in lines:
-            self.assertTrue(host.ERROR_LINE.fullmatch(line.encode()), line)
-        lines[0] = "Unexpected error: OSError at uploads.py:12"
-        lines[1] = re.sub(r" at .* \(", " at uploads.py:12 (", lines[1])
+            self.assertRegex(line, r"^Unexpected error: AttributeError at error_log\.py:\d+")
         good = lines + ["Unexpected error: KeyError at unknown place"]
         bad = ["Unexpected error: OSError at /private/lia.jpg:3", "Unexpected error: OSError at uploads.py:12 lia",
                "lia Unexpected error: OSError at uploads.py:12", "Unexpected error: lia at Seaside",
