@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The Mac app can be signed and notarized when the packages are made
+- **What:** Packaging can sign the Mac app with a Developer ID, have Apple notarize it and check the result in the final ZIP. Without a certificate everything works as before.
+- **Why:** macOS warns about an unsigned app, which stops many families at the first step.
+- **Checked:** Together with the other changes of this batch: 807 album tests, 247 page tests, 40 service tests, 84 recognition tests, the fictional weekend with Chrome, 1,001 resumed uploads, the Mac build with its import and signing checks, and the documentation check. The owner's private words are not in it. **Not checked:** A real certificate, Apple's service, and the Photos permission in the signed app.
+- **Requested by:** maintainer. **Done by:** od-astra. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The Mac app keeps "At least two" for photos without names
 - **What:** The choice stays visible and unchanged in Rules, and the app sends it to albums that support it. For an older album the app says that these photos are not sent.
 - **Why:** The choice disappeared when photos without names were included.
