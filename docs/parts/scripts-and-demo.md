@@ -89,7 +89,8 @@ The demo households:
 | File | What it gives |
 |---|---|
 | `scripts/check-resume.py` | An interrupted and resumed transfer of 1,001 files. |
-| `scripts/check-videos.py` | The whole way of a video with the real parts, from the Mac engine to the player in the browser. `--measure` gives time and memory. |
+| `scripts/check-videos.py` | The whole way of a video with the real parts, from the Mac engine to the player in the browser and the names of drawn people. `--measure` gives time and memory. |
+| `scripts/drawn_people.py` | Invented people, drawn so that the real face reader takes them for faces. For `check-videos.py`. |
 | `scripts/play-videos.mjs` | Plays every video of an album in headless Chrome, for `check-videos.py`. |
 | `scripts/check-weekend.sh` | Runs the weekend with the Swift client against `check-weekend.mjs` or, with `--service`, `check-weekend-service.py`. |
 | `scripts/check-weekend.mjs` | A small contract double that accepts only the generated pictures. |

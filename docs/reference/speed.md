@@ -66,9 +66,20 @@ An earlier run at `7925b6e`, on a Mac with 10 CPUs, had Tesseract on. At 1,000 p
 | 1080p | 78 MB | 22s | 20s |
 | 4K | 299 MB | 55s to 63s | 19s |
 
+**Looking for faces.** The same command measures the face reader, with its real models (YuNet and SFace), inside the running album. A third film has two drawn people who move for the whole minute. The reader works in the background, one video at a time, with one thread, and gives way to photos. It looks at two pictures of each second:
+
+| One minute of video | Time to look for faces | Faces found |
+| --- | --- | --- |
+| 1080p, two people | 7s | 2 |
+| 1080p, nobody | 10s | 0 |
+| 4K, nobody | 8s | 0 |
+
+The reader opens the copy for watching, which has at most 1080p, so the size of the original does not matter. The film with people has a calm background and is a third as large, which is probably why it takes less time. A crowd takes longer, because each face is read.
+
 Largest memory use, with one video at a time:
 
 - FFmpeg: 370 to 385 MB, with the 4K video.
+- The face reader: 360 to 385 MB.
 - The album with every program that it starts: about 1,400 MB. That is the album, FFmpeg and the privacy check with its models, each counted in full.
 
 The limit on threads is the only thing here that is like a small computer. Its processor and disk are slower, and nobody has measured how much. The pictures repeat every six seconds, so a real video can take longer or shorter.

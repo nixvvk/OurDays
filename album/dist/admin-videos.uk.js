@@ -34,7 +34,7 @@ const HeldVideos=(()=>{
   node.innerHTML=`<h3>Відео для перевірки (${total})</h3><p class="muted">Альбом перевіряє кадри кожного відео, але не звук. Перегляньте відео, перш ніж дозволити його. Файли відкладеного відео буде видалено через 30 днів. До того крок можна скасувати.</p>${
    last?`<p><small>${last.allowed?'Останній крок: дозволено.':'Останній крок: відкладено.'}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">${steps(last.step).length>1?`Скасувати всі (${together.length})`:'Скасувати'}</button></p>`:''}${
    unnamed?`<p>На деяких відео ще нікого не названо. Перевірка їхніх кадрів нічого не знайшла. Їх можна додати без імен.</p><p><button type="button" class="primary" data-video-all>Додати всі на цій сторінці (${unnamed})</button></p>`:''}${
-   few?`<p>Відео, які чекають, доки на них назвуть двох членів родини: ${few}. Так вибрано під час їхнього імпорту. ${two?'Вони йдуть після всіх інших. Їх можна додати, але тоді альбом не перевіряє для них правило двох.':'Альбом поки не вміє розпізнавати людей на відео.'}</p><p>${pairs?`<button type="button" class="held-pairs" data-video-pairs>Додати ті на цій сторінці, що чекають на двох (${pairs})</button> `:''}<button type="button" class="text-button" data-video-two>${two?'Не показувати їх':'Показати їх'}</button></p>`:''}
+   few?`<p>Відео, які чекають, доки на них назвуть двох членів родини: ${few}. Так вибрано під час їхнього імпорту. ${two?'Вони йдуть після всіх інших. Їх можна додати, але тоді альбом не перевіряє для них правило двох.':'Назвіть їх у розділі «Люди й тварини», «Обличчя у відео».'}</p><p>${pairs?`<button type="button" class="held-pairs" data-video-pairs>Додати ті на цій сторінці, що чекають на двох (${pairs})</button> `:''}<button type="button" class="text-button" data-video-two>${two?'Не показувати їх':'Показати їх'}</button></p>`:''}
    <div class="admin-grid held-video-grid">${videos.map(card).join('')}</div>${pages}`;
  }
  const steps=last=>together.at(-1)===last?together:[last];
@@ -98,5 +98,5 @@ const HeldVideos=(()=>{
 })();
 // A video among the results of a person, with its label already escaped. It plays there and loads nothing before that.
 function videoResult(p,label){
- return `<video class="result-photo" controls playsinline preload="none" poster="${esc(p.thumb)}" src="${esc(p.play)}" aria-label="${'Відео'}, ${AlbumVideo.spoken(p.seconds)}, ${label}"></video><small>${'Відео'} ${AlbumVideo.clock(p.seconds)} · ${label}</small>`;
+ return `<video class="result-photo" controls playsinline preload="none" poster="${esc(p.thumb)}" src="${esc(p.play)}" aria-label="${'Відео'}, ${AlbumVideo.spoken(p.seconds)}, ${label}"></video><small>${'Відео'} ${AlbumVideo.clock(p.seconds)} · ${label}</small>${p.fixIn==='videos'?`<small>${'Виправте це ім’я в розділі «Навчити» → «Обличчя у відео».'}</small>`:''}`;
 }
