@@ -196,10 +196,10 @@ test('a year counts its videos under every filter, and the hearts on their own',
  assert.deepEqual(C.yearWords(year,[[],'Spain','any'],hearts,'uk'),{count:2,words:'1 фото, 1 відео'});
  assert.equal(C.yearWords(year,[everyone],{photos:{}},'en').words,'0 photos');
 });
-test('the album page takes its counts from one place; only similar photos count photos alone',()=>{
+test('the album page takes its counts from one place; similar photos and videos too',()=>{
  for(const name of ['app.js','app.uk.js']){
   const app=require('node:fs').readFileSync('dist/'+name,'utf8');
-  assert.deepEqual([...app.matchAll(/photoCount\(([\w.]+)\)/g)].map(m=>m[1]),['photos.length'],name);
-  assert.equal(app.match(/itemCount\(/g).length,6,name);
+  assert.doesNotMatch(app,/photoCount\(/,name);
+  assert.equal(app.match(/itemCount\(/g).length,7,name);
  }
 });

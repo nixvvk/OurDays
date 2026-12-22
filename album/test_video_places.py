@@ -12,7 +12,7 @@ SETTINGS = {'homes': [{'id': 'hometown', 'name': 'Hometown', 'place': 'Hometown,
             'grouping': {'awayKm': 60, 'bridgeKm': 300, 'weeklyHomeGroups': True}}
 
 
-class PlaceTests(Reviewing):
+class Placing(Reviewing):
     def setUp(self):
         super().setUp()
         self.enterContext(patch.object(trip_places, 'gazetteer', lambda path=None: None))       # the places are invented
@@ -51,6 +51,8 @@ class PlaceTests(Reviewing):
     def settled(self, video, status):
         self.until(lambda: self.state(video)[0] == status)
 
+
+class PlaceTests(Placing):
     # --- which event
 
     def test_a_video_from_home_joins_the_week_and_a_later_one_too(self):

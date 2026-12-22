@@ -18,7 +18,7 @@ const HeldVideos=(()=>{
    <video controls playsinline preload="none" poster="${esc(video.preview)}" src="${esc(video.play)}"></video>
    <div class="admin-photo-body"><small>${esc(fmt(video.date))||'Без дати зйомки'} · ${clock(video.seconds)}</small>
    <small class="held-sender">${esc(senderLabel(video.sender))}</small>
-   ${video.document?'<strong class="paper-alert">Може показувати документ або екран</strong>':''}${video.private?'<strong class="paper-alert">Може бути приватним</strong>':''}
+   ${video.likeHidden?'<strong class="paper-alert">Виглядає так само, як приховане відео</strong>':''}${video.document?'<strong class="paper-alert">Може показувати документ або екран</strong>':''}${video.private?'<strong class="paper-alert">Може бути приватним</strong>':''}
    ${moments(video)}
    ${video.date?'':'<label>День, коли його знято<input type="date" data-video-date></label>'}
    ${video.private?'<label class="held-video-check"><input type="checkbox" data-video-checked><span>Відео переглянуто. Родина може бачити його повністю.</span></label>':''}

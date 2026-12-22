@@ -18,7 +18,7 @@ const HeldVideos=(()=>{
    <video controls playsinline preload="none" poster="${esc(video.preview)}" src="${esc(video.play)}"></video>
    <div class="admin-photo-body"><small>${esc(fmt(video.date))||'No capture date'} · ${clock(video.seconds)}</small>
    <small class="held-sender">${esc(senderLabel(video.sender))}</small>
-   ${video.document?'<strong class="paper-alert">May show a document or a screen</strong>':''}${video.private?'<strong class="paper-alert">May be private</strong>':''}
+   ${video.likeHidden?'<strong class="paper-alert">Looks the same as a hidden video</strong>':''}${video.document?'<strong class="paper-alert">May show a document or a screen</strong>':''}${video.private?'<strong class="paper-alert">May be private</strong>':''}
    ${moments(video)}
    ${video.date?'':'<label>Day when it was made<input type="date" data-video-date></label>'}
    ${video.private?'<label class="held-video-check"><input type="checkbox" data-video-checked><span>I watched the video. The family may see all of it.</span></label>':''}

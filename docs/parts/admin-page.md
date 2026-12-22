@@ -166,7 +166,7 @@ For a folder of prints, open **Sort imports → Old photos**. The server suggest
 
 Names are optional. To add one later, open **Fix dates → Without a date**, select uploaded photos from the same event and choose **Add name**. You can also give a picture a year or an exact date when you learn it.
 
-**Videos to check** appears below the photos when the album holds a video. The import apps do not send videos yet. Each card says why the video is held and lists the times to look at. Opening a time shows that picture and moves the player to two seconds before it. The album checks pictures only, not the sound, so watch the whole video. **Allow this video** needs a tick for a private one, and a day for one without a date. **Set aside** keeps it out of the album. The last step can be undone. The files of a video that was set aside are deleted after 30 days, because one can have 4 GB.
+**Videos to check** appears below the photos when the album holds a video. The import apps do not send videos yet. Each card says why the video is held and lists the times to look at. "Looks the same as a hidden video" means a likely copy of a video that somebody hid. Opening a time shows that picture and moves the player to two seconds before it. The album checks pictures only, not the sound, so watch the whole video. **Allow this video** needs a tick for a private one, and a day for one without a date. **Set aside** keeps it out of the album. The last step can be undone. The files of a video that was set aside are deleted after 30 days, because one can have 4 GB.
 
 Open **Private review** to see private thumbnails and compare saved exposure results. Every tab, **All waiting** included, shows private thumbnails directly. Viewing photos never approves them. Choose **Resume cleared imports** to return eligible pictures across all pages in one confirmation. See [Privacy check](privacy-check.md#recheck-earlier-imports).
 
@@ -262,7 +262,7 @@ Two tabs, "Review groups" and "Groups and covers". See [Series](../flows/series.
 | "Undo last decision" | Takes back your last answer if nothing changed since. Frames it hid return. | None |
 | Keyboard Enter, A, S | Confirm, "Different moments", "Review later". | n/a |
 | "Look for more similar photos" / "Back to standard review" | In the event review, switch between the standard and the wider search. | n/a |
-| In "Groups and covers": a frame (click) | Makes that frame the one the album shows and records one cover-preference signal per stack (latest choice wins). Nothing is hidden. | Click the previous frame |
+| In "Groups and covers": a frame (click) | Makes that frame the one the album shows and records one cover-preference signal per stack (latest choice wins). A stack of videos records no signal, here and in the rows below; its frames carry the length. Nothing is hidden. | Click the previous frame |
 | "Show all separately" | Ends the stack and records a different-moments signal. The photos show on their own. The group is not stacked again. | None. |
 | "Hide the others" | Keeps the shown photo, hides the others, and records a single-frame preference for that stack (unlike general photo hides, which never train series). Asks first. | Return them on "Hidden photos" |
 | "Show more stacks" | Lists more. | n/a |

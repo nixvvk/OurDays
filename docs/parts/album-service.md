@@ -3,7 +3,7 @@ title: The album service
 summary: What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
 type: part
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/known.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/video_review.py, album/hosting/video_places.py, album/hosting/ranges.py, album/hosting/stills.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/known.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/video_review.py, album/hosting/video_places.py, album/hosting/video_twins.py, album/hosting/ranges.py, album/hosting/stills.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
 verified: bdb664e
 ---
 
@@ -259,6 +259,9 @@ How far the videos are is the stage `video` of the import progress (`Videos.prog
 
 - **Later:** a video that an administrator allows after its import was finished is placed by the worker of `videos.py`. An import that fails there is reported and tried again, and holds up no other.
 - **Who is in it** comes from the app and is kept with the video (`details.asked`), also while it waits. A video without names waits as `similar` with `awaitPeople`. The list of held videos leaves it out: there is nothing to decide yet.
+- **A likely copy** (`video_twins.py`) goes behind the first video, in a stack in the event of the first. The lengths differ by at most 0.5 seconds, the starts by at most 2 seconds as moments in time, and the pictures at a tenth, a half and nine tenths of the video look alike, by the rule for uploaded photos. Nothing is hidden, and an administrator separates them under Similar photos, "Groups and covers". What the pictures look like is noted at the end of the check (`details.prints`).
+- **No stack without a sure time:** when a time has no time zone, is only the creation time of the file, or is missing, both videos stay visible.
+- **A likely copy of a hidden video** does not appear by itself. It waits as `similar` with `likeHidden` until an administrator allows it or sets it aside.
 - **Undo** of "allow" takes the video out of its event again. "Hide everything from this import" and its undo include videos.
 
 ## Limits
@@ -299,6 +302,7 @@ The service is one process with one SQLite file. It is made for one family.
 - `album/hosting/video_frames.py`: `moments`, `changes`, `picture`, `reasons`: which frames of a video are checked, and what holds one. `UploadStore._inspect_claim` has the same rules for a photo: change both.
 - `album/hosting/video_review.py`: `listed`, `picture`, `decide`, `set_aside`, `give_back`: held videos, what an administrator decides, and undo. Discarding a blocked import sets its videos aside like its photos.
 - `album/hosting/video_places.py`: `place`, `place_next`, `imported`: videos in events, and the videos of one import.
+- `album/hosting/video_twins.py`: `prints`, `same`, `earlier`, `together`, `stack`: a likely copy goes behind the first video.
 - `album/hosting/downloads.py`: `Downloads` (`prepare`, `files`, `photo`), `zip_stream`: a file from the disk is read in pieces, once for its checksum and once to send it.
 - `album/hosting/stills.py`: `is_still`, `stills`, `cover`: what is a photo and what is a video in the list of an event.
 - `album/hosting/ranges.py`: `parse`, `send`: a file in byte ranges, for videos and music.
@@ -308,7 +312,7 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Tests that cover it
 
-From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_known test_videos test_video_copies test_video_frames test_video_review test_video_places test_video_progress test_video_backup test_kept_files test_stills test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
+From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_known test_videos test_video_copies test_video_frames test_video_review test_video_places test_video_twins test_video_progress test_video_backup test_kept_files test_stills test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
 
 - `test_shared_edits.py`: schema steps and refusal of a newer database, event saves and versions, health, the certificate route.
 - `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, favourites, downloads, originals, focus points, archive fold. It shares `test_admin_base.py` with the two backup suites.
@@ -319,6 +323,7 @@ From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup tes
 - `test_video_copies.py`: facts, poster and copy of generated clips, HDR, failures and restarts. It shares `test_videos_base.py` with `test_videos.py`.
 - `test_video_frames.py`: which frames are checked, that a frame and a photo get the same answer, a check that does not work, stops, and what each answer leads to.
 - `test_video_review.py`: the list of held videos, the picture at a time, each decision and its undo, a discarded import, and who may ask.
+- `test_video_twins.py`: when two videos are likely the same, the stack they make, separating them, a copy of a hidden video, and undo.
 - `test_video_places.py`: which event a video joins, a trip that a person named, a stop and a repeat, videos allowed later, undo, and a whole import that is hidden.
 - `test_video_progress.py`: the stage `video` and the time left, for an app and for an administrator.
 - `test_video_backup.py`: which videos a backup holds, a deleted or lost video, the size before the first one, a disk that is too small, a restored album that plays a video, and a missing video that is sent again.
