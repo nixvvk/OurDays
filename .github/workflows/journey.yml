@@ -15,8 +15,8 @@ concurrency:
 
 jobs:
   weekend:
-    # Stays on GitHub's Mac: the page check needs Google Chrome (docs/guides/home-mac-runner.md).
-    runs-on: macos-latest
+    # May use the family's own Mac, which then needs Google Chrome (docs/guides/home-mac-runner.md). Pull requests from forks always use GitHub's machines.
+    runs-on: ${{ (vars.MAC_RUNNER == 'home' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","macOS","ourdays-home"]') || 'macos-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7

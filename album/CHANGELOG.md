@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The fictional weekend can run on the household Mac
+- **What:** The check uses the household Mac when `MAC_RUNNER` is `home`, like the other long Mac checks. That Mac needs Google Chrome.
+- **Why:** GitHub had no free Mac and cancelled this check three times in one day.
+- **Checked:** Together with the other changes of this batch: 807 album tests, 247 page tests, 40 service tests, 84 recognition tests, the fictional weekend with Chrome, 1,001 resumed uploads, the Mac build with its import and signing checks, and the documentation check. The owner's private words are not in it. **Not checked:** The guide for a household Mac on another computer.
+- **Requested by:** maintainer. **Done by:** Claude. Nobody else reviewed it.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The Mac app can be signed and notarized when the packages are made
 - **What:** Packaging can sign the Mac app with a Developer ID, have Apple notarize it and check the result in the final ZIP. Without a certificate everything works as before.
 - **Why:** macOS warns about an unsigned app, which stops many families at the first step.
