@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — The admin totals name videos, and the TV page is checked in a real browser
+
+- **What:** The Overview says "19 photos, 4 videos" where it counted videos as photos. The check that walks through the TV page and its launcher with the remote works again, and GitHub runs it with the album tests. It fails when the page asks for something its invented album does not have.
+- **Why:** The check had been failing unnoticed since the highlights got a new address, because nothing ran it.
+- **Checked:** The album and page tests; the check with the right and the wrong address; the Overview in Chrome in both languages. **Not checked:** A real TV.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Videos in the MP4 of a highlight
 
 - **What:** The exported file plays the videos too, with their own sound when the highlight has no music. An export in 1080p needs about 0.8 GB of memory, where the largest step needed 2.7 GB. It runs at low priority with few threads, and waits for new photos and videos for half an hour at most in one export. 4K needs about 2 GB, and the editor says so.

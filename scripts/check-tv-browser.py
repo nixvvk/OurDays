@@ -1,8 +1,10 @@
 """Check the staged TV launcher and hosted controls on two local origins."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import html
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -15,6 +17,7 @@ view = checkout / 'album' / 'dist'
 stage = runpy.run_path(str(ROOT / 'scripts/stage-tv.py'))['stage']
 chrome = os.environ.get('CHROME', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
 results = []
+unanswered = []
 
 
 def respond(request, data, mime='text/html'):
@@ -40,6 +43,7 @@ def listen(handler):
 CONTROLS = """<script>
 function key(k) { document.dispatchEvent(new KeyboardEvent('keydown', {key:k, bubbles:true})); }
 function waitFor(test) {
+  document.body.dataset.step = test;
   return new Promise(resolve => {
     const timer = setInterval(() => { if (test()) { clearInterval(timer); resolve(); } }, 60);
   });
@@ -163,6 +167,8 @@ class Album(BaseHTTPRequestHandler):
         elif self.path == '/api/library':
             send_json(self, {'years': [dict(year='2026', photos=3, events=2, url='/year'),
                                        dict(year='2025', photos=1, events=1, url='/older')]})
+        elif self.path.startswith('/api/on-this-day?date='):
+            send_json(self, {'near': False, 'events': []})
         elif self.path == '/api/album-edits':
             send_json(self, {'edits': {}})
         elif self.path in ['/year', '/older']:
@@ -177,7 +183,7 @@ class Album(BaseHTTPRequestHandler):
                         photos=[picture('art', [a, b, c]), picture('pair', [a, b])])
             old = dict(id='past', kind='trip', title='Old Bay', start='2025-05-10', photos=[picture('art', [b])])
             send_json(self, {'events': [home, trip] if self.path == '/year' else [old]})
-        elif self.path == '/api/highlights':
+        elif self.path == '/api/highlights?watch=1':
             shows = [dict(id='paper', title='Our show', titleUk='Наша добірка', coverThumb='/art.png',
                           seconds=13, itemCount=1, tracks=[])] if Album.revision >= 3 else []
             send_json(self, dict(highlights=shows))
@@ -185,7 +191,7 @@ class Album(BaseHTTPRequestHandler):
             send_json(self, dict(id='paper', title='Our show', tracks=[], yearCards=True, zoom=True,
                                  items=[dict(photo='one', year='2021', full='/pair.png')],
                                  timing=dict(title=3, year=2, end=3, photo=5, crossfade=0.8)))
-        elif self.path in ['/highlight-film.js', '/highlight-player.js', '/highlight-player.css', '/tv.css', '/tv.js', '/site-settings.js', '/locale-data.js', '/family-filter.js', '/album-core.js', '/on-this-day.js', '/album-video.js', '/tv-video.js']:
+        elif self.path in ['/highlight-film.js', '/highlight-player.js', '/highlight-player.css', '/tv.css', '/theme-tv.css', '/tv.js', '/site-settings.js', '/locale-data.js', '/family-filter.js', '/album-core.js', '/on-this-day.js', '/album-video.js', '/tv-video.js']:
             mime = 'text/css' if self.path.endswith('.css') else 'application/javascript'
             respond(self, (view / self.path[1:]).read_bytes(), mime)
         elif self.path == '/api/settings.js':
@@ -193,6 +199,8 @@ class Album(BaseHTTPRequestHandler):
         elif self.path in ['/art.png', '/pair.png']:
             respond(self, (widget_dir / 'icon.png').read_bytes(), 'image/png')
         else:
+            if self.path != '/favicon.ico':
+                unanswered.append(self.path)
             self.send_error(404)
 
 
@@ -241,7 +249,11 @@ with tempfile.TemporaryDirectory() as work, listen(Album) as album, listen(Widge
         print('The launcher displays a visible retry message when the album cannot be reached.')
         page = render('index.html')
         if results != ['probe', 'page'] or b'data-test="tv-pass"' not in page:
-            raise RuntimeError('TV launch or remote test failed after %d requests' % len(results))
+            step = re.search(r'data-step="([^"]*)"', page.decode())
+            raise RuntimeError('The TV page stopped at or after this step: %s. The made-up album has no answer for: %s' % (
+                html.unescape(step[1]) if step else 'none, it did not start', ', '.join(unanswered) or 'nothing'))
+        if unanswered:
+            raise RuntimeError('The TV page asks for something that the made-up album does not have: ' + ', '.join(unanswered))
         print('TV navigation, Trips, people, exact matches, playback, highlights, looping, Surprise, reset, Refresh and resume passed.')
     finally:
         widget.shutdown()
