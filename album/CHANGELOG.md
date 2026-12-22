@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A video missing after a restore can be imported again
+- **What:** When a backup on a small disk had no room for a video, the restored album takes that video again. It returns to its old place with the same date, event and hidden state, and the app counts it as already in the album. The restore command says so.
+- **Why:** The album still knew the video, told the app that it had it, and the video stayed lost.
+- **Checked:** a restored backup without one video, which was sent again and played, and a video deleted for good while it was on its way back. **Not checked:** a real app, a large video, Windows by hand.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — An import with videos reports its progress and the time left
 - **What:** An app and the Overview page see how many videos are ready and, once the album has measured its own speed, how long the rest takes. Imports of photos answer as before.
 - **Why:** On a small home computer a video can take many minutes, and a silent import looks broken.

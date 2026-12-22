@@ -20,11 +20,12 @@ import time
 import uuid
 
 try:
-    from . import error_log, ffmpeg_tools, ranges, video_copies, video_frames
+    from . import error_log, ffmpeg_tools, ranges, video_backup, video_copies, video_frames
 except ImportError:
     import error_log
     import ffmpeg_tools
     import ranges
+    import video_backup
     import video_copies
     import video_frames
 
@@ -288,9 +289,17 @@ class Videos:
         if row['published'] or db.execute('SELECT 1 FROM import_dispatch WHERE batch=?', (batch,)).fetchone():
             raise ValueError('This batch has already been published. Create a new one.')
 
-    @staticmethod
-    def known_copy(db, row):
-        """(status, details) when the same bytes are on the album, or were removed for good. Otherwise ('', {})."""
+    def lost_copy(self, db, row):
+        """The id of the same video when a restore did not bring its files back. Otherwise ''."""
+        found = db.execute(f"SELECT id FROM video_files WHERE sha256=? AND size=? AND status IN ({','.join('?' * len(KEPT))})",
+                           (row['sha256'], row['size'], *KEPT)).fetchone()
+        return found['id'] if found and found['id'] in video_backup.lost(self, db) else ''
+
+    def known_copy(self, db, row):
+        """(status, details) when the same bytes are on the album, or were removed for good. Otherwise ('', {}), also
+        for a video that lost its files in a restore: its bytes are welcome."""
+        if self.lost_copy(db, row):
+            return '', {}
         found = db.execute(f"SELECT id,status FROM video_files WHERE sha256=? AND size=? AND status IN ({','.join('?' * len(SETTLED))}) ORDER BY rowid LIMIT 1",
                            (row['sha256'], row['size'], *SETTLED)).fetchone()
         if found and found['status'] not in ('removed', 'deleted'):
@@ -448,7 +457,9 @@ class Videos:
                      if re.fullmatch(r'[0-9a-f]{32}\.video\.part', path.name) and path.is_file() and not path.is_symlink()}
             for work in (self.uploads.root / 'video').glob('.work-*'):
                 shutil.rmtree(work, ignore_errors=True)
-            with closing(self.uploads.connect()) as db:
+            with closing(self.uploads.connect()) as db, db:
+                with suppress(sqlite3.OperationalError):        # an upload store on its own has no settings
+                    video_backup.update_list(self, db)
                 rows = {row['id']: row for row in db.execute(f"SELECT id,offset,status,json_extract(details,'$.made') made FROM video_files WHERE status IN {WAITING_SQL}")}
             for ident in sizes:
                 if ident in rows and rows[ident]['made']:
@@ -583,6 +594,7 @@ class Videos:
         with closing(self.uploads.connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             known, _ = self.known_copy(db, row)
+            lost = self.lost_copy(db, row)
             hint = db.execute('SELECT lat,lon FROM upload_hints WHERE file=?', (ident,)).fetchone()
             if not known:
                 db.execute("UPDATE video_files SET status='processing' WHERE id=?", (ident,))
@@ -594,8 +606,12 @@ class Videos:
             shutil.rmtree(work, ignore_errors=True)
             work.mkdir(parents=True)
             began = time.monotonic()
-            made = video_copies.make(tools, self.path(ident), lambda label: self.target(ident, label), work, details,
-                                     dict(hint) if hint else None, self.uploads.stop)
+            made = video_copies.make(tools, self.path(ident), lambda label: work / f'done-{label}' if lost else self.target(ident, label),
+                                     work, details, dict(hint) if hint else None, self.uploads.stop)
+            if lost:
+                video_backup.bring_back(self, row, made, work)
+                self.postponed.pop(ident, None)
+                return True
             with closing(self.uploads.connect()) as db, db:
                 db.execute("UPDATE video_files SET status='queued',details=? WHERE id=?", (json.dumps({**details, **made, 'made': 1}), ident))
             self.uploads.processing_rates.record('video-copy', made['seconds'], time.monotonic() - began)
