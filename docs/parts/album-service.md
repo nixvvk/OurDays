@@ -246,7 +246,7 @@ Not announced to apps yet. A thread of its own (`Videos.worker`) takes one video
 ### The check of its pictures
 
 - **Frames:** one every 2 seconds and one at each change of the scene, taken from the copy for watching. At most 300 for one video. A video with more is cut into 300 equal parts, and each part gives its first change of scene, or else its beginning. What is seen for less than 2 seconds without a change of scene can be missed.
-- **Rules:** each frame goes through the readers, thresholds and learned rules of a photo (`video_frames.reasons`). One frame that would hold a photo holds the video, as `document` or `similar`. All frames are checked also after the first one that holds, and `details.held` lists their times and reasons. A video without a date is held as well.
+- **Rules:** each frame goes through the readers, thresholds and learned rules of a photo (`video_frames.reasons`). One frame that would hold a photo holds the video, as `document` or `similar`. All frames are checked also after the first one that holds, and `details.found` lists their times and reasons. A video without a date is held as well.
 - **Sound** is not checked.
 - **A stop** costs one frame. The place is written down after each frame. New photos go first, and a frame waits its turn for the recognition models.
 - **When a check does not work,** the video waits without a limit and is never let through. When a check fails three times on one frame but works on an empty picture, the frame is held as `unavailable`: then a person has to look.

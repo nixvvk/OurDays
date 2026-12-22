@@ -171,14 +171,14 @@ class StateTests(Checking):
         self.changes = [3.5]
         details = self.settled(video := self.ready_to_check(), 'ready')
         self.assertEqual(self.looked, [0, 2, 3.5, 4, 6])
-        self.assertEqual((details['privacy'], details['frames'], 'held' in details, 'look' in details), ('clear', 5, False, False))
+        self.assertEqual((details['privacy'], details['frames'], 'found' in details, 'look' in details), ('clear', 5, False, False))
         self.assertEqual(list((self.root / 'uploads/video').glob('.work-*')), [])
         self.assertEqual(self.ask(f'/api/upload-media/{video}/full')[0], 404, 'the family waits until it is in the album')
 
     def test_one_frame_holds_the_video_and_all_are_looked_at(self):
         self.answers = {2: ['private'], 6: ['document', 'private']}
         details = self.settled(self.ready_to_check(), 'document')
-        self.assertEqual((details['privacy'], details['held']), ('hold', [{'at': 2, 'why': ['private']}, {'at': 6, 'why': ['document', 'private']}]))
+        self.assertEqual((details['privacy'], details['found']), ('hold', [{'at': 2, 'why': ['private']}, {'at': 6, 'why': ['document', 'private']}]))
         self.assertEqual(self.looked, [0, 2, 4, 6])
         self.answers = {6: ['private']}
         self.assertEqual(self.settled(self.ready_to_check('v-2'), 'similar')['privacy'], 'hold')
@@ -208,7 +208,7 @@ class StateTests(Checking):
         for _ in range(videos.MAKE_TRIES - 1):
             self.again(video)
         details = self.settled(video, 'similar')
-        self.assertEqual((details['privacy'], details['held']), ('unavailable', [{'at': 2, 'why': ['unavailable']}, {'at': 6, 'why': ['unavailable']}]))
+        self.assertEqual((details['privacy'], details['found']), ('unavailable', [{'at': 2, 'why': ['unavailable']}, {'at': 6, 'why': ['unavailable']}]))
         self.assertEqual(self.looked, [0, 2, 2, 2, 4, 6], 'after the first such frame the answer is known')
 
     def test_a_stop_costs_one_frame(self):
@@ -220,7 +220,7 @@ class StateTests(Checking):
         self.answers[4] = []
         self.open_album()
         details = self.settled(video, 'similar')
-        self.assertEqual((self.looked, details['held']), ([0, 2, 4, 4, 6], [{'at': 2, 'why': ['private']}]))
+        self.assertEqual((self.looked, details['found']), ([0, 2, 4, 4, 6], [{'at': 2, 'why': ['private']}]))
 
     def test_new_photos_go_first(self):
         def photo():
@@ -286,8 +286,8 @@ class ClipTests(Checking):
         clip = self.clip(('blue', 2.4), ('red', 1), ('blue', 3))
         self.store.ocr_function = lambda path: self.seen.append(self.colour(path)) or {'suspected': self.seen[-1] == 'red', 'reason': ''}
         details = self.settled(self.ready_to_check(content=clip.read_bytes(), seconds=6.4), 'document', 60)
-        self.assertEqual([item['why'] for item in details['held']], [['document']])
-        self.assertAlmostEqual(details['held'][0]['at'], 2.4, delta=.1)
+        self.assertEqual([item['why'] for item in details['found']], [['document']])
+        self.assertAlmostEqual(details['found'][0]['at'], 2.4, delta=.1)
         self.assertEqual(self.seen, ['blue', 'blue', 'red', 'blue', 'blue', 'blue'], self.seen)
 
     def test_the_picture_at_a_time(self):

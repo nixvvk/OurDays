@@ -648,7 +648,7 @@ class Videos:
             work.mkdir()
             details = json.loads(row['details'])
             if self.look(ident, details, work / 'frame.jpg'):
-                self.decide(ident, details['look']['held'])
+                self.decide(ident, details['look']['found'])
                 self.postponed.pop(ident, None)
                 return True
         except video_copies.Stopped:
@@ -671,13 +671,13 @@ class Videos:
             return False
         look = details.get('look')
         if not look:
-            look = details['look'] = {'held': [], 'next': 0}
+            look = details['look'] = {'found': [], 'next': 0}
             try:
                 look['times'] = video_frames.moments(details['seconds'], video_frames.changes(ffmpeg, play, details['seconds'], stop))
             except video_copies.Failed as error:
                 if not self.give_up(ident, look, error):
                     return False
-                look['held'].append({'at': 0, 'why': ['unavailable']})
+                look['found'].append({'at': 0, 'why': ['unavailable']})
                 look['times'] = video_frames.moments(details['seconds'], [])
         while look['next'] < len(look['times']):
             if self.photos_wait():
@@ -691,7 +691,7 @@ class Videos:
                     return False
                 why = ['unavailable']
             if why:
-                look['held'].append({'at': at, 'why': why})
+                look['found'].append({'at': at, 'why': why})
             look['next'] += 1
             self.postponed.pop(ident, None)
             with closing(self.uploads.connect()) as db, db:
@@ -714,16 +714,16 @@ class Videos:
         picture fails, an administrator has to look: then the answer is True."""
         error_log.report(error)
         tries = self.postponed.get(ident, (0, 0))[0] + 1
-        known = any('unavailable' in item['why'] for item in look['held'])
+        known = any('unavailable' in item['why'] for item in look['found'])
         with self.uploads.model_slot:
             if (known or tries >= MAKE_TRIES) and video_frames.readers_work(self.uploads):
                 return True
         self.postponed[ident] = [tries, time.monotonic() + min(600, 30 * 2 ** tries)]
         return False
 
-    def decide(self, ident, held):
+    def decide(self, ident, found):
         """All pictures are checked. One that would hold a photo holds the video."""
-        why = {reason for item in held for reason in item['why']}
+        why = {reason for item in found for reason in item['why']}
         with closing(self.uploads.connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute("SELECT * FROM video_files WHERE id=? AND status='processing'", (ident,)).fetchone()
@@ -733,7 +733,7 @@ class Videos:
             details['frames'] = len(details.pop('look')['times'])
             status, more = self.known_copy(db, row)         # the same video may have been added or removed since
             if not status:
-                more = {'privacy': 'hold' if 'private' in why else 'unavailable' if 'unavailable' in why else 'clear', **({'held': held} if held else {})}
+                more = {'privacy': 'hold' if 'private' in why else 'unavailable' if 'unavailable' in why else 'clear', **({'found': found} if found else {})}
                 status = 'document' if why & {'document', 'screenshot'} else 'similar' if why or not details.get('date') else 'ready'
             db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', (status, json.dumps({**details, **more}), ident))
         if status in ('duplicate', 'removed'):
