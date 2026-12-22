@@ -10019,6 +10019,12 @@ class BackupTests(AdminBase):
   rows={r['id']:r for r in self.request('/api/admin/ready')[1]['points']}
   for key in ('waiting','originals'):self.assertEqual(rows[key],{'id':key,'state':'needs','count':1})
   self.assertNotIn('file.jpg',json.dumps(rows))
+  self.assertNotIn('archive',rows)
+  u.index_skipped=2
+  points=self.request('/api/admin/ready')[1]['points']
+  self.assertEqual(points[[p['id'] for p in points].index('originals')+1],{'id':'archive','state':'needs','count':2})
+  u.index_held=True
+  self.assertIn({'id':'archive','state':'needs','count':2,'waiting':True},self.request('/api/admin/ready')[1]['points'])
 
  def test_date_correction_moves_a_stack_and_restores_the_original_event(self):
   import restore_check

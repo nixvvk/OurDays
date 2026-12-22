@@ -3960,6 +3960,17 @@ for(const lang of ['en','uk']){
   assert.equal(faceRow.children[1].children[1].href,'#admin-training');
   assert.ok(!faceRow.children[0].children[1].textContent.includes('/var/'));
 
+  // 1b. Skipped archive pictures are a row of their own, only when the service reports them.
+  ctx.drawReady({points:[{id:'originals',state:'done',count:0},{id:'archive',state:'needs',count:2}]});
+  const ids=list.children.map(li=>li.dataset.readyId);
+  assert.equal(ids[ids.indexOf('originals')+1],'archive');
+  const archiveRow=list.children[ids.indexOf('archive')];
+  assert.ok(archiveRow.children[0].children[1].textContent.startsWith(uk?'Пропущено фото: 2. ':'Pictures skipped: 2. '),archiveRow.children[0].children[1].textContent);
+  assert.equal(archiveRow.children[1].children[1].href,'#admin-backup');
+  ctx.drawReady({points:[{id:'archive',state:'needs',count:8,waiting:true}]});
+  const held=list.children.find(li=>li.dataset.readyId==='archive').children[0].children[1].textContent;
+  assert.ok(held.startsWith(uk?'Нові фото чекають. Архівних фото, які не вдається прочитати: 8. ':'New uploads are waiting. Archive pictures that cannot be read: 8. '),held);
+
   // 2. Training cards show readerState (done/off/needs/unknown) + startingParameters (fresh vs fine-tuned), and omit when absent.
   vm.runInContext(`trainingState={modules:[
    {module:'documents',revision:1,version:1,rounds:0,answers:0,pending:0,state:'idle',hiddenCount:0,running:false,

@@ -1119,6 +1119,13 @@ Files not safely in the album yet: 	Файлів ще не збережено в
 Some uploaded files have not finished yet.	Деякі завантажені файли ще не завершили обробку.
 Missing originals	Відсутні оригінали
 Every published upload has its original stored.	Кожне додане фото має збережений оригінал.
+Unreadable archive pictures	Архівні фото, які не вдалося прочитати
+Every archive picture can be compared with new uploads.	Кожне архівне фото можна порівняти з новими.
+New uploads are waiting. Archive pictures that cannot be read: 	Нові фото чекають. Архівних фото, які не вдається прочитати: 
+. The picture folder may be missing: connect its disk or restore the folder. The album looks again every minute.	. Можливо, папки з фото немає: під’єднайте її диск або відновіть папку. Альбом перевіряє знову щохвилини.
+Pictures skipped: 	Пропущено фото: 
+. New copies of them cannot be recognised. Restore the picture files from a backup, then restart the album.	. Альбом не впізнає їхніх нових копій. Відновіть файли цих фото з резервної копії та перезапустіть альбом.
+Some archive pictures could not be read, so new copies of them cannot be recognised.	Деякі архівні фото не вдалося прочитати, тому альбом не впізнає їхніх нових копій.
 Published uploads missing an original: 	Доданих фото без збереженого оригіналу: 
 Some published uploads are missing their original file.	У деяких доданих фото відсутній файл оригіналу.
 Document and screenshot check	Перевірка документів і знімків екрана

@@ -622,7 +622,7 @@ Request `{"name", "group"?}`. The group defaults to `relatives`. Adds a person w
 
 #### GET /api/admin/ready
 
-Requires an administrator session. Returns ten points in the order shown (`signIn`, `secure`, `space`, `backupDisk`, `restoreCheck`, `waiting`, `originals`, `documents`, `privacy`, `faces`). An older service can return nine points (omitting `faces`) or `404`.
+Requires an administrator session. Returns ten points in the order shown (`signIn`, `secure`, `space`, `backupDisk`, `restoreCheck`, `waiting`, `originals`, `documents`, `privacy`, `faces`). An older service can return nine points (omitting `faces`) or `404`. When pictures of the first archive could not be read, `archive` with state `needs` and a `count` follows `originals`.
 
 ```json
 {"points":[{"id":"signIn","state":"done"},{"id":"secure","state":"done"},{"id":"space","state":"done"},{"id":"backupDisk","state":"done"},{"id":"restoreCheck","state":"done","at":"2026-03-20T14:00:00+00:00"},{"id":"waiting","state":"needs","count":2},{"id":"originals","state":"done","count":0},{"id":"documents","state":"done"},{"id":"privacy","state":"done"},{"id":"faces","state":"done"}]}
@@ -630,7 +630,7 @@ Requires an administrator session. Returns ten points in the order shown (`signI
 
 - States are `done`, `needs`, `off` and `unknown`. Only counts and the last local drill timestamp are included. The service does not access the backup disk. Only a passing check of the current backup counts as done.
 - Built-in HTTPS is verified locally. A forwarded HTTPS header alone gives unknown. Space covers the database and upload folders with room for one maximum-size upload and the reserve.
-- `waiting` counts queued and processing transfers and retryable original writes. `originals` counts published uploads without a recorded original. Neither count includes a review queue.
+- `waiting` counts queued and processing transfers and retryable original writes. `originals` counts published uploads without a recorded original. Neither count includes a review queue. `archive` counts pictures left out of the comparison with new uploads since the last start or archive change. A new copy of such a picture is not recognised as a duplicate. With `waiting: true`, so many are unreadable that no upload is checked until the picture folder is back.
 - An absent check is `off`. A failed or missing configured check reports `needs`. Privacy and faces report `done` once verified by setup or a live run, and `unknown` if configured manually without verification. Opening this page runs no recognition.
 
 #### GET /api/admin/processing

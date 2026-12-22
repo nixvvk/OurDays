@@ -978,7 +978,7 @@ class UploadStore:
   self.lock=threading.RLock();self.wake=threading.Event();self.stop=threading.Event()
   self._world_lock=threading.Lock()
   self.match_hashes=None;self._removed_cache=None;self._events_cache=None;self._events_cache_lock=threading.RLock()
-  self.index_ready=False;self.index_error='';self.base_key=None;self.base=[];self.manifest={};self._base_state=None
+  self.index_ready=False;self.index_error='';self.index_skipped=0;self.index_held=False;self.index_retry=0;self.base_key=None;self.base=[];self.manifest={};self._base_state=None
   self.reader_version='';self.reader_failed=False
   self.ocr_function=ocr_function;self.languages='eng';self.available=ocr_function is not None
   if not self.available:
@@ -1152,7 +1152,11 @@ class UploadStore:
   base=self.load_base();key=self.base_key
   with closing(self.connect()) as con:
    known={r['id']:r['source'] for r in con.execute('SELECT id,source FROM photo_fingerprints')}
+   removed={r[0] for r in con.execute('SELECT id FROM removed_photos')}
   pending=[];limit=1
+  # One damaged picture is left out of the comparison and counted. Many of them mean that the folder itself
+  # is not there: then uploads wait, because no copy of an archive photo could be recognised.
+  skipped=0;allowed=max(5,sum(len(event['photos']) for event in base)//20)
   def flush():
    nonlocal limit
    if not pending:return
@@ -1166,9 +1170,16 @@ class UploadStore:
      return
     source=p.get('preview',p['src'])
     if known.get(p['id'])==source:continue
-    path=(self.webroot/source.lstrip('/')).resolve()
-    if not path.is_relative_to(self.webroot.resolve()):raise ValueError('Invalid photo path')
-    with Image.open(path) as im:fp=fingerprint(ImageOps.exif_transpose(im).convert('RGB'))
+    try:
+     path=(self.webroot/source.lstrip('/')).resolve()
+     if not path.is_relative_to(self.webroot.resolve()):raise ValueError('Invalid photo path')
+     with Image.open(path) as im:fp=fingerprint(ImageOps.exif_transpose(im).convert('RGB'))
+    except MemoryError:raise
+    except Exception as e:
+     if p['id'] in removed:continue
+     skipped+=1
+     error_log.report(e)
+     continue
     fp.update(id=p['id'],src=p.get('thumb',p['src']),eventId=event['id'],date=p['date'])
     # Startup indexing must not exhaust the reviewer's bounded snapshot
     # retries. Batch writes after scoring images outside the commit guard.
@@ -1177,6 +1188,11 @@ class UploadStore:
   flush()
   with self.lock:
    if key==self.base_key:
+    self.index_skipped=skipped;self.index_held=skipped>allowed
+    if self.index_held:
+     self.index_retry=time.monotonic()+60
+     self.index_error='Many archive pictures cannot be read. New photos wait until the picture folder is back.'
+     return
     self.match_hashes=None
     if self.thread:
      with closing(self.connect()) as con:self.prepare_matches(con)
@@ -1206,7 +1222,7 @@ class UploadStore:
   while not self.stop.is_set():
    try:
     self._base_events()
-    if not self.index_ready:self.rebuild_index()
+    if not self.index_ready and time.monotonic()>=self.index_retry:self.rebuild_index()
     if self.available and self.index_ready and self.finish_in_background and time.monotonic()>=next_finish:
      next_finish=time.monotonic()+1
      if self.dispatch.step(self,self.finish_in_background):self.index_error='';continue
