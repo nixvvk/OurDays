@@ -245,6 +245,8 @@ Not announced to apps yet. A thread of its own (`Videos.worker`) takes one video
 
 ### The check of its pictures
 
+How far the videos are is the stage `video` of the import progress (`Videos.progress`). The time left comes from the length of the videos and the measured speed of the two steps.
+
 - **Frames:** one every 2 seconds and one at each change of the scene, taken from the copy for watching. At most 300 for one video. A video with more is cut into 300 equal parts, and each part gives its first change of scene, or else its beginning. What is seen for less than 2 seconds without a change of scene can be missed.
 - **Rules:** each frame goes through the readers, thresholds and learned rules of a photo (`video_frames.reasons`). One frame that would hold a photo holds the video, as `document` or `similar`. All frames are checked also after the first one that holds, and `details.found` lists their times and reasons. A video without a date is held as well.
 - **Sound** is not checked.
@@ -295,7 +297,7 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Tests that cover it
 
-From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_videos test_video_copies test_video_frames test_video_review test_video_backup test_kept_files test_stills test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
+From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_videos test_video_copies test_video_frames test_video_review test_video_progress test_video_backup test_kept_files test_stills test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
 
 - `test_shared_edits.py`: schema steps and refusal of a newer database, event saves and versions, health, the certificate route.
 - `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, favourites, downloads, originals, focus points, archive fold. It shares `test_admin_base.py` with the two backup suites.
@@ -305,6 +307,7 @@ From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup tes
 - `test_video_copies.py`: facts, poster and copy of generated clips, HDR, failures and restarts. It shares `test_videos_base.py` with `test_videos.py`.
 - `test_video_frames.py`: which frames are checked, that a frame and a photo get the same answer, a check that does not work, stops, and what each answer leads to.
 - `test_video_review.py`: the list of held videos, the picture at a time, each decision and its undo, a discarded import, and who may ask.
+- `test_video_progress.py`: the stage `video` and the time left, for an app and for an administrator.
 - `test_video_backup.py`: which videos a backup holds, a deleted or lost video, the size before the first one, a disk that is too small, and a restored album that plays a video.
 - `test_kept_files.py`: no album code writes into a file that is already in `uploads/originals` or `uploads/video`. The larger suites import it, so it watches their tests too.
 - `test_stills.py`: one event with three photos and a video, and each photo feature run on it.

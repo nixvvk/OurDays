@@ -394,7 +394,7 @@ function renderProcessing(p){
   if(ev.target.closest('a')?.getAttribute('href')==='#admin-held'){heldKind='all';heldOffset=0;heldSelected.clear()}
  };
  const stages=$('#processing-stages');
- const labels={documents:'Checking for documents and screenshots',nudity:'Checking photo privacy',privacy:'Checking photo privacy',faces:'Checking for faces',series:'Comparing similar photos',covers:'Checking photos for event covers'};
+ const labels={video:'Preparing and checking videos',documents:'Checking for documents and screenshots',nudity:'Checking photo privacy',privacy:'Checking photo privacy',faces:'Checking for faces',series:'Comparing similar photos',covers:'Checking photos for event covers'};
  const stageHtml=(p.state==='complete'?[]:stageList).map(s=>{
   const label=labels[s.module];
   if(!label||!(s.total>0)||(!s.failed&&s.done>=s.total))return '';

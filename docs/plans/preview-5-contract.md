@@ -27,7 +27,7 @@ The reasons and the server side are in [the Preview 5 design notes](preview-5-de
 
 ## 1. What the album announces
 
-Two additions to `GET /api/import/info`. The field `video` is built and stays off until an administrator can review the videos that the album holds (P5-B4):
+Two additions to `GET /api/import/info`. The field `video` is built and stays off until the album can place a video into an event (P5-R3):
 
 ```json
 {"contract": 2, "knownDetails": true,
@@ -79,7 +79,7 @@ Built, not announced yet: "After the last piece" in [album/IMPORT.md](../../albu
 
 - `known` lists videos with the codes `format`, `unreadable` and `failed` as `refused` (section 2).
 
-A sealed run is safe to leave: the app can close, and the album goes on with checks and copies. In a run status that asks for processing, a new stage `video` reports its own progress and time.
+A sealed run is safe to leave: the app can close, and the album goes on with checks and copies. In a run status that asks for processing, the new stage `video` reports its own progress and time (built: "The progress of a run with videos" in [album/IMPORT.md](../../album/IMPORT.md)).
 
 ## 6. What the apps offer
 
