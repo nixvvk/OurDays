@@ -180,8 +180,13 @@ public struct Policy: Codable, Sendable, Equatable {
     public var minimum = 1
     // Empty Include in a normal library still means nothing was selected.
     public var includeUnlabelled: Bool?
+    // Snapshot for rechecking a preview. Transfer also verifies the live album.
+    public var albumEnforcesMinimum: Bool?
+    public var allowsRecognition: Bool {
+        includeUnlabelled == true && (minimum == 1 || (minimum == 2 && albumEnforcesMinimum == true))
+    }
     public func recognizeOnAlbum(_ shot: Shot) -> Bool {
-        includeUnlabelled == true && minimum == 1 && shot.fileSource && shot.cards.isEmpty
+        allowsRecognition && shot.fileSource && shot.cards.isEmpty
             && shot.petCards.isEmpty && !hasPet(shot)
     }
     public var indexAvailable = true

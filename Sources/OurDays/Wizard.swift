@@ -26,14 +26,35 @@ final class Wizard: ObservableObject {
     @Published var takeoutZone = TimeZone.current.identifier
     @Published var readingExport = ""
     var exportTask: Task<TakeoutLibrary, Error>?
-    @Published var policy = Policy() {
-        didSet { plan = policy.plan(library) }
+    @Published private var selection = Policy()
+    var policy: Policy {
+        get { selection }
+        set {
+            // A saved preview cannot authorize recognition on a different album.
+            var next = newValue
+            next.albumEnforcesMinimum = next.minimum == 2 && next.includeUnlabelled == true
+                ? recognitionSupport : nil
+            selection = next
+            plan = next.plan(library)
+        }
     }
     @Published var plan = Plan()
     @Published var examplesOpen = false
     @Published var issues: [CardIssue] = []
     private var expected: [String: Person] = [:]
-    @Published var album: AlbumInfo? { didSet { clearComparison(); repeatCheck = TakeoutRepeat() } }
+    private var recognitionSupport: Bool? {
+        album?.minimumMembers == true && album?.unlabelledImport == true ? true : nil
+    }
+    @Published var album: AlbumInfo? {
+        didSet {
+            clearComparison()
+            repeatCheck = TakeoutRepeat()
+            if policy.minimum == 2 && policy.includeUnlabelled == true &&
+                policy.albumEnforcesMinimum != recognitionSupport {
+                policy = selection
+            }
+        }
+    }
     @Published var connecting = false
     @Published var checkingNames = false
     @Published var skippedCards = [String:Rule]()
@@ -122,8 +143,15 @@ final class Wizard: ObservableObject {
         library.people.filter { !$0.unnamed && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
     }
     var plainFolder: Bool { source?.takeout?.source.isPhotoFolder == true }
+    var includeUnlabelled: Binding<Bool> {
+        Binding(get: { self.policy.includeUnlabelled == true },
+                set: { self.policy.includeUnlabelled = $0 })
+    }
+    var wantsUnlabelled: Bool {
+        source?.takeout != nil && policy.includeUnlabelled == true
+    }
     var acceptsUnlabelled: Bool {
-        source?.takeout != nil && policy.includeUnlabelled == true && policy.minimum == 1
+        source?.takeout != nil && policy.allowsRecognition
     }
     var participantCount: Int {
         let people = library.people.filter { !$0.pet && policy.rules[$0.id]?.selected == true }
@@ -152,7 +180,7 @@ final class Wizard: ObservableObject {
     // two-person minimum. Keep the saved threshold in force until then.
     var canAdvance: Bool {
         if stage == .people || stage == .privacy {
-            return issues.isEmpty && !plan.paused && (participantCount > 0 || acceptsUnlabelled)
+            return issues.isEmpty && !plan.paused && (participantCount > 0 || wantsUnlabelled)
         }
         return allowed
     }
