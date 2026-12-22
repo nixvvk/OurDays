@@ -32,17 +32,31 @@ def visible(store, db):
             and item['id'] not in event.get('hiddenPhotos', ())}
 
 
-def eligible(store, db, unread=False):
+def eligible(store, db, unread=False, *, background=False, deferred=()):
     missing = ' AND f.id NOT IN (SELECT video FROM video_read)' if unread else ''
     for key, in db.execute('SELECT f.id ' + WAITING + missing + ' ORDER BY f.rowid'):
         yield key, False
     published = [v for v, in db.execute('SELECT f.id ' + PUBLISHED + missing + ' ORDER BY f.rowid')]
-    if published:
+    if published and any(v not in deferred for v in published):
+        # Only the idle background probe may skip a rebuild. The page and the final
+        # eligibility check always read the current timeline in their own transaction.
+        if background:
+            revisions = tuple((k, v) for k, v in db.execute("""SELECT key,value FROM settings
+                WHERE key IN ('generation','revision.uploads','revision.grouping','revision.edits',
+                              'revision.holds','revision.purged') ORDER BY key"""))
+            idle = store.videos.face_idle
+            if idle and idle[0] == revisions and time.monotonic() < idle[1]:
+                return
+            store.videos.face_idle = None
         shown = visible(store, db)
         read = set() if unread else {v for v, in db.execute('SELECT video FROM video_read')}
+        found = False
         for key in published:
             if key in shown and (key in read or not shown[key].get('people')):
+                found = True
                 yield key, True
+        if background and not found:
+            store.videos.face_idle = revisions, time.monotonic() + 180
 
 
 def review_scope(store, db):
@@ -201,7 +215,8 @@ def read_next(store, reader):
             epoch = db.execute('SELECT revision FROM video_epoch').fetchone()[0]
             deferred = {v for v, in db.execute('SELECT video FROM video_read_failure WHERE attempts>=3 OR retry>?',
                                                 (time.time(),))}
-            video = next((v for v, _ in eligible(store, db, unread=True) if v not in deferred), None)
+            pending = eligible(store, db, unread=True, background=True, deferred=deferred)
+            video = next((v for v, _ in pending if v not in deferred), None)
         if not video:
             return False
         try:

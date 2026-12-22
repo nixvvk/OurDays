@@ -133,6 +133,28 @@ class PlaceTests(Placing):
         self.assertEqual((self.state(other)[0], self.where(other)), ('ready', []))
         self.assertFalse(video_places.place_next(self.store))
 
+    def test_idle_video_reader_rechecks_when_timeline_changes(self):
+        from hosting import video_people as vp
+        video = self.ready(where=HOME)
+        self.finish(members=[], recognize=True)
+        self.decide('allow', video)
+        self.settled(video, 'published')
+        event, = self.where(video)
+        hidden = dict(event, hiddenPhotos=['upload-' + video])
+        self.change('UPDATE upload_timeline SET payload=? WHERE id=?', json.dumps(hidden), event['id'])
+        with patch.object(self.store, 'events', wraps=self.store.events) as events, patch.object(vp, 'scan') as scan:
+            for _ in range(60):
+                self.assertFalse(vp.read_next(self.store, object()))
+            self.assertEqual(events.call_count, 1)
+            revision, _ = self.store.videos.face_idle
+            self.store.videos.face_idle = revision, 0
+            self.assertFalse(vp.read_next(self.store, object()))
+            self.assertEqual(events.call_count, 2)
+            scan.assert_not_called()
+            self.change('UPDATE upload_timeline SET payload=? WHERE id=?', json.dumps(event), event['id'])
+            self.assertTrue(vp.read_next(self.store, object()))
+            self.assertEqual(scan.call_args.args[2], video)
+
     def test_video_names_follow_the_existing_event(self):
         from hosting import video_people as vp
         from test_video_people import PATH, vector
