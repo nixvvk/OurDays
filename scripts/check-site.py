@@ -31,7 +31,8 @@ PAGES = HOME + FEATURES
 # Release notes: same structure, accessibility and EN/UK checks, but they name
 # past and upcoming versions, so the guide-text and version checks skip them.
 NOTES = ("notes.html", "notes-uk.html")
-ALLOWED_HOSTS = {"github.com", "raw.githubusercontent.com", "ourdays.dev"}
+# SignPath asks for these two links in the code signing policy.
+ALLOWED_HOSTS = {"github.com", "raw.githubusercontent.com", "ourdays.dev", "about.signpath.io", "signpath.org"}
 # Follow links in the footer: plain links to the project's own accounts, never loaded by the page.
 FOLLOW_HOSTS = {"x.com", "mastodon.social"}
 MAX_IMAGE_BYTES = 200 * 1024
