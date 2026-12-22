@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Videos that wait for two family members can be added by hand
+
+- **What:** Videos to check can show the videos that wait until two family members are named in them. An administrator adds one or all on a page, and can undo it. The page says that the rule of two is then not checked.
+- **Why:** Without this they could wait for ever when the album does not know the people in them.
+- **Checked:** The album and page tests, and the page in Chrome at phone and desktop width, in both languages. **Not checked:** Safari, a real phone, the new sentence in the running Mac app.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The Windows app imports photos, videos or both
 
 - **What:** The Windows app offers photos, videos or both, from Google Takeout and from folders, and remembers the choice. Labels and Keep out also apply to videos. Before sending, it shows how many videos there are, their length and size, and what stays out. After a stop it goes on without sending a photo again.
