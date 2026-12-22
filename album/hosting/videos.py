@@ -81,6 +81,11 @@ def create_table(db):
         sha256 TEXT NOT NULL, size INTEGER NOT NULL, offset INTEGER NOT NULL DEFAULT 0,
         status TEXT NOT NULL, details TEXT NOT NULL DEFAULT '{}',
         created TEXT NOT NULL, touched REAL NOT NULL, UNIQUE(batch,client))""")
+    try:
+        from . import video_people
+    except ImportError:
+        import video_people
+    video_people.create(db)
     db.execute('CREATE INDEX IF NOT EXISTS video_files_sha ON video_files(sha256)')
     db.execute('CREATE INDEX IF NOT EXISTS video_files_status ON video_files(status)')
 
@@ -151,6 +156,7 @@ class Videos:
     def __init__(self, uploads):
         self.uploads = uploads              # the UploadStore: its database and folder
         self.guard = threading.Lock()
+        self.face_idle = None
         self.turns = {}                     # video id -> [lock, the request that may write now]
         self.wake = threading.Event()       # a file has arrived in full
         self.postponed = {}                 # video id -> [failed tries, when to try again]

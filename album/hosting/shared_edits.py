@@ -4719,6 +4719,10 @@ class Handler(BaseHTTPRequestHandler):
    automatic=re.fullmatch(r'/api/admin/people/auto-name(?:/(audit|toggle|check|remove|forget|recover))?',path)
    if path.startswith('/api/admin/people') and getattr(admin.store,'recognition_block',None) and not automatic:
     raise FileExistsError
+   if path=='/api/admin/people/videos' and method in ('GET','POST'):
+    try:from . import video_people
+    except ImportError:import video_people
+    return self.reply(200,video_people.request(admin,payload),robots)
    if automatic:
     try:from . import auto_name
     except ImportError:import auto_name

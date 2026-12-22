@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — An administrator can name the people in a video
+
+- **What:** The album looks for faces in its videos by itself, one video at a time and only while no photo waits. In People, an administrator sees each face, plays the video from that place and says who it is. The video stays in its event and gets the name. A video of an import that asked for two family members goes into the album when two are named. A separate check for each person comes before any automatic name in videos. A video that cannot be read is tried three times.
+- **Why:** Families want to find people in videos too.
+- **Checked:** The album, page and recognition tests with made-up faces. Four cases by hand with invented data: a photo that arrives while a video is read, a broken video, an album at rest, and forgetting everybody. **Not checked:** real faces, the reader with its models inside the album, how the new list looks, a weak computer.
+- **Requested by:** owner. **Done by:** od-astra, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — A reader that finds the faces of a video
 
 - **What:** `recognition.video_tracks` looks at a video twice a second, follows each face and keeps one clear picture of it with its time, in a private file. It is a part to build on: the album does not start it yet.

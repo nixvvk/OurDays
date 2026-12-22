@@ -3,7 +3,7 @@ title: Admin page
 summary: Every section and button of the admin page (admin.html), what each one changes, whether it can be undone, and what needs sign-in.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin-setup.js, album/dist/admin-welcome.js, album/dist/admin-videos.js, album/dist/admin-space.js, album/dist/admin-counts.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/video_review.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py]
+sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin-setup.js, album/dist/admin-welcome.js, album/dist/admin-videos.js, album/dist/admin-video-people.js, album/hosting/video_people.py, album/dist/admin-space.js, album/dist/admin-counts.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/video_review.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py]
 verified: cc7e665
 ---
 
@@ -219,6 +219,12 @@ Proposals made by the checks that run on the home server: "Possible documents" a
 #### People (`?people=1`), Results (`?people=results`) and All groups (`?people=discover`)
 
 Training has separate entries for **People** and **Pets**. People needs the optional private face index. The settings show “Off” or “No faces indexed” when the index is unavailable. See [Recognition](recognition.md).
+
+**Faces in videos** includes cleared videos waiting for names and visible unnamed videos already in events. **Save name in album** updates a published video where it is. Hidden videos are excluded. Teach shows how many videos are left. After three failed reads it lists the affected videos separately for playback. The album reads them in the background after photos. Clear repeat appearances in one video share one question. Use **Play from here** to see a face in context, then select the person and save the name. Keep at least two examples from different videos for each person you want to check. A video without a usable face stays private.
+
+In Results, start a [separate video check](recognition.md#video-tracks) for a person when enough new matches are available. Answer Yes, No or Not sure. A passed photo check never turns on video names. After a successful video check, turn on names for that person if you want to use them on the checked group. You can turn them off again. Changing teaching examples resets video checks.
+
+In Teach, **Add this video to the album** shows all saved names for confirmation. For an import that requires two people, saving the second distinct name sends the video straight to event placement. Repeated appearances of one person count once. Teaching examples stay with their videos after placement.
 
 **Teach** opens the main rounds. After those rounds, the next visit opens **Results**. Choose **Teach** to continue with optional groups. The old Find a relative link opens **All groups**. Select a suggested name or **No name yet** there.
 

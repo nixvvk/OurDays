@@ -133,6 +133,50 @@ class PlaceTests(Placing):
         self.assertEqual((self.state(other)[0], self.where(other)), ('ready', []))
         self.assertFalse(video_places.place_next(self.store))
 
+    def test_idle_video_reader_rechecks_when_timeline_changes(self):
+        from hosting import video_people as vp
+        video = self.ready(where=HOME)
+        self.finish(members=[], recognize=True)
+        self.decide('allow', video)
+        self.settled(video, 'published')
+        event, = self.where(video)
+        hidden = dict(event, hiddenPhotos=['upload-' + video])
+        self.change('UPDATE upload_timeline SET payload=? WHERE id=?', json.dumps(hidden), event['id'])
+        with patch.object(self.store, 'events', wraps=self.store.events) as events, patch.object(vp, 'scan') as scan:
+            for _ in range(60):
+                self.assertFalse(vp.read_next(self.store, object()))
+            self.assertEqual(events.call_count, 1)
+            revision, _ = self.store.videos.face_idle
+            self.store.videos.face_idle = revision, 0
+            self.assertFalse(vp.read_next(self.store, object()))
+            self.assertEqual(events.call_count, 2)
+            scan.assert_not_called()
+            self.change('UPDATE upload_timeline SET payload=? WHERE id=?', json.dumps(event), event['id'])
+            self.assertTrue(vp.read_next(self.store, object()))
+            self.assertEqual(scan.call_args.args[2], video)
+
+    def test_video_names_follow_the_existing_event(self):
+        from hosting import video_people as vp
+        from test_video_people import PATH, vector
+        video = self.ready(where=HOME)
+        self.finish(members=[], recognize=True)
+        self.decide('allow', video)
+        self.settled(video, 'published')
+        event, = self.where(video)
+        self.assertEqual(self.admin(PATH)[1]['unread'], 1)
+        with closing(self.store.connect()) as db, db:
+            vp.save(db, video, [(1, 200, vector(1), b'crop', 1)])
+        face, = self.admin(PATH)[1]['faces']
+        self.assertTrue(face['published'])
+        self.assertEqual(self.admin(PATH, dict(action='teach', face=face['id'], member=self.member))[0], 200)
+        after, = self.where(video)
+        self.assertEqual(after['photos'][0]['people'], [uploads.MEMBERS[self.member]])
+        after['photos'][0]['people'] = []
+        self.assertEqual(after, event)
+        self.change("UPDATE upload_timeline SET payload=? WHERE id=?", json.dumps(dict(event, hiddenPhotos=['upload-'+video])), event['id'])
+        self.assertFalse(self.admin(PATH)[1]['faces'])
+        self.assertEqual(self.admin(PATH, dict(action='teach', face=face['id'], member=self.other))[0], 409)
+
     def test_a_video_without_names_waits_until_an_administrator_adds_it(self):
         video = self.ready(where=HOME)
         self.added(self.finish(members=[], recognize=True), 0, 0, 1, 0)
@@ -173,6 +217,30 @@ class PlaceTests(Placing):
         self.decide('allow', private, privacyChecked=True)                  # an administrator can add one, as with photos
         self.settled(private, 'published')
         self.assertEqual((self.state(plain)[0], self.waiting()['few']), ('similar', 1))
+
+    def test_second_distinct_confirmation_places_the_video_once(self):
+        from hosting import video_people as vp
+        from test_video_people import PATH, vector
+        batch = self.new_batch(library='LIB-2', minimumMembers=2)
+        video = self.ready(where=HOME, batch=batch)
+        self.added(self.finish(batch=batch, members=[], recognize=True), 0, 0, 1, 0)
+        with closing(self.store.connect()) as db, db:
+            vp.save(db, video, [(1, 100, vector(1), b'a', 1), (2, 200, vector(2), b'b', 2)])
+        first, second = self.admin(PATH)[1]['faces']
+        def confirm(face, member):
+            return self.admin(PATH, dict(action='teach', face=face['id'], member=member))[0]
+        self.assertEqual(confirm(first, self.member), 200)
+        self.assertEqual(confirm(second, self.member), 200)
+        self.assertEqual(self.where(video), [])
+        self.assertEqual(self.waiting()['few'], 1)
+        self.assertEqual(confirm(second, self.other), 200)
+        self.assertIn(self.state(video)[0], ('ready', 'published'))
+        self.settled(video, 'published')
+        event, = self.where(video)
+        item, = event['photos']
+        self.assertEqual(set(item['people']), {uploads.MEMBERS[self.member], uploads.MEMBERS[self.other]})
+        self.assertEqual(self.waiting()['few'], 0)
+        self.assertFalse(video_places.place_next(self.store))
 
     def test_a_pet_alone_is_enough(self):
         video = self.ready(where=HOME)
