@@ -27,7 +27,7 @@ The reasons and the server side are in [the Preview 5 design notes](preview-5-de
 
 ## 1. What the album announces
 
-Two additions to `GET /api/import/info`. The field `video` is built and stays off until the album can also check and play a video (P5-B2):
+Two additions to `GET /api/import/info`. The field `video` is built and stays off until the album also checks the pictures of a video for private things (P5-B4):
 
 ```json
 {"contract": 2, "knownDetails": true,
@@ -44,7 +44,7 @@ Two additions to `GET /api/import/info`. The field `video` is built and stays of
 | `video.chunkBytes` | The largest piece the album takes in one call. |
 | `video.freeBytes` | Space the album can still use for new videos, after its own reserve. For the check before sending. It is an estimate. |
 
-When `video` is absent, `videoUnavailable` may give the reason as one plain sentence for the app to show.
+When `video` is absent, `videoUnavailable` may give the reason as one plain sentence for the app to show. Built for a missing FFmpeg.
 
 ## 2. Which items the album already has
 
@@ -75,10 +75,10 @@ Built, not announced yet: "Videos" in [album/IMPORT.md](../../album/IMPORT.md), 
 
 ## 5. State of a batch and finish
 
-Built, not announced yet: "After the last piece" in [album/IMPORT.md](../../album/IMPORT.md), with the states `receiving`, `received` and `queued`, the codes `checksum` and `storage`, and finish and the queue waiting for every video. Still planned:
+Built, not announced yet: "After the last piece" in [album/IMPORT.md](../../album/IMPORT.md), with the states from `receiving` to `processing`, the codes of an `error`, and finish and the queue waiting for every video. Still planned:
 
-- `processing`: a video is in the checks. `ready`: the checks passed **and** the copy for watching is made. Until then a video that arrived right stays `queued`.
-- Two more codes of an `error`: `format` and `unreadable`. They are what `known` later lists as `refused`.
+- `ready`: the checks passed **and** the copy for watching is made. Until the check of its pictures exists (P5-B4), a video stays `queued` after its copy is made.
+- `known` lists videos with the codes `format`, `unreadable` and `failed` as `refused` (section 2).
 
 A sealed run is safe to leave: the app can close, and the album goes on with checks and copies. In a run status that asks for processing, a new stage `video` reports its own progress and time.
 
