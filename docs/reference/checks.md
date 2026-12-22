@@ -60,7 +60,7 @@ The matrix expressions test `github.event_name == 'pull_request'` and pick one o
 | `recognition` (`album.yml`) | `ubuntu-latest`, `windows-latest`, Python 3.12. | Those two and `macos-latest`. |
 | `docs` (`docs.yml`) | `ubuntu-latest`, Python 3.12 (`timeout-minutes: 5`, full git history `fetch-depth: 0`). | by hand (`workflow_dispatch`) |
 | `size` (`size.yml`) | `ubuntu-latest`, Python 3.12 (`timeout-minutes: 5`). | by hand (`workflow_dispatch`) |
-| `native` (`home-service.yml`) | `macos-latest`, `ubuntu-latest`, Python 3.12. | same |
+| `native` (`home-service.yml`) | `macos-latest`, `ubuntu-latest`, Python 3.12. Installs, restarts, rolls back and removes a real startup job, then installs again from a made-up backup. | same |
 | `setup` (`installation.yml`) | `ubuntu-latest`, Python 3.12. | `macos-latest` and `ubuntu-latest`, Python 3.12. |
 | `docker` (`docker.yml`) | `ubuntu-latest` (Intel) and `ubuntu-24.04-arm` (ARM), Python 3.12 and the Docker of the machine. | same |
 | `mac` (`importers.yml`) | `macos-latest`, Python 3.12 | same |
