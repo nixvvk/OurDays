@@ -1,5 +1,6 @@
 import json,tempfile,threading,unittest,urllib.request,urllib.error
 from pathlib import Path
+import test_kept_files  # refuses writes into kept originals from here on
 from unittest.mock import patch
 from hosting.shared_edits import serve,Store
 

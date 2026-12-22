@@ -2,6 +2,7 @@
 pages, keeps to its own folder, and takes another made-up family."""
 import http.client,json,re,tempfile,threading,unittest
 from pathlib import Path
+import test_kept_files  # refuses writes into kept originals from here on
 from PIL import Image
 import hosting.uploads as u
 import local_album
