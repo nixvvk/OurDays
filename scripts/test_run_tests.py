@@ -59,6 +59,11 @@ class RunTests(unittest.TestCase):
             with self.subTest(body), self.assertRaises(SystemExit):
                 self.check(body)
 
+    def test_no_suite_of_the_album_is_forgotten(self):
+        # Shared base classes, and one suite that the fast check of the documents runs.
+        elsewhere = {'test_admin_base', 'test_videos_base', 'test_restore_guide'}
+        self.assertEqual({f.stem for f in runner.ALBUM.glob('test_*.py')} - elsewhere, set(runner.SUITES))
+
 
 if __name__ == '__main__':
     unittest.main()

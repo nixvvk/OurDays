@@ -7,13 +7,13 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import document_scan,error_log,photo_turns,privacy_scan,stills
+ from . import document_scan,error_log,photo_turns,privacy_scan,space,stills
  from .database import _readonly_db,_writable_db,now,opened
  from .backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 else:
- import document_scan,error_log,photo_turns,privacy_scan,stills
+ import document_scan,error_log,photo_turns,privacy_scan,space,stills
  from database import _readonly_db,_writable_db,now,opened
  from backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
@@ -1804,7 +1804,7 @@ class Admin:
   self.trip_question_lock=threading.Lock()
   self.import_review_lock=getattr(getattr(self.store,'uploads',None),'processing_commit',threading.RLock())
   self.scene_lock=threading.Lock();self.scene_progress={'busy':False}
-  self.wider_cache = {}
+  self.wider_cache = {};self.space=space.Space(store)
   self.held_checks={};self.held_check_lock=threading.RLock();self.recheck_key=secrets.token_bytes(32)
   self.held_cache=None;self.favourite_cache=None;self.downloads={};self.download_lock=threading.Lock()
   try:from . import people_live
@@ -1928,12 +1928,7 @@ class Admin:
   else:add('secure',secure)
   if getattr(self,'callers_unknown',False):add('callers','unknown')
   uploads=getattr(self.store,'uploads',None)
-  paths=[Path(self.store.db).parent]
-  if uploads:paths.append(uploads.root)
-  needed=uploads.upload_room if uploads else 512*1024**2
-  try:room=all(shutil.disk_usage(p).free>=needed for p in paths)
-  except OSError:add('space','unknown')
-  else:add('space','done' if room else 'needs')
+  state,sizes=self.space.point();add('space',state,**sizes)
   backup=self.backup_status() if getattr(self.store,'backup',None) else {}
   if not backup.get('folder'):
    add('backupDisk','off');add('restoreCheck','off')
