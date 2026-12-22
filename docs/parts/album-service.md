@@ -3,7 +3,7 @@ title: The album service
 summary: What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
 type: part
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/videos.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
 verified: bdb664e
 ---
 
@@ -227,6 +227,19 @@ Run as `python shared_edits.py <command>` by whoever runs the album. Commands wi
 - **`home_album.py` and `local_album.py`** start the service, build the pages, add static serving and the home-network check. See [scripts and demo](scripts-and-demo.md).
 - **The settings** it reads are described in [settings](../reference/settings.md).
 
+## What the album makes from a video
+
+Not announced to apps yet. A thread of its own (`Videos.worker`) takes one video at a time. FFmpeg runs at low priority, and new photos go first.
+
+- **Accepted:** MOV and MP4, by their first bytes, with one picture track that can be read and at least 0.5 seconds. FFmpeg gets the container by name and may open local files only. Every call has a time limit and stops with the album.
+- **Date:** Apple's creation date in the file, else the time the app sent, else the creation time of the container. The last one is in UTC: it is shown in the time zone of the album's computer and marked `dateUncertain`.
+- **Place:** the location in the file, else the one the app sent. 0,0 is no place.
+- **Poster:** the first frame of the first 10 seconds that is neither nearly black nor blurred, in the three sizes of a photo.
+- **Copy for watching:** H.264 and AAC in MP4, at most 1080 pixels on the short side, 1920 on the long side and 30 frames a second, about 60 MB a minute at most. It starts before it has loaded in full. It carries no tag, data track, subtitle or chapter of the original.
+- **HDR** becomes normal colour. When FFmpeg lacks the filters for that (`no-hdr`), the copy is paler and `details.pale` says so.
+- **Failures:** three tries, then `error`. A full disk, a busy database and a missing FFmpeg are not the fault of a video, so it waits without a limit.
+- **Afterwards** the video stays `queued`, and no page gets its poster or copy. The check of its pictures for private things is not built yet.
+
 ## Limits
 
 | Limit | Value |
@@ -260,19 +273,21 @@ The service is one process with one SQLite file. It is made for one family.
 - `album/hosting/backup.py`: `Backup`, `catalog_file`, `check_archive_copy`. `album/hosting/database.py`: `opened`, `now`. Their names can still be imported from `shared_edits.py`.
 - `album/hosting/uploads.py`: `UploadStore` (`receive`, `process_one`, `publish`, `_publish`, `events`, `auto_groups`, `import_finish`, `held*`, `remove_photo`, `trip_review`), `PrivacyGate`, `load_family`, `save_homes`, the checks (`read_document`, `capture_marker`, `similarity`, `same_rendering`), the trip rule (`trip_doubts`, `whereabouts`, `travellers`), the series and scene functions (`event_series`, `scene_candidates`, `fit_several`).
 - `album/hosting/videos.py`: `Videos` (`start`, `receive`, `cancel`, `expire`, `recover`, `check_next`, `listed`, `finish`), `Refusal`: videos that arrive in pieces, and the check of the whole file in a thread of its own.
+- `album/hosting/video_copies.py`: `probe`, `taken`, `place`, `poster`, `copy`, `make`: everything that opens a video with FFmpeg.
 - `album/hosting/event_names.py`: the naming of events from facts. `store_suggestion` in `shared_edits.py` accepts its result. No route calls it.
 - `album/hosting/agent_upload.py`: the helper an assistant runs on a family member's computer.
 - `album/hosting/README.md`: operation notes (backup, restore drill, privacy worker, administrators). `album/IMPORT.md`: the import contract.
 
 ## Tests that cover it
 
-From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_videos test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
+From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_videos test_video_copies test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
 
 - `test_shared_edits.py`: schema steps and refusal of a newer database, event saves and versions, health, the certificate route.
 - `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, favourites, downloads, originals, focus points, archive fold. It shares `test_admin_base.py` with the two backup suites.
 - `test_backup.py`: what a backup holds, when it stops, what it never removes. `test_backup_restore.py`: the album after a restore, and `restore_check.py`. `test_restore.py`: the restore with one command.
 - `test_uploads.py`: the document and screenshot checks, upload and publish over HTTP, the trip rule, copies of deleted photos, the look-alike model.
 - `test_videos.py`: videos in pieces: restart, repeated and misplaced pieces, a full disk, copies, cancel, the 7 days, memory, a wrong checksum, finish and the queue.
+- `test_video_copies.py`: facts, poster and copy of generated clips, HDR, failures and restarts. It shares `test_videos_base.py` with `test_videos.py`.
 - `test_import.py`: the import exchange and the album settings.
 - `test_home_album.py`, `test_local_album.py`: the programs that start the service.
 

@@ -186,14 +186,14 @@ Homes and distances come from the family settings, stored in the service with `s
 
 ## Videos
 
-**Built, but not announced yet.** The album refuses all of this with code `off` until it can also check and play a video. An app sends videos only when `GET /api/import/info` has the field `video`. An older album refuses unknown fields.
+**Built, but not announced yet.** The album refuses all of this with code `off` until it also checks the pictures of a video for private things. An app sends videos only when `GET /api/import/info` has the field `video`. An older album refuses unknown fields.
 
 ```json
 "video": {"version": 1, "maxBytes": 4294967296, "maxBatch": 20, "chunkBytes": 8388608,
           "freeBytes": 812000000000, "formats": ["mov", "mp4", "m4v"]}
 ```
 
-`maxBytes` is the limit for one video, `maxBatch` the number of videos in one batch and `chunkBytes` the largest piece of one call. `freeBytes` estimates the space for new videos after the album's own reserve and the transfers that have already begun.
+`maxBytes` is the limit for one video, `maxBatch` the number of videos in one batch and `chunkBytes` the largest piece of one call. `freeBytes` estimates the space for new videos after the album's own reserve and the transfers that have already begun. Without a working FFmpeg the field is absent, and `videoUnavailable` has one sentence for the app to show.
 
 A **video** here is one standalone video. The moving part of a Live Photo is not one; apps never send it.
 
@@ -251,11 +251,15 @@ The album compares the whole file with `sha256` in the background, one video at 
 |---|---|
 | `receiving` | Bytes are missing. `offset` says how many arrived. |
 | `received` | All bytes arrived. The check of the whole file is next. |
-| `queued` | The file is right. It waits for the checks of its content. |
+| `queued` | The file is right. It waits for the next step. New photos go first. |
+| `processing` | The album makes the poster and the copy for watching. This can take longer than the video itself. |
 | `duplicate`, `removed` | As for photos. The same video can also be added or deleted while this one is on its way. |
 | `error` | `code` says what to do, `reason` is a sentence. |
 
-The code of an `error` is `checksum` (the bytes are not the ones the app named) or `storage` (the album could not read its file). For both, the app starts the transfer again with the same `client`. The answer has a new `video` and `offset` 0.
+The code of an `error`:
+
+- `checksum`: the bytes are not the ones the app named. `storage`: the album could not read or save the file. For both, the app starts the transfer again with the same `client`. The answer has a new `video` and `offset` 0.
+- `format`: not a MOV or MP4 video of at least half a second. `unreadable`: the video is damaged, or three tries to make its copy failed. The app does not send this file again.
 
 Finish and the background queue take the same request as for photos, and the list keeps the name `photos`. Both answer `400` while a video of the batch is still `receiving`. Finish also waits for the checks. The queue takes the batch as soon as every video has arrived and finishes it after the checks. A batch that was finished or queued takes no more videos.
 
@@ -274,7 +278,7 @@ The body keeps `error` and adds a `code` an app can act on:
 | `space` | 400 | Stop sending videos, show the sentence, keep the queue. Photos may continue. The bytes that arrived stay. |
 | `size` | 400 | Larger than `maxBytes`. Skip the video and list it. |
 | `kind` | 400 | A fault in the app: wrong batch for this file. |
-| `off` | 400 | The album takes no videos now. Read `info` again. |
+| `off` | 400 | The album takes no videos now, or has no working FFmpeg. Read `info` again. |
 | `gone` | 404 | The transfer expired, or its import was discarded. Start it again from zero. |
 
 A refusal without a `code` is a fault in the request, such as a missing field or a piece that is too large.

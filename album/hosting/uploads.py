@@ -1078,6 +1078,7 @@ class UploadStore:
     with suppress(OSError):(self.root/'images'/f'{ident}-{size}.jpg').unlink(missing_ok=True)
    with suppress(OSError):
     for kept in (self.root/'originals').glob(ident+'.*'):kept.unlink(missing_ok=True)
+   with suppress(OSError):(self.root/'video'/f'{ident}.mp4').unlink(missing_ok=True)
  def sweep_deleted_files(self):
   with suppress(OSError,sqlite3.Error):
    if self.root.is_symlink():return
