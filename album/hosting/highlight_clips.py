@@ -16,7 +16,7 @@ except ImportError:
 
 RATE, WIDTH = 48000, 4      # samples a second, bytes of one stereo sample
 SOFT = .5                   # its own sound comes and goes within this time, as in highlight-film.js
-PATIENCE = 1800             # seconds. Work of the album that hangs must not hold an export for ever
+PATIENCE = 1800             # seconds one export waits in all. A first import can take days on a weak computer
 
 
 def gently(command):
@@ -42,15 +42,17 @@ def importing(uploads):
 
 
 def give_way(uploads, job, stopped):
-    """Wait before a step of the export while new photos and videos need the computer."""
+    """Wait before a step of the export while new photos and videos need the computer.
+    All steps share PATIENCE; after it the export goes on beside the other work, at low priority."""
     if not uploads:
         return
-    end = time.monotonic() + PATIENCE
+    start, waited = time.monotonic(), job.get('waited', 0)
     before = job['render'].get('stage')
-    while time.monotonic() < end and importing(uploads):
+    while job.get('waited', 0) < PATIENCE and importing(uploads):
         job['tick'](job['progress'], 'waiting')
         if job['stop'].wait(1):
             raise stopped
+        job['waited'] = waited + time.monotonic() - start
     if job['render'].get('stage') == 'waiting':
         job['tick'](job['progress'], before)
 
