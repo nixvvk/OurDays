@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Plan for a small "Easy start" release
+- **What:** A plan for an album that starts without a settings file, "On this day", and signed apps.
+- **Why:** The way in is the hardest part for a new family.
+- **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** A plan only.
+- **Requested by:** maintainer. **Done by:** Claude. Reviewed by Claude, nobody else.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Error lines are kept with the automatic start
 - **What:** The album keeps the last 100 lines about unexpected errors in a private file, without names or paths. Three tests of the error lines were repaired.
 - **Why:** With the automatic start these lines were lost.
