@@ -42,6 +42,7 @@ LONGEST = 48 * 3600                     # seconds an app may say
 FORMATS = ('mov', 'mp4', 'm4v')
 # A video in one of these states is on the album for good, or was removed for good. Its copy costs no upload.
 SETTLED = ('ready', 'published', 'similar', 'document', 'dismissed', 'removed', 'deleted')
+KEPT = ('ready', 'published', 'similar', 'document', 'dismissed')      # of these, the ones that have files
 # Not settled yet: the bytes wait in `uploads/raw`, and a batch cannot be placed.
 WAITING = ('receiving', 'received', 'queued', 'processing')
 WAITING_SQL = "('" + "','".join(WAITING) + "')"
@@ -84,6 +85,23 @@ def forget_unfinished(copy):
         waiting = f'status IN {WAITING_SQL}'
         copy.execute(f'DELETE FROM upload_hints WHERE file IN (SELECT id FROM video_files WHERE {waiting})')
         copy.execute(f'DELETE FROM video_files WHERE {waiting}')
+
+
+def backup_files(copy):
+    """What a backup needs of the videos: ({folder: file names}, ids deleted for good, {'count', 'bytes'} of the videos).
+    `copy` is a database without unfinished videos, see above, or the bytes are only counted."""
+    names, deleted, count, size = {'uploads/images': set(), 'uploads/originals': set(), 'uploads/video': set()}, set(), 0, 0
+    if copy.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_files'").fetchone():
+        for ident, status, original, details in copy.execute('SELECT id,status,size,details FROM video_files').fetchall():
+            if status == 'deleted':
+                deleted.add(ident)
+            elif status in KEPT:
+                details = json.loads(details)
+                names['uploads/images'].update(f'{ident}-{label}.jpg' for label in ('full', 'preview', 'thumb'))
+                names['uploads/originals'].add(f"{ident}.{details.get('kind') or 'mp4'}")
+                names['uploads/video'].add(ident + '.mp4')
+                count, size = count + 1, size + original + (details.get('playBytes') or 0)
+    return names, deleted, {'count': count, 'bytes': size}
 
 
 def disk_is_full(error):

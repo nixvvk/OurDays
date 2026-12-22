@@ -529,7 +529,7 @@ class VideoTests(VideoAlbum):
 
     def test_a_backup_does_not_promise_bytes_it_does_not_have(self):
         open_, ready = self.start(id='A', rev='2026-07-04T18:30:00Z')[1]['video'], self.start(client='v-2')[1]['video']
-        self.change("UPDATE video_files SET status='ready' WHERE id=?", ready)
+        self.in_album(ready)
         disk = self.base / 'disk'
         disk.mkdir()
         self.server.backup.family_path = Path(__file__).resolve().parent / 'fixtures/lantern-bay-family.json'

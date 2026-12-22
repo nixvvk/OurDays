@@ -4046,13 +4046,14 @@ function renderBackup(){
  $('#backup-run').hidden=!b.folder;$('#backup-run').disabled=b.running;
  let text;
  if(b.stalled)text=stalledBackup(b);
- else if(b.running)text=b.progress&&b.progress.step==='photos'?`Копіюю файли: ${b.progress.done} з ${b.progress.of}`:'Роблю резервну копію…';
+ else if(b.running)text=b.progress&&b.progress.step==='photos'?`Копіюю файли: ${b.progress.done} з ${b.progress.of}`+(b.progress.ofBytes>=1e9?` · ${size(b.progress.bytes)} / ${size(b.progress.ofBytes)}`:''):'Роблю резервну копію…';
  else if(!b.folder)text='Тут ще не вказано папку для резервних копій. Якщо копіями опікується хтось інший, спершу уточніть у цієї людини.';
  else if(!last)text='Резервної копії ще не було. Перша почнеться сама за кілька хвилин.';
  else if(last.ok)text=`Остання резервна копія: ${at}. Файлів у копії: ${last.files} (${size(last.bytes)}), звірено з альбомом. Скопійовано цього разу: ${last.copied}.`;
  else text=backupFailure(last);
  if(b.folder&&!b.running&&last?.ok)text+=' '+drillSummary(b);
  if(!b.running&&drillFailed(b))text+=' '+'Збережіть оригінал альбому. Перевірте резервну копію перед відновленням.';
+ if(b.firstVideos&&!b.running)text+=' '+`Наступна резервна копія вперше міститиме відео. Відео: ${b.firstVideos.count}, разом ${size(b.firstVideos.bytes)}. Перевірте, чи є на диску для копії стільки вільного місця. Копіювання може тривати кілька годин.`;
  const recNote=forgetRecoveryNote(b.recovery);
  if(recNote)text+=' '+recNote;
  const s=$('#backup-status');s.textContent=text;s.classList.toggle('backup-failed',!!b.stalled||(!b.running&&!!b.folder&&!!last&&(!last.ok||!!drillFailed(b))));

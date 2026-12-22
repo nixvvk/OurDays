@@ -336,6 +336,22 @@ for(const lang of ['en','uk']){
   assert.equal(calls,2);
   assert.equal(node('#confirm-error').textContent,'');
  });
+ test(lang+' the first backup with videos names its size before it starts',()=>{
+  const {ctx}=adminPage(lang),fields=new Map();
+  function node(key){
+   if(!fields.has(key))fields.set(key,{elements:{folder:{}},classList:{toggle(){}},querySelector:node});
+   return fields.get(key);
+  }
+  ctx.document.querySelector=node;ctx.clearTimeout=ctx.setTimeout=()=>{};
+  const uk=lang==='uk',shown=status=>{ctx.showBackup({folder:'/disk',sameDisk:false,last:null,...status});return node('#backup-status').textContent};
+  vm.runInContext('showBackup=value=>{backup=value;renderBackup()}',ctx);
+  const firstVideos={count:12,bytes:34.5e9};
+  assert.match(shown({firstVideos}),uk?/Відео: 12, разом 34\.5 ГБ\. Перевірте.*кілька годин\.$/:/Videos: 12, together 34\.5 GB\. Check.*take hours\.$/);
+  assert.doesNotMatch(shown({}),uk?/відео/i:/video/i);
+  const copying=shown({firstVideos,running:true,progress:{step:'photos',done:3,of:40,bytes:1.25e9,ofBytes:34.5e9}});
+  assert.equal(copying,uk?'Копіюю файли: 3 з 40 · 1.3 ГБ / 34.5 ГБ':'Copying files: 3 of 40 · 1.3 GB / 34.5 GB');
+  assert.equal(shown({running:true,progress:{step:'photos',done:3,of:40,bytes:5,ofBytes:9e6}}),uk?'Копіюю файли: 3 з 40':'Copying files: 3 of 40');
+ });
  test(lang+' the latest backup requires its own completed drill',()=>{
   const {drillSummary}=adminPage(lang).ctx;
   const drill={at:'2025-03-01T10:00:00Z',current:true,state:'passed',checks:[]};
