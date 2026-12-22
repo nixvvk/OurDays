@@ -38,7 +38,7 @@ All seven workflows have read-only permissions (`contents: read`). Code workflow
 | Workflow (file) | Jobs | Runs on a pull request when these paths change | Runs on a push to main | By hand |
 |---|---|---|---|---|
 | "Album tests" (`album.yml`) | `test`, `recognition` | `album/**`, `scripts/*support-report.py`, `scripts/*album-service.py`, `scripts/home_service/**`, `scripts/check-docs.py`, `scripts/test_check_docs.py`, `.github/workflows/album.yml` (excluding `**/*.md`) | always | yes |
-| "Documentation checks" (`docs.yml`) | `docs` | `**/*.md`, `scripts/check-docs.py`, `scripts/test_check_docs.py`, `.github/workflows/docs.yml` | covered by `album.yml` | yes |
+| "Documentation checks" (`docs.yml`) | `docs` | `**/*.md`, `scripts/check-docs.py`, `scripts/test_check_docs.py`, `scripts/check-private.py`, `scripts/test_check_private.py`, `.github/workflows/docs.yml` | covered by `album.yml` | yes |
 | "Import apps" (`importers.yml`) | `mac`, `windows` | `Sources/**`, `Resources/**`, `Package.swift`, `windows/**`, `scripts/*app*`, `scripts/check-resume.py`, `scripts/package-preview.sh` | only when those paths or the workflow file changed | yes |
 | "Offline readers on Ubuntu" (`readers.yml`) | `readers` | none | weekly, with verified downloads cached by checksum | yes |
 | "Home service rehearsal" (`home-service.yml`) | `native` | `scripts/*album-service.py`, `scripts/home_service/**`, `.github/workflows/home-service.yml` | same paths | yes |
@@ -68,7 +68,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 
 | Job | Steps |
 |---|---|
-| `docs` | Fetch full Git history (`fetch-depth: 0`), install `album/hosting/requirements.txt`, and run `scripts/check-docs.py`, `scripts/test_check_docs.py` and `album/test_restore_guide.py`. |
+| `docs` | Fetch full Git history (`fetch-depth: 0`), install `album/hosting/requirements.txt`, and run `scripts/check-docs.py`, `scripts/test_check_docs.py`, `scripts/test_check_private.py` and `album/test_restore_guide.py`. |
 | `native` | With the example family on a fresh hosted machine, register the sign-in job, stop and reload it through the OS, check a rejected update returns to the original release, then remove the job. A full machine reboot and pre-login boot mode are separate device checks. |
 | `test` | Run `test-album-service.py` with temporary folders and no OS registration in addition to the album suite. Install `hosting/requirements.txt` (Pillow, pillow-heif). On Linux fetch full Git history, install `tesseract-ocr`, check the documentation, test the checker and rehearse the restore guide. Run `python ../scripts/test-support-report.py`. Run the four Node suites. Run the nine Python suites (`test_readers` plus the eight service suites) with `PYTHONWARNINGS=error::EncodingWarning`. Working directory `album/`. |
 | `recognition` | Install the requirements plus `numpy` and `opencv-python-headless`. Run all tests under `recognition/` and fail if any is skipped. Needs no model file. |
@@ -101,6 +101,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `scripts/test-album-service.py` | Standalone background service supervisor, staged updates, online version-only updates, rollback and `erase` safety without registering host OS jobs. | `python3 scripts/test-album-service.py` | album environment |
 | `scripts/check-readers.py` | Offline end-to-end verification of provisioned `~/.ourdays-readers` and Tesseract OCR against a loopback album (`readers.yml`). | `python3 scripts/check-readers.py` | `setup_readers.py` + `tesseract` |
 | `scripts/test_check_docs.py` | `check-docs.py` rules: route headings, `CREATE TABLE` coverage across `album/hosting/*.py`, `OURDAYS_*` env-var coverage, repo-wide Markdown links/anchors, `verified` revisions and front matter headers. | `python3 scripts/test_check_docs.py` | git |
+| `scripts/test_check_private.py` | `check-private.py`: family words, general signs such as tokens and precise locations, commit messages, lines taken out again, new pictures, and that no word is printed. | `python3 scripts/test_check_private.py` | git |
 | `scripts/test-stage-album.py` | The isolated test album: refuses a used state folder, starts, passes `check-install.py`, leaves nothing. | `python3 scripts/test-stage-album.py` | album environment |
 | `scripts/test-tv-stage.py` | `stage-tv.py`: allowed origins, one origin for probe and navigation, only widget files. | `python3 scripts/test-tv-stage.py [SOURCE]` | none |
 | `scripts/test-tv-launch.cjs` | `tv/launch.js`: launch request, retry, failed HTTPS, Back. | `node --test scripts/test-tv-launch.cjs` | Node |

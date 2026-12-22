@@ -2,7 +2,7 @@ name: Documentation checks
 
 on:
   pull_request:
-    paths: ['**/*.md', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/docs.yml']
+    paths: ['**/*.md', 'scripts/check-docs.py', 'scripts/test_check_docs.py', 'scripts/check-private.py', 'scripts/test_check_private.py', '.github/workflows/docs.yml']
   workflow_dispatch:
 
 permissions:
@@ -35,4 +35,5 @@ jobs:
         run: |
           python -B scripts/check-docs.py
           python -B scripts/test_check_docs.py
+          python -B scripts/test_check_private.py
           cd album && python -B -m unittest test_restore_guide
