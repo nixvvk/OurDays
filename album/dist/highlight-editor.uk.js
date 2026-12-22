@@ -22,7 +22,10 @@ const HighlightEditor=(()=>{
  const button=(action,label,primary=false,attrs='')=>`<button type="button" class="${primary?'primary':'text-button'}" data-hl="${action}" ${attrs}>${esc(label)}</button>`;
  const back=()=>button('list','Усі добірки');
  const heading=text=>`<h3 tabindex="-1">${esc(text)}</h3>`;
- const strip=(items,cls='hl-picks')=>`<div class="${cls}">${items.map(i=>`<img src="${esc(i.thumb)}" loading="lazy" alt="${esc(fmt(i.date))}">`).join('')}</div>`;
+ // An item of a show is a photo, or a video with the seconds it plays.
+ const mark=i=>i.media==='video'?`<span class="hl-film-mark">${'Відео'+' · '+trackTime(i.seconds)}</span>`:'';
+ const strip=(items,cls='hl-picks')=>`<div class="${cls}">${items.map(i=>`<figure><img src="${esc(i.thumb)}" loading="lazy" alt="${esc(fmt(i.date))}">${mark(i)}</figure>`).join('')}</div>`;
+ const itemWords=(photos,videos)=>[photos||!videos?photoWord(photos):'',videos?Locale.count(videos,'video'):''].filter(Boolean).join(', ');
  let visit=0,working=false,current=null,preview=null,library=[],options=null,playlist=[],eventIds=new Set(),timer,drag;
  function message(text='',problem=false){
   notice.hidden=!text;notice.textContent=text;notice.classList.toggle('hl-error',problem);
@@ -69,7 +72,7 @@ const HighlightEditor=(()=>{
    <div class="hl-list">${shows.map(h=>`<article class="hl-box">
     ${h.coverThumb?`<img class="hl-cover" src="${esc(h.coverThumb)}" loading="lazy" alt="">`:''}
     ${heading(title(h))}<p>${esc(tag(h))}</p><p>${esc(audience(h))}</p>
-    <p class="muted">${photoWord(h.itemCount)} · ${trackTime(h.summary?.seconds||0)}</p>
+    <p class="muted">${itemWords(h.itemCount-(h.videos||0),h.videos)} · ${trackTime(h.summary?.seconds||0)}</p>
     <p class="muted">${esc(h.tracks.map(id=>library.find(t=>t.id===id)?.title).filter(Boolean).join(' · ')||'Без музики')}</p>
     ${button('open','Відкрити добірку',false,'data-id="'+esc(h.id)+'"')}</article>`).join('')}</div>
     ${shows.length?'':'<p>Виберіть людей або тварин, дати й музику. В альбомі та на телевізорі видно лише затверджені добірки.</p>'}`;
@@ -99,7 +102,7 @@ const HighlightEditor=(()=>{
   const rows=options.events.filter(e=>eventIds.has(e.id)||((!form.elements.from.value||e.end>=form.elements.from.value)&&
    (!form.elements.to.value||e.start<=form.elements.to.value)&&[e.title,e.titleUk,e.start].join(' ').toLocaleLowerCase().includes(q)));
   $('#hl-event-count').textContent=String(eventIds.size);
-  $('#hl-events').innerHTML=rows.map(e=>tick('event',[fmt(e.start),title(e),photoWord(e.photos)].filter(Boolean).join(' · '),eventIds.has(e.id),e.id)).join('')||'<p>Відповідних подій немає</p>';
+  $('#hl-events').innerHTML=rows.map(e=>tick('event',[fmt(e.start),title(e),itemWords(e.photos,e.videos)].filter(Boolean).join(' · '),eventIds.has(e.id),e.id)).join('')||'<p>Відповідних подій немає</p>';
  }
  function editor(h){
   clearTimeout(timer);
@@ -131,6 +134,7 @@ const HighlightEditor=(()=>{
       ${field('secondsPerPhoto','Секунд на фото',x.secondsPerPhoto,'type="number" min="2" max="20" required')}</div>
      <div class="hl-choices">${tick('fitMusic','Підігнати під музику',x.fitMusic)}${tick('ageCaptions','Показувати вік',x.ageCaptions)}
       ${tick('zoom','Повільне наближення',x.zoom)}${tick('yearCards','Картки з роками',x.yearCards)}</div>
+     <p class="muted">Відео триває до 10 секунд, без власного звуку, якщо в добірці є музика.</p>
     </fieldset>
     <div class="hl-box hl-grid">${field('title','Назва англійською',x.title||'','maxlength="120"')}
      ${field('titleUk','Назва українською',x.titleUk||'','maxlength="120"')}</div>
@@ -166,7 +170,7 @@ const HighlightEditor=(()=>{
  function itemCard(item,i,coverId,count){
   const cover=coverId===item.photo;
   return `<article class="hl-box hl-item" data-pos="${i}" draggable="true">
-   <button class="hl-image" type="button" data-hl="play-item" aria-label="Дивитися з цього фото"><img src="${esc(item.thumb)}" draggable="false" loading="lazy" alt=""></button>
+   <button class="hl-image" type="button" data-hl="play-item" aria-label="${item.media?'Дивитися з цього відео':'Дивитися з цього фото'}"><img src="${esc(item.thumb)}" draggable="false" loading="lazy" alt="">${mark(item)}</button>
    <p class="muted">${i+1} · ${esc([fmt(item.date),Locale.content(item.place||'')].filter(Boolean).join(' · '))}</p>
    <div class="hl-controls">
     ${button('choices','Замінити')}${button(item.pinned?'unpin':'pin',item.pinned?'Відкріпити':'Закріпити')}
@@ -367,7 +371,7 @@ const HighlightEditor=(()=>{
    const data=await get('/'+h.id+'/alternatives?limit=5&photo='+encodeURIComponent(item.photo));
    if(id!==visit||!card.isConnected)return;
    box.innerHTML=data.alternatives.map(p=>`<button type="button" data-hl="replace" data-with="${esc(p.photo)}">
-    <img alt="" src="${esc(p.thumb)}">${esc(fmt(p.date)||'Замінити')}</button>`).join('')||'<p>Інших варіантів у цій події чи році немає.</p>';
+    <img alt="" src="${esc(p.thumb)}">${esc(fmt(p.date)||'Замінити')}${mark(p)}</button>`).join('')||'<p>Інших варіантів у цій події чи році немає.</p>';
    box.hidden=false;box.scrollIntoView({block:'nearest'});return;
   }
   if(action==='left'||action==='right')return write(id,'/items',{action:'move',photo:item.photo,to:index+(action==='left'?-1:1)},true);

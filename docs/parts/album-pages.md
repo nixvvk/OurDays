@@ -3,7 +3,7 @@ title: Album pages
 summary: What the family sees and can do on the album website (timeline, filters, places, event window, viewer, favourites, downloads, series, languages) and how those pages are built and translated.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/on-this-day.js, album/dist/album-video.js, album/dist/album-download.js, album/hosting/on_this_day.py, album/hosting/downloads.py, album/dist/highlight-player.js, album/dist/highlight-player.css, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/dist/theme-dark.css, album/dist/theme-christmas.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_album_video.cjs, album/test_album_download.cjs, album/test_downloads.py, album/test_theme_tokens.cjs, album/test_dark_theme.cjs, album/test_christmas_theme.cjs]
+sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/on-this-day.js, album/dist/album-video.js, album/dist/album-download.js, album/hosting/on_this_day.py, album/hosting/downloads.py, album/dist/highlight-player.js, album/dist/highlight-film.js, album/dist/highlight-player.css, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/dist/theme-dark.css, album/dist/theme-christmas.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_album_video.cjs, album/test_album_download.cjs, album/test_downloads.py, album/test_theme_tokens.cjs, album/test_dark_theme.cjs, album/test_christmas_theme.cjs]
 verified: 6aa58bb
 ---
 
@@ -64,6 +64,8 @@ Above Highlights, a row of cards shows events with photos from the same day in e
 
 An approved show with visible photos appears in **Highlights** above the years. Scroll the row for more shows. These saved selections stay independent of the current timeline filters. Select **Watch** to open the latest approved version and start its music. Use the progress bar, pause, previous, next, restart or mute. Close returns to the album. An available video has a download link.
 
+A show can hold videos. Each plays for at most 10 seconds: a longer one starts after its first second, a shorter one plays whole. With music in the show it is silent. Without music it plays its own sound, and when the browser first wants a press, it goes on in silence and the player offers **Sound on**. The show never waits for a video: its picture shows until the video runs, and stays when it cannot play. A paused show loads no video, and there is never more than one player (`dist/highlight-film.js`).
+
 Only the family endpoints are used here. If the server has no highlights, the timeline still works. Changes in the editor appear after approval. An open album watches for publication changes. Hiding a highlight removes it from the list and stops it if it is playing. The album cannot recall a copy someone already downloaded.
 
 ### Timeline, years and months
@@ -121,7 +123,7 @@ A video lies among the photos of its event. Its tile, and its card in "On this d
 - The arrow keys move through the event until the player has the focus. Then they belong to the player. A swipe moves on too, except over the lower part of the player, where its time slider is, and in full screen.
 - When a video cannot play, its picture stays with the sentence "This video cannot be played right now." The next photo opens as usual.
 - The position, the date and the heart work as for a photo. The download button saves the copy for watching, named by the time of the video.
-- Counts name both: "8 photos, 1 video", or "2 videos" for an event with only videos. Without a video the words stay "8 photos". `AlbumCore.itemWords` makes them for this page and the TV. The "Where we have been" list shows one number for both, and "Similar photos" and highlights count photos only.
+- Counts name both: "8 photos, 1 video", or "2 videos" for an event with only videos. Without a video the words stay "8 photos". `AlbumCore.itemWords` makes them for this page and the TV. The "Where we have been" list shows one number for both, and "Similar photos" count photos only.
 
 ### Series (expandable stacks)
 

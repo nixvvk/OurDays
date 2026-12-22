@@ -283,8 +283,9 @@ def plan(admin, h, quality):
         photo = ctx['index'][item['photo']][1]
         c = highlights.caption(s, ctx['births'], photo)
         text = f"{names.get(c['person'], '')}, {age_text(c['years'], language, pairs)}" if c else ''
-        segments.append(dict(kind='photo', seconds=s['secondsPerPhoto'], photo=item['photo'],
-                             source=str(admin.file_of(photo, 'full')), caption=text, zoom=s['zoom']))
+        film = highlights.film_seconds(photo)       # its picture stands for a video, as long as the show plays it
+        segments.append(dict(kind='photo', seconds=film or s['secondsPerPhoto'], photo=item['photo'],
+                             source=str(admin.file_of(photo, 'full')), caption=text, zoom=s['zoom'] and not film))
     segments.append(dict(kind='card', seconds=highlights.TIMING['end'], lines=[(title, 0.05), ('Our Days', 0.03)]))
     root = highlights.music_root(admin.store.uploads) if getattr(admin.store, 'uploads', None) else Path(admin.store.db).parent / 'uploads' / 'music'
     with closing(admin.store.connect()) as db:

@@ -13,7 +13,7 @@ import zipfile
 
 from PIL import Image
 
-from hosting import highlights, people_input, photo_turns, privacy_scan, processing_backup, stills
+from hosting import people_input, photo_turns, privacy_scan, processing_backup, stills
 from test_admin_base import AdminBase, album_jpeg
 
 VIDEO = '5' * 32
@@ -205,11 +205,6 @@ class FeatureTests(VideoAlbum):
         processing_backup.rebuild(self.admin)
         with closing(self.server.store.connect()) as db, db:
             self.assertEqual([photo for photo, in db.execute('SELECT DISTINCT photo FROM processing_item ORDER BY photo')], PHOTOS)
-
-    def test_highlights(self):
-        with closing(self.server.store.connect()) as db, db:
-            self.assertEqual(sorted(highlights.visible_index(self.admin, db)), PHOTOS)
-        self.assertEqual(sorted(highlights.context(self.admin)['index']), PHOTOS)
 
     def test_printing_and_downloads(self):
         self.assertEqual(self.request(f'/api/upload-media/{VIDEO}/print', raw=True)[0], 404)

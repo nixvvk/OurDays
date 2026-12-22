@@ -509,7 +509,7 @@ async function loadFamilyHighlights(){
     <button type="button" class="family-show" data-watch="${esc(h.id)}">
      ${h.coverThumb?`<img loading="lazy" src="${esc(h.coverThumb)}" alt="">`:''}
      <span><strong>${esc(title)}</strong>
-     <small>${photoCount(h.itemCount)} · ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}</small>
+     <small>${AlbumCore.countWords(h.itemCount-(h.videos||0),h.videos||0,Locale.lang)} · ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}</small>
      <b>Watch</b></span>
     </button>
     ${h.video?`<a href="/api/highlights/${encodeURIComponent(h.id)}/video" download>Download video</a>`:''}</article>`;

@@ -121,7 +121,7 @@ A **track** is one person followed through neighbouring frames. For each track t
 - Built in P5-B6; see [backup and restore](../flows/backup-and-restore.md). The backup includes `uploads/video`. The copy for watching could be made again, but that can take days, so it is saved too. The first backup with videos shows its size before it starts.
 - **A full update copies the whole album beside itself first.** Built in P5-B6: originals and copies for watching take no second space, also on disks that cannot clone files, and a rollback checks that they are unchanged. See [the home service](../Home-service.md#what-happens-during-an-update).
 - Overview shows photos, videos and music separately, and warns before the disk is full. Built in P5-B7.
-- Highlights use at most 10 seconds of a video, without its sound when music plays.
+- Highlights use at most 10 seconds of a video, without its sound when music plays. At most a quarter of the items of a highlight are videos.
 
 ## 8. Docker
 

@@ -339,7 +339,9 @@ Select **New highlight**. Pick one to twelve people or pets, then choose whether
 
 Set minutes and seconds per photo. Add tracks in the order you want them played. **Fit to music** adjusts the number of photos. Choose whether the playlist repeats or the rest of the show plays in silence. You can also turn off age captions, slow zoom and year cards.
 
-**Build highlight** saves a draft. The result shows how many photos were found, how many were selected and how long the show lasts. **Watch** plays the working copy. Select a thumbnail to start there. Replace a photo with a suggested alternative, pin it to keep it during a refresh, set a cover or remove it from this highlight. Drag or use arrows to change the order.
+Videos take part by the same rules as photos. A video counts as one item and plays for at most 10 seconds, without its sound when the highlight has music. At most a quarter of the items are videos, so a show of up to three items has none. A video takes the time of photos of its own day first, and never the last item of another day. A highlight that exists already gets videos only when you refresh its selection.
+
+**Build highlight** saves a draft. The result shows how many photos were found, how many were selected and how long the show lasts. **Watch** plays the working copy. Select a thumbnail to start there. An item that is a video says so, with the seconds it plays. Replace a photo with a suggested alternative, pin it to keep it during a refresh, set a cover or remove it from this highlight. Drag or use arrows to change the order.
 
 **Approve for the album and TV** shows the selection to the family. Further edits stay private until you approve again. **Discard changes** goes back to the last approved version. **Hide from the family** removes the show from the album and TV and keeps your working copy as an administrator-only draft. A finished video that still matches the selection remains available to administrators.
 
@@ -347,7 +349,7 @@ Set minutes and seconds per photo. Add tracks in the order you want them played.
 
 **Refresh selection** shows the proposed photos, additions and removals. **Apply selection** accepts this working copy. Check the order again before approving.
 
-Video export needs the rendering service. Choose 1080p or 4K. You can stop an export or delete the video separately. Deleting the highlight also removes its video. Neither operation deletes album photos or music.
+Video export needs the rendering service. Choose 1080p or 4K. In the exported file a video is its picture for now, for as long as the show plays it. You can stop an export or delete the video separately. Deleting the highlight also removes its video. Neither operation deletes album photos or music.
 
 #### Music (`#admin-music`)
 
