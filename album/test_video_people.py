@@ -137,6 +137,13 @@ class Review(VideoAlbum):
             pending.return_value = False
             with self.store.model_slot:
                 self.assertEqual(read(), [])
+            def interrupted(job, *args, stopped, **options):
+                pending.return_value = True
+                self.assertTrue(stopped())
+                raise InterruptedError
+            with patch.object(reader, 'child', interrupted):
+                self.assertEqual(read(), [])
+            pending.return_value = False
             self.assertEqual(read()[0]['at'], 1.75)
             self.assertEqual(self.as_admin(PATH, dict(action='scan'))[0], 400)
             self.assertEqual(len(read()), 1)

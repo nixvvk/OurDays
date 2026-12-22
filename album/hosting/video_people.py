@@ -217,7 +217,8 @@ def scan(store, reader, video, epoch):
     path = store.videos.target(video, 'play')
     with tempfile.TemporaryDirectory(dir=reader.path.parent, prefix='.face-') as name:
         target = Path(name) / 'new'
-        reader.child('video_tracks', '--copy', path, '--models', reader.models, '--output', target, stopped=store.stop.is_set)
+        reader.child('video_tracks', '--copy', path, '--models', reader.models, '--output', target,
+                     stopped=lambda: store.stop.is_set() or store.videos.photos_wait())
         if store.stop.is_set():
             raise InterruptedError
         with closing(sqlite3.connect(target)) as source, closing(store.connect()) as db, db:
