@@ -246,6 +246,11 @@ test('TV language follows a supported override, local preference or album langua
  const rows=Array.from({length:5},()=>({photos:[{}]}));
  assert.equal(statusCounts(rows,'trip',true),'5 поїздок · 5 фото');
  assert.equal(statusCounts(rows.slice(1),'event',true),'4 події · 4 фото');
+ const film={media:'video'},mixed=[{photos:[{},film]},{photos:[{},film,film]}];
+ assert.equal(statusCounts(mixed,'event',true),'2 події · 2 фото, 3 відео');
+ assert.equal(statusCounts(mixed,'event'),'2 events · 2 photos, 3 videos');
+ assert.equal(statusCounts([{photos:[film]}],'trip'),'1 trip · 1 video');
+ assert.equal(statusCounts([{photos:[{},film],stacked:3}],'event',true),'1 подія · 1 фото, 1 відео · у стосах ще 3');
  assert.match(statusCounts([],'trip',true),/Поїздок немає/);
  assert.equal(require('./dist/tv.js').selectedLabel(['A','B'],'any',true),'A або B');
 });

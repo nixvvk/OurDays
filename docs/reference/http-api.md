@@ -116,7 +116,7 @@ A photo id in a path or body matches `[A-Za-z0-9_-]{1,160}` unless a route says 
 The events closest in date to this one, for "Merge with another event" in the album's event editor: at most 8, nearest first (overlapping dates count as 0 days apart).
 
 - Who: a signed-in administrator. Needs the home album service (404 otherwise).
-- Answer: `{"events": [{id, title, titleSource, titleUk?, start, end, kind, photos, days}], "canSeparate": bool}`. `photos` counts the visible ones; `canSeparate` says this event is the result of a merge that can still be undone.
+- Answer: `{"events": [{id, title, titleSource, titleUk?, start, end, kind, photos, videos, days}], "canSeparate": bool}`. `photos` counts the visible photos and videos together, `videos` only the videos; `canSeparate` says this event is the result of a merge that can still be undone.
 
 ### POST /api/admin/events/<event id>/merge
 
@@ -191,7 +191,7 @@ Saves a change to one event. The id is percent-decoded. An old id that the archi
 ### GET /api/library
 
 - Who: anyone. Needs uploads.
-- Response: the catalog for the home page: the archive manifest with `years` replaced by `[{"year", "url": "/api/library/year/<year>", "photos", "events", "facets", "places"}]`, plus `totalPhotos`, `totalEvents`, `tripsUrl` and `uploads: true`. Counts leave out hidden photos, photos deleted for good and removed events.
+- Response: the catalog for the home page: the archive manifest with `years` replaced by `[{"year", "url": "/api/library/year/<year>", "photos", "events", "facets", "places", "videoFacets"?}]`, plus `totalPhotos`, `totalEvents`, `tripsUrl` and `uploads: true`. Counts leave out hidden photos, photos deleted for good and removed events. `photos`, `facets` and `places` count videos too. `videoFacets` has the shape of `facets` and counts only the videos; it is left out when the year has none.
 - Codes: `200`; `503` for any failure.
 
 ### GET /api/library/trips
@@ -261,13 +261,13 @@ The file ID has 32 hexadecimal characters. Display sizes are `full` (up to 2000 
 ### GET /api/favourites
 
 - Who: anyone.
-- Response: `{"photos": {"<photo id>": "<year of its event>"}}`: the hearts on photos the album shows. A heart on a hidden photo or in a removed event is kept but not listed.
+- Response: `{"photos": {"<photo id>": "<year of its event>"}, "videos"?: ["<id>"]}`: the hearts on photos and videos the album shows. `videos` names those that are on videos and is left out when there are none. A heart on a hidden photo or in a removed event is kept but not listed.
 
 ### POST /api/favourites
 
 - Who: anyone.
 - Request: `{"photo": "<id, 1 to 200 characters>", "on": true or false}`.
-- Response: `{"photo", "on", "photos": <the list above>}`.
+- Response: `{"photo", "on", "photos", "videos"?}`, the last two as above.
 - Codes: `200`; `400` invalid; `404` when `on` is `true` and the album does not show the photo.
 
 ## Download

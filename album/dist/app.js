@@ -18,7 +18,7 @@ const photoFullDate=p=>{const prec=AlbumCore.datePrecision(p);if(prec==='unknown
 const range=e=>AlbumCore.formatRange(e,Locale.locale);
 const heroDate=e=>{const d=range(e);if(!d)return '';if(AlbumCore.datePrecision(e)!=='exact')return d;const sy=String(e.start||'').slice(0,4),ey=String(e.end||e.start||'').slice(0,4);return sy&&sy===ey?`${d} · ${sy}`:d};
 // Hearts the family set: photo id -> year of its event. null until the home server answers; the heart and the filter stay off then.
-let favourites=null,favouritesChanged=false,canDownload=false;
+let favourites=null,hearts=null,favouritesChanged=false,canDownload=false;
 const heart='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>';
 const favMark=p=>favourites?.has(p.id)?`<span class="fav-mark" title="In favourites">${heart}</span>`:'';
 const activePrefs=()=>state.match==='groups'&&!state.fromLink?state.prefs:null;
@@ -27,6 +27,7 @@ const cover=e=>{const p=visible(e);return p.find(p=>p.id===e.cover)||p.find(p=>!
 const familyIsAll=()=>state.family.length===FamilyFilter.members.length;
 const plural=(n,a,b,c)=>n%10===1&&n%100!==11?a:n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?b:c;
 const photoCount=n=>Locale.count(n,'photo');
+const itemCount=items=>AlbumCore.itemWords(items,Locale.lang);
 const eventCount=n=>Locale.count(n,'event');
 const mobileLayout=matchMedia('(max-width:580px)');$('#filters-panel').open=!mobileLayout.matches;mobileLayout.addEventListener('change',()=>$('#filters-panel').open=!mobileLayout.matches);
 let toastTimer,loadVersion=0,worldPromise=null,searchTimer,suppressGroupClickUntil=0;
@@ -72,7 +73,7 @@ function renderNavigation(){
  const years=AlbumCore.navigationYears(state.years);
  $('#year').innerHTML=years.map(y=>`<option value="${esc(y.year)}">${esc(yearLabel(y.year))}</option>`).join('');
  $('#year').value=state.year;
- $('#year-nav').innerHTML=years.map(y=>{const n=state.fav&&favourites?[...favourites.values()].filter(v=>v===String(y.year)).length:AlbumCore.countYear(y,state.family,state.place,state.match,activePrefs());return `<button data-year="${esc(y.year)}" aria-current="${y.year===state.year?'date':'false'}" ${!n?'class="year-empty"':''}>${esc(yearLabel(y.year))}<small>${photoCount(n)}</small></button>`}).join('');
+ $('#year-nav').innerHTML=years.map(y=>{const {count:n,words}=AlbumCore.yearWords(y,[state.family,state.place,state.match,activePrefs()],state.fav&&hearts,Locale.lang);return `<button data-year="${esc(y.year)}" aria-current="${y.year===state.year?'date':'false'}" ${!n?'class="year-empty"':''}>${esc(yearLabel(y.year))}<small>${words}</small></button>`}).join('');
  const active=$('#year-nav [aria-current="date"]'),nav=$('#year-nav');if(active)nav.scrollLeft=Math.max(0,active.offsetLeft-nav.offsetLeft-(nav.clientWidth-active.offsetWidth)/2);
  yearEdges();
  const index=state.years.findIndex(y=>y.year===state.year);$('#newer-year').disabled=index<=0;$('#older-year').disabled=index>=state.years.length-1;
@@ -84,7 +85,7 @@ function renderNavigation(){
 function render(){
  imageObserver?.disconnect();
  const list=filtered();
- $('#year-stats').textContent=`${eventCount(list.length)} · ${photoCount(list.reduce((n,e)=>n+visible(e).length,0))}`;
+ $('#year-stats').textContent=`${eventCount(list.length)} · ${itemCount(list.flatMap(visible))}`;
  renderNavigation();renderFamily(list);
  const groups=new Map();for(const e of list){const m=AlbumCore.groupKey(e);if(!groups.has(m))groups.set(m,[]);groups.get(m).push(e)}
  const groupLinkLabel=m=>m==='unknown'?esc(yearLabel(AlbumCore.UNKNOWN_YEAR)):m==='year'?esc(state.year):months[m];
@@ -138,7 +139,7 @@ function renderFamily(list){
  membersEl.hidden=!shownMembers.length;
  $('#family-hint').textContent=state.match==='groups'?(state.family.length?'Photos are hidden only when everyone tagged on them is turned off. Photos without people tags stay visible.':'All people groups are turned off. Only photos without people tags are shown.'):(!state.family.length?'Select the people you want to see in the photo.':state.match==='all'?'All selected people together, with no other tagged family members. Based on photo library tags.':'Only photos with at least one selected person. Other people may be present too.');
  const modeLabel=state.match==='groups'?'By groups':state.match==='all'?'All together':'Only selected';
- $('#filter-results').textContent=`${modeLabel} · ${eventCount(list.length)} · ${photoCount(list.reduce((n,e)=>n+visible(e).length,0))}`;
+ $('#filter-results').textContent=`${modeLabel} · ${eventCount(list.length)} · ${itemCount(list.flatMap(visible))}`;
  $('#select-family').disabled=familyIsAll()&&!state.fromLink;
  document.querySelectorAll('[data-group]').forEach(b=>{
   let holdTimer=0,held=false;
@@ -193,7 +194,7 @@ function resetFilters(){
  $('#search').value='';syncURL(true);render();updateKindButtons();
 }
 const monthNames=()=>Array.from({length:12},(_,m)=>(new Intl.DateTimeFormat(Locale.locale,{day:'numeric',month:'long'}).formatToParts(new Date(2024,m,15)).find(x=>x.type==='month')||{}).value);
-function card(e,featured){const p=cover(e),d=range(e),shown=e.titleSource==='person'||e.titleUk?{title:Locale.eventTitle(e),dated:false}:AlbumCore.cardTitle(Locale.eventTitle(e),state.year,monthNames());return `<button class="event-card ${featured?'featured':''}" data-event="${esc(e.id)}" aria-label="${esc(Locale.eventTitle(e))}${d?', '+esc(d):''}"><div class="cover-wrap">${imageHTML(p,Locale.eventTitle(e))}<span class="photo-count">${photoCount(visible(e).length)}</span></div><div class="card-body"><div class="card-meta"><span>${shown.dated?'':esc(d)}</span><span class="card-tag">${e.shortTrip?'Short trip':e.kind==='trip'?'Trip':'Everyday moment'}</span></div><h3 class="card-title">${esc(shown.title)}</h3><p class="card-place">${txt(e.place)}</p></div></button>`}
+function card(e,featured){const p=cover(e),d=range(e),shown=e.titleSource==='person'||e.titleUk?{title:Locale.eventTitle(e),dated:false}:AlbumCore.cardTitle(Locale.eventTitle(e),state.year,monthNames());return `<button class="event-card ${featured?'featured':''}" data-event="${esc(e.id)}" aria-label="${esc(Locale.eventTitle(e))}${d?', '+esc(d):''}"><div class="cover-wrap">${imageHTML(p,Locale.eventTitle(e))}<span class="photo-count">${itemCount(visible(e))}</span></div><div class="card-body"><div class="card-meta"><span>${shown.dated?'':esc(d)}</span><span class="card-tag">${e.shortTrip?'Short trip':e.kind==='trip'?'Trip':'Everyday moment'}</span></div><h3 class="card-title">${esc(shown.title)}</h3><p class="card-place">${txt(e.place)}</p></div></button>`}
 function updateKindButtons(){document.querySelectorAll('[data-kind]').forEach(b=>{b.classList.toggle('active',b.dataset.kind===state.kind);b.setAttribute('aria-pressed',String(b.dataset.kind===state.kind))});const f=$('#fav-filter');f.classList.toggle('active',state.fav);f.setAttribute('aria-pressed',String(state.fav))}
 function applyMode(){const mode=state.mode;$('.album-layout').hidden=mode!=='album';$('#places-view').hidden=mode!=='places';for(const name of ['album','places']){$('#'+name+'-tab').classList.toggle('active',mode===name);$('#'+name+'-tab').setAttribute('aria-pressed',String(mode===name))}if(mode==='places')renderPlaces()}
 function setMode(mode){state.mode=mode;syncURL(true);applyMode();observeImages()}
@@ -239,7 +240,7 @@ function renderEvent(){
  for(const photo of pics){const day=photoDayKey(photo);if(!days.has(day))days.set(day,[]);days.get(day).push(photo)}
  const gps=pics.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon));
  const hd=heroDate(e),exactDays=[...days.keys()].filter(d=>d.length===10).length;
- $('#event-content').innerHTML=`<div class="event-hero">${imageHTML(p,Locale.eventTitle(e))}<div class="hero-shade"></div><div class="event-hero-text">${hd?`<p>${esc(hd)}</p>`:''}<h2 id="event-title">${esc(Locale.eventTitle(e))}</h2><p>${txt(e.place)}</p></div></div><div class="event-body"><section>${pics.length===allUnhidden.length&&state.place==='all'?'':`<p class="event-filter-note">Showing ${pics.length} of ${allUnhidden.length} event photos matching the current filters</p>`}<h3>The story</h3>${e.notes?`<p class="event-notes">${txt(e.notes)}</p>`:`<div class="notes-empty">These photos captured the moment.${canEdit?' <button id="add-notes">Add a memory</button>':''}</div>`}<div class="chronicle">${[...days].map(([day,photos])=>{const dl=fmt(day);return `<div class="day-heading">${dl?`${esc(dl)} · `:''}${photoCount(photos.length)}</div><div class="photo-grid">${AlbumCore.stackTiles(photos,e.stacks).map(tile=>eventTile(tile,e,p,day,reviewLink.href)).join('')}</div>`}).join('')}</div>${!readOnly&&e.hiddenPhotos?.length?`<a class="restore-button" href="/admin.html">Hidden photos (${e.hiddenPhotos.length}) — on the administrator page</a>`:''}</section><aside class="event-aside"><h3>Our places</h3><div class="event-map" id="event-map"></div><div class="event-facts"><p>${txt(e.place)}</p>${e.route?.length>1?`<p class="event-route">Route: ${e.route.map(txt).join(' → ')}</p>`:''}${pics.some(p=>p.locationInferred)?'<p class="location-note">Photos without GPS were grouped using nearby dates and family tags. Only original GPS coordinates are shown on the map.</p>':''}${e.locationEvidence==='dates-only'?'<p class="location-note">This event was grouped by date. The location is not yet known.</p>':''}<p>${photoCount(pics.length)}${exactDays?` · ${Locale.count(exactDays,'day')}`:''}</p><p>${gps.length?'Locations from photo GPS coordinates.':'These photos have no GPS coordinates.'}</p></div></aside></div>`;
+ $('#event-content').innerHTML=`<div class="event-hero">${imageHTML(p,Locale.eventTitle(e))}<div class="hero-shade"></div><div class="event-hero-text">${hd?`<p>${esc(hd)}</p>`:''}<h2 id="event-title">${esc(Locale.eventTitle(e))}</h2><p>${txt(e.place)}</p></div></div><div class="event-body"><section>${pics.length===allUnhidden.length&&state.place==='all'?'':`<p class="event-filter-note">Showing ${pics.length} of ${allUnhidden.length} ${allUnhidden.some(AlbumVideo.is)?'event photos and videos matching the current filters':'event photos matching the current filters'}</p>`}<h3>The story</h3>${e.notes?`<p class="event-notes">${txt(e.notes)}</p>`:`<div class="notes-empty">These photos captured the moment.${canEdit?' <button id="add-notes">Add a memory</button>':''}</div>`}<div class="chronicle">${[...days].map(([day,photos])=>{const dl=fmt(day);return `<div class="day-heading">${dl?`${esc(dl)} · `:''}${itemCount(photos)}</div><div class="photo-grid">${AlbumCore.stackTiles(photos,e.stacks).map(tile=>eventTile(tile,e,p,day,reviewLink.href)).join('')}</div>`}).join('')}</div>${!readOnly&&e.hiddenPhotos?.length?`<a class="restore-button" href="/admin.html">Hidden photos (${e.hiddenPhotos.length}) — on the administrator page</a>`:''}</section><aside class="event-aside"><h3>Our places</h3><div class="event-map" id="event-map"></div><div class="event-facts"><p>${txt(e.place)}</p>${e.route?.length>1?`<p class="event-route">Route: ${e.route.map(txt).join(' → ')}</p>`:''}${pics.some(p=>p.locationInferred)?'<p class="location-note">Photos without GPS were grouped using nearby dates and family tags. Only original GPS coordinates are shown on the map.</p>':''}${e.locationEvidence==='dates-only'?'<p class="location-note">This event was grouped by date. The location is not yet known.</p>':''}<p>${itemCount(pics)}${exactDays?` · ${Locale.count(exactDays,'day')}`:''}</p><p>${gps.length?'Locations from photo GPS coordinates.':'These photos have no GPS coordinates.'}</p></div></aside></div>`;
  $('#add-notes')?.addEventListener('click',openEdit);
  document.querySelectorAll('[data-photo]').forEach(b=>b.onclick=()=>openLight(b.dataset.photo));
  document.querySelectorAll('#event-content [data-stack]').forEach(b=>b.onclick=()=>openStack(b.dataset.stack));
@@ -251,9 +252,7 @@ function applySharedEdits(){
  for(const [year,events] of yearCache){
   for(const e of events){const edit=sharedEdits[e.id];if(edit)Object.assign(e,edit)}
   const entry=state.years.find(y=>y.year===year);if(!entry)continue;
-  const places={},facets={};let count=0,eventCount=0;
-  for(const e of events){const pics=FamilyFilter.unhidden(e);if(pics.length)eventCount++;for(const p of pics){const key=AlbumCore.photoCountry(p,e),people=FamilyFilter.facetKey(p);places[key]=(places[key]||0)+1;facets[key]??={};facets[key][people]=(facets[key][people]||0)+1;count++}}
-  Object.assign(entry,{places,facets,photos:count,events:eventCount});
+  Object.assign(entry,AlbumCore.yearCounts(events));
  }
 }
 async function refreshCatalogCounts(){if(!readOnly||!canRemovePhotos)return;try{const r=await fetch('/api/library',{cache:'no-store'});if(r.ok){const d=await r.json();if(d.years)state.years=AlbumCore.sortYears(d.years)}}catch{}applySharedEdits()}
@@ -304,7 +303,7 @@ async function loadMergeOptions(){
  const box=$('#edit-merge'),list=$('#merge-options');box.hidden=true;$('#merge-status').textContent='';
  if(!readOnly||!canEdit||!state.current)return;
  try{const r=await fetch('/api/admin/events/'+encodeURIComponent(state.current.id)+'/nearby',{cache:'no-store'});if(!r.ok)return;const d=await r.json();if(!Array.isArray(d.events))return;
-  list.innerHTML=d.events.map(e=>`<li><span class="merge-title">${esc(Locale.eventTitle(e))}</span> <span class="muted">${esc([AlbumCore.formatRange(e,Locale.locale,{day:'numeric',month:'short',year:'numeric'}),Locale.count(e.photos,'photo')].filter(Boolean).join(' · '))}</span> <button type="button" class="text-button" data-merge-with="${esc(e.id)}" data-merge-title="${esc(Locale.eventTitle(e))}">Merge</button></li>`).join('');
+  list.innerHTML=d.events.map(e=>`<li><span class="merge-title">${esc(Locale.eventTitle(e))}</span> <span class="muted">${esc([AlbumCore.formatRange(e,Locale.locale,{day:'numeric',month:'short',year:'numeric'}),AlbumCore.countWords(e.photos-(e.videos||0),e.videos||0,Locale.lang)].filter(Boolean).join(' · '))}</span> <button type="button" class="text-button" data-merge-with="${esc(e.id)}" data-merge-title="${esc(Locale.eventTitle(e))}">Merge</button></li>`).join('');
   $('#merge-separate').hidden=!d.canSeparate;box.hidden=!d.events.length&&!d.canSeparate}catch{}
 }
 function openMerged(id,start){const year=String(start||'').slice(0,4)||state.year;history.replaceState(null,'',location.pathname+'?year='+encodeURIComponent(year)+'#event='+encodeURIComponent(id));location.reload()}
@@ -356,14 +355,15 @@ function renderLight(){
  $('.light-fav').hidden=!favourites;renderLightHeart();
 }
 // A heart on a photo is the whole family's: it is saved on the home server and shows on every device.
+function takeHearts(d){hearts={photos:d.photos||{},videos:d.videos};favourites=new Map(Object.entries(hearts.photos))}
 async function loadFavourites(repaint=false){
- try{const r=await fetch('/api/favourites',{cache:'no-store'});if(!r.ok)throw Error();const next=new Map(Object.entries((await r.json()).photos||{})),changed=!favourites||JSON.stringify([...favourites])!==JSON.stringify([...next]);favourites=next;$('#fav-filter').hidden=false;
+ try{const r=await fetch('/api/favourites',{cache:'no-store'});if(!r.ok)throw Error();const d=await r.json(),next=new Map(Object.entries(d.photos||{})),changed=!favourites||JSON.stringify([...favourites])!==JSON.stringify([...next]);takeHearts(d);$('#fav-filter').hidden=false;
   if(changed&&repaint&&state.events.length&&!$('#lightbox').open&&!$('#edit-dialog').open){render();if($('#event-dialog').open&&visible(state.current).length)renderEvent()}}
  catch{if(!favourites)$('#fav-filter').hidden=true}
 }
 async function toggleFavourite(){
  const p=state.lightPhotos[state.lightIndex],button=$('.light-fav');if(!p||!favourites||button.disabled)return;button.disabled=true;
- try{const r=await fetch('/api/favourites',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({photo:p.id,on:!favourites.has(p.id)})}),d=await r.json();if(!r.ok)throw Error(Locale.error(d.error)||'Could not save');favourites=new Map(Object.entries(d.photos||{}));favouritesChanged=true;render()}
+ try{const r=await fetch('/api/favourites',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({photo:p.id,on:!favourites.has(p.id)})}),d=await r.json();if(!r.ok)throw Error(Locale.error(d.error)||'Could not save');takeHearts(d);favouritesChanged=true;render()}
  catch(err){toast(err.message)}
  button.disabled=false;if($('#lightbox').open&&state.lightPhotos[state.lightIndex]===p)renderLightHeart()
 }
@@ -374,8 +374,8 @@ $('#lightbox').addEventListener('close',afterLight);   // Esc and the Back gestu
 function stepLight(n){if(state.lightPhotos.length){state.lightIndex=(state.lightIndex+n+state.lightPhotos.length)%state.lightPhotos.length;renderLight()}}
 function renderPlaces(){
  const list=filtered(),points=[],groups=new Map();
- for(const e of list)for(const p of visible(e)){const place=AlbumCore.photoCountry(p,e);if(!groups.has(place))groups.set(place,{count:0,events:new Set()});groups.get(place).count++;groups.get(place).events.add(e.id);if(Number.isFinite(p.lat)&&Number.isFinite(p.lon))points.push({lat:p.lat,lon:p.lon,label:AlbumCore.photoPlace(p,e),id:e.id})}
- $('#place-groups').innerHTML=[...groups].sort((a,b)=>b[1].count-a[1].count).map(([name,g])=>`<button class="place-group" data-place="${esc(name)}"><strong>${txt(name)}</strong><span>${photoCount(g.count)} · ${eventCount(g.events.size)}</span></button>`).join('');
+ for(const e of list)for(const p of visible(e)){const place=AlbumCore.photoCountry(p,e);if(!groups.has(place))groups.set(place,{items:[],events:new Set()});groups.get(place).items.push(p);groups.get(place).events.add(e.id);if(Number.isFinite(p.lat)&&Number.isFinite(p.lon))points.push({lat:p.lat,lon:p.lon,label:AlbumCore.photoPlace(p,e),id:e.id})}
+ $('#place-groups').innerHTML=[...groups].sort((a,b)=>b[1].items.length-a[1].items.length).map(([name,g])=>`<button class="place-group" data-place="${esc(name)}"><strong>${txt(name)}</strong><span>${itemCount(g.items)} · ${eventCount(g.events.size)}</span></button>`).join('');
  $('#place-groups').querySelectorAll('[data-place]').forEach(b=>b.onclick=()=>choosePlace(b.dataset.place));
  $('#place-list').innerHTML=list.map(e=>{const d=range(e),suffix=d?(AlbumCore.datePrecision(e)==='year'?d:`${d} ${state.year}`):'';return `<button class="place-button" data-place-event="${esc(e.id)}"><strong>${esc(Locale.eventTitle(e))}</strong><span>${txt(e.place)}${suffix?' · '+esc(suffix):''}</span></button>`}).join('');document.querySelectorAll('[data-place-event]').forEach(b=>b.onclick=()=>openEvent(b.dataset.placeEvent));
  paintMap($('#world-map'),points,true);
@@ -480,7 +480,7 @@ window.addEventListener('focus',()=>{refreshSharedEdits(true);loadFavourites(tru
  state.eventRedirects=data.eventRedirects||{};await refreshSharedEdits();await loadFavourites();
  if(data.years){state.years=AlbumCore.sortYears(data.years)}else{
   const groups=new Map();for(const e of data.events){const year=AlbumCore.datePrecision(e)==='unknown'?AlbumCore.UNKNOWN_YEAR:String(e.start||'').slice(0,4)||AlbumCore.UNKNOWN_YEAR;if(!groups.has(year))groups.set(year,[]);groups.get(year).push(e)}
-  state.years=AlbumCore.sortYears([...groups].map(([year,events])=>{yearCache.set(year,events);const places={},facets={};for(const e of events)for(const p of FamilyFilter.unhidden(e)){const key=AlbumCore.photoCountry(p,e);places[key]=(places[key]||0)+1;const people=FamilyFilter.facetKey(p);facets[key]??={};facets[key][people]=(facets[key][people]||0)+1}return {year,facets,photos:events.reduce((n,e)=>n+FamilyFilter.unhidden(e).length,0),events:events.length,places}}));
+  state.years=AlbumCore.sortYears([...groups].map(([year,events])=>{yearCache.set(year,events);return {year,...AlbumCore.yearCounts(events)}}));
  }
  // An album with no photos yet: say so and point to the two ways of adding the first ones, instead of waiting for a year to open.
  if(!state.years.length){document.documentElement.classList.add('album-empty');$('#year-stats').textContent='No photos yet';$('#timeline').innerHTML=`<div class="empty"><h2>The album is empty</h2><p class="muted">Add the first photos with the Our Days app on a computer, or on the Add photos page.</p><p><a class="primary first-photos" href="${esc(document.querySelector('header a[href*="upload"]')?.getAttribute('href')||'/upload.html')}">Add photos</a></p></div>`;return}
