@@ -595,7 +595,7 @@ async function resolveBlockedDispatch(action,rawDispatchId,button,rawTicket='',r
   if(!/^[a-f0-9]{24}$/.test(ticket)||!count)return false;
   if(button)button.disabled=true;
   try{
-   const details=photoWord(count)+' · '+'Unplaced photos in this blocked transfer will be set aside without publishing. Future imports from the same library will skip them, and re-uploading the exact file will count as a duplicate until you undo this step in Sort imports.';
+   const details=photoWord(count)+' · '+'Unplaced photos in this blocked transfer will be set aside without publishing. Future imports from the same library will skip them, and re-uploading the exact file will count as a duplicate until you undo this step in Sort imports. The files of its videos are deleted after 30 days.';
    const result=await askAdmin('history','Dismiss blocked import ('+count+')?','Dismiss blocked import',details,{
     danger:true,
     submit:async()=>{

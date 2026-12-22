@@ -23,6 +23,7 @@ def lost(videos, db):
         known = missing_ids(db)
     except sqlite3.OperationalError:            # an upload store on its own has no settings
         return set()
+    known -= {row[0] for row in db.execute("SELECT id FROM video_files WHERE status IN ('deleted','removed')")} if known else set()
     return {ident for ident in known if not (videos.target(ident, 'play').is_file() and videos.original(ident))}
 
 

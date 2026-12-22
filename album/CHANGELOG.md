@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Videos that were set aside do not fill the disk
+- **What:** The files of a video that an administrator sets aside are deleted after 30 days, and the next backup drops them too. Undo works until then. The review page and the question before an import is dismissed say so. The same video stays out later. A video that was missing after a restore and then deleted for good is not offered again.
+- **Why:** Such a video kept its original and its copies, up to 4 GB each, in the album and in the backup.
+- **Checked:** invented videos in the tests, among them a backup that runs at that moment and a stop in between. **Not checked:** the page in a browser, Windows by hand.
+- **Requested by:** maintainer. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it. Videos are not switched on.
+
 ## 2026-12-22 — A Mac can back up to an exFAT disk
 - **What:** The backup, its check and the restore no longer count the `._` files that a Mac puts beside each file on an exFAT disk. A disk with an unfinished backup needs no repair: the next run completes it. A new album can be restored onto such a disk too.
 - **Why:** The backup stopped with "Check pending removals" and was never complete, so it could not be restored.
