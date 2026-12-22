@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — One unreadable archive picture no longer stops uploads
+- **What:** The picture is left out and counted, and administrators see the number. When many are unreadable, uploads wait because the folder is probably missing, and the album says so.
+- **Why:** One damaged file blocked every new photo without a word.
+- **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** A failing disk was not tried.
+- **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — A photo is tried again when its result cannot be saved
 - **What:** A photo whose result cannot be saved, for example on a full disk, goes back to the queue with a limit and no longer holds up its import. An unexpected error leaves one line with its type and place, never a path or a name.
 - **Why:** Such a photo stayed "processing" until a restart, and errors left no trace.

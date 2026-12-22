@@ -4376,7 +4376,7 @@ function drawOverview(library,inbox,groups,copy){
  }
 }
 const READY_ORDER=['signIn','secure','space','backupDisk','restoreCheck','waiting','originals','documents','privacy'];
-const READY_KNOWN=new Set([...READY_ORDER,'faces']);
+const READY_KNOWN=new Set([...READY_ORDER,'archive','faces']);
 const READY_STATES=new Set(['done','needs','off','unknown']);
 function normalizeReady(payload){
  if(!payload||typeof payload!=='object'||!Array.isArray(payload.points))return null;
@@ -4385,11 +4385,14 @@ function normalizeReady(payload){
   if(!raw||typeof raw!=='object'||typeof raw.id!=='string'||!READY_KNOWN.has(raw.id))continue;
   const state=typeof raw.state==='string'&&READY_STATES.has(raw.state)?raw.state:'unknown';
   const item={id:raw.id,state};
-  if((raw.id==='waiting'||raw.id==='originals')&&Number.isInteger(raw.count)&&raw.count>=0)item.count=raw.count;
+  if((raw.id==='waiting'||raw.id==='originals'||raw.id==='archive')&&Number.isInteger(raw.count)&&raw.count>=0)item.count=raw.count;
+  if(raw.id==='archive'&&raw.waiting===true)item.waiting=true;
   if(raw.id==='restoreCheck'&&typeof raw.at==='string'&&raw.at.trim())item.at=raw.at.trim();
   byId.set(raw.id,item);
  }
  const list=READY_ORDER.map(id=>byId.get(id)||{id,state:'unknown'});
+ // Sent only when pictures of the first archive could not be read.
+ if(byId.has('archive'))list.splice(READY_ORDER.indexOf('originals')+1,0,byId.get('archive'));
  if(byId.has('faces'))list.push(byId.get('faces'));
  return list;
 }
@@ -4404,6 +4407,7 @@ function readyInfo(point){
   restoreCheck:{title:'Last restore check',href:'#admin-backup',action:'Open Backup',done:point.at?`Last checked: ${fmtDate(point.at)}`:'The latest backup passed its restore check.',needs:point.at?`Check needed. Last checked: ${fmtDate(point.at)}`:'Run a restore check on the latest backup.',off:'No backup to check yet.',unknown:'Could not check right now.'},
   waiting:{title:'Files still waiting',href:'#admin-held',action:'Open Sort imports',done:'No uploaded files are waiting to finish.',needs:typeof point.count==='number'?`Files not safely in the album yet: ${n(point.count)}`:'Some uploaded files have not finished yet.',off:'Off',unknown:'Could not check right now.'},
   originals:{title:'Missing originals',href:'#admin-backup',action:'Open Backup',done:'Every published upload has its original stored.',needs:typeof point.count==='number'?`Published uploads missing an original: ${n(point.count)}`:'Some published uploads are missing their original file.',off:'Off',unknown:'Could not check right now.'},
+  archive:{title:'Unreadable archive pictures',href:'#admin-backup',action:'Open Backup',done:'Every archive picture can be compared with new uploads.',needs:point.waiting?`New uploads are waiting. Archive pictures that cannot be read: ${n(point.count||0)}. The picture folder may be missing: connect its disk or restore the folder. The album looks again every minute.`:typeof point.count==='number'?`Pictures skipped: ${n(point.count)}. New copies of them cannot be recognised. Restore the picture files from a backup, then restart the album.`:'Some archive pictures could not be read, so new copies of them cannot be recognised.',off:'Off',unknown:'Could not check right now.'},
   documents:{title:'Document and screenshot check',href:'#admin-training',action:'Open Training',done:'Active. Checks new uploads for documents and screenshots.',needs:'Unavailable. Check that Tesseract with English data runs on this computer, then restart the album.',off:'Missing. Install Tesseract with English data and restart the album.',unknown:'Not verified yet. Check uploads for private papers yourself until verified.'},
   privacy:{title:'Private content check',href:'#admin-training',action:'Open Training',done:'Active. Checks new uploads for private content.',needs:'Unavailable. Run setup_readers.py to repair the private content reader, then restart the album.',off:'Missing. Run setup_readers.py in the album environment and restart the album.',unknown:'Not verified yet. Run setup_readers.py or check uploads yourself until verified.'},
   faces:{title:'Face recognition',href:'#admin-training',action:'Open Training',done:'Active. Reads faces locally and suggests family members.',needs:'Unavailable. Run setup_readers.py to repair the face reader, then restart the album.',off:'Missing. Run setup_readers.py in the album environment and restart the album.',unknown:'Not verified yet. Check the face reader setup and restart the album.'}
