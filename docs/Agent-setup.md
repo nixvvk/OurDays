@@ -70,13 +70,14 @@ Open the loopback address printed by the program. Try an event, switch between E
 
 - Pick an unsynced, access-restricted directory with room for originals, renditions, the database and growth (plus ~3 GB free in the user's home folder for `~/.ourdays-readers`). The default album folder is `OurDaysAlbum` in the user's home directory. For a different location pass `--folder` with the same absolute path on every run. Do not put an album inside the web root.
 - Install Tesseract with English (`eng`) before provisioning readers (`brew install tesseract` on macOS, `sudo apt install tesseract-ocr tesseract-ocr-eng` on Ubuntu/Debian, or the official Windows installer on `PATH`). Verify `tesseract --version`. Without it, OCR text checks on documents are unavailable (visual and screenshot checks still run).
+- Optional: install ffmpeg for highlight videos and music (`brew install ffmpeg-full` on macOS, `sudo apt install ffmpeg` on Ubuntu/Debian, `winget install Gyan.FFmpeg` on Windows). Ask the owner first. Reader setup checks the build and names what is missing; report that line to the owner. Photos work without it.
 - Review [the third-party notices](../THIRD-PARTY-NOTICES.md#screening-detector) with the owner (including the unclear MIT / AGPL-3 declarations on NudeNet 3.4.2), then provision the pinned base image packages and offline local ML readers (`~/.ourdays-readers`):
 
 ```sh
 .venv/bin/python setup_readers.py
 ```
 
-  (Append `--manual-readers` only if the owner declines the ~660 MB model downloads and wants base image packages alone. After installing Tesseract later, rerun `setup_readers.py` and restart the album.)
+  (Append `--manual-readers` only if the owner declines the ~660 MB model downloads and wants base image packages alone. After installing Tesseract or ffmpeg later, rerun `setup_readers.py` and restart the album.)
 - Create the private config **only if missing**. In a POSIX shell use `test -e config/family.json || cp config/family.example.json config/family.json`. In PowerShell use `if (!(Test-Path config/family.json)) { Copy-Item config/family.example.json config/family.json }`.
 - Help the owner complete [the configuration](../album/config/README.md) locally. Replace sample people, aliases and sample homes. Keep member IDs stable. Use English as the source language with optional Ukrainian labels. Home locations and dates affect event grouping. Keep these private. Prefer an unsynced config outside the checkout for ongoing use. If using the default ignored location, check `git check-ignore config/family.json` before using real data. The standard launcher builds the pages in the data directory. Never generate tracked pages from a household config.
 

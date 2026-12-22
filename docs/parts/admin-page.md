@@ -339,7 +339,7 @@ Video export needs the rendering service. Choose 1080p or 4K. You can stop an ex
 
 #### Music (`#admin-music`)
 
-Choose an audio file, give it a title and optionally enter the artist. Select **Add track**. The album computer needs ffmpeg and ffprobe to check each track. If setup saved an absolute ffmpeg path, the service looks for ffprobe beside it before trying the service PATH. MP3, AAC, M4A, OGG, WAV and FLAC are supported up to 50 MB. WAV and FLAC are converted to AAC. Use music for personal family listening at home.
+Choose an audio file, give it a title and optionally enter the artist. Select **Add track**. The album computer needs ffmpeg and ffprobe to check each track. The service uses the ffmpeg that setup recorded, then the service PATH, then the usual folders, and the ffprobe beside it. MP3, AAC, M4A, OGG, WAV and FLAC are supported up to 50 MB. WAV and FLAC are converted to AAC. Use music for personal family listening at home.
 
 Play a track or use **Edit track** to change its labels. **Delete track** asks for confirmation and removes the track from drafts. There is no undo. First remove it from any approved highlights and stop any active export using it. Backup includes the music.
 

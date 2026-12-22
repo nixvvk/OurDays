@@ -35,7 +35,7 @@ This page lists every command line program of the repository. Each entry gives i
 
 ### album/setup_readers.py
 
-Provisions the base image dependencies (`scripts/home_service/requirements.lock`) into the active Python 3.12+ virtual environment and, unless `--manual-readers` is passed, downloads and SHA-256-verifies the pinned worker wheels (`album/workers.lock`) and four local ML models (~660 MB: OpenCV YuNet, OpenCV SFace, Xenova CLIP ViT-B/32, and NudeNet `320n.onnx`) into `~/.ourdays-readers`, runs offline synthetic self-tests for faces and privacy, and records the verified paths and Tesseract OCR executable in `<venv>/ourdays-readers.json`. Run inside a virtual environment (`64-bit CPython 3.12` recommended for prebuilt ONNX Runtime wheel coverage).
+Provisions the base image dependencies (`scripts/home_service/requirements.lock`) into the active Python 3.12+ virtual environment and, unless `--manual-readers` is passed, downloads and SHA-256-verifies the pinned worker wheels (`album/workers.lock`) and four local ML models (~660 MB: OpenCV YuNet, OpenCV SFace, Xenova CLIP ViT-B/32, and NudeNet `320n.onnx`) into `~/.ourdays-readers`, runs offline synthetic self-tests for faces and privacy, checks what the installed ffmpeg can do (`hosting/ffmpeg_tools.py`) and says the result in English and Ukrainian, and records the verified paths, the Tesseract OCR executable and ffmpeg in `<venv>/ourdays-readers.json`. A missing ffmpeg does not stop setup. Run inside a virtual environment (`64-bit CPython 3.12` recommended for prebuilt ONNX Runtime wheel coverage).
 
 | Option | Meaning |
 |---|---|

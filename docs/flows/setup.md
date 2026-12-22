@@ -22,6 +22,7 @@ A family album runs on one computer at home. You can try a disposable demo first
 - **64-bit CPython 3.12+** (CPython 3.12 recommended for prebuilt ONNX Runtime wheel coverage) and git. `home_album.py`, `setup_readers.py` and `try-demo.py` stop at once with a message when Python is older than 3.12.
 - The home network. The album answers devices on home-network addresses only.
 - Recommended: `tesseract` with English data (`eng`), which lets the album run OCR text checks on documents alongside the visual screening worker.
+- Optional: `ffmpeg` with its `ffprobe`, for highlight videos and music. Setup says whether the build can also handle family videos and what is missing; see [`album/SETUP.md`](../../album/SETUP.md#1-get-the-code). Photos work without it.
 - For built-in HTTPS: the `openssl` command-line tool.
 
 ## What only a person does
@@ -62,7 +63,7 @@ Choose **one** startup path before creating any album folder:
 | Person does | System does |
 |---|---|
 | Clones the repository. Installs `tesseract` with English (`eng`). | Makes local OCR available before reader setup records its path. |
-| In `album/`, creates a Python 3.12+ virtual environment (`.venv`) and runs `.venv/bin/python setup_readers.py` (after reviewing [`THIRD-PARTY-NOTICES.md`](../../THIRD-PARTY-NOTICES.md); or appends `--manual-readers` to install only base image wheels without model downloads). | Installs `Pillow` and `pillow-heif` from `scripts/home_service/requirements.lock`, downloads and SHA-256-verifies the four pinned local models (~660 MB) and worker wheels (`album/workers.lock`) into `~/.ourdays-readers`, runs offline self-tests for privacy/documents and faces, and writes `<venv>/ourdays-readers.json`. Offline afterwards. |
+| In `album/`, creates a Python 3.12+ virtual environment (`.venv`) and runs `.venv/bin/python setup_readers.py` (after reviewing [`THIRD-PARTY-NOTICES.md`](../../THIRD-PARTY-NOTICES.md); or appends `--manual-readers` to install only base image wheels without model downloads). | Installs `Pillow` and `pillow-heif` from `scripts/home_service/requirements.lock`, downloads and SHA-256-verifies the four pinned local models (~660 MB) and worker wheels (`album/workers.lock`) into `~/.ourdays-readers`, runs offline self-tests for privacy/documents and faces, says what the installed `ffmpeg` can do, and writes `<venv>/ourdays-readers.json`. Offline afterwards. |
 | Copies `config/family.example.json` to `config/family.json` and replaces the made-up family with the real one. | Git ignores `config/family.json`. |
 | Runs `.venv/bin/python album_config.py config/family.json`. | Checks the file and prints the number of members, homes and languages, or names the wrong key. |
 

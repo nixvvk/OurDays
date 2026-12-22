@@ -133,8 +133,6 @@ def install(base, marker, *, workers_only=False, manual=False):
     if not binary:
         readers.guidance()
     ffmpeg = readers.video()
-    if not ffmpeg:
-        readers.video_guidance()
     files = [(group, name, asset(cache, name, limit, digest, url))
              for group, name, limit, digest, url in sources()]
     # Do not mutate a running worker during update. Reuse an identical, healthy
