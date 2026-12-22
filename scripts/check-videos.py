@@ -1,0 +1,295 @@
+"""The whole way of a video, with nothing replaced: the engine of the Mac app, the album, FFmpeg, text recognition, the
+local privacy check and a browser. The library is invented and is drawn here.
+
+    album/.venv/bin/python scripts/check-videos.py [--readers MARKER] [--measure]
+
+Needs a Mac with Swift, FFmpeg with x264, Tesseract, Google Chrome, Node, and the readers of `album/setup_readers.py`.
+Takes more than two minutes, so no workflow runs it: start it by hand after a change to the way of a video.
+`--measure` sends one minute in 1080p and one in 4K instead, and prints the time and the largest memory use.
+"""
+import argparse
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from unittest.mock import patch
+from urllib.request import build_opener, HTTPCookieProcessor, ProxyHandler, Request
+
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'album'))
+import local_album
+import readers
+from hosting import video_copies
+
+SMALL = 2                                               # threads for FFmpeg on a computer with little memory
+BAY, HOME = (39.2, -30.2), (51.45, -2.59)               # a made-up bay in the ocean, and the home of the example family
+NOON = 1783166400                                       # 4 July 2026, 12:00 UTC
+STOPPED = 73                                            # what the client answers when it was told to leave
+OTHERS = ('VideoJourney', 'play-videos', 'ps -axo')      # programs of this check, not of the album
+WAITS = ('receiving', 'received', 'queued', 'processing')
+
+
+def ffmpeg(*args):
+    subprocess.run([os.environ['OURDAYS_FFMPEG'], '-v', 'error', '-y', *map(str, args)], check=True)
+
+
+def film(path, picture, seconds, rate='6M', sound=True, grain=0):
+    tone = ('-f', 'lavfi', '-i', f'sine=frequency=330:duration={seconds}') if sound else ()
+    ffmpeg('-f', 'lavfi', '-i', f'{picture}:rate=30', *tone, '-t', seconds, '-vf', f'noise=alls={grain}:allf=t', '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', rate,
+           '-maxrate', rate, '-bufsize', rate, '-pix_fmt', 'yuv420p', *(('-c:a', 'aac') if sound else ()), '-movflags', '+faststart', path)
+
+
+def card(path, when, place, people=()):
+    """The JSON file that Google puts beside each picture."""
+    spot = {'geoData': {'latitude': place[0], 'longitude': place[1], 'altitude': 0}} if place else {}
+    path.with_name(path.name + '.json').write_text(json.dumps({'title': path.name, 'photoTakenTime': {'timestamp': str(when)}, **spot,
+                                                               'people': [{'name': name} for name in people]}), encoding='utf-8')
+
+
+def still(path, number, *facts):
+    """A drawn landscape, another one for each number."""
+    image = Image.new('RGB', (1600, 1200), (120 + 20 * number, 190, 230))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 700, 1600, 1200), fill=(60, 110 + 25 * number, 90))
+    for i in range(number + 2):
+        draw.polygon([(150 + i * 300 * number, 760), (320 + i * 300, 300 + 60 * number), (560 + i * 260, 760)], fill=(90 + 30 * i, 80, 120))
+    image.save(path, quality=92)
+    card(path, *facts)
+
+
+def notice(path):
+    """A letter that fills the picture, as when somebody films a paper."""
+    image = Image.new('RGB', (1280, 720), 'white')
+    draw = ImageDraw.Draw(image)
+    lines = ['INVOICE No. 20417', 'Customer number: 55 0142', 'Date of issue: 4 July 2026', 'Payment due within 14 days', 'Garden chairs, set of four     180.00',
+             'Delivery to the front door      12.50', 'Total amount to pay            192.50', 'Bank transfer reference: 20417-55', 'Thank you for your order']
+    for i, line in enumerate(lines):
+        draw.text((90, 50 + i * 70), line, fill='black', font=ImageFont.load_default(size=44))
+    image.save(path.with_suffix('.png'))
+    ffmpeg('-loop', '1', '-i', path.with_suffix('.png'), '-t', '5', '-r', '30', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', path)
+    path.with_suffix('.png').unlink()
+
+
+def first_library(folder):
+    """Two days at the bay and one at home, on the first phone."""
+    folder.mkdir(parents=True)
+    still(folder / 'bay-1.jpg', 1, NOON, BAY, ['Anna', 'Ben'])
+    still(folder / 'bay-2.jpg', 2, NOON + 86400, BAY, ['Ben'])
+    still(folder / 'garden.jpg', 3, NOON + 7 * 86400, HOME, ['Anna'])
+    film(folder / 'waves.mp4', 'mandelbrot=size=1920x1080', 12)
+    card(folder / 'waves.mp4', NOON + 600, BAY)
+    film(folder / 'cliff.mov', 'mandelbrot=size=3840x2160:start_x=-0.7436:start_y=-0.1318:start_scale=2', 10, rate='30M', grain=12)
+    card(folder / 'cliff.mov', NOON + 86400 + 900, BAY)
+    film(folder / 'upright.mp4', 'gradients=size=720x1280:speed=0.05', 6, sound=False)
+    card(folder / 'upright.mp4', NOON + 7 * 86400 + 60, HOME)
+    notice(folder / 'letter.mp4')
+    card(folder / 'letter.mp4', NOON + 7 * 86400 + 1200, HOME)
+
+
+def second_library(folder, first):
+    """The second phone got the video of the waves in a smaller size."""
+    folder.mkdir(parents=True)
+    still(folder / 'evening.jpg', 4, NOON + 30000, BAY, ['Anna'])
+    ffmpeg('-i', first / 'waves.mp4', '-vf', 'scale=854:-2', '-c:v', 'libx264', '-crf', '30', '-c:a', 'aac', folder / 'sent-to-me.mp4')
+    card(folder / 'sent-to-me.mp4', NOON + 601, None)
+
+
+class Watch(threading.Thread):
+    """The largest memory use of the programs that the album starts, and of the album with all of them."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.done, self.peaks = threading.Event(), {'ffmpeg': 0, 'all': 0}
+
+    def run(self):
+        while not self.done.wait(.2):
+            rows = subprocess.run(['ps', '-axo', 'pid=,ppid=,rss=,command='], capture_output=True, text=True, errors='replace').stdout
+            found = {}
+            for row in rows.splitlines():
+                pid, parent, size, command = row.split(None, 3)
+                found[int(pid)] = (int(parent), int(size) // 1024, command)
+            family = {os.getpid()}
+            for _ in range(4):                          # the programs that they start in turn
+                family |= {pid for pid, (parent, _, command) in found.items() if parent in family and not any(name in command for name in OTHERS)}
+            films = [found[pid][1] for pid in family if pid in found and 'ffmpeg' in found[pid][2]]
+            self.peaks['ffmpeg'] = max(self.peaks['ffmpeg'], *films, 0)
+            self.peaks['all'] = max(self.peaks['all'], sum(found[pid][1] for pid in family if pid in found))
+
+
+class Journey:
+    def __init__(self, root, client):
+        self.root, self.client = root, client
+        self.server, self.facts = local_album.build(root / 'album', empty=True, port=0)
+        self.store = self.server.uploads
+        assert self.store.screening and self.facts['documentCheck'].startswith('on'), 'The album runs without its checks'
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.browser = build_opener(ProxyHandler({}), HTTPCookieProcessor())
+        self.ask('/api/admin/login', {'name': self.facts['admin'], 'password': self.facts['password']})
+        (root / 'state').mkdir()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.store.close()
+        self.thread.join()
+
+    def ask(self, path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        with self.browser.open(Request(self.facts['address'] + path, data, {'Content-Type': 'application/json'}), timeout=60) as answer:
+            return json.load(answer)
+
+    def send(self, library, stop_at=0):
+        """One import with the engine of the app. With `stop_at` it leaves at that percentage of a video."""
+        result = subprocess.run([self.client, str(self.server.server_port), library, self.root / 'state', str(stop_at)],
+                                stdout=subprocess.PIPE, text=True, timeout=1200, env={**os.environ, 'TZ': 'Europe/London'})
+        assert result.returncode == (STOPPED if stop_at else 0), result
+        return None if stop_at else json.loads(result.stdout.splitlines()[-1])
+
+    def videos(self):
+        with closing(self.store.connect()) as db:
+            # What the pictures look like is long, and no check here reads it.
+            return [{**{key: said for key, said in json.loads(row['details']).items() if key != 'prints'}, **{key: row[key] for key in ('id', 'name', 'size', 'offset', 'status')}}
+                    for row in db.execute('SELECT * FROM video_files ORDER BY rowid')]
+
+    def album(self):
+        """{event id: event} as the album page gets it."""
+        return {event['id']: event for year in self.ask('/api/library')['years'] for event in self.ask(f"/api/library/year/{year['year']}")['events']}
+
+    def shown(self):
+        return {item['id']: event for event in self.album().values() for item in event['photos']}
+
+    def settle(self):
+        until = time.monotonic() + 600
+        while any(video['status'] in (*WAITS, 'ready') for video in self.videos()):
+            assert time.monotonic() < until, self.videos()
+            time.sleep(.2)
+
+    def allow(self, unnamed):
+        """What an administrator does under "Videos to check": with `unnamed`, "Add all on this page", and otherwise one
+        decision for each video that a check held. Returns their ids."""
+        chosen = [video for video in self.ask('/api/admin/videos/held')['videos'] if video['unnamed'] == unnamed]
+        for video in chosen:
+            self.ask('/api/admin/videos/decide', {'video': video['id'], 'action': 'allow', **({} if unnamed else {'privacyChecked': video['private']})})
+        self.settle()
+        return [video['id'] for video in chosen]
+
+
+def check(journey, root, watch):
+    first, second = root / 'one/Google Photos', root / 'two/Google Photos'
+    first_library(first)
+    second_library(second, first)
+    watch.start()                                       # not before: drawing takes more memory than the album
+
+    journey.send(first, stop_at=30)
+    half, = [video for video in journey.videos() if 0 < video['offset'] < video['size']]
+    answer = journey.send(first)
+    print('First library:', answer)
+    # The export for the stopped video was kept, so the app did not prepare it again.
+    assert (answer['found'], answer['exported']) == (4, answer['sent'] - 1), answer
+    sent = journey.videos()
+    assert len(sent) == 4 and next(video for video in sent if video['id'] == half['id'])['offset'] == half['size'], sent
+    assert answer['all']['failed'] == answer['all']['unavailable'] == 0
+
+    letter, = [video for video in sent if video['status'] == 'document']
+    assert 'upload-' + letter['id'] not in journey.shown(), 'The letter is visible before somebody allowed it'
+    assert answer['all']['waiting'] == sum(video['status'] in ('similar', 'document') for video in sent), (answer, sent)
+
+    again = journey.send(first)
+    assert (again['sent'], again['known'], again['photos']['added'], len(journey.videos())) == (0, 4, 0, 4), again
+    print('The same library again: nothing is sent twice.')
+
+    clear = journey.allow(unnamed=True)
+    assert sorted(clear) == sorted(video['id'] for video in sent if video is not letter), 'Only the letter needs a decision of its own'
+    assert 'upload-' + letter['id'] not in journey.shown(), 'The letter came along with the others'
+    assert journey.allow(unnamed=False) == [letter['id']] and 'upload-' + letter['id'] in journey.shown(), 'One decision is not enough'
+
+    other = journey.send(second)
+    print('Second library:', other)
+    assert (other['sent'], other['all']['failed']) == (1, 0), other
+    assert len(journey.allow(unnamed=True)) == 1
+
+    events, videos = journey.album(), journey.videos()
+    home = journey.shown()
+    assert {video['status'] for video in videos} == {'published'} and len(videos) == 5, videos
+    assert all('upload-' + video['id'] in home for video in videos), 'A video is in no event'
+    small, = [video for video in videos if video['id'] not in {video['id'] for video in sent}]
+    waves, = [video for video in sent if video['seconds'] > 11]
+    stack, = home['upload-' + small['id']]['stacks']
+    assert stack['photos'] == ['upload-' + waves['id'], 'upload-' + small['id']], stack
+    assert len(home) == 4 + 5 == answer['found'] + 3 + other['found'] + 1, 'The app and the album count differently'
+
+    result = subprocess.run(['node', ROOT / 'scripts/play-videos.mjs', journey.facts['address'] + '/', root / 'chrome'],
+                            stdout=subprocess.PIPE, text=True, timeout=120, check=True)
+    seen = json.loads(result.stdout)
+    assert not seen['errors'] and set(seen['played']) == {'upload-' + video['id'] for video in videos}, seen
+    assert all(video['at'] >= 1 and video['width'] for video in seen['played'].values()), seen
+    print(f"{len(videos)} videos are in {len(events)} events and play in the browser. The smaller copy is behind the first one.")
+
+
+def measure(journey, root, watch):
+    folder = root / 'long/Google Photos'
+    folder.mkdir(parents=True)
+    still(folder / 'bay.jpg', 1, NOON, BAY, ['Anna'])     # the client reads the photos too, and needs one
+    for name, size, rate in (('1080p.mp4', '1920x1080', '12M'), ('4K.mov', '3840x2160', '45M')):
+        film(root / name, f'mandelbrot=size={size}:start_x=-0.7436:start_y=-0.1318:start_scale=2', 6, rate=rate, grain=12)
+        ffmpeg('-stream_loop', '9', '-i', root / name, '-c', 'copy', '-t', '60', folder / name)
+        card(folder / name, NOON + 86400 * len(size), BAY)
+    watch.start()
+    seen, done = {}, threading.Event()
+
+    def clock():
+        while not done.wait(.1):
+            for video in journey.videos():
+                if video['status'] in ('queued', 'processing'):
+                    seen.setdefault(video['id'], [time.monotonic(), 0, 0])
+                    if video.get('made') and not seen[video['id']][1]:
+                        seen[video['id']][1] = time.monotonic()
+                elif video['id'] in seen and not seen[video['id']][2]:
+                    seen[video['id']][2] = time.monotonic()
+    timer = threading.Thread(target=clock)
+    timer.start()
+    try:
+        journey.send(folder)
+        journey.settle()
+    finally:
+        done.set()
+        timer.join()
+    for video in journey.videos():
+        start, made, end = seen[video['id']]
+        minutes = video['seconds'] / 60
+        print(f"{'4K' if video['name'].endswith('.mov') else '1080p'}, {video['size'] >> 20} MB: {(made - start) / minutes:.0f} s per minute for the copy, {(end - made) / minutes:.0f} s for the check of its pictures.")
+
+
+def main():
+    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    options.add_argument('--readers', type=Path, default=readers.MARKER, help='the file that setup_readers.py wrote')
+    options.add_argument('--measure', action='store_true', help='one minute in 1080p and one in 4K, with time and memory')
+    chosen = options.parse_args()
+    if not __debug__:
+        raise SystemExit('Run without -O, or nothing is checked.')
+    readers.activate(chosen.readers)
+    if os.environ.get('OURDAYS_PRIVACY_STATE') != 'ready' or not os.environ.get('OURDAYS_FFMPEG'):
+        raise SystemExit('The privacy check or FFmpeg is missing. Run album/setup_readers.py first, or name its file with --readers.')
+    subprocess.run(['swift', 'build', '--product', 'VideoJourney'], cwd=ROOT, check=True)
+    client = Path(subprocess.check_output(['swift', 'build', '--show-bin-path'], cwd=ROOT, text=True).strip()) / 'VideoJourney'
+    watch, began = Watch(), time.monotonic()
+    with tempfile.TemporaryDirectory(prefix='ourdays-videos-') as temp, patch.object(video_copies, 'threads', lambda: SMALL):
+        journey = Journey(Path(temp), client)
+        try:
+            (measure if chosen.measure else check)(journey, Path(temp), watch)
+        finally:
+            watch.done.set()
+            journey.close()
+    print(f"{time.monotonic() - began:.0f} seconds. Largest memory use with {SMALL} threads: FFmpeg {watch.peaks['ffmpeg']} MB, the album with all its programs {watch.peaks['all']} MB.")
+
+
+if __name__ == '__main__':
+    main()

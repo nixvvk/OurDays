@@ -311,7 +311,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 - The [album service](album-service.md) answers `/api/import/*` and `/api/uploads/*` and does the checks and event placement. See [http-api](../reference/http-api.md).
 - The [admin page](admin-page.md) is where held photos are settled.
 - The [Windows app](windows-app.md) speaks the same contract. Its source types differ.
-- `scripts/check-weekend.sh` and `scripts/check-resume.py` build the Swift code and run it against a disposable album (see [scripts and demo](scripts-and-demo.md)).
+- `scripts/check-weekend.sh`, `scripts/check-resume.py` and `scripts/check-videos.py` build the Swift code and run it against a disposable album (see [scripts and demo](scripts-and-demo.md)).
 
 ## Limits
 
@@ -361,6 +361,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 |---|---|---|
 | `ImportChecks` | `swift run ImportChecks` | Name changes on direct HTTPS, exact local matches, exclusions, retry, history, Undo and zero image requests. Takeout fixture, replacement Mac, interrupted repeat transfer, split and damaged archives, changed ZIP parts, scope of mixed exports, locked subfolder, date and zone, file changes and exact-copy vetoes. The rule table in `Fixtures/Import-Cases.json`, demo and refresh, two People index layouts and an unknown layout, byte identity of local copies, destination safety, face position and fingerprint helpers |
 | `WeekendChecks` | `bash scripts/check-weekend.sh`, with `--service` for the real album | Sending a fictional weekend: library IDs, exclusions, pets, members, dates, locations, batch limit, repeat run |
+| `VideoJourney` | `album/.venv/bin/python scripts/check-videos.py` | Photos and videos of an invented Takeout to a real album: stop and resume, repeat, a smaller copy from a second library |
 | `ResumeChecks` | `python3 scripts/check-resume.py` | Interrupting a 1,001 file transfer, resuming, and replaying |
 | Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | Preview, saved archive switch, partial checks, immediate Stop and Resume after a failed drive check with synthetic files |
 | Demo run | `swift run OurDays --verify-demo` (debug build) | Wizard steps in the demo |
