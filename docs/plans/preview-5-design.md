@@ -70,7 +70,7 @@ A separate **video worker** handles one video at a time, at low priority. The ph
 1. **Whole-file check** against `sha256`. Built.
 2. **Probe, date, place, poster and copy for watching.** Built: "What the album makes from a video" in [the album service](../parts/album-service.md). After it the video stays `queued` and hidden.
 3. **Copies**, section 4.
-4. **Frame checks**, section 3.
+4. **Frame checks**, section 3. Built.
 5. **Ready.** A video never shows before every step has passed.
 
 A video that ends as `error` appears in Sort imports.
@@ -80,6 +80,8 @@ A video that ends as `error` appears in Sort imports.
 Built in P5-B2; see [the HTTP API](../reference/http-api.md#get-apiupload-mediaidplay). `GET /api/upload-media/<id>/play` sends the copy for watching and supports byte ranges, which Safari and TVs need. Music already does this, and both use the same code. A held or hidden video follows the same rules as a held or hidden photo.
 
 ## 3. Privacy and documents
+
+The first, second and fourth point are built (P5-B4): "The check of its pictures" in [the album service](../parts/album-service.md).
 
 - Frames: one every 2 seconds plus the frames where the scene changes. At most 300 for one video. In a longer video they are spread evenly, so the distance grows.
 - Each frame goes through the checks a photo goes through, with the same thresholds. **One frame that would hold a photo holds the video.**

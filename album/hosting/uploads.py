@@ -1606,6 +1606,7 @@ class UploadStore:
      pixels=ImageStat.Stat(gray)
      tone=(round(1-abs(pixels.mean[0]-128)/128,4),round(min(1.,pixels.stddev[0]/64),4),
            round(ImageStat.Stat(gray.filter(ImageFilter.FIND_EDGES)).var[0],2))
+    # From here to the last `status=`, video_frames.reasons has the same rules for a picture of a video: change both.
     module=self.processing_handlers.get('documents')
     full=self.root/'images'/f'{ident}-full.jpg'
     features={'marker':int(screen),'ocr':int(self.ocr_function is None and not screen)}
