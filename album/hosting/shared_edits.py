@@ -2224,7 +2224,7 @@ class PeopleReview:
      event,photo=self.visible[pid]
      tiles.append({'id':str(i),'date':photo.get('date',''),'place':photo.get('place') or event.get('place',''),'event':event.get('title',''),
                    **({'datePrecision':photo['datePrecision']} if photo.get('datePrecision') else {}),
-                   'assigned':sorted(self.confirmed.get(pid,())),**({'awaitPeople':True} if photo.get('awaitPeople') else {})})
+                   'assigned':sorted(self.confirmed.get(pid,())),**({'awaitPeople':True} if photo.get('awaitPeople') else {}),**({'needPeople':photo['needPeople']} if photo.get('needPeople') else {})})
      if first<len(tiles):tiles[-1]['samePhotoAs']=first
     result['card']={'member':suggestion,'learned':learned,'faces':tiles}
    return result
@@ -3788,6 +3788,7 @@ class Admin:
   for i in page:
    card={'id':i['id'],'batch':i['batch'],'sender':labels.get(i['batch']),'date':i['date'],'document':i['status']=='document'}
    if i.get('petFound'):card['petFound']=True
+   if i.get('needPeople'):card['needPeople']=i['needPeople']
    if gated:card.update(private=i['private'],unavailable=i['unavailable'])
    if checks is not None:card['privacyResult']=results.get(i['id'],'unverified')
    for size in ('thumb','preview','full'):card[size]=f"/api/admin/held-media/{i['id']}/{size}"
@@ -5156,7 +5157,7 @@ class Handler(BaseHTTPRequestHandler):
      # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
      live=self.server.store.site_settings();source=live['site']['sourceLanguage']
      extra=self.server.name_checks.info(secure=self.secure_request())
-     return self.reply(200,{**extra,**self.server.store.import_dates(),'contract':2,'recordsSenders':True,'backgroundImport':bool(uploads.finish_in_background),'processingProgress':bool(uploads.finish_in_background),'scans':True,'petScanReview':True,'unlabelledImport':True,'faceReader':bool(getattr(uploads.processing_handlers.get('faces'),'reader',None) and uploads.screening and not getattr(self.server.store,'recognition_block',None)),'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
+     return self.reply(200,{**extra,**self.server.store.import_dates(),'contract':2,'recordsSenders':True,'backgroundImport':bool(uploads.finish_in_background),'processingProgress':bool(uploads.finish_in_background),'scans':True,'petScanReview':True,'unlabelledImport':True,'minimumMembers':True,'faceReader':bool(getattr(uploads.processing_handlers.get('faces'),'reader',None) and uploads.screening and not getattr(self.server.store,'recognition_block',None)),'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
     if path=='/api/uploads/batches':return self.admin_request('GET','/api/admin/uploads/batches')
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
     if match:return self.reply(200,uploads.plan(match[1]))

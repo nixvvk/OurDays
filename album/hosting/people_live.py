@@ -322,7 +322,7 @@ class Live:
                      AND NOT EXISTS(SELECT 1 FROM person_choice WHERE photo=s.photo)
                      AND NOT EXISTS(SELECT 1 FROM person_exclusion WHERE photo=s.photo)
                      AND NOT EXISTS(SELECT 1 FROM person_rejected WHERE photo=s.photo)""")
-            choices, audited = {}, {}
+            choices, audited, named = {}, {}, {}
             for photo,member,face,rule,action in chain(manual,automatic):
                 # An undated import needs a separate album placement decision.
                 # A name alone cannot authorize adding it to Old photos.
@@ -341,6 +341,11 @@ class Live:
                 row = index.execute("""SELECT stamp,strong,eligible FROM face JOIN image USING(photo)
                                WHERE id=? AND photo=?""",(face,photo)).fetchone()
                 if not row or rule is not None and (not row[1] or row[2]!=member or rules.get(member)!=rule):
+                    continue
+                # The sender may ask for at least two family members. Count each person once, however many faces.
+                # Pets do not count towards it.
+                named.setdefault(photo,set()).add(member)
+                if len(named[photo]-pets) < item.get('needPeople',0):
                     continue
                 choices[photo] = row[0]
                 if len(choices)>=12:

@@ -408,7 +408,7 @@ On the original synchronous path an import app calls, in order: `GET /api/import
 ### GET /api/import/info
 
 - Who: anyone. Needs uploads.
-- Response: `{"contract": 2, "albumId", "generation", "recordsSenders": true, "backgroundImport": <bool>, "processingProgress": <bool>, "scans": true, "petScanReview": true, "unlabelledImport": true, "faceReader": <bool>, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "group": "family" | "relatives" | "friends" | "pets", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
+- Response: `{"contract": 2, "albumId", "generation", "recordsSenders": true, "backgroundImport": <bool>, "processingProgress": <bool>, "scans": true, "petScanReview": true, "unlabelledImport": true, "minimumMembers": true, "faceReader": <bool>, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "group": "family" | "relatives" | "friends" | "pets", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
 
 Discovery includes `albumId` and `generation` over both transports. A new album has a new ID even at the same address. Starting a restored copy changes its generation. Always ask which photos the album has in this run.
 
@@ -454,6 +454,7 @@ Any signed-in administrator can undo a receipt in this generation, even after th
 - Response `201`: `{"id": "<32 hex digits>"}`.
 - When `recordsSenders` is true on discovery, an app can add `"sender":"anna"` to the request. Only current people are recorded. An unknown ID, pet, invalid value or omission leaves the import unattributed. Administrators can resolve the stored ID to the current name or a removed-member indicator. The label grants no access.
 - If `scans` is true on discovery, include `"scans":{"year":1975,"folder":"Rainy days"}` to ignore scanner dates. The year is an integer from 1000 to 9999 or null for unknown. Optional folder titles default to Old photos. Use 1–160 printable characters without slashes, backslashes or colons.
+- If `minimumMembers` is true on discovery, `"minimumMembers": 2` adds photos without names only when at least two different family members in them are named. `2` is the only value; anything else returns 400.
 - These batches do not appear in `GET /api/uploads/batches`.
 
 ### POST /api/import/batches/<batch>/queue

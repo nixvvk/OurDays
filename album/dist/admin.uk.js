@@ -1952,6 +1952,7 @@ function renderHeld(){
    ${p.printKind?`<strong>${p.printKind==='mono'?'Можливо, старе фото · обличчя на чорно-білому знімку':p.printKind==='sepia'?'Можливо, старе фото · обличчя на знімку в тонах сепії':'Фото без дати'}</strong>${p.printProof?'':'<small>Старі фото можна додати без дати та імен.</small>'}`:p.awaitPeople&&!p.private&&!p.document?'<strong>Імпортовано без імен</strong><small>Виберіть, хто тут є, або перегляньте пропозиції в розділі підтвердження людей. До підтвердження або перевірки імені фото залишиться приватним.</small>':''}
    ${p.petLabel?`<small>Тварина · ${esc(labels.get(p.petLabel)||'')}</small>`:''}
    ${p.petFound?'<strong class="paper-alert">Програма знайшла тварину</strong>':''}
+   ${p.needPeople?'<small>Відправник просив фото, де є щонайменше двоє членів родини</small>':''}
    ${p.screenshot?'<strong class="paper-alert">Схоже на знімок екрана</strong>':p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'Оголеності не виявлено':held.recheck&&heldKind==='unverified'?'Потрібна ручна перевірка':p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small data-private-note>${heldKind==='recheck'?'Перегляньте тут або відновіть імпорт перевірених фото вище.':'Перевірте окремо, перш ніж показати іншим.'}</small><button type="button" class="held-confirm" data-held-confirm hidden>Можна показати всім · вибрати</button>`:''}
    ${archiveChoice(p)?'<button type="button" class="admin-restore" data-print-document disabled>Додати до старих фото</button><small>Це перезняте старе фото? Рік та імена можна не вказувати.</small>':''}
    ${!p.date&&!p.printProof?'<label>Дата знімання<input type="date" data-held-date></label>':''}
@@ -2931,7 +2932,7 @@ function drawCheckCard(state){
  pick.innerHTML=personOptions(Object.keys(state.examples).filter(m=>m!==state.card.member&&!f.assigned.includes(m)),'Виберіть людину');
  pick.value='';
  const grid=$('#people-grid'),box=document.createElement('article');
- const date=f.awaitPeople&&!f.date?'Імпорт без дати · підтвердьте публікацію в розділі «Розібрати імпорт»':f.awaitPeople?'Приватний імпорт · підтвердження імені додасть фото до альбому':photoMeta(f.date,f.place,f.datePrecision)+(f.event&&f.event!==f.place?' · '+Locale.content(f.event):'');
+ const date=f.awaitPeople&&!f.date?'Імпорт без дати · підтвердьте публікацію в розділі «Розібрати імпорт»':f.needPeople?'Приватний імпорт · фото потрапить до альбому, коли на ньому буде підписано двох членів родини':f.awaitPeople?'Приватний імпорт · підтвердження імені додасть фото до альбому':photoMeta(f.date,f.place,f.datePrecision)+(f.event&&f.event!==f.place?' · '+Locale.content(f.event):'');
  const path=peoplePath+'/'+f.id;
  const full=document.createElement('button');
  full.type='button';full.className='text-button';full.textContent='Відкрити ціле фото';
@@ -3137,7 +3138,7 @@ function drawPeople(state){
  title.textContent=done?(name||'Не з родини'):name?'Це '+name+'?':'Хто це?';
  for(const f of card.faces){
   const tile=document.createElement('article');
-  const label=f.awaitPeople&&!f.date?'Імпорт без дати · підтвердьте публікацію в розділі «Розібрати імпорт»':f.awaitPeople?'Приватний імпорт · підтвердження імені додасть фото до альбому':photoMeta(f.date,f.place,f.datePrecision)+(f.event&&f.event!==f.place?' · '+Locale.content(f.event):'');
+  const label=f.awaitPeople&&!f.date?'Імпорт без дати · підтвердьте публікацію в розділі «Розібрати імпорт»':f.needPeople?'Приватний імпорт · фото потрапить до альбому, коли на ньому буде підписано двох членів родини':f.awaitPeople?'Приватний імпорт · підтвердження імені додасть фото до альбому':photoMeta(f.date,f.place,f.datePrecision)+(f.event&&f.event!==f.place?' · '+Locale.content(f.event):'');
   tile.innerHTML='<label><img alt=""><input type="checkbox" checked><span></span></label><button type="button" class="text-button">Відкрити ціле фото</button>';
   const input=tile.querySelector('input'),img=tile.querySelector('img');
   input.value=f.id;

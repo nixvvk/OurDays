@@ -2286,10 +2286,11 @@ class UploadStore:
   compared, so this is quick. Returns [{'id','batch','status','date','group','twin','score'}], oldest first."""
   if self.screening:
    with closing(self.connect()) as con:
-    rows=con.execute("""SELECT id,batch,status,json_extract(payload,'$.date'),json_extract(payload,'$.privacy'),json_extract(payload,'$.petFound')
+    rows=con.execute("""SELECT id,batch,status,json_extract(payload,'$.date'),json_extract(payload,'$.privacy'),json_extract(payload,'$.petFound'),
+     CASE WHEN json_type(payload,'$.awaitPeople')='true' THEN (SELECT json_extract(b.payload,'$.import.minimumMembers') FROM upload_batches b WHERE b.id=batch) END
      FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid""")
     return [dict(id=i,batch=b,status=status,date=date or '',group='unsure',twin='',score=None,
-                 private=verdict!='clear',unavailable=verdict not in ('hold','clear'),petFound=bool(pet)) for i,b,status,date,verdict,pet in rows]
+                 private=verdict!='clear',unavailable=verdict not in ('hold','clear'),petFound=bool(pet),needPeople=need or 0) for i,b,status,date,verdict,pet,need in rows]
   def moment(value):
    try:return dt.datetime.fromisoformat(str(value)[:19])
    except ValueError:return None
@@ -2535,12 +2536,14 @@ class UploadStore:
   """Open a batch for an import app. It names where the photos come from: the kind of library and an id the app made
   for that library. Nobody types a title: finishing the batch places the photos into events."""
   if not self.available:raise ValueError('Document recognition is not enabled yet')
-  if not isinstance(payload,dict) or set(payload)-{'source','library','sender','scans'}:raise ValueError('Invalid batch')
+  if not isinstance(payload,dict) or set(payload)-{'source','library','sender','scans','minimumMembers'}:raise ValueError('Invalid batch')
+  if 'minimumMembers' in payload and (type(payload['minimumMembers']) is not int or payload['minimumMembers']!=2):raise ValueError('Invalid batch')
   source,library=payload.get('source'),payload.get('library')
   if not isinstance(source,str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,30}',source) or not isinstance(library,str) or not re.fullmatch(r'[A-Za-z0-9._:-]{1,100}',library):raise ValueError('Check the name of the photo library')
   ident=uuid.uuid4().hex;spec={'title':'','place':'','notes':'','target':'','kind':'day','import':{'source':source,'library':library}}
   store=getattr(self,'edits_store',None)
   if 'scans' in payload:spec['import']['scans']=self.scans(payload['scans'])
+  if 'minimumMembers' in payload:spec['import']['minimumMembers']=2
   if store and isinstance(payload.get('sender'),str):
    label=self.import_sender(payload,store.site_settings()['members'])
    if label and 'id' in label:spec['import']['sender']=label['id']
