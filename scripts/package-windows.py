@@ -9,8 +9,10 @@ Writes OurDays-Windows-x64.zip and SHA256SUMS-Windows.txt. It does not sign, tag
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import zipfile
 
@@ -23,11 +25,23 @@ NOTICES = (('netcore.app.runtime', ('LICENSE.TXT', 'THIRD-PARTY-NOTICES.TXT')),
            ('windowsdesktop.app.runtime', ('LICENSE',)))
 
 
-def notices(assets):
+def sdk_packs():
+    """The packs that come with the SDK itself. On Windows the host pack is there and is not downloaded."""
+    root = os.environ.get('DOTNET_ROOT')
+    program = shutil.which('dotnet')
+    folder = Path(root) if root else Path(program).resolve().parent if program else None
+    return folder / 'packs' if folder else None
+
+
+def notices(assets, sdk):
     """The name in the ZIP and the file of every notice, from the packs that this build used."""
     folders = [Path(p) for p in assets['packageFolders']]
     packs = {item['name'].lower(): item['version'] for framework in assets['project']['frameworks'].values()
              for item in framework.get('downloadDependencies', [])}
+    host, runtime = 'microsoft.netcore.app.host.win-x64', 'microsoft.netcore.app.runtime.win-x64'
+    if host not in packs and sdk:
+        folders.append(sdk)
+        packs[host] = packs.get(runtime, '')  # the SDK brings the host of the same version as its runtime
     found = []
     for family, files in NOTICES:
         pack = f'microsoft.{family}.win-x64'
@@ -35,14 +49,16 @@ def notices(assets):
         if not version:
             raise SystemExit('Missing exact SDK pack version for ' + pack)
         for filename in files:
-            source = next((p for p in (root / pack / version[1] / filename for root in folders) if p.is_file()), None)
+            names = (pack, 'Microsoft.NETCore.App.Host.win-x64') if pack == host else (pack,)
+            source = next((p for root in folders for name in names
+                           if (p := root / name / version[1] / filename).is_file()), None)
             if not source:
                 raise SystemExit('Missing runtime notice for ' + pack)
             found.append((f'{family}-{filename.lower().removesuffix(".txt")}.txt', source))
     return found
 
 
-def package(published, out, assets_file=ASSETS):
+def package(published, out, assets_file=ASSETS, sdk=None):
     program = published / 'OurDays.exe'
     if not program.is_file() or not program.stat().st_size:
         raise SystemExit('OurDays.exe is missing or empty in ' + str(published))
@@ -50,7 +66,7 @@ def package(published, out, assets_file=ASSETS):
     if others:
         raise SystemExit('Expected one file, OurDays.exe. Also found: ' + ', '.join(others))
     files = [('OurDays.exe', program), ('LICENSE.txt', ROOT / 'LICENSE'), ('Readme.txt', ROOT / 'windows/README.md'),
-             *notices(json.loads(assets_file.read_text(encoding='utf-8-sig')))]
+             *notices(json.loads(assets_file.read_text(encoding='utf-8-sig')), sdk)]
     out.mkdir(parents=True, exist_ok=True)
     target = out / NAME
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
@@ -69,7 +85,7 @@ def main():
     parser.add_argument('--published', type=Path, required=True, metavar='DIR', help='the output folder of dotnet publish')
     parser.add_argument('--out', type=Path, required=True, metavar='DIR', help='where the ZIP and its checksum go')
     options = parser.parse_args()
-    print(package(options.published, options.out), NAME)
+    print(package(options.published, options.out, sdk=sdk_packs()), NAME)
 
 
 if __name__ == '__main__':

@@ -8,6 +8,7 @@ on:
         description: 'A release tag, such as v0.1.0-preview.5. Leave it empty for a rehearsal of the chosen branch.'
         required: false
         type: string
+  # Runs on a pull request only when its own files change.
   pull_request:
     paths: ['scripts/package-windows.py', 'scripts/test_package_windows.py', 'windows/Desktop/Desktop.csproj', 'windows/Directory.Build.props', '.github/workflows/windows-package.yml']
 
