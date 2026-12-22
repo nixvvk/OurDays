@@ -174,6 +174,56 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
         self.assertEqual(host.run_child(self.root, [sys.executable, "-c", "pass"]), 0)
         self.assertFalse(error.exists())
 
+    def test_only_the_albums_own_error_lines_are_kept_while_it_runs(self):
+        import contextlib
+        import io
+        import os
+        from home_service import host
+        sys.path.insert(0, str(ROOT / "album"))
+        self.addCleanup(sys.path.remove, str(ROOT / "album"))
+        from hosting import error_log
+        root = self.base / "service"
+        root.mkdir()
+        kept = root / "recent-errors.txt"
+        # What the album really writes, first and repeated, has the form that the supervisor knows. The error comes
+        # from inside the album, so the place does not depend on the folder this test is started from.
+        real = io.StringIO()
+        with patch.dict(error_log._seen, clear=True), contextlib.redirect_stderr(real), patch.object(
+                error_log.time, "monotonic", side_effect=[0, 1, 700]):
+            for _ in range(3):
+                try:
+                    error_log.place("/private/lia.jpg")
+                except AttributeError as exc:
+                    error_log.report(exc)
+        lines = real.getvalue().splitlines()
+        self.assertEqual(len(lines), 2)
+        for line in lines:
+            self.assertRegex(line, r"^Unexpected error: AttributeError at error_log\.py:\d+")
+        good = lines + ["Unexpected error: KeyError at unknown place"]
+        bad = ["Unexpected error: OSError at /private/lia.jpg:3", "Unexpected error: OSError at uploads.py:12 lia",
+               "lia Unexpected error: OSError at uploads.py:12", "Unexpected error: lia at Seaside",
+               "Unexpected error: OSError at uploads.py:12 (lia more since the last line)",
+               "x" * 2048 + "lia", "PermissionError: /private/lia.jpg", "  File \"/private/lia.py\", line 3"]
+        code = "import sys\nfor line in sys.argv[1:]:print(line,file=sys.stderr)"
+        self.assertEqual(host.run_child(root, [sys.executable, "-c", code, *bad, *good, *bad]), 0)
+        text = kept.read_text(encoding="utf-8")
+        self.assertEqual([line.split(" ", 1)[1] for line in text.splitlines()], good)
+        for line in text.splitlines():
+            self.assertRegex(line, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ ")
+        self.assertNotIn("lia", text)
+        if os.name != "nt":
+            self.assertEqual(kept.stat().st_mode & 0o077, 0)
+        # A restart keeps the lines. Only the newest ones stay.
+        code = "import sys\nfor i in range(130):print(f'Unexpected error: OSError at uploads.py:{i}',file=sys.stderr)"
+        host.run_child(root, [sys.executable, "-c", code])
+        lines = kept.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), host.KEEP_ERRORS)
+        self.assertTrue(lines[0].endswith(":30") and lines[-1].endswith(":129"))
+        self.assertLess(kept.stat().st_size, 16384)
+        # A file that cannot be written stops neither the album nor its supervisor.
+        with patch.object(host.os, "replace", side_effect=OSError):
+            self.assertEqual(host.run_child(root, [sys.executable, "-c", code]), 0)
+
     def test_native_specifications(self):
         command = ["/opt/a path/python", "-I", "-B", "/x/$home%/host.py"]
         parsed = plistlib.loads(native.plist(command))

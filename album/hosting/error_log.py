@@ -18,7 +18,8 @@ def place(exc):
     """The deepest line of the album's own code in the traceback, as file:line."""
     found = 'unknown place'
     for frame, line in traceback.walk_tb(exc.__traceback__):
-        path = Path(frame.f_code.co_filename)
+        # A start from another folder can name a file as album/../scripts/x.py, which is not the album.
+        path = Path(frame.f_code.co_filename).resolve()
         if path.is_relative_to(ALBUM) and not {'site-packages', '.venv'} & set(path.parts):
             found = f'{path.name}:{line}'
     return found

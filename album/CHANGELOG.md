@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — Error lines are kept with the automatic start
+- **What:** The album keeps the last 100 lines about unexpected errors in a private file, without names or paths. Three tests of the error lines were repaired.
+- **Why:** With the automatic start these lines were lost.
+- **Checked:** Together with the other changes of this batch: 806 album tests (4 skipped), 247 page tests, 40 service tests, the recognition journey, the Mac build and its import checks, and the documentation check. The owner's private words are not in it. **Not checked:** An album that is already installed does not get this file through an update. A real automatic start was not tried.
+- **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — No leftover display pictures for copies and failed files
 - **What:** New uploads that are exact copies or fail their checks no longer leave three display pictures on the disk. Old files are not touched.
 - **Why:** They took space, and nobody could see them.
