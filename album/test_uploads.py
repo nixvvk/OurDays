@@ -1,4 +1,4 @@
-import io,json,shutil,tempfile,unittest,hashlib,threading,urllib.request,urllib.error,time
+import io,json,re,shutil,sqlite3,tempfile,unittest,hashlib,threading,urllib.request,urllib.error,time
 from pathlib import Path
 from PIL import Image,ImageDraw,ImageFont
 from hosting.uploads import UploadStore,document_signals,MAX_FILE,family
@@ -704,6 +704,89 @@ class UploadTests(unittest.TestCase):
   self.assertFalse((self.store.root/'raw'/ident).exists())
   self.assertEqual(len(self.store.batch(batch)['files']),1)
 
+ def refuse_result(self,ident):
+  # The database takes the small queue changes, but not the result of this photo.
+  with self.store.connect() as con:
+   con.execute(f"""CREATE TRIGGER refuse BEFORE UPDATE OF status ON upload_files WHEN NEW.id='{ident}' AND NEW.status NOT IN ('queued','processing')
+      AND json_extract(NEW.payload,'$.retryStorage') IS NULL BEGIN SELECT RAISE(ABORT,'Lia at Seaside'); END""")
+ def receive(self,batch,content,client='item',hints=None):
+  return self.store.receive(batch,client,'image.jpg',io.BytesIO(content),len(content),hints)['id']
+ def status(self,batch):return [f['status'] for f in self.store.batch(batch)['files']]
+
+ def test_a_photo_returns_to_the_queue_when_its_result_cannot_be_saved(self):
+  from unittest.mock import patch
+  store=self.store;batch=self.batch();content=photo(41);connect=store.connect;refusing=False
+  def connection():
+   con=connect()
+   if refusing:con.execute('PRAGMA query_only=1')
+   return con
+  def check(path):
+   nonlocal refusing
+   refusing=True
+   return {'suspected':False,'reason':''}
+  with patch.object(store,'connect',connection),patch.object(store,'ocr_function',check),patch('hosting.uploads.SAVE_WAIT',0):
+   ident=self.receive(batch,content)
+   # The first call fails while saving, the others because nothing can be written yet: those are not tries.
+   for _ in range(8):
+    with self.assertRaises(sqlite3.OperationalError):store.process_one()
+   self.assertEqual(self.status(batch),['processing'])
+   self.assertEqual(store.unsaved[ident][0],1)
+   refusing=False
+   with patch.object(store,'ocr_function',lambda path:{'suspected':False,'reason':''}):self.assertTrue(store.process_one())
+  self.assertEqual(self.status(batch),['ready'])
+  self.assertEqual(store.unsaved,{})
+  self.assertEqual(store.original(ident).read_bytes(),content)
+  self.assertFalse((store.root/'raw'/ident).exists())
+
+ def test_a_photo_fails_after_the_last_try_and_can_be_sent_again(self):
+  from unittest.mock import patch
+  from hosting.uploads import SAVE_TRIES
+  store=self.store;batch=self.batch();content=photo(42)
+  ident=self.receive(batch,content,hints={'petFound':True});self.refuse_result(ident)
+  with patch('hosting.uploads.SAVE_WAIT',0):
+   for _ in range(SAVE_TRIES):
+    with self.assertRaises(sqlite3.IntegrityError):store.process_one()
+   self.assertEqual(self.status(batch),['processing'])
+   self.assertFalse(store.process_one())
+  failed=store.batch(batch)['files'][0]
+  self.assertEqual(failed['status'],'error')
+  self.assertIn('Could not save the result',failed['reason'])
+  self.assertTrue(failed['petFound'])
+  self.assertEqual(store.unsaved,{})
+  # Only the received file stays, so a second send can finish the work.
+  self.assertEqual([p.name for p in (store.root/'raw').iterdir()],[ident])
+  self.assertEqual([*(store.root/'images').iterdir(),*(store.root/'originals').iterdir()],[])
+  with store.connect() as con:con.execute('DROP TRIGGER refuse')
+  self.assertEqual(self.receive(batch,content),ident);store.process_one()
+  self.assertEqual(self.status(batch),['similar'])  # The importer's pet mark still holds it.
+  self.assertEqual(store.original(ident).read_bytes(),content)
+
+ def test_other_photos_go_on_while_one_waits_for_its_next_try(self):
+  store=self.store;batch=self.batch()
+  first=self.receive(batch,photo(43),'first');self.receive(batch,photo(44),'second');self.refuse_result(first)
+  with self.assertRaises(sqlite3.IntegrityError):store.process_one()
+  self.assertTrue(store.process_one());self.assertFalse(store.process_one())
+  self.assertEqual(self.status(batch)[0],'processing');self.assertNotIn(self.status(batch)[1],('queued','processing'))
+
+ def test_the_worker_reports_a_failed_save_and_clears_the_message_after_a_success(self):
+  import contextlib
+  from unittest.mock import patch
+  from hosting import error_log
+  store=self.store;batch=self.batch();ident=self.receive(batch,photo(45));self.refuse_result(ident)
+  log=io.StringIO();shown=[]
+  class Wake:
+   def wait(self,seconds):
+    shown.append(store.index_error)
+    if len(shown)==1:
+     with store.connect() as con:con.execute('DROP TRIGGER refuse')
+    else:store.stop.set()
+   def clear(self):pass
+   def set(self):pass
+  with patch.object(store,'wake',Wake()),patch('hosting.uploads.SAVE_WAIT',0),patch.dict(error_log._seen,clear=True),contextlib.redirect_stderr(log):store.worker()
+  self.assertEqual(shown,['Could not prepare the checks. The service needs attention.',''])
+  self.assertEqual(self.status(batch),['ready'])
+  self.assertRegex(log.getvalue(),r'\AUnexpected error: IntegrityError at uploads\.py:\d+\n\Z')
+
  def test_held_batch_with_spilled_pages_uses_its_own_transaction(self):
   # A small cache reproduces the exclusive lock a large batch can acquire
   # halfway through publication, without a large fixture or a long timeout.
@@ -840,6 +923,39 @@ class UploadTests(unittest.TestCase):
   b=self.batch();i=self.add(b,out.getvalue());p=self.store.batch(b)['files'][0];self.assertIn(p['status'],('ready','similar'));self.assertTrue(self.store.media(i,'full').is_file())
   with Image.open(self.store.media(i,'full')) as display:self.assertEqual(display.format,'JPEG')
 
+class ErrorLogTests(unittest.TestCase):
+ def setUp(self):
+  import contextlib
+  from unittest.mock import patch
+  from hosting import error_log
+  self.error_log=error_log;self.log=io.StringIO()
+  for change in (patch.dict(error_log._seen,clear=True),contextlib.redirect_stderr(self.log)):
+   change.__enter__();self.addCleanup(change.__exit__,None,None,None)
+ def fail(self,exc):
+  try:raise exc
+  except Exception as e:self.error_log.report(e)
+ def test_only_the_type_and_our_own_line_are_written(self):
+  try:json.loads('{Lia at Seaside')  # raised inside the standard library
+  except ValueError as e:self.error_log.report(e)
+  self.assertRegex(self.log.getvalue(),r'\AUnexpected error: JSONDecodeError at test_uploads\.py:\d+\n\Z')
+ def test_the_same_error_is_written_once_in_ten_minutes_with_a_count(self):
+  from unittest.mock import patch
+  with patch.object(self.error_log.time,'monotonic',side_effect=[0,1,2,601,602]):
+   for _ in range(4):self.fail(OSError('/private/lia.jpg'))
+   self.fail(KeyError('Lia'))
+  lines=self.log.getvalue().splitlines()
+  self.assertEqual(len(lines),3)
+  self.assertTrue(lines[1].endswith('(2 more since the last line)'));self.assertIn('KeyError',lines[2])
+  self.assertNotIn('lia',self.log.getvalue().lower())
+ def test_a_lost_connection_is_silent_and_a_missing_log_stops_nothing(self):
+  import contextlib
+  self.fail(BrokenPipeError());self.fail(ConnectionResetError())
+  self.assertEqual(self.log.getvalue(),'')
+  closed=io.StringIO();closed.close()
+  for stream in (None,closed):
+   with contextlib.redirect_stderr(stream):self.fail(RuntimeError())
+   self.error_log._seen.clear()
+
 class HTTPUploadTests(unittest.TestCase):
  def setUp(self):
   UploadTests.setUp(self)
@@ -854,6 +970,18 @@ class HTTPUploadTests(unittest.TestCase):
    with urllib.request.urlopen(urllib.request.Request(self.url+path,data=body,headers=headers)) as r:return r.status,r.read()
   except urllib.error.HTTPError as e:
    with e:return e.code,e.read()
+ def test_an_unexpected_error_in_a_request_leaves_a_trace_without_its_text(self):
+  import contextlib
+  from unittest.mock import patch
+  from hosting import error_log
+  log=io.StringIO();server=self.server;broken=lambda:OSError('Lia at Seaside')
+  with patch.dict(error_log._seen,clear=True),contextlib.redirect_stderr(log),patch.object(server.uploads,'create',side_effect=broken()),\
+     patch.object(server.uploads,'events',side_effect=broken()),patch.object(server.admin,'album_deletions',side_effect=broken()):
+   self.assertEqual(self.req('/api/uploads/batches',{'title':'Seaside'})[0],500)
+   self.assertEqual(self.req('/api/library/year/2025')[0],503)
+   self.assertEqual(self.req('/api/admin/album-deletions',headers={'Cookie':admin_cookie(server)})[0],500)
+  self.assertEqual(len(re.findall(r'^Unexpected error: OSError at shared_edits\.py:\d+$',log.getvalue(),re.M)),3,log.getvalue())
+  self.assertNotIn('Lia',log.getvalue())
  def test_a_place_chosen_by_name_locates_photos_without_their_own(self):
   # An invented country and a second photo of the existing event that has no location.
   (self.web/'world.json').write_text(json.dumps({'features':[{'properties':{'name':'Oceania'},'geometry':{'type':'Polygon','coordinates':[[[-31,9],[-29,9],[-29,11],[-31,11],[-31,9]]]}}]}),encoding='utf-8')

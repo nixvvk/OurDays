@@ -8,13 +8,15 @@ from pillow_heif import register_heif_opener
 
 try:from .home_rules import MAX_AWAY_KM
 except ImportError:from home_rules import MAX_AWAY_KM
-if __package__:from . import trip_evidence, trip_places
-else:import trip_evidence, trip_places
+if __package__:from . import error_log, trip_evidence, trip_places
+else:import error_log, trip_evidence, trip_places
 register_heif_opener()
 Image.MAX_IMAGE_PIXELS = 60_000_000
 MAX_FILE = 40 * 1024 * 1024
 ORIGINAL_FORMATS = {'JPEG':'jpg','MPO':'jpg','PNG':'png','HEIF':'heic','WEBP':'webp'}
 MAX_BATCH = 300
+SAVE_TRIES = 5  # how often the checks of one photo run when their result cannot be saved
+SAVE_WAIT = 5  # seconds before the second try; each further wait is twice as long
 REMOVED_REASON = 'This photo was deleted from the album for good and cannot be added again'
 REMOVED_SIMILARITY = 4  # similarity() score below which a new file is the same picture as a removed one (re-saved or resized copies score about 0-3.5; other frames usually 5+)
 # Who is in the family comes from the family settings file, never from this code: see config/README.md.
@@ -1060,6 +1062,7 @@ class UploadStore:
   self.processing_commit=threading.RLock()
   self.model_slot=threading.Lock()
   self.processing_error=False;self.processing_thread=None
+  self.unsaved={}  # Photos this service claimed but could not finish: id -> [tries, when to try again, or None while it runs]
   self.sweep_deleted_files()
   if start_worker:
    self.clear_old_transfers()
@@ -1192,8 +1195,9 @@ class UploadStore:
      more=self.index_ready and processing.work(db,self.processing_handlers,self.processing_commit,admission=self.available,model_slot=self.model_slot,rates=self.processing_rates)
      self.processing_error=False
      if more:continue
-   except Exception:
+   except Exception as e:
     # A queue contention or retry is independent of the upload index.
+    error_log.report(e)
     self.processing_error=True
    self.stop.wait(1)
 
@@ -1205,12 +1209,16 @@ class UploadStore:
     if not self.index_ready:self.rebuild_index()
     if self.available and self.index_ready and self.finish_in_background and time.monotonic()>=next_finish:
      next_finish=time.monotonic()+1
-     if self.dispatch.step(self,self.finish_in_background):continue
-    if self.available and self.index_ready and self.process_one():continue
+     if self.dispatch.step(self,self.finish_in_background):self.index_error='';continue
+    if self.available and self.index_ready:
+     more=self.process_one();self.index_error=''
+     if more:continue
     if self.processing_handlers and self.index_ready and self.processing_thread is None:
      self.processing_thread=threading.Thread(target=self.background,daemon=True)
      self.processing_thread.start()
-   except Exception as e:self.index_error='Could not prepare the checks. The service needs attention.'
+   except Exception as e:
+    error_log.report(e)
+    self.index_error='Could not prepare the checks. The service needs attention.'
    self.wake.wait(3);self.wake.clear()
  def create(self,payload):
   if not self.available:raise ValueError('Document recognition is not enabled yet')
@@ -1495,21 +1503,46 @@ class UploadStore:
      candidates.append((score,candidate))
   return candidates
 
+ def release_unsaved(self):
+  # Put a photo whose result could not be saved back into the queue. While the
+  # database refuses writes this raises and no try is counted. After the last
+  # try the photo fails with its received file kept, so its import can finish.
+  now=time.monotonic()
+  for ident,(tries,due) in list(self.unsaved.items()):
+   if due is None or due>now:continue
+   final=tries>=SAVE_TRIES
+   waiting=" WHERE id=? AND status='processing'"
+   with closing(self.connect()) as con,con:
+    if final:
+     reason={'reason':'Could not save the result of the checks. Check the free space on the album computer and send the photo again.','retryStorage':True}
+     changed=con.execute("UPDATE upload_files SET status='error',payload=json_patch(payload,?)"+waiting,(json.dumps(reason),ident)).rowcount
+    else:changed=con.execute("UPDATE upload_files SET status='queued'"+waiting,(ident,)).rowcount
+   if changed and not final:self.unsaved[ident][1]=None
+   else:del self.unsaved[ident]
+   if changed and final and (self.root/'raw'/ident).is_file():self.unlink_deleted_files([ident])
  def process_one(self):
+  if self.unsaved:self.release_unsaved()
   with closing(self.connect()) as con,con:
    row=con.execute("SELECT * FROM upload_files WHERE status='queued' ORDER BY rowid LIMIT 1").fetchone()
    if not row:return False
    # Two threads can see the same waiting file. Only the one whose claim changes the row checks it; the other looks again.
    if con.execute("UPDATE upload_files SET status='processing' WHERE id=? AND status='queued'",(row['id'],)).rowcount!=1:return True
-  # Wait only after claiming and releasing the database. A queued upload
-  # prevents the background thread from taking another portion.
-  if not self.model_slot.acquire(timeout=1):
-   # Stay visibly queued and private. Never bypass a check to free the worker.
-   with closing(self.connect()) as con,con:
-    con.execute("UPDATE upload_files SET status='queued' WHERE id=? AND status='processing'",(row['id'],))
-   return False
-  try:return self._inspect_claim(row)
-  finally:self.model_slot.release()
+  try:
+   # Wait only after claiming and releasing the database. A queued upload
+   # prevents the background thread from taking another portion.
+   if not self.model_slot.acquire(timeout=1):
+    # Stay visibly queued and private. Never bypass a check to free the worker.
+    with closing(self.connect()) as con,con:
+     con.execute("UPDATE upload_files SET status='queued' WHERE id=? AND status='processing'",(row['id'],))
+    return False
+   try:done=self._inspect_claim(row)
+   finally:self.model_slot.release()
+  except Exception:
+   tries=self.unsaved.get(row['id'],[0])[0]+1
+   self.unsaved[row['id']]=[tries,time.monotonic()+SAVE_WAIT*2**(tries-1)]
+   raise
+  self.unsaved.pop(row['id'],None)
+  return done
  def _inspect_claim(self,row):
   ident=row['id'];path=self.root/'raw'/ident;status='error';data={};kind=None;tone=None;pet_visual=None
   try:
@@ -1620,6 +1653,7 @@ class UploadStore:
   except (subprocess.SubprocessError,OSError) as e:
    status='error';data={'reason':'Could not read the photo or check it for documents. Please upload it again.'}
   except Exception as e:
+   if not isinstance(e,ValueError):error_log.report(e)
    status='error';data={'reason':str(e)[:200] if isinstance(e,ValueError) else 'Could not process the file. Try exporting it as JPEG.'}
   retry=False
   if kind and status in ('ready','document','similar'):

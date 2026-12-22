@@ -3,7 +3,7 @@ title: The album service
 summary: What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
 type: part
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/error_log.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
 verified: bdb664e
 ---
 
@@ -69,7 +69,7 @@ Other functions of note: `archive_key` and `archive_load` (where the first archi
    - other public routes: handled in `do_GET` and `do_POST`.
 4. A `POST` body is read only after its `Content-Type` and `Content-Length` pass. A body over the route's limit is refused before it is read. A file upload is streamed to disk in 1 MB pieces.
 5. The route calls the `Store`, `UploadStore` or `Admin` method. Each method opens its own short database connection.
-6. Errors map to status codes by exception type: `LookupError` is 404, `ValueError` and `TypeError` are 400, `PermissionError` is 403, `FileExistsError` is 409 (a change made by someone else), `TimeoutError` is 429, `RuntimeError` is 503. Anything else is 500 with a generic sentence.
+6. Errors map to status codes by exception type: `LookupError` is 404, `ValueError` and `TypeError` are 400, `PermissionError` is 403, `FileExistsError` is 409 (a change made by someone else), `TimeoutError` is 429, `RuntimeError` is 503. Anything else is 500 (503 when a page only reads) with a generic sentence, and a line in the server log.
 7. The reply is JSON with `Cache-Control: no-store`, or a JPEG, a zip, a script or a certificate.
 
 ### How a file becomes a photo in an event
@@ -82,7 +82,7 @@ Other functions of note: `archive_key` and `archive_load` (where the first archi
 6. It reads the text in the picture with Tesseract. A screenshot marker, a phone screen shape or document words mark it `document`.
 7. It compares the fingerprint with the photos of the archive and with other uploads. The same pixels as a known photo is `duplicate`. A copy of a deleted photo is `removed`. Other look-alikes make it `similar`.
 8. With the privacy check on, the picture goes to the child process. The answer can add a hold (`document`, `similar`) and is stored as `privacy`. With the check on, a photo is `ready` only when the check cleared it and it has a capture date.
-9. The original is moved to `uploads/originals/<id>.<type>` for `ready`, `document` and `similar` files. Every other file is erased.
+9. The original is moved to `uploads/originals/<id>.<type>` for `ready`, `document` and `similar` files. Every other file is erased. If this result cannot be saved, for example on a full disk, `release_unsaved` puts the photo back to `queued` as soon as the database accepts writes, and other photos go on meanwhile. The waits are 5, 10, 20 and 40 seconds. After the fifth failed try the photo becomes `error`, its received file is kept, and sending it again continues from there.
 10. A person (the upload page) or an import app (`finish`) publishes `ready` files. `publish` checks the people, the dates, the trip rule and the removed list again, writes the events into `upload_events` and sets the files `published`, in one transaction.
 
 Held files (`similar`, `document`) wait on the admin page. An administrator adds them, sets them aside, or stacks frames behind the photo they repeat. Each step can be undone.
@@ -148,6 +148,7 @@ A photo deleted for good is listed in `admin_purged` and stays hidden wherever i
 - **What the public never gets.** A hidden photo, a removed event and a photo held for review are never served to the album pages: the year routes and `/api/upload-media/` leave them out. After completion, held and hidden pictures require an administrator. During an upload the sender can preview its own batch subject to private screening. For older archives served as static files, a managed host must protect those files separately. The service controls only requests that reach it. A new empty album has no legacy static archive. The home places (`grouping.homes`) and birthdays are never sent to a browser. The original file of an upload is never served. Downloads are redrawn or stripped of place, camera and date.
 - **Deleted for good is erased.** The upload's three images and original, its favourite mark, face points, cover votes and `person_*` rows go. A record of its hash and fingerprint (no pixels) stays so the same picture cannot be added again.
 - **Uploads are re-encoded.** The album shows fresh JPEGs without metadata. Names, comments and OCR text are never kept.
+- **An unexpected error leaves one line on the error output, with no private text.** `error_log.report` writes the type of the error and the file and line in the album's code, never the message, because a message can hold a path or a name. The same error at the same place is written once in 10 minutes, with a count. The request handlers and both background workers use it. The automatic start does not keep this output while the album runs.
 - **The log holds ids, not content.** `admin_log` records the action, the ids and the administrator's name. It never records texts, folder names or where home is.
 - **Trust inside the home.** The public routes for merging, moving and absorbing events need no sign-in. A person on the home network can reorganise uploaded events and mark archive events removed. An administrator can reverse a removal.
 

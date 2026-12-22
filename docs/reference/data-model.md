@@ -163,13 +163,13 @@ These separate SQLite files live next to the main database (or inside `recogniti
 | Status | Meaning |
 |---|---|
 | `queued` | Received, waiting for the background worker. |
-| `processing` | The worker has claimed it and is checking it. After a restart, rows in this status go back to `queued`. |
+| `processing` | The worker has claimed it and is checking it. After a restart, or when the result could not be saved, it goes back to `queued`. |
 | `ready` | Passed every check. It is placed into an event when the batch is published or finished. |
 | `similar` | Held for a person: it looks like a photo that is already in the album or in another upload. With the privacy check on, also a photo held as private or without a capture date. |
 | `document` | Held for a person: it looks like a document or a screenshot. |
 | `duplicate` | The same bytes as an earlier file, or the same decoded pixels as a photo already in the album or uploads. Nothing is kept. |
 | `removed` | The same picture, or a near copy, as one deleted for good. It can never be published. Nothing is kept. |
-| `error` | Could not be read, or was left without a capture date when an import finished. `payload.reason` says why. |
+| `error` | Could not be read, its original or the result of its checks could not be saved, or was left without a capture date when an import finished. `payload.reason` says why. |
 | `published` | In an event of the album. |
 | `dismissed` | Set aside by an administrator, or by an import that finished. The file stays on disk. It can be put back with the undo of that step. |
 | `deleted` | Deleted for good by an administrator. The images and the original are erased. |
