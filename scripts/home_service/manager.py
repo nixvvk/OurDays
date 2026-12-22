@@ -88,10 +88,11 @@ def check_db(folder):
 
 
 def snapshot(folder, target, total=0, cache=None):
-    """Only on a stopped album. No links to outside data or mounted subtrees."""
-    recovery.stopped_copy(folder, target, total, cache)
+    """Only on a stopped album. No links to outside data or mounted subtrees. Returns what `recovery.changed_links` needs."""
+    linked = recovery.stopped_copy(folder, target, total, cache)
     recovery.say("Paused · Checking the saved database / Пауза · Перевірка збереженої бази")
     check_db(target)
+    return linked
 
 
 def probe(config, release, *, diagnostics=None):
@@ -268,7 +269,7 @@ class Manager:
             raise
         try:
             with maintenance.local_pause(original):
-                snapshot(self.folder, scratch / "before", total, scratch / "media-cache")
+                linked = snapshot(self.folder, scratch / "before", total, scratch / "media-cache")
                 shutil.rmtree(scratch / "media-cache", ignore_errors=True)
         except BaseException:
             recovery.say("Copy failed · Restarting previous version / Помилка копіювання · Запуск попередньої версії")
@@ -292,10 +293,16 @@ class Manager:
                 write(self.root / "config.json", original)
                 self.config = original
             recovery.say("Restoring previous album / Відновлення попереднього альбому")
+            changed = recovery.changed_links(scratch / "before", linked)
             self.folder.rename(scratch / "failed")
             (scratch / "before").rename(self.folder)
             self.activate(prior)
             shutil.rmtree(scratch)
+            if changed:
+                raise RuntimeError(
+                    f"Update failed. The previous album is back, but the update changed {changed} originals or videos. "
+                    f"Restore them from your backup. / Оновлення не вдалося. Попередній альбом повернуто, але оновлення "
+                    f"змінило оригінали або відео: {changed}. Відновіть їх із резервної копії.") from error
             raise RuntimeError("Update failed. Previous album restored and checked.") from error
         recovery.say(f"Online · Pause / Альбом працює · Пауза {time.monotonic()-started:.1f} s")
         # The temporary snapshot can contain private originals. Do not retain
