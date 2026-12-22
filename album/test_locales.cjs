@@ -352,8 +352,8 @@ for(const lang of ['en','uk']){
   assert.match(shown({last}),uk?/Відео, яких немає в цій копії: 3, разом 12\.0 ГБ\. Фото збережено\. На диску для копії бракує місця: 8\.1 ГБ\./:/Videos not in this backup: 3, together 12\.0 GB\. The photos are saved\. .* more space: 8\.1 GB\./);
   const lost=shown({last:{...last,videosMissing:{count:0,bytes:0,space:0,lost:2}}});
   assert.match(lost,uk?/під час відновлення: 2/:/could not bring back: 2/);assert.doesNotMatch(lost,/12\.0/);
-  const point=ctx.normalizeReady({points:[{id:'backupDisk',state:'needs',missingVideos:3}]}).find(p=>p.id==='backupDisk');
-  assert.equal(ctx.readyInfo(point).needs,uk?'Відео, які не вміщаються на диск для копії: 3. Виберіть більший диск.':'Videos that do not fit on the backup disk: 3. Choose a larger disk.');
+  const point=ctx.normalizeReady({points:[{id:'backupDisk',state:'needs',missingVideos:3,missingSpace:8.1e9}]}).find(p=>p.id==='backupDisk');
+  assert.equal(ctx.readyInfo(point).needs,uk?'Відео, які не вміщаються на диск для копії: 3. Бракує місця: 8.1 ГБ. Виберіть більший диск.':'Videos that do not fit on the backup disk: 3. Space missing: 8.1 GB. Choose a larger disk.');
   const copying=shown({firstVideos,running:true,progress:{step:'photos',done:3,of:40,bytes:1.25e9,ofBytes:34.5e9}});
   assert.equal(copying,uk?'Копіюю файли: 3 з 40 · 1.3 ГБ / 34.5 ГБ':'Copying files: 3 of 40 · 1.3 GB / 34.5 GB');
   assert.equal(shown({running:true,progress:{step:'photos',done:3,of:40,bytes:5,ofBytes:9e6}}),uk?'Копіюю файли: 3 з 40':'Copying files: 3 of 40');

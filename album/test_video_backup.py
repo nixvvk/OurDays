@@ -202,7 +202,7 @@ class VideoBackupTests(VideoAlbum):
             self.assertEqual(video_backup.missing_ids(db), {large})
         with mock.patch.object(self.keeper, 'shared_disk', return_value=False):
             point = next(p for p in json.loads(self.as_admin('/api/admin/ready')[1])['points'] if p['id'] == 'backupDisk')
-        self.assertEqual((point['state'], point['missingVideos']), ('needs', 1))
+        self.assertEqual((point['state'], point['missingVideos'], point['missingSpace']), ('needs', 1, missing['space']))
         self.assertNotIn('firstVideos', self.keeper.status())
         # The next day the disk is still too small. What is there stays.
         disk.free = self.room_for(0)

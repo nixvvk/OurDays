@@ -331,6 +331,7 @@ Videos not in this backup: 	Відео, яких немає в цій копії
 Videos that a restore could not bring back: 	Відео, які не вдалося повернути під час відновлення: 
 Videos missing	Бракує відео
 Videos that do not fit on the backup disk: 	Відео, які не вміщаються на диск для копії: 
+. Space missing: 	. Бракує місця: 
 . Choose a larger disk.	. Виберіть більший диск.
 Backing up…	Роблю резервну копію…
 Files to resend after restoring	Файлів для повторного надсилання після відновлення
