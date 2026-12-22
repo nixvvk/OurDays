@@ -49,7 +49,7 @@ def runtime(root, manual, *others):
 def family_file(path):
     album_modules()
     import album_config
-    album_config.load(path)
+    album_config.load(path, new=True)
 
 
 def backup_folder(path, *private):

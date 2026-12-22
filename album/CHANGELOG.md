@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-22 — A home at 0,0 is refused
+- **What:** A home at 0,0 is refused in a new album and in "Events & trips". An album that already has one still starts.
+- **Why:** 0,0 is what stays in a settings file when nobody filled in the home. It turns nearly every photo into a trip.
+- **Checked:** All album, page, service, installer and reader tests on the exact combined result on a Mac, and the scan for private data. A new album, an existing album, the settings file and the admin route. **Not checked:** The message in a real browser.
+- **Requested by:** maintainer. **Done by:** od-dev. Reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — The automatic start can set the backup folder
 - **What:** `install --backup-folder DIR` sets the folder for automatic backups. It is checked before the questions and the downloads, and a disk that is gone at the end does not stop the finished album.
 - **Why:** A family had to remember to choose a backup folder after the installation.

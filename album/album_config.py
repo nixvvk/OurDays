@@ -155,15 +155,20 @@ class Config:
         return {**self.public(), 'grouping': {'coastKm': self.coast_km}, 'hosts': self.server_hosts}
 
 
-def load(path=None):
+def load(path=None, new=False):
     """Read and check the settings file. `ALBUM_CONFIG` names another file; the default is config/family.json, or the
-    example family when that file does not exist yet."""
+    example family when that file does not exist yet. `new`: for an album that does not exist yet. Its homes cannot be
+    the placeholder 0,0; an existing album with one still starts."""
     path = Path(path or os.environ.get('ALBUM_CONFIG') or default_path())
     try: data = json.loads(path.read_text(encoding='utf-8-sig'))     # with or without the mark some Windows editors put first
     except FileNotFoundError: raise ConfigError(f'{path}: not found. Copy config/family.example.json to config/family.json and fill it in.')
     except UnicodeDecodeError: raise ConfigError(f'{path}: save it as UTF-8 text (in Notepad: Save as, Encoding: UTF-8)')
     except json.JSONDecodeError as e: raise ConfigError(f'{path}: not valid JSON ({e})')
-    try: return Config(data)
+    try:
+        config = Config(data)
+        for home in config.homes if new else ():
+            _need(home['lat'] or home['lon'], f'homes: "{home["id"]}" is at 0,0. Enter the coordinates of the town, or leave this home out')
+        return config
     except ConfigError as e: raise ConfigError(f'{path}: {e}')
 
 
