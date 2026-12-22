@@ -52,7 +52,7 @@ const VideoPeople=(()=>{
   box.hidden=false;
   const end=d.offset+d.faces.length;
   const teach=`<p>Відео в очікуванні · ${d.waiting} · Неперевірені відео · ${d.unread}</p>
-   ${d.unread?(d.reader?'<button type="button" data-choice="scan">Опрацювати наступне відео</button>':'<p>Налаштуйте розпізнавання облич у налаштуваннях альбому.</p>'):''}
+   ${d.unread?(d.reader?'':'<p>Налаштуйте розпізнавання облич у налаштуваннях альбому.</p>'):''}
    <p>Збережіть імена перед додаванням відео. Зміна навчальних прикладів скидає перевірки відео.</p>
    <div class="admin-grid held-video-grid">${d.faces.map(f=>card(f,d.members)).join('')}</div>
    ${d.offset?'<button type="button" data-choice="previous">Назад</button>':''}

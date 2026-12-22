@@ -52,7 +52,7 @@ const VideoPeople=(()=>{
   box.hidden=false;
   const end=d.offset+d.faces.length;
   const teach=`<p>Waiting videos · ${d.waiting} · Unchecked videos · ${d.unread}</p>
-   ${d.unread?(d.reader?'<button type="button" data-choice="scan">Read the next video</button>':'<p>Set up face recognition in Album settings.</p>'):''}
+   ${d.unread?(d.reader?'':'<p>Set up face recognition in Album settings.</p>'):''}
    <p>Save names before adding a video. Changing the teaching examples resets video checks.</p>
    <div class="admin-grid held-video-grid">${d.faces.map(f=>card(f,d.members)).join('')}</div>
    ${d.offset?'<button type="button" data-choice="previous">Previous</button>':''}

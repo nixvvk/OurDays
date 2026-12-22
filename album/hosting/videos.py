@@ -155,7 +155,7 @@ class Videos:
 
     def __init__(self, uploads):
         self.uploads = uploads              # the UploadStore: its database and folder
-        self.face_lock = threading.Lock()
+        self.face_retry = {}
         self.guard = threading.Lock()
         self.turns = {}                     # video id -> [lock, the request that may write now]
         self.wake = threading.Event()       # a file has arrived in full

@@ -6,6 +6,7 @@ import random
 import sqlite3
 import struct
 import tempfile
+import time
 from pathlib import Path
 
 try:
@@ -18,6 +19,7 @@ except ImportError:
 WAITING = """FROM video_files f JOIN upload_batches b ON b.id=f.batch
     WHERE f.status='similar' AND b.published=1 AND json_type(b.payload,'$.discarded') IS NULL
     AND json_type(f.details,'$.awaitPeople')='true' AND json_type(f.details,'$.asked.recognize')='true'
+    AND json_type(f.details,'$.likeHidden') IS NULL
     AND json_extract(f.details,'$.made')=1 AND json_extract(f.details,'$.privacy')='clear'"""
 PAGE = 8
 
@@ -150,11 +152,42 @@ def save(db, video, rows):
                    (video, track, ms, vector, crop))
 
 
+def read_next(store, reader):
+    # The photo processing loop calls this only after running out of eligible work.
+    if (not reader or not store.available or not store.index_ready or store.stop.is_set()
+            or getattr(getattr(store, 'edits_store', None), 'recognition_block', None)
+            or not store.videos.screened() or store.videos.photos_wait()
+            or not store.model_slot.acquire(blocking=False)):
+        return False
+    try:
+        retry = store.videos.face_retry
+        with closing(store.connect()) as db:
+            epoch = db.execute('SELECT revision FROM video_epoch').fetchone()[0]
+            rows = db.execute('SELECT f.id ' + WAITING +
+                              ' AND f.id NOT IN (SELECT video FROM video_read) ORDER BY f.rowid')
+            video = next((v for v, in rows if retry.get(v, 0) <= time.monotonic()), None)
+        if not video:
+            return False
+        try:
+            scan(store, reader, video, epoch)
+            retry.pop(video, None)
+        except (InterruptedError, FileExistsError):
+            return False
+        except Exception:
+            retry[video] = time.monotonic() + 300
+            raise
+        return True
+    finally:
+        store.model_slot.release()
+
+
 def scan(store, reader, video, epoch):
     path = store.videos.target(video, 'play')
     with tempfile.TemporaryDirectory(dir=reader.path.parent, prefix='.face-') as name:
         target = Path(name) / 'new'
-        reader.child('video_tracks', '--copy', path, '--models', reader.models, '--output', target)
+        reader.child('video_tracks', '--copy', path, '--models', reader.models, '--output', target, stopped=store.stop.is_set)
+        if store.stop.is_set():
+            raise InterruptedError
         with closing(sqlite3.connect(target)) as source, closing(store.connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             if epoch != db.execute('SELECT revision FROM video_epoch').fetchone()[0]:
@@ -242,18 +275,6 @@ def request(admin, payload):
     offset = payload.get('offset', 0)
     if type(offset) is not int or not 0 <= offset <= 10000000 or not isinstance(member, str):
         raise ValueError('Invalid request')
-    if action == 'scan':
-        if not reader or not store.videos.screened() or not store.videos.face_lock.acquire(blocking=False):
-            raise FileExistsError
-        try:
-            with closing(store.connect()) as db:
-                epoch = db.execute('SELECT revision FROM video_epoch').fetchone()[0]
-                row = db.execute('SELECT f.id ' + WAITING +
-                                 ' AND f.id NOT IN (SELECT video FROM video_read) ORDER BY f.rowid LIMIT 1').fetchone()
-            if row:
-                scan(store, reader, row[0], epoch)
-        finally:
-            store.videos.face_lock.release()
     with admin.people.lock, store.lock, closing(store.connect()) as db, db:
         db.execute('BEGIN' if action == 'list' else 'BEGIN IMMEDIATE')
         if getattr(admin.store, 'recognition_block', None):
@@ -273,7 +294,7 @@ def request(admin, payload):
             answer(db, member, key, payload.get('answer'))
         elif action == 'toggle' and member:
             toggle(db, member, payload.get('on'))
-        elif action not in ('list', 'scan'):
+        elif action != 'list':
             raise ValueError('Invalid request')
         result = summary(db, members, offset, reader, member, payload.get('results') is True)
     if action == 'place':

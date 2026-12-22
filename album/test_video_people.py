@@ -114,22 +114,29 @@ class Review(VideoAlbum):
         details = dict(privacy='hold', made=1, awaitPeople=True, asked=dict(recognize=True))
         self.change("UPDATE video_files SET status='similar',details=? WHERE id=?", json.dumps(details), video)
         self.change("UPDATE upload_batches SET published=1 WHERE id=?", self.batch)
-        def child(job, *args):
+        def child(job, *args, stopped):
+            self.assertFalse(stopped())
             self.assertEqual(job, 'video_tracks')
             self.assertEqual(args[1], self.store.videos.target(video, 'play'))
             with closing(sqlite3.connect(args[-1])) as db, db:
                 db.execute('CREATE TABLE video_tracks(video,track,play_ms,vector,crop)')
                 db.execute('INSERT INTO video_tracks VALUES(?,1,1750,?,?)', (video, vector(1), b'crop'))
         reader = SimpleNamespace(child=child, path=self.base / 'reader', models=self.base / 'models')
-        with patch.dict(self.store.processing_handlers, faces=SimpleNamespace(reader=reader)):
+        with patch.object(self.store.videos, 'photos_wait', return_value=True) as pending:
             def read():
-                status, raw, _ = self.as_admin(PATH, dict(action='scan'))
+                vp.read_next(self.store, reader)
+                status, raw, _ = self.as_admin(PATH)
                 self.assertEqual(status, 200, raw)
                 return json.loads(raw)['faces']
             self.assertEqual(read(), [])
             details.update(privacy='clear')
             self.change('UPDATE video_files SET details=? WHERE id=?', json.dumps(details), video)
+            self.assertEqual(read(), [])
+            pending.return_value = False
+            with self.store.model_slot:
+                self.assertEqual(read(), [])
             self.assertEqual(read()[0]['at'], 1.75)
+            self.assertEqual(self.as_admin(PATH, dict(action='scan'))[0], 400)
             self.assertEqual(len(read()), 1)
             with closing(self.store.connect()) as db, db:
                 vp.clear(db)

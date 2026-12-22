@@ -1116,7 +1116,7 @@ Administrator only. Returns the waiting and unread video counts, reader availabi
 
 #### POST /api/admin/people/videos
 
-Administrator only. Use `action=list` with `offset` for another page or `results=true` for per-person checks. With a member ID, Results also returns the next question. Use `scan` to read one cleared copy, `teach` with `face` and `member` (empty to clear), `start` with a member, `answer` with member, face and `yes`, `no` or `unsure`, or `toggle` with member and boolean `on`. The `place` action requires the video ID and the exact sorted list of confirmed `names`. A stale list returns 409. See [video checks](../parts/recognition.md#video-tracks).
+Administrator only. Use `action=list` with `offset` for another page or `results=true` for per-person checks. With a member ID, Results also returns the next question. Use `teach` with `face` and `member` (empty to clear), `start` with a member, `answer` with member, face and `yes`, `no` or `unsure`, or `toggle` with member and boolean `on`. The `place` action requires the video ID and the exact sorted list of confirmed `names`. A stale list returns 409. See [video checks](../parts/recognition.md#video-tracks).
 
 #### GET /api/admin/people/other-faces
 

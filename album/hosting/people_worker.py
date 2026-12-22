@@ -62,23 +62,36 @@ class Reader:
         self.path = Path(str(database)+'.readings-v2.sqlite3').absolute()
         self.python, self.models = Path(python).absolute(), Path(models).absolute()
 
-    def child(self, module, *args, count=1):
+    def child(self, module, *args, count=1, stopped=None):
         script = Path(__file__).resolve().parents[1]/'recognition'/'service_child.py'
         command, flags = processing.worker_command([self.python, '-I', '-B', script, module, *args])
         env = dict(PATH=os.defpath, OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1', MKL_NUM_THREADS='1')
         if os.name == 'nt':
             env['SYSTEMROOT'] = os.environ['SYSTEMROOT']
+        if module == 'video_tracks':
+            env.update(OPENCV_FOR_THREADS_NUM='1', OPENCV_FFMPEG_THREADS='1')
         timeout = 95 + 12 * count if module == 'read' else 480
         try:
             with subprocess.Popen(command, cwd=script.parent, env=env, stdin=subprocess.PIPE, **flags,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
                 try:
+                    if stopped:
+                        deadline = time.monotonic() + timeout
+                        while child.poll() is None and time.monotonic() < deadline:
+                            if stopped():
+                                child.kill()
+                                child.wait()
+                                raise InterruptedError
+                            time.sleep(.2)
+                        timeout = 0
                     if child.wait(timeout=timeout) == 0:
                         self.failed = False
                         return
                 except subprocess.TimeoutExpired:
                     child.kill()
                     child.wait()
+        except InterruptedError:
+            raise
         except OSError:
             pass
         self.failed = True
