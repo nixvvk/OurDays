@@ -170,11 +170,14 @@ def snapshot(db, token, *, admin_view=False):
         WHERE run=? AND result IS NULL AND status IN ('received','queued','processing')""", (token,)).fetchone()[0]
         for table in ('upload_files', 'video_files'))
     checked = total - pending
+    films = bool(db.execute("""SELECT 1 FROM import_dispatch d JOIN video_files f ON f.batch=d.batch
+        WHERE run=? AND result IS NULL AND status IN ('received','queued','processing') LIMIT 1""", (token,)).fetchone())
     state = ('attention' if blocked else 'receiving' if not sealed else
              'complete' if sum(totals.values()) == total else 'processing')
     elapsed = max(0, int(time.time()) - started)
     estimate = None
-    if state == 'processing' and pending and checked >= 10 and elapsed >= 10:
+    # Videos differ too much in length to count them like photos: see `Videos.progress`.
+    if state == 'processing' and pending and not films and checked >= 10 and elapsed >= 10:
         estimate = max(1, round(elapsed * pending / checked))
     reply = dict(state=state, total=total, checked=checked, secondsRemaining=estimate,
                  started=started, finished=finished, blocked=blocked, **totals)
@@ -254,8 +257,11 @@ def processing_status(db, store, run=None):
         paused |= state == 'queued' and resume > time.time()
     result = {}
     if run is None:
-        files = dict(db.execute('SELECT status,count(*) FROM upload_files GROUP BY status'))
-        pending = sum(files.get(k, 0) for k in ('queued', 'processing'))
+        files = {}
+        for status, count in db.execute("""SELECT status,count(*) FROM upload_files GROUP BY status
+                UNION ALL SELECT status,count(*) FROM video_files WHERE status!='receiving' GROUP BY status"""):
+            files[status] = files.get(status, 0) + count
+        pending = sum(files.get(k, 0) for k in ('received', 'queued', 'processing'))
         placing, stuck = db.execute("""SELECT count(*),coalesce(sum(attempts>=5),0)
             FROM import_dispatch WHERE result IS NULL""").fetchone()
         receiving = bool(db.execute("""SELECT 1 FROM import_runs WHERE sealed=0 LIMIT 1""").fetchone())
@@ -272,6 +278,13 @@ def processing_status(db, store, run=None):
         paused = True
     listed = [s for s in stages.values() if s['total']]
     eta = store.processing_rates.estimate(listed) if busy and not paused and not failure else None
+    films = store.videos.progress(db, run)
+    if films:
+        stage, left = films
+        if stage['done'] < stage['total']:
+            # Photos of the same run that already wait for a stage come on top.
+            eta = None if left is None or paused or failure or (busy and eta is None and listed) else left + (eta or 0)
+            busy = True
     if run is None and listed:
         # Count each photo once per open stage, including when a training
         # pass and an import overlap. A photo is finished only after all of
@@ -284,8 +297,14 @@ def processing_status(db, store, run=None):
                 GROUP BY j.module,i.photo
             ) GROUP BY module"""):
             stages[module].update(total=count, done=complete)
+    if films:
+        listed = [films[0], *listed]
     return dict(result, state='attention' if failure else 'processing' if busy else 'complete',
                 stages=listed, secondsRemaining=eta)
+
+
+def has_videos(db, token):
+    return bool(db.execute('SELECT 1 FROM import_dispatch d JOIN video_files f ON f.batch=d.batch WHERE d.run=? LIMIT 1', (token,)).fetchone())
 
 
 def status(store, body):
@@ -308,8 +327,10 @@ def status(store, body):
                 raise ValueError('Invalid photo list')
             db.execute('UPDATE import_runs SET sealed=1 WHERE token=? AND sealed=0', (token,))
         result = snapshot(db, token)
-        if body.get('includeProcessing') and result['state'] == 'complete':
+        if body.get('includeProcessing') and (result['state'] == 'complete' or result['state'] == 'processing' and has_videos(db, token)):
             result['processing'] = processing_status(db, store, token)
+            if result['state'] == 'processing' and result['processing']['state'] == 'complete':
+                result['processing']['state'] = 'processing'        # all is checked, and the batch is not placed yet
         return result
 
 

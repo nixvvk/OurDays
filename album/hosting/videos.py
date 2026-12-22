@@ -139,7 +139,7 @@ class Videos:
 
     def __init__(self, uploads):
         self.uploads = uploads              # the UploadStore: its database and folder
-        self.enabled = False                # until an administrator can also review the videos that the check holds
+        self.enabled = False                # until the album can place a video into an event
         self.guard = threading.Lock()
         self.turns = {}                     # video id -> [lock, the request that may write now]
         self.wake = threading.Event()       # a file has arrived in full
@@ -593,10 +593,12 @@ class Videos:
         try:
             shutil.rmtree(work, ignore_errors=True)
             work.mkdir(parents=True)
+            began = time.monotonic()
             made = video_copies.make(tools, self.path(ident), lambda label: self.target(ident, label), work, details,
                                      dict(hint) if hint else None, self.uploads.stop)
             with closing(self.uploads.connect()) as db, db:
                 db.execute("UPDATE video_files SET status='queued',details=? WHERE id=?", (json.dumps({**details, **made, 'made': 1}), ident))
+            self.uploads.processing_rates.record('video-copy', made['seconds'], time.monotonic() - began)
             self.keep_original(ident)       # recover() repeats this when the album stops right here
             self.postponed.pop(ident, None)
         except video_copies.Stopped:
@@ -683,7 +685,7 @@ class Videos:
         while look['next'] < len(look['times']):
             if self.photos_wait():
                 return False
-            at = look['times'][look['next']]
+            at, began = look['times'][look['next']], time.monotonic()
             try:
                 video_frames.picture(ffmpeg, play, at, frame, stop)
                 why = self.judge(frame)
@@ -694,6 +696,7 @@ class Videos:
             if why:
                 look['found'].append({'at': at, 'why': why})
             look['next'] += 1
+            self.uploads.processing_rates.record('video-frames', 1, time.monotonic() - began)
             self.postponed.pop(ident, None)
             with closing(self.uploads.connect()) as db, db:
                 if not db.execute("UPDATE video_files SET details=? WHERE id=? AND status='processing'", (json.dumps(details), ident)).rowcount:
@@ -739,6 +742,31 @@ class Videos:
             db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', (status, json.dumps({**details, **more}), ident))
         if status in ('duplicate', 'removed'):
             self.remove_files(ident)
+
+    # --- how far it is ---------------------------------------------------------------------------------------------
+
+    def progress(self, db, run=None):
+        """The stage `video` of `import_queue.processing_status`, as (stage, seconds left or None), or None without videos.
+        For one run it counts its own videos. For the whole album it counts the imports that still have work."""
+        if run is None:
+            rows = db.execute("""SELECT id,status,details FROM video_files WHERE status!='receiving'
+                AND batch IN (SELECT batch FROM video_files WHERE status IN ('received','queued','processing'))""").fetchall()
+        else:
+            rows = db.execute("SELECT f.id,f.status,f.details FROM import_dispatch d JOIN video_files f ON f.batch=d.batch WHERE d.run=?", (run,)).fetchall()
+        if not rows:
+            return None
+        left = [(ident, status, json.loads(details)) for ident, status, details in rows if status in WAITING]
+        stage = {'module': 'video', 'total': len(rows), 'done': len(rows) - len(left),
+                 'active': any(status in ('received', 'processing') for _, status, _ in left), 'failed': False}
+        copy = frames = 0                   # seconds of video to convert, and pictures to check
+        for ident, _, details in left:
+            seconds, look = details.get('seconds'), details.get('look')
+            if not seconds or self.postponed.get(ident, (0, 0))[1] > time.monotonic():
+                return stage, None          # nobody knows how long it is, or how long it waits
+            copy += 0 if details.get('made') else seconds
+            frames += len(look['times']) - look['next'] if look else min(video_frames.MOST, math.ceil(seconds / video_frames.EVERY))
+        return stage, self.uploads.processing_rates.estimate([{'module': 'video-copy', 'total': copy, 'done': 0},
+                                                              {'module': 'video-frames', 'total': frames, 'done': 0}])
 
     # --- what pages get ----------------------------------------------------------------------------------------------
 

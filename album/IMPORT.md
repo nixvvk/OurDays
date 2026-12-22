@@ -163,7 +163,7 @@ When `GET /api/import/info` advertises `backgroundImport: true`, one press of Se
 3. All status calls are JSON POSTs to `/api/import/runs/status`. After a lost acknowledgement ask with `{"run":"…","batch":"…"}`. The response gives the accepted count or zero. After sending all batches, use `{"run":"…","seal":601}` with the actual number of submitted files. The server checks the count and closes the run to further batches. Repeating the same seal is safe. Only now tell the sender they can close the app. No run is needed when nothing was transferred.
 4. Ask with `{"run":"…"}` for `state` (`receiving`, `processing`, `complete` or `attention`), `total`, `checked`, `added`, `alreadyInAlbum`, `waiting`, `failed`, `blocked`, `started`, `finished` and `secondsRemaining`. Times are Unix seconds. The estimate can be null and covers checks only. The final four outcome counts add up to `total` on completion. Fetch individual receipts from the usual batch route if needed.
 
-If `processingProgress` is true, send `includeProcessing: true` on the run status request (without `batch`). The file receipt is unchanged. Once its state is `complete`, the reply also contains `processing` with `state` (`processing`, `attention` or `complete`), `stages` and `secondsRemaining`. Continue polling until this second state is complete. An attention result needs administrator help. Do not send files again. Each stage reports `module`, `done`, `total`, `active` and `failed` for work on files from this run only. Manual decisions do not keep a run open. Estimated seconds use recent measured time per item per stage and can be null during warm-up or a pause. They exclude unrelated jobs that may share the worker.
+If `processingProgress` is true, send `includeProcessing: true` on the run status request (without `batch`). The file receipt is unchanged. Once its state is `complete`, the reply also contains `processing` with `state` (`processing`, `attention` or `complete`), `stages` and `secondsRemaining`. Continue polling until this second state is complete. An attention result needs administrator help. Do not send files again. A run with videos looks different while it is still `processing`: see "The progress of a run with videos". Each stage reports `module`, `done`, `total`, `active` and `failed` for work on files from this run only. Manual decisions do not keep a run open. Estimated seconds use recent measured time per item per stage and can be null during warm-up or a pause. They exclude unrelated jobs that may share the worker.
 
 The server continues across restarts without a connected sender. It checks every file using the same rules as interactive finish, including private holds and document checks. An interrupted finish can be replayed. Repeated placement failures produce `attention`, never false success. Check the server configuration and family mappings, then restart the service to retry blocked placement. A sender who stops before sealing may already have approved earlier batches. Resume with the same selection to close the run.
 
@@ -186,7 +186,7 @@ Homes and distances come from the family settings, stored in the service with `s
 
 ## Videos
 
-**Built, but not announced yet.** The album refuses all of this with code `off` until an administrator can review the videos that the album holds. An app sends videos only when `GET /api/import/info` has the field `video`. An older album refuses unknown fields.
+**Built, but not announced yet.** The album refuses all of this with code `off` until it can place a video into an event. An app sends videos only when `GET /api/import/info` has the field `video`. An older album refuses unknown fields.
 
 ```json
 "video": {"version": 1, "maxBytes": 4294967296, "maxBatch": 20, "chunkBytes": 8388608,
@@ -264,6 +264,23 @@ The code of an `error`:
 - `format`: not a MOV or MP4 video of at least half a second. `unreadable`: the video is damaged. `failed`: three tries to make its copy did not work on this computer, which can be too slow or have too little memory. The app does not send these files again by itself.
 
 Finish and the background queue take the same request as for photos, and the list keeps the name `photos`. Both answer `400` while a video of the batch is still `receiving`. Finish also waits for the checks. The queue takes the batch as soon as every video has arrived and finishes it after the checks. A batch that was finished or queued takes no more videos.
+
+### The progress of a run with videos
+
+Preparing and checking a video can take longer than the video itself. So a status request with `includeProcessing: true` gets `processing` for a run with videos also while the run itself is `processing`, and not only when it is `complete`. **Only a run with at least one video looks like this.** A run of photos answers as before.
+
+```json
+{"state": "processing", "total": 2, "checked": 1, "added": 0, "alreadyInAlbum": 0, "waiting": 0, "failed": 0, "blocked": 0,
+ "started": 1782000000, "finished": 0, "secondsRemaining": null,
+ "processing": {"state": "processing", "secondsRemaining": 340,
+                "stages": [{"module": "video", "total": 2, "done": 1, "active": true, "failed": false}]}}
+```
+
+- The stage `video` comes first and counts videos. `done` are those with a result, also a held, refused or duplicate one. The result of each is in the batch.
+- `failed` is always `false` for this stage. A video that cannot be used counts as `failed` in the run.
+- `secondsRemaining` of `processing` comes from the length of the videos and the measured speed of this computer. It is `null` until the album has measured both steps, while a check does not work, and when the app did not send `seconds`. The one of the run itself is `null` while videos are being checked.
+- `done` can equal `total` while the run is still `processing`: then the album places the batch. Ask until both states are `complete`.
+- An app that sends videos must know the stage `video`. An app that does not send them never gets it.
 
 ### Give up
 
