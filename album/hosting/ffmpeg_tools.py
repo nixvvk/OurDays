@@ -14,11 +14,11 @@ import time
 from pathlib import Path
 
 # Folders a background service may not have on its PATH. Homebrew keeps ffmpeg-full, the build with the HDR filters,
-# out of PATH on purpose.
+# out of PATH on purpose. On Windows only folders of this account: any account may create a folder in the root of the
+# drive or in ProgramData, and a program put there must not run with the album's rights.
 if os.name == 'nt':
     USUAL = tuple(str(Path(os.environ[base], *rest)) for base, *rest in (
-        ('LOCALAPPDATA', 'Microsoft', 'WinGet', 'Links'), ('ProgramData', 'chocolatey', 'bin'),
-        ('USERPROFILE', 'scoop', 'shims'), ('SystemDrive', os.sep, 'ffmpeg', 'bin')) if os.environ.get(base))
+        ('LOCALAPPDATA', 'Microsoft', 'WinGet', 'Links'), ('USERPROFILE', 'scoop', 'shims')) if os.environ.get(base))
 else:
     USUAL = ('/opt/homebrew/bin', '/usr/local/bin', '/usr/bin',
              '/opt/homebrew/opt/ffmpeg-full/bin', '/usr/local/opt/ffmpeg-full/bin')
