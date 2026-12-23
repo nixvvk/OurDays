@@ -93,9 +93,18 @@ def make_test_certs(folder, host):
     srv_key, srv_csr, srv_crt = folder / "privkey.pem", folder / "server.csr", folder / "server.crt"
     fullchain = folder / "fullchain.pem"
     ext = folder / "ext.cnf"
-    ext.write_text(f"subjectAltName=DNS:{host}\nextendedKeyUsage=serverAuth\n", encoding="utf-8")
+    ext.write_text(
+        f"basicConstraints=CA:FALSE\n"
+        f"keyUsage=critical,digitalSignature,keyEncipherment\n"
+        f"extendedKeyUsage=serverAuth\n"
+        f"subjectAltName=DNS:{host}\n",
+        encoding="utf-8",
+    )
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
-                    "-subj", "/CN=OurDays Test CA", "-keyout", str(ca_key), "-out", str(ca_crt)],
+                    "-subj", "/CN=OurDays Test CA",
+                    "-addext", "basicConstraints=critical,CA:TRUE",
+                    "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+                    "-keyout", str(ca_key), "-out", str(ca_crt)],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     subprocess.run(["openssl", "req", "-newkey", "rsa:2048", "-nodes",
                     "-subj", f"/CN={host}", "-keyout", str(srv_key), "-out", str(srv_csr)],
