@@ -68,7 +68,9 @@ a second computer before importing a large library. Keep your originals.
   videos by itself when switched on for a person. On slower cores, one
   minute of 1080p takes about 1.5 to 2.5 minutes in total (still not
   measured on a small computer), and FFmpeg without HDR filters produces
-  paler HDR colours. Similar-photo stacks, rotation, document and privacy
+  paler HDR colours. Measured peak memory is about 1,400 MB for the album
+  with all its programs, or about 2,100 MB while checking photos at the
+  same time. Similar-photo stacks, rotation, document and privacy
   rechecks, and printing leave videos out. On Mac, a video edited after
   import is not sent again. On Windows, plain-folder tags are for photos
   only, and an unfinished photo import finishes before videos start.
@@ -173,7 +175,9 @@ Our Days · Обмеження попередньої версії
   сам додавати імена й у відео, коли це ввімкнено для людини. На
   повільніших ядрах хвилина відео 1080p займає загалом близько 1,5–2,5
   хвилини (на малому комп’ютері ще не вимірювали), а без фільтрів HDR
-  кольори HDR-відео блідіші. Стоси схожих фото, поворот, повторні
+  кольори HDR-відео блідіші. Виміряний пік пам’яті — близько 1 400 МБ для
+  альбому з усіма його програмами або близько 2 100 МБ, коли одночасно
+  перевіряються фото. Стоси схожих фото, поворот, повторні
   перевірки документів і приватності та друк оминають відео. На Mac
   змінене після імпорту відео не надсилається знову. На Windows ручні
   позначки в папці лише для фото, а відео йдуть після імпорту фото.
