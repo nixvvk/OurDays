@@ -72,10 +72,10 @@ class TwoAlbumsCookieTests(unittest.TestCase):
         return srv
 
     @staticmethod
-    def call(srv, method, path, payload=None, cookies=None):
+    def call(srv, method, path, payload=None, cookies=None, extra_headers=None):
         con = http.client.HTTPConnection('127.0.0.1', srv.server_port, timeout=10)
         try:
-            headers = {}
+            headers = dict(extra_headers or {})
             if cookies:
                 headers['Cookie'] = '; '.join(f'{k}={v}' for k, v in cookies.items())
             body = None
@@ -149,7 +149,8 @@ class TwoAlbumsCookieTests(unittest.TestCase):
         srv = self.start_album('legacy')
         code = srv.admin.setup.make()
         st, hdrs, _ = self.call(srv, 'POST', '/api/admin/setup',
-                                {'code': code, 'name': 'Anna', 'password': 'first made-up pass'})
+                                {'code': code, 'name': 'Anna', 'password': 'first made-up pass'},
+                                extra_headers={'Origin': f'http://127.0.0.1:{srv.server_port}'})
         self.assertEqual(st, 200)
         setup_pairs = dict(h.split(';', 1)[0].split('=', 1) for h in hdrs)
         self.assertEqual(set(setup_pairs), {srv.admin_cookie, 'album_admin'})
