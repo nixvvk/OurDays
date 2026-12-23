@@ -151,7 +151,14 @@ jobs:
                 [xml]$xml = Get-Content $wackReport
                 Write-Host "WACK OVERALL_RESULT=$($xml.REPORT.OVERALL_RESULT)"
                 foreach ($t in $xml.SelectNodes('//TEST')) {
-                  Write-Host "  WACK TEST [$($t.RESULT)] $($t.NAME)"
+                  $res = $t.SelectSingleNode('RESULT').InnerText.Trim()
+                  Write-Host "  WACK TEST [$res] $($t.NAME)"
+                  if ($res -ne 'PASS') {
+                    foreach ($m in $t.SelectNodes('.//MESSAGE')) {
+                      $txt = $m.GetAttribute('TEXT')
+                      if ($txt) { Write-Host "    -> $txt" }
+                    }
+                  }
                 }
               }
               if ($wackRc -ne 0) { throw "WACK failed with exit code $wackRc" }
