@@ -183,6 +183,7 @@ internal static partial class DesktopUiCheck
         Directory.CreateDirectory(mixed);
         File.WriteAllBytes(Path.Combine(mixed, "p1.jpg"), MinimalJpeg);
         File.WriteAllBytes(Path.Combine(mixed, "v1.mov"), VideoChecks.Clip(41, 30_000));
+        File.WriteAllBytes(Path.Combine(mixed, "VID-20260101-WA0001.mov"), VideoChecks.Clip(42, 30_000));      // taken out by its app
         foreach (bool uk in new[] { false, true })
         {
             var (videos, photos) = VideoChoiceChecks.Albums(background: !uk);

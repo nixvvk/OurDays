@@ -160,7 +160,7 @@ public sealed partial class AlbumClient
             var items = Items(chosen);
             var (known, refused) = await Known(items).ConfigureAwait(false);
             var ready = items.Where(i => !known.Contains(i.Id) && !refused.Contains(i.Id)).Select(i => i.Choice.Photo).ToArray();
-            return new(ready.Length, ready.Sum(v => v.Seconds ?? 0), ready.Sum(v => v.Bytes), known.Count, refused.Except(known).Count());
+            return new(ready.Length, ready.Sum(v => v.Seconds ?? 0), ready.Sum(v => v.Bytes), known.Count, refused.Except(known).Count()) { Items = ready };
         }
 
         // Ask the album which of these it had before. An earlier edit is not sent either: it would become a second video.

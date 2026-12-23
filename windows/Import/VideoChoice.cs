@@ -44,7 +44,10 @@ public sealed record VideoChoice(Selection Review, int Long, int NoLength = 0)
 }
 
 // What a send would do. Ready does not hold the videos that the album had before or refused for good.
-public sealed record VideoPreview(int Ready, double Seconds, long Bytes, int Known, int Refused);
+public sealed record VideoPreview(int Ready, double Seconds, long Bytes, int Known, int Refused)
+{
+    public Photo[] Items { get; init; } = [];       // the ones that are ready
+}
 
 public sealed record ImportOutcome(SendOutcome? Photos, VideoOutcome? Videos);
 

@@ -47,7 +47,10 @@ extension PHAssetResource: VideoResourceWriter {
 
 enum AppleVideos {
     private static func currentResource(_ asset: PHAsset) -> PHAssetResource? {
-        let resources = PHAssetResource.assetResources(for: asset)
+        currentResource(asset, PHAssetResource.assetResources(for: asset))
+    }
+
+    private static func currentResource(_ asset: PHAsset, _ resources: [PHAssetResource]) -> PHAssetResource? {
         if let edited = resources.first(where: { $0.type == .fullSizeVideo }) { return edited }
         guard !asset.hasAdjustments, !asset.mediaSubtypes.contains(.videoHighFrameRate) else { return nil }
         return resources.first { $0.type == .video }
@@ -141,9 +144,12 @@ enum AppleVideos {
                   let revision = asset.modificationDate ?? asset.creationDate else { continue }
             let (bytes, cloud) = await inspect(asset)
             let location = asset.location.map { "\($0.coordinate.latitude),\($0.coordinate.longitude)" }
+            let resources = PHAssetResource.assetResources(for: asset)
+            // An edited video has a file with a name from Photos. The original keeps the name that it came with.
+            let app = resources.first { $0.type == .video }.flatMap { VideoApp.named($0.originalFilename) }
             clips.append(Clip(id: asset.localIdentifier, revision: revision, taken: asset.creationDate,
                               seconds: asset.duration, bytes: bytes, cloud: cloud, location: location,
-                              format: format(currentResource(asset))))
+                              format: format(currentResource(asset, resources)), app: app))
         }
         try Task.checkCancellation()
         try checkLibrary(clips.map(\.sourceID), package: package)

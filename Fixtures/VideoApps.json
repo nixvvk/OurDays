@@ -1,0 +1,21 @@
+{
+  "note": "Which app gave a video its file name. Used by the checks of the Mac app and the Windows app. A null means that the name does not say.",
+  "names": [
+    {"name": "VID-20260101-WA0001.mp4", "app": "WhatsApp"},
+    {"name": "vid-20260101-wa0012.MP4", "app": "WhatsApp"},
+    {"name": "VID-20260101-WA0001(1).mp4", "app": "WhatsApp"},
+    {"name": "VID-20260101-WA0001-edited.mp4", "app": "WhatsApp"},
+    {"name": "WhatsApp Video 2026-01-01 at 10.15.00.mp4", "app": "WhatsApp"},
+    {"name": "WhatsApp-Video 2026-01-01.mov", "app": "WhatsApp"},
+    {"name": "Відео WhatsApp 2026-01-01 о 10.15.00.mp4", "app": "WhatsApp"},
+    {"name": "VID_20260101_101500.mp4", "app": null},
+    {"name": "VID-20260101-101500.mp4", "app": null},
+    {"name": "VID-20260101-WALTZ.mp4", "app": null},
+    {"name": "IMG-20260101-WA0001.mp4", "app": null},
+    {"name": "Our WhatsApp story.mov", "app": null},
+    {"name": "NotWhatsApp 2026-01-01.mov", "app": null},
+    {"name": "IMG_0012.MOV", "app": null},
+    {"name": "seaside.m4v", "app": null},
+    {"name": "", "app": null}
+  ]
+}

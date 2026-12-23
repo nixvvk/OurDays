@@ -635,7 +635,8 @@ public sealed class Selection
             IncludeUnlabelled,
             existing?.Delivery,
             Minimum,
-            existing?.Media);
+            existing?.Media,
+            existing?.LeftOutApps);
     }
 
     public void RestoreFrom(SavedAlbumState saved)

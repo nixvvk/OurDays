@@ -175,7 +175,7 @@ public partial class MainWindow
             Feedback.Text = Strings.T("Checking previous imports…", "Перевіряємо попередні імпорти…");
             videoChoice = VideoChoice.Make(selection!, videoLibrary!, videoOffer!.Limits!, LongVideosCheck.IsChecked == true);
             var waiting = new Progress<VideoProgress>(p => { if (active != null) ShowVideoProgress(p); });
-            videoPreview = await client.PreviewVideos(videoChoice.Review, ProfileKey(), store, waiting, stop);
+            offeredVideos = videoPreview = await client.PreviewVideos(videoChoice.Review, ProfileKey(), store, waiting, stop);
             ShowStep(4);
         });
         if (step == 4) Next.IsEnabled = CanSend();
@@ -193,6 +193,7 @@ public partial class MainWindow
         VideoPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         VideoBar.Visibility = Visibility.Collapsed;
         if (!show) return;
+        ShowVideoApps();
         var (preview, choice, limits) = (videoPreview!, videoChoice!, videoOffer!.Limits!);
         VideoHeading.Text = Strings.T("Video preview", "Перегляд відео");
         int minutes = (int)Math.Ceiling(preview.Seconds / 60);
@@ -207,6 +208,8 @@ public partial class MainWindow
         int ruled = choice.Review.Library.Photos.Count - choice.Review.Count - choice.Long - choice.NoLength - early - unusable - unclear;
         if (early > 0) lines.Add(Strings.T($"Before the start date, or without a sure date: {early:N0}", $"До початкової дати або без певної дати: {early:N0}"));
         if (ruled > 0) lines.Add(Strings.T($"Left out by your rules: {ruled:N0}", $"Не додано за вашими правилами: {ruled:N0}"));
+        if (offeredVideos!.Ready > preview.Ready)
+            lines.Add(Strings.T($"Left out by app: {offeredVideos.Ready - preview.Ready:N0}", $"Не додано через програму: {offeredVideos.Ready - preview.Ready:N0}"));
         if (choice.NoLength > 0) lines.Add(Strings.T($"Videos left out, because their length is not known: {choice.NoLength:N0}. To send them, include videos longer than 10 minutes.",
             $"Відео, які не додано, бо їхня тривалість невідома: {choice.NoLength:N0}. Щоб надіслати їх, додайте відео довші за 10 хвилин."));
         if (unclear > 0) lines.Add(Strings.T($"Videos left out, because Google sent no clear details: {unclear:N0}", $"Відео, які не додано, бо дані про них від Google неоднозначні: {unclear:N0}"));
@@ -249,7 +252,8 @@ public partial class MainWindow
     {
         if (demo != null) return await demo.Send(selection!, progress, stop);
         bool videos = VideosReady && videoPreview is { Ready: > 0 };
-        importRun ??= new ImportRun(VideosOnly || (videos && selection!.Count == 0) ? null : selection, videos ? videoChoice!.Review : null, ProfileKey(), store);
+        VideoAppList.IsEnabled = false;         // a run keeps to what was chosen before it began
+        importRun ??= new ImportRun(VideosOnly || (videos && selection!.Count == 0) ? null : selection, videos ? VideosToSend() : null, ProfileKey(), store);
         var videoProgress = new Progress<VideoProgress>(p => { if (active != null && !finished) ShowVideoProgress(p); });
         try { return await importRun.Send(client, progress, videoProgress, runProgress, stop, preMatched, disputed); }
         catch (OperationCanceledException) when (videos && stop.IsCancellationRequested && !handedOffDuringSend)
