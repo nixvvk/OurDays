@@ -3,7 +3,7 @@ title: Data model of the album service
 summary: The SQLite tables, JSON shapes, folders, upload statuses and settings keys that the album service creates and uses.
 type: reference
 audience: [developer, agent]
-sources: [album/hosting/library_names.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/hosting/cover_evidence.py, album/hosting/cover_rounds.py, album/hosting/document_scores.py, album/hosting/face_audit.py, album/hosting/filter_audit.py, album/hosting/forget.py, album/hosting/forget_history.py, album/hosting/import_queue.py, album/hosting/import_update.py, album/hosting/other_faces.py, album/hosting/people_generation.py, album/hosting/people_live.py, album/hosting/people_worker.py, album/hosting/photo_turns.py, album/hosting/processing.py, album/hosting/training.py, album/hosting/training_journal.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/test_admin.py, album/test_admin_review.py, album/test_admin_inbox.py, album/test_admin_db.py, album/test_uploads.py]
+sources: [album/hosting/library_names.py, album/hosting/own_adds.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/hosting/cover_evidence.py, album/hosting/cover_rounds.py, album/hosting/document_scores.py, album/hosting/face_audit.py, album/hosting/filter_audit.py, album/hosting/forget.py, album/hosting/forget_history.py, album/hosting/import_queue.py, album/hosting/import_update.py, album/hosting/other_faces.py, album/hosting/people_generation.py, album/hosting/people_live.py, album/hosting/people_worker.py, album/hosting/photo_turns.py, album/hosting/processing.py, album/hosting/training.py, album/hosting/training_journal.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/test_admin.py, album/test_admin_review.py, album/test_admin_inbox.py, album/test_admin_db.py, album/test_uploads.py]
 verified: bdb664e
 ---
 
@@ -316,6 +316,8 @@ At read time `UploadStore.events` merges the archive events, the `upload_events`
 ### Upload file payload (`upload_files.payload`)
 
 After checking, the JSON holds: `date`, `dateFrom`, `lat`, `lon`, `placeFrom`, `people`, `selections`, `width`, `height`, `fingerprint` (`hash`, `rgb`, `ratio`, `pixels`), `src`, `preview`, `thumb`, `document` (`suspected`, `reason`, `screenshot`), `similar` (up to three look-alikes: `id`, `src`, `eventId`, `date`, `batch`), `privacy` (`clear`, `hold`, `unavailable`; only with the privacy check), `seriesHint`, `renditions` (ids of verified re-saves), `original` (the file type kept: `jpg`, `png`, `heic` or `webp`), and for a refused file `reason`, `duplicateOf`, `duplicateBatch`, `removedAs`. Later steps add `members`, `pet`, and `held` (`as` the earlier status, `batch`, `behind`, `manual`).
+
+A photo that the album adds by itself gets `ownStep`: `at` (the time) and `log` (the last `admin_log` id at that time, to see whether somebody has worked on it since). When it goes back to Sort imports, `sentBack: true` replaces it, and only a person can add the photo again. Import apps see neither field.
 
 When an administrator adds a waiting photo, `suggestedNames` lists the member IDs that the page had filled in from the album's own suggestion. Names given by a person are not in it. Recognition takes no examples from such a photo, except faces confirmed in Confirm people, and it asks no exam question about it. Undo removes the list.
 

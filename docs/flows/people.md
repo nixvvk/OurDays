@@ -3,7 +3,7 @@ title: People flow
 summary: How a name in a photo library becomes a confirmed name in the album, through import tags, suggestions, confirm, reject, "Find a relative" and undo, and which source of a name wins.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/library_names.py, album/hosting/people_input.py, album/hosting/people_worker.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/recognition/README.md, album/recognition/indexer.py, album/IMPORT.md, album/dist/admin.html, album/dist/admin.js, album/dist/family-filter.js, album/test_admin_people.py, album/test_admin_naming.py]
+sources: [album/hosting/library_names.py, album/hosting/own_adds.py, album/hosting/people_input.py, album/hosting/people_worker.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/recognition/README.md, album/recognition/indexer.py, album/IMPORT.md, album/dist/admin.html, album/dist/admin.js, album/dist/family-filter.js, album/test_admin_people.py, album/test_admin_naming.py]
 verified: f4e97d8
 ---
 
@@ -85,7 +85,15 @@ A waiting photo goes into the album without a question only when all of this is 
 
 All other photos keep waiting. A face without a name can be a person you want to keep out.
 
-One wrong name pauses the person, and so does a "No" in a blind check. If automatic naming was off for a person before this test existed, it stays off. New names start again only when an administrator turns automatic naming on. If a later test fails, new names stop at once and the names on photos stay. They start again when a test with a quarter more occasions passes. A name that you accepted from a suggestion of the album is not used as an example or in the test.
+One wrong name pauses the person, and so does a "No" in a blind check. If automatic naming was off for a person before this test existed, it stays off. New names start again only when an administrator turns automatic naming on. If a later test fails, new names stop at once and the names on photos stay. They start again when a test with a quarter more occasions passes. A new index can also end the permission of a passed blind check. The page then says that automatic naming is off, and an administrator turns it on again. A name that you accepted from a suggestion of the album is not used as an example or in the test.
+
+### Photos the album added by itself
+
+**Sort imports** lists them under **Photos the album added by itself**, newest first, with date, event and names. **Back to Sort imports** takes a photo out of the album again. It leaves its event, loses the names the album gave it and waits. The album never adds it by itself a second time, not even after you confirm a face on it. Only an administrator can add it.
+
+When you say "This isn't Ben" on such a photo, it also goes back, even if another name on it is right. A person then looks at the whole photo. Automatic naming pauses for Ben, and the answer leads to the other photos the album added because of his name. They stay until you send them back. **Undo** gives the permission back, but the photo keeps waiting with the name filled in.
+
+A photo that somebody has worked on since stays in the album: it was edited, dated, hidden, put into a series or got a confirmed face. The page says so.
 
 ### Forget a person
 

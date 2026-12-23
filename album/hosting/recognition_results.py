@@ -8,12 +8,13 @@ import hashlib
 import json
 import secrets
 import time
-from contextlib import closing
+from contextlib import closing, nullcontext
 
 try:
-    from . import library_names, stills, video_names, video_people
+    from . import library_names, own_adds, stills, video_names, video_people
 except ImportError:
     import library_names
+    import own_adds
     import stills
     import video_names
     import video_people
@@ -121,7 +122,8 @@ def audits(admin):
         out[row['member']] = dict(state=a.get('state', 'none'), required=a.get('planned', 0), checked=a.get('checked', 0),
                                   planned=a.get('planned', 0), remaining=a.get('remaining', 0),
                                   paused='correction' if a.get('state') == 'paused' else None,
-                                  enabled=bool(row.get('enabled')))
+                                  enabled=bool(row.get('enabled')),
+                                  library=(row.get('library') or {}).get('state', 'none'))
     return out
 
 
@@ -195,6 +197,7 @@ def detail(admin, member, view, offset=0, limit=48):
         faces = faces_for(db, member, view)
         visible = shown(admin, db)
         films, by_hand = video_people.origins(db), video_names.by_hand(db)
+        own = own_adds.steps(db) if view != 'tagged' else {}
     # Filter before paging, so a hidden or private photo never leaves a hole or shows through the total.
     rows = sorted((visible[p] for p in chosen if p in visible), key=lambda r: (str(r[1].get('date', '')), r[1]['id']), reverse=True)
     out = []
@@ -207,7 +210,7 @@ def detail(admin, member, view, offset=0, limit=48):
                         crop=f'/api/admin/people/{face}/crop' if face is not None and view != 'tagged' else None,
                         date=str(photo.get('date', '')), datePrecision=photo.get('datePrecision', ''),
                         dateFrom=photo.get('dateFrom', ''), place=place_of(event, photo),
-                        event=event.get('title', ''),
+                        event=event.get('title', ''), **(dict(own=True) if photo['id'] in own else {}),
                         **({} if stills.is_still(photo) else dict(media='video', seconds=photo.get('seconds', 0),
                                                                   play=f"/api/admin/upload-media/{photo['id'].removeprefix('upload-')}/play"))))
     return dict(revision=rev, member=member, view=view, total=len(rows), offset=offset, limit=limit, photos=out)
@@ -231,7 +234,8 @@ def plain(value):
 
 def not_this(admin, member, body, stamp):
     """Remove this member's name from one photo. Confirmed faces go back to "Later" and the album learns the refusal.
-    A name the album found is removed and that person's automatic names pause until a new accuracy check."""
+    A name the album found is removed and that person's automatic names pause until a new accuracy check. A photo that
+    the album added by itself then waits in Sort imports again (own_adds)."""
     if not isinstance(body, dict) or set(body) - {'photo', 'face', 'view', 'revision'}:
         raise ValueError('Invalid request')
     view, photo, face = body.get('view'), body.get('photo'), body.get('face')
@@ -248,12 +252,15 @@ def not_this(admin, member, body, stamp):
     except ImportError:
         import face_audit
     actor = getattr(admin.actor, 'name', '') or ''
-    with closing(admin.store.connect()) as db, db:
+    uploads = getattr(admin.store, 'uploads', None)
+    with uploads.lock if uploads else nullcontext(), closing(admin.store.connect()) as db, db:
         migrate(db)
+        visible = shown(admin, db).keys() if own_adds.steps(db) else set()
         db.execute('BEGIN IMMEDIATE')
         if body.get('revision') != revision(db):
             raise FileExistsError
         before = snapshot(db, member, face)
+        own, stay = own_adds.candidates(db, {photo}, visible)
         batch = int(time.time() * 1000)
         if view == 'confirmed':
             row = before['choice']
@@ -267,6 +274,7 @@ def not_this(admin, member, body, stamp):
             if not row or row[1] != photo or row[2] != member:
                 raise FileExistsError
             face_audit.remove(db, member, face)
+        moved, hashes = own_adds.after_removal(uploads, db, member, own, stay, visible)
         after = snapshot(db, member, face)
         # Keep only the control flags this correction changed, not every row of the person.
         old, new = {r[0]: r for r in before['system']}, {r[0]: r for r in after['system']}
@@ -283,7 +291,9 @@ def not_this(admin, member, body, stamp):
         audit = next(({'state': s, 'enabled': bool(e)} for r, s, e in sorted(after['audit'], key=lambda r: r[0] == library_names.RULE) if not r.startswith('previous:')), None)
     admin.cache_key = None
     admin.people.queue_key = None
-    return dict(removed=1, batch=token, paused=paused, audit=audit)
+    if moved['sentBack']:
+        own_adds.refresh(admin, hashes)
+    return dict(removed=1, batch=token, paused=paused, audit=audit, **moved)
 
 
 def undo(admin, body, stamp):
@@ -293,7 +303,7 @@ def undo(admin, body, stamp):
     with closing(admin.store.connect()) as db, db:
         migrate(db)
         db.execute('BEGIN IMMEDIATE')
-        saved = db.execute('SELECT member,face,before,after FROM recognition_undo WHERE batch=? AND at>=?',
+        saved = db.execute('SELECT member,face,before,after,photo FROM recognition_undo WHERE batch=? AND at>=?',
                            (token, time.time() - KEEP_UNDO)).fetchone()
         if not saved:
             raise FileExistsError
@@ -310,7 +320,8 @@ def undo(admin, body, stamp):
         db.execute('DELETE FROM person_rejected WHERE face=? AND member=?', (face, member))
         if before['rejected']:
             db.execute('INSERT INTO person_rejected VALUES(?,?,?)', before['rejected'])
-        if before['systemRow'] and not after['systemRow']:
+        # A photo that went back to Sort imports stays there. The name is suggested again on its card.
+        if before['systemRow'] and not after['systemRow'] and not own_adds.waits(db, saved[4]):
             db.execute('INSERT INTO person_system VALUES(?,?,?,?,?,?)', before['systemRow'])
         db.executemany('UPDATE person_system SET control=? WHERE face=?', [(c, f) for f, _, c in before['system']])
         db.executemany('UPDATE person_audit SET state=?,enabled=? WHERE member=? AND rule=?',

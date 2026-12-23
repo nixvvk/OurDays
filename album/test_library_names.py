@@ -152,8 +152,10 @@ class WaitingPhotoTests(AdminBase):
   done=results.not_this(self.admin,'ben',dict(photo=self.key,face=str(face),view='found',revision=current()),'2026-01-01')
   self.assertTrue(done['paused']);self.assertEqual((self.system(),self.shown()),([],set()))
   with opened(self.admin.store.db) as db:self.assertEqual(names.allowed(db),set())
+  # The photo came in because of this name, so it waits again (test_own_adds). Undo gives the permission back, not the place.
   results.undo(self.admin,dict(batch=done['batch']),'2026-01-01')
-  self.assertEqual(self.system(),[(self.key,'ben',RULE)]);self.assertEqual(len(self.shown()),1)
+  self.assertEqual((self.system(),self.shown()),([],set()))
+  with opened(self.admin.store.db) as db:self.assertEqual(names.allowed(db),{'ben'})
  def test_every_face_needs_a_sure_name(self):
   self.waiting(exams={'ben':exam(),'anna':exam(passed=False)});face=self.add_face()
   self.assertFalse(self.place());self.assertNotIn(self.key,self.admin.album_index())

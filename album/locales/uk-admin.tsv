@@ -387,7 +387,7 @@ No names yet. Start with a short round.	Імен поки немає. Почні
 Review pet groups	Переглянути групи тварин
 Results unavailable	Результати недоступні
 No photos in this list.	У цьому списку немає фото.
-Correcting an automatic name can pause all automatic names for this person until another accuracy test. Other photos stay in the album.	Якщо виправити автоматичну позначку, усі автоматичні позначки цієї людини можуть зникнути до нового тесту точності. Фото залишаться в альбомі.
+Correcting an automatic name can pause all automatic names for this person until another accuracy test. Other photos stay in the album.	Якщо виправити автоматичну позначку, усі автоматичні позначки цієї людини можуть зникнути до нового тесту точності. Інші фото залишаться в альбомі.
 Only this name will be removed. The photo stays in the album.	Буде знято лише цю позначку. Фото залишиться в альбомі.
 Undo	Скасувати
 Back to admin	До панелі керування
@@ -1885,3 +1885,19 @@ Faces without a sure name	Обличчя без певного імені
 Select photos with suggested names (	Вибрати фото із запропонованими іменами (
 Photos with names suggested by the album	Фото з іменами, які запропонував альбом
 Check these names before you add the photos.	Перевірте ці імена, перш ніж додавати фото.
+Photos the album added because of this name	Фото, які альбом додав через це ім’я
+No name left	Імен не залишилося
+Back to Sort imports	Повернути до розбору імпорту
+Somebody has worked on this photo since. It stays in the album.	Відтоді хтось уже працював із цим фото. Воно лишається в альбомі.
+Photos the album added by itself	Фото, які альбом додав сам
+The album was sure of every face on them. If one does not belong in the album, send it back.	Альбом був певен щодо кожного обличчя на них. Якщо якесь фото не має бути в альбомі, поверніть його.
+Show all people	Показати всіх людей
+Close the list	Закрити список
+Show the photos	Показати фото
+The photo waits in Sort imports again.	Фото знову чекає в розділі «Розібрати імпорт».
+Somebody has worked on this photo, so it stays in the album.	Хтось уже працював із цим фото, тому воно лишається в альбомі.
+Only this name will be removed.	Буде знято лише це ім’я.
+The album added this photo by itself, so it goes back to Sort imports. If somebody has worked on it since, it stays.	Альбом додав це фото сам, тому воно повернеться до розділу «Розібрати імпорт». Якщо хтось відтоді працював із ним, воно залишиться.
+Automatic naming is off. Somebody turned it off, or it ended when the album read the faces again.	Автоназивання вимкнено. Його хтось вимкнув, або воно припинилося, коли альбом заново прочитав обличчя.
+Photos that wait in Sort imports again	Фото, що знову чекають у розділі «Розібрати імпорт»
+Check accuracy and automatic naming	Перевірити точність і автоназивання

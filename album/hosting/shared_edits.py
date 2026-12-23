@@ -4742,7 +4742,7 @@ class Handler(BaseHTTPRequestHandler):
     off=payload.get('offset',0) if method=='POST' else parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
     if not re.fullmatch('[0-9]{1,7}',str(off)):raise ValueError('Invalid request')
     return self.reply(200,admin.cover_review(payload if method=='POST' else None,int(off)),robots)
-   automatic=re.fullmatch(r'/api/admin/people/auto-name(?:/(audit|toggle|check|remove|forget|recover))?',path)
+   automatic=re.fullmatch(r'/api/admin/people/auto-name(?:/(audit|toggle|check|remove|forget|recover|added|back))?',path)
    if path.startswith('/api/admin/people') and getattr(admin.store,'recognition_block',None) and not automatic:
     raise FileExistsError
    if path=='/api/admin/people/videos' and method in ('GET','POST'):
@@ -4753,12 +4753,12 @@ class Handler(BaseHTTPRequestHandler):
     try:from . import auto_name
     except ImportError:import auto_name
     action=automatic[1] or ''
-    if method=='GET' and action in ('','check','forget'):
+    if method=='GET' and action in ('','check','forget','added'):
      query=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
      member=query.get('member',[''])[0]
      offsets=query.get('offset',['0'])
      if (len(offsets)!=1 or not re.fullmatch('[0-9]{1,9}',offsets[0]) or len(query.get('member',[]))>1
-         or ('offset' in query and (action or not member))):
+         or ('offset' in query and action!='added' and (action or not member))):
       raise ValueError('Invalid request')
      return self.reply(200,auto_name.request(admin,action,member,offset=int(offsets[0])),robots)
     if method=='POST' and action:

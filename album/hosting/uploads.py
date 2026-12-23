@@ -2472,58 +2472,65 @@ class UploadStore:
  def held_return(self,batch,keep=frozenset()):
   """Undo one step on the held list. Uploads set aside in it are held again. Frames it added behind a photo leave the
   album and their stacks and are held again, except those in `keep` (photos an administrator has hidden since)."""
-  try:from . import video_review
-  except ImportError:import video_review
   with self.lock:
-   restored_hashes=[]
    with closing(self.connect()) as con,con:
     con.execute('BEGIN IMMEDIATE')
-    films,placed=video_review.give_back(con,batch,keep)
-    reopened=[r[0] for r in con.execute(
-     "SELECT DISTINCT batch FROM upload_files WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=? AND coalesce(json_extract(payload,'$.held.discardedBatch'),0)=1",
-     (batch,))]
-    for b_id in reopened:
-     con.execute("UPDATE upload_batches SET payload=json_remove(payload,'$.discarded') WHERE id=?",(b_id,))
-    restored_hashes.extend(con.execute("SELECT id,json_extract(payload,'$.fingerprint.hash') FROM upload_files WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).fetchall())
-    back=con.execute("UPDATE upload_files SET status=json_extract(payload,'$.held.as'),payload=json_remove(payload,'$.held','$.reason') WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).rowcount
-    ids={'upload-'+r[0] for r in con.execute("SELECT id FROM upload_files WHERE status='published' AND json_extract(payload,'$.held.batch')=?",(batch,))}-set(keep)|placed
-    if ids:
-     if con.execute("SELECT 1 FROM sqlite_master WHERE name='processing_job'").fetchone():
-      try:from . import processing
-      except ImportError:import processing
-      processing.invalidate(con,ids)
-     for ident,payload in con.execute('SELECT id,payload FROM upload_timeline').fetchall():
-      e=json.loads(payload)
-      if not any(p['id'] in ids for p in e['photos']):continue
-      e['photos']=[p for p in e['photos'] if p['id'] not in ids];e['hiddenPhotos']=[h for h in e.get('hiddenPhotos',[]) if h not in ids]
-      if not e['photos']:con.execute('DELETE FROM upload_timeline WHERE id=?',(ident,));continue
-      e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10]
-      if e.get('cover') not in {p['id'] for p in e['photos']}:e['cover']=e['photos'][0]['id']
-      con.execute('UPDATE upload_timeline SET payload=? WHERE id=?',(json.dumps(e),ident))
-     try:found=con.execute('SELECT id,cover,alternate,members FROM photo_stacks').fetchall()
-     except sqlite3.OperationalError:found=[]
-     for ident,cover,alternate,members in found:
-      members=json.loads(members) if members else [cover,alternate];left=[i for i in members if i not in ids]
-      if len(left)==len(members):continue
-      if len(left)<2:con.execute('DELETE FROM photo_stacks WHERE id=?',(ident,));continue
-      shown=cover if cover in left else left[0];others=[i for i in left if i!=shown]
-      con.execute('UPDATE photo_stacks SET cover=?,alternate=?,members=? WHERE id=?',(shown,others[0],json.dumps([shown,*others]),ident))
-     for photo in ids:
-      uid=photo[7:]
-      hrow=con.execute("SELECT json_extract(payload,'$.fingerprint.hash') FROM upload_files WHERE id=?",(uid,)).fetchone()
-      if hrow and hrow[0]:restored_hashes.append((uid,hrow[0]))
-      con.execute("""UPDATE upload_files SET status=json_extract(payload,'$.held.as'),
-       payload=json_remove(CASE WHEN json_extract(payload,'$.held.recheck') THEN
-         json_set(payload,'$.privacy','hold') ELSE payload END,'$.held','$.suggestedNames') WHERE id=?""",(uid,))
-   if self.match_hashes is not None and restored_hashes:
-    try:
-     target=self.match_hashes[1]
-     for ident,hval in restored_hashes:
-      if hval:
-       if isinstance(target,_BandHashDict):target.add_hex(ident,hval)
-       else:target[ident]=int(hval,16)
-    except MemoryError:self.match_hashes=None
-  return {'returned':back+films,'taken':len(ids)}
+    result,hashes=self.held_return_in(con,batch,keep)
+   self.rehash(hashes)
+  return result
+ def held_return_in(self,con,batch,keep=frozenset()):
+  """The same inside a transaction of the caller, who holds the lock and passes the second value to `rehash` after it."""
+  try:from . import video_review
+  except ImportError:import video_review
+  restored_hashes=[]
+  films,placed=video_review.give_back(con,batch,keep)
+  reopened=[r[0] for r in con.execute(
+   "SELECT DISTINCT batch FROM upload_files WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=? AND coalesce(json_extract(payload,'$.held.discardedBatch'),0)=1",
+   (batch,))]
+  for b_id in reopened:
+   con.execute("UPDATE upload_batches SET payload=json_remove(payload,'$.discarded') WHERE id=?",(b_id,))
+  restored_hashes.extend(con.execute("SELECT id,json_extract(payload,'$.fingerprint.hash') FROM upload_files WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).fetchall())
+  back=con.execute("UPDATE upload_files SET status=json_extract(payload,'$.held.as'),payload=json_remove(payload,'$.held','$.reason') WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).rowcount
+  ids={'upload-'+r[0] for r in con.execute("SELECT id FROM upload_files WHERE status='published' AND json_extract(payload,'$.held.batch')=?",(batch,))}-set(keep)|placed
+  if ids:
+   if con.execute("SELECT 1 FROM sqlite_master WHERE name='processing_job'").fetchone():
+    try:from . import processing
+    except ImportError:import processing
+    processing.invalidate(con,ids)
+   for ident,payload in con.execute('SELECT id,payload FROM upload_timeline').fetchall():
+    e=json.loads(payload)
+    if not any(p['id'] in ids for p in e['photos']):continue
+    e['photos']=[p for p in e['photos'] if p['id'] not in ids];e['hiddenPhotos']=[h for h in e.get('hiddenPhotos',[]) if h not in ids]
+    if not e['photos']:con.execute('DELETE FROM upload_timeline WHERE id=?',(ident,));continue
+    e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10]
+    if e.get('cover') not in {p['id'] for p in e['photos']}:e['cover']=e['photos'][0]['id']
+    con.execute('UPDATE upload_timeline SET payload=? WHERE id=?',(json.dumps(e),ident))
+   try:found=con.execute('SELECT id,cover,alternate,members FROM photo_stacks').fetchall()
+   except sqlite3.OperationalError:found=[]
+   for ident,cover,alternate,members in found:
+    members=json.loads(members) if members else [cover,alternate];left=[i for i in members if i not in ids]
+    if len(left)==len(members):continue
+    if len(left)<2:con.execute('DELETE FROM photo_stacks WHERE id=?',(ident,));continue
+    shown=cover if cover in left else left[0];others=[i for i in left if i!=shown]
+    con.execute('UPDATE photo_stacks SET cover=?,alternate=?,members=? WHERE id=?',(shown,others[0],json.dumps([shown,*others]),ident))
+   for photo in ids:
+    uid=photo[7:]
+    hrow=con.execute("SELECT json_extract(payload,'$.fingerprint.hash') FROM upload_files WHERE id=?",(uid,)).fetchone()
+    if hrow and hrow[0]:restored_hashes.append((uid,hrow[0]))
+    con.execute("""UPDATE upload_files SET status=json_extract(payload,'$.held.as'),
+     payload=json_remove(CASE WHEN json_extract(payload,'$.held.recheck') THEN
+       json_set(payload,'$.privacy','hold') ELSE payload END,'$.held','$.suggestedNames') WHERE id=?""",(uid,))
+  return {'returned':back+films,'taken':len(ids)},restored_hashes
+ def rehash(self,restored_hashes):
+  """Photos that wait again are compared with new uploads again."""
+  if self.match_hashes is not None and restored_hashes:
+   try:
+    target=self.match_hashes[1]
+    for ident,hval in restored_hashes:
+     if hval:
+      if isinstance(target,_BandHashDict):target.add_hex(ident,hval)
+      else:target[ident]=int(hval,16)
+   except MemoryError:self.match_hashes=None
  def held_add(self,ident,members,prefer='',*,privacy_checked=False,date='',suggested=()):
   """An administrator adds one held photo to the album, naming the people in it. It goes into the event that already
   holds photos of its day nearby. Without coordinates it goes into the only event of that day, or into `prefer` (the
@@ -2642,7 +2649,7 @@ class UploadStore:
   state=self.sender_batch(ident)
   if 'import' in state:state['import'].pop('sender',None)
   for f in state['files']:
-   for field in ('renditions','duplicateBatch','held','suggestedNames','duplicateOf','removedAs'):f.pop(field,None)
+   for field in ('renditions','duplicateBatch','held','suggestedNames','ownStep','sentBack','duplicateOf','removedAs'):f.pop(field,None)
    if 'similar' in f:f['similar']=[]
    if state['published'] or f.get('petFound') or f['status'] in ('dismissed','removed','deleted','duplicate'):
     for field in list(f):

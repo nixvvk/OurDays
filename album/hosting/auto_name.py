@@ -5,9 +5,9 @@ import re
 import sqlite3
 
 if __package__:
-    from . import face_audit as audit, face_candidates as candidates, library_names, shared_edits as edits
+    from . import face_audit as audit, face_candidates as candidates, library_names, own_adds, shared_edits as edits
 else:
-    import face_audit as audit, face_candidates as candidates, library_names, shared_edits as edits
+    import face_audit as audit, face_candidates as candidates, library_names, own_adds, shared_edits as edits
 
 
 def checkpoint(db, generation, rules, pools, exams=None):
@@ -69,6 +69,8 @@ def stamp(people, db):
 
 
 def request(admin, action, member, payload=None, *, offset=0):
+    if action in ('added','back'):
+        return own_adds.request(admin,action,member,payload,offset)
     if action=='recover' or getattr(admin.store,'recognition_block',None):
         if __package__:
             from . import forget_history
@@ -92,7 +94,9 @@ def request(admin, action, member, payload=None, *, offset=0):
             raise ValueError('Invalid retry')
         return forget.request(admin,member,payload,actor)
     commit = admin.import_review_lock if payload is not None else nullcontext()
-    with commit, people.lock, closing(admin.store.connect()) as db:
+    uploads = getattr(admin.store,'uploads',None)
+    placing = uploads.lock if payload is not None and uploads else nullcontext()
+    with commit, people.lock, placing, closing(admin.store.connect()) as db:
         if payload is not None:
             retry = payload.get('retry')
             if not isinstance(retry,str) or not re.fullmatch('[a-zA-Z0-9._:-]{1,128}',retry):
@@ -137,6 +141,7 @@ def request(admin, action, member, payload=None, *, offset=0):
 
             if not action:
                 rows = []
+                shown = people.visible.keys() - private
                 language = admin.store.site_settings()['site']['sourceLanguage']
                 for m,profile in people.members.items():
                     if member and m != member:
@@ -159,6 +164,7 @@ def request(admin, action, member, payload=None, *, offset=0):
                                      total=total,nextOffset=offset+50 if total>offset+50 else None,
                                      enabled=audit.enabled(db,m,rules.get(m,'')) or bool(learned and learned['enabled']),
                                      paused=info['state']=='paused' or bool(learned and learned['state']=='paused' and not audit.enabled(db,m,rules.get(m,''))),audit=info,recent=recent,
+                                     added=len(own_adds.steps(db,m).keys() & shown),
                                      canTurnOn=audit.qualified(db,m,rules.get(m,'')) or library_names.can_start(db,m),
                                      library=dict(exam=exams.get(m),state=learned['state'] if learned else 'none',
                                                   allowed=bool(learned and learned['allowed']))))
@@ -203,6 +209,8 @@ def request(admin, action, member, payload=None, *, offset=0):
                     raise FileExistsError
                 if rev!=ready and not (action=='remove' or action=='toggle' and payload.get('enabled') is False):
                     raise FileExistsError
+                visible_now = people.visible.keys() - private
+                own,stay = own_adds.candidates(db,set(removals.values()),visible_now)
                 if action=='audit':
                     if status(member)['remaining']<100:
                         raise FileExistsError
@@ -232,7 +240,10 @@ def request(admin, action, member, payload=None, *, offset=0):
                         raise FileExistsError
                     if not previous or not previous[1]:
                         edits.save_position(db,index,i,p,positions[i],None)
+                moved,hashes = own_adds.after_removal(uploads,db,member,own,stay,visible_now) if removals else ({},[])
                 log(db,action,actor)
-                result = dict(ok=True,paused=status(member)['state']=='paused',audit=status(member))
+                result = dict(ok=True,paused=status(member)['state']=='paused',audit=status(member),**moved)
                 db.execute('INSERT INTO person_request VALUES(?,?,?,?)',(actor,retry,digest,json.dumps(result)))
-                return result
+            if moved.get('sentBack'):
+                own_adds.refresh(admin,hashes)
+            return result
