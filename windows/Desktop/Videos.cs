@@ -247,6 +247,7 @@ public partial class MainWindow
     private async Task<ImportOutcome> SendChosen(
         IProgress<string> progress, IProgress<BackgroundRunProgress> runProgress, IReadOnlySet<string>? preMatched, IReadOnlySet<string>? disputed, CancellationToken stop)
     {
+        if (demo != null) return await demo.Send(selection!, progress, stop);
         bool videos = VideosReady && videoPreview is { Ready: > 0 };
         importRun ??= new ImportRun(VideosOnly || (videos && selection!.Count == 0) ? null : selection, videos ? videoChoice!.Review : null, ProfileKey(), store);
         var videoProgress = new Progress<VideoProgress>(p => { if (active != null && !finished) ShowVideoProgress(p); });
