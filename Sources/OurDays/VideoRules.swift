@@ -155,7 +155,8 @@ struct VideoSummary: View {
                 Text(previewText("Videos left out, because they cannot be read: \(files.unreadable)",
                                  "Відео, які не додано, бо їх не вдалося прочитати: \(files.unreadable)"))
             }
-            if let formats = files?.otherFormats, !formats.isEmpty {
+            let formats = preview.otherFormats.merging(files?.otherFormats ?? [:], uniquingKeysWith: +)
+            if !formats.isEmpty {
                 let count = formats.values.reduce(0,+), names = formats.keys.sorted().joined(separator: ", ").uppercased()
                 Text(previewText("Videos left out, because the album does not take this format yet: \(count) (\(names))",
                                  "Відео, які не додано, бо альбом ще не приймає цього формату: \(count) (\(names))"))
