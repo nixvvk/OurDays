@@ -271,6 +271,40 @@ def trip_title(photos, days, gaz=None):
     return en, f'{en} · {days}', ukrainian(en, uk, days)
 
 
+@lru_cache(maxsize=4096)
+def _named(gaz, points):
+    found = gaz.name(points) if gaz else None
+    return found[0] if found else ''
+
+
+def from_photos(events, homes):
+    """Give an event without a place the one its visible photos were taken at. Nothing is written, and a photo without
+    coordinates stays without them. Most of the located photos at home: the place of that home. Else the city, island
+    or region that fits them, else the country of most of them."""
+    _, uploads = _modules()
+    for e in events:
+        if e.get('deleted') or e.get('place', '') not in ('', uploads.PLACE_UNSET, uploads.NO_LOCATION):
+            continue
+        hidden = set(e.get('hiddenPhotos', ()))
+        located = [p for p in e['photos'] if uploads.located(p) and p['id'] not in hidden]
+        if not located:
+            continue
+        near = {}
+        for p in located:
+            home = uploads.home_on(p.get('date', ''), homes)
+            if home and home.get('place') and uploads.distance(p, home) <= CITY_KM:
+                near[home['place']] = near.get(home['place'], 0) + 1
+        place = max(near, key=near.get) if near else ''
+        if not place or near[place] < CITY_SHARE*len(located):
+            # About a kilometre is enough for a city, and makes the answer reusable while more photos arrive.
+            place = _named(gazetteer(), tuple(sorted((round(p['lat'], 2), round(p['lon'], 2)) for p in located)))
+        if not place:
+            lands = [p['country'] for p in located if p.get('country') not in (None, '', uploads.NO_LOCATION)]
+            place = max(sorted(set(lands)), key=lands.count) if lands else ''
+        if place:
+            e.update(place=place, placeFrom='photos')
+
+
 # "Update trip names" in Homes and trips: rename automatic trips only. Photos never move.
 GAZETTEER = 'gazetteer'
 

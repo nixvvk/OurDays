@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — An event takes its place from its photos
+
+- An event no longer says "Location not yet set" when some of its photos have coordinates. It shows the place of the home when most of them were taken there, else the city, island or region, else the country. This also helps events that are already in the album.
+- Nothing is written to the photos, a place that somebody gave stays, and a hidden photo does not give its place away.
+
 ## 2026-12-23 — Family says plainly how to give a library name to another person
 
 - The section in **Family** for a photo library name that is tied to the wrong person now asks **Take from**, **Which name from the photo library** and **Give to**, and says that all photos with that name go along. What it does has not changed.
