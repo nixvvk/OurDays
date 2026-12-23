@@ -33,16 +33,18 @@ a second computer before importing a large library. Keep your originals.
   Docker Desktop has not been tried yet. The usual setup is the safer
   choice there.
 
-• Mac. Preview 5 targets Apple Silicon and macOS 14+. It has an ad hoc
-  signature and is not notarized. Choose Apple Photos, Google Takeout
-  or a local folder. Sending unlabelled photos for private review requires
+• Mac. Preview 5 targets Apple Silicon and macOS 14+. The app on the
+  release page is signed and was checked by Apple. One you build yourself
+  is not. Choose Apple Photos, Google Takeout or a local folder. Sending unlabelled photos for private review requires
   a compatible album. The reader depends on Apple's Photos layout and can
   stop after system changes. Missing or mistaken People tags affect who
   gets included. Review a small date range first. For each unmatched
   name, link to someone in the album, skip it or choose Create new
   member. Creation starts off and requires administrator sign-in.
 
-• Windows. Preview 5 for x64 is unsigned. Use one folder with all the
+• Windows. The app of Preview 5 for x64 comes from the Microsoft Store
+  after Microsoft's review. Until then the app of Preview 4.4 sends
+  photos to this album, but no videos. Use one folder with all the
   Takeout ZIP parts, an extracted export or an ordinary photo folder.
   Keep JSON files with the images. Review people and dates before sending.
   Sending unlabelled photos requires a compatible album. Check the
@@ -144,8 +146,9 @@ Our Days · Обмеження попередньої версії
   про це в адмініструванні. Docker Desktop ще не перевірено. Там краще
   вибрати звичайне встановлення.
 
-• Mac. Preview 5 для Apple Silicon і macOS 14+ має локальний підпис.
-  Застосунок не пройшов нотаризацію Apple. Виберіть Фото Apple,
+• Mac. Preview 5 для Apple Silicon і macOS 14+. Застосунок зі сторінки
+  випуску підписано й перевірено Apple. Зібраний самостійно не має
+  такого підпису. Виберіть Фото Apple,
   Google Takeout чи звичайну папку. Для приватного перегляду фото без
   імен потрібен сумісний альбом. Оновлення системи може змінити формат
   медіатеки Фото Apple.
@@ -155,7 +158,9 @@ Our Days · Обмеження попередньої версії
   «Створити нового учасника». За замовчуванням створення вимкнено.
   Щоб додати учасників, увійдіть як адміністратор.
 
-• Windows. Preview 5 для x64 не має цифрового підпису. Виберіть теку
+• Windows. Застосунок Preview 5 для x64 з’явиться в Microsoft Store після
+  перевірки Microsoft. До того часу застосунок Preview 4.4 надсилає до
+  цього альбому фото, але не відео. Виберіть теку
   з усіма ZIP-частинами одного експорту Takeout, розпакований експорт
   або звичайну теку з фото. Зберігайте файли JSON поруч із фото.
   Перевірте імена й дати перед надсиланням. Для фото без імен потрібен
