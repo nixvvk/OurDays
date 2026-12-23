@@ -15,12 +15,13 @@ struct WizardChecks {
         try firstImport(base)
         try Wizard.checkImportDates(base)
         try checkUnlabelled(base)
+        await checkPeopleReview(base)
         let store = try HistoryFile(package: input, root: base, takeout: true)
         let history = try store.load()
         let wizard = Wizard()
         wizard.store = store
         wizard.history = history
-        wizard.needsNaming = false
+        wizard.reviewed = true
         // A stale selection must fail before asking PhotoKit, even if it is a favourite.
         let apple = SourceLibrary(package: base.appendingPathComponent("Example.photoslibrary"))
         var hidden = Shot(id: "sample", cards: ["a"])
@@ -108,7 +109,7 @@ struct WizardChecks {
         wizard.stage = .rules
         await wizard.chooseMedia()
         precondition(wizard.videoOnly && !wizard.choosingMedia && wizard.library.shots.isEmpty)
-        precondition(wizard.message == nil && wizard.stage == .rules && wizard.needsNaming == false)
+        precondition(wizard.message == nil && wizard.stage == .rules && wizard.reviewed)
         let old = Data(#"{"contract":2,"members":[],"album":"Example"}"#.utf8)
         // Each state says what is missing, beside the button that it keeps grey.
         func says(_ step: VideoStep) -> Bool { wizard.videoHint == step && wizard.canAdvance == (step == .ready) }
@@ -166,6 +167,48 @@ struct WizardChecks {
         print("Videos only bypasses the photo index and requires album support and confirmation")
     }
 
+    /// Nothing asks about people without names any more. What that question protected still holds.
+    @MainActor static func checkPeopleReview(_ base: URL) async {
+        let mia = Person(id: "mia", name: "Mia"), alex = Person(id: "alex", name: "Alex"), taylor = Person(id: "taylor", name: "Taylor")
+        let both = Shot(id: "both", cards: ["mia", "taylor"]), one = Shot(id: "one", cards: ["mia"])
+        let wizard = Wizard()
+        wizard.source = SourceLibrary(package: base.appendingPathComponent("People.photoslibrary"))
+        wizard.acceptScan(Catalog(people: [mia, alex], shots: [one, Shot(id: "both", cards: ["mia"])]))
+        precondition(wizard.stage == .people && !wizard.canAdvance && !wizard.reviewed)
+        wizard.leavePeople()
+        precondition(wizard.stage == .people, "Nobody is chosen yet")
+        wizard.role(mia).wrappedValue = .include
+        wizard.role(alex).wrappedValue = .exclude
+        wizard.leavePeople()
+        precondition(wizard.stage == .rules && wizard.reviewed && wizard.canAdvance && wizard.plan.ready.count == 2)
+
+        // Somebody got a name in Photos. The new card leads back to People, and nothing goes on past it.
+        wizard.acceptScan(Catalog(people: [mia, alex, taylor], shots: [one, both]))
+        precondition(wizard.stage == .people && !wizard.reviewed && wizard.refreshed)
+        wizard.stage = .rules
+        precondition(!wizard.canAdvance)
+        await wizard.preview()
+        precondition(wizard.stage == .rules, "A new list was not looked at")
+        wizard.stage = .people
+        wizard.role(taylor).wrappedValue = .exclude
+        wizard.leavePeople()
+        precondition(wizard.stage == .rules && wizard.plan.ready == [one], "Keep out goes before everything else")
+
+        // A card that was kept out is gone. It has to be settled before People can be left.
+        wizard.acceptScan(Catalog(people: [mia, taylor], shots: [one, both]))
+        wizard.leavePeople()
+        precondition(wizard.issues.count == 1 && wizard.stage == .people && !wizard.reviewed)
+        wizard.resolve(wizard.issues[0], using: nil, confirmedRemoval: true)
+        precondition(wizard.issues.isEmpty && !wizard.reviewed)
+        wizard.leavePeople()
+        precondition(wizard.stage == .rules && wizard.reviewed)
+        wizard.reviewDestination()
+        precondition(wizard.stage == .people && !wizard.reviewed, "Another album has rules of its own")
+        wizard.reset()
+        precondition(!wizard.reviewed)
+        print("People leads to Rules. New, missing and kept-out people stop there, also without a question")
+    }
+
     @MainActor static func checkUnlabelled(_ base: URL) throws {
         let folder = base.appendingPathComponent("Loose/Google Photos")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -183,8 +226,12 @@ struct WizardChecks {
             precondition(wizard.plainFolder == plain && wizard.library.people.isEmpty && !wizard.canAdvance)
             wizard.includeUnlabelled.wrappedValue = true
             precondition(wizard.canAdvance && wizard.plan.ready.count == 1)
-            wizard.stage = .privacy
-            precondition(wizard.canAdvance)
+            // A folder has no people to look at. The tick in Rules answers for it, and the line beside Preview asks for it.
+            wizard.leavePeople()
+            precondition(wizard.stage == .rules && wizard.reviewed == !plain && wizard.canAdvance == !plain)
+            precondition(wizard.videoHint == (plain ? .folder : nil))
+            wizard.reviewed = true
+            precondition(wizard.canAdvance && wizard.videoHint == nil)
             wizard.stage = .preview
             precondition(wizard.allowed && wizard.selectedCards.isEmpty)
             let legacy = Data(#"{"contract":2,"members":[],"album":"Example","unlabelledImport":true}"#.utf8)
@@ -201,8 +248,8 @@ struct WizardChecks {
             wizard.includeUnlabelled.wrappedValue = false
             precondition(!wizard.canAdvance && wizard.policy.minimum == 2)
             wizard.includeUnlabelled.wrappedValue = true
-            wizard.stage = .privacy
-            precondition(wizard.canAdvance && wizard.policy.minimum == 2)
+            wizard.leavePeople()
+            precondition(wizard.stage == .rules && wizard.policy.minimum == 2)
             wizard.history.policy = wizard.policy
             try file.save(wizard.history)
             let restored = try file.load()
@@ -221,7 +268,7 @@ struct WizardChecks {
         other.revision = named.revision
         w.library = Catalog(people: [pip], shots: [named,other])
         w.policy.rules["pip"] = .include
-        w.needsNaming = false
+        w.reviewed = true
         w.stage = .rules
         await w.preview()
         precondition(w.stage == .preview && w.plan.ready == [named] && !w.scanningPets)
@@ -275,7 +322,7 @@ struct WizardChecks {
         precondition(w.policy.rules["s"] == .withOthers && w.requested.isEmpty)
         w.address = "https://album.invalid"
         w.policy.rules["s"] = .include
-        w.needsNaming = false
+        w.reviewed = true
         w.store = store
         var saved = try store.load()
         try saved.connect(w.address,album:before)
@@ -349,7 +396,7 @@ struct WizardChecks {
         wizard.policy = history.policy
         wizard.store = store
         wizard.history = history
-        wizard.needsNaming = false
+        wizard.reviewed = true
         wizard.address = history.address
         wizard.album = album
         wizard.stage = .preview

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The Mac app has four steps
+
+- The question "Anyone else to keep out?" is gone. You choose who stays out on the People page, and a line there says what to do about somebody who has no name yet.
+- For a plain folder, the tick that you checked it is now in Rules.
+
 ## 2026-12-23 — The Mac app goes on from the last import
 
 - The Mac app remembers the day of the last import and begins the next one there. Photos and videos have a day each, and you can always choose another date.

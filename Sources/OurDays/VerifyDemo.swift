@@ -3,6 +3,25 @@ import AlbumCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// With --render-sample: the People step as a picture in build/.
+@MainActor
+private func render(_ wizard: Wizard, _ name: String) {
+    guard CommandLine.arguments.contains("--render-sample") else { return }
+    let view = NSHostingView(rootView: WizardView(model: wizard).frame(width: 1000, height: 714))
+    view.appearance = NSAppearance(named: .aqua)
+    view.frame = NSRect(x: 0, y: 0, width: 1000, height: 714)
+    view.layoutSubtreeIfNeeded()
+    // Two pixels for each point, also on a Mac without a sharp display.
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2000, pixelsHigh: 1428, bitsPerSample: 8, samplesPerPixel: 4,
+                                     hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+    else { exit(3) }
+    rep.size = view.bounds.size
+    view.cacheDisplay(in: view.bounds, to: rep)
+    let output = URL(fileURLWithPath: "build/\(name).png")
+    try! FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try! rep.representation(using: .png, properties: [:])!.write(to: output)
+}
+
 /// Run with swift run OurDays --verify-demo. No Photos authorization requests.
 @MainActor
 func verifyDemo(_ wizard: Wizard) async {
@@ -85,13 +104,13 @@ func verifyDemo(_ wizard: Wizard) async {
     let candidate = wizard.issues.first { $0.id == excluded.id }!
     wizard.resolve(candidate, using: nil)
     precondition(wizard.policy.blocked == [old.id, excluded.id])
-    wizard.needsNaming = false
+    wizard.reviewed = true
     wizard.resolve(candidate, using: nil, confirmedRemoval: true)
     precondition(wizard.policy.blocked == [old.id] && wizard.issues.count == 1 && !wizard.allowed)
     precondition(wizard.policy.minimum == 2 && wizard.policy.aliases[new.id] == "sample-alias")
-    precondition(wizard.history.receipts["kept"]?.result == .confirmed && wizard.needsNaming == nil)
+    precondition(wizard.history.receipts["kept"]?.result == .confirmed && !wizard.reviewed)
     wizard.resolve(wizard.issues[0], using: nil, confirmedRemoval: true)
-    precondition(wizard.allowed && wizard.needsNaming == nil)
+    precondition(wizard.allowed && !wizard.reviewed)
     wizard.startExport()
     precondition(!wizard.exporting)
     // Dropping a missing inclusion must not relax the threshold later, even
@@ -127,28 +146,24 @@ func verifyDemo(_ wizard: Wizard) async {
     wizard.role(wizard.library.people[4]).wrappedValue = .exclude
     precondition(wizard.plan.ready.count < count && wizard.allowed)
     let before = wizard.plan.ready.count
-    wizard.stage = .privacy
-    wizard.needsNaming = true
+    precondition(Stage.steps.count == 4 && !Stage.steps.contains(.result))
+    render(wizard, "demo")
+    // People leads to Rules. A refresh leads back, and the new card has to be looked at before anything else.
+    wizard.leavePeople()
+    precondition(wizard.stage == .rules && wizard.reviewed && wizard.canAdvance)
     await wizard.refresh()
-    precondition(wizard.stage == .people && wizard.needsNaming == nil)
+    precondition(wizard.stage == .people && !wizard.reviewed)
     precondition(wizard.policy.blocked.count == 1 && wizard.library.people.count == 8)
     wizard.role(wizard.library.people[7]).wrappedValue = .exclude
     precondition(wizard.plan.ready.count < before && wizard.policy.included.count == 4)
-    if CommandLine.arguments.contains("--render-sample") {
-        let view = NSHostingView(rootView: WizardView(model: wizard).frame(width: 1000, height: 714))
-        view.appearance = NSAppearance(named: .aqua)
-        view.frame = NSRect(x: 0, y: 0, width: 1000, height: 714)
-        view.layoutSubtreeIfNeeded()
-        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(3) }
-        view.cacheDisplay(in: view.bounds, to: rep)
-        let output = URL(fileURLWithPath: "build/demo.png")
-        try! FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try! rep.representation(using: .png, properties: [:])!.write(to: output)
-    }
+    render(wizard, "demo-refreshed")
     wizard.stage = .preview
     wizard.startExport()
-    precondition(!wizard.exporting, "Privacy step must be confirmed")
-    wizard.needsNaming = false
+    precondition(!wizard.exporting, "A refreshed list must be looked at first")
+    wizard.stage = .people
+    wizard.leavePeople()
+    precondition(wizard.reviewed)
+    wizard.stage = .preview
     wizard.startExport()
     precondition(wizard.exporting && wizard.demo)
     for _ in 0..<120 where wizard.exporting { try? await Task.sleep(nanoseconds: 100_000_000) }

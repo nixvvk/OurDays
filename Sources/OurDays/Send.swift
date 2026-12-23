@@ -75,7 +75,7 @@ extension Wizard {
             } else if stage == .result {
                 sending = nil
                 sendStopped = false
-                needsNaming = nil
+                reviewed = false
                 library = history.applying(to: library)
                 stage = .people
             }
@@ -97,7 +97,7 @@ extension Wizard {
     }
 
     func send(allowUnchecked: Bool = false) {
-        guard !busy, !exporting, allowed, mapped, needsNaming == false, let source, let store,
+        guard !busy, !exporting, allowed, mapped, reviewed, let source, let store,
               let album, hasTransfer, history.address == address else { return }
         guard !comparing, allowUnchecked || uncheckedFiles == 0 else { return }
         let approved = plan.ready, transferSelection = videoOnly ? [] : toSend
