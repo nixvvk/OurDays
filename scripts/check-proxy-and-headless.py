@@ -274,7 +274,7 @@ def verify_through_proxy(proxy_name, *, host, port, tls, password, seen, seen_lo
 
     st, _, batch_raw = https_request(LAN_IP, port, "POST", "/api/import/batches", host=host, tls=tls, source_ip=LAN_IP,
                                      body={"source": "proxy-check", "library": f"lib-{tag}"}, headers={"Origin": origin})
-    expect(st == 200, f"[{proxy_name}] create batch failed: {st} {batch_raw[:200]}")
+    expect(st in (200, 201), f"[{proxy_name}] create batch failed: {st} {batch_raw[:200]}")
     batch_id = json.loads(batch_raw)["id"]
 
     uploads = [(f"{tag}-small", small_jpg), (f"{tag}-large", large_jpg)]
