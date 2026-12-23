@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The Mac app finds the library by itself, says why new photos stay out, and answers at once
+
+- The Mac app offers the Photos library whatever the language of the Mac. It looked only for the English name, so on other Macs the family had to drag the library from Finder. With several libraries it still asks.
+- When the chosen days have photos that only the rule about people keeps out, the preview says how many, why, and shows the newest ones. Until now an import could say that nothing is left to send on a day full of new photos.
+- After an import with an older app, every click and every typed letter waited for seconds on a large library: the day of the last import was worked out from a text for each sent photo. It is worked out from the latest moment now. On an invented history of 25,000 photos this took 2.2 seconds before and 1 millisecond after.
+
 ## 2026-12-23 — Windows app: an unusable file no longer holds the day
 
 - A photo or video that the album can never use holds the day of the last import once. From the next import on it no longer does. A file that failed for another reason, for example a broken connection, still holds it.

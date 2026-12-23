@@ -285,10 +285,12 @@ public struct Policy: Codable, Sendable, Equatable {
         let available = Set(library.people.map(\.id))
         checked.indexAvailable = indexAvailable && included.union(blocked).isSubset(of: available)
         result.paused = !checked.indexAvailable
+        let unnamedCards = Set(library.people.filter(\.unnamed).map(\.id))
         for item in library.shots {
             let reason = checked.evaluate(item)
             if checked.scansPets && checked.needsPetCheck(item) { result.petCandidates += 1 }
             result.counts[reason, default: 0] += 1
+            if reason == .noMatch, checked.passesButPeople(item) { result.dated.add(item, unnamed: unnamedCards) }
             if reason == .onlyAlone {
                 let position = Int.random(in: 0..<result.counts[reason, default: 1])
                 if result.alone.count < 12 { result.alone.append(item) }
@@ -309,6 +311,7 @@ public struct Plan: Sendable {
     public var paused = false
     public var ready = [Shot]()
     public var alone = [Shot]()
+    public var dated = DatedLeftOut()
     public var pets = 0
     public var petReviews = 0
     public var petCandidates = 0

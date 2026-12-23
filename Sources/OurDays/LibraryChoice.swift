@@ -4,8 +4,8 @@ import AlbumCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Suggest one conventional location. Never enumerate Pictures or guess which of
-/// several libraries is active. The PhotoKit cross-check still runs on connect.
+/// Suggest the library in Pictures. Photos names it in the language of the Mac, so look by type and not by name.
+/// Never guess which of several libraries is active. The PhotoKit cross-check still runs on connect.
 private func chooserText(_ en: String, _ uk: String) -> String {
     Locale.preferredLanguages.first?.hasPrefix("uk") == true ? uk : en
 }
@@ -14,6 +14,13 @@ enum LibraryChoice {
     static let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
         ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures", isDirectory: true)
     static let usual = pictures.appendingPathComponent("Photos Library.photoslibrary", isDirectory: true)
+
+    /// The library with the English name, or the only one in the folder. With several others, the person chooses.
+    static func suggestion(in folder: URL = pictures) -> URL {
+        let english = folder.appendingPathComponent(usual.lastPathComponent, isDirectory: true)
+        let found = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter(accepts)
+        return found.contains { $0.lastPathComponent == english.lastPathComponent } || found.count != 1 ? english : found[0]
+    }
 
     // An extension lookup can produce a dynamic type that greys out real libraries.
     // If Photos has no registered type, leave the panel unfiltered. We still check
@@ -66,6 +73,7 @@ enum LibraryChoice {
 private final class LibraryControls: ObservableObject {
     @Published var hovering = false
     @Published var help = false
+    let suggestion = LibraryChoice.suggestion()
 }
 
 struct LibraryChoiceView: View {
@@ -73,7 +81,7 @@ struct LibraryChoiceView: View {
     @StateObject private var controls = LibraryControls()
     private let green = wizardAccent
     var body: some View {
-        let file = model.chosenLibrary ?? LibraryChoice.usual
+        let file = model.chosenLibrary ?? controls.suggestion
         let folder = file.deletingLastPathComponent()
         let missing = model.chosenLibrary == nil && !FileManager.default.fileExists(atPath: file.path)
         VStack(alignment: .leading, spacing: 15) {

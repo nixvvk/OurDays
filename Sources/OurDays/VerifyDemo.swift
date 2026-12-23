@@ -67,6 +67,14 @@ func verifyDemo(_ wizard: Wizard) async {
     try! Data().write(to: file)
     let opened = try! await LibraryChoice.resolve(suggestion: package, chosen: nil) { offered += 1; return nil }
     precondition(opened == package && offered == 2)
+    // Photos names its library in the language of the Mac.
+    precondition(LibraryChoice.suggestion(in: testRoot).lastPathComponent == package.lastPathComponent)
+    let second = testRoot.appendingPathComponent("Archive.photoslibrary"), english = testRoot.appendingPathComponent("Photos Library.photoslibrary")
+    try! FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
+    precondition(!FileManager.default.fileExists(atPath: LibraryChoice.suggestion(in: testRoot).path), "Never guess between several libraries")
+    try! FileManager.default.createDirectory(at: english, withIntermediateDirectories: true)
+    precondition(LibraryChoice.suggestion(in: testRoot).lastPathComponent == english.lastPathComponent)
+    precondition(LibraryChoice.suggestion(in: testRoot.appendingPathComponent("missing")).lastPathComponent == english.lastPathComponent)
     wizard.chosenLibrary = package
     wizard.reset()
     precondition(wizard.chosenLibrary == package)

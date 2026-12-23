@@ -55,3 +55,36 @@ func checkImportDates() throws {
     precondition(full.suggestedStart(history: history, zone: zone) == nil)
     print("Import dates passed for legacy and current replies, history, inclusive scope, pets and yearly counts")
 }
+
+/// New photos without a name must not look as if there were none.
+func checkDatedLeftOut() {
+    let day = Date(timeIntervalSince1970: 1_700_000_000), people = [
+        Person(id: "a", name: "A"), Person(id: "b", name: "B"), Person(id: "dog", name: "Dog", pet: true), Person(id: "group", name: "Unnamed group", unnamed: true)]
+    func shot(_ id: String, _ cards: Set<String>, after seconds: Double = 60, change: (inout Shot) -> Void = { _ in }) -> Shot {
+        var shot = Shot(id: id, cards: cards)
+        shot.date = day.addingTimeInterval(seconds)
+        change(&shot)
+        return shot
+    }
+    let shots = [shot("nobody", []), shot("group", ["group"]), shot("other", ["b"]), shot("sent", ["a"]), shot("old", [], after: -60),
+                 shot("dog", ["dog"]) { $0.petCards = ["dog"] }, shot("screen", []) { $0.screenshot = true }, shot("hidden", []) { $0.hidden = true },
+                 shot("undated", []) { $0.date = nil }]
+    var policy = Policy()
+    policy.rules["a"] = .include
+    let library = Catalog(people: people, shots: shots)
+    precondition(policy.plan(library).dated.count == 0, "Without chosen days there is nothing to compare")
+    policy.startDate = day
+    let plan = policy.plan(library)
+    precondition(plan.ready.map(\.id) == ["sent"])
+    precondition(plan.dated.withoutFaces == 1 && plan.dated.withoutNames == 2 && plan.dated.tooFew == 1)
+    precondition(plan.dated.examples.map(\.id) == ["nobody", "group", "other", "dog"])
+    policy.minimum = 2
+    precondition(policy.plan(library).dated.tooFew == 2)
+    policy.endDate = day.addingTimeInterval(-86_400 * 3)
+    precondition(policy.plan(library).dated.count == 0)
+    let many = Catalog(people: people, shots: (0..<30).map { shot("\($0)", []) })
+    policy = Policy()
+    policy.rules["a"] = .include
+    policy.startDate = day
+    precondition(policy.plan(many).dated.withoutFaces == 30 && policy.plan(many).dated.examples.count == 12)
+}
