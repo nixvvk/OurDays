@@ -62,11 +62,11 @@ jobs:
         run: python -m pip install -r hosting/requirements.txt
       - name: Install the text reader on Linux, so the album is tested with it and without it
         if: runner.os == 'Linux'
-        timeout-minutes: 6      # a hanging package server fails here, not after hours
+        timeout-minutes: 15     # a slow package server gets its time, a hanging one fails here and not after hours
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr
       - name: Install ffmpeg on one Linux job, so a real highlight video is made and checked
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.suite != 'installer'
-        timeout-minutes: 6      # a hanging package server fails here, not after hours
+        timeout-minutes: 15     # a slow package server gets its time, a hanging one fails here and not after hours
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Check documentation and rehearse the restore guide
         if: runner.os == 'Linux'
