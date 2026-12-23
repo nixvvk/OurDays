@@ -13,9 +13,9 @@ class BackupTests(BackupBase):
   def points():
    code,body=self.request(path);self.assertEqual(code,200,body)
    self.assertEqual(set(body),{'points'})
-   self.assertEqual([r['id'] for r in body['points']],'signIn secure space backupDisk restoreCheck waiting originals documents privacy faces'.split())
+   self.assertEqual([r['id'] for r in body['points']],'signIn secure space backupDisk restoreCheck waiting originals documents privacy faces videos'.split())
    for r in body['points']:
-    self.assertLessEqual(set(r),{'id','state'}|({'count'} if r['id'] in ('originals','waiting') else {'at'} if r['id']=='restoreCheck' else {'free','photos','videos','music'} if r['id']=='space' else set()))
+    self.assertLessEqual(set(r),{'id','state'}|({'count'} if r['id'] in ('originals','waiting') else {'at'} if r['id']=='restoreCheck' else {'reason','paleHdr'} if r['id']=='videos' else {'free','photos','videos','music'} if r['id']=='space' else set()))
    self.assertNotIn(str(self.root),str(body))
    return {r['id']:r for r in body['points']}
   u=self.server.uploads

@@ -187,6 +187,18 @@ class Videos:
             return 'This album needs FFmpeg to take videos. See the setup page.'
         return ''
 
+    def point(self):
+        """For "Is everything ready?": the state and its facts, from the same answer that the apps get."""
+        try:
+            told = self.info()
+        except OSError:                     # the disk of the uploads does not answer: the other lines still count
+            return 'unknown', {}
+        if 'videoUnavailable' in told:
+            return 'off', {'reason': told['videoUnavailable']}
+        if not told['video']['freeBytes']:
+            return 'needs', {}
+        return 'done', {'paleHdr': True} if self.tools()['state'] == 'no-hdr' else {}
+
     @staticmethod
     def limit(db):
         try:

@@ -276,3 +276,25 @@ test('a video among the results of a person plays there, and loads nothing befor
   assert.match(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),/if\(p\.media==='video'\)return `<article>\$\{videoResult\(p,label\)\}/);
  }
 });
+for(const lang of ['en','uk'])test(lang+' "Is everything ready?" gives the reason of the apps, and off is a choice with one next step',()=>{
+ const uk=lang==='uk',reason='This album needs FFmpeg to take videos. See the setup page.',list={children:[]},section={};
+ const element=()=>({dataset:{},children:[],append(...more){this.children.push(...more)},addEventListener(){}});
+ list.replaceChildren=()=>{list.children=[]};list.append=li=>list.children.push(li);
+ const document={addEventListener(){},querySelectorAll:()=>[],createElement:element,querySelector:key=>key==='#care-ready'?section:key==='#care-ready-list'?list:element()};
+ const ctx={document,window:{addEventListener(){}},location:{hash:'',search:''},URLSearchParams,fetch:async()=>({ok:true,json:async()=>({configured:false})}),navigator:{languages:[]}};
+ ctx.Locale={lang,locale:uk?'uk-UA':'en-GB',error:text=>uk&&text===reason?'Потрібен FFmpeg.':text,content:String};
+ vm.createContext(ctx);
+ for(const name of ['admin-videos','admin'])vm.runInContext(fs.readFileSync(`dist/${name}${uk?'.uk':''}.js`,'utf8'),ctx);
+ const row=facts=>{ctx.drawReady({points:[{id:'faces',state:'done'},{id:'videos',...facts}]});const li=list.children.at(-1),[text,meta]=li.children;
+  assert.equal(li.dataset.readyId,'videos');return {title:text.children[0].textContent,says:text.children[1].textContent,badge:meta.children[0].textContent,link:meta.children[1]}};
+ const off=row({state:'off',reason});
+ assert.equal(off.says,uk?'Потрібен FFmpeg. На фото це не впливає.':reason+' Photos are not affected.');
+ assert.equal(off.title,uk?'Відео':'Videos');
+ assert.equal(off.badge,uk?'Вимкнено':'Off');
+ assert.match(off.link.href,/docs\/guides\/videos\.md#2-what-you-need$/);assert.equal(off.link.rel,'noopener noreferrer');
+ assert.match(row({state:'done',paleHdr:true}).says,/HDR/);assert.doesNotMatch(row({state:'done'}).says,/HDR/);
+ assert.equal(row({state:'done'}).link,undefined);
+ assert.equal(row({state:'needs'}).link.href,'#admin-backup');
+ ctx.drawReady({points:[{id:'faces',state:'done'}]});
+ assert.equal(list.children.at(-1).dataset.readyId,'faces','an older service does not send it');
+});
