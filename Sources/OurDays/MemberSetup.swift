@@ -109,7 +109,7 @@ extension Wizard {
 
     func beginApprovedSend(unchecked: Bool) {
         guard !busy, !exporting, !comparing, allowed, stage == .preview, hasTransfer,
-              memberProblem == nil, album != nil, needsNaming == false else { return }
+              memberProblem == nil, album != nil, reviewed else { return }
         if mapped { send(allowUnchecked: unchecked); return }
         guard !requested.isEmpty, requested == unlinked else { return }
         approvedUnchecked = unchecked

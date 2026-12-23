@@ -4,9 +4,10 @@ import Photos
 import UniformTypeIdentifiers
 
 enum Stage: String, CaseIterable {
-    case start = "Library", people = "People", privacy = "Privacy", rules = "Rules"
+    case start = "Library", people = "People", rules = "Rules"
     case preview = "Preview", result = "Local copies"
     var number: Int { Self.allCases.firstIndex(of: self)! + 1 }
+    static let steps = allCases.dropLast()       // the result is no step
 }
 
 @MainActor
@@ -90,7 +91,7 @@ final class Wizard: ObservableObject {
     }
 
     func compareOnly() {
-        guard stage == .preview, !comparing, allowed, needsNaming == false,
+        guard stage == .preview, !comparing, allowed, reviewed,
               let source, let album, address == history.address, !plan.ready.isEmpty else { return }
         let shots = plan.ready, people = library.people, saved = history
         clearComparison()
@@ -119,7 +120,8 @@ final class Wizard: ObservableObject {
     var store: HistoryFile?
     @Published var groupsShown = 0
     @Published var query = ""
-    @Published var needsNaming: Bool?
+    /// Continue on People after the last scan, or the tick for a plain folder. Every new list takes it back, so nobody new slips through.
+    @Published var reviewed = false
     @Published var choosingMedia = false
     @Published var videoConsent = false
     @Published var videoPlace: String?      // where Rules has to scroll
@@ -174,7 +176,7 @@ final class Wizard: ObservableObject {
     func reviewDestination() {
         expected = history.includedCards ?? [:]
         issues = policy.cardIssues(in: library, previous: expected)
-        needsNaming = nil
+        reviewed = false
         query = ""
         stage = .people
         message = previewText("This album has its own choices. Check the people and pet rules before continuing.",
@@ -191,10 +193,17 @@ final class Wizard: ObservableObject {
     // two-person minimum. Keep the saved threshold in force until then.
     var canAdvance: Bool {
         if choosingMedia { return true }
-        if stage == .people || stage == .privacy {
+        if stage == .people {
             return issues.isEmpty && !plan.paused && (participantCount > 0 || wantsUnlabelled)
         }
-        return allowed
+        return allowed && (stage != .rules || videoOnly || reviewed)
+    }
+
+    /// From People to Rules. A plain folder has no people to look at: there a tick in Rules answers instead.
+    func leavePeople() {
+        guard stage == .people, canAdvance else { return }
+        if !plainFolder { reviewed = true }
+        stage = .rules
     }
 
     func reset() {
@@ -224,7 +233,7 @@ final class Wizard: ObservableObject {
         groupsShown = 0
         policy = Policy()
         query = ""
-        needsNaming = nil
+        reviewed = false
         download = false
         report = Report()
         message = nil
@@ -465,7 +474,7 @@ final class Wizard: ObservableObject {
         library = demo ? catalog : history.applying(to: catalog)
         policy.indexAvailable = true
         issues = policy.cardIssues(in: library, previous: expected)
-        needsNaming = nil
+        reviewed = false
         query = ""
         stage = .people
     }
@@ -478,7 +487,7 @@ final class Wizard: ObservableObject {
         if let card { expected[card.id] = card }
         policy = revised
         issues = policy.cardIssues(in: library, previous: expected)
-        needsNaming = nil
+        reviewed = false
         refreshed = false
         // New choices must go through the ordinary Rules and Preview steps.
         album = nil
@@ -501,7 +510,7 @@ final class Wizard: ObservableObject {
     }
 
     func preview() async {
-        guard allowed, needsNaming == false else { return }
+        guard allowed, reviewed else { return }
         history.policy = policy
         if !videoOnly { history.rememberIncluded(in: library) }
         do { try store?.save(history) }
@@ -566,7 +575,7 @@ final class Wizard: ObservableObject {
     }
 
     func startExport() {
-        guard allowed, needsNaming == false, !plan.ready.isEmpty, !exporting else { return }
+        guard allowed, reviewed, !plan.ready.isEmpty, !exporting else { return }
         let adapter = source
         var destination: URL?
         if adapter != nil {
