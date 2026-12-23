@@ -2382,9 +2382,9 @@ function accuracyStep(m){
  const fresh=['paused','failed'].includes(a.state)&&Number.isInteger(a.remaining)&&a.remaining<minimum?
   `<small>${'Незалежні збіги для нової перевірки ·'} ${a.remaining} / ${minimum}</small>`:'';
  const learned=['passed','paused','off'].includes(a.library);   // the album knows this person from the photo library
- if(missing&&!learned)return progress+`<small>${'Потрібно ще прикладів'} · ${missing}</small>`;
+ if(missing&&!learned&&!a.learning)return progress+`<small>${'Потрібно ще прикладів'} · ${missing}</small>`;
  const action=m.waiting||m.paused||['needed','paused','running','failed','passed','insufficient'].includes(a.state)||
-  (a.state==='none'&&required>0&&a.remaining>=required)||learned;
+  (a.state==='none'&&required>0&&a.remaining>=required)||learned||a.learning;
  const title=a.state==='running'?'Продовжити перевірку':'Перевірити точність і автоназивання';
  return progress+fresh+(action?`<button type="button" class="text-button" data-accuracy="${esc(m.id)}">${title}</button>`:'');
 }
@@ -5464,7 +5464,7 @@ function drawAutoName(){
  const disAttr=recovering?' disabled':'';
  if(status)status.textContent=recovering
   ?`Людей, забутих після створення цієї резервної копії: ${recCount}. Розпізнавання призупинено. Перш ніж користуватися автоназиванням, виберіть дію відновлення нижче.`
-  :(people.length?'Кожна людина потребує окремої вибіркової перевірки. Одна підтверджена помилка призупиняє автоназивання.':'Поки ніхто не готовий до автоназивання.');
+  :(people.length?'Для кожної людини потрібна пройдена вибіркова перевірка або тест, який альбом робить на іменах із вашої фототеки. Одна підтверджена помилка призупиняє автоназивання.':'Поки ніхто не готовий до автоназивання.');
  const recoveryBanner=recovering
   ?`<div class="training-ocr-note autoname-recovery"><p>${esc(`Людей, забутих після створення цієї резервної копії: ${recCount}. Розпізнавання призупинено, доки ви не застосуєте пізніші забування знову (видаливши відновлені відбитки, приклади, підтвердження та автоматичні імена для цих людей) або не очистите всі дані розпізнавання з цієї резервної копії. Самі фото залишаються недоторканими.`)}</p><div class="training-card-actions"><button type="button" class="primary" data-autoname-recover="reapply">Застосувати пізніші забування знову</button><button type="button" class="text-button" data-autoname-recover="clear">Очистити дані розпізнавання</button></div></div>`
   :missingNote?`<div class="training-ocr-note autoname-recovery"><p>${esc(missingNote)}</p></div>`:'';
@@ -5495,7 +5495,7 @@ function drawAutoName(){
    <div class="training-card-head"><strong>${esc(p.name||p.member)}</strong><span class="training-badge">${p.enabled?'Автоназивання увімкнено':p.paused?'Призупинено':'Лише підказки'}</span></div>
    <p class="muted">${esc(autoNameAuditText(p))}</p>
    ${!p.enabled&&!p.paused&&p.library?.state==='off'?`<p>${'Автоназивання вимкнено. Його хтось вимкнув, або воно припинилося, коли альбом заново прочитав обличчя.'}</p>`:''}
-   ${OwnAdds.button(p)}
+   ${OwnAdds.exam(p)}${OwnAdds.button(p)}
    ${consent}
    <div class="training-card-actions">${toggleBtn}${auditBtn}${checkBtn}${forgetBtn}</div>
    ${Number.isInteger(p.total)&&p.total>0?`<p class="muted">${esc(`Імен, поставлених системою: ${p.total}. Показано: ${recent.length}.`)}</p>`:''}
@@ -6014,7 +6014,7 @@ async function overviewScans(version){
  if(states.some(s=>['queued','running'].includes(s?.state)))overviewScanTimer=setTimeout(()=>overviewScans(version),5000);
 }
 async function overview(version){
- overviewScans(version);
+ overviewScans(version);OwnAdds.news(version);
  const signal=tabSignal();
  const optional=async path=>{try{return await api(path,undefined,signal)}catch{return null}};
  const [album,inbox,groups,copy,ready,rawTraining]=await Promise.all([

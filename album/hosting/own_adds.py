@@ -8,6 +8,7 @@ import json
 import re
 
 PAGE = 50
+ANNOUNCED = 'people.announced'    # settings: members that an administrator has read about in `news`
 
 
 def mark(db, ident):
@@ -82,6 +83,36 @@ def after_removal(uploads, db, member, own, stay, visible):
     return dict(sentBack=len(back), stayed=len(stay), others=len(steps(db, member).keys() & visible - stay)), hashes
 
 
+def announced(db):
+    row = db.execute('SELECT value FROM settings WHERE key=?', (ANNOUNCED,)).fetchone()
+    return set(json.loads(row[0])) if row else set()
+
+
+def news(db, order):
+    """People whom the album names by itself after its own test, and nobody was told yet. Said once for each person."""
+    try:
+        from . import library_names
+    except ImportError:
+        import library_names
+    new = library_names.allowed(db) - announced(db)
+    return [m for m in order if m in new]
+
+
+def seen(admin, members):
+    order = [m['id'] for m in admin.store.site_settings()['members']]
+    if not isinstance(members, list) or not members or not all(m in order for m in members):
+        raise ValueError('Invalid request')
+    try:
+        from .shared_edits import now
+    except ImportError:
+        from shared_edits import now
+    with admin.import_review_lock, closing(admin.store.connect()) as db, db:
+        db.execute('BEGIN IMMEDIATE')
+        db.execute('INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES(?,?,?)',
+                   (ANNOUNCED, json.dumps(sorted(announced(db) | set(members))), now()))
+    return dict(ok=True)
+
+
 def refresh(admin, hashes):
     """After the commit."""
     admin.store.uploads.rehash(hashes)
@@ -96,7 +127,9 @@ def listed(admin, member, offset):
         from . import recognition_results
     except ImportError:
         import recognition_results
+    order = [m['id'] for m in settings['members']]
     with closing(admin.store.connect()) as db:
+        new = news(db, order) if not member and not offset else []
         found = steps(db, member)
         visible = recognition_results.shown(admin, db) if found else {}
         keys = [p for p in found if p in visible]
@@ -106,7 +139,6 @@ def listed(admin, member, offset):
         for photo, who in db.execute("""SELECT photo,member FROM person_system UNION
                 SELECT photo,member FROM person_choice WHERE action='confirm'""") if page else ():
             names.setdefault(photo, set()).add(who)
-    order = [m['id'] for m in settings['members']]
     photos = []
     for key in page:
         event, photo = visible[key]
@@ -114,7 +146,7 @@ def listed(admin, member, offset):
                            eventTitle=admin.store.all().get(event['id'], {}).get('title') or event.get('title', ''),
                            names=[m for m in order if m in names.get(key, ())], canReturn=key not in stay,
                            thumb=f'/api/admin/media/{key}/thumb', full=f'/api/admin/media/{key}/full'))
-    return dict(total=len(keys), offset=offset, limit=PAGE, member=member, photos=photos)
+    return dict(total=len(keys), offset=offset, limit=PAGE, member=member, photos=photos, news=new)
 
 
 def request(admin, action, member, payload, offset):
@@ -125,6 +157,8 @@ def request(admin, action, member, payload, offset):
         if payload is not None:
             raise ValueError('Invalid request')
         return listed(admin, member, offset)
+    if action == 'seen':
+        return seen(admin, payload.get('members') if payload else None)
     photo = payload.get('photo') if payload else None
     if not isinstance(photo, str) or not re.fullmatch('upload-[a-f0-9]{32}', photo):
         raise ValueError('Invalid photo list')

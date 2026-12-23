@@ -69,8 +69,6 @@ def stamp(people, db):
 
 
 def request(admin, action, member, payload=None, *, offset=0):
-    if action in ('added','back'):
-        return own_adds.request(admin,action,member,payload,offset)
     if action=='recover' or getattr(admin.store,'recognition_block',None):
         if __package__:
             from . import forget_history
@@ -81,6 +79,9 @@ def request(admin, action, member, payload=None, *, offset=0):
         if action:
             raise FileExistsError
         return forget_history.view(admin)
+    # After the recovery check: until the later Forgets are applied, no list may show a name and no photo may move.
+    if action in ('added','back','seen'):
+        return own_adds.request(admin,action,member,payload,offset)
     if not isinstance(member,str) or not member and action:
         raise ValueError('Invalid member')
     people,actor = admin.people,admin.actor.name
@@ -143,6 +144,7 @@ def request(admin, action, member, payload=None, *, offset=0):
                 rows = []
                 shown = people.visible.keys() - private
                 language = admin.store.site_settings()['site']['sourceLanguage']
+                births = admin.store.birthdays(db)
                 for m,profile in people.members.items():
                     if member and m != member:
                         continue
@@ -164,6 +166,7 @@ def request(admin, action, member, payload=None, *, offset=0):
                                      total=total,nextOffset=offset+50 if total>offset+50 else None,
                                      enabled=audit.enabled(db,m,rules.get(m,'')) or bool(learned and learned['enabled']),
                                      paused=info['state']=='paused' or bool(learned and learned['state']=='paused' and not audit.enabled(db,m,rules.get(m,''))),audit=info,recent=recent,
+                                     birthday=m in births,
                                      added=len(own_adds.steps(db,m).keys() & shown),
                                      canTurnOn=audit.qualified(db,m,rules.get(m,'')) or library_names.can_start(db,m),
                                      library=dict(exam=exams.get(m),state=learned['state'] if learned else 'none',

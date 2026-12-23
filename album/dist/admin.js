@@ -2382,9 +2382,9 @@ function accuracyStep(m){
  const fresh=['paused','failed'].includes(a.state)&&Number.isInteger(a.remaining)&&a.remaining<minimum?
   `<small>${'Independent matches needed for a new check ·'} ${a.remaining} / ${minimum}</small>`:'';
  const learned=['passed','paused','off'].includes(a.library);   // the album knows this person from the photo library
- if(missing&&!learned)return progress+`<small>${'More examples needed'} · ${missing}</small>`;
+ if(missing&&!learned&&!a.learning)return progress+`<small>${'More examples needed'} · ${missing}</small>`;
  const action=m.waiting||m.paused||['needed','paused','running','failed','passed','insufficient'].includes(a.state)||
-  (a.state==='none'&&required>0&&a.remaining>=required)||learned;
+  (a.state==='none'&&required>0&&a.remaining>=required)||learned||a.learning;
  const title=a.state==='running'?'Continue verification':'Check accuracy and automatic naming';
  return progress+fresh+(action?`<button type="button" class="text-button" data-accuracy="${esc(m.id)}">${title}</button>`:'');
 }
@@ -5464,7 +5464,7 @@ function drawAutoName(){
  const disAttr=recovering?' disabled':'';
  if(status)status.textContent=recovering
   ?`People forgotten after this backup was made: ${recCount}. Recognition is paused. Choose a recovery action below before using automatic naming.`
-  :(people.length?'A separate random check must pass for each person. One confirmed error pauses automatic naming.':'No people ready for automatic naming yet.');
+  :(people.length?'Each person needs a passed random check, or the test that the album makes on the names in your photo library. One confirmed error pauses automatic naming.':'No people ready for automatic naming yet.');
  const recoveryBanner=recovering
   ?`<div class="training-ocr-note autoname-recovery"><p>${esc(`People forgotten after this backup was made: ${recCount}. Recognition is paused until you either apply those later Forgets again (removing restored prints, examples, confirmations, and automatic names for those people) or clear all recognition data from this backup. Photos themselves stay untouched.`)}</p><div class="training-card-actions"><button type="button" class="primary" data-autoname-recover="reapply">Apply the later Forgets again</button><button type="button" class="text-button" data-autoname-recover="clear">Clear recognition data</button></div></div>`
   :missingNote?`<div class="training-ocr-note autoname-recovery"><p>${esc(missingNote)}</p></div>`:'';
@@ -5495,7 +5495,7 @@ function drawAutoName(){
    <div class="training-card-head"><strong>${esc(p.name||p.member)}</strong><span class="training-badge">${p.enabled?'Automatic naming on':p.paused?'Paused':'Suggestions only'}</span></div>
    <p class="muted">${esc(autoNameAuditText(p))}</p>
    ${!p.enabled&&!p.paused&&p.library?.state==='off'?`<p>${'Automatic naming is off. Somebody turned it off, or it ended when the album read the faces again.'}</p>`:''}
-   ${OwnAdds.button(p)}
+   ${OwnAdds.exam(p)}${OwnAdds.button(p)}
    ${consent}
    <div class="training-card-actions">${toggleBtn}${auditBtn}${checkBtn}${forgetBtn}</div>
    ${Number.isInteger(p.total)&&p.total>0?`<p class="muted">${esc(`Names set by the system: ${p.total}. Shown: ${recent.length}.`)}</p>`:''}
@@ -6014,7 +6014,7 @@ async function overviewScans(version){
  if(states.some(s=>['queued','running'].includes(s?.state)))overviewScanTimer=setTimeout(()=>overviewScans(version),5000);
 }
 async function overview(version){
- overviewScans(version);
+ overviewScans(version);OwnAdds.news(version);
  const signal=tabSignal();
  const optional=async path=>{try{return await api(path,undefined,signal)}catch{return null}};
  const [album,inbox,groups,copy,ready,rawTraining]=await Promise.all([

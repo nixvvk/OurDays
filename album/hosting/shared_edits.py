@@ -4742,7 +4742,7 @@ class Handler(BaseHTTPRequestHandler):
     off=payload.get('offset',0) if method=='POST' else parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
     if not re.fullmatch('[0-9]{1,7}',str(off)):raise ValueError('Invalid request')
     return self.reply(200,admin.cover_review(payload if method=='POST' else None,int(off)),robots)
-   automatic=re.fullmatch(r'/api/admin/people/auto-name(?:/(audit|toggle|check|remove|forget|recover|added|back))?',path)
+   automatic=re.fullmatch(r'/api/admin/people/auto-name(?:/(audit|toggle|check|remove|forget|recover|added|back|seen))?',path)
    if path.startswith('/api/admin/people') and getattr(admin.store,'recognition_block',None) and not automatic:
     raise FileExistsError
    if path=='/api/admin/people/videos' and method in ('GET','POST'):

@@ -7,7 +7,7 @@ function page({search='',answers=[],lang='en'}={}){
   Locale:{member:id=>id[0].toUpperCase()+id.slice(1),content:t=>t},toast:t=>ctx.said.push(t),heldRun:work=>work(),load:async()=>{ctx.loads++}};
  ctx.api=async(path,body)=>{ctx.calls.push(body?[path,JSON.parse(JSON.stringify(body))]:path);const a=answers.shift();if(a instanceof Error)throw a;return a};
  vm.runInNewContext(fs.readFileSync(`dist/admin-own-adds${lang==='uk'?'.uk':''}.js`,'utf8')+';this.Own=OwnAdds',ctx);
- ctx.click=(name,dataset={})=>ctx.Own.click({target:{closest:s=>s==='['+name+']'?{dataset,closest:()=>({dataset})}:null}});
+ ctx.tabSignal=()=>undefined;ctx.navigation=1;ctx.click=(name,dataset={})=>ctx.Own.click({target:{closest:s=>s==='['+name+']'?{dataset,closest:()=>({dataset})}:null}});
  return ctx;
 }
 const list=(photos,more={})=>({total:photos.length,offset:0,limit:50,member:'',photos,...more});
@@ -57,8 +57,41 @@ test('after a wrong name the other photos of that person are one link away',()=>
  assert.equal(Own.others({others:3},'ben'),' <a href="?own=ben#admin-held">Photos the album added because of this name · 3</a>');
  assert.equal(Own.button({member:'ben',added:0}),'');assert.ok(Own.button({member:'ben',added:2}).includes('· 2</a>'));
 });
+test('one link opens the list of all people',async()=>{
+ const ctx=page({search:'?own=-',answers:[list([photo('a')])]});await ctx.Own.load();
+ assert.equal(ctx.calls[0],url+'?member=&offset=0');assert.ok(ctx.element.innerHTML.includes('<article'));assert.ok(!ctx.element.innerHTML.includes('data-own-all'));
+});
+test('the overview says once whom the album has learned',async()=>{
+ const ctx=page({answers:[list([photo('a')],{news:['anna','ben']}),{ok:true},list([]),Object.assign(Error('locked'),{status:409})]});await ctx.Own.news(1);
+ const html=ctx.element.innerHTML;
+ assert.equal(ctx.element.hidden,false);for(const words of ['· Anna, Ben','href="?own=-#admin-held"','· 1</a>','data-own-seen="anna ben"'])assert.ok(html.includes(words),words);
+ const button={dataset:{ownSeen:'anna ben'}};
+ await ctx.element.onclick({target:{closest:s=>s==='[data-own-seen]'?button:null}});
+ assert.deepEqual(ctx.calls[1],['/api/admin/people/auto-name/seen',{members:['anna','ben']}]);assert.equal(ctx.element.hidden,true);
+ await ctx.Own.news(1);assert.equal(ctx.element.hidden,true);
+ await ctx.Own.news(1);assert.equal(ctx.element.hidden,true);
+ const late=page({answers:[list([],{news:['ben']})]});await late.Own.news(0);assert.equal(late.element.innerHTML,'');
+});
+const exam=(more={},state='none')=>({member:'ben',birthday:true,library:{state,allowed:state==='passed',exam:{checked:40,wrong:0,others:300,otherPeople:2,mistaken:0,enough:false,passed:false,...more}}});
+test('a family reads how much the test on library names still needs',()=>{
+ const {Own}=page(),html=Own.exam(exam());
+ for(const words of ['still learning','· 40 (about 150 needed)','· 300 (about 600 needed)','· 2 (3 needed)','more photos help'])assert.ok(html.includes(words),words);
+ assert.ok(!html.includes('birthday'));assert.ok(!html.includes('mistakes'));
+ const wrong=Own.exam(exam({checked:300,wrong:20,enough:true},'insufficient'));
+ assert.ok(wrong.includes('too many mistakes')&&!wrong.includes('still learning'));
+ assert.equal(Own.exam({library:null}),'');assert.equal(Own.exam(exam({checked:0})),'');
+ for(const state of ['paused','off'])assert.equal(Own.exam(exam({},state)),'');
+});
+test('a missing birthday is explained, also after the test is passed',()=>{
+ const {Own}=page(),passed=exam({checked:200,enough:true,passed:true},'passed');
+ assert.equal(Own.exam(passed),'');
+ for(const p of [passed,exam()]){const html=Own.exam({...p,birthday:false});assert.ok(html.includes('No birthday is saved')&&html.includes('href="#admin-members"'))}
+ assert.equal(Own.exam({...passed,birthday:undefined}),'');
+});
 test('the Ukrainian page has no English left',async()=>{
  const ctx=page({lang:'uk',search:'?own=ben',answers:[list([photo('a',{eventTitle:'',names:[]}),photo('b',{canReturn:false,eventTitle:''})],{total:120})]});await ctx.Own.load();
- const text=(ctx.element.innerHTML.replace(/<[^>]*>/g,' ')+ctx.Own.told({sentBack:1,stayed:1})+ctx.Own.others({others:2},'x').replace(/<[^>]*>/g,'')).replace(/Ben/g,'');
+ const text=(ctx.element.innerHTML.replace(/<[^>]*>/g,' ')+ctx.Own.told({sentBack:1,stayed:1})+ctx.Own.others({others:2},'x').replace(/<[^>]*>/g,'')+[exam(),exam({enough:true})].map(p=>ctx.Own.exam({...p,birthday:false})).join('').replace(/<[^>]*>/g,' ')).replace(/Ben/g,'');
+ const first=page({lang:'uk',answers:[list([photo('a')],{news:['ben']})]});await first.Own.news(1);
+ assert.doesNotMatch(first.element.innerHTML.replace(/<[^>]*>/g,' ').replace(/Ben/g,''),/[A-Za-z]{3}/);
  assert.doesNotMatch(text,/[A-Za-z]{3}/);
 });

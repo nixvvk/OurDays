@@ -1,5 +1,6 @@
 /* Sort imports: photos the album added by itself, because it was sure of every face on them. The list is open to look
-   through, and each photo has a way back. ?own=ben#admin-held opens it for one person. Loaded before admin.js, whose $,
+   through, and each photo has a way back. ?own=ben#admin-held opens it for one person, ?own=-#admin-held for all. The
+   overview says once whom the album has learned, and Automatic naming how far each person is. Loaded before admin.js, whose $,
    api, esc, toast, heldRun, load and resultPhotoLabel it uses once the page runs. */
 const OwnAdds=(()=>{
  'use strict';
@@ -25,7 +26,7 @@ const OwnAdds=(()=>{
  }
  async function read(){
   const wanted=new URLSearchParams(location.search).get('own')||'',mine=++run;
-  if(wanted!==asked){asked=member=wanted;open=!!wanted;offset=0}
+  if(wanted!==asked){asked=wanted;member=wanted==='-'?'':wanted;open=!!wanted;offset=0}
   let answer=null;
   try{answer=await api(`${url}added?member=${encodeURIComponent(member)}&offset=${offset}`)}
   catch(err){
@@ -39,12 +40,42 @@ const OwnAdds=(()=>{
  }
  /* What happened to the photo after "This isn't Ben", as sentences. */
  const told=r=>(r?.sentBack?' '+'Фото знову чекає в розділі «Розібрати імпорт».':'')+(r?.stayed?' '+'Хтось уже працював із цим фото, тому воно лишається в альбомі.':'');
+ /* The first line after the album has passed its own test on a person. It stays until an administrator has read it. */
+ const newsBox=()=>$('#own-news');
+ async function news(version){
+  let answer=null;
+  try{answer=await api(url+'added',undefined,tabSignal())}catch{/* No uploads, a lock after a restore or no connection: nothing to tell. */}
+  if(version!==navigation)return;
+  const b=newsBox(),who=answer?.news||[];
+  b.hidden=!who.length;b.onclick=ev=>{const button=ev.target.closest('[data-own-seen]');if(button)return seen(button)};
+  b.innerHTML=!who.length?'':`<p><strong>${'Альбом навчився впізнавати цих людей за іменами з вашої фототеки'} · ${who.map(id=>esc(Locale.member(id))).join(', ')}</strong></p>
+   <p>${'Тепер фото, що чекає, потрапляє в альбом саме, якщо альбом певен щодо кожного обличчя на ньому. Кожне таке фото можна повернути.'}</p>
+   <div class="task-links">${answer.total?`<a href="?own=-#admin-held">${'Фото, які альбом додав сам'} · ${Number(answer.total)}</a>`:''}<button type="button" class="text-button" data-own-seen="${esc(who.join(' '))}">Зрозуміло</button></div>`;
+ }
+ async function seen(button){
+  button.disabled=true;
+  try{await api(url+'seen',{members:button.dataset.ownSeen.split(' ')});newsBox().hidden=true;newsBox().replaceChildren()}
+  catch(err){button.disabled=false;toast(err.message)}
+ }
+ /* How far the test on the names of the photo library is. The numbers are those of recognition/library_exam.py. */
+ function exam(p){
+  const e=p.library?.exam,state=p.library?.state,known=state==='passed'&&p.library.allowed;
+  if(!e||!e.checked&&!known||['paused','off'].includes(state))return '';
+  const born=p.birthday===false?`<p>${'Для цієї людини не вказано день народження, тому альбом порівнює лише фото, зняті з різницею не більше року.'}</p><div class="task-links"><a href="#admin-members">${'Додати день народження в розділі «Родина»'}</a></div>`:'';
+  if(known)return born;
+  if(e.enough)return `<p>${'Альбом перевірив себе на іменах із вашої фототеки й зробив забагато помилок щодо цієї людини. Можливо, деякі з цих імен неправильні. Нові фото й далі чекають на вас.'}</p>${born}`;
+  return `<p>${'Альбом ще вчиться впізнавати цю людину за іменами з вашої фототеки. Для цього потрібні фото з багатьох різних подій, тож що більше фото, то краще.'}</p>
+   <ul class="muted">
+   <li>${'Події, у яких альбом упізнав цю людину'} · ${Number(e.checked)} (${'потрібно близько 150'})</li>
+   <li>${'Події з іншими людьми для порівняння'} · ${Number(e.others)} (${'потрібно близько 600'})</li>
+   <li>${'Інші люди, у яких таких подій щонайменше 20'} · ${Number(e.otherPeople)} (${'потрібно 3'})</li></ul>${born}`;
+ }
  return {
-  load:read,told,
+  load:read,told,news,exam,
   after:(text,r)=>told(r)?text.replace(/\.?$/,'.')+told(r):text,
   others:(r,id)=>r?.others?' '+link(id,r.others):'',
-  button:p=>p.added?`<p>${link(p.member,p.added)}</p>`:'',
-  clear(){run++;list=null;open=false;member='';asked=null;offset=0;box()?.replaceChildren()},
+  button:p=>p.added?`<div class="task-links">${link(p.member,p.added)}</div>`:'',
+  clear(){run++;const n=newsBox();if(n){n.hidden=true;n.replaceChildren()}list=null;open=false;member='';asked=null;offset=0;box()?.replaceChildren()},
   async click(ev){
    if(ev.target.closest('[data-own-open]')){open=!open;return draw()}
    if(ev.target.closest('[data-own-all]')){member='';offset=0;return heldRun(read)}

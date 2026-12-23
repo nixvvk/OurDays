@@ -72,7 +72,7 @@ Check up to five randomly selected additions after a pass. One confirmed mistake
 
 ### Names the album has learned from the photo library
 
-An import from Apple Photos or Google Photos brings names. The album tests itself on them each time it builds the index: it hides each name, guesses it from other occasions and counts the errors. It also asks whether it gives this person's name to other family members. That needs at least three other people with 20 occasions each. It says nothing about strangers. A person who passes needs no blind check. The album then names this person on **new photos that wait in Sort imports**. It never adds such names to photos that are in the album already.
+An import from Apple Photos or Google Photos brings names. The album tests itself on them each time it builds the index: it hides each name, guesses it from other occasions and counts the errors. It also asks whether it gives this person's name to other family members. It says nothing about strangers. A person who passes needs no blind check. The album then names this person on **new photos that wait in Sort imports**. It never adds such names to photos that are in the album already.
 
 A waiting photo goes into the album without a question only when all of this is true:
 
@@ -86,6 +86,14 @@ A waiting photo goes into the album without a question only when all of this is 
 All other photos keep waiting. A face without a name can be a person you want to keep out.
 
 One wrong name pauses the person, and so does a "No" in a blind check. If automatic naming was off for a person before this test existed, it stays off. New names start again only when an administrator turns automatic naming on. If a later test fails, new names stop at once and the names on photos stay. They start again when a test with a quarter more occasions passes. A new index can also end the permission of a passed blind check. The page then says that automatic naming is off, and an administrator turns it on again. A name that you accepted from a suggestion of the album is not used as an example or in the test.
+
+**How many photos the test needs.** Even without a single mistake a person needs about 150 events in which the album recognised them, and about 600 events with other people, among them at least three people with 20 events each. Many photos of one event count once. A small library therefore does not pass although every name in it is right: a trial with 2,000 invented photos did not pass. That does not mean that something is wrong. More photos help, and **Automatic naming** shows how far each person is. A family of three never passes for now.
+
+**Birthdays help.** Without a birthday the album cannot know whether a person is a child, so it only compares photos taken within one year of each other. An adult with a birthday has no such limit. The page says so for each person without one, with a link to **Family**.
+
+**The first time,** the overview says whom the album has learned, with a link to the photos it added by itself. The line stays until an administrator presses **Got it**. Each person is announced once.
+
+**After a restore** that still has to repeat a later Forget, the album shows none of these names and moves no photo until an administrator has chosen what to do.
 
 ### Photos the album added by itself
 

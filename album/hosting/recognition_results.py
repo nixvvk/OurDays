@@ -123,7 +123,8 @@ def audits(admin):
                                   planned=a.get('planned', 0), remaining=a.get('remaining', 0),
                                   paused='correction' if a.get('state') == 'paused' else None,
                                   enabled=bool(row.get('enabled')),
-                                  library=(row.get('library') or {}).get('state', 'none'))
+                                  library=(row.get('library') or {}).get('state', 'none'),
+                                  learning=bool(((row.get('library') or {}).get('exam') or {}).get('checked')))
     return out
 
 
@@ -182,6 +183,12 @@ def faces_for(db, member, view):
     return {}
 
 
+def ready(admin):
+    """After a restore the album first repeats the later Forgets. Until then names it found are not shown and not changed."""
+    if getattr(admin.store, 'recognition_block', None):
+        raise FileExistsError
+
+
 def detail(admin, member, view, offset=0, limit=48):
     live = admin.store.site_settings()
     if member not in {m['id'] for m in live['members']}:
@@ -190,6 +197,8 @@ def detail(admin, member, view, offset=0, limit=48):
         raise ValueError('Invalid view')
     if type(offset) is not int or offset < 0 or limit not in LIMITS:
         raise ValueError('Invalid page')
+    if view != 'tagged':    # those names come from the photo library
+        ready(admin)
     chosen = admin.member_photos(live).get(member, {}).get(view, set())
     pet = any(m['id'] == member and m.get('kind') == 'pet' for m in live['members'])
     with closing(admin.store.connect()) as db:
@@ -243,6 +252,7 @@ def not_this(admin, member, body, stamp):
         raise ValueError('This name comes from the photo library. Change it there, then import again.')
     if view not in ('confirmed', 'found', 'waiting') or not isinstance(photo, str) or not isinstance(face, str) or not face.isdigit():
         raise ValueError('Invalid request')
+    ready(admin)
     face = int(face)
     live = admin.store.site_settings()
     if member not in {m['id'] for m in live['members']}:
@@ -300,6 +310,7 @@ def undo(admin, body, stamp):
     token = body.get('batch') if isinstance(body, dict) else None
     if not isinstance(token, str):
         raise ValueError('Invalid request')
+    ready(admin)
     with closing(admin.store.connect()) as db, db:
         migrate(db)
         db.execute('BEGIN IMMEDIATE')

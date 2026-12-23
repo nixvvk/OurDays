@@ -218,6 +218,54 @@ class OwnAdds(AdminBase):
             self.assertEqual(status, 200, answer)
             self.assertEqual((person()['enabled'], person()['library']['state'], person()['canTurnOn']), (enabled, state, True))
 
+    def test_nothing_is_shown_or_moved_while_a_restore_waits_for_its_forgets(self):
+        self.added()
+        with opened(self.admin.store.db) as db:
+            wrong = dict(photo=self.key, face=str(self.face()), view='found', revision=results.revision(db))
+        self.admin.store.recognition_block = dict(count=1)
+        for path, body in (('ben?view=found', None), ('ben?view=confirmed', None), ('ben/not', wrong), ('undo', dict(batch='x'))):
+            with self.subTest(path):
+                self.assertEqual(self.request('/api/admin/recognition/results/'+path, body)[0], 409)
+        self.assertEqual(self.request('/api/admin/recognition/results/ben?view=tagged')[0], 200)
+        for path, body in (('added', None), ('added?member=ben', None), ('back', dict(photo=self.key)), ('seen', dict(members=['ben']))):
+            with self.subTest(path):
+                status, answer = self.request('/api/admin/people/auto-name/'+path, body)
+                self.assertEqual((status, 'photos' in answer), (409, False), answer)
+        self.assertIn(self.key, self.admin.album_index())
+        self.assertEqual(self.sql("SELECT count(*) FROM settings WHERE key='people.announced'"), [(0,)])
+        self.assertEqual(self.sql("SELECT count(*) FROM person_system"), [(1,)])
+        self.admin.store.recognition_block = None
+        self.assertEqual((self.listed()['total'], self.back()[1]['sentBack']), (1, 1))
+
+    def test_each_new_person_is_announced_once(self):
+        self.added()
+        self.assertEqual(self.listed()['news'], ['anna', 'ben'])
+        self.assertEqual((self.listed('?member=ben')['news'], self.listed('?offset=50')['news']), ([], []))
+        seen = lambda members: self.request('/api/admin/people/auto-name/seen', dict(members=members))
+        for wrong in (None, [], 'ben', ['nobody'], [5], [['ben']]):
+            self.assertEqual(seen(wrong)[0], 400, wrong)
+        self.assertEqual(seen(['ben']), (200, dict(ok=True)))
+        self.assertEqual(self.listed()['news'], ['anna'])
+        self.sql("UPDATE person_audit SET enabled=0,state='off' WHERE member='anna'")
+        self.assertEqual(self.listed()['news'], [])
+        self.sql("UPDATE person_audit SET enabled=1,state='passed'")
+        self.assertEqual(seen(['anna']), (200, dict(ok=True)))
+        self.assertEqual(self.listed()['news'], [])
+
+    def test_a_person_the_album_still_learns_is_marked_in_people(self):
+        self.waiting(exams={'ben': exam(), 'leo': exam(checked=40, passed=False, enough=False), 'mia': exam(checked=0, passed=False, enough=False)})
+        audits = {m['id']: m['audit'] for m in self.request('/api/admin/recognition/results')[1]['members']}
+        self.assertEqual({m: (audits[m]['library'], audits[m]['learning']) for m in ('ben', 'leo', 'mia')},
+                         dict(ben=('passed', True), leo=('none', True), mia=('none', False)))
+
+    def test_the_page_learns_whether_a_birthday_is_missing(self):
+        self.added()
+        people = lambda: {p['member']: p['birthday'] for p in self.request('/api/admin/people/auto-name')[1]['people']}
+        self.assertTrue(people()['ben'])
+        self.sql("DELETE FROM person_birthday WHERE member='ben'")
+        self.sql('UPDATE people_generation SET ready=revision')
+        self.assertFalse(people()['ben'])
+
     def test_a_refused_change_moves_nothing(self):
         self.added()
         with self.assertRaises(FileExistsError):
