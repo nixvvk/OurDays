@@ -85,7 +85,7 @@ When discovery advertises `"knownDetails": true`, the question takes photos and 
 {"known": ["A1/L0/001"], "older": ["B2/L0/001"], "refused": [{"id": "C3/L0/001", "reason": "format"}]}
 ```
 
-- `older`: the album received only an **earlier edit** of this item. Do not send it: a photo edited after its import is not updated, and it would become a second picture.
+- `older`: the album received only an **earlier edit** of this item. Do not send it: a photo edited after its import is not updated, and it would become a second picture. This is for ids that stay with one picture, as in Apple Photos. Where the id stands for a file name, as in the Windows app, a newer file can be another picture: send it. The album recognises an exact copy.
 - `refused`: this very edit arrived in full and the album can never use it. `reason` is `format`, `unreadable` or `failed`. Do not send it again unless the person asks. A newer edit is in no list, because it may work.
 
 An item is in at most one list. One that is in none is new to the album, or its transfer never finished: send it. An older album answers with `known` alone.

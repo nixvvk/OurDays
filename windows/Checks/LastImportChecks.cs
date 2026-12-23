@@ -85,6 +85,7 @@ static class LastImportChecks
         CheckFolderSwitchState(parentRoot);
         CheckOtherTakeoutOffer(parentRoot);
         await CheckSealedDeliveryBeforeVideos(parentRoot);
+        await CheckRefusedFilesDontHoldDay(parentRoot);
         CheckExportCaptureDay(parentRoot);
 
         int total = table.After.Cases.Length + table.Proposal.Cases.Length
@@ -411,7 +412,7 @@ static class LastImportChecks
                 "Case A expected sealed delivery with ActiveRun.PhotosLeftOut == false");
             var followed = await client.FollowDelivery(dest.Address, store, null, null, CancellationToken.None, TimeSpan.FromMilliseconds(5));
             store.FinishRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation,
-                photosLeftOut: followed.Summary.Failed > 0 || followed.Skipped.Length > 0,
+                photosLeftOut: followed.Summary.UnresolvedFailures > 0 || followed.Skipped.Length > 0,
                 videosLeftOut: false,
                 videosCompleted: false);
             var done = store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!;
@@ -458,7 +459,7 @@ static class LastImportChecks
                 "Case B expected skipped photo recorded in ActiveRun.PhotosLeftOut before sealing");
             var followed = await client.FollowDelivery(dest.Address, store, null, null, CancellationToken.None, TimeSpan.FromMilliseconds(5));
             store.FinishRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation,
-                photosLeftOut: followed.Summary.Failed > 0 || followed.Skipped.Length > 0,
+                photosLeftOut: followed.Summary.UnresolvedFailures > 0 || followed.Skipped.Length > 0,
                 videosLeftOut: false,
                 videosCompleted: false);
             var done = store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!;
@@ -466,6 +467,199 @@ static class LastImportChecks
                 "Case B expected photo day NOT to move when a photo was skipped before sealing");
             Check(done.NextStart(srcKey, MediaChoice.Videos, today, utc) == null,
                 "Case B expected video day NOT to move when videos were not sent");
+        }
+    }
+
+    private static async Task CheckRefusedFilesDontHoldDay(string parentRoot)
+    {
+        var utc = TimeZoneInfo.Utc;
+        const string today = "2026-12-15";
+        byte[] jpegHeader = [0xFF, 0xD8, 0xFF, 0xD9];
+
+        // 1 & 2. Photos: one unusable photo and two good ones.
+        //        First import holds the day; second import moves it; background handoff + FollowDelivery keeps EarlierRefused.
+        {
+            string folder = Path.Combine(parentRoot, "refused-photos");
+            Directory.CreateDirectory(folder);
+            byte[] badBytes = [.. jpegHeader, 41];
+            byte[] good1Bytes = [.. jpegHeader, 42];
+            byte[] good2Bytes = [.. jpegHeader, 43];
+            File.WriteAllBytes(Path.Combine(folder, "bad.jpg"), badBytes);
+            File.WriteAllBytes(Path.Combine(folder, "good1.jpg"), good1Bytes);
+            File.WriteAllBytes(Path.Combine(folder, "good2.jpg"), good2Bytes);
+
+            var server = new BackgroundQueueSimulated { AlbumId = "alb-refused-p", Generation = 1, BackgroundImport = true, ProcessingProgress = true };
+            using var client = new AlbumClient(server, retryDelay: TimeSpan.Zero);
+            var dest = await client.Connect("http://127.0.0.1:8765/");
+            var lib = Library.Scan(folder, takeout: false);
+            var sel = new Selection(lib, dest);
+            foreach (var p in lib.Photos) sel.Assign(p, [dest.Info.Members[0]], new DateOnly(2026, 12, 10));
+            string libId = lib.LibraryId("key-refused");
+            string badId = Library.Digest(libId + "\n" + lib.Photos.Single(p => p.Relative == "bad.jpg").Relative);
+            server.SettledFileStatuses[badId] = "error";
+            server.PermanentlyUnusableIds.Add(badId);
+
+            var store = new StateStore(Path.Combine(parentRoot, "refused-photos-state"));
+            string srcKey = LastImport.SourceKey(lib.Source, lib.Root);
+            store.Save(sel.ExportState());
+
+            // First import: unusable photo fails for the first time -> day stays.
+            store.BeginRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation,
+                LastImportRun.Create(today, "2026-12-10", export: true, media: MediaChoice.Photos, sourceKey: srcKey), today, utc);
+            var out1 = await client.SendWithState(sel, "key-refused", store, null, CancellationToken.None, pollInterval: TimeSpan.FromMilliseconds(5));
+            Check(out1.Summary == new Summary(2, 0, 0, 1) && out1.Summary.UnresolvedFailures == 1 && server.TotalUploads == 3,
+                $"first import expected Summary(2,0,0,1) with 3 uploads, got {out1.Summary} ({server.TotalUploads} uploads)");
+            store.FinishRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation,
+                photosLeftOut: out1.Summary.UnresolvedFailures > 0 || out1.Skipped.Length > 0, videosLeftOut: false);
+            Check(store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!.NextStart(srcKey, MediaChoice.Photos, today, utc) == null,
+                "first import with an unusable photo must hold the photo day");
+
+            // Second import: album reports bad.jpg in /api/import/known refused -> not re-uploaded, day moves.
+            store.BeginRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation,
+                LastImportRun.Create(today, "2026-12-10", export: true, media: MediaChoice.Photos, sourceKey: srcKey), today, utc);
+            var out2 = await client.SendWithState(sel, "key-refused", store, null, CancellationToken.None, pollInterval: TimeSpan.FromMilliseconds(5));
+            Check(out2.Summary == new Summary(0, 2, 0, 1, Refused: 1) && out2.Summary.UnresolvedFailures == 0 && server.TotalUploads == 3,
+                $"second import expected Summary(0,2,0,1,Refused:1) without re-upload, got {out2.Summary} ({server.TotalUploads} uploads)");
+            store.FinishRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation,
+                photosLeftOut: out2.Summary.UnresolvedFailures > 0 || out2.Skipped.Length > 0, videosLeftOut: false);
+            Check(store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!.NextStart(srcKey, MediaChoice.Photos, today, utc) == new DateOnly(2026, 12, 10),
+                "second import must move the photo day when only a previously refused photo failed");
+
+            // Third import: previously refused photo + new good photo, closed after handoff and followed via FollowDelivery -> day moves.
+            byte[] good3Bytes = [.. jpegHeader, 44];
+            File.WriteAllBytes(Path.Combine(folder, "good3.jpg"), good3Bytes);
+            var lib3 = Library.Scan(folder, takeout: false);
+            var sel3 = new Selection(lib3, dest);
+            foreach (var p in lib3.Photos) sel3.Assign(p, [dest.Info.Members[0]], new DateOnly(2026, 12, 12));
+            store.BeginRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation,
+                LastImportRun.Create(today, "2026-12-12", export: true, media: MediaChoice.Photos, sourceKey: srcKey), today, utc);
+            using var handoffCts = new CancellationTokenSource();
+            var handoff = new CancelOnHandoff(handoffCts);
+            try
+            {
+                await client.SendWithState(sel3, "key-refused", store, null, handoffCts.Token,
+                    runProgress: handoff, pollInterval: TimeSpan.FromMilliseconds(5));
+            }
+            catch (OperationCanceledException) when (handoff.HandedOff) { }
+
+            var mid = store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!;
+            Check(mid.ProcessingOnAlbum && mid.ActiveRun is { PhotosLeftOut: false } && mid.Delivery is { EarlierRefused: 1 },
+                "previously refused photo must persist EarlierRefused without setting ActiveRun.PhotosLeftOut");
+            var followed = await client.FollowDelivery(dest.Address, store, null, null, CancellationToken.None, TimeSpan.FromMilliseconds(5));
+            Check(followed.Summary == new Summary(1, 2, 0, 1, Refused: 1) && followed.Summary.UnresolvedFailures == 0 && server.TotalUploads == 4,
+                $"FollowDelivery expected Summary(1,2,0,1,Refused:1), got {followed.Summary}");
+            store.FinishRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation,
+                photosLeftOut: followed.Summary.UnresolvedFailures > 0 || followed.Skipped.Length > 0, videosLeftOut: false);
+            Check(store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!.NextStart(srcKey, MediaChoice.Photos, today, utc) == new DateOnly(2026, 12, 12),
+                "FollowDelivery with only a previously refused failure must move the photo day");
+        }
+
+        // A camera that starts counting again: another photo under a name that the album had before is sent, not skipped.
+        {
+            string folder = Path.Combine(parentRoot, "same-name-photos");
+            Directory.CreateDirectory(folder);
+            string file = Path.Combine(folder, "DSC_0001.jpg");
+            File.WriteAllBytes(file, [.. jpegHeader, 51]);
+            File.SetLastWriteTimeUtc(file, new DateTime(2026, 12, 10, 9, 0, 0, DateTimeKind.Utc));
+
+            var server = new BackgroundQueueSimulated { AlbumId = "alb-same-name", Generation = 1, BackgroundImport = true, ProcessingProgress = true };
+            using var client = new AlbumClient(server, retryDelay: TimeSpan.Zero);
+            var dest = await client.Connect("http://127.0.0.1:8765/");
+            var store = new StateStore(Path.Combine(parentRoot, "same-name-state"));
+            async Task<Summary> Import()
+            {
+                var lib = Library.Scan(folder, takeout: false);
+                var sel = new Selection(lib, dest);
+                foreach (var p in lib.Photos) sel.Assign(p, [dest.Info.Members[0]], new DateOnly(2026, 12, 10));
+                return (await client.SendWithState(sel, "key-same-name", store, null, CancellationToken.None, pollInterval: TimeSpan.FromMilliseconds(5))).Summary;
+            }
+
+            Check(await Import() == new Summary(1, 0, 0, 0) && server.TotalUploads == 1, "the first DSC_0001 must be sent");
+            Check(await Import() == new Summary(0, 1, 0, 0) && server.TotalUploads == 1, "the same DSC_0001 must not be sent again");
+            File.WriteAllBytes(file, [.. jpegHeader, 52]);
+            File.SetLastWriteTimeUtc(file, new DateTime(2026, 12, 12, 9, 0, 0, DateTimeKind.Utc));
+            var another = await Import();
+            Check(another == new Summary(1, 0, 0, 0) && server.TotalUploads == 2, $"another photo named DSC_0001 must be sent, got {another} ({server.TotalUploads} uploads)");
+        }
+
+        // 3. A photo that failed for another reason (not in refused) still holds the day on the next import.
+        {
+            string folder = Path.Combine(parentRoot, "transient-error-photos");
+            Directory.CreateDirectory(folder);
+            byte[] errBytes = [.. jpegHeader, 45];
+            byte[] ok1Bytes = [.. jpegHeader, 46];
+            byte[] ok2Bytes = [.. jpegHeader, 47];
+            File.WriteAllBytes(Path.Combine(folder, "err.jpg"), errBytes);
+            File.WriteAllBytes(Path.Combine(folder, "ok1.jpg"), ok1Bytes);
+            File.WriteAllBytes(Path.Combine(folder, "ok2.jpg"), ok2Bytes);
+
+            var server = new BackgroundQueueSimulated { AlbumId = "alb-err-p", Generation = 1, BackgroundImport = true, ProcessingProgress = true };
+            using var client = new AlbumClient(server, retryDelay: TimeSpan.Zero);
+            var dest = await client.Connect("http://127.0.0.1:8765/");
+            var lib = Library.Scan(folder, takeout: false);
+            var sel = new Selection(lib, dest);
+            foreach (var p in lib.Photos) sel.Assign(p, [dest.Info.Members[0]], new DateOnly(2026, 12, 10));
+            string errId = Library.Digest(lib.LibraryId("key-err") + "\n" + lib.Photos.Single(p => p.Relative == "err.jpg").Relative);
+            server.SettledFileStatuses[errId] = "error"; // not in PermanentlyUnusableIds
+
+            var store = new StateStore(Path.Combine(parentRoot, "transient-error-state"));
+            string srcKey = LastImport.SourceKey(lib.Source, lib.Root);
+            store.Save(sel.ExportState());
+
+            for (int attempt = 1; attempt <= 2; attempt++)
+            {
+                store.BeginRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation,
+                    LastImportRun.Create(today, "2026-12-10", export: true, media: MediaChoice.Photos, sourceKey: srcKey), today, utc);
+                var result = await client.SendWithState(sel, "key-err", store, null, CancellationToken.None, pollInterval: TimeSpan.FromMilliseconds(5));
+                Check(result.Summary.Failed == 1 && result.Summary.Refused == 0 && result.Summary.UnresolvedFailures == 1,
+                    $"non-refused failure attempt {attempt} expected Failed=1 Refused=0, got {result.Summary}");
+                store.FinishRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation,
+                    photosLeftOut: result.Summary.UnresolvedFailures > 0 || result.Skipped.Length > 0, videosLeftOut: false);
+                Check(store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!.NextStart(srcKey, MediaChoice.Photos, today, utc) == null,
+                    $"non-refused failure attempt {attempt} must still hold the photo day");
+            }
+            Check(server.TotalUploads == 4, $"non-refused photo must be retried on second import, got {server.TotalUploads} uploads");
+        }
+
+        // 4. Videos: one unusable video and two good ones -> first import holds video day, second moves it.
+        {
+            string folder = Path.Combine(parentRoot, "refused-videos");
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, "bad.mov"), VideoChecks.Clip(201, 20_000, 4.5, "2026-12-10"));
+            File.WriteAllBytes(Path.Combine(folder, "good1.mov"), VideoChecks.Clip(202, 20_000, 4.5, "2026-12-10"));
+            File.WriteAllBytes(Path.Combine(folder, "good2.mov"), VideoChecks.Clip(203, 20_000, 4.5, "2026-12-10"));
+
+            var server = new VideoAlbum { Background = true, Results = ["error", "ready", "ready"] };
+            using var client = new AlbumClient(server, retryDelay: TimeSpan.Zero);
+            var album = await client.Connect("http://127.0.0.1:8765/");
+            var limits = (await client.AskVideos(album)).Limits!;
+            var lib = Library.Scan(folder, takeout: false, videos: true);
+            var sel = new Selection(lib, AlbumClient.ForVideos(album, limits));
+            foreach (var v in lib.Photos) sel.Assign(v, [album.Info.Members[0]]);
+
+            var store = new StateStore(Path.Combine(parentRoot, "refused-videos-state"));
+            string srcKey = LastImport.SourceKey(lib.Source, lib.Root);
+            store.Save(sel.ExportState());
+
+            store.BeginRun(album.Address, album.Info.AlbumId, album.Info.Generation,
+                LastImportRun.Create(today, "2026-12-10", export: true, media: MediaChoice.Videos, sourceKey: srcKey), today, utc);
+            var vOut1 = await client.SendVideos(sel, "key-v", store, pollInterval: TimeSpan.Zero);
+            Check(vOut1.Summary == new Summary(2, 0, 0, 1) && vOut1.Summary.UnresolvedFailures == 1,
+                $"first video import expected Summary(2,0,0,1), got {vOut1.Summary}");
+            store.FinishRun(album.Address, album.Info.AlbumId, album.Info.Generation,
+                photosLeftOut: false, videosLeftOut: vOut1.Summary.UnresolvedFailures > 0 || vOut1.Skipped.Length > 0 || vOut1.Stopped != null);
+            Check(store.Load(album.Address, album.Info.AlbumId, album.Info.Generation)!.NextStart(srcKey, MediaChoice.Videos, today, utc) == null,
+                "first video import with an unusable video must hold the video day");
+
+            store.BeginRun(album.Address, album.Info.AlbumId, album.Info.Generation,
+                LastImportRun.Create(today, "2026-12-10", export: true, media: MediaChoice.Videos, sourceKey: srcKey), today, utc);
+            var vOut2 = await client.SendVideos(sel, "key-v", store, pollInterval: TimeSpan.Zero);
+            Check(vOut2.Summary == new Summary(0, 2, 0, 1, Refused: 1) && vOut2.Summary.UnresolvedFailures == 0 && server.Batches == 3,
+                $"second video import expected Summary(0,2,0,1,Refused:1) without resend, got {vOut2.Summary}");
+            store.FinishRun(album.Address, album.Info.AlbumId, album.Info.Generation,
+                photosLeftOut: false, videosLeftOut: vOut2.Summary.UnresolvedFailures > 0 || vOut2.Skipped.Length > 0 || vOut2.Stopped != null);
+            Check(store.Load(album.Address, album.Info.AlbumId, album.Info.Generation)!.NextStart(srcKey, MediaChoice.Videos, today, utc) == new DateOnly(2026, 12, 10),
+                "second video import must move the video day when only a previously refused video failed");
         }
     }
 

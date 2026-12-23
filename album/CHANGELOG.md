@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — Windows app: an unusable file no longer holds the day
+
+- A photo or video that the album can never use holds the day of the last import once. From the next import on it no longer does. A file that failed for another reason, for example a broken connection, still holds it.
+- Another photo or video under a file name that the album had before is sent. A camera that starts counting again made the app skip new videos as already in the album.
+
 ## 2026-12-23 — Photos that got a name after the last import
 
 - Photos often finds a person days after the picture was taken. Rules in the Mac app now says how many photos from the 30 days before the last import match and were never sent, and "Include them" adds them to this import.

@@ -890,7 +890,7 @@ public partial class MainWindow : Window
                     // FollowDelivery only follows a sealed photo delivery; videos were never completed here.
                     store.FinishRun(
                         activeAlbumAddress, saved.AlbumId, saved.Generation,
-                        photosLeftOut: outcome.Summary.Failed > 0 || outcome.Skipped.Length > 0,
+                        photosLeftOut: outcome.Summary.UnresolvedFailures > 0 || outcome.Skipped.Length > 0,
                         videosLeftOut: false,
                         videosCompleted: false);
                 }
