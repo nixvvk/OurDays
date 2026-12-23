@@ -21,19 +21,28 @@ def row(db, member):
 
 
 def record(db, member, rules, result):
-    """Take the exam of a new index into account. Only `switch` gives a stopped person the names back."""
-    if not isinstance(result, dict) or not result.get('enough'):
+    """Take the exam of a new index into account. Only `start` gives a stopped person the names back."""
+    if not isinstance(result, dict):
         return
     old = row(db, member)
-    if old and result['checked'] < old['checked']*AGAIN:
+    passed = result.get('enough') is True and result['passed'] is True
+    if old and old['allowed'] and not passed:
+        # A failure counts at once, also when corrected names leave too few occasions. Names on photos stay.
+        db.execute('UPDATE person_audit SET total=?,planned=0 WHERE member=? AND rule=?',
+                   (max(old['checked'], result['checked']), member, RULE))
         return
-    passed = result['passed'] is True
+    if not result.get('enough') or old and result['checked'] < old['checked']*AGAIN:
+        return
     if old is None:
         # Decisions that an administrator made about the blind check before this exam existed.
-        states = {(r, s): e for r, s, e in db.execute("""SELECT rule,state,enabled FROM person_audit WHERE member=?
-                  AND rule NOT LIKE 'previous:%'""", (member,))}
-        state = ('paused' if any(s == 'paused' for _, s in states) else
-                 'off' if states.get((rules.get(member), 'passed')) == 0 else 'passed' if passed else 'insufficient')
+        states = set(db.execute("""SELECT state,enabled FROM person_audit WHERE member=?
+                  AND rule NOT LIKE 'previous:%'""", (member,)))
+        refused = db.execute("""SELECT 1 FROM person_sample WHERE member=? AND answer='no'
+                             AND rule NOT LIKE 'previous:%'""", (member,)).fetchone()
+        # A new index also ends the permission of a passed check. That looks like "off", so it is taken as off.
+        state = ('paused' if refused or any(s == 'paused' for s, _ in states) else
+                 'off' if ('passed', 0) in states and ('passed', 1) not in states else
+                 'passed' if passed else 'insufficient')
     elif old['state'] == 'insufficient' and passed:
         state = 'passed'
     else:
@@ -46,7 +55,8 @@ def record(db, member, rules, result):
 def stop(db, member, state):
     """paused: after a wrong name. off: by the administrator. Also for a person who has not taken the exam yet."""
     db.execute("""INSERT INTO person_audit VALUES(?,?,?,0,0,?,0) ON CONFLICT(member,rule)
-                  DO UPDATE SET state=excluded.state,enabled=0""", (member, RULE, time.time(), state))
+                  DO UPDATE SET state=CASE WHEN state='off' THEN state ELSE excluded.state END,enabled=0""",
+               (member, RULE, time.time(), state))
 
 
 def can_start(db, member):
@@ -122,9 +132,10 @@ def confirmed_years(db, events, births):
 
 
 def choose(db, index, pending, store, births, rules, limit):
-    """{photo: (stamp, [(face, member)])} for waiting photos on which every usable face has a sure name.
+    """{photo: (stamp, [(face, member)])} for waiting photos on which every face has a sure name.
 
-    Anything else keeps waiting: a face without a name can be a person the family wants to keep out."""
+    Anything else keeps waiting: a face without a name can be a person the family wants to keep out. So can a face that
+    was found and is too small or blurred to compare. Such a face is only in the number of detections."""
     try:
         from . import face_audit
         from .shared_edits import before_birth
@@ -144,6 +155,9 @@ def choose(db, index, pending, store, births, rules, limit):
         UNION SELECT photo FROM person_rejected UNION SELECT photo FROM person_forgotten UNION SELECT photo FROM admin_purged
         UNION SELECT photo FROM review_items WHERE kind='sensitive' AND state='open'
         UNION SELECT photo FROM photo_hold WHERE released IS NULL
+        UNION SELECT photo FROM person_sample WHERE answer IN ('no','unsure')
+        UNION SELECT s.photo FROM person_sample s JOIN person_audit a USING(member,rule)
+              WHERE a.state='running' AND s.answer IS NULL AND s.number<a.planned
         UNION SELECT 'upload-'||id FROM upload_files WHERE status='similar' AND json_array_length(payload,'$.similar')>0""")}
     confirmed = {(f, p): m for f, p, m in db.execute("""SELECT c.face,c.photo,c.member FROM person_choice c
         JOIN person_face_link l ON l.photo=c.photo AND l.face=c.face WHERE c.action='confirm' AND l.saved IS NOT NULL""")}
@@ -176,6 +190,8 @@ def choose(db, index, pending, store, births, rules, limit):
                     member = names[face]
                     new.append((face, member))
             given.append(member)
+        if index.execute('SELECT detections FROM image WHERE photo=?', (photo,)).fetchone()[0] != len(given):
+            continue
         # One person twice on a photo means that at least one of the two names is wrong.
         if earlier.get(photo, set()) != kept:
             continue

@@ -10,15 +10,20 @@ except ModuleNotFoundError:
 
 import test_admin
 from . import library_exam
-from .library_exam import STRANGERS, WRONG, examine, upper, within
+from .library_exam import OTHERS, WRONG, near, upper, within
 from .matcher import Rule
 from .plan import plan
 
 LIMITS = Rule(.68, .10, .40)
+MAY = 2020*12+4
 UNIT = np.eye(128, dtype=np.float32)
 
 
-def near(a, b, cosine):
+def examine(photos, faces, labels, members, limits, born=None):
+    return library_exam.examine(photos, faces, labels, members, limits, born or {})
+
+
+def mix(a, b, cosine):
     return (cosine*UNIT[a] + (1-cosine**2)**.5*UNIT[b]).astype(np.float32)
 
 
@@ -28,7 +33,7 @@ def library(*people, per_event=1):
     for name, vector, amount in people:
         for n in range(amount):
             p = f'{len(photos)}'
-            photos[p] = dict(year=2020, event=f'{name}-{n//per_event}')
+            photos[p] = dict(year=2020, month=MAY, event=f'{name}-{n//per_event}')
             faces[p, 0] = dict(strong=True, vector=vector)
             labels[p, 0] = (name, 'single')
     return photos, faces, labels, sorted({p[0] for p in people})
@@ -37,7 +42,7 @@ def library(*people, per_event=1):
 class ExamTests(unittest.TestCase):
     def test_limits_are_exact(self):
         for n, wrong, limit, expected in ((148, 0, WRONG, False), (149, 0, WRONG, True), (235, 1, WRONG, False),
-                                          (236, 1, WRONG, True), (597, 0, STRANGERS, False), (598, 0, STRANGERS, True),
+                                          (236, 1, WRONG, True), (597, 0, OTHERS, False), (598, 0, OTHERS, True),
                                           (0, 0, WRONG, False), (50_000, 900, WRONG, True), (50_000, 990, WRONG, False)):
             self.assertIs(within(n, wrong, limit), expected, (n, wrong))
             if n:
@@ -49,19 +54,25 @@ class ExamTests(unittest.TestCase):
         data = library(*((m, UNIT[i], 220) for i, m in enumerate('abcd')), ('few', UNIT[9], 100))
         result = examine(*data, LIMITS)
         for m in 'abcd':
-            self.assertEqual({k: result[m][k] for k in ('checked', 'wrong', 'strangers', 'mistaken')},
-                             dict(checked=220, wrong=0, strangers=760, mistaken=0))
+            self.assertEqual({k: result[m][k] for k in ('checked', 'wrong', 'others', 'mistaken')},
+                             dict(checked=220, wrong=0, others=760, mistaken=0))
             self.assertTrue(result[m]['passed'])
         self.assertEqual((result['few']['enough'], result['few']['passed']), (False, False))
         self.assertEqual(result, examine(*data, LIMITS))
 
-    def test_strangers_need_enough_other_people(self):
+    def test_one_other_person_is_not_enough_however_many_occasions(self):
+        for sizes, people, enough in (((620, 620), 1, False), ((620, 310, 310), 2, False),
+                                      ((620, 300, 300, 19), 2, False), ((620, 300, 300, 20), 3, True)):
+            result = examine(*library(*((m, UNIT[i], n) for i, (m, n) in enumerate(zip('abcd', sizes)))), LIMITS)['a']
+            self.assertEqual((result['otherPeople'], result['enough'], result['passed']), (people, enough, enough), sizes)
+
+    def test_other_people_need_enough_occasions(self):
         result = examine(*library(('a', UNIT[0], 400), ('b', UNIT[1], 400)), LIMITS)
-        self.assertEqual((result['a']['checked'], result['a']['strangers'], result['a']['enough']), (400, 400, False))
+        self.assertEqual((result['a']['checked'], result['a']['others'], result['a']['enough']), (400, 400, False))
 
     def test_many_photos_of_one_occasion_are_one_case(self):
         result = examine(*library(*((m, UNIT[i], 220) for i, m in enumerate('abcd')), per_event=11), LIMITS)
-        self.assertEqual((result['a']['checked'], result['a']['strangers'], result['a']['enough']), (20, 60, False))
+        self.assertEqual((result['a']['checked'], result['a']['others'], result['a']['enough']), (20, 60, False))
 
     def test_wrong_name_counts_for_the_person_who_was_named(self):
         photos, faces, labels, members = library(*((m, UNIT[i], 250) for i, m in enumerate('abcd')))
@@ -72,7 +83,7 @@ class ExamTests(unittest.TestCase):
         self.assertEqual((result['a']['wrong'], result['a']['passed']), (0, True))
 
     def test_stranger_like_a_sibling_fails_without_any_wrong_family_name(self):
-        result = examine(*library(('a', UNIT[0], 250), ('b', UNIT[1], 250), ('c', UNIT[2], 250), ('d', near(2, 3, .8), 250)), LIMITS)
+        result = examine(*library(('a', UNIT[0], 250), ('b', UNIT[1], 250), ('c', UNIT[2], 250), ('d', mix(2, 3, .8), 250)), LIMITS)
         for m in 'cd':
             self.assertEqual((result[m]['wrong'], result[m]['mistaken'], result[m]['passed']), (0, 250, False))
         self.assertTrue(result['a']['passed'])
@@ -86,19 +97,46 @@ class ExamTests(unittest.TestCase):
         self.assertEqual(examine(photos, faces, labels, members, LIMITS)['a']['checked'], 217)
 
 
+    def test_examples_for_a_child_are_from_about_the_same_age(self):
+        born = 2020*12
+        for months, example, expected in ((24, 12, True), (24, 11, False), (24, 36, True), (24, 37, False),   # two years old
+                                          (4, 1, True), (4, 0, False), (120, 96, True), (120, 95, False),
+                                          (191, 100, False), (192, 0, True), (-1, 0, False)):                # 16 is grown up
+            self.assertIs(near(born, born+months, [born+months, born+example]), expected, (months, example))
+        self.assertFalse(near(born, 0, [born]))
+        self.assertFalse(near(born, born+24, [born+24, 0]))
+        for example, expected in ((12, True), (13, False)):                                                  # no birthday
+            self.assertIs(near(None, 5000, [5000-example]), expected)
+
+    def test_a_child_is_examined_by_the_same_rule(self):
+        photos, faces, labels, members = library(*((m, UNIT[i], 220) for i, m in enumerate('abcd')))
+        for n, p in enumerate(p for p, _ in labels if labels[p, 0][0] == 'a'):
+            photos[p]['month'] = MAY-12*(n % 11)     # a face that never changed, over ten years
+        grown, child = (examine(photos, faces, labels, members, LIMITS, dict(a=MAY-months))['a'] for months in (400, 125))
+        self.assertEqual((grown['checked'], grown['passed']), (220, True))
+        self.assertLess(child['checked'], 149)
+        self.assertFalse(child['enough'])
+
+
 class PlannedExamTests(unittest.TestCase):
-    def planned(self, suggested=()):
+    def planned(self, suggested=(), baby=False):
         people = [dict(id=m, kind='member') for m in 'abcd']
+        if baby:
+            people[0]['born'] = MAY-24    # Mia, two years old. A new baby looks like her first photos.
         photos, readings = [], {}
         for n in range(880):
             m = 'abcd'[n % 4]
-            item = dict(photo=str(n), year=2020, names=[m], named=True, event='e'+str(n))
+            item = dict(photo=str(n), year=2020, month=MAY, names=[m], named=True, event='e'+str(n))
             if n in suggested:
                 item['suggested'] = True
             photos.append(item)
             readings[str(n)] = [self.face(UNIT[n % 4])]
-        for key, vectors in dict(one=[UNIT[0]], group=[UNIT[1], UNIT[50]], close=[near(2, 60, .69)], twice=[UNIT[3], UNIT[3]]).items():
-            photos.append(dict(photo=key, year=2020, names=[], named=False, event='pending-2020-01-01'))
+            if baby and m == 'a' and n % 8:
+                item.update(month=MAY-24, year=2018)
+                readings[str(n)] = [self.face(UNIT[70])]
+        for key, vectors in dict(one=[UNIT[0]], group=[UNIT[1], UNIT[50]], close=[mix(2, 60, .69)], twice=[UNIT[3], UNIT[3]],
+                                 new=[mix(70, 71, .9)]).items():
+            photos.append(dict(photo=key, year=2020, month=MAY, names=[], named=False, event='pending-2020-01-01'))
             readings[key] = [self.face(v, .2+.4*i) for i, v in enumerate(vectors)]
         rule = dict(version='test', score=.68, margin=.10, line=.40, calibrate=True)
         return plan(dict(interface=2, rule=rule, people=people, photos=photos, saved=[], hints=[]), readings,
@@ -117,6 +155,14 @@ class PlannedExamTests(unittest.TestCase):
         self.assertEqual(sure, {('one', 0): 'a', ('group', 0): 'b', ('close', 0): 'c'})
         self.assertEqual(result['names'], [])
 
+    def test_a_new_baby_does_not_get_the_name_of_the_older_child(self):
+        result = self.planned(baby=True)
+        self.assertTrue(result['people']['a']['exam']['passed'])
+        rows = {r['photo']: r for r in result['faces'] if not r['photo'].isdigit()}
+        self.assertEqual(rows['one']['sure'], 'a')
+        self.assertEqual(rows['new']['suggestion'], dict(person='a', strength='sure'))    # a question, no name
+        self.assertNotIn('sure', rows['new'])
+
     def test_a_name_from_a_suggestion_neither_teaches_nor_tests(self):
         mine = set(range(0, 400, 4))
         result = self.planned(suggested=mine)
@@ -133,7 +179,7 @@ class WholeWayTests(test_admin.AdminBase):
     uploads = True
 
     def test_from_the_import_to_a_named_photo_in_the_album(self):
-        """The real planner, index, permission and placement. Only the two limits are wide, for a small library."""
+        """The real planner, index, permission and placement. Only the limits are wide, for a small library."""
         from hosting import auto_name, people_generation as gen, people_input, people_live, screening
         from hosting.people_worker import Reader, VERSION
         from hosting.shared_edits import opened
@@ -181,7 +227,7 @@ class WholeWayTests(test_admin.AdminBase):
                              for i, v in enumerate(drawn.get(key, []))]
         reader.save([(key, stamp, VERSION, json.dumps([dict(f, vector=f['vector'].astype('<f4').tobytes().hex()) for f in readings[key]]),
                       480, 320) for key, (_, stamp) in source.files.items()])
-        with patch.multiple(library_exam, WRONG=.7, STRANGERS=.7):
+        with patch.multiple(library_exam, WRONG=.7, OTHERS=.7, PEOPLE=1, EACH=1):
             result = plan(source.data, readings, dict.fromkeys(readings, (480, 320)))
         self.assertTrue(result['people']['anna']['exam']['passed'] and result['people']['ben']['exam']['passed'])
         with opened(admin.store.db) as db:

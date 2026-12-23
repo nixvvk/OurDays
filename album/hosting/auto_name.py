@@ -158,7 +158,7 @@ def request(admin, action, member, payload=None, *, offset=0):
                     rows.append(dict(member=m,name=profile['name'][language],controls=controls,
                                      total=total,nextOffset=offset+50 if total>offset+50 else None,
                                      enabled=audit.enabled(db,m,rules.get(m,'')) or bool(learned and learned['enabled']),
-                                     paused='paused' in (info['state'],learned and learned['state']),audit=info,recent=recent,
+                                     paused=info['state']=='paused' or bool(learned and learned['state']=='paused' and not audit.enabled(db,m,rules.get(m,''))),audit=info,recent=recent,
                                      canTurnOn=audit.qualified(db,m,rules.get(m,'')) or library_names.can_start(db,m),
                                      library=dict(exam=exams.get(m),state=learned['state'] if learned else 'none',
                                                   allowed=bool(learned and learned['allowed']))))

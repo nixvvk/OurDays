@@ -11,7 +11,11 @@ ROUNDS = 5
 WRONG = .02
 # A new photo can hold several people who are not in the family for each face that is. With four of them to one
 # family face, half a percent each adds two wrong names to a hundred right ones, as many as WRONG allows.
-STRANGERS = .005
+# Here only the other family members play those people. Their many occasions are not many different faces, so this
+# limit says how well a person is told apart from them. It is no limit for strangers: that needs a public face set.
+OTHERS = .005
+PEOPLE, EACH = 3, 20    # at least so many other people, on so many occasions each
+ADULT = 16*12           # months
 
 
 def tail(n, wrong, share):
@@ -41,19 +45,36 @@ def upper(n, wrong):
     return round(high, 5)
 
 
-def sure(ranking, limits):
-    """The member that automatic naming would name with the fixed limits, or 0. Used by the exam and by the planner."""
+def near(born, taken, examples):
+    """Whether examples from these months may decide on a face. Months count from year 0, 0 is an unknown one.
+
+    A child changes, and a new baby looks like the baby photos of an older one. So the examples have to be from at most
+    half the child's age away, and from two years at most. Without a birthday a child is possible: one year."""
+    if not taken:
+        return False
+    age = None if born is None else taken-born
+    if age is not None and (age < 0 or age >= ADULT):
+        return age >= ADULT
+    window = 12 if age is None else min(24, max(3, age//2))
+    return all(month and abs(taken-month) <= window for month in examples)
+
+
+def sure(ranking, limits, fits):
+    """The member that automatic naming would name with the fixed limits, or 0. Used by the exam and by the planner.
+
+    fits(member, examples): `near` for the examples that decided."""
     member = decide(ranking, limits, good=True)
-    if member <= 0:
+    if member <= 0 or not fits(member, ranking[0].examples):
         return 0
     runner = ranking[1].score if len(ranking) > 1 else 0
     return member if ranking[0].score > limits.score and ranking[0].score-runner > limits.margin else 0
 
 
-def examine(photos, faces, labels, members, limits):
+def examine(photos, faces, labels, members, limits, born):
     """Every named single face is a question once, answered from examples of other occasions only.
 
     limits: the fixed starter rule. Never pass limits that were tuned on the same labels.
+    born: {member: month of birth}, without the people whose birthday is unknown.
     Many photos of one occasion are one case, for each person whose name was given there."""
     examples = {p: m for (p, i), (m, source) in labels.items()
                 if source == 'single' and m in members and faces[p, i]['strong'] and photos[p]['year'] > 0}
@@ -71,7 +92,8 @@ def examine(photos, faces, labels, members, limits):
         return dict(features=[faces[p, 0]['vector'] for p in keys], years=[photos[p]['year'] for p in keys],
                     blocks=[numbers[block[p]] for p in keys])
 
-    named, wrong, tried, mistaken = (defaultdict(set) for _ in range(4))
+    named, wrong, mistaken = (defaultdict(set) for _ in range(3))
+    tried = defaultdict(lambda: defaultdict(set))    # member -> other person -> occasions
     for current in range(ROUNDS):
         train, questions, count, seen = [], [], Counter(), set()
         for p in order:
@@ -87,25 +109,32 @@ def examine(photos, faces, labels, members, limits):
         gallery = Gallery(**inputs(train), members=[codes[examples[p]] for p in train],
                           cases=list(range(1, 1+len(train))))
         for p, ranking in zip(questions, gallery.rank(**inputs(questions))):
-            b, truth = block[p], codes[examples[p]]
-            given = sure(ranking, limits)
+            b, truth, taken = block[p], codes[examples[p]], photos[p].get('month', 0)
+
+            def fits(member, used):
+                return near(born.get(members[member-1]), taken, [photos[train[n-1]].get('month', 0) for n in used])
+
+            given = sure(ranking, limits, fits)
             if given:
                 named[given].add(b)
                 if given != truth:
                     wrong[given].add(b)
-            # Members are scored independently: without the true person this is the ranking of a stranger's face.
+            # Members are scored independently: without the true person this is the ranking of an unknown face.
             others = [e for e in ranking if e.member != truth]
             for e in others:
-                tried[e.member].add(b)
-            given = sure(others, limits)
+                tried[e.member][truth].add(b)
+            given = sure(others, limits, fits)
             if given:
                 mistaken[given].add(b)
     result = {}
     for m, n in codes.items():
-        checked, errors, strangers, false = (len(x[n]) for x in (named, wrong, tried, mistaken))
+        checked, errors, false = (len(x[n]) for x in (named, wrong, mistaken))
+        occasions = len(set().union(*tried[n].values()))
+        people = sum(len(seen) >= EACH for seen in tried[n].values())
+        # Too few cases to pass even without an error: that is no exam yet.
+        enough = within(checked, 0, WRONG) and within(occasions, 0, OTHERS) and people >= PEOPLE
         result[m] = dict(checked=checked, wrong=errors, upper=upper(checked, errors),
-                         strangers=strangers, mistaken=false, strangerUpper=upper(strangers, false),
-                         # Too few cases to pass even without an error: that is no exam yet.
-                         enough=within(checked, 0, WRONG) and within(strangers, 0, STRANGERS),
-                         passed=within(checked, errors, WRONG) and within(strangers, false, STRANGERS))
+                         others=occasions, otherPeople=people, mistaken=false, othersUpper=upper(occasions, false),
+                         enough=enough,
+                         passed=enough and within(checked, errors, WRONG) and within(occasions, false, OTHERS))
     return result

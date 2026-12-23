@@ -125,9 +125,10 @@ def plan(data, readings, dimensions=None, *, links=None):
     personal, agreement, exams = {}, {}, {}
     if version == 2 and rule.get('calibrate'):
         from .calibration import calibrate
-        from .library_exam import examine, sure
+        from .library_exam import examine, near, sure
+        born = {p['id']: p['born'] for p in data['people'] if p.get('born') is not None}
         personal, agreement = calibrate(photos, faces, labels, known, limits)
-        exams = examine(photos, faces, labels, known, limits)
+        exams = examine(photos, faces, labels, known, limits, born)
 
     def decision(key):
         ranked = ranks.get(key, [])
@@ -207,7 +208,8 @@ def plan(data, readings, dimensions=None, *, links=None):
                 rows[-1].update(index=key[1], usable=bool(face['usable']), saved=linked.get(key),
                                 reference=key in references,eligible=eligible)
                 # The exam tests the fixed limits, so its permission needs them too. Tuned ones can only add to them.
-                if eligible and exams and sure(ranking, limits):
+                if eligible and exams and sure(ranking, limits, lambda member, used, taken=photo.get('month', 0): near(
+                        born.get(known[member-1]), taken, [photos[selected[n-1][0]].get('month', 0) for n in used])):
                     rows[-1]['sure'] = eligible
         if not photo['named']:
             classification[p] = ('sure' if state == 2 else 'confirm' if state else

@@ -1109,7 +1109,7 @@ The `audit` object has `state` (none, running, insufficient, passed or paused), 
 
 An administrator gets `revision` and `people`. Each member has `member`, `name`, `controls`, `audit`, `enabled`, `paused`, `total`, `recent` and `nextOffset`. The first 50 visible system names appear newest first. For later pages, send `member` and `offset` set to the returned `nextOffset` together. The same envelope then contains only that member. Stop at `nextOffset: null` and refresh after edits. Keep face ids as strings.
 
-`enabled` is true when the blind check or the exam on library names allows this person's names. `paused` is true when either of them stopped after a wrong name. `canTurnOn` says whether the toggle accepts `enabled: true`. `library` has `state` (none, insufficient, passed, paused or off), `allowed` (the last exam that counted allows new names) and `exam` with the counts of the current index, or null: `checked`, `wrong`, `upper`, `strangers`, `mistaken`, `strangerUpper`, `enough` and `passed`.
+`enabled` is true when the blind check or the exam on library names allows this person's names. `paused` is true when either of them stopped after a wrong name. `canTurnOn` says whether the toggle accepts `enabled: true`. `library` has `state` (none, insufficient, passed, paused or off), `allowed` (the last exam that counted allows new names) and `exam` with the counts of the current index, or null: `checked`, `wrong`, `upper`, `others` (occasions of other family members), `otherPeople` (how many of them have enough occasions), `mistaken`, `othersUpper`, `enough` and `passed`.
 
 #### POST /api/admin/people/auto-name/audit
 

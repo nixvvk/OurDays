@@ -72,18 +72,20 @@ Check up to five randomly selected additions after a pass. One confirmed mistake
 
 ### Names the album has learned from the photo library
 
-An import from Apple Photos or Google Photos brings names. The album tests itself on them each time it builds the index: it hides each name, guesses it from other occasions and counts the errors. It also tests faces of people it does not know. A person who passes needs no blind check. The album then names this person on **new photos that wait in Sort imports**. It never adds such names to photos that are in the album already.
+An import from Apple Photos or Google Photos brings names. The album tests itself on them each time it builds the index: it hides each name, guesses it from other occasions and counts the errors. It also asks whether it gives this person's name to other family members. That needs at least three other people with 20 occasions each. It says nothing about strangers. A person who passes needs no blind check. The album then names this person on **new photos that wait in Sort imports**. It never adds such names to photos that are in the album already.
 
 A waiting photo goes into the album without a question only when all of this is true:
 
 - it has a full capture date;
-- every usable face on it has a sure name, from this test, a blind check or your confirmation;
+- every face found on it has a sure name, from this test, a blind check or your confirmation. A face too small or blurred to compare keeps the photo waiting;
 - each person was born by then, and a child has a dated library photo or a confirmed one within two years;
+- for a child under 16, the photos that decided on the name are from about the same age: at most half the child's age away, and never more than two years. Without a birthday the limit is one year;
+- nobody answered "No" or "Not sure" for it in a blind check, and it is not an open question in one;
 - nobody rejected a name on it, and it does not look like a photo the album has.
 
 All other photos keep waiting. A face without a name can be a person you want to keep out.
 
-One wrong name pauses the person. New names start again only when an administrator turns automatic naming on. If a later test fails, new names stop and the names on photos stay. The test counts again after a quarter more occasions. A name that you accepted from a suggestion of the album is not used as an example or in the test.
+One wrong name pauses the person, and so does a "No" in a blind check. If automatic naming was off for a person before this test existed, it stays off. New names start again only when an administrator turns automatic naming on. If a later test fails, new names stop at once and the names on photos stay. They start again when a test with a quarter more occasions passes. A name that you accepted from a suggestion of the album is not used as an example or in the test.
 
 ### Forget a person
 

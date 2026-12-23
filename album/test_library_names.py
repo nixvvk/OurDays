@@ -7,7 +7,7 @@ from test_admin_base import AdminBase
 import test_admin_inbox
 
 RULE=names.RULE
-def exam(checked=200,passed=True,enough=True):return dict(checked=checked,wrong=0,strangers=900,mistaken=0,enough=enough,passed=passed)
+def exam(checked=200,passed=True,enough=True):return dict(checked=checked,wrong=0,others=900,mistaken=0,enough=enough,passed=passed)
 
 class PermissionTests(unittest.TestCase):
  def setUp(self):
@@ -23,11 +23,14 @@ class PermissionTests(unittest.TestCase):
   self.record(passed=False);self.assertEqual(self.row(),(200,0,'insufficient',0))
   self.record(checked=249);self.assertEqual(self.row(),(200,0,'insufficient',0))
   self.record(checked=250);self.assertEqual(self.row(),(250,1,'passed',1))
-  self.record(checked=260,passed=False);self.assertEqual(self.row(),(250,1,'passed',1))
+  self.record(checked=260);self.assertEqual(self.row(),(250,1,'passed',1))
  def test_failing_later_ends_new_names_and_keeps_the_given_ones(self):
-  self.record();self.record(checked=250,passed=False)
-  self.assertEqual(self.row(),(250,0,'passed',1));self.assertEqual(names.allowed(self.db),set())
-  self.record(checked=320);self.assertEqual(names.allowed(self.db),{'m'})
+  # At once, also with nearly the same photos, and with fewer after names were corrected. Only a new pass has to wait.
+  for later in (dict(checked=201,passed=False),dict(checked=190,passed=False),dict(checked=90,passed=False,enough=False)):
+   self.db.execute('DELETE FROM person_audit');self.record();self.record(**later);checked=max(200,later['checked'])
+   self.assertEqual(self.row(),(checked,0,'passed',1));self.assertEqual(names.allowed(self.db),set())
+   self.record(checked=249);self.assertEqual(names.allowed(self.db),set())
+   self.record(checked=260);self.assertEqual(names.allowed(self.db),{'m'})
  def test_wrong_name_pauses_until_the_administrator_turns_it_on(self):
   self.record();names.give(self.db,'p',[(1,'m'),(2,'n')]);audit.remove(self.db,'m',1)
   self.assertEqual(self.row(),(200,1,'paused',0))
@@ -44,6 +47,15 @@ class PermissionTests(unittest.TestCase):
   names.give(self.db,page[0][1],[(page[0][0],'m')])
   audit.check(self.db,'m','blind',[(i,'no' if not n else 'yes') for n,(i,_) in enumerate(page)])
   self.assertEqual(self.row()[2:],('paused',0));self.assertEqual(audit.status(self.db,'m','blind')['state'],'running')
+ def test_a_wrong_answer_about_a_face_without_a_name_pauses_too(self):
+  self.record();audit.start(self.db,'m','blind',{i:'p'+str(i) for i in range(1,1001)})
+  while audit.status(self.db,'m','blind')['state']=='running':audit.check(self.db,'m','blind',[(i,'no') for i,_ in audit.page(self.db,'m','blind')])
+  self.assertEqual(audit.status(self.db,'m','blind')['state'],'insufficient')
+  self.assertEqual(self.row()[2:],('paused',0));self.assertEqual(names.allowed(self.db),set())
+ def test_a_wrong_answer_from_before_the_exam_counts_and_off_stays_off(self):
+  self.blind('insufficient',0);self.db.execute("INSERT INTO person_sample VALUES('m','blind',1,'p',0,'no')")
+  self.record();self.assertEqual(self.row()[2],'paused')
+  names.stop(self.db,'m','off');names.stop(self.db,'m','paused');self.assertEqual(self.row()[2],'off')
  def test_switch_covers_both_permissions(self):
   self.record();self.blind('passed',1)
   audit.toggle(self.db,'m','blind',False)
@@ -59,7 +71,7 @@ class PermissionTests(unittest.TestCase):
   with self.assertRaises(FileExistsError):audit.toggle(self.db,'m','blind',True)
  def test_earlier_decisions_about_the_blind_check_count(self):
   for state,enabled,rule,expected in (('paused',0,'blind','paused'),('paused',0,'older','paused'),('passed',0,'blind','off'),
-    ('passed',1,'blind','passed'),('passed',0,'older','passed'),('paused',0,'previous:1:blind','passed'),('running',0,'blind','passed')):
+    ('passed',1,'blind','passed'),('passed',0,'older','off'),('paused',0,'previous:1:blind','passed'),('running',0,'blind','passed')):
    self.db.execute('DELETE FROM person_audit');self.blind(state,enabled,rule);self.record();self.assertEqual(self.row()[2],expected,(state,rule))
  def test_a_new_index_ends_the_blind_permission_only(self):
   from hosting import auto_name
@@ -105,6 +117,7 @@ class WaitingPhotoTests(AdminBase):
    cur=index.execute('SELECT * FROM face');row=dict(zip([d[0] for d in cur.description],cur.fetchone()))
    row['id']=index.execute('SELECT max(id)+1 FROM face').fetchone()[0]
    index.execute(f"INSERT INTO face({','.join(row)}) VALUES({','.join('?'*len(row))})",list(row.values()))
+   index.execute('UPDATE image SET detections=detections+1 WHERE photo=?',(row['photo'],))
    if member:index.execute('INSERT INTO sure VALUES(?,?)',(row['id'],member))
    index.commit()
   return row['id']
@@ -148,6 +161,13 @@ class WaitingPhotoTests(AdminBase):
   self.assertFalse(self.place("INSERT OR REPLACE INTO person_birthday VALUES('anna','1981-01-01')"))  # Anna has not passed
   self.assertTrue(self.place("UPDATE person_audit SET state='passed',enabled=1,planned=1 WHERE member='anna'"))
   self.assertEqual(self.system(),[(self.key,'anna',RULE),(self.key,'ben',RULE)])
+ def test_a_face_that_cannot_be_compared_waits(self):
+  self.waiting()
+  with opened(self.live.reader.path) as db:
+   raw=json.loads(db.execute('SELECT faces FROM readings WHERE photo=?',(self.key,)).fetchone()[0])
+   raw.append(dict(raw[0],x=.2,usable=False,strong=False));db.execute('UPDATE readings SET faces=? WHERE photo=?',(json.dumps(raw),self.key));db.commit()
+  self.result['faces'].append(dict(photo=self.key,index=1,usable=False,saved=None));self.install()
+  self.assertFalse(self.place());self.assertNotIn(self.key,self.admin.album_index())
  def test_the_same_person_twice_waits(self):
   self.waiting();self.add_face('ben');self.assertFalse(self.place());self.assertEqual(self.system(),[])
  def test_two_family_members_when_the_sender_asked_for_them(self):
@@ -171,12 +191,19 @@ class WaitingPhotoTests(AdminBase):
     ("INSERT INTO person_choice VALUES(?,?,'dismiss','',1,'Test','2026-01-01','')",(face,self.key),'DELETE FROM person_choice'),
     ("INSERT INTO person_system VALUES(?,?,'ben','older',1,0)",(face,self.key),'DELETE FROM person_system'),
     ("UPDATE upload_files SET payload=json_set(payload,'$.similar',json('[{\"id\":\"x\"}]')) WHERE 'upload-'||id=?",(self.key,),"UPDATE upload_files SET payload=json_set(payload,'$.similar',json('[]')) WHERE json_array_length(payload,'$.similar')>0"),
+    *((f"INSERT INTO person_sample VALUES('ben','blind',?,?,0,'{answer}')",(face,self.key),'DELETE FROM person_sample') for answer in ('no','unsure')),
     ("UPDATE person_audit SET planned=0",(),"UPDATE person_audit SET planned=1"),
     ("UPDATE person_audit SET enabled=0,state='paused'",(),"UPDATE person_audit SET enabled=1,state='passed'"),
     ("UPDATE person_birthday SET born='2019-01-01' WHERE member='ben'",(),"UPDATE person_birthday SET born='1980-01-01' WHERE member='ben'")):
    self.assertFalse(self.place(add,*args),add);self.assertNotIn(self.key,self.admin.album_index())
    with opened(self.admin.store.db) as db:db.execute(undo);db.commit()
   self.assertTrue(self.place())
+ def test_a_photo_in_a_running_check_waits(self):
+  self.waiting()
+  with opened(self.generation.path) as index:face=index.execute('SELECT id FROM face').fetchone()[0]
+  with opened(self.admin.store.db) as db:db.execute("INSERT INTO person_audit VALUES('ben','blind',1,1000,238,'running',0)");db.commit()
+  self.assertFalse(self.place("INSERT INTO person_sample VALUES('ben','blind',?,?,3,NULL)",face,self.key))
+  self.assertTrue(self.place('UPDATE person_sample SET number=238'))  # not among the questions
  def test_a_child_needs_a_library_photo_from_about_that_time(self):
   self.waiting(born='2012-01-01');self.assertFalse(self.place())
   with patch.object(names,'label_years',return_value={'ben':{2014}}):self.assertFalse(self.place())

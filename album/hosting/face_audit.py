@@ -207,9 +207,8 @@ def check(db, member, rule, answers, *, visible=None):
     # refusal immediately, without ending the fixed blind sample early.
     for (i,p),(_,answer) in zip(items,answers):
         if answer == 'no':
-            if db.execute('SELECT 1 FROM person_system WHERE face=? AND photo=? AND member=? AND rule=?',
-                          (i,p,member,library_names.RULE)).fetchone():
-                library_names.stop(db,member,'paused')
+            # The album would have been wrong, so the exam on library names no longer speaks for this person.
+            library_names.stop(db,member,'paused')
             if db.execute('DELETE FROM person_system WHERE face=? AND photo=? AND member=?',(i,p,member)).rowcount:
                 db.execute('INSERT OR IGNORE INTO person_rejected VALUES(?,?,?)',(i,p,member))
         else:
