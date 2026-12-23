@@ -655,6 +655,8 @@ Query `view` (`confirmed`, `found`, `waiting` or `tagged`), `offset`, `limit` (2
 Request `{"view", "photo", "face", "revision"}` with `view` `confirmed`, `found` or `waiting`. Removes this member's name from one photo. A confirmed face goes back to "Later" and the album keeps the refusal. A name the album found is removed and that person's automatic names pause until a new accuracy test. `tagged` returns `400`: change a library name in the library. A different `revision` returns `409`. Response `{"removed": 1, "batch", "paused", "audit"}`.
 
 #### POST /api/admin/recognition/results/undo
+While a restored album still has to repeat a later Forget, this route, "Not X" and every view except `tagged` answer `409`.
+
 Request `{"batch"}`. Restores exactly what that "Not X" changed. Returns `409` if any of those decisions changed since, or if the batch was already undone. Response `{"ok": true}`.
 
 #### POST /api/admin/people/relative

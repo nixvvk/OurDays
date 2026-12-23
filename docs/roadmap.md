@@ -15,9 +15,9 @@ verified: 68b8a48
 
 | | Milestone | A family gets | Starts when |
 | --- | --- | --- | --- |
-| 1 | [Easy start](#1-easy-start) | An album that starts without editing a file, "On this day", signed apps | released as Preview 4.4. Signed apps come with Preview 5 |
-| 2 | [Preview 5: videos and Docker](#2-preview-5-videos-and-docker) | Videos next to photos, and an album in one container | now. The Windows app follows through the Microsoft Store |
-| 2b | [Preview 6: people of the album](#preview-6-people-of-the-album) | An album that knows the family by itself, and knows who sends the photos | Preview 5 is released |
+| 1 | [Easy start](#1-easy-start) | An album that starts without editing a file, "On this day", signed apps | released as Preview 4.4. Since Preview 5 the Mac app is signed |
+| 2 | [Preview 5: videos and Docker](#2-preview-5-videos-and-docker) | Videos next to photos, and an album in one container | released on 23 December 2026. The Windows app follows through the Microsoft Store |
+| 2b | [Preview 6: people of the album](#preview-6-people-of-the-album) | An album that knows the family by itself, and knows who sends the photos | now |
 | 3 | [First families](#3-first-families) | An album improved by people who use it | milestone 1 is released |
 | 4 | [Phone apps](#4-phone-apps) | New photos that arrive at home by themselves | the design after the video upload is agreed, the apps after Preview 5 |
 | 5 | [TVs and other homes](#5-tvs-and-other-homes) | Grandparents who watch the album at their own home | milestone 2, the first part can run beside milestone 4 |

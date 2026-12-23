@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-24 — People results wait while a restore has Forgets to repeat
+
+- **Why:** a backup can be older than a "Forget this person". The album then stops recognition until an administrator has chosen what to do. **People results** did not stop: they still showed the photos on which the forgotten person had been found or confirmed.
+- Until the choice is made, confirmed, found and waiting names answer `409`, and so do "This isn't Ben" and its Undo. The family list and the names from the photo library stay visible.
+- Not tried: a real restore with a later Forget. The test sets the lock by hand.
+- Preview 6 has a plan for the import contract: how a computer is connected to a person of the album, and how the album keeps up to which day a library is complete. Nothing of it is built.
+- The roadmap says that Preview 5 is released.
+
 ## 2026-12-23 — Ready for a release with a signed Mac app only
 
 - **Why:** the Windows app of Preview 5 comes through the Microsoft Store, after Microsoft's review. The album and the Mac app do not wait for it.
