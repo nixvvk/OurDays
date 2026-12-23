@@ -210,6 +210,39 @@ public static class LastImport
         string todayText = today ?? LocalDay.Format(LocalDay.Today(zone));
         return LocalDay.Parse(saved.ImportedDaysFor(sourceKey, todayText, zone).Start(media, todayText));
     }
+
+    /// Latest kept day from another Google Takeout folder for this album (same generation),
+    /// when this Takeout folder itself has no kept day for the chosen media.
+    public static DateOnly? OtherTakeoutDay(
+        this SavedAlbumState saved, string currentSourceKey, string media, string? today = null, TimeZoneInfo? zone = null)
+    {
+        if (saved.HasUnfinishedWork) return null;
+        if (!currentSourceKey.StartsWith("google-takeout\n", StringComparison.Ordinal)) return null;
+        string todayText = today ?? LocalDay.Format(LocalDay.Today(zone));
+        if (saved.ImportedDaysFor(currentSourceKey, todayText, zone).Start(media, todayText) != null) return null;
+
+        string? best = null;
+        void Consider(string? candidate)
+        {
+            if (candidate != null && (best == null || string.CompareOrdinal(candidate, best) > 0))
+                best = candidate;
+        }
+        if (saved.Imported != null)
+        {
+            foreach (var (key, days) in saved.Imported)
+            {
+                if (key == currentSourceKey || !key.StartsWith("google-takeout\n", StringComparison.Ordinal)) continue;
+                Consider(days.Start(media, todayText));
+            }
+        }
+        if (saved.Source == "google-takeout" && saved.Root != null)
+        {
+            string legacyKey = SourceKey(saved.Source, saved.Root);
+            if (legacyKey != currentSourceKey && (saved.Imported == null || !saved.Imported.ContainsKey(legacyKey)))
+                Consider(saved.ImportedDaysFor(legacyKey, todayText, zone).Start(media, todayText));
+        }
+        return LocalDay.Parse(best);
+    }
 }
 
 public sealed partial class StateStore
@@ -234,8 +267,9 @@ public sealed partial class StateStore
     }
 
     /// Record completion of an import run that reached its end without stopping.
+    /// `videosCompleted` must be false when only a sealed photo delivery was followed (videos were not sent).
     public SavedAlbumState? FinishRun(
-        Uri address, string? albumId, long? generation, bool photosLeftOut, bool videosLeftOut)
+        Uri address, string? albumId, long? generation, bool photosLeftOut, bool videosLeftOut, bool videosCompleted = true)
     {
         var current = Load(address, albumId, generation);
         if (current == null || current.HasUnfinishedWork || current.ActiveRun is not { } run) return current;
@@ -244,7 +278,10 @@ public sealed partial class StateStore
             ? new Dictionary<string, ImportDays>(current.Imported, StringComparer.Ordinal)
             : new Dictionary<string, ImportDays>(StringComparer.Ordinal);
         var before = imported.TryGetValue(run.SourceKey, out var existing) ? existing : new ImportDays();
-        imported[run.SourceKey] = before.Finish(run, photosLeftOut || run.PhotosLeftOut, videosLeftOut || run.VideosLeftOut);
+        imported[run.SourceKey] = before.Finish(
+            run,
+            photosLeftOut: photosLeftOut || run.PhotosLeftOut,
+            videosLeftOut: !videosCompleted || videosLeftOut || run.VideosLeftOut);
         var updated = current with { Imported = imported, ActiveRun = null };
         Save(updated);
         return updated;

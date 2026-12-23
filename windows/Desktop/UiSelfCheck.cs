@@ -185,6 +185,37 @@ internal static partial class UiSelfCheck
                 return 0;
             }
 
+            if (mode == "other-export")
+            {
+                await FlushRenderAsync(window);
+                Check(window.UseStartDate.IsChecked != true && activeSelection.StartDate == null,
+                    $"Expected another Takeout folder NOT to auto-set StartDate, got {activeSelection.StartDate}");
+                Check(window.OtherExportPanel.Visibility == Visibility.Visible,
+                    "Expected OtherExportPanel visible when another Takeout export for this album has a kept day");
+                string offer = window.OtherExportNote.Text;
+                Check(offer.Contains(ukrainian ? "Інший експорт для цього альбому доходив до" : "Another export for this album went up to", StringComparison.Ordinal),
+                    $"Unexpected OtherExportNote text: '{offer}'");
+                string btnText = window.UseOtherExportDate.Content?.ToString() ?? "";
+                Check(btnText == (ukrainian ? "Почати звідти" : "Start there"),
+                    $"Unexpected UseOtherExportDate button label: '{btnText}'");
+                steps.Add("other-export-offered");
+
+                Click(window.UseOtherExportDate);
+                await FlushRenderAsync(window);
+                Check(window.UseStartDate.IsChecked == true && activeSelection.StartDate == new DateOnly(2025, 9, 4),
+                    $"Expected Start there to set StartDate 2025-09-04, got {activeSelection.StartDate}");
+                Check(window.OtherExportPanel.Visibility == Visibility.Collapsed,
+                    "Expected OtherExportPanel hidden after clicking Start there");
+                steps.Add("other-export-applied");
+
+                // Leave StartDate cleared so a subsequent language check sees the same clean offer.
+                window.UseStartDate.IsChecked = false;
+                await FlushRenderAsync(window);
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], offer, null));
+                return 0;
+            }
+
             // Step 2: map Takeout labels via real ComboBox controls (first run / full run).
             if (mode is "interrupt-after-1" or "full" or "empty-members" or "dark-theme")
             {

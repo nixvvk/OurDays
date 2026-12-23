@@ -1494,14 +1494,23 @@ public sealed partial class AlbumClient : IDisposable
             ? savedDel
             : null;
 
+        var total = new Summary(0, 0, 0, 0);
+        var resumeReport = ResumeReport.Empty;
+        var skippedFiles = new List<SkippedFile>();
+
         void SaveCheckpoint(PendingBatch? currentPending, SavedDelivery? currentDelivery = null, bool updateDelivery = false)
         {
             var nextDelivery = updateDelivery ? currentDelivery : activeDelivery;
             activeDelivery = nextDelivery;
+            var activeRun = saved?.ActiveRun;
+            if (activeRun != null && !activeRun.PhotosLeftOut
+                && (skippedFiles.Count > 0 || resumeReport.DroppedDeleted > 0 || total.Failed > 0))
+                activeRun = activeRun with { PhotosLeftOut = true };
             var exported = review.ExportState(saved) with
             {
                 Pending = currentPending,
                 Delivery = nextDelivery,
+                ActiveRun = activeRun,
                 Receipts = new Dictionary<string, SavedReceipt>(receipts, StringComparer.Ordinal)
             };
             store.Save(exported);
@@ -1573,9 +1582,6 @@ public sealed partial class AlbumClient : IDisposable
         if (activeDelivery != null && !useBackgroundQueue)
             throw new ImportProblem("The album or its members changed. Reconnect and review your choices.");
 
-        var total = new Summary(0, 0, 0, 0);
-        var resumeReport = ResumeReport.Empty;
-        var skippedFiles = new List<SkippedFile>();
         var handledInPending = new HashSet<string>(StringComparer.Ordinal);
         bool hadPending = false;
         HashSet<string>? pendingAllowedIds = null;

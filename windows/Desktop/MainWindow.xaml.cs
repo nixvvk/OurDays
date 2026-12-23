@@ -885,7 +885,15 @@ public partial class MainWindow : Window
                 var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = Strings.TranslateProgress(text); });
                 var runProgress = new Progress<BackgroundRunProgress>(bg => { if (active == operation) UpdateBackgroundRunUi(bg); });
                 var outcome = await client.FollowDelivery(activeAlbumAddress, store, progress, runProgress, stop);
-                try { store.FinishRun(activeAlbumAddress, saved.AlbumId, saved.Generation, photosLeftOut: outcome.Summary.Failed > 0, videosLeftOut: false); }
+                try
+                {
+                    // FollowDelivery only follows a sealed photo delivery; videos were never completed here.
+                    store.FinishRun(
+                        activeAlbumAddress, saved.AlbumId, saved.Generation,
+                        photosLeftOut: outcome.Summary.Failed > 0 || outcome.Skipped.Length > 0,
+                        videosLeftOut: false,
+                        videosCompleted: false);
+                }
                 catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException) { }
                 finished = true;
                 ShowStep(4);

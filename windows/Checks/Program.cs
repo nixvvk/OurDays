@@ -122,7 +122,7 @@ try
     Console.WriteLine("Windows videos: folders, Takeout, pieces, resume, refusals and queue passed.");
     await VideoChoiceChecks.Run(root.FullName);
     Console.WriteLine("Windows “What to import” (photos, videos or both, rules, preview, order) passed.");
-    LastImportChecks.Run(root.FullName);
+    await LastImportChecks.Run(root.FullName);
 
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())

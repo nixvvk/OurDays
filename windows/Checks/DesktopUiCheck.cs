@@ -139,6 +139,24 @@ internal static partial class DesktopUiCheck
                     && rLi.Steps.Contains("last-import-user-override"),
                     $"P4 last-import window check ({lang.Length}) failed: {rLi.Error}");
             }
+
+            // 3c. A brand-new Takeout folder for the same album offers the other export's day without setting it.
+            string liOtherFolder = Path.Combine(parentRoot, "p4-last-import-other");
+            Directory.CreateDirectory(liOtherFolder);
+            byte[] otherJpeg = [.. MinimalJpeg, 12];
+            File.WriteAllBytes(Path.Combine(liOtherFolder, "new.jpg"), otherJpeg);
+            File.WriteAllText(Path.Combine(liOtherFolder, "new.jpg.json"),
+                JsonSerializer.Serialize(new { people = new[] { new { name = "Iv" } }, photoTakenTime = new { timestamp = "1757090000" } }),
+                Encoding.UTF8);
+            foreach (string[] lang in new[] { Array.Empty<string>(), ["--uk"] })
+            {
+                var rOther = RunDesktop(exePath,
+                    ["--verify-ui", "--url", url, "--folder", liOtherFolder, "--state-dir", liState, "--mode", "other-export", .. lang],
+                    Path.Combine(parentRoot, $"p4-result-other-export-{lang.Length}.json"));
+                Assert(rOther.Ok && rOther.Steps.Contains("other-export-offered")
+                    && rOther.Steps.Contains("other-export-applied"),
+                    $"P4 other-export window check ({lang.Length}) failed: {rOther.Error}");
+            }
         }
 
         // 4. Ukrainian UI full 5-step run against a fresh disposable album that advertises scans:true.

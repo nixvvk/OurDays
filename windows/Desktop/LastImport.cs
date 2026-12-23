@@ -10,6 +10,7 @@ public partial class MainWindow
 {
     private DateOnly? libraryReadDay;
     private DateOnly? proposedLastImportStart;
+    private DateOnly? otherExportStart;
     private DateOnly? ownStartDate;
     private bool hasOwnStartDate;
     private bool datesChosenByUser;
@@ -32,12 +33,15 @@ public partial class MainWindow
     {
         libraryReadDay = null;
         proposedLastImportStart = null;
+        otherExportStart = null;
         ownStartDate = null;
         hasOwnStartDate = false;
         datesChosenByUser = false;
         albumOverlapHint = null;
         StartDateHint.Text = "";
         StartDateHint.Visibility = Visibility.Collapsed;
+        OtherExportNote.Text = "";
+        OtherExportPanel.Visibility = Visibility.Collapsed;
     }
 
     /// Called after connecting or changing what to import. What the person chose for this import stays.
@@ -57,6 +61,7 @@ public partial class MainWindow
         if (saved?.HasUnfinishedWork == true)
         {
             proposedLastImportStart = null;
+            otherExportStart = null;
             albumOverlapHint = null;
             SyncStartDateControls();
             UpdateStartDateNotes(saved);
@@ -75,11 +80,13 @@ public partial class MainWindow
             selection.SetStartDate(day);
             if (before != null && day < before.Value) rulesChanged = true;
             proposedLastImportStart = day;
+            otherExportStart = null;
             albumOverlapHint = null;
         }
         else
         {
             proposedLastImportStart = null;
+            otherExportStart = saved?.OtherTakeoutDay(sourceKey, DatedMedia);
             if (hasOwnStartDate)
             {
                 selection.SetStartDate(ownStartDate);
@@ -124,15 +131,25 @@ public partial class MainWindow
         SaveChoices();
     }
 
+    private void UseOtherExportDateClick(object sender, RoutedEventArgs e)
+    {
+        if (otherExportStart is not { } day || selection == null) return;
+        otherExportStart = null;
+        RecordUserDateChoice(day);
+        SyncStartDateControls();
+    }
+
+    private static string FormatLongDay(DateOnly day) => Strings.T(
+        day.ToString("d MMMM yyyy", CultureInfo.GetCultureInfo("en-GB")),
+        day.ToString("d MMMM yyyy", CultureInfo.GetCultureInfo("uk-UA")));
+
     private void UpdateStartDateNotes(SavedAlbumState? knownState = null)
     {
         if (selection != null && demo == null && selection.Scans == null
             && proposedLastImportStart is { } day && selection.StartDate == day)
         {
             var saved = knownState ?? LoadCurrentState();
-            string date = Strings.T(
-                day.ToString("d MMMM yyyy", CultureInfo.GetCultureInfo("en-GB")),
-                day.ToString("d MMMM yyyy", CultureInfo.GetCultureInfo("uk-UA")));
+            string date = FormatLongDay(day);
             string first = DatedMedia switch
             {
                 MediaChoice.Videos => Strings.T(
@@ -155,16 +172,35 @@ public partial class MainWindow
                     "Відтоді ви дозволили фото більшої кількості людей. Щоб додати і їхні старіші фото, зніміть позначку початкової дати, щоб додати всі дати.")
                 : first;
             StartDateHint.Visibility = Visibility.Visible;
+            OtherExportPanel.Visibility = Visibility.Collapsed;
             return;
         }
         if (!string.IsNullOrEmpty(albumOverlapHint) && selection?.StartDate != null && selection.Scans == null)
         {
             StartDateHint.Text = albumOverlapHint;
             StartDateHint.Visibility = Visibility.Visible;
-            return;
         }
-        StartDateHint.Text = "";
-        StartDateHint.Visibility = Visibility.Collapsed;
+        else
+        {
+            StartDateHint.Text = "";
+            StartDateHint.Visibility = Visibility.Collapsed;
+        }
+
+        if (selection != null && demo == null && selection.Scans == null && !datesChosenByUser
+            && otherExportStart is { } otherDay && selection.StartDate != otherDay)
+        {
+            string otherDate = FormatLongDay(otherDay);
+            OtherExportNote.Text = Strings.T(
+                $"Another export for this album went up to {otherDate}.",
+                $"Інший експорт для цього альбому доходив до {otherDate} включно.");
+            UseOtherExportDate.Content = Strings.T("Start there", "Почати звідти");
+            OtherExportPanel.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            OtherExportNote.Text = "";
+            OtherExportPanel.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void BeginLastImportRun(Selection? videosReview)
@@ -199,9 +235,13 @@ public partial class MainWindow
             && (p.Summary.Failed > 0 || p.Skipped.Length > 0 || p.Resume.DroppedDeleted > 0);
         bool videosLeftOut = sent.Videos is { } v
             && (v.Summary.Failed > 0 || v.Skipped.Length > 0 || v.Stopped != null);
+        // Videos count as finished only when this import actually checked/covered videos (including 0 ready in range).
+        bool videosCompleted = VideosReady;
         try
         {
-            store.FinishRun(selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation, photosLeftOut, videosLeftOut);
+            store.FinishRun(
+                selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation,
+                photosLeftOut, videosLeftOut, videosCompleted);
         }
         catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException)
         {

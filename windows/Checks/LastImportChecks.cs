@@ -25,7 +25,7 @@ static class LastImportChecks
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    internal static void Run(string parentRoot)
+    internal static async Task Run(string parentRoot)
     {
         string fixturePath = FindFixture();
         var table = JsonSerializer.Deserialize<Table>(File.ReadAllBytes(fixturePath), Json)
@@ -70,11 +70,13 @@ static class LastImportChecks
         }
 
         CheckHistoryPersistence(parentRoot);
+        CheckOtherTakeoutOffer(parentRoot);
+        await CheckSealedDeliveryBeforeVideos(parentRoot);
         CheckExportCaptureDay(parentRoot);
 
         int total = table.After.Cases.Length + table.Proposal.Cases.Length
             + table.OlderHistory.Cases.Length + table.People.Cases.Length;
-        Console.WriteLine($"Windows last-import passed: {total} shared cases, older history, stopped/resumed runs, per-source/per-album days, restore and export clock.");
+        Console.WriteLine($"Windows last-import passed: {total} shared cases, older history, stopped/resumed/sealed runs, other-export offer, per-source/per-album days, restore and export clock.");
     }
 
     private static void CheckHistoryPersistence(string parentRoot)
@@ -174,6 +176,152 @@ static class LastImportChecks
         var restored = store.Load(url, "album-one", generation: 2)!;
         Check(restored.Imported == null && restored.ActiveRun == null, "restore generation bump clears imported days");
         Check(restored.NextStart(srcA, MediaChoice.Photos, today, utc) == null, "restored album proposes nothing");
+    }
+
+    private static void CheckOtherTakeoutOffer(string parentRoot)
+    {
+        var utc = TimeZoneInfo.Utc;
+        const string today = "2026-12-23";
+        string t1 = LastImport.SourceKey("google-takeout", Path.Combine(parentRoot, "takeout-nov"));
+        string t2 = LastImport.SourceKey("google-takeout", Path.Combine(parentRoot, "takeout-dec"));
+        string tNew = LastImport.SourceKey("google-takeout", Path.Combine(parentRoot, "takeout-jan"));
+        string plainNew = LastImport.SourceKey("windows-folder", Path.Combine(parentRoot, "plain-jan"));
+
+        var state = new SavedAlbumState(
+            Version: 2,
+            Address: "http://127.0.0.1:8765/",
+            Source: "google-takeout",
+            Root: Path.Combine(parentRoot, "takeout-dec"),
+            DefaultZoneId: utc.Id,
+            Rules: [],
+            Choices: [],
+            TripZones: [],
+            Pending: null,
+            Receipts: [],
+            AlbumId: "album-takeout",
+            Generation: 1,
+            Imported: new Dictionary<string, ImportDays>(StringComparer.Ordinal)
+            {
+                [t1] = new(Photos: "2026-11-01", Videos: "2026-11-01"),
+                [t2] = new(Photos: "2026-12-10", Videos: null)
+            });
+
+        // Takes latest day across other Takeout exports for the chosen kind of files.
+        Check(state.OtherTakeoutDay(tNew, MediaChoice.Photos, today, utc) == new DateOnly(2026, 12, 10),
+            "other Takeout offer picks latest photo day across prior exports");
+        Check(state.OtherTakeoutDay(tNew, MediaChoice.Videos, today, utc) == new DateOnly(2026, 11, 1),
+            "other Takeout offer picks latest video day across prior exports");
+        Check(state.OtherTakeoutDay(tNew, MediaChoice.Both, today, utc) == new DateOnly(2026, 11, 1),
+            "other Takeout offer for both requires an export that has both days");
+        Check(state.OtherTakeoutDay(t2, MediaChoice.Photos, today, utc) == null,
+            "folder with its own photo day does not show other-export offer");
+        Check(state.OtherTakeoutDay(plainNew, MediaChoice.Photos, today, utc) == null,
+            "plain folder does not get Takeout other-export offer");
+    }
+
+    private sealed class CancelOnHandoff(CancellationTokenSource cts) : IProgress<BackgroundRunProgress>
+    {
+        public bool HandedOff { get; private set; }
+        public void Report(BackgroundRunProgress value)
+        {
+            if (value.HandedOff) { HandedOff = true; cts.Cancel(); }
+        }
+    }
+
+    private static async Task CheckSealedDeliveryBeforeVideos(string parentRoot)
+    {
+        var utc = TimeZoneInfo.Utc;
+        const string today = "2026-12-15";
+        byte[] jpegHeader = [0xFF, 0xD8, 0xFF, 0xD9];
+
+        // Case A: close after photos are sealed and before videos; reopen & follow to end -> photos move, videos stay.
+        {
+            string folder = Path.Combine(parentRoot, "sealed-clean-photos");
+            Directory.CreateDirectory(folder);
+            byte[] p1 = [.. jpegHeader, 21];
+            File.WriteAllBytes(Path.Combine(folder, "p1.jpg"), p1);
+            var server = new BackgroundQueueSimulated { AlbumId = "alb-sealed-a", Generation = 1, BackgroundImport = true, ProcessingProgress = true };
+            using var client = new AlbumClient(server, retryDelay: TimeSpan.Zero);
+            var dest = await client.Connect("http://127.0.0.1:8765/");
+            var lib = Library.Scan(folder, takeout: false);
+            var sel = new Selection(lib, dest);
+            sel.Assign(lib.Photos[0], [dest.Info.Members[0]], new DateOnly(2026, 12, 10));
+            var store = new StateStore(Path.Combine(parentRoot, "sealed-clean-state"));
+            string srcKey = LastImport.SourceKey(lib.Source, lib.Root);
+            store.Save(sel.ExportState());
+            var run = LastImportRun.Create(today, "2026-12-10", export: true, media: MediaChoice.Both, sourceKey: srcKey);
+            store.BeginRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation, run, today, utc);
+
+            using var handoffCts = new CancellationTokenSource();
+            var handoff = new CancelOnHandoff(handoffCts);
+            try
+            {
+                await client.SendWithState(sel, "key-a", store, null, handoffCts.Token,
+                    runProgress: handoff, pollInterval: TimeSpan.FromMilliseconds(5));
+            }
+            catch (OperationCanceledException) when (handoff.HandedOff) { }
+
+            var mid = store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!;
+            Check(mid.ProcessingOnAlbum && mid.ActiveRun is { PhotosLeftOut: false },
+                "Case A expected sealed delivery with ActiveRun.PhotosLeftOut == false");
+            var followed = await client.FollowDelivery(dest.Address, store, null, null, CancellationToken.None, TimeSpan.FromMilliseconds(5));
+            store.FinishRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation,
+                photosLeftOut: followed.Summary.Failed > 0 || followed.Skipped.Length > 0,
+                videosLeftOut: false,
+                videosCompleted: false);
+            var done = store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!;
+            Check(done.NextStart(srcKey, MediaChoice.Photos, today, utc) == new DateOnly(2026, 12, 10),
+                "Case A expected photo day to move after following sealed delivery");
+            Check(done.NextStart(srcKey, MediaChoice.Videos, today, utc) == null,
+                "Case A expected video day to stay unchanged when videos were not sent");
+        }
+
+        // Case B: same, with a photo skipped before sealing -> ActiveRun.PhotosLeftOut persisted -> neither moves.
+        {
+            string folder = Path.Combine(parentRoot, "sealed-skipped-photos");
+            Directory.CreateDirectory(folder);
+            byte[] okBytes = [.. jpegHeader, 22];
+            byte[] goneBytes = [.. jpegHeader, 23];
+            File.WriteAllBytes(Path.Combine(folder, "ok.jpg"), okBytes);
+            string gonePath = Path.Combine(folder, "gone.jpg");
+            File.WriteAllBytes(gonePath, goneBytes);
+            var server = new BackgroundQueueSimulated { AlbumId = "alb-sealed-b", Generation = 1, BackgroundImport = true, ProcessingProgress = true };
+            using var client = new AlbumClient(server, retryDelay: TimeSpan.Zero);
+            var dest = await client.Connect("http://127.0.0.1:8765/");
+            var lib = Library.Scan(folder, takeout: false);
+            var sel = new Selection(lib, dest);
+            foreach (var photo in lib.Photos) sel.Assign(photo, [dest.Info.Members[0]], new DateOnly(2026, 12, 10));
+            var store = new StateStore(Path.Combine(parentRoot, "sealed-skipped-state"));
+            string srcKey = LastImport.SourceKey(lib.Source, lib.Root);
+            store.Save(sel.ExportState());
+            var run = LastImportRun.Create(today, "2026-12-10", export: true, media: MediaChoice.Both, sourceKey: srcKey);
+            store.BeginRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation, run, today, utc);
+
+            // Delete gone.jpg right before upload so it is skipped while ok.jpg uploads and seals the delivery.
+            File.Delete(gonePath);
+            using var handoffCts = new CancellationTokenSource();
+            var handoff = new CancelOnHandoff(handoffCts);
+            try
+            {
+                await client.SendWithState(sel, "key-b", store, null, handoffCts.Token,
+                    runProgress: handoff, pollInterval: TimeSpan.FromMilliseconds(5));
+            }
+            catch (OperationCanceledException) when (handoff.HandedOff) { }
+
+            var mid = store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!;
+            Check(mid.ProcessingOnAlbum && mid.ActiveRun is { PhotosLeftOut: true },
+                "Case B expected skipped photo recorded in ActiveRun.PhotosLeftOut before sealing");
+            var followed = await client.FollowDelivery(dest.Address, store, null, null, CancellationToken.None, TimeSpan.FromMilliseconds(5));
+            store.FinishRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation,
+                photosLeftOut: followed.Summary.Failed > 0 || followed.Skipped.Length > 0,
+                videosLeftOut: false,
+                videosCompleted: false);
+            var done = store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation)!;
+            Check(done.NextStart(srcKey, MediaChoice.Photos, today, utc) == null,
+                "Case B expected photo day NOT to move when a photo was skipped before sealing");
+            Check(done.NextStart(srcKey, MediaChoice.Videos, today, utc) == null,
+                "Case B expected video day NOT to move when videos were not sent");
+        }
     }
 
     private static void CheckExportCaptureDay(string parentRoot)
