@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The Mac app connects for videos only
+
+- **What:** With "Videos only", Connect works again for somebody who chose people for photos before. The checks of the wizard now run on GitHub too. The code signing page says that SignPath Foundation declined our first application.
+- **Why:** "Videos only" reads no people from Photos. The saved rules for people then had no cards, the app took that for a damaged library, and Connect did nothing and said nothing. The owner found this in the trial of Preview 5.
+- **Checked:** A new check failed before the correction and passes now. The real wizard connected to an album on this computer with saved rules and sent three invented videos. For photos, missing cards still stop everything. **Not checked:** a real Photos library.
+- **Requested by:** owner. **Done by:** Claude.
+- **Deployed:** With Preview 5.
+
 ## 2026-12-23 — One command brings the album back after a power cut
 
 - **What:** When the power fails during an update, or when its window is closed on Windows, `python3 scripts/album-service.py recover` brings the album back as it was before the update. If the new version already ran for the family, it stays. The command deletes nothing, can be repeated, and stops when the copy is not whole. After an installation that was cut off it says how to begin again. Every other command names it, and the guide has a part "When something goes wrong".

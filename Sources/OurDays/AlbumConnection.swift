@@ -9,14 +9,17 @@ extension Wizard {
     }
 
     var mapped: Bool {
-        guard let album, policy.conflicts.isEmpty else { return false }
+        guard let album else { return false }
+        if videoOnly { return true }
+        guard policy.conflicts.isEmpty else { return false }
         return selectedCards.allSatisfy { card in
             album.choices(for: card).contains { $0.id == policy.aliases[card.id] }
         }
     }
 
     func connectAlbum() async {
-        guard !demo, !connecting, !busy, issues.isEmpty, !plan.paused else { return }
+        // Videos only reads no people, so saved rules have no cards here. That pauses photos, and must not stop this.
+        guard !demo, !connecting, !busy, videoOnly || (issues.isEmpty && !plan.paused) else { return }
         connecting = true
         album = nil
         defer { connecting = false }
