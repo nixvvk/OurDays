@@ -59,7 +59,7 @@ function showLogin(message=''){
  }
  clearTimeout(importPoll);importSession++;processingFailures=[];renderRunProgress([]);renderProcessing(null);
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);clearTimeout(overviewScanTimer);
- savedForm=null;peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
+ savedForm=null;peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();HeldDates.clear();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
  resetCoversTraining();
  heldOffset=0;heldKind='all';coverState=null;coverOpen=0;seriesContinue=0;seriesShown='';seriesKeep.clear();held=null;review=null;data=null;
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
@@ -1958,7 +1958,7 @@ function renderHeld(){
    ${p.needPeople?'<small>Відправник просив фото, де є щонайменше двоє членів родини</small>':''}
    ${p.screenshot?'<strong class="paper-alert">Схоже на знімок екрана</strong>':p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'Оголеності не виявлено':held.recheck&&heldKind==='unverified'?'Потрібна ручна перевірка':p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small data-private-note>${heldKind==='recheck'?'Перегляньте тут або відновіть імпорт перевірених фото вище.':'Перевірте окремо, перш ніж показати іншим.'}</small><button type="button" class="held-confirm" data-held-confirm hidden>Можна показати всім · вибрати</button>`:''}
    ${archiveChoice(p)?'<button type="button" class="admin-restore" data-print-document disabled>Додати до старих фото</button><small>Це перезняте старе фото? Рік та імена можна не вказувати.</small>':''}
-   ${!p.date&&!p.printProof?'<label>Дата знімання<input type="date" data-held-date></label>':''}
+   ${HeldDates.field(p)}
    ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Перевірте імена з фототеки</strong>':''}
    ${suggested.length?`<small>Імена з імпорту · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
    ${p.printProof?'<details><summary>Позначити людей (необов’язково)</summary>':'<small>Кого позначити під час додавання?</small>'}
@@ -2011,26 +2011,6 @@ async function resumeCleared(){
   }
  });
 }
-function heldToolbar(labels){
- const end=held.offset+held.unsure.length,more=held.filtered>end;
- return `<div class="held-pages">
- <button type="button" class="text-button" data-held-page="-1" ${held.offset?'':'disabled'}>Попередня сторінка</button>
- <b>${held.offset+1}–${end} / ${held.filtered}</b>
- <button type="button" class="text-button" data-held-page="1" ${more?'':'disabled'}>Наступна сторінка</button>
- <label>На сторінці <select data-held-limit>${[24,48,96].map(n=>`<option ${n===held.page?'selected':''}>${n}</option>`).join('')}</select></label></div>
- <div class="held-tools">
- <div><strong aria-live="polite">Вибрано: <span id="held-count">0</span></strong>
- <button type="button" class="text-button" data-held-select>Вибрати всі доступні</button>
- <button type="button" class="text-button" data-held-clear>Зняти вибір</button></div>
- <small id="held-explain" aria-live="polite" ${privateTab(heldKind)?'hidden':''}></small>
- ${privateTab(heldKind)?'<small>Щоб вибрати фото окремо, підтвердьте, що його можна показати всім.</small>':''}
- <div class="held-selection" hidden><div class="held-people"><span>На кожному вибраному фото</span>
- ${[...labels].map(([id,name])=>`<button type="button" class="held-person" data-held-tag="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
- <div><button type="button" class="admin-restore" data-held-many disabled>${heldKind==='prints'||heldKind==='undated'?'Додати до старих фото':'Додати вибрані'}</button>
- ${held.unsure.some(archiveChoice)?'<button type="button" class="admin-restore" data-print-documents disabled>Додати до старих фото</button>':''}
- <button type="button" class="admin-delete" data-held-aside>Відкласти вибрані</button>
- <small id="held-missing"></small></div></div></div>`;
-}
 function updateHeld(){
  const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
  const prints=chosen.length>0&&chosen.every(p=>p.printProof);
@@ -2043,8 +2023,8 @@ function updateHeld(){
  const asPrints=$('[data-print-documents]');
  if(asPrints)asPrints.disabled=!archive||chosen.some(p=>!printLoaded(p));
  const waiting=(prints||archive)&&chosen.some(p=>!printLoaded(p));
- $('[data-held-many]').disabled=!n||!!missing||waiting||chosen.some(p=>!p.date&&!p.printProof);
- $('#held-missing').textContent=waiting?'Зачекайте, поки завантажаться вибрані фото.':archive?'Старі фото можна додати без дати та імен.':chosen.some(archiveChoice)?'Для старих фото вибирайте лише знімки з кнопкою «Додати до старих фото».':chosen.some(p=>!p.date&&!p.printProof)?'Спочатку додайте дати на сторінці завантаження.':missing?`Ще слід позначити людей · ${missing}`:'';
+ $('[data-held-many]').disabled=!n||!!missing||waiting||chosen.some(HeldDates.missing);
+ $('#held-missing').textContent=heldMissing(chosen,waiting,archive,missing);
  for(const b of document.querySelectorAll('[data-held-tag]')){
   const count=chosen.filter(p=>heldPeople.get(p.id)?.has(b.dataset.heldTag)).length;
   b.classList.toggle('on',n>0&&count===n);b.setAttribute('aria-pressed',!count?'false':count===n?'true':'mixed');
@@ -2079,7 +2059,7 @@ function updateHeld(){
     shown&&!loaded?'Дочекайтеся завантаження фото. Якщо воно не з’явиться, оновіть сторінку.':
     resumeTab(heldKind)&&held.resumeParts?.some(part=>part.photos.includes(id))?'Перегляньте тут або відновіть імпорт перевірених фото вище.':'Перевірте окремо, перш ніж показати іншим.';
   }
-  card.querySelector('[data-held-add]').disabled=!who?.size||!(photo?.date||card.querySelector('[data-held-date]')?.value)||!!card.querySelector('[data-reveal]')||(photo?.private&&!card.querySelector('img').naturalWidth);
+  card.querySelector('[data-held-add]').disabled=!who?.size||!HeldDates.of(photo)||!!card.querySelector('[data-reveal]')||(photo?.private&&!card.querySelector('img').naturalWidth);
  }
 }
 let heldDrafts=[];
@@ -2203,25 +2183,10 @@ async function addOldPhotos(chosen,fromQueue=false){
   await load();
  });
 }
-async function addHeldSelection(){
- const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
- if(chosen.some(p=>p.printProof))return addOldPhotos(chosen);
- if(!chosen.length||chosen.some(p=>!heldEligible(p)||!p.date||!heldPeople.get(p.id)?.size))return;
- const papers=chosen.filter(p=>p.document).length,privateCount=chosen.filter(p=>p.private).length;
- if(!await askAdmin('held',`Додати вибрані фото (${chosen.length})?`,'Додати вибрані',
-  `Усі побачать фото з вибраними іменами. Цю дію можна скасувати.\n\nДокументи й знімки екрана · ${papers}\nПідтвердьте, що перевірили всі фото на наявність документів і знімків екрана.`+
-  (privateCount?'\n\n'+'Приватних фото, які ви дозволили показати всім'+' · '+privateCount:'')))return;
- const photos=chosen.map(p=>({photo:p.id,members:[...heldPeople.get(p.id)],notDocument:true,differentPhoto:true,...(p.private?{confirmation:heldChecked.get(p.id)}:{})}));
- return heldRun(async()=>{
-  const r=await api('/api/admin/held/add-many',{photos});
-  for(const p of chosen)heldPeople.delete(p.id);
-  heldSelected.clear();toast(`Додано до альбому: ${r.added}`);await load();
- });
-}
 $('#admin-held').addEventListener('change',ev=>{
  const el=ev.target;
  if(el.matches('[data-held-limit]'))return heldPage(0,Number(el.value));
- if(el.matches('[data-held-date]'))return updateHeld();
+ if(HeldDates.change(el))return updateHeld();
  if(!el.matches('[data-held-pick]')||el.disabled)return;
  const id=el.closest('.held-card').dataset.held;
  const item=held.unsure.find(p=>p.id===id);
@@ -2283,7 +2248,7 @@ $('#admin-held').addEventListener('click',async ev=>{
  if(ev.target.closest('[data-held-add]')&&!await askAdmin('held','Додати це фото до альбому?','Додати до альбому',
   privatePhoto?'Фото відкладено для перевірки приватності. Підтвердьте, що перевірили його й воно безпечне для всіх, хто має доступ до альбому.':'Усі побачать це фото з вибраними іменами. Перевірте, чи можна ним ділитися.',
   {preview:card.querySelector('img').src}))return;
- if(ev.target.closest('[data-held-add]'))return heldRun(async()=>{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])],privacyChecked:privatePhoto,date:card.querySelector('[data-held-date]')?.value});heldPeople.delete(id);heldSelected.delete(id);toast(`Додано до альбому: ${Locale.content(r.eventTitle)||'Без назви'}`);await load()});
+ if(ev.target.closest('[data-held-add]'))return heldRun(async()=>{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])],privacyChecked:privatePhoto,date:HeldDates.typed(id)});heldPeople.delete(id);heldSelected.delete(id);toast(`Додано до альбому: ${Locale.content(r.eventTitle)||'Без назви'}`);await load()});
 });
 async function decideReview(kind,photos,action){
  const back=photos.filter(id=>review.kinds[kind].items.find(p=>p.photo===id)?.hidden).length;

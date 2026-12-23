@@ -1,4 +1,5 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),test=require('node:test');
+const script=(name,lang)=>fs.readFileSync(`dist/${name}${lang==='uk'?'.uk':''}.js`,'utf8');
 function load(lang,saved=null,path='/',query='?year=2004',hash='#event=example'){
  const calls=[],picker={};const ctx={window:{},document:{documentElement:{lang},querySelector:()=>picker},location:{pathname:path,search:query,hash,replace:u=>calls.push(u),assign:u=>calls.push(u)},localStorage:{getItem:()=>saved,setItem:(k,v)=>calls.push([k,v])},Intl};
  vm.createContext(ctx);for(const name of ['locale-data.js','locale.js'])vm.runInContext(fs.readFileSync('dist/'+name,'utf8'),ctx);return {L:ctx.window.Locale,picker,calls};
@@ -75,7 +76,7 @@ function adminPage(lang,search=''){
  };
  const L=load(lang).L,ctx={document,Locale:L,AdminCounts:vm.runInNewContext(fs.readFileSync('dist/admin-counts.js','utf8')+'AdminCounts',{Locale:L}),window:{addEventListener(){}},location:{hash:'',search},URLSearchParams,
   fetch:async()=>({ok:true,json:async()=>({configured:false})})};
- vm.runInNewContext(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),ctx);
+ vm.runInNewContext(script('admin-held-dates',lang)+script('admin',lang),ctx);
  return {ctx,html,links,docListeners};
 }
 for(const lang of ['en','uk']){
@@ -245,7 +246,7 @@ test('temporary outages retry the current photo and polling without replaying wr
   assert.equal(ctx.retryDelay('17'),17000);
   assert.equal(ctx.retryDelay('-2'),10000);
   assert.equal(ctx.retryDelay('99999'),120000);
-  const app=fs.readFileSync(lang==='uk'?'dist/app.uk.js':'dist/app.js','utf8');
+  const app=script('app',lang);
   const source=app.slice(app.indexOf('async function retryFullPhoto'),app.indexOf('let lightVersion='));
   let timer,active=true,reloads=0,failures=0;
   Object.assign(ctx,{readOnly:true,$:()=>({}),setTimeout:(fn,delay)=>{timer={fn,delay}},
@@ -261,7 +262,7 @@ test('temporary outages retry the current photo and polling without replaying wr
 
 test('visitors see no event editing; a signed-in administrator does',async()=>{
  for(const lang of ['en','uk']){
-  const app=fs.readFileSync(lang==='uk'?'dist/app.uk.js':'dist/app.js','utf8');
+  const app=script('app',lang);
   const source=app.slice(app.indexOf('async function adminSignedIn'),app.indexOf('async function updateEvent'));
   let signedIn=false;const asked=[];const availability={textContent:'x'},root={dataset:{}};
   const ctx={readOnly:true,sharedEdits:{},canEdit:true,canRemovePhotos:true,canDownload:false,canRemoveEvents:true,
@@ -300,7 +301,7 @@ for(const lang of ['en','uk']){
   const {ctx,links,html}=adminPage(lang);
   assert.match(html,/id="admin-confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text"/);
   assert.match(html,/id="confirm-cancel" type="button" autofocus/);
-  assert.doesNotMatch(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),/\bconfirm\s*\(/);
+  assert.doesNotMatch(script('admin',lang),/\bconfirm\s*\(/);
   const fields=new Map();
   function node(key){
    if(!fields.has(key))fields.set(key,{dataset:{},classList:{toggle(){}},querySelector:node,
@@ -1487,7 +1488,7 @@ function uploadPage(lang,handlers,opts={}){
  const store=opts.brokenStorage?{getItem(){throw Error('blocked')},setItem(){throw Error('blocked')},removeItem(){throw Error('blocked')}}:{getItem:k=>storage.has(k)?storage.get(k):null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)};
  const ctx={document,window:{addEventListener:(ev,fn)=>{(listeners[ev]||=[]).push(fn)}},Locale:load(lang).L,FamilyFilter:filterCtx.window.FamilyFilter,FormData:class{constructor(){this._=[]}[Symbol.iterator](){return this._[Symbol.iterator]()}},localStorage:store,setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){timers.length=0},Date,fetch:async(path,opts={})=>{const res=await handlers(path,opts);return {ok:res.status<400,status:res.status,json:async()=>res.body}}};
  vm.createContext(ctx);
- vm.runInContext(fs.readFileSync(lang==='uk'?'dist/upload.uk.js':'dist/upload.js','utf8'),ctx);
+ vm.runInContext(script('upload',lang),ctx);
  return {node,document,cards:()=>node('#review-photos')._cards,storage,flush,tick:async()=>{const fn=timers.shift();if(fn){await fn();await flush()}}};
 }
 
@@ -4139,7 +4140,7 @@ for(const lang of ['en','uk']){
    fetch:async()=>({ok:false,status:404,json:async()=>({error:'Not found'})})
   };
   vm.createContext(upCtx);
-  vm.runInContext(fs.readFileSync(lang==='uk'?'dist/upload.uk.js':'dist/upload.js','utf8'),upCtx);
+  vm.runInContext(script('upload',lang),upCtx);
   const memberHtml=upCtx.memberInputs(['anna'],`pic" onfocus="1.jpg`);
   assert.ok(!memberHtml.includes('<svg onload=1>'),memberHtml);
   assert.match(memberHtml,/&quot;Admin&quot;/);
@@ -4181,7 +4182,7 @@ for(const lang of ['en','uk']){
    fetch:async()=>({ok:true,status:200,json:async()=>({years:[]})})
   };
   vm.createContext(appCtx);
-  vm.runInContext(fs.readFileSync(lang==='uk'?'dist/app.uk.js':'dist/app.js','utf8'),appCtx);
+  vm.runInContext(script('app',lang),appCtx);
   // Place by name: labels in the page language, and the suggestion list escapes names.
   const found={kind:'city',name:'Seaside <b>',nameUk:'Морське',region:'Coastland',regionUk:'Узбережжя',country:'Oceania',lat:10,lon:-30};
   assert.equal(appCtx.placeLabel(found),lang==='uk'?'Морське, Узбережжя, Oceania':'Seaside <b>, Coastland, Oceania');

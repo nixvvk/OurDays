@@ -8,6 +8,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - When the chosen days have photos that only the rule about people keeps out, the preview says how many, why, and shows the newest ones. Until now an import could say that nothing is left to send on a day full of new photos.
 - After an import with an older app, every click and every typed letter waited for seconds on a large library: the day of the last import was worked out from a text for each sent photo. It is worked out from the latest moment now. On an invented history of 25,000 photos this took 2.2 seconds before and 1 millisecond after.
 
+## 2026-12-23 — Undated photos are added together
+
+- In **Sort imports**, dates typed for photos without a capture date stay when another photo is added. Before, each added photo emptied the date fields of the others.
+- **Add selected** now accepts typed dates. It stayed off when one selected photo had come without a date, for example from Telegram.
+- One date can be given to every selected photo that has none. The text beside the button says what is still missing.
+
 ## 2026-12-23 — Windows app: an unusable file no longer holds the day
 
 - A photo or video that the album can never use holds the day of the last import once. From the next import on it no longer does. A file that failed for another reason, for example a broken connection, still holds it.
