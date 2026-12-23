@@ -3,7 +3,7 @@ title: Windows import app
 summary: What the Windows app "Our Days" reads from a Google Takeout export or a photo folder, what it sends to the album, what it keeps on the PC, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Rules.cs, windows/Desktop/Videos.cs, windows/Desktop/VideoAppList.cs, windows/Import/VideoApps.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Import/ZipArchivePool.cs, windows/Import/Movie.cs, windows/Import/VideoChoice.cs, windows/Import/VideoImport.cs, windows/Import/OtherVideos.cs, windows/Import/VideoState.cs, windows/Checks/Program.cs, windows/Checks/VideoChecks.cs, windows/Checks/VideoChoiceChecks.cs, windows/Checks/VideoServiceCheck.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, album/IMPORT.md]
+sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Rules.cs, windows/Desktop/Videos.cs, windows/Desktop/VideoAppList.cs, windows/Import/VideoApps.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Import/ZipArchivePool.cs, windows/Import/Movie.cs, windows/Import/VideoChoice.cs, windows/Import/VideoImport.cs, windows/Import/OtherVideos.cs, windows/Import/VideoState.cs, windows/Checks/Program.cs, windows/Checks/VideoChecks.cs, windows/Checks/VideoChoiceChecks.cs, windows/Checks/VideoServiceCheck.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, windows/store_pictures.py, album/IMPORT.md]
 verified: bdb664e
 ---
 
@@ -278,6 +278,7 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | `windows/Desktop/UiDemoCheck.cs`, `windows/Checks/DemoUiCheck.cs` | The window check of the demo |
 | `windows/Checks/DesktopUiCheck.cs` | Launches real `OurDays.exe` against a loopback album on Windows: all 5 steps, mid-import close, resume, repeat and Ukrainian UI |
 | `windows/check_ui.py` | Launches real `OurDays.exe` against a disposable real album service on Windows and verifies counts, dates, people and repeat import |
+| `windows/store_pictures.py`, `windows/Desktop/UiStorePictures.cs` | Take the pictures for the Microsoft Store page from the real app: five screens in both languages. Run by hand with the workflow `windows-pictures.yml` |
 
 ## Tests that cover it
 

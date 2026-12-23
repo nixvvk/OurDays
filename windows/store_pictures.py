@@ -61,7 +61,7 @@ def run(root, out):
     export(root / 'export')
     album(root / 'web')
     exe = build_desktop_exe()
-    server = serve(root / 'web', root / 'album.sqlite3', PORT, hosts={'127.0.0.1', 'localhost'}, uploads=True)
+    server = serve(root / 'web', root / 'album.sqlite3', PORT, hosts={'127.0.0.1'}, uploads=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -71,7 +71,7 @@ def run(root, out):
             time.sleep(0.05)
         else:
             raise RuntimeError('The album did not become ready in time.')
-        common = ['--url', f'http://localhost:{PORT}/', '--folder', str(root / 'export'), '--state-dir', str(root / 'state')]
+        common = ['--url', f'http://127.0.0.1:{PORT}/', '--folder', str(root / 'export'), '--state-dir', str(root / 'state')]
         # One real import first, so that the next one has a day to begin with.
         run_ui(exe, [*common, '--mode', 'full', '--keep-out', KEPT_OUT], root / 'import.json')
         for language in ([], ['--uk']):
