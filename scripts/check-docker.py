@@ -101,8 +101,9 @@ def outward_address():
 class Album:
     """One folder with compose.yaml, as a family has it, and the album that Compose starts there."""
 
-    def __init__(self, folder, project, port, family=None):
+    def __init__(self, folder, project, port, family=None, image=None):
         self.folder, self.project, self.port, self.family = folder, project, port, family
+        self.image, self.prebuilt = image or project, bool(image)
         self.host, self.cookie, self.extra, self.tls = "localhost", None, [], None
         folder.mkdir()
         (folder / "backup").mkdir()
@@ -113,7 +114,7 @@ class Album:
 
     def settings(self):
         """What this check adds to compose.yaml: an image name of its own and the family's settings."""
-        lines = ["services:", "  album:", f"    image: {self.project}"]
+        lines = ["services:", "  album:", f"    image: {self.image}"]
         if self.family:                      # as the comment in compose.yaml says
             lines += ["    volumes:", "      - ./family.json:/opt/ourdays/album/config/family.json:ro"]
         (self.folder / "check.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -179,7 +180,8 @@ class Album:
     def start(self, *options):
         """`docker compose up`, then wait. Until the album is open, only the page "still preparing" may answer."""
         begun = time.monotonic()
-        self.compose("up", "-d", *options, quiet=False)
+        flags = ("--no-build", "--pull", "never") if self.prebuilt else options
+        self.compose("up", "-d", *flags, quiet=False)
         waited = False
         while time.monotonic() - begun < START:
             with contextlib.suppress(OSError, http.client.HTTPException):
@@ -272,7 +274,7 @@ class Album:
         """Only the containers, volumes and network of this check: the project name is its own."""
         # On Linux the copies belong to the album's user, so only a container can remove them.
         with contextlib.suppress(Failed):
-            run(["docker", "run", "--rm", "--network", "none", "-v", f"{self.folder / 'backup'}:/old", "--entrypoint", "sh", self.project,
+            run(["docker", "run", "--rm", "--network", "none", "-v", f"{self.folder / 'backup'}:/old", "--entrypoint", "sh", self.image,
                  "-c", "rm -rf /old/*"])
         self.compose("down", "-v", "--remove-orphans", "--timeout", "20")
 
@@ -282,12 +284,17 @@ def same(before, after, when):
         expect(before[name] == after[name], f"{when}: \"{name}\" is not what it was before")
 
 
-def journey(work, name, port, old, linux, outside, made):
-    first = Album(work / "old home", name, port, (ROOT / "album/config/family.example.json").read_text(encoding="utf-8"))
+def journey(work, name, port, old, linux, outside, made, image=None, keep_image=None):
+    first = Album(work / "old home", name, port, (ROOT / "album/config/family.example.json").read_text(encoding="utf-8"), image=image)
     made.append(first)
-    say(f"1. A new album with the previous version ({old}, {git('rev-parse', '--short', old)})")
-    first.code(old)
-    first.start("--build")
+    if image:
+        say(f"1. A new album with the ready image ({image})")
+        first.code("HEAD")
+        first.start()
+    else:
+        say(f"1. A new album with the previous version ({old}, {git('rev-parse', '--short', old)})")
+        first.code(old)
+        first.start("--build")
     person, password = "Mum", secrets.token_urlsafe(18)
     first.sign_up(person, password)
     first.readers()
@@ -301,26 +308,30 @@ def journey(work, name, port, old, linux, outside, made):
     say("3. A backup, and the album's own restore check")
     first.backup()
 
-    say(f"4. The update to this commit ({git('rev-parse', '--short', 'HEAD')})")
-    first.code("HEAD")
-    version = first.start("--build")
-    same(facts, first.facts(), "After the update")
-    first.closed(hidden)
-    first.readers()
-    say(f"Version {version['version']}, database {version['schema']}: all photos are there, and the sign-in still works.")
-    say("5. A backup with the new version")
-    first.backup()
+    if not image:
+        say(f"4. The update to this commit ({git('rev-parse', '--short', 'HEAD')})")
+        first.code("HEAD")
+        version = first.start("--build")
+        same(facts, first.facts(), "After the update")
+        first.closed(hidden)
+        first.readers()
+        say(f"Version {version['version']}, database {version['schema']}: all photos are there, and the sign-in still works.")
+        say("5. A backup with the new version")
+        first.backup()
+        if keep_image:
+            run(["docker", "tag", first.image, keep_image])
     first.compose("down")
 
     say("6. The restore into a new, empty album")
-    second = Album(work / "new-computer", name + "-new", port)
+    second = Album(work / "new-computer", name + "-new", port, image=image)
     made.append(second)
     second.code("HEAD")
-    run(["docker", "tag", name, second.project])
+    if not image:
+        run(["docker", "tag", name, second.project])
     # The readers are not part of a backup. A copy saves the second download; the first start above has tried it.
-    second.compose("create")
+    second.compose("create", *(("--no-build", "--pull", "never") if second.prebuilt else ()))
     run(["docker", "run", "--rm", "--network", "none", "-v", f"{name}_readers:/old:ro", "-v", f"{second.project}_readers:/data/readers",
-         "--entrypoint", "cp", name, "-a", "/old/.", "/data/readers/"])
+         "--entrypoint", "cp", second.image, "-a", "/old/.", "/data/readers/"])
     # The disk with the backup, now connected to the new computer: one line in .env, as a family writes it.
     (second.folder / ".env").write_text(f"OURDAYS_BACKUP={first.folder / 'backup'}\n", encoding="utf-8")
     restore = ("run", "--rm", "-T", "album", "--restore", "/data/backup")
@@ -369,7 +380,7 @@ def journey(work, name, port, old, linux, outside, made):
 
     say("9. HTTPS")                          # the last step, because an album keeps it
     os.environ["OURDAYS_HTTPS"] = "1"
-    second.compose("up", "-d", quiet=False)
+    second.compose("up", "-d", *(("--no-build", "--pull", "never") if second.prebuilt else ()), quiet=False)
     second.healthy()
     second.trust()
     second.cookie = None
@@ -382,12 +393,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--previous", metavar="REF", help="the version to update from (default: the newest release with an image, "
                                                           "otherwise the commit before)")
+    parser.add_argument("--image", metavar="TAG", help="test an already-built local image tag directly without rebuilding")
+    parser.add_argument("--keep-image", metavar="TAG", help="tag the built HEAD image with TAG and keep it for inspection")
     parser.add_argument("--port", type=int, default=8770, help="only 8770 (the default) is without a file .env")
     parser.add_argument("--linux", action="store_true", help="also try compose.linux.yaml; only for Docker on a Linux computer")
     parser.add_argument("--outside", metavar="ADDRESS", help="with --linux: a public address of this computer, whose call must be refused")
     args = parser.parse_args()
     if args.outside and not args.linux:
         parser.error("--outside needs --linux")
+    if args.image and args.keep_image:
+        parser.error("--keep-image cannot be combined with --image")
     # The settings of a family's own .env must not reach this album.
     for name in [name for name in os.environ if name.startswith(("OURDAYS_", "COMPOSE_"))]:
         del os.environ[name]
@@ -396,13 +411,14 @@ def main():
         with contextlib.closing(socket.socket()) as probe:
             if not probe.connect_ex(("127.0.0.1", port)):
                 parser.error(f"Port {port} is in use. Choose another with --port.")
-    old = args.previous or previous()
+    old = None if args.image else (args.previous or previous())
     name, made, begun = "ourdays-check-" + secrets.token_hex(3), [], time.monotonic()
     # Docker on a Mac sees the home folder, but not always the system's temporary folder.
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="check-docker-", dir=ROOT / "build", ignore_cleanup_errors=True) as folder:
         try:
-            journey(Path(folder), name, args.port, old, args.linux, args.outside, made)
+            journey(Path(folder), name, args.port, old, args.linux, args.outside, made, image=args.image,
+                    keep_image=args.keep_image)
         except (Failed, OSError, ValueError, KeyError, subprocess.SubprocessError, http.client.HTTPException) as error:
             for album in made:
                 with contextlib.suppress(Exception):
@@ -414,8 +430,9 @@ def main():
                 with contextlib.suppress(Exception):
                     album.remove()
             for album in made:
-                with contextlib.suppress(Exception):
-                    run(["docker", "image", "rm", "-f", album.project])
+                if not album.prebuilt:
+                    with contextlib.suppress(Exception):
+                        run(["docker", "image", "rm", "-f", album.project])
     say(f"Everything worked. {time.monotonic() - begun:.0f} s")
     return 0
 

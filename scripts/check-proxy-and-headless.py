@@ -419,7 +419,25 @@ def run_as_user(user, home, command, *, cwd=None, stdin_text=None, extra_env=Non
     return res
 
 
-def run_headless():
+def dir_size_bytes(path):
+    """Total regular-file bytes under `path` (0 when missing); ignores symlinks."""
+    if not path.exists():
+        return 0
+    total = 0
+    for root, _, files in os.walk(path, followlinks=False):
+        for name in files:
+            entry = Path(root) / name
+            if not entry.is_symlink():
+                with contextlib.suppress(OSError):
+                    total += entry.stat().st_size
+    return total
+
+
+def format_mib(num_bytes):
+    return f"{num_bytes / (1024 * 1024):.1f} MiB ({num_bytes:,} bytes)"
+
+
+def run_headless(*, with_readers=False):
     """Follow docs/parts/album-service.md#dedicated-headless-linux-account step by step on Linux."""
     expect(sys.platform.startswith("linux") and os.geteuid() == 0, "Run --headless as root (sudo) on Linux")
     user = HEADLESS_USER
@@ -447,14 +465,39 @@ def run_headless():
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
 
-        say(f"[headless] Step 3: Running album-service.py install --boot --manual-readers on port {port} with piped password (no XDG_RUNTIME_DIR in env)")
         cli = ["/usr/bin/python3", "-B", str(checkout / "scripts/album-service.py")]
+        install_cmd = [*cli, "install", "--boot"]
+        if not with_readers:
+            install_cmd.append("--manual-readers")
+        install_cmd += ["--port", str(port), "--admin", "Demo", "--password-stdin",
+                        "--family", str(checkout / "album/fixtures/lantern-bay-family.json")]
+        mode_note = "with real readers" if with_readers else "with --manual-readers"
+        say(f"[headless] Step 3: Running album-service.py install --boot ({mode_note}) on port {port} with piped password (no XDG_RUNTIME_DIR in env)")
+        install_begun = time.monotonic()
         run_as_user(
-            user, home,
-            [*cli, "install", "--boot", "--manual-readers", "--port", str(port), "--admin", "Demo", "--password-stdin",
-             "--family", str(checkout / "album/fixtures/lantern-bay-family.json")],
-            cwd=checkout, stdin_text=password + "\n", timeout=300,
+            user, home, install_cmd,
+            cwd=checkout, stdin_text=password + "\n", timeout=900 if with_readers else 300,
         )
+        install_elapsed = time.monotonic() - install_begun
+        if with_readers:
+            readers_dir = home / ".ourdays-readers"
+            downloads_dir = readers_dir / "downloads"
+            service_dir = home / ".ourdays-service"
+            album_dir = home / "OurDaysAlbum"
+            downloads_total = dir_size_bytes(downloads_dir)
+            wheels_bytes = sum(dir_size_bytes(p) for p in downloads_dir.iterdir() if p.is_dir()) if downloads_dir.is_dir() else 0
+            models_bytes = downloads_total - wheels_bytes
+            readers_total = dir_size_bytes(readers_dir)
+            service_total = dir_size_bytes(service_dir)
+            album_total = dir_size_bytes(album_dir)
+            used_total = readers_total + service_total + album_total
+            say(f"[headless] Readers install time: {install_elapsed:.1f} s")
+            say(f"[headless] Readers download total: {format_mib(downloads_total)} "
+                f"(models {format_mib(models_bytes)}, Python wheels {format_mib(wheels_bytes)})")
+            say(f"[headless] Space used: {format_mib(used_total)} total "
+                f"(~/.ourdays-readers {format_mib(readers_total)}, "
+                f"~/.ourdays-service {format_mib(service_total)}, "
+                f"~/OurDaysAlbum {format_mib(album_total)})")
 
         def check_http_and_login(cookie=None):
             for path in ("/api/health", "/", "/tv.html"):
@@ -484,6 +527,17 @@ def run_headless():
 
         run_as_user(user, home, [*cli, "status"], cwd=checkout, timeout=30)
         cookie = check_http_and_login()
+        if with_readers:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+            with contextlib.closing(conn):
+                conn.request("GET", "/api/admin/ready", headers={"Cookie": cookie})
+                r = conn.getresponse()
+                ready = json.loads(r.read())
+                expect(r.status == 200, f"[headless] /api/admin/ready returned {r.status}")
+            points = {p["id"]: p["state"] for p in ready.get("points", [])}
+            for name in ("privacy", "faces"):
+                expect(points.get(name) == "done", f"[headless] reader {name!r} is {points.get(name)!r}, expected 'done'")
+            say(f"[headless] Reader readiness: privacy={points.get('privacy')}, faces={points.get('faces')}, documents={points.get('documents')}")
         say("[headless] Fresh boot-mode install answered and accepted piped admin password")
 
         # Restart via systemd --user and confirm the album answers again (and sign-in persists).
@@ -515,13 +569,17 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Verify documented nginx, Caddy, and headless Linux account steps.")
     parser.add_argument("--proxies", action="store_true", help="run the nginx and Caddy examples from docs/parts/album-service.md")
     parser.add_argument("--headless", action="store_true", help="run the dedicated headless Linux account steps")
+    parser.add_argument("--with-readers", action="store_true",
+                        help="with --headless: install the real recognition readers instead of --manual-readers and report time, download, and space used")
     args = parser.parse_args(argv)
     if not (args.proxies or args.headless):
         parser.error("Choose --proxies, --headless, or both")
+    if args.with_readers and not args.headless:
+        parser.error("--with-readers requires --headless")
     if args.proxies:
         run_proxies()
     if args.headless:
-        run_headless()
+        run_headless(with_readers=args.with_readers)
 
 
 if __name__ == "__main__":

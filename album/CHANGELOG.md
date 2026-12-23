@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — A ready Docker image can be built and checked, and is not published
+
+- **What:** A workflow that starts by hand builds the image for Intel and ARM, checks exactly these two images with the whole Docker journey, and lists what is inside. Publishing is a separate step behind a second confirmation, and it takes the checked images instead of building again. The Linux installation can also be rehearsed with the real reader files.
+- **Why:** Today every family builds the image on its own computer. With a ready one, Docker is enough. Whether and when to publish is the decision of the owner.
+- **Checked:** Both images: photos, backup, restore, another port, HTTPS and callers from outside. No models are inside. About 240 MB to download. The Linux installation with the readers took 32 s at GitHub, 765 MB of downloads and 1.7 GB of space. **Not checked:** the publishing step itself, and the new workflow, which can only start from `main`.
+- **Requested by:** owner. **Done by:** od-geminy, reviewed by Claude.
+- **Deployed:** nothing is published.
+
 ## 2026-12-23 — The Docker check keeps sign-ins the way a browser does
 
 - **What:** The check in Docker remembers every cookie of the album, not only the first one. It now also runs before a merge when the sign-in code changes.

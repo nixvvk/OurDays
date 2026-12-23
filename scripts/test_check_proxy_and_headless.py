@@ -1,5 +1,7 @@
 """Unit tests for extracting and rendering the nginx and Caddy doc examples."""
 import importlib.util
+import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -32,6 +34,22 @@ class ProxyDocExtractionTests(unittest.TestCase):
         self.assertIn("header_up X-Forwarded-For {remote_host}", rendered)
         self.assertNotIn("header_up Host", rendered)
         self.assertNotIn("photos.example.org", rendered)
+
+    def test_dir_size_bytes_sums_regular_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.bin").write_bytes(b"x" * 120)
+            sub = root / "sub"
+            sub.mkdir()
+            (sub / "b.bin").write_bytes(b"y" * 80)
+            self.assertEqual(MOD.dir_size_bytes(root), 200)
+            self.assertEqual(MOD.dir_size_bytes(root / "missing"), 0)
+
+    def test_proxy_and_headless_workflow_runs_with_readers_only_by_hand(self):
+        wf = (ROOT / ".github/workflows/proxy-and-headless.yml").read_text(encoding="utf-8")
+        self.assertRegex(wf, r"with_readers:\s*\n(?:[ \t]+\S.*\n)*?[ \t]+default:\s*false\b")
+        self.assertIn("--with-readers", wf)
+        self.assertIn("inputs.with_readers", wf)
 
 
 if __name__ == "__main__":
