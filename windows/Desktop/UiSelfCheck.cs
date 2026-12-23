@@ -156,6 +156,7 @@ internal static partial class UiSelfCheck
                 Check(window.UseStartDate.IsChecked == true, "Expected UseStartDate checked from last import");
                 Check(activeSelection.StartDate == new DateOnly(2025, 9, 4),
                     $"Expected proposed StartDate 2025-09-04, got {activeSelection.StartDate}");
+                VerifyDateFields(window);
                 Check(window.StartDateHint.Visibility == Visibility.Visible, "Expected StartDateHint visible");
                 string oneLine = window.StartDateHint.Text;
                 Check(oneLine.Contains(ukrainian ? "Минулого разу ви імпортували фото до" : "Your last import went up to", StringComparison.Ordinal)
@@ -186,6 +187,7 @@ internal static partial class UiSelfCheck
                 await FlushRenderAsync(window);
                 Check(activeSelection.StartDate == null && window.StartDateHint.Visibility == Visibility.Collapsed,
                     "Expected StartDate cleared and StartDateHint collapsed after unticking UseStartDate");
+                await VerifyDateField(window.StartDatePicker, window);
                 steps.Add("last-import-user-override");
 
                 window.Close();
@@ -281,7 +283,7 @@ internal static partial class UiSelfCheck
                 await FlushRenderAsync(window);
                 VerifyDarkComboBoxRenderedFace(window.Filter, "Filter");
                 VerifyDarkComboBoxRenderedFace(window.ZonePicker, "ZonePicker");
-                VerifyDatePickerWatermark(window.Date);
+                await VerifyDateField(window.Date, window);
                 steps.Add("step-3-dark-comboboxes-verified");
 
                 // Also verify entering and leaving High Contrast live while Step 3 has selected cards, active step & ComboBox items.
@@ -295,7 +297,7 @@ internal static partial class UiSelfCheck
                 VerifyDarkComboBoxRenderedFace(window.Filter, "FilterAfterHcToggle");
                 steps.Add("dark-hc-roundtrip-verified");
                 window.Close();
-                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], "Dark ComboBox rendered faces, DatePicker watermark and High Contrast contrast verified", null));
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], "Dark ComboBox rendered faces, date field and High Contrast contrast verified", null));
                 return 0;
             }
 
@@ -678,18 +680,6 @@ internal static partial class UiSelfCheck
         // Restore real system High Contrast bindings after the cyan simulation.
         Theme.Sync(res, forceHighContrast: true);
         await FlushRenderAsync(window);
-    }
-
-    private static void VerifyDatePickerWatermark(DatePicker picker)
-    {
-        picker.ApplyTemplate();
-        picker.UpdateLayout();
-        var tb = FindDescendant<DatePickerTextBox>(picker);
-        Check(tb != null, "Expected DatePickerTextBox inside DatePicker");
-        tb!.ApplyTemplate();
-        var watermark = tb.Template?.FindName("PART_Watermark", tb) as ContentControl;
-        Check(watermark != null && !string.IsNullOrWhiteSpace(watermark.Content?.ToString()),
-            $"Expected non-empty PART_Watermark inside DatePickerTextBox, got '{watermark?.Content}'");
     }
 
     private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
