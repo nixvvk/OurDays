@@ -79,6 +79,7 @@ Not in the album yet. Each page says so at the top, and shrinks as its parts are
 - [Preview 5: videos, repeat imports and Docker](plans/preview-5-design.md)
 - [Preview 5: import contract v2.2](plans/preview-5-contract.md)
 - [Old family videos: AVI, 3GP, MKV and others](plans/old-videos.md)
+- [Ready Docker image: licences and source code](plans/docker-image-licences.md)
 
 ## Guides and plans written earlier
 
