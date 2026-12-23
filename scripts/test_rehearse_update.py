@@ -2,6 +2,8 @@
 import importlib.util
 import re
 import tempfile
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -12,6 +14,12 @@ SPEC.loader.exec_module(MOD)
 
 
 class RehearseUpdateTests(unittest.TestCase):
+    def test_the_file_loads_without_the_modules_of_linux(self):
+        code = ("import runpy, sys\n"
+                "sys.modules.update(dict.fromkeys(('pwd', 'grp', 'fcntl', 'resource')))\n"
+                f"assert callable(runpy.run_path({str(ROOT / 'scripts/rehearse-update.py')!r})['seed'])")
+        subprocess.run([sys.executable, "-B", "-c", code], check=True)
+
     def test_hash_tree_and_dir_bytes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
