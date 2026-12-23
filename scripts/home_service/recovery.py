@@ -292,6 +292,9 @@ def copy_and_hash(src, dst):
         while chunk := reader.read(1048576):
             hasher.update(chunk)
             writer.write(chunk)
+        if os.name == "nt":
+            writer.flush()
+            os.fsync(writer.fileno())
     shutil.copystat(src, dst, follow_symlinks=False)
     return hasher.digest()
 
@@ -300,6 +303,24 @@ def copy_verified(src, dst):
     expected = copy_and_hash(src, dst)
     if digest(dst) != expected:
         raise RuntimeError("Rollback copy failed verification")
+
+
+def to_disk():
+    """Everything written so far has to survive a power cut. Windows has no such call: see copy_and_hash."""
+    if hasattr(os, "sync"):
+        os.sync()
+
+
+def measure(folder):
+    """The number and size of all files, as a list for JSON. Not the index that SQLite makes again when it opens a file."""
+    files = size = 0
+    for parent, _, names in os.walk(folder):
+        for name in names:
+            if name.endswith("-shm"):
+                continue
+            files += 1
+            size += (Path(parent) / name).lstat().st_size
+    return [files, size]
 
 
 def fits(needed, free):

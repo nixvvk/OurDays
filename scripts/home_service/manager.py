@@ -1,5 +1,5 @@
 """Stage an immutable release, then switch only after local probes pass."""
-from contextlib import closing, contextmanager
+from contextlib import closing
 import http.client
 import json
 import os
@@ -16,25 +16,11 @@ import time
 import venv
 import zipfile
 
+from .cutoff import exclusive
 from .host import read, write
-from . import maintenance, metadata, native, preflight, recovery, terminal
+from . import cutoff, maintenance, metadata, native, preflight, recovery, terminal
 
 SOURCE = Path(__file__).resolve().parents[2]
-
-
-@contextmanager
-def exclusive(root):
-    lock = root / "maintenance.lock"
-    try:
-        lock.mkdir()
-    except FileExistsError:
-        raise RuntimeError(f"Another command is still at work here, or it was cut off. What it said is in {root / terminal.LOG} "
-                           "/ Інша команда ще працює, або її було перервано") from None
-    terminal.keep_log(root)
-    try:
-        yield
-    finally:
-        lock.rmdir()
 
 
 def check_python():
@@ -205,14 +191,19 @@ class Manager:
             time.sleep(.25)
         raise RuntimeError("Stop unconfirmed. Keep all data in place and check the service.")
 
+    def note(self, step, **facts):
+        cutoff.note(self.root, step, **facts)
+
     def pause_or_return(self, release):
         """Until the pause is confirmed nothing has changed. The request to stop may have reached the service already."""
+        self.note("pausing", prior=release)
         try:
             self.pause()
         except BaseException:
             terminal.settle()
             try:
                 self.activate(release)
+                self.note(None)
             except (OSError, RuntimeError):
                 recovery.say("The album did not answer again. Run status. / Альбом ще не відповідає. Виконайте status.")
             raise
@@ -257,11 +248,13 @@ class Manager:
         self.pause_or_return(release)
         terminal.settle()
         write(self.root / "resume.json", {"release": release, "job": read(self.job)})
+        self.note(None)
 
     def start(self):
         saved = read(self.root / "resume.json")
         if saved["job"] != read(self.job) or saved["job"]["mode"] != "pause":
             raise RuntimeError("Resume marker does not match the stopped service")
+        self.note("starting", prior=saved["release"])
         try:
             self.activate(saved["release"])
         except BaseException:
@@ -269,8 +262,10 @@ class Manager:
             if read(self.job)["mode"] != "active":
                 self.pause()
                 write(self.root / "resume.json", dict(saved, job=read(self.job)))
+            self.note(None)
             raise
         (self.root / "resume.json").unlink()
+        self.note(None)
 
     def update(self, candidate, *, proxy_url=None):
         prior = self.active()
@@ -282,27 +277,43 @@ class Manager:
         probe(self.config, prior)
         total, media = recovery.plan(self.folder)
         scratch = Path(tempfile.mkdtemp(prefix=".ourdays-recovery-", dir=self.folder.parent))
+        self.note("online", prior=prior, candidate=candidate, scratch=scratch.name, config=original)
         try:
             recovery.warm(self.folder, scratch / "media-cache", media)
+            recovery.to_disk()          # now, while the album answers, so that less is left for the pause
             expected = probe(self.config, prior)
             recovery.say("Pausing · Draining requests / Зупинка · Очікування завершення запитів")
             started = time.monotonic()
             self.pause_or_return(prior)
         except BaseException:
             terminal.settle()
+            answers = read(self.job)["mode"] == "active"
+            if answers:
+                self.note("tidying")
             shutil.rmtree(scratch)
+            if answers:
+                self.note(None)
             raise
         try:
             with maintenance.local_pause(original):
                 linked = snapshot(self.folder, scratch / "before", total, scratch / "media-cache")
+                cutoff.keep_linked(scratch, linked)
+                copy = recovery.measure(scratch / "before")
+                recovery.say("Paused · Writing the copy to the disk / Пауза · Запис копії на диск")
+                recovery.to_disk()
+                # From here on the album itself may be changed, and the copy is what counts.
+                self.note("testing", copy=copy)
                 shutil.rmtree(scratch / "media-cache", ignore_errors=True)
         except BaseException:
             terminal.settle()
             recovery.say("Copy failed · Restarting previous version / Помилка копіювання · Запуск попередньої версії")
+            self.note("pausing")
             try:
                 self.activate(prior)
+                self.note("tidying")
             finally:
                 shutil.rmtree(scratch)
+            self.note(None)
             raise
         try:
             if proxy_url is not None:
@@ -314,17 +325,22 @@ class Manager:
             terminal.settle()
             # Never overwrite edits made after activation, even on Ctrl+C.
             if read(self.job)["mode"] == "active":
-                raise
+                if not isinstance(error, KeyboardInterrupt):
+                    raise
+                recovery.say("Too late to stop: the new version already runs. / Запізно зупиняти: нова версія вже працює.")
+                return self.tidy(scratch, started)
             self.pause()
             if proxy_url is not None:
                 write(self.root / "config.json", original)
                 self.config = original
             recovery.say("Restoring previous album / Відновлення попереднього альбому")
             changed = recovery.changed_links(scratch / "before", linked)
-            self.folder.rename(scratch / "failed")
-            (scratch / "before").rename(self.folder)
+            self.note("swapping")
+            cutoff.swap(self.folder, scratch, None)         # this copy was checked a moment ago
             self.activate(prior)
+            self.note("tidying")
             shutil.rmtree(scratch)
+            self.note(None)
             if changed:
                 raise RuntimeError(
                     f"Update failed. The previous album is back, but the update changed {changed} originals or videos. "
@@ -333,11 +349,16 @@ class Manager:
             if isinstance(error, KeyboardInterrupt):
                 raise
             raise RuntimeError("Update failed. Previous album restored and checked.") from error
+        self.tidy(scratch, started)
+
+    def tidy(self, scratch, started):
         terminal.settle()
+        self.note("tidying")
         recovery.say(f"Online · Pause / Альбом працює · Пауза {time.monotonic()-started:.1f} s")
         # The temporary snapshot can contain private originals. Do not retain
         # old copies outside the album's normal deletion and backup policy.
         shutil.rmtree(scratch)
+        self.note(None)
 
 
 def restored(root, config, release, backup):
@@ -406,30 +427,38 @@ def install(root, config, family, boot, prepare=stage, register=native.register,
 
 def finish(root, config, family, boot, release, register, administrator, backup, restore):
     """The release is ready: make or open the album with it, then register and start the service."""
-    with exclusive(root):
-        write(root / "config.json", config)
-        write(root / "registration.json", {"python": sys._base_executable, "boot": boot})
-        shutil.copyfile(release / "scripts/home_service/host.py", root / "host.py")
-        setup = root / "initial.json"
-        if family is not None:
-            shutil.copyfile(family, setup)
+    with exclusive(root, "install"):
+        cutoff.note(root, "installing")
         try:
-            command = [read(release / "python.json"), "-I", "-B",
-                       str(release / "scripts/home_service/runner.py"), "--setup"]
-            if administrator is None:
-                subprocess.run(command, check=True)
-            else:
-                # On a private pipe: never in the command line, the environment or a file.
-                subprocess.run([*command, "--initial-admin"], check=True,
-                               input=json.dumps({"administrator": administrator, "backup": backup}).encode("ascii"))
+            finished(root, config, family, boot, release, register, administrator, backup, restore)
         finally:
-            setup.unlink(missing_ok=True)
-        manager = Manager(root)
-        manager.request("pause")
-        register(root, sys._base_executable, boot)
-        try:
-            manager.activate(release.name, restore and restore["totals"])
-        except BaseException:
-            if read(manager.job)["mode"] != "active":
-                manager.request("pause")
-            raise
+            cutoff.note(root, None)     # an error has its own way back in the guide
+
+
+def finished(root, config, family, boot, release, register, administrator, backup, restore):
+    write(root / "config.json", config)
+    write(root / "registration.json", {"python": sys._base_executable, "boot": boot})
+    shutil.copyfile(release / "scripts/home_service/host.py", root / "host.py")
+    setup = root / "initial.json"
+    if family is not None:
+        shutil.copyfile(family, setup)
+    try:
+        command = [read(release / "python.json"), "-I", "-B",
+                   str(release / "scripts/home_service/runner.py"), "--setup"]
+        if administrator is None:
+            subprocess.run(command, check=True)
+        else:
+            # On a private pipe: never in the command line, the environment or a file.
+            subprocess.run([*command, "--initial-admin"], check=True,
+                           input=json.dumps({"administrator": administrator, "backup": backup}).encode("ascii"))
+    finally:
+        setup.unlink(missing_ok=True)
+    manager = Manager(root)
+    manager.request("pause")
+    register(root, sys._base_executable, boot)
+    try:
+        manager.activate(release.name, restore and restore["totals"])
+    except BaseException:
+        if read(manager.job)["mode"] != "active":
+            manager.request("pause")
+        raise

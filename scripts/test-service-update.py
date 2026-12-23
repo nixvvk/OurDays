@@ -16,7 +16,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import Mock, patch
 
-from home_service import manager, terminal
+from home_service import cutoff, manager, terminal
 
 ROOT = Path(__file__).resolve().parents[1]
 recovery = manager.recovery
@@ -33,7 +33,7 @@ class ClosedTerminal(unittest.TestCase):
 import fcntl, pathlib, subprocess, sys, termios, time
 fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 sys.path.insert(0, sys.argv[1])
-from home_service import manager, terminal
+from home_service import cutoff, manager, terminal
 root = pathlib.Path(sys.argv[2])
 def wait(name):
     print("at", name, flush=True)
@@ -150,10 +150,166 @@ class Interrupted(unittest.TestCase):
                 self.assertEqual(service.active(), first)
                 self.assertEqual(manager.probe(self.config, first), totals)
                 self.assertEqual({path.name for path in self.folder.parent.iterdir()}, folders)
-        with self.subTest("stop"), requested(("pause", None)), terminal.signals():
+        with self.subTest("stop while pausing"), requested(("pause", None)), terminal.signals():
             with self.assertRaises(KeyboardInterrupt):
                 service.stop()
             self.assertEqual(manager.probe(self.config, first), totals)
+        with self.subTest("when the new version has just answered"), requested(("active", "next")), terminal.signals():
+            service.update("next")
+            self.assertEqual(manager.probe(self.config, "next"), totals)
+            self.assertEqual(service.active(), "next")
+            self.assertEqual({path.name for path in self.folder.parent.iterdir()}, folders)
+
+
+@unittest.skipIf(sys.version_info < (3, 12), "Standalone service requires 3.12")
+class CutOff(unittest.TestCase):
+    """The command is killed, as by a power cut or a closed window on Windows. `recover` brings the album back."""
+    setUp, release, prepare, start = (getattr(service_tests.ServiceTests, name) for name in ("setUp", "release", "prepare", "start"))
+    # Runs the command, and at one place it says so and waits to be killed.
+    WORK = """
+import pathlib, sys, time
+sys.path.insert(0, sys.argv[1])
+from home_service import cutoff, manager, recovery
+root, action, place, count = pathlib.Path(sys.argv[2]), *sys.argv[3:5], int(sys.argv[5])
+def here():
+    (root / "here").touch()
+    time.sleep(600)
+def stop_at(owner, name, after=False):
+    real, seen = getattr(owner, name), []
+    def stopped(*args, **more):
+        seen.append(1)
+        if len(seen) == count and not after:
+            here()
+        answer = real(*args, **more)
+        if len(seen) == count:
+            here()
+        return answer
+    setattr(owner, name, stopped)
+if place == "copying":
+    stop_at(recovery, "stopped_copy", True)
+elif place == "rename":
+    stop_at(pathlib.Path, "rename", True)
+elif place == "probe":
+    stop_at(manager, "probe")
+else:
+    real = manager.Manager.note
+    def note(self, step, **facts):
+        real(self, step, **facts)
+        if step == place:
+            here()
+    manager.Manager.note = note
+with cutoff.exclusive(root, action, recovering=action == "recover"):
+    service = manager.Manager(root, 60)
+    if action == "recover":
+        cutoff.recover(service, None)
+    else:
+        getattr(service, action)(*(["next"] if action == "update" else []))
+"""
+
+    def album(self):
+        self.enterContext(redirect_stdout(io.StringIO()))
+        manager.install(self.root, self.config, service_tests.FAMILY, False, self.prepare, self.start)
+        self.service = manager.Manager(self.root, 60)
+        self.first, self.totals = self.service.active(), manager.probe(self.config, self.service.active())
+        (self.folder / LARGE).parent.mkdir(parents=True, exist_ok=True)
+        (self.folder / LARGE).write_bytes(b"a large video")
+
+    def next_release(self, damage=""):
+        with (self.release("next") / "album/home_album.py").open("a", encoding="utf-8") as file:
+            file.write(damage)
+
+    def killed(self, action, place, count=1):
+        (self.root / "here").unlink(missing_ok=True)
+        with tempfile.TemporaryFile() as said:
+            work = subprocess.Popen([sys.executable, "-B", "-c", self.WORK, str(ROOT / "scripts"), str(self.root), action, place, str(count)],
+                                    stdout=said, stderr=said)
+            try:
+                until = time.monotonic() + 90
+                while not (self.root / "here").exists():
+                    if work.poll() is not None or time.monotonic() > until:
+                        said.seek(0)
+                        self.fail(f"{action} did not reach {place}: {said.read().decode(errors='replace')[-2000:]}")
+                    time.sleep(.05)
+                with self.assertRaisesRegex(RuntimeError, "still at work"), manager.exclusive(self.root, "status"):
+                    self.fail("the lock of a living command was taken")
+            finally:
+                work.kill()
+                work.wait()
+
+    def recovered(self, runs):
+        with self.assertRaisesRegex(cutoff.CutOff, "album-service.py recover"), manager.exclusive(self.root, "status"):
+            self.fail("a command went on after one that was cut off")
+        with cutoff.exclusive(self.root, "recover", recovering=True) as cut:
+            self.assertTrue(cut)
+            cutoff.recover(manager.Manager(self.root, 60), None)
+        self.assertEqual(self.service.active(), runs)
+        self.assertEqual(manager.probe(self.config, runs), self.totals)
+        self.assertEqual((self.folder / LARGE).read_bytes(), b"a large video")
+        with cutoff.exclusive(self.root, "recover", recovering=True) as cut:
+            self.assertFalse(cut)
+
+    def leftovers(self):
+        found = list(self.folder.parent.glob(".ourdays-recovery-*"))
+        for folder in found:
+            shutil.rmtree(folder)
+        return len(found)
+
+    def test_an_update_killed_at_every_step(self):
+        self.album()
+        # The new version deletes a file and starts, but the update is killed before it is accepted.
+        self.next_release(f"\n_build = build\ndef build(folder, *a, **k):\n    from pathlib import Path\n"
+                          f"    (Path(folder) / '{LARGE}').unlink(missing_ok=True)\n    return _build(folder, *a, **k)\n")
+        # The third look at the album is the first one at the new version, which has deleted the file by then.
+        for place, count in (("online", 1), ("pausing", 1), ("copying", 1), ("testing", 1), ("probe", 3)):
+            with self.subTest(place):
+                self.killed("update", place, count)
+                self.assertEqual((self.folder / LARGE).exists(), place != "probe")
+                self.recovered(self.first)
+                self.assertEqual(self.leftovers(), 1, "the folder is named, not deleted")
+                self.assertIn("cut off", terminal.last_update(self.root))
+
+    def test_killed_on_the_way_back_and_then_recover_too(self):
+        self.album()
+        self.next_release("\ndef build(*a, **k):\n    raise RuntimeError('broken')\n")
+        for count in (1, 2):
+            with self.subTest(rename=count):
+                self.killed("update", "rename", count)
+                if count == 1:
+                    self.killed("recover", "rename", 1)
+                self.recovered(self.first)
+                self.leftovers()
+
+    def test_killed_after_the_new_version_answers(self):
+        self.album()
+        self.next_release()
+        self.killed("update", "tidying")
+        self.recovered("next")
+        self.assertIn("finished", terminal.last_update(self.root))
+
+    def test_stop_killed_in_the_pause(self):
+        self.album()
+        self.killed("stop", "pausing")
+        self.recovered(self.first)
+
+    def test_a_copy_that_is_not_whole_changes_nothing(self):
+        self.album()
+        self.next_release()
+        self.killed("update", "testing")
+        scratch, = self.folder.parent.glob(".ourdays-recovery-*")
+        (scratch / "before" / LARGE).unlink()
+        for _ in range(2):
+            with self.assertRaisesRegex(RuntimeError, "not whole"), cutoff.exclusive(self.root, "recover", recovering=True):
+                cutoff.recover(manager.Manager(self.root, 60), None)
+        self.assertTrue((self.folder / LARGE).exists())
+        self.assertTrue((scratch / "before").is_dir())
+
+    def test_the_lock_of_an_older_version_is_left_alone(self):
+        self.root.mkdir(exist_ok=True)
+        (self.root / "maintenance.lock").mkdir()
+        for recovering in (False, True):
+            with self.assertRaisesRegex(RuntimeError, "older version"), cutoff.exclusive(self.root, "x", recovering=recovering):
+                self.fail("nobody knows whether the older command still runs")
+        self.assertTrue((self.root / "maintenance.lock").is_dir())
 
 
 class UpdateSpace(unittest.TestCase):
