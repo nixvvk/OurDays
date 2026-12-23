@@ -479,7 +479,7 @@ def run_service_drill(from_tag):
         expect(hearted_photo['id'] in before_state['favourites']['photos'], 'Heart missing before update')
         expect(any(e['title'] == 'Summer Lighthouse' for e in before_state['events']), 'Title missing before update')
         named_entry = next(p for e in before_state['events'] for p in e['photos'] if p['id'] == named_photo['id'])
-        expect(named_entry['people'] == ['ivy', 'kit'], f'Expected [ivy, kit], got {named_entry}')
+        expect(named_entry['people'] == ['Ivy', 'Kit'], f'Expected [Ivy, Kit], got {named_entry}')
         space_before_svc = dir_bytes(service_dir)
         space_before_rdr = dir_bytes(readers_dir)
         space_before_alb = dir_bytes(album_dir)
