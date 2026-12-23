@@ -499,6 +499,27 @@ final class Wizard: ObservableObject {
         return export.hasArchivedFiles || policy.skipArchived != nil
     }
 
+    /// Photos of the chosen days without a name go to the album, which looks for the family in them.
+    var sendsNameless: Bool { source != nil && source?.takeout == nil && policy.allowsRecognition && policy.startDate != nil }
+    var canChooseNameless: Bool {
+        source != nil && source?.takeout == nil && stage == .preview && !busy && !exporting && !scanningPets && !history.unfinished
+            && album?.unlabelledImport == true
+    }
+
+    func includeNameless(_ include: Bool) {
+        guard canChooseNameless else { return }
+        let before = policy
+        clearComparison()
+        policy.includeUnlabelled = include ? true : nil
+        var next = history
+        next.policy = policy
+        do { try store?.save(next); history = next }
+        catch {
+            policy = before
+            message = previewText("Your settings could not be saved. Check Application Support and try again.", "Не вдалося зберегти налаштування. Перевірте папку Application Support і повторіть спробу.")
+        }
+    }
+
     func includeArchived(_ include: Bool) async {
         guard source?.takeout != nil, stage == .preview, !busy, !exporting else { return }
         clearComparison()

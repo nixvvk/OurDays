@@ -665,6 +665,7 @@ print("Preview distinguishes complete, missing, interrupted and unrelated librar
 try checkFingerprints()
 try checkImportDates()
 checkDatedLeftOut()
+checkNameless()
 try checkLastImport()
 checkLastImportOfLargeHistory()
 try await checkLastImportRestart(file: received)

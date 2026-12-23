@@ -182,6 +182,7 @@ extension History {
         var wide = policy
         wide.startDate = start
         wide.endDate = nil
+        wide.includeUnlabelled = nil        // this is about names that came later
         let count = shots.lazy.filter { shot in
             guard let date = shot.date, date >= start, date < day, receipts[shot.id] == nil else { return false }
             return wide.evaluate(shot) == .ready

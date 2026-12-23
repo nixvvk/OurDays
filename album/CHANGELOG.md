@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The Mac app can send new photos that have no names yet
+
+- The preview has a tick for the photos of the chosen days in which nobody has a name in Photos. The album looks for the family in them, so a family does not have to wait until Photos on that Mac has found everybody. It is off at first and never takes the whole library.
+- The rest is as for photos without names from a folder: what the album cannot place waits in **Sort imports**. A photo with a named person who is not included still stays out.
+
 ## 2026-12-23 — The Mac app finds the library by itself, says why new photos stay out, and answers at once
 
 - The Mac app offers the Photos library whatever the language of the Mac. It looked only for the English name, so on other Macs the family had to drag the library from Finder. With several libraries it still asks.
