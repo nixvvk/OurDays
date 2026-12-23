@@ -55,7 +55,7 @@ The `person_forgotten` table uses face number, photo and position together. Rest
 | `video_read_failure` | Failed video reads and earliest retry time. | `video`, `attempts`, `retry` | `hosting/video_people.py` |
 | `video_read` | Already read copies, including those without a usable face. | `video` | `hosting/video_people.py` |
 | `video_epoch` | Prevents late results after forgetting. | `id`, `revision` | `hosting/video_people.py` |
-| `video_check` | The rounds of the independent video check, and the opt-in. A person can have several that passed and one that runs. | `id`, `member`, `state` (`running`, `passed`, `failed`, `paused`), `total`, `planned`, `enabled` | `hosting/video_checks.py` |
+| `video_check` | The rounds of the independent accuracy test for videos, and the opt-in. A person can have several that passed and one that runs. | `id`, `member`, `state` (`running`, `passed`, `failed`, `paused`), `total`, `planned`, `enabled` | `hosting/video_checks.py` |
 | `video_example` | The confirmed faces that a round learned from. | `round`, `face` | `hosting/video_checks.py` |
 | `video_draw` | The faces of a round, in random order, and those it covered later. | `round`, `face`, `video`, `position`, `answer`, `score` | `hosting/video_checks.py` |
 | `video_used` | Videos excluded from a repeat sample for this person. | `member`, `video` | `hosting/video_checks.py` |

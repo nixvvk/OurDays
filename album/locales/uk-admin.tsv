@@ -131,7 +131,7 @@ More series rounds	Ще раунди серій
 Marked as different moments	Позначено як різні миті
 All frames kept separately	Усі кадри залишено окремо
 Series collapsed into a stack	Серію згорнуто в стос
-Unchecked frames will be hidden from the album. You can restore them later from Hidden photos.	Непозначені кадри буде приховано з альбому. Пізніше їх можна повернути на сторінці «Приховані фото».
+Unchecked frames will be hidden from the album. You can restore them later from Hidden photos and videos.	Непозначені кадри буде приховано з альбому. Пізніше їх можна повернути на сторінці «Приховані фото й відео».
 Collapsed 	Згорнуто 
 , separated 	, розібрано 
 , unchanged 	, без змін 
@@ -190,7 +190,7 @@ Photos deleted:	Видалено фото:
 Photos hidden:	Приховано фото:
 Kept for this check:	Залишено за цією перевіркою:
 Still hidden for another reason:	Досі приховано з іншої причини:
-Use Hidden photos to restore everywhere.	Щоб повернути всюди, відкрийте «Приховані фото».
+Use Hidden photos and videos to restore everywhere.	Щоб повернути всюди, відкрийте «Приховані фото й відео».
 Photos returned:	Повернуто фото:
 Possible documents	Можливі документи
 Possibly intimate photos	Можливо інтимні фото
@@ -357,9 +357,9 @@ Backups switched off	Резервне копіювання вимкнено
  MB	 МБ
 People review	Перевірка облич
 People to confirm	Підтвердження людей
-Paused after your correction. Check accuracy again.	Після виправлення автоматичне додавання імен призупинено. Перевірте точність ще раз.
-Accuracy check failed	Перевірку точності не пройдено
-Accuracy check	Перевірка точності
+Paused after your correction. Repeat the accuracy test.	Після виправлення автоматичне додавання імен призупинено. Повторіть тест точності.
+Accuracy test failed	Тест точності не пройдено
+Accuracy test	Тест точності
 Still to check	Залишилося перевірити
 Recognition	Розпізнавання
 Teach	Навчити
@@ -388,7 +388,7 @@ No names yet. Start with a short round.	Імен поки немає. Почні
 Review pet groups	Переглянути групи тварин
 Results unavailable	Результати недоступні
 No photos in this list.	У цьому списку немає фото.
-Correcting an automatic name can pause all automatic names for this person until another accuracy check. Other photos stay in the album.	Якщо виправити автоматичну позначку, усі автоматичні позначки цієї людини можуть зникнути до нової перевірки точності. Фото залишаться в альбомі.
+Correcting an automatic name can pause all automatic names for this person until another accuracy test. Other photos stay in the album.	Якщо виправити автоматичну позначку, усі автоматичні позначки цієї людини можуть зникнути до нового тесту точності. Фото залишаться в альбомі.
 Only this name will be removed. The photo stays in the album.	Буде знято лише цю позначку. Фото залишиться в альбомі.
 Undo	Скасувати
 Back to admin	До панелі керування
@@ -698,6 +698,7 @@ All tools	Усі інструменти
 Album tools	Інструменти альбому
 Privacy check	Перевірка приватності
 Similar photos	Схожі фото
+Hidden photos and videos	Приховані фото й відео
 Hidden photos	Приховані фото
 Try again	Спробувати ще раз
 Album overview	Огляд альбому
@@ -876,13 +877,13 @@ Everyone will see the photos with the names you marked. You can undo this step.\
 \nConfirm you checked every photo for documents and screenshots.	\nПідтвердьте, що перевірили всі фото на наявність документів і знімків екрана.
 Add this photo to the album?	Додати це фото до альбому?
 Keep for this check (	Залишити за цією перевіркою (
-Clears only this check. Photos hidden for another reason stay hidden; use Hidden photos to restore them everywhere.	Знімає лише цю перевірку. Фото, приховані з іншої причини, залишаться прихованими; щоб повернути їх всюди, відкрийте «Приховані фото».
-You can restore them later from Hidden photos.	Ви зможете повернути їх із розділу «Приховані фото».
+Clears only this check. Photos hidden for another reason stay hidden; use Hidden photos and videos to restore them everywhere.	Знімає лише цю перевірку. Фото, приховані з іншої причини, залишаться прихованими; щоб повернути їх всюди, відкрийте «Приховані фото й відео».
+You can restore them later from Hidden photos and videos.	Ви зможете повернути їх із розділу «Приховані фото й відео».
 Add “	Додати «
 ” to the family?	» до родини?
 This name will appear on all devices. You will check the faces separately.	Це ім’я з’явиться на всіх пристроях. Обличчя ви перевірите окремо.
 Hide every frame (	Приховати всі кадри (
-No frames from this group will stay visible. You can restore them later from Hidden photos.	Усі кадри цієї групи буде приховано. Ви зможете повернути їх із розділу «Приховані фото».
+No frames from this group will stay visible. You can restore them later from Hidden photos and videos.	Усі кадри цієї групи буде приховано. Ви зможете повернути їх із розділу «Приховані фото й відео».
 Reset album settings?	Скинути налаштування альбому?
 The album name, captions and decoration will return to their original settings.	Назва альбому, підписи й оформлення повернуться до початкових налаштувань.
 Remove files from the backup?	Вилучити файли з резервної копії?
@@ -900,7 +901,7 @@ Left as they are:	Залишено як є:
 Too few photos to check yet (	Замало фото для перевірки (
  Too few photos to check yet (	 Замало фото для перевірки (
 Hide the other photos in this stack?	Приховати решту фото в цьому стосі?
-Only the cover will stay visible. You can restore the other photos later from Hidden photos.	Буде видно лише обкладинку. Решту фото можна повернути з розділу «Приховані фото».
+Only the cover will stay visible. You can restore the other photos later from Hidden photos and videos.	Буде видно лише обкладинку. Решту фото можна повернути з розділу «Приховані фото й відео».
 Return all	Повернути всі
 The file stays on the server. You cannot restore this photo from here or upload it again.	Файл залишиться на сервері. Це фото неможливо повернути звідси чи завантажити знову.
 Hide the selected photos permanently (	Приховати вибрані фото назавжди (
@@ -916,7 +917,7 @@ Hide everything from this import	Приховати все з цього імп�
 No photos to hide. Photos also in another import stay visible (	Немає фото для приховування. Фото, які також є в іншому імпорті, залишаться видимими (
 There are no visible photos left to hide from this import.	У цьому імпорті не залишилося видимих фото для приховування.
 To hide: 	Буде приховано: 
-. You can undo this step or restore them later from Hidden photos.	. Цей крок можна скасувати або повернути фото пізніше на сторінці «Приховані фото».
+. You can undo this step or restore them later from Hidden photos and videos.	. Цей крок можна скасувати або повернути фото пізніше на сторінці «Приховані фото й відео».
 Photos also sent in another import will stay visible: 	Фото, які також надіслані в іншому імпорті, залишаться видимими: 
 Hide this import (	Приховати цей імпорт (
 Homes and trips	Доми та поїздки
@@ -1035,7 +1036,7 @@ Archive photos (	Фото з архіву (
 ) will stay hidden permanently. Their files stay on the server.	) будуть приховані назавжди. Файли залишаться на сервері.
 Restore “	Повернути «
 ”?	»?
-Everyone will see this event again. Hidden photos inside it stay hidden.	Усі знову побачать цю подію. Приховані фото в ній залишаться прихованими.
+Everyone will see this event again. Hidden photos and videos inside it stay hidden.	Усі знову побачать цю подію. Приховані фото й відео в ній залишаться прихованими.
 A birth year is enough to skip face suggestions on earlier photos. Add a full date for more precision. Only administrators can see birthdays.	Достатньо вказати рік народження, щоб альбом не пропонував це ім’я на давніших фото. Для більшої точності вкажіть повну дату. Дати народження бачать лише адміністратори.
 Birthday · optional	Дата народження · необов’язково
 YYYY or YYYY-MM-DD	РРРР або РРРР-ММ-ДД
@@ -1239,11 +1240,11 @@ The sender asked for photos with at least two family members	Відправни�
 A separate random check must pass for each person. One confirmed error pauses automatic naming.	Кожна людина потребує окремої вибіркової перевірки. Одна підтверджена помилка призупиняє автоназивання.
 Updating suggestions…	Оновлюємо підказки…
 No more training groups right now	Зараз немає інших груп для навчання
-Your examples are saved. Check accuracy separately before applying names across the album.	Ваші приклади збережено. Перевірте точність окремо, перш ніж додавати імена в усьому альбомі.
+Your examples are saved. Run the accuracy test before applying names across the album.	Ваші приклади збережено. Пройдіть тест точності, перш ніж додавати імена в усьому альбомі.
 Answer saved. Refresh groups to see the latest suggestions.	Відповідь збережено. Оновіть групи, щоб побачити нові підказки.
 Answer saved.	Відповідь збережено.
 Find another relative	Знайти іншого родича
-Check accuracy and automatic naming	Перевірити точність і автоназивання
+Accuracy test and automatic naming	Тест точності й автоназивання
 Apply this name automatically if the check passes (1% error limit). Eligible waiting photos may become visible to the family.	Автоматично додати це ім’я після успішної перевірки (межа помилок 1%). Родина може побачити фото з черги, що пройшли перевірки.
 Cancel automatic application	Скасувати автоматичне додавання імені
 Independent matches needed for a new check ·	Незалежні збіги для нової перевірки ·
@@ -1474,7 +1475,7 @@ Tagged in photo libraries ·	Позначено в медіатеках ·
 Named by you ·	Назвали ви ·
 Confirmed by you ·	Підтвердили ви ·
 Found by the album ·	Знайшов альбом ·
-Waiting for an accuracy check ·	Чекають перевірки точності ·
+Waiting for an accuracy test ·	Чекають тесту точності ·
 Kept by earlier decisions on hidden photos or in a paused check.	Людину тримають попередні рішення щодо прихованих фото або призупинена перевірка.
 Place unknown	Місце невідоме
 Check all photos again	Перевірити всі фото знову
@@ -1569,10 +1570,10 @@ Watch from this video	Дивитися з цього відео
 Title in English	Назва англійською
 Title in Ukrainian	Назва українською
 Build highlight	Створити добірку
-No matching photos	Відповідних фото немає
-Fewer photos than planned	Фото менше, ніж заплановано
-Best photos selected	Вибрано найкращі фото
-Enough photos	Фото достатньо
+Nothing matches	Нічого не знайдено
+Fewer photos and videos than planned	Фото й відео менше, ніж заплановано
+The best ones are selected	Вибрано найкращі
+Enough for this length	Для цієї тривалості вистачає
 Found	Знайдено
 Show length	Тривалість показу
 Try a shorter show, longer photo times, a wider date range or fewer conditions.	Скоротіть показ, збільште час на фото, розширте період або зменште кількість умов.
@@ -1676,7 +1677,7 @@ Check earlier photos, then select matching pictures and choose a pet. Open Resul
 How suggestions are made	Звідки беруться підказки
 Discard unsaved profile changes?	Відкинути незбережені зміни профілів?
 Cancel to stay here and save the family list.	Натисніть «Скасувати», щоб залишитися тут і зберегти список родини.
-Confirm matching faces. Automatic naming has its own accuracy check.	Підтверджуйте схожі обличчя. Точність автоматичного призначення імен перевіряється окремо.
+Confirm matching faces. Automatic naming has its own accuracy test.	Підтверджуйте схожі обличчя. Для автоматичних імен є окремий тест точності.
 Pick the pictures to keep together. You can open a stack to see every photo.	Виберіть, які знімки згрупувати. Стос можна відкрити й побачити всі фото.
 Choose a cover for each event to improve future suggestions.	Вибирайте обкладинки подій, щоб поліпшити наступні підказки.
 Decide where a photo belongs or open its event in the album. Changing a home or grouping rule is a separate step.	Виберіть, куди віднести фото, або відкрийте подію в альбомі. Домівки й правила групування можна змінити окремо.
@@ -1801,16 +1802,15 @@ No name	Без імені
 Save video name	Зберегти ім’я у відео
 Add this video to the album	Додати це відео до альбому
 teaching videos	навчальних відео
-Video check passed	Перевірку відео пройдено
+Accuracy test passed	Тест точності пройдено
 Turn off video names	Вимкнути імена у відео
 Turn on video names	Увімкнути імена у відео
-Video check	Перевірка відео
 Is this the right person?	Це справді ця людина?
 Yes	Так
-Continue video check	Продовжити перевірку відео
-Video check did not pass.	Перевірку відео не пройдено.
+Continue accuracy test	Продовжити тест точності
+Accuracy test not passed.	Тест точності не пройдено.
 New matching videos	Нові відео зі збігами
-Start video check	Почати перевірку відео
+Start accuracy test	Почати тест точності
 This video could not be read.	Не вдалося прочитати це відео.
 Saving a second distinct name adds this video to the album.	Коли ви збережете ім’я другої людини, відео потрапить до альбому.
 Save name in album	Зберегти ім’я в альбомі
@@ -1818,7 +1818,7 @@ Set up face recognition in Album settings.	Налаштуйте розпізна
 Previous	Назад
 Next	Далі
 Faces in videos	Обличчя у відео
-The album can name a person in videos by itself after you have checked its answers for that person. The check starts when two videos have the name and enough new videos look like the person. Until then, name faces under Teach.	Альбом зможе сам називати людину у відео, коли ви перевірите його відповіді щодо неї. Перевірка починається, коли ім’я є у двох відео й набралося досить нових відео зі схожою людиною. До того називайте обличчя в розділі «Навчити».
+The album can name a person in videos by itself after you have checked its answers for that person. This accuracy test starts when two videos have the name and enough new videos look like the person. Until then, name faces under Teach.	Альбом зможе сам називати людину у відео, коли ви перевірите його відповіді щодо неї. Цей тест точності починається, коли ім’я є у двох відео й набралося досить нових відео зі схожою людиною. До того називайте обличчя в розділі «Навчити».
 Add this video with its saved names to the family album?	Додати це відео зі збереженими іменами до родинного альбому?
 With a name	З іменем
 Videos to add	Можна додати
@@ -1828,12 +1828,12 @@ Videos the album still has to read:	Відео, які альбом ще має 
 Faces without a name in this video:	Облич без імені в цьому відео:
 These videos have a name and are not in the album yet. Name the other faces first if you want to.	На цих відео вже когось названо, але їх ще немає в альбомі. За бажання спершу назвіть інші обличчя.
 After a name is saved, the face leaves this list. You find it again under “With a name”.	Коли ім’я збережено, обличчя зникає з цього списку. Знайти його можна на вкладці «З іменем».
-Another person or “No name” corrects a mistake. Taking back a name ends the video checks that learned from it.	Щоб виправити помилку, виберіть іншу людину або «Без імені». Якщо забрати ім’я, перевірки відео, які на ньому навчалися, скасуються.
+Another person or “No name” corrects a mistake. Taking back a name ends the accuracy tests that learned from it.	Щоб виправити помилку, виберіть іншу людину або «Без імені». Якщо забрати ім’я, тести точності, які на ньому навчалися, скасуються.
 These faces teach the album nothing. You can return them to the review.	На цих обличчях альбом не навчається. Їх можна повернути на перевірку.
 No face waits for a name. A new video comes here after the check of its pictures. If it waits in “Videos to check”, allow it there first.	Жодне обличчя не чекає на ім’я. Нове відео з’явиться тут після перевірки його кадрів. Якщо воно чекає у «Відео для перевірки», спершу дозвольте його там.
 Open Videos to check	Відкрити «Відео для перевірки»
 No face has a name yet.	Жодне обличчя ще не має імені.
 Nobody was put aside.	Нікого не відкладено.
 No video waits to be added.	Жодне відео не чекає на додавання.
-The last check does not cover these. A new check adds them, and the names it gave stay.	Остання перевірка їх не охоплює. Нова перевірка їх додасть, а вже надані імена залишаться.
-Videos covered by a check:	Відео, які охоплює перевірка:
+The last test does not cover these. A new test adds them, and the names it gave stay.	Останній тест їх не охоплює. Новий тест їх додасть, а вже надані імена залишаться.
+Videos covered by a test:	Відео, які охоплює тест:

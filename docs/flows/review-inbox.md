@@ -93,14 +93,14 @@ flowchart TD
 | Step | Undo |
 |---|---|
 | Copies set aside, frames added, photos added, photos set aside, set aside all | "Undo this step" under the list. It takes back the last step only: the photos wait again, or the added photos leave the album and wait again. A frame an administrator hid since then stays hidden. The message "This step can no longer be undone" means something changed since. |
-| Privacy check: hide | "Hidden photos", "Return to album". The proposal does not reopen. |
+| Privacy check: hide | "Hidden photos and videos", "Return to album". The proposal does not reopen. |
 | Privacy check: keep | Hide the photo again in the event window or in "Similar photos". The proposal does not reopen. |
 | Confirm people | "Undo last decision" (your last one), or "Return to review" for faces set aside. |
 | Group of similar photos | "Undo last decision" in the review, or "Undo the last automatic run" for grouping. |
 | Cover | "Undo last choice". |
 | Backup folder | Change or clear it. |
 
-Setting aside erases nothing: the photo files stay on the server. Only "Delete for good" in "Hidden photos" removes files, and it cannot be undone ([Hide, restore and delete](hide-restore-delete.md)).
+Setting aside erases nothing: the photo files stay on the server. Only "Delete for good" in "Hidden photos and videos" removes files, and it cannot be undone ([Hide, restore and delete](hide-restore-delete.md)).
 
 ## Code and routes involved
 

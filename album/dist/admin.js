@@ -564,7 +564,7 @@ async function hideImport(batch,button){
    toast(shared?`No photos to hide. Photos also in another import stay visible (${shared}).`:'There are no visible photos left to hide from this import.');
    return false;
   }
-  const details=[`To hide: ${count}. You can undo this step or restore them later from Hidden photos.`,shared?`Photos also sent in another import will stay visible: ${shared}.`:''].filter(Boolean).join('\n\n');
+  const details=[`To hide: ${count}. You can undo this step or restore them later from Hidden photos and videos.`,shared?`Photos also sent in another import will stay visible: ${shared}.`:''].filter(Boolean).join('\n\n');
   const result=await askAdmin('history',`Hide this import (${count})?`,'Hide everything from this import',details,{danger:true,submit:()=>api('/api/admin/imports/hide',{batch,ticket:preview.ticket})});
   if(result){
    toast(`Photos hidden: ${result.count}`);
@@ -2288,11 +2288,11 @@ $('#admin-held').addEventListener('click',async ev=>{
 async function decideReview(kind,photos,action){
  const back=photos.filter(id=>review.kinds[kind].items.find(p=>p.photo===id)?.hidden).length;
  if(action==='keep'&&back&&!await askAdmin('review',`Keep for this check (${back})?`,'Keep for this check',
-  'Clears only this check. Photos hidden for another reason stay hidden; use Hidden photos to restore them everywhere.'))return;
+  'Clears only this check. Photos hidden for another reason stay hidden; use Hidden photos and videos to restore them everywhere.'))return;
  if(action==='hide'&&photos.length>1&&!await askAdmin('review',`Hide the selected photos (${photos.length})?`,
-  'Hide selected','You can restore them later from Hidden photos.'))return;
+  'Hide selected','You can restore them later from Hidden photos and videos.'))return;
  const scans=Object.fromEntries(review.kinds[kind].items.filter(p=>p.scan&&photos.includes(p.photo)).map(p=>[p.photo,p.scan]));
- try{const r=await api('/api/admin/review/decide',{kind,photos,action,scans});for(const id of photos)reviewPicked.delete(kind+' '+id);toast(action==='hide'?`Photos hidden: ${r.decided}`:r.stillHidden>0?`Kept for this check: ${r.decided}. Still hidden for another reason: ${r.stillHidden}. Use Hidden photos to restore everywhere.`:`Kept for this check: ${r.decided}`);await load()}catch(err){toast(err.message)}
+ try{const r=await api('/api/admin/review/decide',{kind,photos,action,scans});for(const id of photos)reviewPicked.delete(kind+' '+id);toast(action==='hide'?`Photos hidden: ${r.decided}`:r.stillHidden>0?`Kept for this check: ${r.decided}. Still hidden for another reason: ${r.stillHidden}. Use Hidden photos and videos to restore everywhere.`:`Kept for this check: ${r.decided}`);await load()}catch(err){toast(err.message)}
 }
 $('#admin-review-list').addEventListener('click',ev=>{
  const block=ev.target.closest('.admin-review-kind');if(!block)return;const kind=block.dataset.kind,cards=[...block.querySelectorAll('.admin-photo')],key=c=>kind+' '+c.dataset.review;
@@ -2311,7 +2311,7 @@ let seriesContinue=0,series=null,seriesShown='';const seriesKeep=new Set();
 // One active admin page. Every async response belongs to a tab, a member
 // and a page. An old response must never repaint a newer selection.
 let recognition=null;
-const pauseWarning='Correcting an automatic name can pause all automatic names for this person until another accuracy check. Other photos stay in the album.';
+const pauseWarning='Correcting an automatic name can pause all automatic names for this person until another accuracy test. Other photos stay in the album.';
 const resultPath='/api/admin/recognition/results';
 const resultLabels={confirmed:'Confirmed by you',found:'Found by the album',waiting:'Awaiting review',tagged:'Library tags'};
 function resetRecognition(){
@@ -2385,8 +2385,8 @@ function scanSummary(scan){
 }
 function memberStatus(m,scan){
  const audit=m.audit?.state;
- if(m.audit?.paused==='correction')return 'Paused after your correction. Check accuracy again.';
- if(audit==='failed')return 'Accuracy check failed';
+ if(m.audit?.paused==='correction')return 'Paused after your correction. Repeat the accuracy test.';
+ if(audit==='failed')return 'Accuracy test failed';
  if(audit==='paused'||m.paused)return 'Automatic names paused';
  if(audit==='running'||(['none','insufficient'].includes(audit)&&m.audit.remaining<m.audit.required))return '';
  if(audit==='needed'||m.waiting>0)return 'Check these suggestions';
@@ -2401,7 +2401,7 @@ function accuracyStep(m){
  const target=Math.max(required,Number(a.planned)||0);
  const left=Math.max(0,target-checked);
  const progress=target&&a.state==='running'?
-  `<small class="accuracy-meter">${'Accuracy check'} · ${checked} / ${target}<progress max="${target}" value="${checked}" aria-label="Accuracy check"></progress>${'Still to check'} ${left}</small>`:'';
+  `<small class="accuracy-meter">${'Accuracy test'} · ${checked} / ${target}<progress max="${target}" value="${checked}" aria-label="Accuracy test"></progress>${'Still to check'} ${left}</small>`:'';
  // The last sample size can be larger than the pool needed for a new check.
  const minimum=Number(a.minimum)||100;
  const missing=['none','insufficient'].includes(a.state)&&a.remaining!=null?
@@ -3019,7 +3019,7 @@ function drawRound(state){
   unknown:'These faces look alike. Choose a name only if you recognize them.'
  };
  $('#round-description').textContent=state.refreshing?updateMessage(state):active?explanations[g.why]:
-  g.ready?(g.more?'You can stop here. A short extra round is available if you want to improve suggestions.':state.canVerify?'Your examples are saved. Check accuracy separately before applying names across the album.':'Your answers are saved. You can always review more faces in People.'):
+  g.ready?(g.more?'You can stop here. A short extra round is available if you want to improve suggestions.':state.canVerify?'Your examples are saved. Run the accuracy test before applying names across the album.':'Your answers are saved. You can always review more faces in People.'):
   'Your answers have updated the suggestions. Start the next round when you’re ready.';
  const facts=['Confirmed faces · '+count];
  if(g.used)facts.push('Names added this round · '+g.newNames,'Examples from new events · '+g.events);
@@ -3460,8 +3460,8 @@ async function decideSeries(how){
   if (!extra) return;
   const title = keep.length ? `Hide extra frames (${extra})?` : `Hide every frame (${s.photos.length})?`;
   const text = keep.length
-   ? 'Unchecked frames will be hidden from the album. You can restore them later from Hidden photos.'
-   : 'No frames from this group will stay visible. You can restore them later from Hidden photos.';
+   ? 'Unchecked frames will be hidden from the album. You can restore them later from Hidden photos and videos.'
+   : 'No frames from this group will stay visible. You can restore them later from Hidden photos and videos.';
   if (!await askAdmin('series', title, keep.length ? 'Hide extra frames' : 'Hide from the album', text, {danger:true})) return;
  }
  seriesBusy=true;
@@ -3606,7 +3606,7 @@ function memberBlock(m,isNew){
  const used=Object.values(m.use||{}).reduce((a,b)=>a+b,0),c=m.counts||{tagged:used};
  // Every route that puts this person on a photo counts: library names, confirmed faces and names found by the album.
  const counts=[c.tagged&&'Tagged in photo libraries · '+c.tagged,c.confirmed&&(isPet?'Named by you · ':'Confirmed by you · ')+c.confirmed,
-  c.found&&'Found by the album · '+c.found,c.waiting&&'Waiting for an accuracy check · '+c.waiting].filter(Boolean);
+  c.found&&'Found by the album · '+c.found,c.waiting&&'Waiting for an accuracy test · '+c.waiting].filter(Boolean);
  const onPhotos=counts.length>0,kept=onPhotos||m.linked;
  const names=family.languages.map(l=>`<label>Person’s name · ${esc(languageNames[l]||l)}${l===family.sourceLanguage?' (main language)':''}<input name="name.${esc(l)}" maxlength="40" ${l===family.sourceLanguage?'required data-main-name':''} value="${esc(m.name[l]||'')}"></label>`).join('');
  const groupField=isPet
@@ -4245,7 +4245,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const people={key:'people',title:'Quick setup',description:'Start with names from your library. Review a person in up to five short rounds.',action:'View suggestions',label:inbox?.peopleReady?'Setup complete':'Optional'};
  if(inbox?.peopleChecks)Object.assign(people,{title:'Face checks',description:'Check ten faces at a time. Only you can add a name.',action:'Start checking',amount:inbox.peopleChecks,label:''});
  const covers={key:'covers',title:'Choose event covers',description:'Compare a few possible covers per event. Your picks improve the next suggestions.',label:'5 at a time'};
- const discover={key:'discover',title:'People',description:'Browse suggestions, unnamed faces and groups saved for later.',label:'Optional'};
+ const discover={key:'discover',title:'People',description:'Browse suggestions, unnamed faces and groups saved for later.',label:globalThis.VideoPeople?.waits(inbox)||'Optional'};
  const backupTask={key:'backup',title:'Back up the album',description:'Keep a second copy of the album on a separate drive.',action:'Check backup'};
  if(!copy)backupTask.label='Not available';
  else if(copy.stalled){backupTask.label='Backup stalled';backupTask.description=stalledBackup(copy)}
@@ -4539,7 +4539,7 @@ function canStartTrainingAudit(audit){
 }
 function trainingAuditLine(audit,module){
  if(!audit||audit.state==='none'){
-  if(module==='faces')return 'Confirm matching faces. Automatic naming has its own accuracy check.';
+  if(module==='faces')return 'Confirm matching faces. Automatic naming has its own accuracy test.';
   if(module==='series')return 'Pick the pictures to keep together. You can open a stack to see every photo.';
   if(module==='covers')return 'Choose a cover for each event to improve future suggestions.';
  }
@@ -5215,7 +5215,7 @@ async function loadTrainingHidden(module='all',offset=0){
 }
 function hiddenReturnToast(returned,stillHidden,filters=1){
  return (stillHidden>0
-  ?`Returned from filter: ${returned}. Still hidden for another reason: ${stillHidden}. Use Hidden photos to restore everywhere.`
+  ?`Returned from filter: ${returned}. Still hidden for another reason: ${stillHidden}. Use Hidden photos and videos to restore everywhere.`
   :`Returned from filter: ${returned}`)+(filters>1?' Auto-hide for these filters is paused until they are verified again.':' Auto-hide for this filter is paused until it is verified again.');
 }
 // Returns {returned, stillHidden}, or null when nothing was returned. With quiet, the caller asks, reloads and reports,
@@ -6761,7 +6761,7 @@ $('#stacks-list').addEventListener('click',async ev=>{
   if(act){
    const hide=act.dataset.stackAct==='hide';
    if(hide&&!await askAdmin('stacks','Hide the other photos in this stack?','Hide the others',
-    'Only the cover will stay visible. You can restore the other photos later from Hidden photos.'))return;
+    'Only the cover will stay visible. You can restore the other photos later from Hidden photos and videos.'))return;
    await api('/api/admin/stacks/decide',{stack:row.dataset.stack,action:act.dataset.stackAct});row.remove();
    toast(hide?'The other photos are hidden.':'These photos now show separately.');await loadStacks();
   }else if(frame&&!frame.classList.contains('shown')){
@@ -6853,7 +6853,7 @@ $('#admin-removed-list').addEventListener('click',async ev=>{
  const b=ev.target.closest('[data-restore-removed]');if(!b)return;
  const s=b.closest('[data-removed]'),id=s.dataset.removed;
  if(!await askAdmin('removed',`Restore “${s.querySelector('h3').textContent}”?`,'Restore event',
-  'Everyone will see this event again. Hidden photos inside it stay hidden.'))return;
+  'Everyone will see this event again. Hidden photos and videos inside it stay hidden.'))return;
  b.disabled=true;try{await api('/api/admin/restore-removed-event',{event:id,confirm:id});toast('Event returned to the album');await load()}catch(err){toast(err.message);b.disabled=false}});
 
 // Full-size view: any admin image with data-full opens here, with the decisions of its card.

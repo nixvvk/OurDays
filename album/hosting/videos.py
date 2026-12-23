@@ -212,6 +212,11 @@ class Videos:
         """Room for the copy for watching. Without a length, as much as the original."""
         return int(seconds * COPY_RATE) if seconds else size
 
+    @staticmethod
+    def unfinished(db):
+        """Videos that are still arriving, or that the album still prepares and checks."""
+        return db.execute(f'SELECT count(*) FROM video_files WHERE status IN {WAITING_SQL}').fetchone()[0]
+
     def promised(self, db):
         """Bytes that open transfers and unfinished copies still need."""
         return sum(row['size'] - row['offset'] + self.copy_size(row['size'], json.loads(row['details']).get('seconds'))

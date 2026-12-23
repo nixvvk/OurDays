@@ -55,6 +55,21 @@ class FaceList(Faces):
         self.ask_faces(400, action='list', view='all')
         self.ask_faces(409, action='aside', face=999)
 
+    def test_the_overview_counts_the_faces_without_a_name(self):
+        inbox = lambda: self.admin('/api/admin/inbox')[1]
+        self.assertNotIn('videoFaces', inbox())
+        total = inbox()['total']
+        self.film('v-1', 9, 5, 2)
+        first, second, _ = self.faces()
+        self.assertEqual(inbox()['videoFaces'], 3)
+        self.assertEqual(inbox()['total'] - inbox()['held'].get('video', 0), total, 'faces are no task that has to be done')
+        self.ask_faces(action='teach', face=first['id'], member=self.member)
+        self.ask_faces(action='aside', face=second['id'])
+        self.assertEqual(inbox()['videoFaces'], self.counts()[0])
+        for face in self.faces():
+            self.ask_faces(action='aside', face=face['id'])
+        self.assertNotIn('videoFaces', inbox())
+
     def test_a_name_from_a_video_is_confirmed_and_no_library_tag(self):
         video = self.film('v-1', 9, 5)
         self.decide('allow', video)

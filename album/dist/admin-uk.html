@@ -30,7 +30,7 @@
  <a href="?people=1" data-area="people"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>Люди й тварини</span></a>
  <a href="#admin-homes" data-area="events"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Події та поїздки</span></a>
  <a href="#admin-highlights" data-area="shows"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg><span>Добірки</span></a>
- <a href="#admin-hidden" data-area="hidden"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 3l18 18 M10 5q7-2 12 7l-3 4m-3 2q-8 4-14-6 2-4 5-5m2 2a4 4 0 0 0 6 6"/></svg><span>Приховані фото</span></a>
+ <a href="#admin-hidden" data-area="hidden"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 3l18 18 M10 5q7-2 12 7l-3 4m-3 2q-8 4-14-6 2-4 5-5m2 2a4 4 0 0 0 6 6"/></svg><span>Приховані фото й відео</span></a>
  <a href="#admin-tools" data-area="more"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h5m5 0h8M3 12h10m5 0h3M3 18h3m5 0h10 M8 4h4v4H8zM14 10h4v4h-4zM6 16h4v4H6z"/></svg><span>Інші інструменти</span></a>
  <a href="#admin-history" data-area="history"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 5v5h5m-5 0a9 9 0 1 1 1 7M12 7v5l4 2"/></svg><span>Історія змін</span></a>
  </nav>
@@ -68,7 +68,7 @@
 <a href="#admin-music" data-tool="music"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M9 17V5l12-2v12M9 9l12-2"/><ellipse cx="6" cy="17" rx="3" ry="2.5"/><ellipse cx="18" cy="15" rx="3" ry="2.5"/></svg><span>Музика</span></a>
  </nav>
  <nav class="tool-links" data-topics="hidden" aria-label="Інструменти розділу" hidden>
-<a href="#admin-hidden" data-tool="hidden"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 3l18 18 M10 5q7-2 12 7l-3 4m-3 2q-8 4-14-6 2-4 5-5m2 2a4 4 0 0 0 6 6"/></svg><span>Приховані фото</span></a>
+<a href="#admin-hidden" data-tool="hidden"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 3l18 18 M10 5q7-2 12 7l-3 4m-3 2q-8 4-14-6 2-4 5-5m2 2a4 4 0 0 0 6 6"/></svg><span>Приховані фото й відео</span></a>
  </nav>
  <nav class="tool-links" data-topics="history" aria-label="Інструменти розділу" hidden>
 <a href="#admin-history" data-tool="history"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 5v5h5m-5 0a9 9 0 1 1 1 7M12 7v5l4 2"/></svg><span>Журнал дій</span></a>
@@ -132,7 +132,7 @@
    <p id="round-facts"></p>
   </details>
   <div id="check-report" hidden></div>
-  <div class="round-links"><button type="button" class="primary" id="round-verify" hidden>Перевірити точність і автоназивання</button><button type="button" class="text-button" id="round-find" hidden>Знайти іншого родича</button><a class="text-button" id="round-documents" href="?sort=document#admin-held" hidden>Далі · Перевірити документи</a><a id="round-open" href="/uk.html" hidden>Відкрити альбом</a><button type="button" class="primary" data-people-action="advance" id="round-advance" hidden></button></div>
+  <div class="round-links"><button type="button" class="primary" id="round-verify" hidden>Тест точності й автоназивання</button><button type="button" class="text-button" id="round-find" hidden>Знайти іншого родича</button><a class="text-button" id="round-documents" href="?sort=document#admin-held" hidden>Далі · Перевірити документи</a><a id="round-open" href="/uk.html" hidden>Відкрити альбом</a><button type="button" class="primary" data-people-action="advance" id="round-advance" hidden></button></div>
  </section>
  <p id="people-saved" role="status"></p>
  <p id="people-retry" role="alert"></p>
@@ -334,7 +334,7 @@
 <p class="muted">Перевірте позначку видимості. «Залишити за цією перевіркою» повертає фото до альбому, лише якщо немає інших причин його приховувати.</p><div id="admin-review-list"></div></section>
 <section class="admin-review" id="admin-held" hidden><h2>Розібрати імпорт</h2><p class="muted">Відкрийте й перевірте кожне приватне фото. Підтверджені фото можна додати разом. Відкладені фото не потраплять в альбом. Для відео є окремий список нижче.</p>
 <details class="task-help"><summary>Де шукати фото?</summary>
-<p>Тут ви сортуєте нові фото. Щоб побачити позначені знімки, відкрийте приватний перегляд. Для вже перевірених фото з альбому відкрийте розділ <a href="#admin-hidden">Приховані фото</a>.</p></details>
+<p>Тут ви сортуєте нові фото. Щоб побачити позначені знімки, відкрийте приватний перегляд. Для вже перевірених фото з альбому відкрийте розділ <a href="#admin-hidden">Приховані фото й відео</a>.</p></details>
 <div class="task-links"><a href="#admin-members">Зіставити імена з фототеки</a><a href="#admin-review">Перевірити приватність в альбомі</a><a href="/upload-uk.html">Додати відсутні дати</a><a id="name-old-photos" hidden href="#admin-old-photos">Імена й дати для старих фото</a></div>
 <a id="held-trips" href="#admin-homes" hidden></a>
 <p id="held-guidance" class="muted" hidden></p>
@@ -347,10 +347,10 @@
 <section class="admin-review" id="admin-series" hidden><h2>Схожі фото</h2>
 <nav class="group-tabs" aria-label="Схожі фото"><a href="#admin-series" aria-current="page">Переглянути групи</a><a href="#admin-stacks" data-tool="stacks"><span>Групи й обкладинки</span></a></nav><p class="muted" id="scene-help">Об’єднайте схожі кадри в серії. Кожен може відкрити серію й переглянути всі фото. Перевірити потрібно лише сумнівні групи.</p>
 <details class="task-help"><summary>Що станеться з рештою фото?</summary>
-<p>Стос показує один знімок. Відкрийте його, щоб побачити решту. Якщо сховати фото, воно потрапить у розділ <a href="#admin-hidden">Приховані фото</a>.</p></details>
+<p>Стос показує один знімок. Відкрийте його, щоб побачити решту. Якщо сховати фото, воно потрапить у розділ <a href="#admin-hidden">Приховані фото й відео</a>.</p></details>
 <div id="series-intro"><button class="primary" type="button" id="series-compact">Згрупувати схожі фото</button><button type="button" class="text-button" id="series-training-link">Ще раунди серій</button><p id="series-summary" class="muted"></p><small>Підтвердження згортає зайві кадри в стос, який можна розгорнути, і нічого не приховує. Натискайте «Приховати зайві кадри», лише якщо хочете приховати непозначені фото.</small></div>
 <div class="admin-event-head"><p id="series-status" role="status"></p><button type="button" id="series-scan" class="text-button">Оновити групи</button><a id="series-switch-mode" hidden></a></div><button type="button" class="text-button" id="series-undo" hidden>Скасувати останнє рішення</button><button id="series-continue" class="primary" type="button" hidden>Продовжити</button><div id="series-current"></div></section>
-<section id="admin-hidden" hidden><h2>Приховані фото</h2><p class="muted">Ці фото й відео бачать лише адміністратори. Виберіть їх, щоб повернути до альбому або вилучити назавжди.</p><div class="admin-toolbar"><p id="admin-summary" role="status"></p></div>
+<section id="admin-hidden" hidden><h2>Приховані фото й відео</h2><p class="muted">Ці фото й відео бачать лише адміністратори. Виберіть їх, щоб повернути до альбому або вилучити назавжди.</p><div class="admin-toolbar"><p id="admin-summary" role="status"></p></div>
 <p id="admin-pending" class="admin-pending" hidden></p>
 <div id="hidden-options" hidden>
 <div id="hidden-filters" class="people-tabs" role="group" aria-label="Чому фото приховано"></div>
@@ -574,7 +574,7 @@
 <section class="admin-settings" id="admin-accounts"><h2>Адміністратори</h2><p class="muted" id="accounts-note"></p><div id="accounts-list"></div>
 <form id="password-form" class="account-form" hidden><h3>Змінити свій пароль</h3><label>Поточний пароль<input type="password" name="current" autocomplete="current-password" required maxlength="1000"></label><label>Новий пароль (не коротший за 10 знаків)<input type="password" name="password" autocomplete="new-password" required minlength="10" maxlength="1000"></label><label>Новий пароль ще раз<input type="password" name="repeat" autocomplete="new-password" required maxlength="1000"></label><p class="account-error" role="alert"></p><button class="primary" type="submit">Змінити пароль</button></form>
 <form id="account-form" class="account-form"><h3 id="account-form-title">Додати адміністратора</h3><label>Ім’я (наприклад, Мама)<input name="name" autocomplete="off" required maxlength="30"></label><label>Пароль для цієї людини (не коротший за 10 знаків)<input type="password" name="password" autocomplete="new-password" required minlength="10" maxlength="1000"></label><label>Пароль ще раз<input type="password" name="repeat" autocomplete="new-password" required maxlength="1000"></label><label id="account-current-label">Ваш поточний пароль<input type="password" name="current" autocomplete="current-password" required maxlength="1000"></label><p class="account-error" role="alert"></p><button class="primary" type="submit">Додати</button></form></section>
-<section class="admin-log" id="admin-history"><h2>Журнал дій</h2><p class="muted">Подивіться, хто входив і що змінилося. Паролі не записуються.</p><div class="task-links"><a href="#admin-removed">Видалені події</a><a href="#admin-hidden">Приховані фото</a></div><div id="admin-imports" hidden><h3>Імпорти</h3><p class="muted">Подивіться, хто надіслав кожен імпорт. Приховування імпорту приховує лише його видимі фото, яких не було в іншому імпорті.</p><div id="admin-imports-list"></div></div><div class="log-search"><label>Фільтр останніх дій<input id="activity-query" type="search" autocomplete="off"></label>
+<section class="admin-log" id="admin-history"><h2>Журнал дій</h2><p class="muted">Подивіться, хто входив і що змінилося. Паролі не записуються.</p><div class="task-links"><a href="#admin-removed">Видалені події</a><a href="#admin-hidden">Приховані фото й відео</a></div><div id="admin-imports" hidden><h3>Імпорти</h3><p class="muted">Подивіться, хто надіслав кожен імпорт. Приховування імпорту приховує лише його видимі фото, яких не було в іншому імпорті.</p><div id="admin-imports-list"></div></div><div class="log-search"><label>Фільтр останніх дій<input id="activity-query" type="search" autocomplete="off"></label>
  <span id="activity-count" role="status"></span></div><table><thead><tr><th>Коли</th><th>Адміністратор</th><th>Дія</th><th>Подія</th><th>Фото</th></tr></thead><tbody id="admin-log"></tbody></table></section>
 <div id="care-empty" hidden><p></p><a href="#admin-overview">До огляду</a></div>
  </div>

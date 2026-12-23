@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — No video is left out in silence
+
+- **What:** Both import apps say how many videos they leave out, and why: Google sent no clear details, the file cannot be read, or its length is not known. One unreadable video no longer stops the whole search on a Mac. “Files still waiting” counts videos in preparation, and the Overview shows how many faces in videos wait for a name. The pages say “photos and videos” where both are meant, and the check of a person is now the “accuracy test”.
+- **Why:** An invented family lost a video without a word.
+- **Checked:** The import checks of both apps, the whole way with the real models, and the changed pages in Chrome at phone and computer width in both languages. **Not checked:** the new lines in the real windows of the apps, Safari, a real phone.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-23 — The checks of the Windows app are split by subject
 
 - **What:** `windows/Checks/Program.cs` had 5,339 lines. It is now the list of what runs, and each subject has a file of its own.

@@ -30,7 +30,7 @@ Open a name under **All profiles** to edit it. Closing it keeps edits in the for
 
 Overview shows one suggested action above the remaining tasks. The totals name photos and videos apart, for example "8 photos, 1 video". The totals and readiness checks are still available below. Sort imports covers photos waiting to enter the album. Privacy check and Documents can review photos again after import.
 
-In **Hidden photos**, choose a reason to narrow the list. Filters and return instructions appear only when at least one photo is hidden. A photo with two reasons appears under each but counts once in All. Older records can show **Reason not recorded**. Switching reasons clears the selection. Only All offers a whole-event return. Returning a photo from Hidden photos clears **every** reason for hiding it. To change one check, open its own review instead.
+In **Hidden photos and videos**, choose a reason to narrow the list. Filters and return instructions appear only when at least one photo is hidden. A photo with two reasons appears under each but counts once in All. Older records can show **Reason not recorded**. Switching reasons clears the selection. Only All offers a whole-event return. Returning a photo from Hidden photos clears **every** reason for hiding it. To change one check, open its own review instead.
 
 
 The menu stays in place on a computer. On a phone, open **All tools**. Choose a section, then use the links above its heading. Browser Back and Forward revisit a screen without submitting an answer.
@@ -39,7 +39,7 @@ The menu stays in place on a computer. On a phone, open **All tools**. Choose a 
 - **People & pets** keeps People, Pets and All profiles together. Return to People in the same tab to resume a group. If the faces have changed, check them again. Signing out clears the selection. Links to Quick setup or All groups still open that particular view.
 - **Events & trips** opens Homes and trips, Similar photos (including stacks) and Event covers.
 - **Highlights** also gives access to Music.
-- **Hidden photos** and **Change history** have their own entries.
+- **Hidden photos and videos** and **Change history** have their own entries.
 - **Other tools** groups Training, Rotate photos, Fix dates, settings, administrators, removed events, backup and preview limits.
 
 ## Following an import
@@ -58,7 +58,7 @@ Leave this tab open for a completion message. Where browser notifications are av
 - Reviews and arranges series of near-identical photos ("Similar photos").
 - Chooses event covers ("Event covers").
 - Sets exact, year-only, or unknown dates for photos or entire events with preview and Undo ("Fix dates").
-- Returns hidden photos to the album, hides archive photos for good, and deletes uploaded photos for good ("Hidden photos").
+- Returns hidden photos to the album, hides archive photos for good, and deletes uploaded photos for good ("Hidden photos and videos").
 - Restores events that were removed ("Removed events").
 - Edits private home places and trip grouping rules with preview and Undo ("Homes and trips"), the family list ("Family"), the album name, caption and design template (Light, Dark, Christmas) ("Album settings"), the backup folder ("Backup"), and the administrators ("Administrators").
 - Lists recorded imports with senders and reversible hide/undo controls, plus the last 200 actions ("Activity log").
@@ -127,9 +127,9 @@ Counts waiting items and offers one "Next step". The order it chooses: held uplo
 |---|---|---|
 | "Add photos" | Opens the upload page. | n/a |
 | Suggestion button (for example "Review uploads", "Check photos", "View suggestions") | Opens the matching tool. | n/a |
-| Task rows | Open the matching tool. Each row shows a count or a state ("Up to date", "Not available", "Backup failed"). | n/a |
+| Task rows | Open the matching tool. Each row shows a count or a state ("Up to date", "Not available", "Backup failed"). The row "People" says how many faces in videos wait for a name. | n/a |
 | "Refresh" | Reloads the counts. | n/a |
-| "Is everything ready?" (`#care-ready`) | When the service answers `/api/admin/ready`, shows the status points in order (sign-in, secure connection, free disk space, backup on another disk, last restore check, files still waiting, missing originals, unreadable archive pictures when there are any and whether uploads wait because of them, document check, private content check, and face recognition and videos when reported by the service). Each point reads Done, Needs you, Off, or Unknown; checks that are off are never shown as done. For the three local readers (`documents`, `privacy`, `faces`), each state (`done` active, `off` missing, `needs` unavailable, `unknown` unverified) includes one plain sentence on what to do without showing local directory paths, and points needing action link to the matching section. The line about videos gives the same reason as the import apps when the album takes none. It is then Off, not Needs you, and links to the video guide. The line about disk space names what is free and what photos, videos and music take. It asks for more room below 20 GB, or below a tenth of a smaller disk. Stays hidden when the route is unavailable. | n/a |
+| "Is everything ready?" (`#care-ready`) | When the service answers `/api/admin/ready`, shows the status points in order (sign-in, secure connection, free disk space, backup on another disk, last restore check, files still waiting, missing originals, unreadable archive pictures when there are any and whether uploads wait because of them, document check, private content check, and face recognition and videos when reported by the service). Files still waiting also counts videos that are arriving or being prepared. Each point reads Done, Needs you, Off, or Unknown; checks that are off are never shown as done. For the three local readers (`documents`, `privacy`, `faces`), each state (`done` active, `off` missing, `needs` unavailable, `unknown` unverified) includes one plain sentence on what to do without showing local directory paths, and points needing action link to the matching section. The line about videos gives the same reason as the import apps when the album takes none. It is then Off, not Needs you, and links to the video guide. The line about disk space names what is free and what photos, videos and music take. It asks for more room below 20 GB, or below a tenth of a smaller disk. Stays hidden when the route is unavailable. | n/a |
 | Upload summary (`#training-summary`) | When `/api/admin/training` reports active counts (`ready`, `waiting`, `background`, `failed`, `blocked`, `blockedModules`, or `faceRevisionRetries`), separates ready photos, held decisions, background checks, optional improvements, blocked stages, technical failures, and how many times face processing paused while new photos were arriving (continuing on its own) without blocking the album. Offers "Retry failed jobs" (`POST /api/admin/processing/retry`) when failures exist and `jobs.revision` is present. | n/a |
 
 #### Training (`#admin-training`)
@@ -166,7 +166,7 @@ For a folder of prints, open **Sort imports → Old photos**. The server suggest
 
 Names are optional. To add one later, open **Fix dates → Without a date**, select uploaded photos from the same event and choose **Add name**. You can also give a picture a year or an exact date when you learn it.
 
-**Videos to check** appears below the photos when a video waits. Videos that the check of their pictures holds come first. Each card says why the video is held and lists the times to look at. "Looks the same as a hidden video" means a likely copy of a video that somebody hid. Opening a time shows that picture and moves the player to two seconds before it. The album checks pictures only, not the sound, so watch the whole video. **Allow this video** needs a tick for a private one, and a day for one without a date. **Set aside** keeps it out of the album. The last step can be undone.
+**Videos to check** appears below the photos when a video waits. Videos that the check of their pictures holds come first. Each card says why the video is held and lists the times to look at. Neighbouring times with the same reason are one line, for example "0:00–0:10". "Looks the same as a hidden video" means a likely copy of a video that somebody hid. Opening a time shows that picture and moves the player to two seconds before it. The album checks pictures only, not the sound, so watch the whole video. **Allow this video** needs a tick for a private one, and a day for one without a date. **Set aside** keeps it out of the album. The last step can be undone.
 
 "Nobody is named in this video yet" means that the checks found nothing and only the names are missing. **Add videos without names** adds these videos without names, up to 12 at a time, and **Undo all** takes them back while the page stays open. After a reload each step is undone on its own. A held video, or a copy of a hidden one, is never part of it. Videos from an import that asked for two family members are not listed at first: the page says how many wait for names. **Show them** lists them after all others. An administrator can add one, or all of them on the page with a button of their own. The page says that the rule of two is not checked for these. The other way is to name two people in the video, in People & pets under **Faces in videos**: it then goes into its event by itself. **Add videos without names** never includes them.
 
@@ -212,8 +212,8 @@ Proposals made by the checks that run on the home server: "Possible documents" a
 | Control | What it does | Undo |
 |---|---|---|
 | "Select all shown" | Selects the shown cards. | n/a |
-| "Hide selected" / "Hide from the album" / "Keep it hidden" | Hides the photos in the album. Asks first when several are selected. Closes the proposal for good. | Return it on "Hidden photos". A later manual scan can flag a visible photo again. |
-| "Keep selected" / "Keep for this check" | Clears only this check's hold. If a photo is still hidden for another reason (or manually), it stays hidden and the notice reports how many remain hidden; use "Hidden photos" for a global restore. Closes the proposal for good. | Hide it again in the event editor. A fresh check can flag it again. |
+| "Hide selected" / "Hide from the album" / "Keep it hidden" | Hides the photos in the album. Asks first when several are selected. Closes the proposal for good. | Return it on "Hidden photos and videos". A later manual scan can flag a visible photo again. |
+| "Keep selected" / "Keep for this check" | Clears only this check's hold. If a photo is still hidden for another reason (or manually), it stays hidden and the notice reports how many remain hidden; use "Hidden photos and videos" for a global restore. Closes the proposal for good. | Hide it again in the event editor. A fresh check can flag it again. |
 | "Open larger" | Opens the larger picture in a new tab. | n/a |
 
 #### People (`?people=1`), Results (`?people=results`) and All groups (`?people=discover`)
@@ -227,23 +227,23 @@ The list gets shorter as you work. Four tabs show their numbers:
 | Tab | What is in it |
 | --- | --- |
 | **Waiting to be named** | The faces that still need an answer. Those seen longest come first, and one crowded video does not fill the first pages. When the album thinks that it knows the person, it asks **Is this the right person?** and **Yes** saves the name. It needs examples of that person from three events or videos. |
-| **With a name** | Saved names, and names from a passed video check. Choose another person or **No name** to correct one. |
+| **With a name** | Saved names, and names from a passed accuracy test. Choose another person or **No name** to correct one. |
 | **Not a family member** | The faces put aside with this button. Such a face teaches nothing, gets no suggestion and is not one of the two people that an import can ask for. **Return to review** takes it back. |
 | **Videos to add** | Videos with a name that are not in the album yet. |
 
-Results has the video check of each person: the answers so far, the videos that a passed check covers, and the switch for the names. When more new videos match than the answers are enough for, **Start video check** begins another one. The names from the last check stay meanwhile. Correcting a name that the album gave asks first, because it pauses all video names of that person until another check. See [how a check goes on](recognition.md#video-tracks).
+Results has the accuracy test for videos of each person: the answers so far, the videos that a passed test covers, and the switch for the names. When more new videos match than the answers are enough for, **Start accuracy test** begins another one. The names from the last test stay meanwhile. Correcting a name that the album gave asks first, because it pauses all video names of that person until another test. See [how a test goes on](recognition.md#video-tracks).
 
 **Undo** beside "Saved." takes back the last answer. A second name that adds the video to the album has no Undo here.
 
 Keep at least two examples from different videos for each person you want to check. A video without a usable face stays private.
 
-In Results, start a [separate video check](recognition.md#video-tracks) for a person when enough new matches are available. Answer Yes, No or Not sure. A passed photo check never turns on video names. After a successful video check, turn on names for that person if you want to use them on the checked group. You can turn them off again. Taking back a name that a check learned from ends that check. A name that is added later does not.
+In Results, start a [separate accuracy test for videos](recognition.md#video-tracks) for a person when enough new matches are available. Answer Yes, No or Not sure. A passed test for photos never turns on video names. After a passed test for videos, turn on names for that person if you want to use them on the checked group. You can turn them off again. Taking back a name that a test learned from ends that test. A name that is added later does not.
 
 In **Videos to add**, **Add this video to the album** shows all saved names for confirmation. A video without a day is not listed there: **Videos to check** in Sort imports asks for the day. A video that is allowed there also gets its saved names. For an import that requires two people, saving the second distinct name sends the video straight to event placement. Repeated appearances of one person count once. Teaching examples stay with their videos after placement.
 
 **Teach** opens the main rounds. After those rounds, the next visit opens **Results**. Choose **Teach** to continue with optional groups. The old Find a relative link opens **All groups**. Select a suggested name or **No name yet** there.
 
-**Results** shows separate photo counts for confirmations, names applied by the album, suggestions waiting for review and library tags. Choose a count to see the photos, 24 at a time. Open a photo to check its date and place. A video counts too, says how long it is, and plays there. **This isn’t …** asks before removing a name. The photo stays in the album. Correcting an automatic name can pause automatic naming for that person. **Undo** reverses the last correction. For a manually labelled pet, **Correct a pet label** takes you to the matching photo under **Teach**. Library tags are edited in the original library. For names added through an import approval, check the approval in the import app under **Check for changes → History**. To resume, follow **Check accuracy and automatic naming** on that person’s card. The service sets the sample size. Automatic naming requires a passed accuracy check and permission to apply the names.
+**Results** shows separate photo counts for confirmations, names applied by the album, suggestions waiting for review and library tags. Choose a count to see the photos, 24 at a time. Open a photo to check its date and place. A video counts too, says how long it is, and plays there. **This isn’t …** asks before removing a name. The photo stays in the album. Correcting an automatic name can pause automatic naming for that person. **Undo** reverses the last correction. For a manually labelled pet, **Correct a pet label** takes you to the matching photo under **Teach**. Library tags are edited in the original library. For names added through an import approval, check the approval in the import app under **Check for changes → History**. To resume, follow **Accuracy test and automatic naming** on that person’s card. The service sets the sample size. Automatic naming requires a passed accuracy test and permission to apply the names.
 
 Overview and the two tabs show a running check. A completed check only covers the names included in that pass. **Not family** and **Later** reopen the corresponding Other faces lists, where you can return a group for another look. The **Later** filter in All groups holds postponed face decisions.
 
@@ -279,7 +279,7 @@ Two tabs, "Review groups" and "Groups and covers". See [Series](../flows/series.
 | "Refresh groups" | Looks again for groups that need an answer. | n/a |
 | A frame (click) | Toggles it between "Shown in stack" and "Tucked in stack". | Before confirming only |
 | "Collapse into stack (N shown, M tucked)" / "Keep all separately" | Default action (Enter): collapses extra frames into an expandable stack without hiding any photo (`collapse: true, hide: false`). Offered only when the series reply says `collapse: true`; an older service hides unticked frames, so there only "Keep all separately" and the confirmed "Hide extra frames" are shown. | "Undo last decision" |
-| "Hide extra frames (M)" / "Hide all N frames" | Separate explicit button: hides unchecked frames from the album (`hide: true`). Always asks for confirmation first. | "Undo last decision" (your last one), or return the frames on "Hidden photos" |
+| "Hide extra frames (M)" / "Hide all N frames" | Separate explicit button: hides unchecked frames from the album (`hide: true`). Always asks for confirmation first. | "Undo last decision" (your last one), or return the frames on "Hidden photos and videos" |
 | "Mark none to keep" | Unmarks every frame. | Before confirming only |
 | "Different moments" | Keeps every frame and records that they are different moments. | "Undo last decision" |
 | "Review later" | Moves to the next group and records nothing. Disabled when only one group is open. | n/a |
@@ -289,7 +289,7 @@ Two tabs, "Review groups" and "Groups and covers". See [Series](../flows/series.
 | "Look for more similar photos" / "Back to standard review" | In the event review, switch between the standard and the wider search. | n/a |
 | In "Groups and covers": a frame (click) | Makes that frame the one the album shows and records one cover-preference signal per stack (latest choice wins). A stack of videos records no signal, here and in the rows below; its frames carry the length. Nothing is hidden. | Click the previous frame |
 | "Show all separately" | Ends the stack and records a different-moments signal. The photos show on their own. The group is not stacked again. | None. |
-| "Hide the others" | Keeps the shown photo, hides the others, and records a single-frame preference for that stack (unlike general photo hides, which never train series). Asks first. | Return them on "Hidden photos" |
+| "Hide the others" | Keeps the shown photo, hides the others, and records a single-frame preference for that stack (unlike general photo hides, which never train series). Asks first. | Return them on "Hidden photos and videos" |
 | "Show more stacks" | Lists more. | n/a |
 | "Undo the last automatic run" | Undoes the stacks of the last automatic run group by group: earlier stacks come back as they were, photos that were separate show separately again, and groups changed later stay as they are (reported as restored and skipped counts). Nothing is hidden or deleted. Asks first. | None |
 
@@ -336,7 +336,7 @@ Set an exact date (`YYYY-MM-DD`), a year alone (`YYYY`, never shown as 1 January
 | "Date kind" (`Exact date`, `Year only`, `Year unknown`) | Chooses the target date precision. | Edit again or undo |
 | "Preview date change" → "Apply date" | Previews the total photo count (including any extra stack frames that travel together) and destination year (`POST /api/admin/dates/preview`) before applying (`POST /api/admin/dates/apply`). | "Undo last date change" (`POST /api/admin/dates/undo`) |
 
-#### Hidden photos (`#admin-hidden`)
+#### Hidden photos and videos (`#admin-hidden`)
 
 Photos hidden from the album, listed by year and event. Also the only place where a photo is deleted for good. A photo marked "Uploaded photo" is an upload; "Archive photo" came from the archive. A hidden video says "Video" with its length and can be played there. See [Hide, restore and delete](../flows/hide-restore-delete.md).
 
@@ -420,7 +420,7 @@ Each card starts with Group and the move buttons. The two name fields sit side b
 | Person fields ("Person's name" per language, "Group", "Show in the album and on TV", "Names in the photo library", "Birthday", "Person's code") | Edit one person. "Show in the album and on TV" appears for Relatives and Friends: off keeps the person recognised and available for highlights, but out of the album's people filter and the TV. Group chooses Family, Relatives or Friends (defaulting new people to Relatives); pets (`kind: 'pet'`) are locked to Pets. Older `family.json` files without `group` load with defaults derived from `kind`. The code is fixed after saving. A birth year is enough to skip face suggestions on earlier photos. Birthdays are visible only here. | Edit again |
 | "Correct a library name or combine duplicate profiles" | Preview the tag counts before moving an alias or all names. The receiving person keeps their code and group. A missing birthday is filled from the duplicate. Reopen confirmed faces first. | Use "Undo this step" before leaving Family or saving another change. |
 | "Add a person" | Adds an empty person block. | Remove the block before saving |
-| Photo counts | Each card shows how many photos the person is on and how: tagged in photo libraries, confirmed by you, found by the album, and waiting for an accuracy check. | None |
+| Photo counts | Each card shows how many photos the person is on and how: tagged in photo libraries, confirmed by you, found by the album, and waiting for an accuracy test. | None |
 | "Remove from the family" | Shown only for a person who is on no photos by any of those routes and whom no saved decision keeps. A person kept only by decisions on hidden photos or a paused check shows "Kept by earlier decisions on hidden photos or in a paused check." Removes the block until saved. | Add the person again |
 | "Save family" | Saves names, aliases, birthdays and order. Refused when a name still tags photos, or a person has confirmed faces. Takes effect on all devices without a rebuild. | Edit again |
 
@@ -481,8 +481,8 @@ Below that sits a table of the last 200 recorded actions: time, administrator, w
 | Review and build series | Similar photos | Yes | Mostly, see the table |
 | Choose covers | Event covers | Yes | Last choice |
 | Fix photo dates | Fix dates | Yes | Last change (Undo) |
-| Return hidden photos | Hidden photos | Yes | Yes |
-| Delete for good, hide for good | Hidden photos | Yes | No |
+| Return hidden photos | Hidden photos and videos | Yes | Yes |
+| Delete for good, hide for good | Hidden photos and videos | Yes | No |
 | Restore a removed event | Removed events | Yes | Yes |
 | Homes and grouping rules | Homes and trips | Yes | Last change (Undo) |
 | Family list | Family | Yes | Edit again |

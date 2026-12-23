@@ -52,7 +52,7 @@ A family member opens the album address on a phone or computer, finds an event, 
 
 ### Download for printing
 
-1. **Person:** presses "Download photos" in an event window, or turns on "Favourites" and presses "Download these photos", or presses the download arrow in the viewer for one photo.
+1. **Person:** presses "Download" in an event window, or turns on "Favourites" and presses "Download favourites", or presses the download arrow in the viewer for one photo.
 2. **System (event or favourites):** sends the list of photo ids. The service checks each photo is still shown, estimates the size, keeps the list for 10 minutes and answers with an address. The browser starts the download: a zip named after the event (or "Favourites 2026"), with one JPEG per photo, one photo per series, named by capture time. When the set also has videos, the page first says how large they are and asks whether to add them.
 3. **System (one photo):** sends one JPEG directly.
 4. **Person:** finds the file in the browser's downloads and prints it.
@@ -62,7 +62,7 @@ sequenceDiagram
   participant P as Person
   participant B as Browser
   participant S as Album service
-  P->>B: Download photos
+  P->>B: Download
   B->>S: POST /api/download (photo ids, title)
   S->>S: keep shown photos, check size
   S-->>B: address valid 10 minutes
