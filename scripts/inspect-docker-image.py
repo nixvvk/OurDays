@@ -71,38 +71,43 @@ def check_contents(info):
     return errors
 
 
-def gzip_stream_size(stream, *, chunk_size=256 * 1024):
-    """Return the byte length of gzip-compressing a binary stream without buffering it in memory."""
-    total = 0
+def measure_stream_sizes(stream, *, chunk_size=256 * 1024):
+    """Return (raw_bytes, gzip_bytes) for a binary stream without buffering it in memory."""
+    raw_total = 0
+    gz_total = 0
     compressor = zlib.compressobj(6, zlib.DEFLATED, 16 + zlib.MAX_WBITS)
     while True:
         chunk = stream.read(chunk_size)
         if not chunk:
             break
-        total += len(compressor.compress(chunk))
-    total += len(compressor.flush())
-    return total
+        raw_total += len(chunk)
+        gz_total += len(compressor.compress(chunk))
+    gz_total += len(compressor.flush())
+    return raw_total, gz_total
 
 
-def compressed_tar_size(image):
-    """Stream `docker save IMAGE` through gzip in chunks to measure approximate compressed pull size."""
-    proc = subprocess.Popen(["docker", "save", image], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+def image_sizes(image):
+    """Measure unpacked and gzip-compressed rootfs sizes via `docker export` (consistent across Docker storage backends)."""
+    cid = subprocess.check_output(["docker", "create", "--entrypoint", "true", image], text=True).strip()
     try:
-        total = gzip_stream_size(proc.stdout)
-        err = proc.stderr.read().decode("utf-8", "replace")
-        if proc.wait() != 0:
-            raise RuntimeError(f"docker save {image} failed: {err}")
-        return total
+        proc = subprocess.Popen(["docker", "export", cid], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            raw_total, gz_total = measure_stream_sizes(proc.stdout)
+            err = proc.stderr.read().decode("utf-8", "replace")
+            if proc.wait() != 0:
+                raise RuntimeError(f"docker export {image} failed: {err}")
+            return raw_total, gz_total
+        finally:
+            proc.stdout.close()
+            proc.stderr.close()
     finally:
-        proc.stdout.close()
-        proc.stderr.close()
+        subprocess.run(["docker", "rm", "-f", cid], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def inspect_image(image, *, version=None, revision=None, out=None):
     raw = subprocess.check_output(["docker", "image", "inspect", image], text=True)
     meta = json.loads(raw)[0]
     arch = meta.get("Architecture", "unknown")
-    size = meta.get("Size", 0)
     labels = (meta.get("Config") or {}).get("Labels") or {}
     label_errors = check_labels(labels, version=version, revision=revision)
 
@@ -113,7 +118,7 @@ def inspect_image(image, *, version=None, revision=None, out=None):
     inside = json.loads(inside_raw)
     content_errors = check_contents(inside)
 
-    gz_size = compressed_tar_size(image)
+    unpacked_size, gz_size = image_sizes(image)
 
     key_pkgs = {}
     for row in inside["dpkg"]:
@@ -125,7 +130,7 @@ def inspect_image(image, *, version=None, revision=None, out=None):
         f"Image: {image}",
         f"Architecture: {arch}",
         f"OS: {inside['os']}",
-        f"Uncompressed size: {format_mib(size)}",
+        f"Uncompressed size: {format_mib(unpacked_size)}",
         f"Compressed archive size (gzip): {format_mib(gz_size)}",
         f"Labels: source={labels.get('org.opencontainers.image.source')} "
         f"version={labels.get('org.opencontainers.image.version')} "

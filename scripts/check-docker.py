@@ -359,6 +359,9 @@ def journey(work, name, port, old, linux, outside, made, image=None):
     os.environ["OURDAYS_PORT"] = str(second.port)
     second.start()
     second.healthy()
+    # Per-album admin cookies include the port, so moving to another port signs in there.
+    second.cookie = None
+    second.get("/api/admin/login", {"name": person, "password": password})
     same(facts, second.facts(), "On another port")
 
     if linux:

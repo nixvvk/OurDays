@@ -34,12 +34,13 @@ class InspectDockerImageTests(unittest.TestCase):
         })
         self.assertEqual(len(content_errors), 3)
 
-    def test_gzip_stream_size_matches_gzip_output(self):
+    def test_measure_stream_sizes_matches_raw_and_gzip_output(self):
         payload = b"ourdays-image-layer-sample\n" * 4000
-        size = MOD.gzip_stream_size(io.BytesIO(payload), chunk_size=1024)
-        self.assertGreater(size, 0)
-        self.assertLess(size, len(payload))
-        self.assertAlmostEqual(size, len(gzip.compress(payload, compresslevel=6)), delta=32)
+        raw_size, gz_size = MOD.measure_stream_sizes(io.BytesIO(payload), chunk_size=1024)
+        self.assertEqual(raw_size, len(payload))
+        self.assertGreater(gz_size, 0)
+        self.assertLess(gz_size, len(payload))
+        self.assertAlmostEqual(gz_size, len(gzip.compress(payload, compresslevel=6)), delta=32)
 
     def test_docker_image_workflow_is_manual_only_and_dry_run_by_default(self):
         raw = (ROOT / ".github/workflows/docker-image.yml").read_text(encoding="utf-8")
