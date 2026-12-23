@@ -47,7 +47,6 @@ public partial class MainWindow
         syncingMedia = true;
         MediaPicker.SelectedIndex = choice;
         syncingMedia = false;
-        VideoConsentCheck.IsChecked = false;
         videoChoice = null;
         videoPreview = null;
         importRun = null;
@@ -114,9 +113,8 @@ public partial class MainWindow
     {
         VideoOptions.Visibility = WantsVideos ? Visibility.Visible : Visibility.Collapsed;
         bool ready = VideosReady;
-        LongVideosCheck.Visibility = VideoConsentCheck.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
+        LongVideosCheck.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
         LongVideosCheck.Content = Strings.T("Include videos longer than 10 minutes", "Додати відео довші за 10 хвилин");
-        VideoConsentCheck.Content = Strings.T("I’ve checked which videos may be sent", "Я перевірив, які відео можна надсилати");
         MediaUnfinished.Text = Strings.T("Finish the photo import before adding videos.", "Завершіть імпорт фото перед додаванням відео.");
         // Not by MediaPicker.IsEnabled: that is also false while the whole page is busy, as it is right after connecting.
         MediaUnfinished.Visibility = photosUnfinished ? Visibility.Visible : Visibility.Collapsed;
@@ -160,12 +158,9 @@ public partial class MainWindow
     // Whether the People step may be left. Without videos an album still gets the photos, as on the Mac.
     private bool VideoChoiceMade()
     {
-        if (!WantsVideos || (VideosReady ? VideoConsentCheck.IsChecked == true : !VideosOnly)) return true;
-        Feedback.Text = VideosReady
-            ? Strings.T("Tick “I’ve checked which videos may be sent” first.", "Спочатку позначте «Я перевірив, які відео можна надсилати».")
-            : VideoNote.Text;
-        FrameworkElement missing = VideosReady ? VideoConsentCheck : VideoNote;
-        missing.BringIntoView();        // it may be scrolled out of sight
+        if (!VideosOnly || VideosReady) return true;
+        Feedback.Text = VideoNote.Text;
+        VideoNote.BringIntoView();        // it may be scrolled out of sight
         return false;
     }
 
@@ -196,16 +191,34 @@ public partial class MainWindow
         bool show = step == 4 && !finished && VideosReady && videoPreview != null;
         VideoPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         VideoBar.Visibility = Visibility.Collapsed;
-        if (!show) return;
+        if (!show)
+        {
+            VideoPeopleWarning.Text = "";
+            VideoPeopleWarning.Visibility = Visibility.Collapsed;
+            VideoDetails.Text = "";
+            VideoDetails.Visibility = Visibility.Collapsed;
+            return;
+        }
         ShowVideoApps();
         var (preview, choice, limits) = (videoPreview!, videoChoice!, videoOffer!.Limits!);
         VideoHeading.Text = Strings.T("Video preview", "Перегляд відео");
         int minutes = (int)Math.Ceiling(preview.Seconds / 60);
-        var lines = new List<string>
-        {
+        VideoReport.Text = string.Join("\n",
             Strings.T($"Selected: {preview.Ready:N0} · {minutes:N0} min · {Size(preview.Bytes)}", $"Вибрано: {preview.Ready:N0} · {minutes:N0} хв · {Size(preview.Bytes)}"),
-            Strings.T($"Already handled: {preview.Known:N0} · Over 10 minutes: {choice.Long:N0}", $"Уже опрацьовано: {preview.Known:N0} · Понад 10 хвилин: {choice.Long:N0}")
-        };
+            Strings.T($"Already handled: {preview.Known:N0} · Over 10 minutes: {choice.Long:N0}", $"Уже опрацьовано: {preview.Known:N0} · Понад 10 хвилин: {choice.Long:N0}"));
+        if (preview.Ready > 0)
+        {
+            VideoPeopleWarning.Text = Strings.T(
+                $"People rules do not apply to videos: all {preview.Ready:N0} go to the album. Your family does not see them before an administrator adds them there.",
+                $"Правила для людей не діють на відео: до альбому потраплять усі {preview.Ready:N0}. Родина не побачить їх, доки адміністратор не додасть їх.");
+            VideoPeopleWarning.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            VideoPeopleWarning.Text = "";
+            VideoPeopleWarning.Visibility = Visibility.Collapsed;
+        }
+        var lines = new List<string>();
         if (preview.Refused > 0) lines.Add(Strings.T($"Previously refused: {preview.Refused:N0}", $"Раніше відхилено: {preview.Refused:N0}"));
         int early = choice.Review.BeforeStartDate, unusable = choice.Review.Unsupported;
         int unclear = choice.Review.UnclearDetails, empty = choice.Review.Library.EmptyVideos;
@@ -227,7 +240,8 @@ public partial class MainWindow
         lines.Add(VideosOnly
             ? Strings.T("No media sent yet. Videos go one at a time.", "Медіафайли ще не надіслано. Відео надсилаються по одному.")
             : Strings.T("No media sent yet. Photos go first, then videos, one at a time.", "Медіафайли ще не надіслано. Спочатку буде надіслано фото, а тоді відео по одному."));
-        VideoReport.Text = string.Join("\n", lines);
+        VideoDetails.Text = string.Join("\n", lines);
+        VideoDetails.Visibility = Visibility.Visible;
         if (!VideosOnly) return;
         Heading.Text = Strings.T($"{preview.Ready:N0} videos selected", $"Вибрано відео  ·  {preview.Ready:N0}");
         Details.Text = "";
