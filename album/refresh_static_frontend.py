@@ -53,7 +53,7 @@ def frontend(album_url):
  from build_locales import build as build_languages
  build_languages()
  assets={name:hashed_copy(ROOT/'dist'/name,OUT/'assets') for name in ('site-settings.js','style.css','seasonal.css','family-filter.js','album-core.js','locale-data.js','locale.js','app.js','app.uk.js','upload.js','upload.uk.js','admin.js','admin.uk.js','admin.css',
-     'highlight-editor.js','highlight-editor.uk.js','admin-setup.js','admin-setup.uk.js','admin-welcome.js','admin-welcome.uk.js','admin-videos.css','admin-videos.js','admin-videos.uk.js','admin-video-people.js','admin-video-people.uk.js','admin-space.js','admin-counts.js','admin-held-dates.js','admin-held-dates.uk.js','highlight-player.css','highlight-film.js','highlight-player.js','on-this-day.js','album-video.js','album-download.js','tv.css','tv-video.js','tv.js')}
+     'highlight-editor.js','highlight-editor.uk.js','admin-setup.js','admin-setup.uk.js','admin-welcome.js','admin-welcome.uk.js','admin-videos.css','admin-videos.js','admin-videos.uk.js','admin-video-people.js','admin-video-people.uk.js','admin-space.js','admin-counts.js','admin-held-names.js','admin-held-names.uk.js','admin-held-dates.js','admin-held-dates.uk.js','highlight-player.css','highlight-film.js','highlight-player.js','on-this-day.js','album-video.js','album-download.js','tv.css','tv-video.js','tv.js')}
  for sheet in sorted((ROOT/'dist').glob('theme-*.css')):
   if sheet.is_file() and not sheet.is_symlink():assets[sheet.name]=hashed_copy(sheet,OUT/'assets')
  # The service reads who is in the family from this file; a bad settings file stops the build before anything changes.

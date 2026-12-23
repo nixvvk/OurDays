@@ -6,7 +6,8 @@ function page(lang='en',photos){
   askAdmin:async()=>true,held:{offset:0,filtered:3,page:48,unsure:photos||[{id:'a',date:''},{id:'b',date:''},{id:'c',date:'2020-05-01T10:00:00'}]},
   document:{querySelector:key=>fields[key.match(/data-held="(\w+)"/)[1]]||=({value:''})}};
  ctx.api=async(path,payload)=>{ctx.calls.push({path,payload:JSON.parse(JSON.stringify(payload))});return {added:payload.photos.length}};
- vm.runInNewContext(fs.readFileSync(`dist/admin-held-dates${lang==='uk'?'.uk':''}.js`,'utf8')+';this.Dates=HeldDates',ctx);
+ const script=name=>fs.readFileSync(`dist/${name}${lang==='uk'?'.uk':''}.js`,'utf8');
+ vm.runInNewContext(script('admin-held-names')+script('admin-held-dates')+';this.Dates=HeldDates',ctx);
  const field=(value,id)=>({value,matches:key=>key===(id?'[data-held-date]':'[data-held-date-all]'),closest:()=>({dataset:{held:id}})});
  return {ctx,fields,type:(value,id)=>ctx.Dates.change(field(value,id))};
 }

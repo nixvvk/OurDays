@@ -2514,7 +2514,7 @@ class UploadStore:
       if hrow and hrow[0]:restored_hashes.append((uid,hrow[0]))
       con.execute("""UPDATE upload_files SET status=json_extract(payload,'$.held.as'),
        payload=json_remove(CASE WHEN json_extract(payload,'$.held.recheck') THEN
-         json_set(payload,'$.privacy','hold') ELSE payload END,'$.held') WHERE id=?""",(uid,))
+         json_set(payload,'$.privacy','hold') ELSE payload END,'$.held','$.suggestedNames') WHERE id=?""",(uid,))
    if self.match_hashes is not None and restored_hashes:
     try:
      target=self.match_hashes[1]
@@ -2524,24 +2524,28 @@ class UploadStore:
        else:target[ident]=int(hval,16)
     except MemoryError:self.match_hashes=None
   return {'returned':back+films,'taken':len(ids)}
- def held_add(self,ident,members,prefer='',*,privacy_checked=False,date=''):
+ def held_add(self,ident,members,prefer='',*,privacy_checked=False,date='',suggested=()):
   """An administrator adds one held photo to the album, naming the people in it. It goes into the event that already
   holds photos of its day nearby. Without coordinates it goes into the only event of that day, or into `prefer` (the
   event of the photo it resembles) when several cover the day. Otherwise it starts a day of its own."""
-  return self.held_add_many([(ident,members,prefer)],'',privacy_checked=privacy_checked,date=date)[0]
+  return self.held_add_many([(ident,members,prefer,date,suggested)],'',privacy_checked=privacy_checked,date=date)[0]
  def held_add_many(self,rows,batch,*,privacy_checked=False,date='',reviewed=frozenset(),check_prints=None):
   """Publish all explicitly reviewed items or none, even across different upload batches."""
+  try:from . import held_names
+  except ImportError:import held_names
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
   with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
    current={e['id']:e for e in self.events(con)}
    if check_prints is not None:check_prints(con)
    results=[]
-   for ident,members,prefer,*day in rows:   # a fourth value is the date an administrator gave this undated photo
+   # After the event: the date an administrator gave this undated photo, and the names the album had suggested.
+   for ident,members,prefer,*day in rows:
     existing=con.execute("SELECT status FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
     if not existing:raise LookupError('This photo is no longer waiting. Refresh the page.')
     if (privacy_checked or date) and (len(rows)!=1 or batch):raise ValueError('Review this upload individually')
     result=self._place_held(con,current,ident,members,prefer,privacy_checked is True or ident in reviewed,day[0] if day else date,old_print=ident if check_prints is not None else None)
+    if day[1:] and day[1]:held_names.mark(con,ident,day[1])
     if batch:
      mark=json.dumps({'batch':batch,'as':existing['status'],'manual':True})
      con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)) WHERE id=?",(mark,ident))
@@ -2638,7 +2642,7 @@ class UploadStore:
   state=self.sender_batch(ident)
   if 'import' in state:state['import'].pop('sender',None)
   for f in state['files']:
-   for field in ('renditions','duplicateBatch','held','duplicateOf','removedAs'):f.pop(field,None)
+   for field in ('renditions','duplicateBatch','held','suggestedNames','duplicateOf','removedAs'):f.pop(field,None)
    if 'similar' in f:f['similar']=[]
    if state['published'] or f.get('petFound') or f['status'] in ('dismissed','removed','deleted','duplicate'):
     for field in list(f):
