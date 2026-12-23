@@ -110,6 +110,35 @@ internal static partial class DesktopUiCheck
             Assert(r3.Steps.Contains("step-2-scans-hidden"), "Expected ScansPanel hidden on repeat run for an album without scans");
             Assert(server.BatchesCreated == 1 && server.PublishedCount == 3,
                 $"Second run should send nothing again (batches={server.BatchesCreated}, published={server.PublishedCount})");
+
+            // 3b. Last-import date proposal, two-line people-change note, and user override in both languages.
+            string liFolder = Path.Combine(parentRoot, "p4-last-import-photos");
+            string liState = Path.Combine(parentRoot, "p4-last-import-state");
+            Directory.CreateDirectory(liFolder);
+            byte[] ivJpeg = [.. MinimalJpeg, 10];
+            File.WriteAllBytes(Path.Combine(liFolder, "iv.jpg"), ivJpeg);
+            File.WriteAllText(Path.Combine(liFolder, "iv.jpg.json"),
+                JsonSerializer.Serialize(new { people = new[] { new { name = "Iv" } }, photoTakenTime = new { timestamp = "1757003600" } }),
+                Encoding.UTF8);
+            byte[] kitJpeg = [.. MinimalJpeg, 11];
+            File.WriteAllBytes(Path.Combine(liFolder, "kit.jpg"), kitJpeg);
+            File.WriteAllText(Path.Combine(liFolder, "kit.jpg.json"),
+                JsonSerializer.Serialize(new { people = new[] { new { name = "Kit" } }, photoTakenTime = new { timestamp = "1756917200" } }),
+                Encoding.UTF8);
+            var rLi1 = RunDesktop(exePath,
+                ["--verify-ui", "--url", url, "--folder", liFolder, "--state-dir", liState, "--mode", "full", "--keep-out", "Kit"],
+                Path.Combine(parentRoot, "p4-result-li-1.json"));
+            Assert(rLi1.Ok, $"P4 last-import seed run failed: {rLi1.Error}");
+            foreach (string[] lang in new[] { Array.Empty<string>(), ["--uk"] })
+            {
+                var rLi = RunDesktop(exePath,
+                    ["--verify-ui", "--url", url, "--folder", liFolder, "--state-dir", liState, "--mode", "last-import", .. lang],
+                    Path.Combine(parentRoot, $"p4-result-li-check-{lang.Length}.json"));
+                Assert(rLi.Ok && rLi.Steps.Contains("last-import-proposed")
+                    && rLi.Steps.Contains("last-import-more-people-note")
+                    && rLi.Steps.Contains("last-import-user-override"),
+                    $"P4 last-import window check ({lang.Length}) failed: {rLi.Error}");
+            }
         }
 
         // 4. Ukrainian UI full 5-step run against a fresh disposable album that advertises scans:true.

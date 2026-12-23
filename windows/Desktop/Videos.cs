@@ -73,6 +73,7 @@ public partial class MainWindow
         // Nobody asked for videos here. When the album takes none or the folder has only Live Photo parts, it stays with photos.
         if (nothingElse || (videoLibrary is { Photos.Count: > 0 } && VideoChoice.Allowed(selection))) SetMedia(start);
         UpdateVideoNotes();
+        ProposeStartDate();
     }
 
     private async void MediaPicked(object sender, SelectionChangedEventArgs e)
@@ -84,6 +85,7 @@ public partial class MainWindow
         SaveChoices();
         if (WantsVideos && (videoLibrary == null || videoOffer?.Limits == null) && !await FindVideos()) SetMedia(PhotosOnly);
         UpdateVideoNotes();
+        ProposeStartDate();
     }
 
     // Asks the album first: one that takes no videos needs no search.
@@ -253,7 +255,12 @@ public partial class MainWindow
         if (demo != null) return await demo.Send(selection!, progress, stop);
         bool videos = VideosReady && videoPreview is { Ready: > 0 };
         VideoAppList.IsEnabled = false;         // a run keeps to what was chosen before it began
-        importRun ??= new ImportRun(VideosOnly || (videos && selection!.Count == 0) ? null : selection, videos ? VideosToSend() : null, ProfileKey(), store);
+        if (importRun == null)
+        {
+            var videosToSend = videos ? VideosToSend() : null;
+            BeginLastImportRun(videosToSend ?? videoChoice?.Review);
+            importRun = new ImportRun(VideosOnly || (videos && selection!.Count == 0) ? null : selection, videosToSend, ProfileKey(), store);
+        }
         var videoProgress = new Progress<VideoProgress>(p => { if (active != null && !finished) ShowVideoProgress(p); });
         try { return await importRun.Send(client, progress, videoProgress, runProgress, stop, preMatched, disputed); }
         catch (OperationCanceledException) when (videos && stop.IsCancellationRequested && !handedOffDuringSend)

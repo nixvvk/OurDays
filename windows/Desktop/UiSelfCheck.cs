@@ -142,6 +142,49 @@ internal static partial class UiSelfCheck
                 steps.Add("step-2-scans-hidden");
             }
 
+            if (mode == "last-import")
+            {
+                await FlushRenderAsync(window);
+                Check(window.UseStartDate.IsChecked == true, "Expected UseStartDate checked from last import");
+                Check(activeSelection.StartDate == new DateOnly(2025, 9, 4),
+                    $"Expected proposed StartDate 2025-09-04, got {activeSelection.StartDate}");
+                Check(window.StartDateHint.Visibility == Visibility.Visible, "Expected StartDateHint visible");
+                string oneLine = window.StartDateHint.Text;
+                Check(oneLine.Contains(ukrainian ? "Минулого разу ви імпортували фото до" : "Your last import went up to", StringComparison.Ordinal)
+                    && !oneLine.Contains('\n'),
+                    $"Expected single-line last-import note, got: '{oneLine}'");
+                steps.Add("last-import-proposed");
+
+                // Broadening a person's rule (removing Keep out on Kit) shows the second line immediately.
+                var kitRow = window.Labels.Children.OfType<DockPanel>()
+                    .FirstOrDefault(d => d.Children.OfType<TextBlock>().Any(tb => tb.Text.StartsWith("Kit", StringComparison.OrdinalIgnoreCase)));
+                var kitBox = kitRow?.Children.OfType<ComboBox>().FirstOrDefault()
+                    ?? throw new InvalidOperationException("Expected Kit ComboBox on Step 2");
+                kitBox.SelectedIndex = 0; // No rule (less restrictive than Keep out)
+                await FlushRenderAsync(window);
+                string twoLines = window.StartDateHint.Text;
+                Check(twoLines.Contains('\n')
+                    && twoLines.Contains(ukrainian ? "Відтоді ви дозволили фото більшої кількості людей" : "Since then you allowed photos of more people", StringComparison.Ordinal),
+                    $"Expected two-line note after allowing more people, got: '{twoLines}'");
+                steps.Add("last-import-more-people-note");
+
+                // Restoring Keep out returns to the single line.
+                kitBox.SelectedIndex = 1; // Keep out
+                await FlushRenderAsync(window);
+                Check(!window.StartDateHint.Text.Contains('\n'), $"Expected second line hidden after restoring Keep out, got: '{window.StartDateHint.Text}'");
+
+                // Unticking UseStartDate clears the filter and note for this import only.
+                window.UseStartDate.IsChecked = false;
+                await FlushRenderAsync(window);
+                Check(activeSelection.StartDate == null && window.StartDateHint.Visibility == Visibility.Collapsed,
+                    "Expected StartDate cleared and StartDateHint collapsed after unticking UseStartDate");
+                steps.Add("last-import-user-override");
+
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], oneLine, null));
+                return 0;
+            }
+
             // Step 2: map Takeout labels via real ComboBox controls (first run / full run).
             if (mode is "interrupt-after-1" or "full" or "empty-members" or "dark-theme")
             {

@@ -97,7 +97,13 @@ public partial class MainWindow : Window
         try
         {
             var existing = store.Load(selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation);
-            store.Save(selection.ExportState(existing) with { Media = wantedMedia, LeftOutApps = SavedApps });
+            store.Save(selection.ExportState(existing) with
+            {
+                Media = wantedMedia,
+                LeftOutApps = SavedApps,
+                OwnStartDate = hasOwnStartDate ? LocalDay.Format(ownStartDate) : null,
+                HasOwnStartDate = hasOwnStartDate
+            });
         }
         catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException)
         {
@@ -617,6 +623,8 @@ public partial class MainWindow : Window
                 var count = new Progress<int>(n => { if (active == operation) Feedback.Text = Strings.T($"Scanning · {n:N0} photos", $"Сканування · {n:N0} фото"); });
                 library?.ReleaseArchives();
                 ForgetVideos();
+                ResetLastImportState();
+                libraryReadDay = LocalDay.Today();
                 library = demo?.Read(takeout) ?? await Task.Run(() => Library.Scan(path, takeout, stop, count), stop);
                 ShowStep(1);
             }
@@ -636,7 +644,11 @@ public partial class MainWindow : Window
                 activeAlbumAddress = target.Address;
                 var prior = store.Load(target.Address, target.Info.AlbumId, target.Info.Generation);
                 RememberVideos(prior);
-                bool hasHistory = prior != null && prior.Receipts.Count > 0;
+                ownStartDate = LocalDay.Parse(prior?.OwnStartDate);
+                hasOwnStartDate = prior?.HasOwnStartDate == true;
+                datesChosenByUser = false;
+                proposedLastImportStart = null;
+                albumOverlapHint = null;
                 if (prior != null)
                 {
                     selection.RestoreFrom(prior);
@@ -646,21 +658,7 @@ public partial class MainWindow : Window
                 {
                     rulesChanged = true;
                 }
-                var suggestedStart = selection.StartDate == null ? target.Info.SuggestedStartDate(hasHistory) : null;
-                if (suggestedStart is { } startDay)
-                {
-                    selection.SetStartDate(startDay);
-                    StartDateHint.Text = Strings.T(
-                        $"This album has photos up to {target.Info.Newest}. Starting from {startDay:yyyy-MM-dd} keeps a 30-day overlap and skips older photos.",
-                        $"В альбомі вже є фото до {target.Info.Newest}. Початок із {startDay:yyyy-MM-dd} залишає 30-денне перекриття й пропускає старіші фото.");
-                    StartDateHint.Visibility = Visibility.Visible;
-                }
-                else
-                {
-                    StartDateHint.Text = "";
-                    StartDateHint.Visibility = Visibility.Collapsed;
-                }
-                SyncStartDateControls();
+                ProposeStartDate(prior, allowAlbumOverlap: true);
                 SyncArchivedControls();
                 SyncUnlabelledControls();
                 SyncCreateMemberControls();
@@ -701,6 +699,7 @@ public partial class MainWindow : Window
                 var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = Strings.TranslateProgress(text); });
                 var runProgress = new Progress<BackgroundRunProgress>(bg => { if (active == operation) UpdateBackgroundRunUi(bg); });
                 var sent = await SendChosen(progress, runProgress, preMatched, disputed, stop);
+                FinishLastImportRun(sent);
                 var outcome = sent.Photos ?? new SendOutcome(new(0, 0, 0, 0), ResumeReport.Empty, []);
                 ClearExactSession();
                 var result = outcome.Summary;
@@ -886,6 +885,8 @@ public partial class MainWindow : Window
                 var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = Strings.TranslateProgress(text); });
                 var runProgress = new Progress<BackgroundRunProgress>(bg => { if (active == operation) UpdateBackgroundRunUi(bg); });
                 var outcome = await client.FollowDelivery(activeAlbumAddress, store, progress, runProgress, stop);
+                try { store.FinishRun(activeAlbumAddress, saved.AlbumId, saved.Generation, photosLeftOut: outcome.Summary.Failed > 0, videosLeftOut: false); }
+                catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException) { }
                 finished = true;
                 ShowStep(4);
                 Details.Text = FormatSendDetails(outcome.Summary);
@@ -911,6 +912,8 @@ public partial class MainWindow : Window
             FolderRadio.IsChecked = !takeout;
             library?.ReleaseArchives();
             ForgetVideos();
+            ResetLastImportState();
+            libraryReadDay = LocalDay.Today();
             library = await Task.Run(() => Library.Scan(savedRoot, takeout, stop), stop);
             Address.Text = saved.Address;
             if (NeedsIncompleteArchiveOptIn(library))
@@ -927,6 +930,9 @@ public partial class MainWindow : Window
             activeAlbumAddress = target.Address;
             var matched = store.Load(target.Address, target.Info.AlbumId, target.Info.Generation);
             RememberVideos(matched);
+            ownStartDate = LocalDay.Parse(matched?.OwnStartDate);
+            hasOwnStartDate = matched?.HasOwnStartDate == true;
+            datesChosenByUser = false;
             if (matched != null)
             {
                 selection.RestoreFrom(matched);
@@ -936,7 +942,7 @@ public partial class MainWindow : Window
             {
                 rulesChanged = true;
             }
-            SyncStartDateControls();
+            ProposeStartDate(matched, allowAlbumOverlap: false);
             SyncArchivedControls();
             SyncUnlabelledControls();
             SyncCreateMemberControls();
@@ -1070,7 +1076,7 @@ public partial class MainWindow : Window
         {
             selection.SetScans(false, null);
             rulesChanged = true;
-            SyncStartDateControls();
+            ProposeStartDate();
         }
     }
 
@@ -1211,9 +1217,7 @@ public partial class MainWindow : Window
         bool on = UseStartDate.IsChecked == true;
         StartDatePicker.IsEnabled = on;
         DateOnly? chosen = on && StartDatePicker.SelectedDate is DateTime dt ? DateOnly.FromDateTime(dt) : null;
-        selection.SetStartDate(chosen);
-        rulesChanged = true;
-        SaveChoices();
+        RecordUserDateChoice(chosen);
     }
 
     private void SyncUnlabelledControls()
@@ -1364,6 +1368,7 @@ public partial class MainWindow : Window
         activeAlbumAddress = null;
         selection = null;
         ForgetVideos();
+        ResetLastImportState();
         library?.ReleaseArchives();
         library = null;
         marked.Clear();
