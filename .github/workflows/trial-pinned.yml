@@ -1,0 +1,30 @@
+# Trial for issue 630 on this branch only. Never merged.
+name: trial-pinned
+on:
+  push:
+    branches: [od-dev/trial-pinned]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with: {dotnet-version: 10.0.x}
+      - uses: actions/setup-python@v7
+        with: {python-version: '3.13'}
+      - run: dotnet build -c Release -o out trial-pinned/net
+      - run: python -B trial-pinned/run.py out/net.exe
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: '3.12'}
+      - run: |
+          python -B trial-pinned/server.py 127.0.0.1 s 20 & sleep 2
+          openssl x509 -in s/album.pem -noout -text | head -12
+          openssl verify -x509_strict -CAfile s/album.pem s/album.pem || true
