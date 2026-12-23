@@ -222,7 +222,8 @@ class SetupChecks(Case):
         candidate = self.root / "releases/new"
         (self.root / "releases/old").mkdir(parents=True)
         candidate.mkdir()
-        service = Mock(root=self.root, config=self.config)
+        self.folder.mkdir()
+        service = Mock(root=self.root, config=self.config, folder=self.folder)
         service.active.return_value = "old"
         with patch.object(manager, "extract", return_value=candidate), patch.object(manager, "prepare_runtime") as prepare, \
                 patch.object(manager.metadata, "compatible", return_value=None), \

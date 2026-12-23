@@ -91,9 +91,12 @@ The [service rehearsal](reference/checks.md) on GitHub checks the per-user job o
 ### Before you update
 
 1. **Make a fresh backup.** Open **Admin → Backup**, choose **Back up now** and wait until it is finished. Preview 5 changes the database, and Preview 4.4 cannot open it afterwards. The only way back is this backup, without anything that was added or changed later.
-2. **Check the free space.** The update asks for 4 GB on the disk of `~/.ourdays-service`, or 512 MB with `--manual-readers`. Most of it is free again afterwards: a release takes about 95 MB. The local readers take another 1.6 GB if they were not installed before.
-3. **Pick a quiet minute.** Stop imports first. In a rehearsal with an album of four photos the update took half a minute, and the album did not answer for 3 to 5 seconds. A large album takes longer. Administrators stay signed in.
+2. **Check the free space.** The update asks for 4 GB on the disk of `~/.ourdays-service`, or 512 MB with `--manual-readers`. A release keeps about 95 MB of it. The local readers take another 1.6 GB if they were not installed before.
+   **A large album needs more on ext4 (most Linux computers) and on Windows,** because the update copies the smaller pictures and the database for a while. Look at the size of `uploads/images` in the album folder, for example with `du -sh ~/OurDaysAlbum/uploads/images`. Expect up to 1 MB for each photo, so about 20 GB for 20,000 photos. All of it is free again after the update. The update says how much it needs before it downloads anything, and stops there when the disk has too little. A Mac and disks with Btrfs or XFS need almost nothing for this ([why](#what-happens-during-an-update)).
+3. **Pick a quiet minute.** Stop imports first. In a rehearsal with an album of four photos the update took half a minute, and the album did not answer for 3 to 5 seconds. With 20,000 invented photos on a fast SSD the pause was about as long, but on a slow hard disk it can take minutes. Administrators stay signed in.
 4. **Use the same options as before.** If you installed with `--manual-readers`, videos stay off. To turn them on, update without this option.
+5. **Leave the computer on until the update is finished.** On macOS and Linux the terminal may close, for example when an SSH connection drops: the update goes on. Sign in again after a few minutes and run `status`. It names the result of the last update. What the update printed is in `~/.ourdays-service/last-command.txt`, which can hold private paths. While the update is still at work, `status` says so. On Windows closing the window ends the update, so keep it open.
+6. **To stop an update press Ctrl+C once.** The version from before comes back with all photos. This can take as long as the pause so far, and a second Ctrl+C is ignored.
 
 ### What happens during an update
 
