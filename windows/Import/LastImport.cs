@@ -104,7 +104,7 @@ public sealed record ImportDays(
         return string.CompareOrdinal(kept, reach) >= 0 ? kept : reach;
     }
 
-    public ImportDays Finish(LastImportRun run, bool photosLeftOut, bool videosLeftOut)
+    public ImportDays Finish(LastImportRun run, bool photosLeftOut, bool videosLeftOut, bool videosDone = true)
     {
         string? nextPhotos = Photos;
         Dictionary<string, string>? nextRules = Rules;
@@ -114,7 +114,7 @@ public sealed record ImportDays(
             nextRules = new Dictionary<string, string>(run.Rules, StringComparer.OrdinalIgnoreCase);
         }
         string? nextVideos = Videos;
-        if (run.Media != MediaChoice.Photos && !videosLeftOut)
+        if (run.Media != MediaChoice.Photos && videosDone && !videosLeftOut)
         {
             nextVideos = Moved(nextVideos, run);
         }
@@ -281,7 +281,8 @@ public sealed partial class StateStore
         imported[run.SourceKey] = before.Finish(
             run,
             photosLeftOut: photosLeftOut || run.PhotosLeftOut,
-            videosLeftOut: !videosCompleted || videosLeftOut || run.VideosLeftOut);
+            videosLeftOut: videosLeftOut || run.VideosLeftOut,
+            videosDone: videosCompleted);
         var updated = current with { Imported = imported, ActiveRun = null };
         Save(updated);
         return updated;

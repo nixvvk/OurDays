@@ -1,32 +1,43 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using OurDays.Import;
 using static CheckHelpers;
 
-/// Checks the shared Fixtures/LastImport.json table (same 43 cases as Mac) plus real Windows StateStore files.
+/// Checks the shared Fixtures/LastImport.json table (same 45 cases as Mac) plus real Windows StateStore files.
 static class LastImportChecks
 {
-    private sealed record TableDays(string? Photos, string? Videos);
+    private sealed record TableDays(string? Photos = null, string? Videos = null);
     private sealed record TableRun(
         string Read,
-        string? Newest,
-        string? Start,
-        string? End,
-        bool? Export,
-        bool? Finished,
-        string Media,
-        string[]? LeftOut);
+        string? Newest = null,
+        string? Start = null,
+        string? End = null,
+        bool? Export = null,
+        bool? Finished = null,
+        bool? VideosDone = null,
+        string Media = MediaChoice.Photos,
+        string[]? LeftOut = null);
     private sealed record AfterCase(string Id, TableDays Before, TableRun Import, TableDays After);
-    private sealed record ProposalCase(string Id, TableDays Days, string Media, string Today, string? Start);
-    private sealed record OlderCase(string Id, string[] Known, string? End, bool? Failed, bool? Unfinished, string Today, string? Day);
+    private sealed record ProposalCase(string Id, TableDays Days, string Media, string Today, string? Start = null);
+    private sealed record OlderCase(string Id, string[] Known, string? End = null, bool? Failed = null, bool? Unfinished = null, string Today = "", string? Day = null);
     private sealed record PeopleCase(string Id, Dictionary<string, string>? Then, Dictionary<string, string> Now, bool Older);
-    private sealed record Part<T>(T[] Cases);
-    private sealed record Table(Part<AfterCase> After, Part<ProposalCase> Proposal, Part<OlderCase> OlderHistory, Part<PeopleCase> People);
+    private sealed record Part<T>(T[] Cases, string? Note = null);
+    private sealed record Table(Part<AfterCase> After, Part<ProposalCase> Proposal, Part<OlderCase> OlderHistory, Part<PeopleCase> People, string? Note = null);
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    // Reject any unknown field in Fixtures/LastImport.json so future shared-table fields are never skipped silently.
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
 
     internal static async Task Run(string parentRoot)
     {
+        bool rejectedUnknown = false;
+        try { JsonSerializer.Deserialize<TableRun>("{\"read\":\"2026-12-15\",\"media\":\"photos\",\"unknownField\":true}", Json); }
+        catch (JsonException) { rejectedUnknown = true; }
+        Check(rejectedUnknown, "Fixtures/LastImport.json decoder must reject unknown fields");
+
         string fixturePath = FindFixture();
         var table = JsonSerializer.Deserialize<Table>(File.ReadAllBytes(fixturePath), Json)
             ?? throw new InvalidOperationException($"Could not read {fixturePath}");
@@ -40,7 +51,8 @@ static class LastImportChecks
                 var run = LastImportRun.Create(r.Read, r.Newest, r.Export == true, r.Start, r.End, r.Media);
                 days = days.Finish(run,
                     photosLeftOut: r.LeftOut?.Contains("photos") == true,
-                    videosLeftOut: r.LeftOut?.Contains("videos") == true);
+                    videosLeftOut: r.LeftOut?.Contains("videos") == true,
+                    videosDone: r.VideosDone != false);
             }
             Check(days.Photos == item.After.Photos && days.Videos == item.After.Videos,
                 $"Fixtures/LastImport.json after/{item.Id}: expected ({item.After.Photos}, {item.After.Videos}), got ({days.Photos}, {days.Videos})");
