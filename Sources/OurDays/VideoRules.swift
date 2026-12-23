@@ -98,12 +98,10 @@ struct VideoRules: View {
                 Picker(previewText("People per video", "Людей на відео"), selection: $model.policy.minimum) {
                     Text(previewText("At least one", "Принаймні одна")).tag(1)
                     Text(previewText("At least two", "Принаймні дві")).tag(2)
-                }
+                }.id("video-people")
                 AlbumConnection(model: model)
             }
-            if model.history.unfinished {
-                Text(previewText("Finish the photo import before adding videos.", "Завершіть імпорт фото перед додаванням відео."))
-            } else if model.videoEnabled {
+            if model.videoEnabled && !model.history.unfinished {
                 Toggle(previewText("Include videos longer than 10 minutes", "Додати відео довші за 10 хвилин"),
                        isOn: Binding(get: { model.policy.longVideos == true }, set: { model.policy.longVideos = $0 }))
                 Text(previewText("Photo name rules cannot filter videos on this Mac. The album checks videos privately. Review the date range before sharing.",
@@ -114,10 +112,10 @@ struct VideoRules: View {
                      : previewText("Videos then wait in the album under “Videos to check”. An administrator adds them there.",
                                    "Потім відео чекатимуть в альбомі в розділі «Відео для перевірки». Їх додає там адміністратор."))
                 Toggle(previewText("I’ve checked which videos may be sent", "Я перевірив, які відео можна надсилати"), isOn: $model.videoConsent)
-            } else {
-                Text(model.album?.videoUnavailable ?? previewText(
-                    "Connect to an album that supports these video rules. Until then, only photos can be sent.",
-                    "Під’єднайте альбом із підтримкою цих правил для відео. До того часу можна надіслати лише фото."))
+                    .id("video-consent")
+            } else if !model.videoOnly || model.album != nil || model.history.unfinished {
+                Text(model.videoStep.note + (model.videoOnly || model.history.unfinished ? "" : " " + previewText(
+                    "Until then, only photos can be sent.", "До того часу можна надіслати лише фото."))).id("video-note")
             }
         }
     }

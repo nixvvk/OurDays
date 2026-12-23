@@ -123,10 +123,16 @@ struct WizardView: View {
                         } else if model.issues.isEmpty { people }
                         else { CardRepairView(model: model) }
                     case .privacy: ScrollView { VStack(alignment: .leading, spacing: 16) { privacy } }
-                    case .rules: ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            if model.mediaImport { VideoRules(model: model) }
-                            if !model.choosingMedia && !model.videoOnly { rules }
+                    case .rules: ScrollViewReader { page in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 16) {
+                                if model.mediaImport { VideoRules(model: model) }
+                                if !model.choosingMedia && !model.videoOnly { rules }
+                            }
+                        }.onChange(of: model.videoPlace) { _, place in
+                            guard let place else { return }
+                            withAnimation { page.scrollTo(place, anchor: .center) }
+                            model.videoPlace = nil
                         }
                     }
                     case .preview: ScrollView {
@@ -706,6 +712,7 @@ struct WizardView: View {
                 Button(previewText("Start over", "Почати спочатку")) { model.reset() }.buttonStyle(.plain)
             }
             Spacer()
+            VideoHint(model: model)
             if model.stage != .start && model.stage != .result && model.stage != .people && !model.choosingMedia && !(model.videoOnly && model.stage == .rules) {
                 Button(previewText("Back", "Назад")) { model.stage = Stage.allCases[model.stage.number - 2] }
             }

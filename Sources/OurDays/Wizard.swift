@@ -120,6 +120,7 @@ final class Wizard: ObservableObject {
     @Published var needsNaming: Bool?
     @Published var choosingMedia = false
     @Published var videoConsent = false
+    @Published var videoPlace: String?      // where Rules has to scroll
     @Published var videos: VideoPreview?
     var videoScan: Task<(VideoPreview, FileVideos?), Error>?
     var fileSource: TakeoutSource?

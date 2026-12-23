@@ -109,15 +109,33 @@ struct WizardChecks {
         precondition(wizard.videoOnly && !wizard.choosingMedia && wizard.library.shots.isEmpty)
         precondition(wizard.message == nil && wizard.stage == .rules && wizard.needsNaming == false)
         let old = Data(#"{"contract":2,"members":[],"album":"Example"}"#.utf8)
+        // Each state says what is missing, beside the button that it keeps grey.
+        func says(_ step: VideoStep) -> Bool { wizard.videoHint == step && wizard.canAdvance == (step == .ready) }
+        precondition(says(.address))
+        wizard.address = "http://127.0.0.1:8770"
+        precondition(says(.connect))
         wizard.album = try JSONDecoder().decode(AlbumInfo.self, from: old)
         precondition(!wizard.allowed && !wizard.videoEnabled && !wizard.hasTransfer)
+        precondition(says(.oldAlbum) && wizard.videoStep.note.contains("Preview 5"))
+        let without = Data(#"{"contract":2,"members":[],"album":"Example","videoUnavailable":"This album needs FFmpeg."}"#.utf8)
+        wizard.album = try JSONDecoder().decode(AlbumInfo.self, from: without)
+        precondition(says(.refused("This album needs FFmpeg.")) && wizard.videoStep.note == "This album needs FFmpeg.")
+        let steps: [VideoStep] = [.address, .connect, .oldAlbum, .mismatch, .refused("x"), .twoPeople, .consent, .ready]
+        precondition(Set(steps.map(\.hint)).count == steps.count)
         let new = Data(#"{"contract":2,"members":[],"album":"Example","video":{"version":1,"formats":["mov"],"maxBytes":1024,"maxBatch":1,"chunkBytes":8,"freeBytes":1024}}"#.utf8)
         wizard.album = try JSONDecoder().decode(AlbumInfo.self, from: new)
-        precondition(wizard.videoEnabled && !wizard.allowed)
+        precondition(wizard.videoEnabled && !wizard.allowed && says(.consent))
         wizard.videoConsent = true
-        precondition(wizard.allowed)
+        precondition(wizard.allowed && says(.ready))
         wizard.policy.minimum = 2
-        precondition(!wizard.allowed)
+        precondition(!wizard.allowed && says(.twoPeople))
+        wizard.policy.minimum = 1
+        wizard.policy.media = .both
+        precondition(wizard.videoHint == nil)
+        wizard.videoConsent = false
+        precondition(wizard.videoHint == .consent)
+        wizard.stage = .preview
+        precondition(wizard.videoHint == nil)
         wizard.reset()
         precondition(!wizard.videoConsent && !wizard.videoOnly)
         // Somebody who sent photos before has saved rules for people. Videos only reads no people, so those cards are missing
