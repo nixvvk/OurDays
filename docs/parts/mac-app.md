@@ -9,7 +9,7 @@ verified: bdb664e
 
 # Mac import app
 
-The Mac app is a window with five steps. It can read an ordinary photo folder, People cards from the System Photo Library or names in a local Google Photos Takeout export. Choose photos, videos or both, review the selection and send copies to your family album. It speaks import contract 2 (see [album/IMPORT.md](../../album/IMPORT.md)). The app runs only on macOS 14 or newer.
+The Mac app is a window with four steps. It can read an ordinary photo folder, People cards from the System Photo Library or names in a local Google Photos Takeout export. Choose photos, videos or both, review the selection and send copies to your family album. It speaks import contract 2 (see [album/IMPORT.md](../../album/IMPORT.md)). The app runs only on macOS 14 or newer.
 
 ## Build on another Mac
 
@@ -22,7 +22,7 @@ open "build/Our Days.app"
 
 This creates a local development build in `build/Our Days.app` with an ad hoc signature and no notarization. If macOS says it cannot verify the developer or check the app for malicious software, first confirm that you built it from a trusted checkout, then open **System Settings → Privacy & Security → Open Anyway** and confirm **Open** for this app only (stop if macOS reports damage or malware; see [Apple’s guidance for opening apps safely](https://support.apple.com/en-us/102445)).
 
-- **Try the fictional demo first:** Click **Try the demo** on the first screen. No Photos permission is requested. Select the sample family, set Jo to **Keep out**, try the missing-person refresh with Taylor, and run a simulation without writing any photo files.
+- **Try the fictional demo first:** Click **Try the demo** on the first screen. No Photos permission is requested. Select the sample family, set Jo to **Keep out**, press **Refresh** to see Taylor appear and keep them out too, and run a simulation without writing any photo files.
 - **Metadata-only count:** Run `bash scripts/library-check.sh` (or choose **Library check…**) to inspect counts without exporting pictures; see [Library check](../LibraryCheck.md).
 - **Before opening a real Apple Photos library:** Start with a small non-sensitive test library, keep your originals, and verify a backup on the home server first. Real-library compatibility and large iCloud libraries depend on Apple's internal Photos SQLite schema (which the app opens strictly read-only alongside PhotoKit).
 
@@ -65,13 +65,12 @@ At Start, the app checks file stamps and reads Takeout metadata again. It checks
 
 The app has two Swift targets. `OurDays` is the window. `AlbumCore` is the logic: selection rules, People index reader, album client, transfer and history. Four more executables (`ImportChecks`, `ResumeChecks`, `WeekendChecks`) only run checks.
 
-A run goes through these steps. The sidebar names them: Library, People, Privacy, Rules, Preview. A sixth state, "Local copies" or "Album import", shows the result.
+A run goes through these steps. The sidebar names them: Library, People, Rules, Preview. A fifth state, "Local copies" or "Album import", shows the result.
 
 1. Library. For an export, use [Google Photos Takeout](#import-a-google-photos-takeout-folder). For Apple Photos, the first screen offers `Pictures/Photos Library.photoslibrary` as a starting point. Check that it is the System Photo Library. If it is elsewhere, open Photos → Settings → General → Show in Finder and drag the highlighted library into Our Days, or choose **Browse…** in the Apple Photos panel. The picker uses the registered Apple Photos library type, so the library can have a localised name. **Choose photo folder…** is for ordinary folders and skips Photos libraries. Choose **Use this library** and allow full Photos access. Both import and Library check try a read-only SQLite query first. If the suggested library cannot be opened, the picker appears once so macOS can grant access. Cancel returns to the first step. For an unreadable manual selection, use Browse to choose again. It opens `database/Photos.sqlite` inside the package read-only and reads People, pets and unnamed groups. When photos are selected, it lists the visible still images through PhotoKit and joins them with the index by asset UUID.
-2. People. The person sets a rule on each card. If a saved choice needs attention, **Review saved choices** opens first. A local label or a short ID helps identify the affected rule. Refresh after fixing it in Photos, or choose a replacement. For an included card, **Remove choice** drops that choice alone. A missing **Keep out** card pauses import. Restore it in Photos, replace it, or choose **This person is no longer in my photos**. Check other cards and unnamed groups before confirming removal of that one rule. **Go back** is the default. Every other missing card still needs a decision. Confirm a changed card only after checking who it represents. Recheck album matches and answer the privacy question again.
-3. Privacy. The person confirms that nobody who should stay out is still unnamed in Photos.
-4. Rules. The person sets the rules and, if wanted, connects to the album and matches cards to members. When the album supports sender labels, choose who is sending or leave **Rather not say**. The app remembers the choice locally for this album. Only administrators see the label. Changing it affects newly opened batches, including any needed after an interrupted import.
-5. Preview opens with counts for the named selection and offers **Skip search** if an optional pet search is running. Finish or skip it before sending or preparing local copies.
+2. People. The person sets a rule on each card. If a saved choice needs attention, **Review saved choices** opens first. A local label or a short ID helps identify the affected rule. Refresh after fixing it in Photos, or choose a replacement. For an included card, **Remove choice** drops that choice alone. A missing **Keep out** card pauses import. Restore it in Photos, replace it, or choose **This person is no longer in my photos**. Check other cards and unnamed groups before confirming removal of that one rule. **Go back** is the default. Every other missing card still needs a decision. Confirm a changed card only after checking who it represents. Recheck album matches afterwards. A person without a name in Photos may be missing from this list. To keep somebody out, name them in Photos (View → Show Face Names), press **Refresh** and choose **Keep out**. For a Takeout, name them in Google Photos, make a new export and start over with it. After every new list, **Continue** on this page comes before Preview, so a new card is not passed by.
+3. Rules. The person sets the rules and, if wanted, connects to the album and matches cards to members. When the album supports sender labels, choose who is sending or leave **Rather not say**. The app remembers the choice locally for this album. Only administrators see the label. Changing it affects newly opened batches, including any needed after an interrupted import.
+4. Preview opens with counts for the named selection and offers **Skip search** if an optional pet search is running. Finish or skip it before sending or preparing local copies.
 
 In **Rules**, match each included card to an existing member or choose **Not included** to remove its rule. **Keep out** in People excludes the whole photo. For an unmatched named card, **Create new member** starts unchecked. Check it to propose the library name and choose a group. Pets use the Pets group. Unnamed groups must be linked or skipped.
 
@@ -88,7 +87,7 @@ For photos the app checks the album, creates batches and uploads one file per re
 ### Import a folder without people labels
 
 1. Choose **Choose photo folder…** and select a folder with JPEG, HEIC, HEIF, PNG or WebP photos. Subfolders are included. Keep excluded pictures outside that folder. This mode ignores JSON, including Trash and archive markers. Use the Takeout option below for Google exports.
-2. **Include photos without names** starts on in this mode. Review the counts and confirm that you checked the folder and its subfolders. Connect to the album, review the preview and send. This path needs no Apple Photos access and no member mapping.
+2. **Include photos without names** starts on in this mode. Review the counts. In Rules, tick **I checked this folder and its subfolders**. Connect to the album, review the preview and send. This path needs no Apple Photos access and no member mapping.
 3. New photos wait privately for screening and identification on the server. An administrator can use **Sort imports** or confirm a suggestion in **Confirm people**. The app warns if automatic face processing is unavailable. Update an older album before sending unlabelled pictures. Reopening the same folder uses its own import history.
 
 ### Import a Google Photos Takeout folder
@@ -154,6 +153,7 @@ Details:
 - **My pets** starts on. Only selected pet cards count. Vision runs only with a separate opt-in for pictures without pet cards whose selection could change. Unknown results add nothing. A permitted pet alone qualifies only at minimum one.
 - "Only together" needs another selected member or an allowed pet. If a label is missing, check up to 12 random skipped examples locally, correct the labels in Photos and refresh. Skipped examples stay on this computer.
 - A different album gets its own choices. Check the rules again when switching destinations. Keep out remains in force. A restored generation requires fresh permission.
+- These rules hold for this library only. Another person in the family who imports has a library and rules of their own, so tell them who should stay out.
 - **Everything** applies the people and privacy rules across all dates. **Since a date** includes the selected day from local midnight and skips earlier and undated photos. The Mac still reads catalog metadata for People and exclusions. People, replacements and album mapping use the largest face in range, falling back to an older or undated example if needed. These crops stay on this Mac with network access off. The date still limits Preview matches, pet checks, export, receipt checks and sending. The separate optional library availability check still covers all visible stills.
 - **After an import that finished,** the next one begins at its day: Rules already shows **Since a date** with that day, included, and no end date. A line says why. Choose another day or **Everything** if older photos came to this Mac later, or if the line says that you allowed photos of more people since then. What you choose holds for this import. [How the app finds the day](../flows/import-again.md#where-the-next-import-begins).
 - After connecting to an album with visible pictures and a usable newest day, a Mac with no receipts or pending batch offers a start day 30 calendar days earlier. You can accept it, pick another day or keep Everything. This overlap can catch recent additions. It can miss older pictures that have never been sent. A pending transfer keeps its date range.
@@ -258,7 +258,7 @@ Exact labels are in quotes.
 | Function | Where | What it does |
 |---|---|---|
 | **Include archived Google Photos** | Takeout preview | Rechecks selection and switches off the extra pet search until you choose it again. Photos in Trash remain excluded even if archived |
-| "Try the demo" | Library step | Loads the fictional library. No Photos access. The People step then has "Select sample family" and the privacy step "Simulate refresh with Taylor". The demo simulates holds and writes no files |
+| "Try the demo" | Library step | Loads the fictional library. No Photos access. The People step then has "Select sample family", and "Refresh" adds Taylor. The demo simulates holds and writes no files |
 | "Use this library" | Library step | Requests full Photos access, then loads the selected library’s history and People index |
 | "Browse…" or drop one library | Library step | Changes the suggested location. Reading starts when you choose to use or check the library |
 | "Library check…" | Library step, or launch with `--library-check` | Uses the same library selection and access checks; shows counts as JSON text |
@@ -268,7 +268,7 @@ Exact labels are in quotes.
 | "Include" / "Only together" / "No rule" / "Keep out" | People, per card | Sets the rule. For unnamed groups the neutral option reads "Nobody we need" |
 | "Review largest unnamed groups", "Show 20 more", "Hide unnamed groups" | People | Lists unnamed groups with face crops, largest first, 20 at a time |
 | Count line | People | "N included", "N kept out", "N matching photos" |
-| "No, continue with my choices" / "Yes, I need to name someone first" | Privacy | Required answer. "Yes" blocks "Continue" until a refresh. "Refresh and check People" rereads the library |
+| "I checked this folder and its subfolders" | Rules, only for a plain folder | Required tick for photos. A folder has no people, so nobody can be kept out by name. "Preview" stays grey without it, and the line beside it says so |
 | "Included people per photo" | Rules | "At least one" or "At least two" |
 | "Everything", "Since a date", "Taken on or after" | Rules (outside the demo) | Choose all dates or an inclusive start day |
 | "Selected by year" | Preview | Counts the current local selection by year, with undated photos grouped separately. Sending and album checks can reduce the number added |
@@ -347,7 +347,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 | `Sources/AlbumCore/PeopleIndex.swift` | `PeopleIndex.read`, `memberPositions`, `ImportProblem` |
 | `Sources/AlbumCore/Transfer.swift` | `Transfer`, `ImportItem`, `PendingBatch`, `TransferProgress`, `AlbumClient.limits/create/send` |
 | `Sources/AlbumCore/Finish.swift` | `Transfer.complete`, `poll` |
-| `Sources/OurDays/VideoStep.swift` | What is missing before videos can be previewed: the line beside **Preview** and the place it scrolls to |
+| `Sources/OurDays/VideoStep.swift` | What is missing before the preview: the line beside **Preview** and the place it scrolls to |
 | `Sources/AlbumCore/VideoApps.swift`, `Sources/OurDays/VideoAppChoice.swift` | The app that a video came from, by the name of its file, and the ticks in the preview |
 | `Sources/OurDays/VideoRules.swift`, `AppleVideos.swift` | Media choice, local PhotoKit inspection and current-version export |
 | `Sources/AlbumCore/FileVideos.swift`, `VideoImport.swift` | File checks, video preview, checkpoints and transfer |
@@ -368,6 +368,6 @@ A photo that has no capture date in its file and none from Photos fails at the a
 | `WeekendChecks` | `bash scripts/check-weekend.sh`, with `--service` for the real album | Sending a fictional weekend: library IDs, exclusions, pets, members, dates, locations, batch limit, repeat run |
 | `VideoJourney` | `album/.venv/bin/python scripts/check-videos.py` | Photos and videos of an invented Takeout to a real album: stop and resume, repeat, a smaller copy from a second library |
 | `ResumeChecks` | `python3 scripts/check-resume.py` | Interrupting a 1,001 file transfer, resuming, and replaying |
-| Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | The first day of the next import in Rules, Preview, connecting for videos only with saved people rules, saved archive switch, partial checks, immediate Stop and Resume after a failed drive check with synthetic files |
+| Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | New, missing and kept-out people after a refresh, the first day of the next import in Rules, Preview, connecting for videos only with saved people rules, saved archive switch, partial checks, immediate Stop and Resume after a failed drive check with synthetic files |
 | Demo run | `swift run OurDays --verify-demo` (debug build) | Wizard steps in the demo |
 | `album/test_import.py`, `demo/test_reconnect.py` | `python3 -m unittest` in `album/` and `demo/` | The album side of every request above |

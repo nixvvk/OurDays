@@ -44,7 +44,7 @@ Every function of the [Mac app](mac-app.md) and where the Windows app stands:
 | Demo without photos or an album ("Try the demo") | Has | See [The demo](#the-demo). The Mac app starts it with `--demo` too, the Windows app only from the first page. |
 | People rules: Include / Only together with others / No rule / Keep out (Keep out vetoes whole photo) | Has (W1) | Takeout labels map to Include / Only together with others / No rule / Keep out; manual folder tagging applies the same "Only together with others" check, counting distinct members including named pets, and warns if a single person is set to "Only together with others". |
 | Unnamed face group review & Vision dog/cat detection (`pet: true`) | Not needed | Windows has no local face/animal vision index; named pets can be tagged as album members. |
-| Privacy confirmation step ("unnamed people check") | Has (adapted) | Step 3 warns about missing/incorrect labels and Step 1 reminds to check private pictures yourself. |
+| Note about people without names | Has (adapted) | The Mac app says it on its People step. Step 3 warns about missing/incorrect labels and Step 1 reminds to check private pictures yourself. |
 | Included people per photo ("At least one" / "At least two") | Has | Chosen on the People step and remembered per album. The same rule and case table as the Mac app. |
 | Favorites filter | Not needed | Google Photos favourites (`favorited`) are read but not carried into the album (the import contract has no favourite field); ordinary folders carry none. Manual review covers subsetting. |
 | Skip screenshots & hidden files | Has | Skips hidden/system/offline/link/dot items and common EN/UK/RU screenshot filenames. |

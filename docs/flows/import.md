@@ -34,22 +34,20 @@ The numbers follow the Mac photo flow. "Album" means the album service. Choose *
 1. In Our Days, check the suggested System Photo Library. Use **Browse…** or drag the library from Finder to change it. Choose **Use this library** and allow full Photos access.
    System: the app opens the library's database read-only, reads the People and pets, lists the visible still images, and loads the history file kept for that library on the Mac. Photos still missing from the index are skipped and counted. The scan stops if more than 1% of visible stills are missing or no usable match is found.
 2. Person: on "People" sets "Include" on the people whose photos should come in and "Keep out" on anybody whose photos must stay out.
-   System: "Keep out" blocks the whole photo, even when an included person is also in it. A line shows how many photos match.
-3. Person: on "Privacy" answers whether somebody to keep out is still unnamed in Photos. If yes, names the person in Photos, refreshes, and marks the new card "Keep out".
-   System: "Continue" stays disabled until the answer is "No, continue with my choices". Unnamed faces do not block a photo.
-4. Person: on "Rules" chooses **Everything** or **Since a date** ([later imports begin at the day of the last one](import-again.md#where-the-next-import-begins)), the minimum number of included people, favorites and named pets. A separate dog and cat search starts off. Rules shows the number of previews before a search. They paste the album address, press "Connect", and review each included card. On the Mac, a compatible HTTPS album can add named cards as members in the selected groups with one administrator sign-in at Send. A comparison alone leaves the list unchanged.
+   System: "Keep out" blocks the whole photo, even when an included person is also in it. A line shows how many photos match. A person without a name in Photos may be missing from the list. To keep them out, the person names them in Photos, presses "Refresh" and marks the new card "Keep out". Unnamed faces do not block a photo.
+3. Person: on "Rules" chooses **Everything** or **Since a date** ([later imports begin at the day of the last one](import-again.md#where-the-next-import-begins)), the minimum number of included people, favorites and named pets. A separate dog and cat search starts off. Rules shows the number of previews before a search. They paste the album address, press "Connect", and review each included card. On the Mac, a compatible HTTPS album can add named cards as members in the selected groups with one administrator sign-in at Send. A comparison alone leaves the list unchanged.
    System: the app reads the album name and members (`/api/import/info`). It matches cards to members by name and alias when exactly one member fits. It saves the choices on the Mac.
-5. Person: presses "Preview".
+4. Person: presses "Preview".
    System: Preview opens immediately with the named selection and a sample. The optional pet search can run alongside it. Choosing **Skip search** keeps the named selection. Only an administrator can release extra matches after Send. "Check this album" asks the album which selected photos this library already sent. No picture is sent.
-6. Person: presses "Send to album".
+5. Person: presses "Send to album".
    System: the app rechecks the library, the rules and the album's member list, asks `/api/uploads/status` for the limits (the album must report `enabled`, `indexReady` and `keepsOriginals` as true), and asks `/api/import/known` which photos the album has from this library already. For the rest it creates a batch of up to 300 photos, saves the batch on the Mac, and uploads the files one request each. Each file travels with its library ID, edit time, capture time and location.
-7. Album: receives each file, stores it, and puts it in a queue. A worker checks the files one at a time. See [checks the album runs](#checks-the-album-runs-on-each-file).
-8. When the album offers `backgroundImport`, the Mac sends the member choices for each batch to `/queue` and continues uploading. Once the server confirms the full file count, the Mac shows **Upload complete**. It is safe to close the app. Follow progress on the Mac or in the admin activity log. The server finishes accepted batches independently.
+6. Album: receives each file, stores it, and puts it in a queue. A worker checks the files one at a time. See [checks the album runs](#checks-the-album-runs-on-each-file).
+7. When the album offers `backgroundImport`, the Mac sends the member choices for each batch to `/queue` and continues uploading. Once the server confirms the full file count, the Mac shows **Upload complete**. It is safe to close the app. Follow progress on the Mac or in the admin activity log. The server finishes accepted batches independently.
    On the original protocol the app polls the batch once a second until no file is queued or processing, then calls finish with the member IDs of every received photo.
    Album: at finish it places every photo that passed into an event, settles the plain repeats, and marks photos that need a parent. See [how events are formed](#how-events-are-formed) and [what is held and what is published](#what-is-held-and-what-is-published).
-9. App: shows the totals: "Added", "Already handled by the album", "Waiting for a parent's look", "Not on this Mac", "Failed". It records a receipt on the Mac for each photo. "Open album" opens the album.
-10. Family: sees the new events in the album at once. The year list and the event cards show them.
-11. Parent: opens the admin page, "Sort imports", and decides about the held photos. See [review inbox](review-inbox.md).
+8. App: shows the totals: "Added", "Already handled by the album", "Waiting for a parent's look", "Not on this Mac", "Failed". It records a receipt on the Mac for each photo. "Open album" opens the album.
+9. Family: sees the new events in the album at once. The year list and the event cards show them.
+10. Parent: opens the admin page, "Sort imports", and decides about the held photos. See [review inbox](review-inbox.md).
 
 ```mermaid
 sequenceDiagram

@@ -52,7 +52,6 @@ extension Stage {
         switch self {
         case .start: previewText(rawValue, "Медіатека")
         case .people: previewText(rawValue, "Люди")
-        case .privacy: previewText(rawValue, "Приватність")
         case .rules: previewText(rawValue, "Правила")
         case .preview: previewText(rawValue, "Перегляд")
         case .result: previewText(rawValue, "Локальні копії")
@@ -79,7 +78,7 @@ struct WizardView: View {
             sidebar
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    Text(model.stage == .result ? (model.sending == nil ? previewText("LOCAL PREPARATION", "ЛОКАЛЬНА ПІДГОТОВКА") : previewText("ALBUM IMPORT", "ІМПОРТ ДО АЛЬБОМУ")) : previewText("STEP \(model.stage.number) OF 5", "КРОК \(model.stage.number) ІЗ 5"))
+                    Text(model.stage == .result ? (model.sending == nil ? previewText("LOCAL PREPARATION", "ЛОКАЛЬНА ПІДГОТОВКА") : previewText("ALBUM IMPORT", "ІМПОРТ ДО АЛЬБОМУ")) : previewText("STEP \(model.stage.number) OF \(Stage.steps.count)", "КРОК \(model.stage.number) ІЗ \(Stage.steps.count)"))
                         .tracking(1.7).font(.caption.bold()).foregroundStyle(rust)
                     Spacer()
                     if model.stage != .start {
@@ -122,7 +121,6 @@ struct WizardView: View {
                             ScrollView { VStack(alignment: .leading, spacing: 16) { folderSelection } }
                         } else if model.issues.isEmpty { people }
                         else { CardRepairView(model: model) }
-                    case .privacy: ScrollView { VStack(alignment: .leading, spacing: 16) { privacy } }
                     case .rules: ScrollViewReader { page in
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
@@ -208,7 +206,7 @@ struct WizardView: View {
             Label("Our Days", systemImage: "rectangle.stack.fill")
                 .font(.system(size: 24, weight: .semibold, design: .serif))
                 .padding(.bottom, 30)
-            ForEach(Stage.allCases.dropLast(), id: \.self) { item in
+            ForEach(Stage.steps, id: \.self) { item in
                 let current = item == model.stage
                 let complete = item.number < model.stage.number
                 HStack(spacing: 12) {
@@ -365,6 +363,7 @@ struct WizardView: View {
             }
         }
         recognitionOption
+        if !model.plainFolder { unnamedPeople }
     }
 
     private var people: some View {
@@ -395,6 +394,7 @@ struct WizardView: View {
                 if model.demo { Button(previewText("Select sample family", "Вибрати родину з прикладу")) { model.selectExamples() } }
                 Button(previewText("Refresh", "Оновити")) { Task { await model.refresh() } }
             }
+            if !model.demo || !model.refreshed { unnamedPeople }
             if model.participantCount < model.policy.minimum && model.policy.minimum > 1 && !model.wantsUnlabelled {
                 note(cardText("Choose another person or change the minimum in Rules.",
                               "Виберіть ще одну людину або змініть мінімум у правилах."), warning: true)
@@ -456,37 +456,18 @@ struct WizardView: View {
         }
     }
 
-    private var privacy: some View {
-        Group {
-            if model.plainFolder {
-                title(previewText("Check the folder before sending", "Перевірте папку перед надсиланням"),
-                      previewText("All subfolders are included. People exclusions from other libraries do not apply. Move anything you want to keep out to a different folder before continuing.",
-                                  "Вкладені папки також включено. Виключення людей з інших медіатек не діють. Заздалегідь відкладіть приватні файли в іншу папку."))
-                Toggle(previewText("I checked this folder and its subfolders", "Я перевірив папку й вкладені папки"),
-                       isOn: Binding(get: { model.needsNaming == false }, set: { model.needsNaming = $0 ? false : nil }))
-            } else {
-            title(previewText("Anyone else to keep out?", "Кого ще виключити?"),
-                  model.source?.takeout == nil ? previewText("Is someone you want to exclude still unnamed in Photos?", "У програмі «Фотографії» залишилися люди без імен, яких треба виключити?") :
-                  previewText("Does this export miss anyone you want to exclude?", "В експорті немає когось, кого слід виключити?"))
-            Picker(previewText("Unnamed people", "Люди без імен"), selection: $model.needsNaming) {
-                Text(previewText("No, continue with my choices", "Ні, продовжити з моїм вибором")).tag(Optional(false))
-                Text(previewText("Yes, I need to name someone first", "Так, спершу потрібно вказати ім’я")).tag(Optional(true))
-            }.pickerStyle(.radioGroup).labelsHidden()
-            if model.needsNaming == true {
-                note(model.source?.takeout != nil ? previewText("Name them in Google Photos and make a fresh export. Start over to choose it.",
-                    "Назвіть їх у Google Фото й створіть новий експорт. Почніть спочатку, щоб вибрати його.") :
-                     model.demo ? previewText("Try a refresh to add Taylor to the sample People list. Choose Keep out for the new card and continue.", "Оновіть список, щоб додати Тейлора в демоверсії. Виберіть «Виключити» на новій картці й продовжуйте.") :
-                     previewText("In Photos, open a picture of that person. Choose View → Show Face Names. Name the face and check the matches in People & Pets. Then refresh and mark the new card Keep out.", "Відкрийте знімок цієї людини в «Фотографіях». Виберіть «Перегляд → Показати імена облич». Додайте ім’я, перевірте збіги в «Люди й тварини», оновіть список і виберіть «Виключити»."))
-                Button(model.demo ? previewText("Simulate refresh with Taylor", "Додати Тейлора до прикладу") : previewText("Refresh and check People", "Оновити й перевірити людей")) {
-                    Task { await model.refresh() }
-                }
-            }
-            note(previewText("Missing or incorrect labels can let someone through. Check the cards before proceeding.",
-                             "Якщо мітка відсутня або неправильна, людина може потрапити в альбом. Перевірте картки."), warning: true)
-            Text(previewText("These rules apply only to this library. A second contributor may have a separate copy.", "Правила діють лише для цієї медіатеки. Інший учасник може мати окрему копію."))
-                .foregroundStyle(muted)
-            }
-        }
+    /// Not a question: who is kept out is chosen on this page, and this says what the page cannot know.
+    private var unnamedPeople: some View {
+        let missed = previewText("A person without a name may be missing from this list.", "Людини без імені може не бути в цьому списку.")
+        let how = model.demo
+            ? previewText("In Photos you would name them first. Press Refresh to see Taylor appear, then choose Keep out.",
+                          "У «Фотографіях» спершу треба було б додати ім’я. Натисніть «Оновити», щоб з’явилося ім’я Taylor, і виберіть «Виключити».")
+            : model.source?.takeout == nil
+            ? previewText("To keep somebody out, name them in Photos (View → Show Face Names), press Refresh and choose Keep out.",
+                          "Щоб виключити когось, додайте ім’я у «Фотографіях» («Перегляд → Показати імена облич»), натисніть «Оновити» й виберіть «Виключити».")
+            : previewText("To keep somebody out, name them in Google Photos, make a new export and start over with it.",
+                          "Щоб виключити когось, додайте ім’я в Google Фото, створіть новий експорт і почніть спочатку з ним.")
+        return Text(missed + " " + how).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
     }
 
     private var rules: some View {
@@ -590,7 +571,7 @@ struct WizardView: View {
             if model.mapped, let album = model.album, album.canCheckNames, let source = model.source,
                model.address.hasPrefix("https://"), !model.comparing {
                 Button(previewText("Check for changes…","Перевірити зміни…")) { model.checkingNames = true }
-                    .disabled(!model.mapped || !model.allowed || model.needsNaming != false)
+                    .disabled(!model.mapped || !model.allowed || !model.reviewed)
                     .disabled(model.history.unfinished)
                     .sheet(isPresented:$model.checkingNames, onDismiss: model.clearComparison) {
                         NameReviewSheet(source:source,history:model.history,album:album,
@@ -743,10 +724,10 @@ struct WizardView: View {
                 Button(model.stage == .rules && !model.choosingMedia ? previewText("Preview", "Попередній перегляд") : previewText("Continue", "Далі")) {
                     if model.choosingMedia { Task { await model.chooseMedia() }; return }
                     if model.stage == .rules { Task { await model.preview() }; return }
-                    model.stage = Stage.allCases[model.stage.number]
+                    model.leavePeople()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!model.canAdvance || (model.stage == .privacy && model.needsNaming != false))
+                .disabled(!model.canAdvance)
             }
         }.controlSize(.large)
     }

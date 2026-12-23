@@ -17,7 +17,7 @@ extension Wizard {
         guard choosingMedia, mediaImport, !busy else { return }
         choosingMedia = false
         if videoOnly {
-            needsNaming = false
+            reviewed = true
             stage = .rules
         } else if let fileSource, let source {
             await readExport(fileSource, at: source.package)
@@ -119,6 +119,12 @@ struct VideoRules: View {
                 Text(model.videoStep.note + (model.videoOnly || model.history.unfinished ? "" : " " + previewText(
                     "Until then, only photos can be sent.", "До того часу можна надіслати лише фото."))).id("video-note")
             }
+        }
+        if model.plainFolder && !model.videoOnly && !model.choosingMedia {
+            Text(previewText("All subfolders are included. People you keep out of other libraries are not left out here. Is something in it that should stay out? Move it to another folder and start over.",
+                             "Вкладені папки також включено. Люди, яких ви виключили в інших медіатеках, тут не виключаються. Якщо щось не має потрапити в альбом, перемістіть це в іншу папку й почніть спочатку."))
+            Toggle(previewText("I checked this folder and its subfolders", "Я перевірив папку й вкладені папки"), isOn: $model.reviewed)
+                .id("folder-check")
         }
     }
 }
