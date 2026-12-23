@@ -417,6 +417,7 @@ def run_service_drill(from_tag):
                     'X-Upload-Id': cid,
                     'X-File-Name': urllib.parse.quote(fname),
                 },
+                expected=(200, 202),
             )
             finish_photos.append({'id': cid, 'members': ['ivy'], 'pet': False})
         deadline = time.monotonic() + 60
@@ -461,7 +462,7 @@ def run_service_drill(from_tag):
         os.chown(backup_dir, info.pw_uid, info.pw_gid)
         client.json('/api/admin/backup', {'folder': str(backup_dir)})
         with contextlib.suppress(RuntimeError):
-            client.json('/api/admin/backup/run', {})
+            client.json('/api/admin/backup/run', {}, expected=(200, 202))
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             bstat = client.json('/api/admin/backup')
