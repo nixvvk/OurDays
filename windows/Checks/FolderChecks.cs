@@ -58,6 +58,7 @@ static class FolderChecks
         Check(Find("bad.jpg").Data.Status == Match.Invalid && Find(Path.Combine("nested", "a.jpg")).Data.Status == Match.Missing,
             "do not borrow a different folder's metadata");
         Check(!library.Counts().Contains("Sky") && !library.Counts().Contains("jpg") && !library.Counts().Contains(root.Name), "counts only");
+        CheckCounts(library);
 
         var handler = new Simulated();
         using var client = new AlbumClient(handler);
@@ -334,6 +335,7 @@ static class FolderChecks
             Check(zipLib.Photos.All(p => !p.Relative.Contains("hidden", StringComparison.OrdinalIgnoreCase) && !p.Relative.Contains(".secret", StringComparison.OrdinalIgnoreCase)),
                 "M1b-W: dot-hidden and ZIP-hidden entries never enter Library.Photos");
             Check(zipLib.Counts().Contains("Archived (skipped by default)   2"), "M1b-W: Counts reports archived skipped by default");
+            CheckCounts(zipLib);
 
             var server = new ResumeSimulated { AlbumId = "alb-m1b", Generation = 1L };
             using var client = new AlbumClient(server, retryDelay: TimeSpan.FromMilliseconds(5));

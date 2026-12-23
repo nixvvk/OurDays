@@ -834,46 +834,53 @@ public sealed record Library(
         return (result, duplicateCount, conflicts.ToArray(), hashFailed);
     }
 
-    public string Counts()
+    public string Counts(bool ukrainian = false)
     {
-        string kind = VideosOnly ? "Videos" : "Photos";
-        var output = new StringBuilder().AppendLine($"{kind} found   {Photos.Count}").AppendLine($"Files or folders skipped   {Skipped}");
-        if (VideoFiles > 0) output.AppendLine($"Video files (you can choose them after connecting)   {VideoFiles}");
+        string kind = ukrainian ? VideosOnly ? "Відео" : "Фото" : VideosOnly ? "Videos" : "Photos";
+        var output = new StringBuilder();
+        void Line(string english, string translated, object value) => output.AppendLine($"{(ukrainian ? translated : english)}   {value}");
+        Line($"{kind} found", VideosOnly ? "Знайдено відео" : "Знайдено фото", Photos.Count);
+        Line("Files or folders skipped", "Пропущено файлів або папок", Skipped);
+        if (VideoFiles > 0) Line("Video files (you can choose them after connecting)", "Відеофайли (їх можна вибрати після під’єднання)", VideoFiles);
         if (OtherFormats.Of(OtherVideos, data => data.Trashed == true) is { Count: > 0 } other)
-            output.AppendLine($"Videos in a format that the album does not take yet   {other.Count} ({other.Names})");
-        if (LivePhotoParts > 0) output.AppendLine($"Moving parts of Live Photos (not sent)   {LivePhotoParts}");
+            Line("Videos in a format that the album does not take yet", "Відео у форматі, якого альбом ще не приймає", $"{other.Count} ({other.Names})");
+        if (LivePhotoParts > 0) Line("Moving parts of Live Photos (not sent)", "Рухомі частини Live Photos (не надсилаються)", LivePhotoParts);
         if (IsTakeout)
         {
-            foreach (var status in new[] { Match.Matched, Match.Missing, Match.Ambiguous, Match.Invalid })
-                output.AppendLine($"{status} sidecars   {Photos.Count(p => p.Data.Status == status)}");
-            output.AppendLine($"{kind} with labels   {Photos.Count(p => p.Data.People.Length > 0)}");
-            output.AppendLine($"{kind} with sidecar dates   {Photos.Count(p => p.Data.TakenAt != null)}");
-            output.AppendLine($"{kind} with sidecar locations   {Photos.Count(p => p.Data.Location != null)}");
+            foreach (var (status, translated) in new[]
+            {
+                (Match.Matched, "Файли даних Google, які підійшли"), (Match.Missing, "Без файлу даних Google"),
+                (Match.Ambiguous, "Неоднозначні файли даних Google"), (Match.Invalid, "Нечитабельні файли даних Google")
+            })
+                Line($"{status} sidecars", translated, Photos.Count(p => p.Data.Status == status));
+            Line($"{kind} with labels", $"{kind} з підписами", Photos.Count(p => p.Data.People.Length > 0));
+            Line($"{kind} with sidecar dates", $"{kind} з датою від Google", Photos.Count(p => p.Data.TakenAt != null));
+            Line($"{kind} with sidecar locations", $"{kind} з місцем від Google", Photos.Count(p => p.Data.Location != null));
             int trashed = Photos.Count(p => p.Data.Trashed == true);
             int archived = Photos.Count(p => p.Data.Archived == true);
             int favorited = Photos.Count(p => p.Data.Favorited == true);
-            if (trashed > 0) output.AppendLine($"In trash (not sent)   {trashed}");
-            if (archived > 0) output.AppendLine($"Archived (skipped by default)   {archived}");
-            if (favorited > 0) output.AppendLine($"Favourites   {favorited}");
-            if (MissingParts is { Length: > 0 })
-                output.AppendLine($"Missing archive parts   {string.Join(", ", MissingParts)}");
+            if (trashed > 0) Line("In trash (not sent)", "У кошику (не надсилаються)", trashed);
+            if (archived > 0) Line("Archived (skipped by default)", "В архіві Google Photos (зазвичай пропускаються)", archived);
+            if (favorited > 0) Line("Favourites", "Улюблені", favorited);
+            if (MissingParts is { Length: > 0 }) Line("Missing archive parts", "Бракує частин архіву", string.Join(", ", MissingParts));
             if (CorruptEntries > 0)
             {
                 string partsNote = UnreadableParts is { Length: > 0 } ? $" ({string.Join(", ", UnreadableParts)})" : "";
-                output.AppendLine($"Unreadable archive entries   {CorruptEntries}{partsNote}");
+                Line("Unreadable archive entries", "Нечитабельні файли в архіві", $"{CorruptEntries}{partsNote}");
             }
             if (LoosePhotosIgnored > 0)
-                output.AppendLine($"Loose photos in folder (not part of Takeout ZIPs; import separately if needed)   {LoosePhotosIgnored}");
-            if (OtherZipsIgnored > 0)
-                output.AppendLine($"Other .zip files were not opened   {OtherZipsIgnored}");
+                Line("Loose photos in folder (not part of Takeout ZIPs; import separately if needed)",
+                    "Окремі фото в папці (не з архівів Takeout; за потреби імпортуйте їх окремо)", LoosePhotosIgnored);
+            if (OtherZipsIgnored > 0) Line("Other .zip files were not opened", "Інші файли .zip, яких програма не відкривала", OtherZipsIgnored);
             if (CopiesNotRead > 0)
-                output.AppendLine($"Folders or files that could not be read (nothing is sent until they are)   {CopiesNotRead}");
+                Line("Folders or files that could not be read (nothing is sent until they are)",
+                    "Папки або файли, які не вдалося прочитати (доки їх не прочитано, нічого не надсилається)", CopiesNotRead);
             if (OtherProductsNotRead > 0)
-                output.AppendLine($"Other Google products not read (photos and JSON files outside Google Photos)   {OtherProductsNotRead}");
-            if (DuplicateCount > 0)
-                output.AppendLine($"Exact duplicates merged   {DuplicateCount}");
+                Line("Other Google products not read (photos and JSON files outside Google Photos)",
+                    "Дані інших продуктів Google, яких програма не читала (фото й файли JSON поза Google Photos)", OtherProductsNotRead);
+            if (DuplicateCount > 0) Line("Exact duplicates merged", "Об’єднано точних дублікатів", DuplicateCount);
             if (DuplicateConflicts is { Length: > 0 })
-                output.AppendLine($"Duplicate metadata conflicts (strictest rule kept)   {DuplicateConflicts.Length}");
+                Line("Duplicate metadata conflicts (strictest rule kept)", "Дублікати з різними даними (діє найсуворіше правило)", DuplicateConflicts.Length);
         }
         return output.ToString();
     }

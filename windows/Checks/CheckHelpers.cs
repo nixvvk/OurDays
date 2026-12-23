@@ -15,6 +15,18 @@ static class CheckHelpers
         if (!success) throw new Exception(description);
     }
 
+    // The report of a scan says the same in both languages: the same lines with the same numbers and names, all translated.
+    internal static void CheckCounts(Library library)
+    {
+        string[] english = library.Counts().TrimEnd().Split(Environment.NewLine), ukrainian = library.Counts(ukrainian: true).TrimEnd().Split(Environment.NewLine);
+        Check(english.Length == ukrainian.Length, $"the counts have {english.Length} lines in English and {ukrainian.Length} in Ukrainian");
+        foreach (var (line, translated) in english.Zip(ukrainian))
+        {
+            string[] words = line.Split("   ", 2), other = translated.Split("   ", 2);
+            Check(words[1] == other[1] && words[0] != other[0] && other[0].Any(c => c is >= 'А' and <= 'я'), $"the count '{line}' in Ukrainian: '{translated}'");
+        }
+    }
+
     internal static async Task Refused(Func<Task> action, string message)
     {
         try { await action(); }

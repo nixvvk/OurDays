@@ -192,6 +192,7 @@ static class TakeoutChecks
             "missing part 002 detected in incomplete export");
         Check(incLib.CorruptEntries >= 1 && incLib.Counts().Contains("takeout-inc-004.zip"),
             "corrupt part filename named in Counts()");
+        CheckCounts(incLib);
         Check(incLib.Photos.Single(p => p.Relative.EndsWith("xx2.jpg", StringComparison.OrdinalIgnoreCase)).Data.Status == Match.Ambiguous,
             "truncated sidecar becomes Ambiguous when a ZIP part is missing");
         Check(incLib.Photos.Single(p => p.Relative.EndsWith("Title.jpg", StringComparison.OrdinalIgnoreCase)).Data.Status == Match.Ambiguous,
@@ -216,6 +217,7 @@ static class TakeoutChecks
             "takeout-*.zip is read even when a stray loose photo exists, and unrelated other-backup.zip is ignored");
         Check(mixLib.LoosePhotosIgnored == 1 && mixLib.Counts().Contains("Loose photos in folder"),
             "stray loose photo count is reported separately");
+        CheckCounts(mixLib);
         // Sidecar memory cap check.
         await Refused(() => { Library.ScanArchives(mixLib.ArchivePaths!, default, null, mixDir, maxTotalSidecarBytes: 10); return Task.CompletedTask; },
             "sidecar memory cap throws clear ImportProblem");
@@ -480,6 +482,7 @@ static class TakeoutChecks
                 $"{where}: a broken JSON file of another Google product is not reported as unreadable");
             Check(lib.OtherProductsNotRead == 3 && lib.Counts().Contains("Other Google products not read"),
                 $"{where}: expected 3 files of other Google products not read, got {lib.OtherProductsNotRead}");
+            CheckCounts(lib);
         }
 
         var t = new DateTimeOffset(2024, 3, 9, 12, 0, 0, TimeSpan.Zero);
@@ -649,6 +652,7 @@ static class TakeoutChecks
             {
                 var hiddenLib = Library.Scan(hidden, takeout: true);
                 Check(hiddenLib.CopiesNotRead >= 1 && hiddenLib.Counts().Contains("could not be read"), "W5: the hidden year folder is counted as not read");
+                CheckCounts(hiddenLib);
                 await ExpectNothingSent(hiddenLib, "W5 hidden year folder");
 
                 // A folder hidden after the scan stops the send.

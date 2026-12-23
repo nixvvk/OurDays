@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The Windows app shows its counts in Ukrainian
+
+- The counts of a scan on the second page of the Windows app are in Ukrainian when the window is.
+
 ## 2026-12-23 — The Windows app has a demo
 
 - "Try the demo" on the first page of the Windows app goes through a whole import with an invented family and drawn photos. It needs no album and no photos.

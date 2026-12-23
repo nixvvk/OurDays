@@ -228,7 +228,7 @@ public partial class MainWindow : Window
                 Heading.Text = Strings.T($"{library!.Photos.Count:N0} photos found", $"Знайдено фото: {library!.Photos.Count:N0}");
                 Hint.Text = Strings.T("This report stays local. You can stop here or connect to a family album.",
                     "Цей звіт залишається на комп’ютері. Тут можна зупинитися або під’єднатися до сімейного альбому.");
-                Report.Text = library.Counts();
+                Report.Text = library.Counts(IsUkrainian);
                 LocalStatus.Text = TextForPreview("Previous imports", "Попередні імпорти") + "  ·  " + UncheckedStatus;
                 bool incomplete = NeedsIncompleteArchiveOptIn(library);
                 MissingPartsPanel.Visibility = incomplete ? Visibility.Visible : Visibility.Collapsed;
