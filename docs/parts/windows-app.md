@@ -13,6 +13,7 @@ The Windows app is a window with five steps. It scans a folder on the PC — eit
 
 ## What it does
 
+- Shows the whole import with invented photos ("Try the demo"), for a family that has no album yet. See [The demo](#the-demo).
 - Scans a local folder and its subfolders for photos, or reads multi-part `takeout-*.zip` archives directly without unpacking them to disk. For a Takeout export it pairs each photo with its JSON sidecar across all archive parts and honours `trashed` (skipped), `archived` (**skipped by default** via `Selection.IncludeArchived = false`; turn on **Include archived Google Photos** to include them), and `favorited` (kept as ordinary photos; album favourites stay separate).
 - Shows counts and local previews. "Copy counts only" puts totals on the clipboard. A person can stop here without any album.
 - Connects to the album, reads its name, members (including an empty member list on a fresh album) and limits, and over HTTPS (`createMembers: true`) lets an administrator add new family members or pets directly inside the app.
@@ -40,7 +41,7 @@ Every function of the [Mac app](mac-app.md) and where the Windows app stands:
 | Read Apple Photos People index & PhotoKit library | Not needed | Windows imports extracted Google Takeout exports and local photo folders instead of Apple Photos. |
 | Choose a specific System Photo Library package / iCloud download toggle | Not needed | Windows scans local folders directly and skips offline cloud placeholders. |
 | Library check (`--library-check`) & copy/save counts | Has | Step 2 shows counts and "Copy counts only" without contacting an album. |
-| Demo mode (`--demo` / `--verify-demo`) | Has (P4) | Automated WPF window UI check (`--verify-ui`, driven by `windows/Checks` on GitHub's Windows runner and `windows/check_ui.py` against a live disposable album): walks all 5 steps, closes mid-import once, clicks "Resume import", and verifies a repeat run sends nothing again. |
+| Demo without photos or an album ("Try the demo") | Has | See [The demo](#the-demo). The Mac app starts it with `--demo` too, the Windows app only from the first page. |
 | People rules: Include / Only together with others / No rule / Keep out (Keep out vetoes whole photo) | Has (W1) | Takeout labels map to Include / Only together with others / No rule / Keep out; manual folder tagging applies the same "Only together with others" check, counting distinct members including named pets, and warns if a single person is set to "Only together with others". |
 | Unnamed face group review & Vision dog/cat detection (`pet: true`) | Not needed | Windows has no local face/animal vision index; named pets can be tagged as album members. |
 | Privacy confirmation step ("unnamed people check") | Has (adapted) | Step 3 warns about missing/incorrect labels and Step 1 reminds to check private pictures yourself. |
@@ -185,6 +186,15 @@ Videos without names wait in the album under "Videos to check", where an adminis
 - **Sending.** `AskVideos` asks whether the album takes videos now, or why not. `SendVideos` sends one video at a time in pieces of at most 8 MB, each video in a batch of its own. A video from a ZIP part is unpacked to a temporary file first, when the PC has the space. Nothing holds a whole video in memory.
 - **Interruptions.** When the connection is lost, the app waits 5, 10, 20, 40 and then 60 seconds between tries, without an end. The place of a transfer is kept in a file `videos-*.json` beside the other import state, without the names of files. So a transfer goes on also after the app was closed. When the album has no more space, the app stops, shows the album's sentence and keeps the place.
 
+### The demo
+
+"Try the demo" on the first page opens the same window a second time with an invented library and an invented album, and hides the first one until the demo is closed. The five steps, the rules and the review page are the real ones. A sign on every page says that it is a demo, gives one hint for that page, and closes it.
+
+- **Photos and people.** 28 drawn photos of the sample family of the Mac app. Mia, Alex, Sam and Leo are in the album, the other four people are not. "Google Photos Takeout" gives photos with names, an archived one and one in the trash. "Photo folder on this PC" gives photos without names. No folder is opened.
+- **Nothing is sent.** The network of that window is replaced by one that refuses every request, and the last step only counts. The check of the album and "Open album" are not shown.
+- **Nothing is written.** Choices are not saved, and no import key is made. A saved import is not shown and does not change.
+- Videos are not part of the demo.
+
 ### Pause and resume
 
 - "Stop" cancels the running scan, connect or send. A connection loss or closing the app leaves the last saved batch checkpoint on disk.
@@ -261,8 +271,10 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | `windows/Desktop/Review.cs` | Label list, review cards, tagging, zones, thumbnails |
 | `windows/Desktop/Rules.cs` | "Included people per photo" and the report of photos left out |
 | `windows/Desktop/Videos.cs` | "What to import", the video preview, progress and result |
+| `windows/Desktop/Demo.cs`, `DemoPictures.cs`, `DemoWindow.cs` | The demo: its library, album and simulated import, its drawn photos, and what the window shows differently |
 | `windows/Desktop/Strings.cs` | Full English and Ukrainian window strings and error/progress translations |
 | `windows/Desktop/UiSelfCheck.cs` | Automated WPF UI verification mode (`--verify-ui`) driving real controls via `ButtonAutomationPeer` |
+| `windows/Desktop/UiDemoCheck.cs`, `windows/Checks/DemoUiCheck.cs` | The window check of the demo |
 | `windows/Checks/DesktopUiCheck.cs` | Launches real `OurDays.exe` against a loopback album on Windows: all 5 steps, mid-import close, resume, repeat and Ukrainian UI |
 | `windows/check_ui.py` | Launches real `OurDays.exe` against a disposable real album service on Windows and verifies counts, dates, people and repeat import |
 
@@ -274,6 +286,7 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | `windows/Checks/MinimumChecks.cs` | runs with `windows/Checks` | "At least two": labels, tags, photos without names, saved state, batches and videos after a change of the rule |
 | `windows/Checks/VideoChecks.cs` | runs with `windows/Checks` | Videos: length and camera day, damaged files, folders and Takeout in ZIP parts, pieces, lost answers, going on after a stop, refusals, the background queue |
 | `windows/Checks/VideoChoiceChecks.cs` | runs with `windows/Checks` | "What to import": rules and labels, ten minutes, preview, photos before videos, going on after a stop. `DesktopUiCheck.cs` walks the real window through it on Windows |
+| `windows/Checks/DemoUiCheck.cs` | runs with `windows/Checks`, on Windows only | The demo with both sources in English and Ukrainian, beside a saved import: no request, no connection to the album, no new or changed file in the settings folders |
 | `windows/check_service.py` | `python3 windows/check_service.py` | Both sources against a disposable real album on loopback: photos (originals, dates, tags, repeat) and Google Takeout videos with real FFmpeg (included event placement, kept-out veto, Videos to check, mid-video stop/resume, and repeat sending nothing); runs in the `windows` job of `.github/workflows/importers.yml` |
 | `windows/check_ui.py` | `python windows/check_ui.py` (on Windows) | Real WPF desktop window end-to-end against a disposable real album service: all 5 steps, mid-import window close, Resume import, final counts/people, and repeat run sending nothing again |
 | `album/test_import.py` | `python3 -m unittest test_import` in `album/` | The album side of each request |
