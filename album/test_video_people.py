@@ -54,9 +54,9 @@ class Review(VideoAlbum):
             process = launch.return_value.__enter__.return_value
             process.wait.return_value = 0
             reader.child('video_tracks', seconds=7200)
-            process.wait.assert_called_with(timeout=14520)
+            process.wait.assert_called_with(timeout=72480)
             reader.child('video_tracks', seconds=10)
-            process.wait.assert_called_with(timeout=480)
+            process.wait.assert_called_with(timeout=580)
             reader.child('plan')
             process.wait.assert_called_with(timeout=480)
             process.wait.return_value = 3

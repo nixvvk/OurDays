@@ -66,12 +66,12 @@ Numbers measured in [Speed measurements](../reference/speed.md) on a fast Mac (A
 
 | One minute of video | Original size | Copy for watching | Check of its pictures | Looking for faces |
 | --- | --- | --- | --- | --- |
-| 1080p | 78 MB | 22 s to 28 s | 15 s to 20 s | 7 s to 10 s |
-| 4K | 299 MB | 55 s to 69 s | 16 s to 19 s | 8 s to 10 s |
+| 1080p | 78 MB | 14 s to 16 s | 14 s to 20 s | 5 s to 10 s |
+| 4K | 299 MB | 23 s to 27 s | 14 s to 19 s | 8 s to 10 s |
 
-Largest memory used (one video at a time): 370 to 385 MB for FFmpeg (with 4K), 355 to 415 MB for the face reader, and about 1,400 MB for the album with every program it starts.
+Largest memory used (one video at a time): 370 to 385 MB for FFmpeg (with 4K), 355 to 415 MB for the face reader, and about 1,400 MB for the album with every program it starts, or 2,100 MB while it also checks photos.
 
-**Nobody has measured a small computer.** A smaller home server has a slower processor and disk and will take longer; how much longer is unknown. A real video can also take longer or shorter, and a crowd takes longer to scan for faces. The album keeps both the original and the copy for watching, so check the free space shown in the import app and under **Admin → Is everything ready?**.
+**On a slow computer, a minute of video can take several minutes, and you can go on using the album meanwhile.** On the slower cores of the same Mac, one minute took 1 to 2.5 minutes in 1080p and up to 3.5 minutes in 4K, and new photos arrived only a little later. An old laptop or a small server can take several times longer than that; nobody has measured one yet. A real video can also take longer or shorter, and a crowd takes longer to scan for faces. The album keeps both the original and the copy for watching, so check the free space shown in the import app and under **Admin → Is everything ready?**.
 
 ## 5. Videos to check
 
@@ -112,4 +112,4 @@ Open **Admin → People & pets** and choose **Faces in videos**. Repeat appearan
 - **Mac app:** Apple Photos people labels do not filter videos, **Local copies** and **Library check** cover photos only, and a video edited in Photos after import is not sent again.
 - **Windows app:** manual tagging in a plain folder works for photos only, and an unfinished photo import must finish before you can choose videos.
 - **HDR colours without `zscale`:** if FFmpeg lacks HDR filters, HDR videos play with paler colours.
-- **Small home servers:** video speed has not been measured on a small computer yet.
+- **Small home servers:** video speed has been measured only on the slower cores of a new Mac, not on a real small computer.

@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — A slow computer has enough time for videos and for pages of text
+
+- **What:** The album waits longer before it gives up on a check. Looking for faces in a one-hour video may take 10 hours, reading the text of one photo 5 minutes. Three other limits are longer as a precaution. `check-videos.py --slow` measures videos on the slower cores of a Mac.
+- **Why:** On a computer four times slower than those cores, a good video or a photo of small print would have looked broken.
+- **Checked:** The album tests, four of them new, and two whole runs of the measurement with invented films. One minute of 1080p takes 1.5 to 2.5 minutes there, one of 4K 2.5 to 3.5 minutes. **Not checked:** a real small computer, an old disk, little memory, a crowd in a video, Windows.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-23 — One clear way to install the album in the docs
 
 - **What:** One table says what a family needs before the start, and the other pages link to it. A second table says which settings can wait for the Admin page. New: what to do when the computer has only one disk. The advice to write an own startup job is gone, because the installer does it.

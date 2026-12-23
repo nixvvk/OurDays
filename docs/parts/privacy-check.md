@@ -117,7 +117,7 @@ The admin section "Privacy check" lists proposals from the table `review_items` 
 |---|---|
 | No `OURDAYS_PRIVACY_DIR` / `OURDAYS_PRIVACY_STATE` and no `privacy/` directory, gate never activated | Gate off. `privacyGate` is false. Uploads follow the earlier rules, with no privacy verdict. |
 | Provisioned reader or `privacy/` directory existed once, now missing, or Python or model files missing | Gate stays on. The worker cannot start, so `check` returns `unavailable`. The picture is held. |
-| Worker crashes, times out (30 s), returns an unknown reply or fails to decode the picture | `check` returns `unavailable` after the child is stopped. The next picture starts a new worker. The picture is held. |
+| Worker crashes, times out (30 s, or 120 s for the first picture of a worker), returns an unknown reply or fails to decode the picture | `check` returns `unavailable` after the child is stopped. The next picture starts a new worker. The picture is held. |
 | File is empty or larger than 40 MiB | `unavailable`, held. |
 | Worker replaced or repaired | Future checks use it. Held pictures stay held until an administrator decides. Nothing is re-checked automatically. |
 
@@ -129,7 +129,7 @@ The admin page shows the kind of hold: `unavailable` pictures are marked so the 
 |---|---|---|
 | Classify a picture | `hosting/screening.py`, `admission` | Uses the validated scores for separate privacy and document decisions. |
 | `--verify`, `--self-test` | `privacy_worker.py main` | Checks files and a synthetic run. |
-| Check an upload | `PrivacyGate.check` | Sends one JPEG, waits at most 30 s, never raises. |
+| Check an upload | `PrivacyGate.check` | Sends one JPEG, waits at most 30 s (120 s when it has to start the worker), never raises. |
 | Hold and place | `UploadStore.process_one`, `_place_held` | Sets status and `privacy`. |
 | "Sort imports" list | `GET /api/admin/held`, `Admin.held_list` | Shows held photos by category. |
 | Release one photo | `POST /api/admin/held/add` | Needs `privacyChecked: true` and an administrator. |
@@ -150,7 +150,7 @@ The admin page shows the kind of hold: `unavailable` pictures are marked so the 
 ## Limits
 
 - Cross-platform on macOS, Linux and Windows with **64-bit CPython 3.12+** (use CPython 3.12 where prebuilt `onnxruntime` wheels are not yet published for newer Python versions such as 3.15).
-- One picture at a time per worker. Each check is limited to 30 seconds.
+- One picture at a time per worker. Each check is limited to 30 seconds, and the first of a worker to 120, because the models load then.
 - The model can flag ordinary swimwear and miss private moments. A person must look at holds.
 - It reads the album-sized "full" copy (up to 2000 pixels), not the original.
 - Existing uploads made before activation are not screened by it.
