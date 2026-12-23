@@ -133,6 +133,7 @@ public struct Policy: Codable, Sendable, Equatable {
     }
     public var startDate: Date?
     public var endDate: Date?
+    var ownDates: DateRange?                   // the person's own range while the app proposes one, see LastImport.swift
     public var media: MediaChoice?
     public var longVideos: Bool?
     public var leftOutApps: Set<String>?        // videos from these apps stay out; `VideoApp.unknown` for the ones without one

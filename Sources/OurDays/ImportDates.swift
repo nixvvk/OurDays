@@ -9,15 +9,16 @@ struct ImportDates: View {
     @ObservedObject var model: Wizard
 
     var body: some View {
-        let suggestion = model.album?.suggestedStart(history: model.history)
+        let proposed = model.proposedStart
+        let suggestion = proposed == nil ? model.album?.suggestedStart(history: model.history) : nil
         let calendar = Calendar.current
         let date = Binding<Date>(
-            get: { model.policy.startDate ?? suggestion ?? calendar.startOfDay(for: Date()) },
-            set: { model.policy.startDate = calendar.startOfDay(for: $0) })
+            get: { model.policy.startDate ?? proposed ?? suggestion ?? calendar.startOfDay(for: Date()) },
+            set: { model.chooseDates(start: calendar.startOfDay(for: $0), end: model.policy.endDate) })
         VStack(alignment: .leading, spacing: 8) {
             Picker(datesText("Date range", "Період"), selection: Binding(
                 get: { model.policy.startDate != nil },
-                set: { model.policy.startDate = $0 ? date.wrappedValue : nil })) {
+                set: { model.chooseDates(start: $0 ? date.wrappedValue : nil, end: model.policy.endDate) })) {
                 Text(datesText("Everything", "Усі дати")).tag(false)
                 Text(datesText("Since a date", "Від дати")).tag(true)
             }.pickerStyle(.segmented).frame(maxWidth: 430)
@@ -34,13 +35,14 @@ struct ImportDates: View {
                                  "Раніші фото та фото без дати знімання буде пропущено."))
                     .foregroundStyle(.secondary)
             }
+            ForEach(model.dateNotes, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
             Toggle(datesText("End on a date", "До дати включно"), isOn: Binding(
                 get: { model.policy.endDate != nil },
-                set: { model.policy.endDate = $0 ? Date() : nil }))
+                set: { model.chooseDates(start: model.policy.startDate, end: $0 ? Date() : nil) }))
             if model.policy.endDate != nil {
                 DatePicker(datesText("Taken through", "Знято до включно"), selection: Binding(
                     get: { model.policy.endDate ?? Date() },
-                    set: { model.policy.endDate = calendar.startOfDay(for: $0) }), displayedComponents: .date)
+                    set: { model.chooseDates(start: model.policy.startDate, end: calendar.startOfDay(for: $0)) }), displayedComponents: .date)
             }
             if let suggestion, model.policy.startDate != suggestion {
                 let day = suggestion.formatted(date: .abbreviated, time: .omitted)

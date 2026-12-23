@@ -3,7 +3,7 @@ title: Importing again
 summary: What happens when a library is imported a second time, from another computer, by another family member with the same photos, or after an interrupted import, and exactly how "already in the album" is decided.
 type: flow
 audience: [family, developer, agent]
-sources: [Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/Selection.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Send.swift, windows/Import/AlbumClient.cs, windows/Import/Library.cs, windows/Desktop/MainWindow.xaml.cs, album/hosting/uploads.py, album/hosting/shared_edits.py, album/IMPORT.md, album/test_import.py, demo/test_reconnect.py, windows/README.md, docs/Import.md]
+sources: [Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/LastImport.swift, Sources/OurDays/LastImport.swift, Fixtures/LastImport.json, Sources/OurDays/Wizard.swift, Sources/OurDays/Send.swift, windows/Import/AlbumClient.cs, windows/Import/Library.cs, windows/Desktop/MainWindow.xaml.cs, album/hosting/uploads.py, album/hosting/shared_edits.py, album/IMPORT.md, album/test_import.py, demo/test_reconnect.py, windows/README.md, docs/Import.md]
 verified: 002d856
 ---
 
@@ -126,6 +126,19 @@ A drawn demonstration is in `demo/test_reconnect.py`: a replacement library ID g
 On a new Mac or Windows PC, connect and check the start-date filter before sending. With no receipts or pending transfer, both apps can suggest starting 30 days before the album's newest visible photo. **Since a date** / **Only photos taken on or after** includes that day. Earlier photos and photos without dates stay out. Older servers may give no suggestion. You can still choose a day yourself or turn the filter off.
 
 Open **Selected by year** in Preview to check the scope. Choose **Everything** if you also want older pictures that may be missing. The suggestion cannot tell which individual photos the album has.
+
+### Where the next import begins
+
+The Mac app keeps the day of the last import, so that nobody has to look for it. The next time, **Since a date** is already set to that day. The day itself is included, because photos can be added to it later. The album still sorts out what it has.
+
+- **The day** is when the app read the library, not when sending ended. If the import had an earlier end date, that date counts. In a Google Photos Takeout or a folder the newest photo or video counts, because what was taken after the export was made is not in it.
+- **Photos and videos have a day each.** For **Photos and videos** the earlier one counts. If one of them was never imported, the app proposes nothing and shows the range that you chose before.
+- **The day stays where it was** when the import was stopped, when a photo or video failed, or when one was only in iCloud. It also stays when the import began later than the kept day, because the days between were never looked at. An import of an old year does not move it back.
+- **Every album has days of its own**, for each library or folder. After the album was restored from an older backup nothing is known.
+- **More people than last time?** A second line says that their older photos need **Everything**. For videos there is no such line, because name rules do not filter them.
+- **History from an older version of the app** has no such day. Then the app uses the latest edit or capture date among the photos it sent, unless something failed.
+
+The days stay on this computer, in the history of the import app. The album does not get them.
 
 ### Another family member with the same photos
 

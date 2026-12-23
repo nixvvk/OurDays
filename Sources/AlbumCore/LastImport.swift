@@ -28,9 +28,10 @@ public struct ImportRun: Codable, Equatable, Sendable {
     var photosLeftOut: Int?
     var videosLeftOut: Bool
 
-    public init(read: String, newest: String? = nil, export: Bool = false, start: String? = nil, end: String? = nil,
+    public init(read: String?, newest: String? = nil, export: Bool = false, start: String? = nil, end: String? = nil,
                 media: MediaChoice, rules: [String: Rule] = [:], videosLeftOut: Bool = false) {
-        let known = export ? newest.map { min($0, read) } : read
+        // A newest day after the day of reading comes from a camera with a wrong clock and says nothing.
+        let known = read.flatMap { read in export ? newest.flatMap { $0 <= read ? $0 : nil } : read }
         reach = known.map { min($0, end ?? $0) }
         self.start = start
         self.end = end
@@ -97,6 +98,26 @@ public struct ImportDays: Codable, Equatable, Sendable {
             }
         }
         return Set(rules.keys).union(now.keys).contains { rank(now[$0]) > rank(rules[$0]) }
+    }
+}
+
+public struct DateRange: Codable, Equatable, Sendable {
+    let start, end: Date?
+}
+
+extension Policy {
+    /// Begin at the day of the last import. The range that the person chose is kept beside it and comes back when there is no such day.
+    public mutating func propose(_ day: Date?) {
+        let own = ownDates ?? DateRange(start: startDate, end: endDate)
+        startDate = day ?? own.start
+        endDate = day == nil ? own.end : nil
+        ownDates = day == nil ? nil : own
+    }
+
+    public mutating func chooseDates(start: Date?, end: Date?) {
+        startDate = start
+        endDate = end
+        ownDates = nil
     }
 }
 
