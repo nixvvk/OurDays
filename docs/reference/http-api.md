@@ -82,7 +82,7 @@ Every request, `GET` or `POST`, is checked first by `Handler.allowed`.
 
 ### Sign-in cookie
 
-- `POST /api/admin/login` sets `album_admin=<token>` with `Path=/api/admin/`, `HttpOnly`, `SameSite=Strict` and `Max-Age=43200` (12 hours). `Secure` is added when the album serves HTTPS or the request has `X-Forwarded-Proto: https`.
+- `POST /api/admin/login` and `POST /api/admin/setup` set a per-album cookie `album_admin_<port>=<token>` (or `album_admin_<port>_<id>=<token>` using the first 8 hex characters of `albumId` when uploads are enabled) with `Path=/api/admin/`, `HttpOnly`, `SameSite=Strict` and `Max-Age=43200` (12 hours), so two albums on the same host do not sign each other out. For compatibility with import apps up to Preview 4.4, the same response also sets `album_admin=<token>`; each album reads its own cookie first, and `POST /api/admin/logout` clears `album_admin` only when it holds the token of the ending session. `Secure` is added when the album serves HTTPS or the request has `X-Forwarded-Proto: https`.
 - The token is random (32 bytes). The service keeps only its SHA-256 hash. A named sign-in goes on after a restart, until its 12 hours are over ([the sign-ins file](data-model.md)). A sign-in with the shared setup password is kept in memory only and ends with a restart.
 - The cookie is sent only to paths under `/api/admin/`. Every administrator answer carries `X-Robots-Tag: noindex, nofollow`.
 - Changing a password ends the administrator's other sessions. A password set with `add-admin` in the terminal ends all of them, also while the album runs. Removing an account ends its sessions, and restoring a backup ends every session. Adding the first named administrator ends all sessions.

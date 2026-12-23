@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — Two albums on one computer keep their own sign-in
+
+- **What:** Each album has a sign-in cookie with its own name, so signing in to one no longer signs the other out. The old name is still sent, because the Windows app of Preview 4.4 knows only that one. The docs have examples for nginx and Caddy in front of the album, firewall rules, and the steps for a Linux account without a desktop.
+- **Why:** Browsers share cookies between the ports of one computer (GitHub issues 298, 299 and 301).
+- **Checked:** Two albums in one browser, signed in and out in either order, and the way of the old app, in tests over HTTP. **Not checked:** the examples for nginx, Caddy and the firewalls have not run anywhere; the released Windows app itself.
+- **Requested by:** owner. **Done by:** od-geminy, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-23 — A slow computer has enough time for videos and for pages of text
 
 - **What:** The album waits longer before it gives up on a check. Looking for faces in a one-hour video may take 10 hours, reading the text of one photo 5 minutes. Three other limits are longer as a precaution. `check-videos.py --slow` measures videos on the slower cores of a Mac.
