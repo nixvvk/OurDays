@@ -416,8 +416,9 @@ internal static partial class UiSelfCheck
         }
         catch (Exception ex)
         {
+            string said = window?.Feedback.Text is { Length: > 0 } words ? $"\nThe window said: {words}" : "";
             try { window?.Close(); } catch { }
-            WriteResult(resultFile, new CheckResult(false, mode, [.. steps], null, ex.ToString()));
+            WriteResult(resultFile, new CheckResult(false, mode, [.. steps], null, ex + said));
             Console.Error.WriteLine($"UiSelfCheck failed ({mode}): {ex}");
             return 1;
         }
