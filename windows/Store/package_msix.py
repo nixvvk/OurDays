@@ -20,6 +20,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
 
@@ -37,14 +39,35 @@ RUNTIME_NOTICES = (
     ("windowsdesktop.app.runtime", ("LICENSE",), True),
 )
 
-# Required unqualified Store PNG assets (no MRT .scale-* qualifiers so MakeAppx needs no resources.pri).
-ICON_SPECS = (
-    ("StoreLogo.png", 50, 50),
-    ("Square44x44Logo.png", 44, 44),
-    ("Square71x71Logo.png", 71, 71),
-    ("Square150x150Logo.png", 150, 150),
-    ("Wide310x150Logo.png", 310, 150),
+# Microsoft Store scale and taskbar target-size PNG assets indexed by MakePri into resources.pri.
+# AppxManifest.xml references the five unqualified logical names; MakePri maps these qualified files.
+SCALE_FACTORS = (100, 125, 150, 200, 400)
+SCALED_BASES = (
+    ("StoreLogo", 50, 50),
+    ("Square44x44Logo", 44, 44),
+    ("Square71x71Logo", 71, 71),
+    ("Square150x150Logo", 150, 150),
+    ("Wide310x150Logo", 310, 150),
 )
+TASKBAR_TARGET_SIZES = (16, 24, 32, 48, 256)
+TASKBAR_ALTFORMS = ("", "_altform-unplated", "_altform-lightunplated")
+
+
+def build_icon_specs():
+    specs = []
+    for base, w, h in SCALED_BASES:
+        for scale in SCALE_FACTORS:
+            # Half-up rounding matches Microsoft's Store asset pixel table (e.g. 50*1.25=63, 71*1.25=89).
+            sw = (w * scale + 50) // 100
+            sh = (h * scale + 50) // 100
+            specs.append((f"{base}.scale-{scale}.png", sw, sh))
+    for size in TASKBAR_TARGET_SIZES:
+        for alt in TASKBAR_ALTFORMS:
+            specs.append((f"Square44x44Logo.targetsize-{size}{alt}.png", size, size))
+    return tuple(specs)
+
+
+ICON_SPECS = build_icon_specs()
 
 VERSION_RE = re.compile(
     r"^(?P<major>0|[1-9][0-9]*)\.(?P<minor>0|[1-9][0-9]*)\.(?P<patch>0|[1-9][0-9]*)"
@@ -161,21 +184,103 @@ def collect_runtime_notices(assets_file):
     return found
 
 
-def find_makeappx(explicit=None):
+def find_sdk_tool(name, explicit=None):
     if explicit:
         path = Path(explicit)
         if not path.is_file():
-            raise SystemExit(f"MakeAppx not found at {path}")
+            raise SystemExit(f"{name} not found at {path}")
         return path
-    found = shutil.which("makeappx") or shutil.which("MakeAppx.exe")
+    found = shutil.which(name.removesuffix(".exe")) or shutil.which(name)
     if found:
         return Path(found)
     kits_root = Path(r"C:\Program Files (x86)\Windows Kits\10\bin")
     if kits_root.is_dir():
-        candidates = sorted(kits_root.glob("10.*/x64/makeappx.exe"), reverse=True)
+        candidates = sorted(kits_root.glob(f"10.*/x64/{name}"), reverse=True)
         if candidates:
             return candidates[0]
-    raise SystemExit("MakeAppx.exe not found on PATH or under Windows Kits 10")
+    raise SystemExit(f"{name} not found on PATH or under Windows Kits 10")
+
+
+def find_makeappx(explicit=None):
+    return find_sdk_tool("makeappx.exe", explicit)
+
+
+def find_makepri(explicit=None):
+    return find_sdk_tool("makepri.exe", explicit)
+
+
+def strip_pri_packaging(config_xml):
+    """Remove <packaging> auto-split rules so MakePri emits one unified resources.pri."""
+    root = ET.fromstring(config_xml)
+    for child in list(root):
+        tag = child.tag.split("}", 1)[-1]
+        if tag == "packaging":
+            root.remove(child)
+    return ET.tostring(root, encoding="unicode", xml_declaration=True)
+
+
+def verify_pri_dump(dump_xml):
+    """Verify every logical Store asset and all 40 scale/target-size/unplated PNGs are indexed."""
+    folded = dump_xml.lower()
+    for base, _, _ in SCALED_BASES:
+        expected = f"{base}.png"
+        if expected.lower() not in folded:
+            raise SystemExit(f"resources.pri dump is missing logical asset {expected}")
+    for filename, _, _ in ICON_SPECS:
+        if filename.lower() not in folded:
+            raise SystemExit(f"resources.pri dump is missing asset candidate {filename}")
+
+
+def build_resources_pri(layout_dir, makepri_path):
+    """Index only AppxManifest.xml and Assets/ into one unified layout_dir/resources.pri."""
+    for stale in layout_dir.glob("resources*.pri"):
+        stale.unlink()
+    with tempfile.TemporaryDirectory(prefix="ourdays-pri-") as tmp:
+        tmp_dir = Path(tmp)
+        pri_stage = tmp_dir / "stage"
+        pri_stage.mkdir()
+        shutil.copy2(layout_dir / "AppxManifest.xml", pri_stage / "AppxManifest.xml")
+        shutil.copytree(layout_dir / "Assets", pri_stage / "Assets")
+
+        config_path = tmp_dir / "priconfig.xml"
+        subprocess.run(
+            [str(makepri_path), "createconfig", "/cf", str(config_path), "/dq", "en-US", "/pv", "10.0.0", "/o"],
+            check=True,
+        )
+        config_path.write_text(
+            strip_pri_packaging(config_path.read_text(encoding="utf-8-sig")),
+            encoding="utf-8",
+            newline="\n",
+        )
+
+        pri_out = layout_dir / "resources.pri"
+        subprocess.run(
+            [
+                str(makepri_path),
+                "new",
+                "/pr",
+                str(pri_stage),
+                "/cf",
+                str(config_path),
+                "/mn",
+                str(pri_stage / "AppxManifest.xml"),
+                "/of",
+                str(pri_out),
+                "/o",
+            ],
+            check=True,
+        )
+        pri_files = sorted(p.name for p in layout_dir.glob("resources*.pri"))
+        if pri_files != ["resources.pri"]:
+            raise SystemExit(f"Expected single resources.pri without split packs, got: {pri_files}")
+
+        dump_path = tmp_dir / "pri-dump.xml"
+        subprocess.run(
+            [str(makepri_path), "dump", "/if", str(pri_out), "/of", str(dump_path), "/o"],
+            check=True,
+        )
+        verify_pri_dump(dump_path.read_text(encoding="utf-8-sig"))
+        return pri_out
 
 
 def stage_layout(
@@ -258,7 +363,8 @@ def main(argv=None):
     parser.add_argument("--publisher-display-name", required=True, help="Partner Center PublisherDisplayName")
     parser.add_argument("--display-name", required=True, help="Reserved Store app display name")
     parser.add_argument("--makeappx", help="explicit path to MakeAppx.exe")
-    parser.add_argument("--stage-only", action="store_true", help="stage layout only without calling MakeAppx")
+    parser.add_argument("--makepri", help="explicit path to MakePri.exe")
+    parser.add_argument("--stage-only", action="store_true", help="stage layout only without calling MakePri/MakeAppx")
     args = parser.parse_args(argv)
 
     layout_dir = args.layout or (args.out / "layout")
@@ -271,9 +377,11 @@ def main(argv=None):
         publisher_display_name=args.publisher_display_name,
         display_name=args.display_name,
     )
-    print(f"Staged MSIX layout in {layout_dir} (app={args.version} -> msix={msix_version})", flush=True)
+    print(f"Staged MSIX layout in {layout_dir} (app={args.version} -> msix={msix_version}, assets={len(ICON_SPECS)})", flush=True)
     if args.stage_only:
         return 0
+    pri_path = build_resources_pri(layout_dir, find_makepri(args.makepri))
+    print(f"Indexed {len(ICON_SPECS)} icon assets into {pri_path.name} ({pri_path.stat().st_size} bytes)", flush=True)
     target, digest = pack_msix(layout_dir, args.out, find_makeappx(args.makeappx))
     print(f"{digest}  {target.name}", flush=True)
     return 0

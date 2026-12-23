@@ -302,6 +302,22 @@ def verify_installed_msix(exe, package_family_name):
             assert len(rows_after) == 3, f"Repeat run via LocalAppData sent extra photos: {rows_after}"
             print(f"[MSIX probe] ZIP history read via LocalAppData\\OurDays OK (0 extra photos sent): {res3.get('details')}", flush=True)
 
+            # PerMonitorV2 DPI awareness + 100%/150% layout check inside the installed MSIX package.
+            dpi_res = run_ui(
+                exe,
+                [
+                    "--url", url1,
+                    "--folder", str(folder),
+                    "--state-dir", str(real_ourdays_dir),
+                    "--mode", "dpi",
+                ],
+                root / "res-dpi.json",
+            )
+            dpi_steps = dpi_res.get("steps") or []
+            for req in ("dpi-pmv2-verified", "dpi-100-verified", "dpi-150-verified", "dpi-roundtrip-verified"):
+                assert req in dpi_steps, f"Missing DPI check step {req!r}: {dpi_steps}"
+            print(f"[MSIX probe] DPI check inside installed MSIX passed: {dpi_res.get('details')}", flush=True)
+
             # Ukrainian UI check inside the installed MSIX app (verifies uk-UA heading & repeat run).
             run_ui(
                 exe,
