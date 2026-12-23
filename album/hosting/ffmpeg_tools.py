@@ -83,6 +83,16 @@ def find():
 
 # ---------------------------------------------------------------- checking
 
+# Old family videos beside MOV and MP4: (endings, the reader of FFmpeg, the decoders that nearly every such file needs).
+OLD = ((('3gp', '3g2'), 'mov', ('h263', 'mpeg4', 'amrnb')),
+       (('avi', 'divx'), 'avi', ('mjpeg', 'mpeg4', 'msmpeg4')),
+       (('wmv', 'asf'), 'asf', ('wmv1', 'wmv2', 'wmv3', 'wmav2')),
+       (('mpg', 'mpeg'), 'mpeg', ('mpeg1video', 'mpeg2video')),
+       (('mts', 'm2ts'), 'mpegts', ('h264', 'mpeg2video', 'ac3')),
+       (('dv',), 'dv', ('dvvideo',)),
+       (('mkv', 'webm'), 'matroska', ('h264', 'vp8', 'vp9')))
+
+
 def _run(*command):
     """What the command printed, or None when it failed or took too long."""
     # A file and not a pipe: a Windows launcher can leave its child holding a pipe open long after the timeout.
@@ -102,6 +112,11 @@ def _names(ffmpeg, what):
     return dict(rows)
 
 
+def _readers(ffmpeg):
+    rows = re.findall(r'^ *D[ d]* +([\w,]+) ', _run(ffmpeg, '-hide_banner', '-demuxers') or '', flags=re.M)
+    return {name for row in rows for name in row.split(',')}
+
+
 def _make(ffmpeg, source, out, *codec):
     """Half a second of a generated picture or tone, encoded to `out`."""
     done = _run(ffmpeg, '-v', 'error', '-nostdin', '-y', '-f', 'lavfi', '-i', source, '-t', '0.5', *codec, str(out))
@@ -117,8 +132,10 @@ def check(ffmpeg, ffprobe):
     ffmpeg, ffprobe   the paths that were checked, or None
     h264Encoders  every H.264 encoder the build offers
     h264Works     those that really encoded a clip on this computer
+    old           the endings of old video files that this build can read, see OLD
+    joins         the filter that joins the half pictures of tape and DVD, or None
     """
-    result = dict(state='missing', missing=[], ffmpeg=ffmpeg, ffprobe=ffprobe, h264Encoders=[], h264Works=[])
+    result = dict(state='missing', missing=[], ffmpeg=ffmpeg, ffprobe=ffprobe, h264Encoders=[], h264Works=[], old=[], joins=None)
     missing = result['missing']
     if not ffmpeg or _run(ffmpeg, '-hide_banner', '-version') is None:
         missing.append('ffmpeg')
@@ -129,6 +146,9 @@ def check(ffmpeg, ffprobe):
     started = time.monotonic()
     encoders, decoders, filters = (_names(ffmpeg, what) for what in ('-encoders', '-decoders', '-filters'))
     offered = [n for n, about in encoders.items() if '(codec h264)' in about and n != 'libx264rgb']
+    readers = _readers(ffmpeg)
+    result['old'] = [ending for endings, reader, codecs in OLD if reader in readers and all(name in decoders for name in codecs) for ending in endings]
+    result['joins'] = next((name for name in ('bwdif', 'yadif') if name in filters), None)
     # libx264 first: highlight videos are made with it.
     result['h264Encoders'] = offered = sorted(offered, key=lambda n: n != 'libx264')
     plays = 'h264' in decoders or 'libopenh264' in decoders

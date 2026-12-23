@@ -201,8 +201,10 @@ An app sends videos only when `GET /api/import/info` has the field `video`. With
 
 ```json
 "video": {"version": 1, "maxBytes": 4294967296, "maxBatch": 20, "chunkBytes": 8388608,
-          "freeBytes": 812000000000, "formats": ["mov", "mp4", "m4v"]}
+          "freeBytes": 812000000000, "formats": ["mov", "mp4", "m4v", "3gp", "3g2", "avi", "divx", "wmv", "asf", "mpg", "mpeg", "mts", "m2ts", "dv", "mkv", "webm"]}
 ```
+
+`formats` has the endings of the files that this album takes. `mov`, `mp4` and `m4v` are always there. The others depend on its FFmpeg, and an older album names none of them. An app offers only files with an ending from this list. The album itself goes by the first bytes of a file and not by its name.
 
 `maxBytes` is the limit for one video, `maxBatch` the number of videos in one batch and `chunkBytes` the largest piece of one call. `freeBytes` estimates the space for new videos after the album's own reserve and the transfers that have already begun. Without a working FFmpeg, or in an album without the local privacy check, the field is absent, and `videoUnavailable` has one sentence for the app to show.
 
@@ -273,7 +275,7 @@ The album compares the whole file with `sha256` in the background, one video at 
 The code of an `error`:
 
 - `checksum`: the bytes are not the ones the app named. `storage`: the album could not read or save the file. For both, the app starts the transfer again with the same `client`. The answer has a new `video` and `offset` 0.
-- `format`: not a MOV or MP4 video of at least half a second. `unreadable`: the video is damaged. `failed`: three tries to make its copy did not work on this computer, which can be too slow or have too little memory. The app does not send these files again by itself.
+- `format`: not a video of at least half a second in one of the `formats`. `unreadable`: the video is damaged. `failed`: three tries to make its copy did not work on this computer, which can be too slow or have too little memory. When FFmpeg fails at once and twice in the same way, there is no third try. The app does not send these files again by itself.
 
 Finish and the background queue take the same request as for photos, and the list keeps the name `photos`. Both answer `400` while a video of the batch is still `receiving`. Finish also waits for the checks. The queue takes the batch as soon as every video has arrived and finishes it after the checks. A batch that was finished or queued takes no more videos.
 

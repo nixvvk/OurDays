@@ -85,10 +85,11 @@ class FactTests(unittest.TestCase):
             with self.assertRaises(video_copies.Failed):
                 video_copies.choose([])
 
-    def test_only_mov_and_mp4_are_opened(self):
+    def test_a_file_without_a_known_beginning_is_never_opened(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder, 'clip.mp4')
-            for start in (b'#EXTM3U\n#EXTINF:1,\nhttps://example.org/a.ts\n', b'\x1aE\xdf\xa3 webm here', b'RIFF1234AVI ', b'', b'ab'):
+            path = Path(folder, 'film.avi')
+            for start in (b'#EXTM3U\n#EXTINF:1,\nhttps://example.org/a.ts\n', b'ffconcat version 1.0\nfile /etc/hosts\n',
+                          b'<?xml version="1.0"?><MPD>', b'GIF89a', b'OggS', b'FLV\1', b'RIFF1234WAVE', b'G' * 180, b'', b'ab'):
                 path.write_bytes(start)
                 with self.assertRaises(video_copies.Unusable) as refused, patch.object(video_copies, 'run') as run:
                     video_copies.probe('ffprobe', path, threading.Event())
@@ -195,7 +196,7 @@ class StateTests(Making):
 
     def test_a_failure_is_tried_three_times_and_then_told(self):
         def fail():
-            raise video_copies.Failed('exit')
+            raise video_copies.Failed('time')
         self.answer = fail
         video = self.arrive(self.clip())
         for tries in range(1, videos.MAKE_TRIES):
@@ -207,6 +208,21 @@ class StateTests(Making):
         self.assertEqual((len(self.calls), self.listed()['v-1']['code']), (3, 'failed'), 'a slow computer does not make a video damaged')
         self.assertEqual(self.report.call_count, 3)
         self.assertEqual(self.start(self.clip()), (200, {'video': video, 'state': 'received', 'offset': len(self.clip())}), 'the same file is not asked for again')
+
+    def test_a_program_that_fails_at_once_gets_one_more_try(self):
+        reasons = []
+        def fail():
+            raise video_copies.Failed(reasons.pop(0))
+        self.answer = fail
+        for client, said, runs in (('v-1', ['exit', 'crash', 'crash'], 3), ('v-2', ['crash', 'crash'], 2)):
+            self.calls.clear()
+            reasons[:] = said
+            video = self.arrive(self.clip(runs), client)
+            for tries in range(1, runs):
+                self.until(lambda: len(self.calls) == tries and self.row(video)['status'] == 'queued' and video in self.store.videos.postponed)
+                self.again(video)
+            self.until(lambda: self.row(video)['status'] == 'error')
+            self.assertEqual((len(self.calls), self.listed()[client]['code'], self.store.videos.gave_up), (runs, 'failed', {}))
 
     def test_a_full_disk_never_counts_against_a_video(self):
         def full():
@@ -300,7 +316,8 @@ class StateTests(Making):
 
 
 @unittest.skipIf(TOOLS['state'] == 'missing' and os.environ.get('OURDAYS_REQUIRE_FFMPEG') != '1', 'ffmpeg is not installed')
-class ClipTests(Making):
+class Clips(Making):
+    """Real clips, made by the ffmpeg of this computer."""
     TOOLS = TOOLS
 
     def setUp(self):
@@ -321,6 +338,8 @@ class ClipTests(Making):
                                    details, None, threading.Event())
         return result, out
 
+
+class ClipTests(Clips):
     def test_a_phone_video_from_the_first_byte_to_the_copy(self):
         flat = generate(self.clips / 'flat.mov', *picture('640x360', 60), *sound(), tags=PHONE,
                         codec=('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ac', '1', '-metadata:s:v', 'handler_name=Lantern Lens'))

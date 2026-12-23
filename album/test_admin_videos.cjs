@@ -24,6 +24,10 @@ function press(box,data,{checked=false,date='',player={},image={}}={}){
  const article={dataset:{video:ID},querySelector:key=>parts[key],querySelectorAll:()=>[]};
  return box.onclick({target:{closest:()=>({dataset:data,closest:()=>article})}});
 }
+for(const [lang,said] of [['en','Too small for a sure check'],['uk','Замале для надійної перевірки']])test(lang+' a very small video says why it waits',async()=>{
+ const p=page(lang,[held({found:[{at:0,why:['small']}]})]);await p.ctx.HeldVideos.load();
+ assert.ok(p.box.innerHTML.includes('0:00 · '+said),p.box.innerHTML);
+});
 for(const lang of ['en','uk']){
 test(lang+' a held video says why, when, and that its sound is not checked',async()=>{
  const p=page(lang,[held(),held({private:false,document:true,date:'',found:[]})]);
