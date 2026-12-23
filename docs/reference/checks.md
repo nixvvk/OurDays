@@ -3,13 +3,13 @@ title: Checks reference
 summary: Every test suite and GitHub workflow of the repository, what each covers, how to run it, what it needs, which jobs run on a pull request and on main, and what is run locally before a merge.
 type: reference
 audience: [developer, agent]
-sources: [.github/workflows/album.yml, .github/workflows/docs.yml, .github/workflows/size.yml, .github/workflows/home-service.yml, .github/workflows/importers.yml, .github/workflows/installation.yml, .github/workflows/journey.yml, .github/workflows/readers.yml, .github/workflows/docker.yml, .github/workflows/windows-package.yml, album/AGENTS.md, AGENTS.md, CONTRIBUTING.md, docs/Preview-3.md, docs/First-install.md, docs/Update-drill.md, docs/Package-preview.md, docs/TV-testing.md, album/recognition/README.md, scripts/, demo/, album/test_readers.py, album/test_restore_guide.py, album/test_admin.py, album/test_admin_review.py, album/test_admin_training.py, album/test_admin_people.py, album/test_admin_naming.py, album/test_admin_series.py, album/test_admin_stacks.py, album/test_admin_covers.py, album/test_admin_inbox.py, album/test_admin_pages.py, album/test_admin_highlights.py, album/test_admin_db.py, album/test_config.py, album/test_home_album.py, album/test_https_client.py, album/test_import.py, album/test_local_album.py, album/test_shared_edits.py, album/test_uploads.py]
+sources: [.github/workflows/album.yml, .github/workflows/docs.yml, .github/workflows/size.yml, .github/workflows/home-service.yml, .github/workflows/proxy-and-headless.yml, .github/workflows/importers.yml, .github/workflows/installation.yml, .github/workflows/journey.yml, .github/workflows/readers.yml, .github/workflows/docker.yml, .github/workflows/windows-package.yml, album/AGENTS.md, AGENTS.md, CONTRIBUTING.md, docs/Preview-3.md, docs/First-install.md, docs/Update-drill.md, docs/Package-preview.md, docs/TV-testing.md, album/recognition/README.md, scripts/, demo/, album/test_readers.py, album/test_restore_guide.py, album/test_admin.py, album/test_admin_review.py, album/test_admin_training.py, album/test_admin_people.py, album/test_admin_naming.py, album/test_admin_series.py, album/test_admin_stacks.py, album/test_admin_covers.py, album/test_admin_inbox.py, album/test_admin_pages.py, album/test_admin_highlights.py, album/test_admin_db.py, album/test_config.py, album/test_home_album.py, album/test_https_client.py, album/test_import.py, album/test_local_album.py, album/test_shared_edits.py, album/test_uploads.py]
 verified: bdb664e
 ---
 
 # Checks reference
 
-The repository has nine GitHub workflows and a set of test suites that a person can run locally. The album suites run on every pull request that touches `album/`, on Linux and Windows. Documentation and restore-guide checks run on every pull request that touches Markdown files or `scripts/check-docs.py`. After a merge the full suites run on Linux, macOS and Windows. A reviewer also runs the album suites on a Mac before a merge.
+The repository has eleven GitHub workflows and a set of test suites that a person can run locally. The album suites run on every pull request that touches `album/`, on Linux and Windows. Documentation and restore-guide checks run on every pull request that touches Markdown files or `scripts/check-docs.py`. After a merge the full suites run on Linux, macOS and Windows. A reviewer also runs the album suites on a Mac before a merge.
 
 ## Local run expected before a merge
 
@@ -33,7 +33,7 @@ To repeat the Linux documentation checks locally, use a checkout with full Git h
 
 ## Workflows
 
-All ten workflows have read-only permissions (`contents: read`). Code workflows exclude Markdown-only edits (`!**/*.md`), while `docs.yml` runs specifically when Markdown files or the documentation checker change. The table shows when each runs.
+All eleven workflows have read-only permissions (`contents: read`). Code workflows exclude Markdown-only edits (`!**/*.md`), while `docs.yml` runs specifically when Markdown files or the documentation checker change. The table shows when each runs.
 
 | Workflow (file) | Jobs | Runs on a pull request when these paths change | Runs on a push to main | By hand |
 |---|---|---|---|---|
@@ -45,6 +45,7 @@ All ten workflows have read-only permissions (`contents: read`). Code workflows 
 | "Offline readers on Ubuntu" (`readers.yml`) | `readers` | none | weekly, with verified downloads cached by checksum | yes |
 | "Album in Docker" (`docker.yml`) | `docker` | `Dockerfile`, `.dockerignore`, `compose*.yaml`, the start, reader, backup and restore files of the album it lists, `scripts/check-docker.py`, `.github/workflows/docker.yml` | when these or anything in `album/**` changed | yes |
 | "Home service rehearsal" (`home-service.yml`) | `native` | `scripts/*album-service.py`, `scripts/home_service/**`, `.github/workflows/home-service.yml` | same paths | yes |
+| "Proxy and headless Linux check" (`proxy-and-headless.yml`) | `proxy-and-headless` | `docs/parts/album-service.md`, `album/home_album.py`, `album/hosting/shared_edits.py`, `album/hosting/admin_cookies.py`, `scripts/home_service/native.py`, `scripts/check-proxy-and-headless.py`, `scripts/test_check_proxy_and_headless.py`, `.github/workflows/proxy-and-headless.yml` | same paths | yes |
 | "Clean install rehearsal" (`installation.yml`) | `setup` | `album/**`, `scripts/*install.py`, `scripts/try-demo.py`, `.github/workflows/installation.yml` | always | yes |
 | "Fictional family weekend" (`journey.yml`) | `weekend` | `demo/**`, `Sources/**`, `Package.swift` | always | yes |
 
@@ -61,6 +62,7 @@ The matrix expressions test `github.event_name == 'pull_request'` and pick one o
 | `docs` (`docs.yml`) | `ubuntu-latest`, Python 3.12 (`timeout-minutes: 5`, full git history `fetch-depth: 0`). | by hand (`workflow_dispatch`) |
 | `size` (`size.yml`) | `ubuntu-latest`, Python 3.12 (`timeout-minutes: 5`). | by hand (`workflow_dispatch`) |
 | `native` (`home-service.yml`) | `macos-latest`, `ubuntu-latest`, Python 3.12. Installs, restarts, rolls back and removes a real startup job, then installs again from a made-up backup. | same |
+| `proxy-and-headless` (`proxy-and-headless.yml`) | `ubuntu-latest` (`timeout-minutes: 8`). Extracts the nginx and Caddy examples from `docs/parts/album-service.md`, runs each in front of a real album, and tests the headless Linux account steps with `--boot` and `--password-stdin`. | same |
 | `setup` (`installation.yml`) | `ubuntu-latest`, Python 3.12. | `macos-latest` and `ubuntu-latest`, Python 3.12. |
 | `docker` (`docker.yml`) | `ubuntu-latest` (Intel) and `ubuntu-24.04-arm` (ARM), Python 3.12 and the Docker of the machine. | same |
 | `mac` (`importers.yml`) | `macos-latest`, Python 3.12 | same |
@@ -77,6 +79,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `docs` | Fetch full Git history (`fetch-depth: 0`), install `album/hosting/requirements.txt`, and run `scripts/check-docs.py`, `scripts/test_check_docs.py`, `scripts/test_check_private.py` and `album/test_restore_guide.py`. |
 | `package` | Check that the tag and the app version agree, run `scripts/test_package_windows.py` and the importer checks, build one self-contained `OurDays.exe`, check its product name, company and version, make the ZIP and its checksum, and keep them for 14 days as an artifact. No secrets, no signing, no publishing. |
 | `native` | With the example family on a fresh hosted machine, register the sign-in job, stop and reload it through the OS, check a rejected update returns to the original release, then remove the job. A full machine reboot and pre-login boot mode are separate device checks. |
+| `proxy-and-headless` | Install `nginx`, `caddy` and `python3-venv`, run `scripts/test_check_proxy_and_headless.py`, extract and run both reverse-proxy examples from `docs/parts/album-service.md` in front of a real `home_album.py` (pages, picture, admin sign-in, import contract, large >4 MiB photo, caller IP overwrite, and outside-IP refusal with spoofed `X-Forwarded-For`), then create a headless Linux account, enable linger, install with `--boot --manual-readers --password-stdin`, restart `ourdays.service`, verify it answers again and clean up. |
 | `test` | Run `test-album-service.py`, `test-service-update.py` and `test-service-setup.py` with temporary folders and no OS registration in addition to the album suite. Install `hosting/requirements.txt` (Pillow, pillow-heif). On Linux fetch full Git history, install `tesseract-ocr`, check the documentation, test the checker and rehearse the restore guide. Run `python ../scripts/test-support-report.py`. Run the four Node suites. Run the nine Python suites (`test_readers` plus the eight service suites) with `PYTHONWARNINGS=error::EncodingWarning`. Working directory `album/`. On the Ubuntu job with Python 3.12 open the TV page and its launcher in Chrome (`check-tv-browser.py`). |
 | `recognition` | Install the requirements plus `numpy` and `opencv-python-headless`. Run all tests under `recognition/` and fail if any is skipped. Needs no model file. |
 | `setup` | Create a virtual environment in `album/`, install the requirements, run `scripts/rehearse-install.py`, then run `scripts/try-demo.py --install --check` when that file exists. |
