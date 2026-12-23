@@ -3,7 +3,7 @@ title: Watch and share
 summary: How a family member browses the album on a phone or computer, watches it on the TV, marks favourites, and downloads photos for printing, and what the downloaded files contain.
 type: flow
 audience: [family, developer, agent]
-sources: [album/dist/app.js, album/dist/album-core.js, album/dist/tv.js, album/hosting/shared_edits.py, album/hosting/uploads.py, tv/launch.js, album/test_tv.cjs, album/test_admin.py]
+sources: [album/dist/app.js, album/dist/album-core.js, album/dist/tv.js, album/hosting/shared_edits.py, album/hosting/uploads.py, tv/launch.js, album/test_tv.cjs, album/test_admin.py, album/test_admin_pages.py]
 verified: f4e97d8
 ---
 
