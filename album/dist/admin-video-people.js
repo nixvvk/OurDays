@@ -39,7 +39,7 @@ globalThis.VideoPeople=(()=>{
  }
  function check(row,question){
   const name=esc(Locale.member(row.member));
-  const banner=`<strong>${name}</strong> · ${row.taught} teaching videos`;
+  const banner=`<strong>${name}</strong><small>${row.taught} teaching videos</small>`;
   let body='';
   if(row.state==='running'){
    body=`<p>Video check · ${row.done} / ${row.planned}</p>`+(question?
@@ -58,6 +58,12 @@ globalThis.VideoPeople=(()=>{
    <button type="button" data-choice="toggle" data-on="${!row.enabled}">${row.enabled?'Turn off video names':'Turn on video names'}</button>`;
   return `<article class="admin-photo-body" data-member="${esc(row.member)}">${banner}${body}</article>`;
  }
+ const about={todo:'After a name is saved, the face leaves this list. You find it again under “With a name”.',
+  named:'Another person or “No name” corrects a mistake. Taking back a name ends the video checks that learned from it.',
+  aside:'These faces teach the album nothing. You can return them to the review.',
+  ready:'These videos have a name and are not in the album yet. Name the other faces first if you want to.'};
+ const empty={todo:'No face waits for a name. A new video comes here after the check of its pictures. If it waits in “Videos to check”, allow it there first.',
+  named:'No face has a name yet.',aside:'Nobody was put aside.',ready:'No video waits to be added.'};
  function render(box,d,results,member){
   if(!d.waiting){box.hidden=true;box.replaceChildren();return}
   box.hidden=false;
@@ -69,12 +75,11 @@ globalThis.VideoPeople=(()=>{
    ${d.unread?`<p>Videos the album still has to read: ${d.unread}</p>`+(d.reader?'':'<p>Set up face recognition in Album settings.</p>'):''}
    ${(d.failed||[]).map(id=>`<details class="held-video"><summary>This video could not be read.</summary>
     <video controls playsinline preload="none" src="/api/admin/upload-media/${esc(id)}/play"></video></details>`).join('')}
-   <p>${view==='ready'?'These videos have a name and are not in the album yet. Name the other faces first if you want to.':'After a name is saved, the face leaves this list. Taking back a name ends the video checks that learned from it.'}</p>
-   ${cards.length?`<div class="admin-grid held-video-grid">${cards.join('')}</div>`:'<p>Nothing here</p>'}
+   ${cards.length?`<p>${about[view]}</p><div class="admin-grid held-video-grid">${cards.join('')}</div>`:`<p>${empty[view]}</p>${view==='todo'?'<p><a href="#admin-held">Open Videos to check</a></p>':''}`}
    ${d.offset?'<button type="button" data-choice="previous">Previous</button>':''}
    ${end<d.total?'<button type="button" data-choice="next">Next</button>':''}`;
   box.innerHTML=`<h3>Faces in videos</h3>${results?
-   '<p>Video names need a separate check for each person. Use at least two teaching videos per person.</p>'+
+   '<p>The album can name a person in videos by itself after you have checked its answers for that person. The check starts when two videos have the name and enough new videos look like the person. Until then, name faces under Teach.</p>'+
     d.checks.map(row=>check(row,row.member===member?d.question:null)).join(''):teach}`;
  }
  // Another answer than the automatic name pauses all of that person's, as with photos.
@@ -85,7 +90,8 @@ globalThis.VideoPeople=(()=>{
   if(!box)return;
   const tabs=$('#people-recognition');
   const host=standalone?$('#people-work'):$('#people-report');
-  if(tabs&&host)host.before(box);
+  // The results of the people come first: the checks for videos are for later.
+  if(tabs&&host)results&&!standalone?host.after(box):host.before(box);
   const current=revision;
   last=null;
   let offset=0,busy=false,faces=[];

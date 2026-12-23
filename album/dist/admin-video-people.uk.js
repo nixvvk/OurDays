@@ -39,7 +39,7 @@ globalThis.VideoPeople=(()=>{
  }
  function check(row,question){
   const name=esc(Locale.member(row.member));
-  const banner=`<strong>${name}</strong> · ${row.taught} навчальних відео`;
+  const banner=`<strong>${name}</strong><small>${row.taught} навчальних відео</small>`;
   let body='';
   if(row.state==='running'){
    body=`<p>Перевірка відео · ${row.done} / ${row.planned}</p>`+(question?
@@ -58,6 +58,12 @@ globalThis.VideoPeople=(()=>{
    <button type="button" data-choice="toggle" data-on="${!row.enabled}">${row.enabled?'Вимкнути імена у відео':'Увімкнути імена у відео'}</button>`;
   return `<article class="admin-photo-body" data-member="${esc(row.member)}">${banner}${body}</article>`;
  }
+ const about={todo:'Коли ім’я збережено, обличчя зникає з цього списку. Знайти його можна на вкладці «З іменем».',
+  named:'Щоб виправити помилку, виберіть іншу людину або «Без імені». Якщо забрати ім’я, перевірки відео, які на ньому навчалися, скасуються.',
+  aside:'На цих обличчях альбом не навчається. Їх можна повернути на перевірку.',
+  ready:'На цих відео вже когось названо, але їх ще немає в альбомі. За бажання спершу назвіть інші обличчя.'};
+ const empty={todo:'Жодне обличчя не чекає на ім’я. Нове відео з’явиться тут після перевірки його кадрів. Якщо воно чекає у «Відео для перевірки», спершу дозвольте його там.',
+  named:'Жодне обличчя ще не має імені.',aside:'Нікого не відкладено.',ready:'Жодне відео не чекає на додавання.'};
  function render(box,d,results,member){
   if(!d.waiting){box.hidden=true;box.replaceChildren();return}
   box.hidden=false;
@@ -69,12 +75,11 @@ globalThis.VideoPeople=(()=>{
    ${d.unread?`<p>Відео, які альбом ще має переглянути: ${d.unread}</p>`+(d.reader?'':'<p>Налаштуйте розпізнавання облич у налаштуваннях альбому.</p>'):''}
    ${(d.failed||[]).map(id=>`<details class="held-video"><summary>Не вдалося прочитати це відео.</summary>
     <video controls playsinline preload="none" src="/api/admin/upload-media/${esc(id)}/play"></video></details>`).join('')}
-   <p>${view==='ready'?'На цих відео вже когось названо, але їх ще немає в альбомі. За бажання спершу назвіть інші обличчя.':'Коли ім’я збережено, обличчя зникає з цього списку. Якщо забрати ім’я, перевірки відео, які на ньому навчалися, скасуються.'}</p>
-   ${cards.length?`<div class="admin-grid held-video-grid">${cards.join('')}</div>`:'<p>Тут нічого немає</p>'}
+   ${cards.length?`<p>${about[view]}</p><div class="admin-grid held-video-grid">${cards.join('')}</div>`:`<p>${empty[view]}</p>${view==='todo'?'<p><a href="#admin-held">Відкрити «Відео для перевірки»</a></p>':''}`}
    ${d.offset?'<button type="button" data-choice="previous">Назад</button>':''}
    ${end<d.total?'<button type="button" data-choice="next">Далі</button>':''}`;
   box.innerHTML=`<h3>Обличчя у відео</h3>${results?
-   '<p>Імена у відео потребують окремої перевірки для кожної людини. Використайте принаймні два навчальні відео на людину.</p>'+
+   '<p>Альбом зможе сам називати людину у відео, коли ви перевірите його відповіді щодо неї. Перевірка починається, коли ім’я є у двох відео й набралося досить нових відео зі схожою людиною. До того називайте обличчя в розділі «Навчити».</p>'+
     d.checks.map(row=>check(row,row.member===member?d.question:null)).join(''):teach}`;
  }
  // Another answer than the automatic name pauses all of that person's, as with photos.
@@ -85,7 +90,8 @@ globalThis.VideoPeople=(()=>{
   if(!box)return;
   const tabs=$('#people-recognition');
   const host=standalone?$('#people-work'):$('#people-report');
-  if(tabs&&host)host.before(box);
+  // The results of the people come first: the checks for videos are for later.
+  if(tabs&&host)results&&!standalone?host.after(box):host.before(box);
   const current=revision;
   last=null;
   let offset=0,busy=false,faces=[];

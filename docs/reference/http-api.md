@@ -695,7 +695,9 @@ Request `{"removals": true?}`. `removals: true` confirms pending removals. A mis
 ### Hidden photos and removed events
 
 #### GET /api/admin/hidden
-Response `{"years": [{"year", "photos", "events": [{"id", "title", "place", "start", "end", "deleted", "photos": [{"id", "kind": "upload" | "album", "date", "thumb", "preview", "reasons", "holds"}]}]}], "total", "albumDeletionsPending", "removedEvents": [...], "log": [<200 newest admin log rows>]}`.
+Response `{"years": [{"year", "photos", "events": [{"id", "title", "place", "start", "end", "deleted", "photos": [{"id", "kind": "upload" | "album", "date", "thumb", "preview", "play"?, "seconds"?, "reasons", "holds"}]}]}], "total", "albumDeletionsPending", "removedEvents": [...], "log": [<200 newest admin log rows>]}`.
+
+`play` and `seconds` are there for a video: the address of its copy for watching, and its length.
 
 `reasons` says why a photo is hidden: the sorted reasons of its active holds, any of `manual`, `documents`, `nudity`, `series`, `import`. `holds` lists those holds as `{"reason", "source", "at"}`, oldest first (`source` says what made it, for example `filter-documents` or `admin`). A photo hidden before holds existed has `[]` for both: the page shows it without a reason instead of guessing. Read only: restoring works as before.
 
