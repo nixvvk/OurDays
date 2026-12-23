@@ -72,7 +72,7 @@ class KnownTests(VideoAlbum):
             self.arrived(f'P{number}', 'error', media='photo', reason=reason)
         items = (*videos.REASONS, 'P0', 'P1', 'P2')
         self.assertEqual(self.told(*items), {**NOTHING, 'refused': [
-            {'id': 'format', 'reason': 'format'}, {'id': 'unreadable', 'reason': 'unreadable'}, {'id': 'failed', 'reason': 'failed'},
+            {'id': 'format', 'reason': 'format'}, {'id': 'length', 'reason': 'length'}, {'id': 'unreadable', 'reason': 'unreadable'}, {'id': 'failed', 'reason': 'failed'},
             {'id': 'P0', 'reason': 'format'}, {'id': 'P1', 'reason': 'format'}]})
         self.assertEqual(self.told(*items, rev=LATE), NOTHING)              # a newer edit may work
         self.assertEqual(set(known.FINAL) | set(videos.AGAIN), set(videos.REASONS))
