@@ -15,7 +15,7 @@ verified: 68b8a48
 
 | | Milestone | A family gets | Starts when |
 | --- | --- | --- | --- |
-| 1 | [Easy start](#1-easy-start) | An album that starts without editing a file, "On this day", signed apps | released as Preview 4.4, without signed apps |
+| 1 | [Easy start](#1-easy-start) | An album that starts without editing a file, "On this day", signed apps | released as Preview 4.4. Signed apps come with Preview 5 |
 | 2 | [Preview 5: videos and Docker](#2-preview-5-videos-and-docker) | Videos next to photos, and an album in one container | now |
 | 3 | [First families](#3-first-families) | An album improved by people who use it | milestone 1 is released |
 | 4 | [Phone apps](#4-phone-apps) | New photos that arrive at home by themselves | the design after the video upload is agreed, the apps after Preview 5 |
@@ -24,12 +24,12 @@ verified: 68b8a48
 
 ## 1. Easy start
 
-Released on 22 December 2026 as [Preview 4.4](https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.4.4). Its apps are not signed yet: that is what is left. See the [plan](plans/easy-start.md).
+Released on 22 December 2026 as [Preview 4.4](https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.4.4). Its apps are not signed. Signed apps come with Preview 5: the Mac app with an Apple Developer ID, the Windows app through the Microsoft Store. See the [plan](plans/easy-start.md).
 
 - A new album starts without a settings file. The first administrator uses a one-time code.
 - Setup asks everything first, and then works alone.
 - "On this day" on the album and on the TV.
-- The Mac app is signed by its developer. The Windows app gets ready for signing.
+- The Mac app is signed by its developer. The Windows app is signed by Microsoft in its Store.
 
 **Done when** a person who has never seen the project has a working album without help.
 
