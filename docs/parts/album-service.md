@@ -3,7 +3,7 @@ title: The album service
 summary: What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
 type: part
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/admin_cookies.py, album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/known.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/video_review.py, album/hosting/video_places.py, album/hosting/video_twins.py, album/hosting/ranges.py, album/hosting/stills.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_admin_cookies.py, album/test_admin_pages.py, album/test_admin_highlights.py, album/test_admin_db.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py, scripts/home_service/native.py, scripts/check-proxy-and-headless.py]
+sources: [album/hosting/shared_edits.py, album/hosting/admin_cookies.py, album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/known.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/video_review.py, album/hosting/video_names.py, album/hosting/video_places.py, album/hosting/video_twins.py, album/hosting/ranges.py, album/hosting/stills.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_admin_cookies.py, album/test_admin_pages.py, album/test_admin_highlights.py, album/test_admin_db.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py, scripts/home_service/native.py, scripts/check-proxy-and-headless.py]
 verified: bdb664e
 ---
 
@@ -381,6 +381,7 @@ The service is one process with one SQLite file. It is made for one family.
 - `album/hosting/video_copies.py`: `probe`, `taken`, `place`, `poster`, `copy`, `make`: the facts, the poster and the copy of a video.
 - `album/hosting/video_frames.py`: `moments`, `changes`, `picture`, `reasons`: which frames of a video are checked, and what holds one. `UploadStore._inspect_claim` has the same rules for a photo: change both.
 - `album/hosting/video_review.py`: `listed`, `picture`, `decide`, `set_aside`, `give_back`: held videos, what an administrator decides, and undo. Discarding a blocked import sets its videos aside like its photos.
+- `album/hosting/video_names.py`: `known`, `wanted`, `by_hand`: the names on a card in "Videos to check". They stay in `details.named`, apart from the names of the import and of faces.
 - `album/hosting/video_places.py`: `place`, `place_next`, `imported`: videos in events, and the videos of one import.
 - `album/hosting/video_twins.py`: `prints`, `same`, `earlier`, `together`, `stack`: a likely copy goes behind the first video.
 - `album/hosting/downloads.py`: `Downloads` (`prepare`, `files`, `photo`), `zip_stream`: a file from the disk is read in pieces, once for its checksum and once to send it.
@@ -403,6 +404,7 @@ From `album/`: `python3 -m unittest test_shared_edits test_admin test_admin_revi
 - `test_video_copies.py`: facts, poster and copy of generated clips, HDR, failures and restarts. It shares `test_videos_base.py` with `test_videos.py`.
 - `test_video_frames.py`: which frames are checked, that a frame and a photo get the same answer, a check that does not work, stops, and what each answer leads to.
 - `test_video_review.py`: the list of held videos, the picture at a time, each decision and its undo, a discarded import, and who may ask.
+- `test_video_cards.py`: what a card knows about the faces, the names an administrator chooses there, and what takes them back.
 - `test_video_twins.py`: when two videos are likely the same, the stack they make, separating them, a copy of a hidden video, and undo.
 - `test_video_checks.py`: the check of video names, with invented vectors: what it covers, new videos, competing names and corrections.
 - `test_time_limits.py`: a slow computer reaches no time limit, and a reader that hangs is still stopped.

@@ -2,17 +2,19 @@
 import base64
 from contextlib import closing
 import json
+import re
 import sqlite3
 import tempfile
 import time
 from pathlib import Path
 
 try:
-    from . import uploads as photos, video_checks as checks, video_matching as matching
+    from . import uploads as photos, video_checks as checks, video_matching as matching, video_names
 except ImportError:
     import uploads as photos
     import video_checks as checks
     import video_matching as matching
+    import video_names
 
 
 WAITING = """FROM video_files f JOIN upload_batches b ON b.id=f.batch
@@ -51,9 +53,11 @@ def eligible(store, db, unread=False, *, background=False, deferred=()):
             store.videos.face_idle = None
         shown = visible(store, db)
         read = set() if unread else {v for v, in db.execute('SELECT video FROM video_read')}
+        chosen = video_names.by_hand(db)
         found = False
         for key in published:
-            if key in shown and (key in read or not shown[key].get('people')):
+            # Names from the card do not say which face is whose, so the album still looks for the faces.
+            if key in shown and (key in read or {*shown[key].get('people', ())} <= {photos.MEMBERS.get(m) for m in chosen.get(key, ())}):
                 found = True
                 yield key, True
         if background and not found:
@@ -201,14 +205,17 @@ def names_for(db, video):
     return sorted(names)
 
 
-def origins(db):
-    """{(photo id, member): was it an administrator} for the names that come from faces in videos."""
+def origins(db, by_hand=False):
+    """{(photo id, member): was it an administrator} for the names that come from faces in videos. With `by_hand` also those
+    from a card in "Videos to check"."""
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_face'").fetchone():
         return {}
     names = {('upload-' + video, member): False for video, member in db.execute("""SELECT f.video,min(c.member)
         FROM video_check c JOIN video_draw d ON d.round=c.id JOIN video_face f ON f.id=d.face
         WHERE c.state='passed' AND c.enabled=1 AND f.member IS NULL AND NOT f.aside GROUP BY f.id HAVING count(DISTINCT c.member)=1""")}
     names.update({('upload-' + video, member): True for video, member in db.execute('SELECT video,member FROM video_face WHERE member IS NOT NULL')})
+    if by_hand:
+        names.update({('upload-' + video, member): True for video, members in video_names.by_hand(db).items() for member in members})
     return names
 
 
@@ -271,7 +278,7 @@ def teach(db, key, member, members, aside=False):
                 return True, paused
         return False, paused
     # Change only the labels on the existing timeline entry, never regroup a published video.
-    remaining = {name for name, in db.execute('SELECT member FROM video_face WHERE video=?', (video,))}
+    remaining = {name for name, in db.execute('SELECT member FROM video_face WHERE video=?', (video,))} | {*video_names.by_hand(db, video).get(video, ())}
     for ident, raw in db.execute('SELECT id,payload FROM upload_timeline'):
         event = json.loads(raw)
         for item in event['photos']:
@@ -328,7 +335,7 @@ def ready(db):
         WHERE NOT published GROUP BY video HAVING sum(state=1) ORDER BY min(id)""").fetchall() if not needs_two(db, video) and dated(db, video)]
 
 
-def summary(db, members, offset, reader, selected, results, view='todo'):
+def summary(db, members, offset, reader, selected, results, view='todo', only=None):
     waiting, unread = db.execute('SELECT count(*),sum(video NOT IN (SELECT video FROM video_read)) FROM review_video').fetchone()
     failed = [v for v, in db.execute('''SELECT video FROM video_read_failure JOIN review_video USING(video)
                                        WHERE attempts>=3 ORDER BY video''')]
@@ -346,6 +353,8 @@ def summary(db, members, offset, reader, selected, results, view='todo'):
         result['total'] = 0
         return result
     sort_faces(db)
+    if only:
+        db.execute('DELETE FROM review_face WHERE video!=?', (only,))
     videos = ready(db)
     result['counts'] = {name: db.execute('SELECT count(*) FROM review_face WHERE ' + state).fetchone()[0] for name, state in VIEWS.items()}
     result['counts']['ready'] = len(videos)
@@ -373,7 +382,9 @@ def request(admin, payload):
     action = payload.get('action', 'list')
     member, key = payload.get('member', ''), payload.get('face')
     offset = payload.get('offset', 0)
-    view = payload.get('view', 'todo')
+    view, only = payload.get('view', 'todo'), payload.get('only')
+    if only is not None and not (isinstance(only, str) and re.fullmatch('[a-f0-9]{32}', only)):
+        raise ValueError('Invalid request')
     if type(offset) is not int or not 0 <= offset <= 10000000 or not isinstance(member, str) or view not in (*VIEWS, 'ready'):
         raise ValueError('Invalid request')
     with admin.people.lock, store.lock, closing(store.connect()) as db, db:
@@ -400,7 +411,7 @@ def request(admin, payload):
             checks.toggle(db, member, payload.get('on'))
         elif action != 'list':
             raise ValueError('Invalid request')
-        result = summary(db, members, offset, reader, member, payload.get('results') is True, view)
+        result = summary(db, members, offset, reader, member, payload.get('results') is True, view, only)
         result['paused'] = paused
     if placing:
         store.videos.wake.set()

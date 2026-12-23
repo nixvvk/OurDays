@@ -1972,7 +1972,7 @@ class Admin:
   try:from . import face_audit,video_people
   except ImportError:import face_audit,video_people
   with contextlib.closing(self.store.connect()) as db:
-   films=video_people.origins(db)
+   films=video_people.origins(db,True)
    confirm=db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
    named=confirm+db.execute("SELECT photo,member FROM person_choice WHERE action='pet'").fetchall()+list(self.store.pet_labels(db).items())
    found=list(face_audit.visible_assignments(db,events,confirm))+list(self.store.visible_approved_names(db))
