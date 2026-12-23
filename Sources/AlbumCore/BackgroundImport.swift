@@ -10,6 +10,7 @@ struct Delivery: Codable, Equatable, Sendable {
     var sealed = false
     var earlierReceived: Int?
     var added = 0, already = 0, waiting = 0, unavailable = 0, failed = 0
+    var refused: Int?
     init() { run = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "") }
 }
 
@@ -106,6 +107,7 @@ extension Transfer {
             progress.already = delivery.already
             progress.unavailable = delivery.unavailable
             progress.failed = delivery.failed
+            progress.refused = delivery.refused ?? 0
         }
         let initial = progress
         progress.received = count + initial.finishedBeforeQueue
@@ -130,6 +132,7 @@ extension Transfer {
                 history.delivery?.unavailable = initial.unavailable
                 history.delivery?.already = initial.already
                 history.delivery?.failed = initial.failed
+                history.delivery?.refused = initial.refused
                 history.takeoutSelection = nil
                 try store.save(history)
                 try? store.markRecent()

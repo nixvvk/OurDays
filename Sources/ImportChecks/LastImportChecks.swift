@@ -115,6 +115,8 @@ func checkLastImport() throws {
     precondition(aside.importRun == nil && day(aside, .photos) == "2026-12-02")
     history = aside
 
+    try checkLatePhotos(zone: zone, now: now)
+
     // Every album has days of its own, and a restored album has none.
     let first = history
     try history.connect(place, album: album("two"))
@@ -124,4 +126,67 @@ func checkLastImport() throws {
     try history.connect(place, album: album("one", 2))
     precondition(day(history, .photos) == nil && day(history, .videos) == nil)
     print("Last import passed: \(table.after.cases.count + table.proposal.cases.count + table.olderHistory.cases.count + table.people.cases.count) shared cases, stopped, resumed and set aside imports, two albums and a restore")
+}
+
+/// Photos that got a name after the last import are counted. What the person left out, or the album has, is not.
+private func checkLatePhotos(zone: TimeZone, now: Date) throws {
+    func day(_ text: String) -> Date { LocalDay.date(text, zone: zone)! }
+    func shot(_ id: String, _ text: String?, _ cards: Set<String> = ["a"]) -> Shot {
+        var shot = Shot(id: id, cards: cards)
+        shot.date = text.map { day($0).addingTimeInterval(3600) }
+        shot.revision = day("2026-12-20")
+        return shot
+    }
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("late-" + UUID().uuidString)
+    try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: base) }
+    let store = try HistoryFile(package: base, root: base)
+    func imported(start: String?, read: String, _ result: TransferProgress = TransferProgress()) throws -> History {
+        try store.save(store.load())
+        _ = try store.begin(ImportRun(read: read, start: start, media: .photos), expected: store.load())
+        try store.finish(result)
+        return try store.load()
+    }
+    var policy = Policy()
+    policy.rules = ["a": .include, "x": .exclude]
+    let last = day("2026-12-15")
+    var hidden = shot("hidden", "2026-12-10")
+    hidden.hidden = true
+    let shots = [shot("late", "2026-12-14"), shot("first", "2026-11-15"), shot("sent", "2026-12-10"), shot("too-old", "2026-11-14"),
+                 shot("the-day", "2026-12-15"), shot("kept-out", "2026-12-10", ["a", "x"]), shot("nobody", "2026-12-10", []), shot("undated", nil), hidden]
+    var history = try imported(start: nil, read: "2026-12-15")
+    history.record(shot("sent", "2026-12-10"), as: .confirmed)
+    try store.save(history)
+    let historyLate = history.latePhotos(in: shots, before: last, policy: policy, now: now, zone: zone)
+    precondition(historyLate?.count == 2 && historyLate?.start == day("2026-11-15"))
+    precondition(history.latePhotos(in: [shots[2], shots[5]], before: last, policy: policy, now: now, zone: zone) == nil)
+
+    // The person began at 1 December on purpose. Photos from before that day were left out by hand.
+    let chosen = try HistoryFile(package: base, root: base.appendingPathComponent("chosen"))
+    for (start, read) in [("2026-12-01", "2026-12-10"), ("2026-12-10", "2026-12-15")] {
+        try chosen.save(chosen.load())
+        _ = try chosen.begin(ImportRun(read: read, start: start, media: .photos), expected: chosen.load())
+        try chosen.finish(TransferProgress())
+    }
+    let since = try chosen.load()
+    let sinceLate = since.latePhotos(in: shots, before: last, policy: policy, now: now, zone: zone)
+    precondition(sinceLate?.count == 2 && sinceLate?.start == day("2026-12-01"))
+    precondition(since.latePhotos(in: [shots[1]], before: last, policy: policy, now: now, zone: zone) == nil)
+
+    // Going back for them keeps the person's own range, and the day goes on from where it was.
+    var wide = policy
+    wide.propose(last)
+    wide.beginEarlier(day("2026-11-15"))
+    precondition(wide.startDate == day("2026-11-15") && wide.endDate == nil)
+    wide.propose(nil)
+    precondition(wide.startDate == nil)
+
+    // 20,000 photos with as many receipts: the page asks again after every tick.
+    let many = (0..<20_000).map { index in shot("many-\(index)", index % 10 == 0 ? "2026-12-0\(1 + index % 9)" : "2020-01-0\(1 + index % 9)") }
+    for item in many where item.id.hasSuffix("1") || item.id.hasSuffix("5") { history.record(item, as: .confirmed) }
+    let clock = ContinuousClock()
+    var found: LatePhotos?
+    let time = clock.measure { found = history.latePhotos(in: many, before: last, policy: policy, now: now, zone: zone) }
+    precondition(found?.count == 2_000 && time < .milliseconds(500), "\(time)")
+    print("Photos named later: counted within the 30 days, \(many.count) photos in \(time)")
 }

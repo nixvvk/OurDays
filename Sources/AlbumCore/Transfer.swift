@@ -101,6 +101,9 @@ public struct TransferProgress: Sendable {
     public var uploadDone: Int { handedOff ? total : received - finishedBeforeQueue + resolved }
     public var resolved: Int { added + already + waiting + failed + unavailable }
     public var received = 0, unavailable = 0, added = 0, already = 0, waiting = 0, failed = 0
+    /// Part of `failed`: the album had this very edit before and can never use it. Another import would not change that.
+    public internal(set) var refused = 0
+    var leftOut: Int { failed + unavailable - refused }
     public var leftOutOfBatch = 0, alreadyReceivedOutsideSelection = 0
     public var phase = transferText("Checking the album…", "Перевіряємо альбом…")
     public var issue: String?
@@ -285,6 +288,7 @@ public struct Transfer {
         }
         progress.already += matches.current.count + matches.older.count
         progress.failed += matches.refused.count
+        progress.refused += matches.refused.count
         work.removeAll { known.contains($0.sourceID) }
         if !known.isEmpty { try store.save(history) }
         update(progress)
