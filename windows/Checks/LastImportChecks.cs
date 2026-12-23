@@ -601,7 +601,7 @@ static class LastImportChecks
             File.WriteAllBytes(Path.Combine(folder, "good1.mov"), VideoChecks.Clip(202, 20_000, 4.5, "2026-12-10"));
             File.WriteAllBytes(Path.Combine(folder, "good2.mov"), VideoChecks.Clip(203, 20_000, 4.5, "2026-12-10"));
 
-            var server = new VideoAlbum { Background = true, Results = ["error", "published", "published"] };
+            var server = new VideoAlbum { Background = true, Results = ["error", "ready", "ready"] };
             using var client = new AlbumClient(server, retryDelay: TimeSpan.Zero);
             var album = await client.Connect("http://127.0.0.1:8765/");
             var limits = (await client.AskVideos(album)).Limits!;
