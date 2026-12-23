@@ -33,7 +33,7 @@ a second computer before importing a large library. Keep your originals.
   Docker Desktop has not been tried yet. The usual setup is the safer
   choice there.
 
-• Mac. Preview 4.4 targets Apple Silicon and macOS 14+. It has an ad hoc
+• Mac. Preview 5 targets Apple Silicon and macOS 14+. It has an ad hoc
   signature and is not notarized. Choose Apple Photos, Google Takeout
   or a local folder. Sending unlabelled photos for private review requires
   a compatible album. The reader depends on Apple's Photos layout and can
@@ -42,7 +42,7 @@ a second computer before importing a large library. Keep your originals.
   name, link to someone in the album, skip it or choose Create new
   member. Creation starts off and requires administrator sign-in.
 
-• Windows. Preview 4.4 for x64 is unsigned. Use one folder with all the
+• Windows. Preview 5 for x64 is unsigned. Use one folder with all the
   Takeout ZIP parts, an extracted export or an ordinary photo folder.
   Keep JSON files with the images. Review people and dates before sending.
   Sending unlabelled photos requires a compatible album. Check the
@@ -57,6 +57,31 @@ a second computer before importing a large library. Keep your originals.
   Checks can miss photos or flag harmless ones. Review before sending.
   To find missed documents, open Documents → Check all photos again.
   Matches stay hidden until you review them.
+
+• Videos: before you send. On a Mac, the rules for people do not apply
+  to videos, because the app cannot see who is in them. On Windows they
+  apply only to videos with labels in a Google Takeout. Look through the
+  videos yourself first. The album checks pictures from a video, never
+  its sound, so watch a held video before you allow it.
+  The apps send MOV, MP4 and M4V. They count other formats, such as AVI
+  or 3GP, and leave them out. A video edited after the import is not sent
+  again from a Mac.
+
+• Videos: the album computer. Videos need FFmpeg; Docker has it inside.
+  An FFmpeg without HDR filters gives paler HDR colours. On slower cores
+  one minute in 1080p took about 1.5 to 2.5 minutes, and an old or small
+  computer can need several times longer. Nobody has measured one yet.
+  The album with all its programs used up to 1,400 MB of memory, or
+  2,100 MB while it also checked photos. Photos go first.
+
+• Videos: people and tools. The album can ask who is in a video. That is
+  a question, not a name. It names a person in videos by itself only
+  after an accuracy test for that person, when you turn it on. Stacks of
+  similar photos, turning, the later checks for documents and private
+  pictures, and printing leave videos out.
+
+• Going back. Preview 5 changes the database. Preview 4.4 cannot open it.
+  To go back you need a backup from before the update.
 
 • People and Pets. Open Teach to confirm suggestions or Results to
   check which photos carry a name. Turn on automatic naming separately
@@ -119,7 +144,7 @@ Our Days · Обмеження попередньої версії
   про це в адмініструванні. Docker Desktop ще не перевірено. Там краще
   вибрати звичайне встановлення.
 
-• Mac. Preview 4.4 для Apple Silicon і macOS 14+ має локальний підпис.
+• Mac. Preview 5 для Apple Silicon і macOS 14+ має локальний підпис.
   Застосунок не пройшов нотаризацію Apple. Виберіть Фото Apple,
   Google Takeout чи звичайну папку. Для приватного перегляду фото без
   імен потрібен сумісний альбом. Оновлення системи може змінити формат
@@ -130,7 +155,7 @@ Our Days · Обмеження попередньої версії
   «Створити нового учасника». За замовчуванням створення вимкнено.
   Щоб додати учасників, увійдіть як адміністратор.
 
-• Windows. Preview 4.4 для x64 не має цифрового підпису. Виберіть теку
+• Windows. Preview 5 для x64 не має цифрового підпису. Виберіть теку
   з усіма ZIP-частинами одного експорту Takeout, розпакований експорт
   або звичайну теку з фото. Зберігайте файли JSON поруч із фото.
   Перевірте імена й дати перед надсиланням. Для фото без імен потрібен
@@ -147,6 +172,31 @@ Our Days · Обмеження попередньої версії
   Щоб знайти пропущені документи, відкрийте «Документи» й натисніть
   «Перевірити всі фото знову».
   Знайдені фото залишаться прихованими до вашого рішення.
+
+• Відео: перед надсиланням. На Mac правила для людей не діють на відео,
+  бо програма не бачить, хто на них. На Windows вони діють лише для
+  відео з позначками в Google Takeout. Спершу перегляньте відео самі.
+  Альбом перевіряє кадри, а не звук, тому подивіться притримане відео,
+  перш ніж дозволити його.
+  Програми надсилають MOV, MP4 і M4V. Інші формати, як-от AVI чи 3GP,
+  вони рахують і не додають. Відео, змінене після імпорту, з Mac
+  повторно не надсилається.
+
+• Відео: комп’ютер альбому. Для відео потрібен FFmpeg, у Docker він уже
+  є. Без фільтрів HDR кольори HDR-відео блідіші. На повільніших ядрах
+  хвилина в 1080p займала приблизно 1,5–2,5 хвилини, а старому чи малому
+  комп’ютеру може знадобитися в кілька разів більше. Такий ще ніхто не
+  вимірював. Альбом з усіма програмами займав до 1 400 МБ пам’яті, а
+  під час перевірки фото до 2 100 МБ. Фото завжди йдуть першими.
+
+• Відео: люди й інструменти. Альбом може запитати, хто на відео. Це
+  запитання, а не ім’я. Сам він додає ім’я у відео лише після тесту
+  точності для цієї людини, коли ви це ввімкнете. Стоси схожих фото,
+  поворот, пізніші перевірки документів і приватних фото та друк
+  оминають відео.
+
+• Повернення. Preview 5 змінює базу даних. Preview 4.4 її не відкриє.
+  Щоб повернутися, потрібна резервна копія, зроблена до оновлення.
 
 • «Люди» й «Тварини». На вкладці «Навчити» підтверджуйте підказки.
   На вкладці «Результати» перевіряйте, на яких фото є ім’я. Автоматичне
