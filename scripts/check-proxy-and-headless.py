@@ -167,6 +167,9 @@ def wait_for_port(ip, port, timeout=15):
             if sock.connect_ex((ip, port)) == 0:
                 return
         time.sleep(0.2)
+    # GitHub's machine once had 443 taken already. Say by what, if it happens again.
+    if shutil.which("ss"):
+        subprocess.run(["ss", "-ltnp", f"sport = :{port}"], check=False)
     raise Failed(f"{ip}:{port} did not start listening within {timeout}s")
 
 
