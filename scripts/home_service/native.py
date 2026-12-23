@@ -45,6 +45,8 @@ if ($env:OURDAYS_ACTION -eq 'check') {
 }
 $argsLine = '-I -B "' + $env:OURDAYS_HOST + '"'
 if ($env:OURDAYS_ACTION -eq 'remove') {
+    if ($env:OURDAYS_MISSING -eq 'yes' -and
+        -not (Get-ScheduledTask -TaskPath '\' | Where-Object { $_.TaskName -eq $name })) { exit }
     $job = Get-ScheduledTask -TaskName $name -TaskPath '\'
     if ($job.Actions.Count -ne 1 -or $job.Actions[0].Arguments -ne $argsLine -or
         $job.Actions[0].Execute -ne $env:OURDAYS_EXE) { throw 'Unexpected task' }
@@ -80,13 +82,14 @@ def check(root, boot):
     register(root, sys._base_executable, boot, check_only=True)
 
 
-def register(root, python, boot, remove=False, check_only=False):
+def register(root, python, boot, remove=False, check_only=False, missing_ok=False):
+    """`missing_ok` is for a removal after a command that was cut off: perhaps nothing, or only half, is registered."""
     host = str(root / "host.py")
     command = [python, "-I", "-B", host]
     run = subprocess.check_call
     if sys.platform == "win32":
         env = dict(os.environ, OURDAYS_EXE=python, OURDAYS_HOST=host,
-                   OURDAYS_BOOT="yes" if boot else "no",
+                   OURDAYS_BOOT="yes" if boot else "no", OURDAYS_MISSING="yes" if missing_ok else "no",
                    OURDAYS_ACTION="check" if check_only else "remove" if remove else "install")
         run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", WINDOWS], env=env)
         return
@@ -101,9 +104,11 @@ def register(root, python, boot, remove=False, check_only=False):
         domain = "system" if boot else f"gui/{os.getuid()}"
         ctl = (["/usr/bin/sudo"] if boot else []) + ["/bin/launchctl"]
         if remove:
+            if missing_ok and not os.path.lexists(path):
+                return
             if path.is_symlink() or path.read_bytes() not in allowed:
                 raise RuntimeError("Service definition changed")
-            run(ctl + ["bootout", domain, str(path)])
+            (subprocess.call if missing_ok else run)(ctl + ["bootout", domain, str(path)])
             if boot:
                 run(["/usr/bin/sudo", "/bin/rm", str(path)])
             else:
@@ -145,6 +150,9 @@ def register(root, python, boot, remove=False, check_only=False):
     env = user_bus()
     path = Path.home() / ".config/systemd/user/ourdays.service"
     if remove:
+        if missing_ok and not os.path.lexists(path):
+            run(ctl + ["daemon-reload"], env=env)
+            return
         allowed = {unit(command).encode("utf-8"), unit(command, limits=False).encode("utf-8")}
         if path.is_symlink() or path.read_bytes() not in allowed:
             raise RuntimeError("Service definition changed")

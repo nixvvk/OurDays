@@ -199,6 +199,8 @@ def act(args, parser, root):
                 prepare=partial(stage, manual_readers=args.manual_readers, readers_folder=args.readers_folder))
     else:
         with exclusive(root, args.action, recovering=args.action == "recover") as cut:
+            if cut:
+                cutoff.half_installed(root, register)
             manager = Manager(root)
             if args.action == "recover":
                 if not cut:

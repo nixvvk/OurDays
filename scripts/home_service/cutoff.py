@@ -132,19 +132,35 @@ def swap(folder, scratch, copy):
         before.rename(folder)
 
 
+def half_installed(root, register):
+    """After an installation that was cut off before the album ran: say how to begin again. There may be no album, no
+    settings and no job yet. The note stays, so every command leads here until the folder has another name."""
+    told = _told(root)
+    if told["step"] != "installing":
+        return
+    job = root / "job.json"
+    if job.is_file():
+        if read(job)["mode"] == "active":
+            return
+        write(job, {"mode": "exit"})
+        register(root, **read(root / "registration.json"), remove=True, missing_ok=True)
+    folder = Path(told["folder"])
+    # A restore that was cut off leaves only its own folder there, which does not stop the next one.
+    used = folder.is_dir() and any(entry.name != ".restoring" for entry in folder.iterdir())
+    names = f"{root}\n  {folder}" if used else str(root)
+    raise RuntimeError("The installation was cut off before the album ran. No service is registered now. Give another name to:\n"
+                       f"  {names}\nThen repeat the install command. / Встановлення перервано, службу не зареєстровано. "
+                       f"Перейменуйте:\n  {names}\nПотім повторіть команду встановлення.")
+
+
 def recover(manager, register):
     """Bring the album back after a cut-off command. Deletes nothing. Can be cut off and started again itself."""
     root = manager.root
     told = _told(root)
     step, prior, scratch = told["step"], told.get("prior"), told.get("scratch") and manager.folder.parent / told["scratch"]
     job = read(manager.job)
-    if step == "installing":
-        note(root, None)
-        raise RuntimeError("The installation was cut off before the album ran. Begin again: run `remove` if the service is "
-                           f"registered, rename {root} and {manager.folder}, and repeat the command "
-                           "/ Встановлення перервано. Почніть знову: виконайте `remove`, перейменуйте обидві теки й повторіть команду")
     if step == "removing":
-        register(root, **read(root / "registration.json"), remove=True)
+        register(root, **read(root / "registration.json"), remove=True, missing_ok=True)
         manager.request("exit")
         note(root, None)
         recovery.say("The registration is removed now. / Реєстрацію тепер скасовано.")
@@ -164,7 +180,9 @@ def recover(manager, register):
     (root / "resume.json").unlink(missing_ok=True)
     runs = manager.active()
     updated = runs == told.get("candidate")
-    text = (f"The update had finished. The new version runs ({runs[:12]}). / Оновлення вже завершилося. Працює нова версія."
+    text = (f"The installation had finished. The album runs ({runs[:12]}). / Встановлення вже завершилося. Альбом працює."
+            if step == "installing" else
+            f"The update had finished. The new version runs ({runs[:12]}). / Оновлення вже завершилося. Працює нова версія."
             if updated else
             f"The version from before runs ({runs[:12]}), with everything that was in the album. "
             "/ Працює попередня версія з усім, що було в альбомі.")
@@ -182,8 +200,7 @@ def recover(manager, register):
 
 
 def keep_linked(scratch, links):
-    (scratch / "linked.json").write_text(json.dumps([[path.as_posix(), *stamp] for path, stamp in (links or {}).items()]),
-                                         encoding="utf-8")
+    write(scratch / "linked.json", [[path.as_posix(), *stamp] for path, stamp in (links or {}).items()])
 
 
 def linked(scratch):

@@ -303,6 +303,95 @@ with cutoff.exclusive(root, action, recovering=action == "recover"):
         self.assertTrue((self.folder / LARGE).exists())
         self.assertTrue((scratch / "before").is_dir())
 
+    # The installation up to one place, with a stand-in for the release.
+    INSTALL = """
+import json, pathlib, sys, time
+sys.path.insert(0, sys.argv[1])
+from home_service import manager
+root, folder, place = pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), sys.argv[4]
+def here(name):
+    if name == place:
+        (root / "here").touch()
+        time.sleep(600)
+def prepare(root, https):
+    here("prepare")
+    release = root / "releases/first"
+    (release / "scripts/home_service").mkdir(parents=True)
+    (release / "scripts/home_service/host.py").touch()
+    manager.write(release / "python.json", sys.executable)
+    return release
+def setup(*args, **more):
+    folder.mkdir()
+    (folder / "album.sqlite3").touch()
+    here("setup")
+def restored(*args):
+    (folder / ".restoring").mkdir(parents=True)
+    here("restore")
+manager.subprocess.run, manager.restored, manager.native.check = setup, restored, lambda *args: None
+manager.install(root, dict(folder=str(folder), port=1, https=False, address=None, this_computer_only=True), None, False,
+                prepare, lambda *args, **more: here("register"), restore={} if place == "restore" else None)
+"""
+
+    def test_an_installation_killed_at_every_step(self):
+        self.root = self.base / ".ourdays-service"      # where the real command looks
+        for place, both in (("prepare", False), ("restore", False), ("setup", True), ("register", True)):
+            with self.subTest(place):
+                work = subprocess.Popen([sys.executable, "-B", "-c", self.INSTALL, str(ROOT / "scripts"), str(self.root), str(self.folder), place])
+                try:
+                    until = time.monotonic() + 60
+                    while not (self.root / "here").exists():
+                        self.assertTrue(work.poll() is None and time.monotonic() < until, "the installation did not get there")
+                        time.sleep(.05)
+                finally:
+                    work.kill()
+                    work.wait()
+                register = Mock()
+                if place == "register":     # not with the real command: it would ask the service manager of this computer
+                    with self.assertRaisesRegex(RuntimeError, "Give another name") as told, \
+                            cutoff.exclusive(self.root, "recover", recovering=True):
+                        cutoff.half_installed(self.root, register)
+                    said = [str(told.exception)]
+                    self.assertTrue(register.call_args.kwargs["remove"] and register.call_args.kwargs["missing_ok"])
+                    self.assertEqual(manager.read(self.root / "job.json"), {"mode": "exit"})
+                else:
+                    said = [self.said("recover"), self.said("recover")]      # the same answer as often as one asks
+                    self.assertIn("album-service.py recover", self.said("status"))
+                for text in said:
+                    self.assertIn(f"  {self.root}\n", text)
+                    self.assertEqual(f"  {self.folder}\n" in text, both)
+                    self.assertNotIn("FileNotFoundError", text)
+                self.root.rename(self.base / f"root-{place}")        # possible, also on Windows
+                if self.folder.exists():
+                    self.folder.rename(self.base / f"album-{place}")
+
+    def said(self, action):
+        home = dict(os.environ, HOME=str(self.base), USERPROFILE=str(self.base), PYTHONUTF8="1")
+        done = subprocess.run([sys.executable, "-B", str(ROOT / "scripts/album-service.py"), action], env=home,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", timeout=60)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        return done.stdout
+
+    def test_a_removal_that_was_cut_off_is_finished(self):
+        self.album()
+        with self.assertRaises(RecursionError), cutoff.exclusive(self.root, "remove"):
+            cutoff.note(self.root, "removing")
+            raise RecursionError
+        register = Mock()
+        with cutoff.exclusive(self.root, "recover", recovering=True) as cut:
+            self.assertTrue(cut)
+            self.assertFalse(cutoff.recover(self.service, register))
+        self.assertTrue(register.call_args.kwargs["missing_ok"])
+
+    def test_nothing_registered_is_fine_after_a_cut(self):
+        with patch.object(Path, "home", return_value=self.base), patch.object(manager.native.subprocess, "check_call") as run, \
+                patch.object(manager.native, "user_bus", return_value={}):
+            manager.native.register(self.root, sys.executable, False, remove=True, missing_ok=True)
+            if sys.platform == "win32":
+                self.assertEqual(run.call_args.kwargs["env"]["OURDAYS_MISSING"], "yes")
+            else:
+                with self.assertRaises(OSError):
+                    manager.native.register(self.root, sys.executable, False, remove=True)
+
     def test_the_lock_of_an_older_version_is_left_alone(self):
         self.root.mkdir(exist_ok=True)
         (self.root / "maintenance.lock").mkdir()

@@ -72,7 +72,7 @@ This is the folder chosen on the admin page, or `album-backup` inside it. The co
 3. It copies the backup into the new album folder and checks the copy, as described in [Restore for real](flows/backup-and-restore.md#restore-for-real). The backup is only read.
 4. Only then does it register the service. It starts the album and compares the number of photos and events with the backup once more.
 
-**When something fails or you press Ctrl+C before step 4,** the album folder is empty again and no service exists. Correct the cause and repeat the same command. After a power cut, the command names the folder of the unfinished installation: rename that folder first.
+**When something fails or you press Ctrl+C before step 4,** the album folder is empty again and no service exists. Correct the cause and repeat the same command. After a power cut, run [`recover`](#when-something-goes-wrong): it says what to rename before you repeat the command.
 
 **The address is not taken from the backup,** because the new computer usually has another one. Without an option the album opens only on this computer. If the family used it with HTTPS, the command stops at once and asks for `--lan --https --address URL` or `--proxy-url URL`. With the album's own certificate every device has to [trust the new one](../album/SETUP.md#built-in-https).
 
@@ -107,9 +107,9 @@ The command prints the phase, file counts, bytes, elapsed time and the duration 
 - **This copy is not a backup.** It lies on the same disk as the album, serves only this one update and is deleted afterwards. If the disk fails, both are lost.
 - **Space for the copy.** On a Mac (APFS) and on Linux disks that can clone files (Btrfs, XFS) the copy of photos and videos takes almost no space. On other disks (ext4, Windows) the originals and the copies for watching get a hard link, a second name for the same file, and take no space either. Only the rest is copied: the database, the smaller pictures and the photos of the first archive. A disk without hard links, such as exFAT, needs as much free space as the whole album.
 
-### When nginx fronts the album
-
 Before the new version starts, the update waits until the copy is really on the disk, so that a power cut cannot damage it. On a slow disk with tens of thousands of photos the pause can take a minute or two.
+
+### When nginx fronts the album
 
 The local proxy backend returns **503** and `Retry-After: 10` during the stopped copy and while testing a staged release. There can be gaps between listeners, including during startup or recovery. The album cannot answer while no process owns the port. To cover those gaps as well, add these directives to the **existing album proxy location** and add the named location next to it in the same dedicated server block. Keep all existing access restrictions, forwarded headers, TLS settings and upload limits. Do not retry writes automatically.
 
@@ -159,6 +159,8 @@ On Windows: `py scripts/album-service.py recover`. Every other command names thi
 - **It needs the service.** If the album starts at sign-in, sign in first. If `recover` ends with `Stop unconfirmed`, restart the computer and run it again.
 
 Afterwards run `status`, look at the album, and start the update again when you like.
+
+**After a power cut during `install`** there is no album to bring back yet. `recover` then removes a half-made registration and names the folders of the unfinished installation. Give them another name and repeat the install command. With `--restore` your backup is only read, so it is still whole.
 
 **"Left from an older version of this command":** Preview 4.4 and earlier did not write down what they were doing, so `recover` cannot know which copy is whole. If no such command runs any more, do not move or delete anything, and ask for help with the folders `~/.ourdays-service` and `.ourdays-recovery-*` as they are.
 

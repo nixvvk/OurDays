@@ -407,20 +407,24 @@ def install(root, config, family, boot, prepare=stage, register=native.register,
         native.check(root, boot)
         administrator = preflight.administrator(*administrator)
     root.mkdir(mode=0o700)
-    terminal.keep_log(root)
-    # Nothing has been registered or written into the album yet. Move a
-    # failed stage aside so the exact same install command is safe to repeat.
+    ready = False
     try:
-        release = prepare(root, config["https"])
-        if restore is not None:
-            restored(root, config, release, restore)
+        with exclusive(root, "install"):
+            cutoff.note(root, "installing", folder=str(folder))
+            try:
+                release = prepare(root, config["https"])
+                if restore is not None:
+                    restored(root, config, release, restore)
+                ready = True
+                finish(root, config, family, boot, release, register, administrator, backup, restore)
+            finally:
+                cutoff.note(root, None)     # an error has its own way back in the guide
     except BaseException:
-        root.rename(root.with_name(root.name + "-unfinished-" + secrets.token_hex(5)))
-        raise
-    try:
-        finish(root, config, family, boot, release, register, administrator, backup, restore)
-    except BaseException:
-        if restore is not None:
+        # Nothing has been registered or written into the album yet. Move a
+        # failed stage aside so the exact same install command is safe to repeat.
+        if not ready:
+            root.rename(root.with_name(root.name + "-unfinished-" + secrets.token_hex(5)))
+        elif restore is not None:
             recovery.say(f"The album is restored in {folder}, but its automatic start is not ready. See docs/Home-service.md, "
                          "Restore a backup. / Альбом відновлено, але автоматичний запуск не готовий.")
         raise
@@ -428,15 +432,6 @@ def install(root, config, family, boot, prepare=stage, register=native.register,
 
 def finish(root, config, family, boot, release, register, administrator, backup, restore):
     """The release is ready: make or open the album with it, then register and start the service."""
-    with exclusive(root, "install"):
-        cutoff.note(root, "installing")
-        try:
-            finished(root, config, family, boot, release, register, administrator, backup, restore)
-        finally:
-            cutoff.note(root, None)     # an error has its own way back in the guide
-
-
-def finished(root, config, family, boot, release, register, administrator, backup, restore):
     write(root / "config.json", config)
     write(root / "registration.json", {"python": sys._base_executable, "boot": boot})
     shutil.copyfile(release / "scripts/home_service/host.py", root / "host.py")
