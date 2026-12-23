@@ -668,6 +668,19 @@ def run_service_drill(from_tag):
         service_dir.rename(home / '.ourdays-service.preview5')
         album_dir.rename(home / 'OurDaysAlbum.preview5')
         run_as_user(user, home, ['git', 'switch', '--detach', from_tag], cwd=checkout)
+        # Older releases' album-service.py probes the port without SO_REUSEADDR, so wait out kernel TIME_WAIT (~60 s).
+        tw_start = time.monotonic()
+        tw_deadline = tw_start + 75
+        while time.monotonic() < tw_deadline:
+            with contextlib.closing(socket.socket()) as probe:
+                try:
+                    probe.bind(('127.0.0.1', port))
+                    break
+                except OSError:
+                    time.sleep(1.0)
+        tw_waited = time.monotonic() - tw_start
+        if tw_waited >= 1.0:
+            say(f'Waited {tw_waited:.1f} s for kernel TIME_WAIT on port {port} before {from_tag} install --restore')
         restore_res = run_as_user(
             user, home,
             [*cli, 'install', '--boot', '--manual-readers', '--port', str(port), '--restore', str(backup_dir)],
