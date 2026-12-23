@@ -664,7 +664,9 @@ print("Preview distinguishes complete, missing, interrupted and unrelated librar
 
 try checkFingerprints()
 try checkImportDates()
+checkDatedLeftOut()
 try checkLastImport()
+checkLastImportOfLargeHistory()
 try await checkLastImportRestart(file: received)
 try checkOrientations()
 try await checkVideos()

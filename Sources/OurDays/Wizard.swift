@@ -280,8 +280,9 @@ final class Wizard: ObservableObject {
         }
         let url: URL
         do {
-            guard let selected = try await LibraryChoice.resolve(suggestion: LibraryChoice.usual, chosen: chosenLibrary, pick: {
-                let manual = LibraryChoice.browse(from: LibraryChoice.usual, needsAccess: true)
+            let suggestion = LibraryChoice.suggestion()
+            guard let selected = try await LibraryChoice.resolve(suggestion: suggestion, chosen: chosenLibrary, pick: {
+                let manual = LibraryChoice.browse(from: suggestion, needsAccess: true)
                 chosenLibrary = manual
                 return manual
             }) else { return }

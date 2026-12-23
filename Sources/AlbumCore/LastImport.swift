@@ -138,8 +138,15 @@ extension Policy {
 }
 
 extension History {
+    /// The page asks for this at every change, and a family has tens of thousands of receipts. Compare moments and write
+    /// only the latest one as a day: a text for each receipt took seconds.
     private func older(_ receipts: [String: Receipt], today: String, zone: TimeZone) -> String? {
-        ImportDays.older(known: receipts.values.map { LocalDay.text($0.revision, zone: zone) },
+        guard !receipts.isEmpty, let midnight = LocalDay.date(today, zone: zone) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: midnight).map(calendar.startOfDay) else { return nil }
+        let latest = receipts.values.lazy.map(\.revision).filter { $0 < tomorrow }.max()
+        return ImportDays.older(known: latest.map { [LocalDay.text($0, zone: zone)] } ?? [],
                          failed: receipts.values.contains { $0.result == .failed }, unfinished: unfinished,
                          end: policy.endDate.map { LocalDay.text($0, zone: zone) }, today: today)
     }

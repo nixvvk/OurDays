@@ -190,3 +190,32 @@ private func checkLatePhotos(zone: TimeZone, now: Date) throws {
     precondition(found?.count == 2_000 && time < .milliseconds(500), "\(time)")
     print("Photos named later: counted within the 30 days, \(many.count) photos in \(time)")
 }
+
+/// The page asks for the day at every change, so a large history from an older app must not make it wait.
+func checkLastImportOfLargeHistory() {
+    let zone = TimeZone(identifier: "America/Los_Angeles")!, now = ISO8601DateFormatter().date(from: "2025-12-21T20:00:00Z")!
+    var history = History()
+    func record(_ id: String, _ date: String) {
+        var shot = Shot(id: id, cards: [])
+        shot.revision = ISO8601DateFormatter().date(from: date)
+        history.record(shot, as: .confirmed)
+    }
+    precondition(history.importedDays(now: now, zone: zone).photos == nil)
+    record("epoch", "1970-01-01T12:00:00Z")
+    precondition(history.importedDays(now: now, zone: zone).photos == nil, "No real day")
+    record("evening", "2025-12-16T07:30:00Z")
+    precondition(history.importedDays(now: now, zone: zone).photos == "2025-12-15", "The day of this Mac, not of UTC")
+    record("wrong-clock", "2031-01-01T12:00:00Z")
+    record("tomorrow", "2025-12-22T08:00:00Z")
+    precondition(history.importedDays(now: now, zone: zone).photos == "2025-12-15")
+    record("today", "2025-12-22T07:59:59Z")
+    precondition(history.importedDays(now: now, zone: zone).photos == "2025-12-21")
+    for i in 0..<30_000 {
+        var shot = Shot(id: "many-\(i)", cards: [])
+        shot.revision = now.addingTimeInterval(Double(-i) * 1800)
+        history.record(shot, as: .confirmed)
+    }
+    let start = ContinuousClock.now
+    precondition(history.importedDays(now: now, zone: zone).photos == "2025-12-21")
+    precondition(start.duration(to: .now) < .milliseconds(500), "A text for each receipt takes seconds")
+}

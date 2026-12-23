@@ -33,6 +33,35 @@ extension Policy {
     }
 }
 
+/// Photos of the chosen days that only the rule about people keeps out. Without this, an import that misses today's
+/// photos looks as if there were none: "Too few included people" counts the whole library.
+public struct DatedLeftOut: Sendable {
+    /// Photos found nobody in it: there is no face, or Photos on this Mac has not looked at it yet.
+    public private(set) var withoutFaces = 0
+    /// Photos found somebody, and nobody has a name.
+    public private(set) var withoutNames = 0
+    /// Somebody has a name, but too few of them are included.
+    public private(set) var tooFew = 0
+    /// The first ones of the library, which lists the newest first.
+    public private(set) var examples = [Shot]()
+    public var count: Int { withoutFaces + withoutNames + tooFew }
+
+    mutating func add(_ shot: Shot, unnamed: Set<String>) {
+        if !shot.cards.subtracting(shot.petCards).isSubset(of: unnamed) { tooFew += 1 }
+        else if shot.unnamed || !shot.cards.isEmpty { withoutNames += 1 }
+        else { withoutFaces += 1 }
+        if examples.count < 12 { examples.append(shot) }
+    }
+}
+
+extension Policy {
+    /// Everything but the people is right, and the person chose the days.
+    func passesButPeople(_ shot: Shot) -> Bool {
+        (startDate != nil || endDate != nil) && includesDate(shot.date) && permitsSource(shot)
+            && !(shot.rejected || shot.skippedAlbum || shot.screenshot || favoritesOnly && !shot.favorite)
+    }
+}
+
 extension Plan {
     /// A zero key groups undated selections in the unrestricted view.
     public func selectedByYear(zone: TimeZone = .current) -> [Int: Int] {
