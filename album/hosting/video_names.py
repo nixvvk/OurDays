@@ -20,6 +20,11 @@ def family(members):
     return [m for m in members if m.get('album', True) and m['id'] in photos.MEMBERS]
 
 
+def choices(members):
+    """The buttons of a card. `close` are those that a large family shows first."""
+    return [{'id': m['id'], 'pet': m.get('kind') == 'pet', 'close': m.get('group', 'family') in ('family', 'pets')} for m in family(members)]
+
+
 def wanted(names, members):
     """The names of a request, checked."""
     if not isinstance(names, list) or any(type(name) is not str for name in names) or len(set(names)) != len(names):
@@ -51,23 +56,53 @@ def known(db, row, people, reader):
     out = {'state': '', 'faces': 0, 'aside': 0}
     if details.get('awaitPeople') and not details.get('likeHidden') and details.get('privacy') == 'clear':
         failed = db.execute('SELECT 1 FROM video_read_failure WHERE video=? AND attempts>=3', (video,)).fetchone()
-        found = db.execute('SELECT faces FROM video_read WHERE video=?', (video,)).fetchone()
-        questions = {}                      # several tracks can be one question
-        for face, part, member, aside in db.execute('SELECT id,coalesce(question,track),member,aside FROM video_face WHERE video=? ORDER BY id', (video,)):
-            questions.setdefault(part, []).append((face, member, aside))
-        out['state'] = ('forgotten' if found[0] and not questions else 'read') if found else 'failed' if failed else 'looking' if reader else 'off'
-        for tracks in questions.values():
-            names = {member for _, member, _ in tracks} - {None}
-            passed = {checks.automatic(db, face) for face, _, _ in tracks} - {None}
-            if any(aside for _, _, aside in tracks):
-                out['aside'] += 1
-            elif names:
-                said['named'] |= names
-            elif len(passed) == 1:
-                said['automatic'] |= passed
-            else:
-                out['faces'] += 1
-                said['suggested'].add(matching.suggested(db, tracks[0][0], people))
+        out['state'] = _faces(db, video, people, out, said) or ('failed' if failed else 'looking' if reader else 'off')
+    return _told(out, said)
+
+
+def _faces(db, video, people, out, said):
+    """Count the faces of a video that was read into `out`, and put their names into `said`. '' for one that was not read."""
+    found = db.execute('SELECT faces FROM video_read WHERE video=?', (video,)).fetchone()
+    if not found:
+        return ''
+    questions = {}                          # several tracks can be one question
+    for face, part, member, aside in db.execute('SELECT id,coalesce(question,track),member,aside FROM video_face WHERE video=? ORDER BY id', (video,)):
+        questions.setdefault(part, []).append((face, member, aside))
+    for tracks in questions.values():
+        names = {member for _, member, _ in tracks} - {None}
+        passed = {checks.automatic(db, face) for face, _, _ in tracks} - {None}
+        if any(aside for _, _, aside in tracks):
+            out['aside'] += 1
+        elif names:
+            said['named'] |= names
+        elif len(passed) == 1:
+            said['automatic'] |= passed
+        else:
+            out['faces'] += 1
+            said['suggested'].add(matching.suggested(db, tracks[0][0], people))
+    return 'forgotten' if found[0] and not questions else 'read'
+
+
+def _told(out, said):
     said['automatic'] -= said['named']
     said['suggested'] -= said['named'] | said['automatic'] | {None}
     return {**out, **{key: sorted(names) for key, names in said.items()}}
+
+
+def sure(db, details, item):
+    """Who is in a video of the album for another reason than a name by hand: a named face, or the import."""
+    shown = {ident for ident, name in photos.MEMBERS.items() if name in item.get('people', ())}
+    faces = {name for name, in db.execute('SELECT DISTINCT member FROM video_face WHERE video=? AND member IS NOT NULL', (item['id'][7:],))}
+    return shown & (faces | set(details.get('asked', {}).get('members', ())) | shown - set(details.get('named', ())))
+
+
+def published(db, row, item, people, reader):
+    """As `known`, for a video that is in the album. `chosen` are the names by hand, which the card can change."""
+    details, video = json.loads(row['details']), row['id']
+    fixed, by = sure(db, details, item), set(details.get('named', ()))
+    said, out = {'named': set(fixed), 'automatic': set(), 'suggested': set()}, {'state': '', 'faces': 0, 'aside': 0}
+    out['state'] = _faces(db, video, people, out, said)
+    if not out['state'] and not fixed:      # the album reads no video that its import named
+        failed = db.execute('SELECT 1 FROM video_read_failure WHERE video=? AND attempts>=3', (video,)).fetchone()
+        out['state'] = 'failed' if failed else 'looking' if reader else 'off'
+    return {**_told(out, said), 'chosen': sorted(by - fixed)}

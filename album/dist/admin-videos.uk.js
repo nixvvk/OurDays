@@ -3,6 +3,8 @@
 // Those whose import asked for two family members are only counted, until somebody asks to see them (`two`).
 // Videos without a face, and those with only strangers, are two groups in small pictures, to set aside many at once (`group`).
 // Each card names the people in the video, with or without a found face, and says how far the search for faces is.
+// A video that is in the album already gets its names here too (`editor`): from a list of those without any,
+// from a list of those named by hand, and from the results of a person.
 // Loaded before admin.js, whose $, api, esc, fmt, senderLabel, toast, askAdmin and heldRun it uses once the page runs.
 const HeldVideos=(()=>{
  const FIRST=6,LEAD=2,NAMES=12,AGAIN=20000;
@@ -29,7 +31,8 @@ const HeldVideos=(()=>{
  }
  const known=video=>video.who||{state:'',faces:0,aside:0,named:[],automatic:[],suggested:[]};
  // Whom "Add to album" names: the suggestions, until somebody changes them. A name that is sure needs no choice.
- const names=video=>{const who=known(video),sure=[...who.named,...who.automatic];return [...(chosen.get(video.id)||who.suggested)].filter(id=>!sure.includes(id))};
+ // In the album (`who.chosen`) it is what somebody chose before, and a suggestion is only marked.
+ const names=video=>{const who=known(video),sure=[...who.named,...who.automatic];return [...(chosen.get(video.id)||who.chosen||who.suggested)].filter(id=>!sure.includes(id))};
  // "Add all" adds without names, so it leaves out a card on which somebody chose a name.
  const plain=video=>video.unnamed&&!(chosen.has(video.id)&&names(video).length);
  function search(video){
@@ -44,7 +47,7 @@ const HeldVideos=(()=>{
   return aside?'Лише люди не з родини':'Облич не знайдено';
  }
  function people(video){
-  const who=known(video),picked=names(video),all=list.members||[],sure=id=>who.named.includes(id)||who.automatic.includes(id),state=search(video);
+  const who=known(video),picked=names(video),all=video.members||list.members||[],sure=id=>who.named.includes(id)||who.automatic.includes(id),state=search(video);
   const note=id=>who.automatic.includes(id)?' · '+'назвав альбом':!sure(id)&&who.suggested.includes(id)?' · '+'підказка':'';
   // A large family: relatives and friends come after one more press, but nobody who is already chosen.
   const near=all.length>NAMES&&!video.everybody?all.filter(m=>m.close||sure(m.id)||picked.includes(m.id)||who.suggested.includes(m.id)):all;
@@ -66,7 +69,47 @@ const HeldVideos=(()=>{
    ${video.private?'<label class="held-video-check"><input type="checkbox" data-video-checked><span>Відео переглянуто. Родина може бачити його повністю.</span></label>':''}
    <button type="button" class="admin-restore" data-video-allow>${held?'Дозволити це відео':'Додати до альбому'}</button><button type="button" class="admin-delete" data-video-dismiss>Відкласти</button></div></article>`;
  }
- const groups={none:'Облич не знайдено',outside:'Лише люди не з родини'};
+ const groups={none:'Облич не знайдено',outside:'Лише люди не з родини',album:'В альбомі без імен',hand:'В альбомі з іменами, вибраними вручну'};
+ // The names of a video in the album. Only the ones that somebody chose here can be taken out.
+ const album=new Map(),inAlbum=name=>name==='album'||name==='hand';
+ const changed=video=>JSON.stringify(names(video).sort())!==JSON.stringify([...(known(video).chosen||[])].sort());
+ function editor(video){
+  return `<div class="held-video-edit" data-video-edit="${esc(video.id)}">${people(video)}${known(video).named.length?'<small>Ім’я, яке не натискається, походить з імпорту або з обличчя. Виправте його там.</small>':''}
+   <button type="button" class="admin-restore" data-video-save ${changed(video)?'':'disabled'}>Зберегти імена</button></div>`;
+ }
+ const keep=answer=>answer.videos.forEach(video=>{video.members=answer.members;album.set(video.id,video)});
+ async function edit(ev){
+  const button=ev.target.closest?.('button'),place=button?.closest('[data-video-edit]');
+  if(!button)return;
+  if(button.dataset.videoCorrect!==undefined)return heldRun(async()=>{
+   const id=button.dataset.videoCorrect,answer=await api('/api/admin/videos/names?video='+id);
+   keep(answer);chosen.delete(id);
+   button.outerHTML=editor(album.get(id));
+  });
+  const video=place&&album.get(place.dataset.videoEdit);
+  if(!video)return;
+  const {videoName,videoEverybody,videoSave}=button.dataset;
+  if(videoSave!==undefined)return heldRun(async()=>{
+   await api('/api/admin/videos/names',{video:video.id,members:names(video)});
+   chosen.delete(video.id);album.delete(video.id);
+   toast('Імена збережено.');
+   if(box().contains(place))return load();
+   const {id,view,offset:from}=recognition.detail;
+   await loadResultPage(recognition,id,view,from);
+  });
+  if(videoName!==undefined){const now=new Set(names(video));if(!now.delete(videoName))now.add(videoName);chosen.set(video.id,now)}
+  else if(videoEverybody!==undefined)video.everybody=true;
+  else return;
+  place.outerHTML=editor(video);
+  const again=document.querySelector(`[data-video-edit="${video.id}"]`);
+  if(videoName!==undefined)[...again.querySelectorAll('[data-video-name]')].find(other=>other.dataset.videoName===videoName)?.focus();
+ }
+ document.addEventListener('click',edit);
+ function albumCard(video){
+  return `<article class="admin-photo held-video" data-video="${esc(video.id)}">
+   <video controls playsinline preload="none" poster="${esc(video.preview)}" src="${esc(video.play)}"></video>
+   <div class="admin-photo-body"><small>${esc(fmt(video.date))} · ${clock(video.seconds)}</small><small>${esc(video.event)}</small>${editor(video)}</div></article>`;
+ }
  function small(video){
   return `<article class="held-small${ticked.has(video.id)?' picked':''}" data-video="${esc(video.id)}"><label><input type="checkbox" data-group-tick ${ticked.has(video.id)?'checked':''} aria-label="${'Вибрати це відео,'} ${esc(fmt(video.date))}"><img loading="lazy" decoding="async" src="${esc(video.thumb)}" alt=""></label>
    <button type="button" class="text-button" data-group-play>Відтворити · ${clock(video.seconds)}</button><small>${esc(fmt(video.date))||'Без дати зйомки'}</small></article>`;
@@ -74,6 +117,12 @@ const HeldVideos=(()=>{
  function drawGroup(){
   const node=box(),{total,page,videos,offset:from}=group,all=videos.length>0&&videos.every(video=>ticked.has(video.id));
   const pages=total>page?`<p class="held-pages"><button type="button" class="text-button" data-group-page="${from-page}" ${from?'':'disabled'}>Попередні відео</button> ${from+1}–${from+videos.length} з ${total} <button type="button" class="text-button" data-group-page="${from+page}" ${from+page<total?'':'disabled'}>Наступні відео</button></p>`:'';
+  if(inAlbum(group.group)){
+   node.innerHTML=`<h3>${groups[group.group]} (${total})</h3><p><button type="button" class="text-button" data-group="">Назад до всіх відео</button></p>
+    <p>${group.group==='hand'?'Імена для цих відео вибрали ви або інший адміністратор. Виправлення змінює лише імена: відео залишається у своїй події.':'Родина бачить ці відео, але на них нікого не названо. Ім’я більше нічого не змінює: відео залишається у своїй події.'}</p>${
+    videos.length?`<div class="admin-grid held-video-grid">${videos.map(albumCard).join('')}</div>${pages}`:'<p>Тут більше немає відео.</p>'}`;
+   return;
+  }
   node.innerHTML=`<h3>${groups[group.group]} (${total})</h3><p><button type="button" class="text-button" data-group="">Назад до всіх відео</button></p>
    <p>${group.group==='none'?'Альбом не знайшов облич у цих відео. На них усе одно може бути хтось зі спини або здалеку, тому спершу перегляньте кадри.':'Усі обличчя в цих відео позначено як людей не з родини. На них усе одно може бути хтось зі спини.'} ${'Скасувати крок можна протягом 30 днів, починаючи з останнього. Потім файли відкладеного відео буде видалено.'}</p>
    ${undo()}${videos.length?`<div class="held-group-tools"><button type="button" class="text-button" data-group-all>${all?'Зняти всі позначки':'Позначити всі на цій сторінці'}</button><button type="button" class="admin-delete" data-group-aside ${ticked.size?'':'disabled'}>Відкласти позначені (${ticked.size})</button></div>
@@ -87,22 +136,24 @@ const HeldVideos=(()=>{
   for(const card of box().querySelectorAll('.held-small')){const on=ticked.has(card.dataset.video);card.classList.toggle('picked',on);card.querySelector('[data-group-tick]').checked=on}
  }
  async function openGroup(name,from=0){
-  const turn=++asked,answer=await api('/api/admin/videos/group?name='+name+'&offset='+from);
+  const turn=++asked,answer=await api(inAlbum(name)?'/api/admin/videos/names?group='+name+'&offset='+from:'/api/admin/videos/group?name='+name+'&offset='+from);
   if(turn!==asked)return;
+  if(inAlbum(name)){keep(answer);for(const video of answer.videos)chosen.delete(video.id)}
   clearTimeout(looking);
   group=answer;ticked=new Set();drawGroup();
  }
  const undo=()=>{const last=list.last;return last?`<p><small>${last.allowed?'Останній крок: дозволено.':'Останній крок: відкладено.'}${last.videos>1?' '+`Відео: ${last.videos}.`:''}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">${steps(last.step).length>1?`Скасувати всі (${together.length})`:'Скасувати'}</button></p>`:''};
  function draw(){
   const node=box(),{total,page,videos,last,few=0}=list,unnamed=videos.filter(video=>plain(video)&&!video.few).length,pairs=videos.filter(video=>plain(video)&&video.few).length,all=total+(two?few:0);
-  node.hidden=!total&&!last&&!few;
+  const lines=Object.entries(groups).filter(([key])=>list.groups?.[key]).map(([key,title])=>`<p>${title}: ${list.groups[key]} <button type="button" class="held-pairs" data-group="${key}">Переглянути їх</button></p>`).join('');
+  node.hidden=!total&&!last&&!few&&!lines;
   if(node.hidden)return node.replaceChildren();
   $('#admin-held').hidden=false;           // renderHeld hides it when no photo waits
   const pages=all>page?`<p class="held-pages"><button type="button" class="text-button" data-video-page="${offset-page}" ${offset?'':'disabled'}>Попередні відео</button> ${offset+1}–${offset+videos.length} з ${all} <button type="button" class="text-button" data-video-page="${offset+page}" ${offset+page<all?'':'disabled'}>Наступні відео</button></p>`:'';
   node.innerHTML=`<h3>Відео для перевірки (${total})</h3><p class="muted">Альбом перевіряє кадри кожного відео, але не звук. Перегляньте відео, перш ніж дозволити його. Файли відкладеного відео буде видалено через 30 днів. До того крок можна скасувати.</p>${undo()}${
    unnamed?`<p>На деяких відео ще нікого не названо. Перевірка їхніх кадрів нічого не знайшла. Виберіть людей на картці відео або додайте ці відео без імен. Спершу можна також назвати обличчя в розділі <a href="?people=1">Обличчя у відео</a>.</p><p><button type="button" class="primary" data-video-all>Додати відео без імен (${unnamed})</button></p>`:''}${
    few?`<p>Відео, які чекають, доки на них назвуть двох членів родини: ${few}. Так вибрано під час їхнього імпорту. ${two?'Вони йдуть після всіх інших. Виберіть двох людей на кожній картці. Якщо додати їх з меншою кількістю імен, альбом не перевіряє для них правило двох.':'Покажіть їх, щоб вибрати людей на картках, або назвіть обличчя в розділі «Люди й тварини», «Обличчя у відео».'}</p><p>${pairs?`<button type="button" class="held-pairs" data-video-pairs>Додати ті на цій сторінці, що чекають на двох (${pairs})</button> `:''}<button type="button" class="text-button" data-video-two>${two?'Не показувати їх':'Показати їх'}</button></p>`:''}
-   ${Object.entries(groups).filter(([key])=>list.groups?.[key]).map(([key,title])=>`<p>${title}: ${list.groups[key]} <button type="button" class="held-pairs" data-group="${key}">Переглянути їх</button></p>`).join('')}
+   ${lines}
    <div class="admin-grid held-video-grid">${videos.map(card).join('')}</div>${pages}`;
  }
  const steps=last=>together.at(-1)===last?together:[last];
@@ -125,7 +176,7 @@ const HeldVideos=(()=>{
    const node=box(),turn=asked;
    if(!node?.isConnected||node.hidden)return;
    if(!document.hidden&&node.offsetParent)try{
-    const answer=await api('/api/admin/videos/held?offset='+offset+(two?'&few=1':''));
+    const answer=await api('/api/admin/videos/held?again=1&offset='+offset+(two?'&few=1':''));
     if(turn!==asked)return;
     for(const video of list.videos){
      const now=answer.videos.find(other=>other.id===video.id);
@@ -235,7 +286,7 @@ const HeldVideos=(()=>{
 })();
 // A video among the results of a person, with its label already escaped. It plays there and loads nothing before that.
 function videoResult(p,label){
- return `<video class="result-photo" controls playsinline preload="none" poster="${esc(p.thumb)}" src="${esc(p.play)}" aria-label="${'Відео'}, ${AlbumVideo.spoken(p.seconds)}, ${label}"></video><small>${'Відео'} ${AlbumVideo.clock(p.seconds)} · ${label}</small>${p.fixIn==='videos'?`<small>${'Виправте це ім’я в розділі «Навчити» → «Обличчя у відео».'}</small>`:p.fixIn==='card'?`<small>${'Це ім’я ви вибрали у «Відео для перевірки».'}</small>`:''}`;
+ return `<video class="result-photo" controls playsinline preload="none" poster="${esc(p.thumb)}" src="${esc(p.play)}" aria-label="${'Відео'}, ${AlbumVideo.spoken(p.seconds)}, ${label}"></video><small>${'Відео'} ${AlbumVideo.clock(p.seconds)} · ${label}</small>${p.fixIn==='videos'?`<small>${'Виправте це ім’я в розділі «Навчити» → «Обличчя у відео».'}</small>`:p.fixIn==='card'?`<small>${'Це ім’я вибрано вручну.'}</small>`:''}<button type="button" class="text-button" data-video-correct="${esc(p.photo.replace(/^upload-/,''))}">${'Виправити імена'}</button>`;
 }
 // Hidden photos: one hidden photo or video, how many there are, and how the album asks before it returns or deletes a video.
 const hiddenWords=events=>{const all=events.flatMap(e=>e.photos),videos=all.filter(p=>p.play).length;return AdminCounts.words(all.length-videos,videos)};
