@@ -72,7 +72,7 @@ globalThis.VideoPeople=(()=>{
   const cards=results?[]:view==='ready'?(d.videos||[]).map(waiting):d.faces.map(f=>card(f,d.members));
   const teach=results?'':`<div class="people-tabs" role="group" aria-label="Faces in videos">${tabs.map(([key,title])=>`<button type="button" data-view="${key}" aria-pressed="${key===view}">${title} <b>${d.counts[key]}</b></button>`).join('')}</div>
    ${last?`<p role="status">${last.add?'Saved. You can add the video under “Videos to add”.':'Saved.'} <button type="button" class="text-button" data-choice="undo">Undo</button></p>`:''}
-   ${d.unread?`<p>Videos the album still has to read: ${d.unread}</p>`+(d.reader?'':'<p>Set up face recognition in Album settings.</p>'):''}
+   ${d.unread&&!only?`<p>Videos the album still has to read: ${d.unread}</p>`+(d.reader?'':'<p>Set up face recognition in Album settings.</p>'):''}
    ${(d.failed||[]).map(id=>`<details class="held-video"><summary>This video could not be read.</summary>
     <video controls playsinline preload="none" src="/api/admin/upload-media/${esc(id)}/play"></video></details>`).join('')}
    ${cards.length?`<p>${about[view]}</p><div class="admin-grid held-video-grid">${cards.join('')}</div>`:`<p>${empty[view]}</p>${view==='todo'?'<p><a href="#admin-held">Open Videos to check</a></p>':''}`}

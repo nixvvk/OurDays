@@ -87,7 +87,7 @@ Videos wait here for four reasons: the picture check flagged a moment (these com
 - Press **Add to album** to place it in the album. When the picture check holds a video, the button is **Allow this video**. A private video asks you to tick a confirmation; a video without a date asks for a day.
 - Press **Set aside** to keep it out of the album. Its files are deleted after 30 days.
 - For cleared videos that only lack names, **Add videos without names** adds up to 12 at a time without names, also without the suggested ones, and leaves out a card on which you chose a name (**Undo all** takes them back while the page stays open; after a reload, undo one step at a time). Held videos and copies of hidden videos are never included.
-- If an import asked for **At least two** family members, those videos stay out of the list at first and the page shows how many wait. Press **Show them** to list them at the end and add one or all on the page with their own button (the page notes that the rule of two is not checked), or name two people in **Faces in videos** so they enter their events automatically. **Add videos without names** never includes them.
+- If an import asked for **At least two** family members, those videos stay out of the list at first and the page shows how many wait. Press **Show them** to list them at the end and add one or all on the page with their own button (with fewer than two names the rule of two is not checked, and the page says so). Choose two people on the card, or name two people in **Faces in videos** so they enter their events automatically. **Add videos without names** never includes them.
 - The last action can be undone.
 
 ## 6. Faces in videos

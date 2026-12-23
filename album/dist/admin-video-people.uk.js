@@ -72,7 +72,7 @@ globalThis.VideoPeople=(()=>{
   const cards=results?[]:view==='ready'?(d.videos||[]).map(waiting):d.faces.map(f=>card(f,d.members));
   const teach=results?'':`<div class="people-tabs" role="group" aria-label="Обличчя у відео">${tabs.map(([key,title])=>`<button type="button" data-view="${key}" aria-pressed="${key===view}">${title} <b>${d.counts[key]}</b></button>`).join('')}</div>
    ${last?`<p role="status">${last.add?'Збережено. Відео можна додати на вкладці «Можна додати».':'Збережено.'} <button type="button" class="text-button" data-choice="undo">Скасувати</button></p>`:''}
-   ${d.unread?`<p>Відео, які альбом ще має переглянути: ${d.unread}</p>`+(d.reader?'':'<p>Налаштуйте розпізнавання облич у налаштуваннях альбому.</p>'):''}
+   ${d.unread&&!only?`<p>Відео, які альбом ще має переглянути: ${d.unread}</p>`+(d.reader?'':'<p>Налаштуйте розпізнавання облич у налаштуваннях альбому.</p>'):''}
    ${(d.failed||[]).map(id=>`<details class="held-video"><summary>Не вдалося прочитати це відео.</summary>
     <video controls playsinline preload="none" src="/api/admin/upload-media/${esc(id)}/play"></video></details>`).join('')}
    ${cards.length?`<p>${about[view]}</p><div class="admin-grid held-video-grid">${cards.join('')}</div>`:`<p>${empty[view]}</p>${view==='todo'?'<p><a href="#admin-held">Відкрити «Відео для перевірки»</a></p>':''}`}
