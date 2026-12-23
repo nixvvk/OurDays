@@ -350,6 +350,8 @@ internal static partial class UiSelfCheck
             // Step 3 -> Step 4: review destination.
             Click(window.Next);
             await WaitUntil(() => window.CurrentStep == 4 && !window.IsBusy, "Step 4 send screen visible");
+            Check(window.VideoPanel.Visibility == Visibility.Collapsed && window.VideoPeopleWarning.Visibility == Visibility.Collapsed,
+                "Expected video preview and video people warning hidden when videos are not chosen");
             steps.Add("step-4-visible");
 
             // Click "Check this album" on Step 4.
@@ -415,24 +417,19 @@ internal static partial class UiSelfCheck
         }
     }
 
-    // "Photos and videos": the search, the box that must be ticked, one tagged photo, the preview and the import itself.
+    // "Photos and videos": the search, direct advance without a confirmation box, one tagged photo, the preview warning and the import itself.
     private static async Task<string> ImportPhotosAndVideos(MainWindow window, List<string> steps)
     {
-        await WaitUntil(() => !window.IsBusy && window.VideoConsentCheck.Visibility == Visibility.Visible, "videos found without a question");
+        await WaitUntil(() => !window.IsBusy && window.LongVideosCheck.Visibility == Visibility.Visible, "videos found without a question");
         Check(window.MediaPicker.SelectedIndex == 2, $"Expected to start with photos and videos, got {window.MediaPicker.SelectedIndex}");
         window.MediaPicker.SelectedIndex = 0;
         Check(window.VideoOptions.Visibility == Visibility.Collapsed, "Expected no questions about videos for photos only");
         window.MediaPicker.SelectedIndex = 2;
-        await WaitUntil(() => !window.IsBusy && window.VideoConsentCheck.Visibility == Visibility.Visible, "videos chosen again");
+        await WaitUntil(() => !window.IsBusy && window.LongVideosCheck.Visibility == Visibility.Visible, "videos chosen again");
         steps.Add("step-2-videos-found");
-        // A press works a moment later (WPF puts it in its queue), so wait for the words.
-        Click(window.Next);
-        await WaitUntil(() => window.Feedback.Text.Length > 0 || window.CurrentStep != 2, "an answer to Next without the tick");
-        Check(window.CurrentStep == 2, "Expected to stay until the videos are confirmed");
-        Check(window.Feedback.Text.Contains(window.VideoConsentCheck.Content.ToString()!, StringComparison.Ordinal), $"Expected the box “{window.VideoConsentCheck.Content}”, got: {window.Feedback.Text}");
         Check(MainWindow.WhyNoVideos(new(null), false).Contains("Preview 5", StringComparison.Ordinal), "Expected an older album to be named");
         Check(MainWindow.WhyNoVideos(new(null, "FFmpeg is missing."), true) == "FFmpeg is missing.", "Expected the album’s own reason");
-        window.VideoConsentCheck.IsChecked = true;
+        // Preview opens directly without any video confirmation checkbox.
         Click(window.Next);
         await WaitUntil(() => window.CurrentStep == 3 && !window.IsBusy, "Step 3 review visible for videos");
         window.MarkedPhotos.First().Value.IsChecked = true;
@@ -441,15 +438,34 @@ internal static partial class UiSelfCheck
         Click(window.Next);
         await WaitUntil(() => window.CurrentStep == 4 && !window.IsBusy, "Step 4 with the video preview");
         Check(window.VideoPanel.Visibility == Visibility.Visible && window.VideoReport.Text.Contains(": 2 ·", StringComparison.Ordinal), $"Expected two videos in the preview, got: {window.VideoReport.Text}");
+        Check(window.VideoPeopleWarning.Visibility == Visibility.Visible
+            && window.VideoPeopleWarning.Text.Contains(Strings.Uk ? "до альбому потраплять усі 2" : "all 2 go to the album", StringComparison.Ordinal),
+            $"Expected video people warning for 2 videos, got: '{window.VideoPeopleWarning.Text}'");
         var apps = window.VideoAppList.Children.OfType<CheckBox>().ToArray();
         Check(window.VideoAppList.Visibility == Visibility.Visible && apps.Length == 2 && apps.All(a => a.IsChecked == true) && Equals(apps[0].Content, "WhatsApp · 1"), "Expected one line for WhatsApp and one for the rest");
         apps[0].IsChecked = false;
         apps[0].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         await WaitUntil(() => window.VideoReport.Text.Contains(": 1 ·", StringComparison.Ordinal), "one video after WhatsApp is taken out");
+        Check(window.VideoPeopleWarning.Visibility == Visibility.Visible
+            && window.VideoPeopleWarning.Text.Contains(Strings.Uk ? "до альбому потраплять усі 1" : "all 1 go to the album", StringComparison.Ordinal),
+            $"Expected video people warning updated for 1 video, got: '{window.VideoPeopleWarning.Text}'");
+        var appsAfter = window.VideoAppList.Children.OfType<CheckBox>().ToArray();
+        appsAfter[1].IsChecked = false;
+        appsAfter[1].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        await WaitUntil(() => window.VideoReport.Text.Contains(": 0 ·", StringComparison.Ordinal), "zero videos after all apps are taken out");
+        Check(window.VideoPeopleWarning.Visibility == Visibility.Collapsed, "Expected video people warning hidden when 0 videos are selected");
+        appsAfter = window.VideoAppList.Children.OfType<CheckBox>().ToArray();
+        appsAfter[1].IsChecked = true;
+        appsAfter[1].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        await WaitUntil(() => window.VideoReport.Text.Contains(": 1 ·", StringComparison.Ordinal), "one video restored after re-ticking app");
+        Check(window.VideoPeopleWarning.Visibility == Visibility.Visible
+            && window.VideoPeopleWarning.Text.Contains(Strings.Uk ? "до альбому потраплять усі 1" : "all 1 go to the album", StringComparison.Ordinal),
+            $"Expected video people warning restored for 1 video, got: '{window.VideoPeopleWarning.Text}'");
         Check(window.VideoAppList.Children.OfType<CheckBox>().First().IsChecked == false && window.Next.IsEnabled, "Expected WhatsApp without its tick");
         steps.Add("step-4-video-preview");
         Click(window.Next);
         await WaitUntil(() => window.IsFinished && !window.IsBusy, "photos and videos imported", TimeSpan.FromSeconds(60));
+        Check(window.VideoPeopleWarning.Visibility == Visibility.Collapsed, "Expected video people warning hidden after import finishes");
         Check(string.IsNullOrEmpty(window.Feedback.Text), $"Unexpected feedback after videos: '{window.Feedback.Text}'");
         steps.Add("videos-finished");
         return window.Details.Text;
@@ -458,7 +474,7 @@ internal static partial class UiSelfCheck
     // A later start: which choice it begins with, and another one for the next start.
     private static async Task<string> ChangeWhatToImport(MainWindow window, List<string> steps)
     {
-        await WaitUntil(() => !window.IsBusy && window.VideoConsentCheck.Visibility == Visibility.Visible, "the remembered choice");
+        await WaitUntil(() => !window.IsBusy && window.LongVideosCheck.Visibility == Visibility.Visible, "the remembered choice");
         string began = window.MediaPicker.SelectedIndex.ToString(CultureInfo.InvariantCulture);
         steps.Add("began-with-" + began);
         window.MediaPicker.SelectedIndex = 1;
