@@ -568,7 +568,7 @@ def run_service_drill(from_tag):
             clip_path = Path(film_tmp) / 'seaside-clip.mp4'
             subprocess.run([
                 'ffmpeg', '-v', 'error', '-y',
-                '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=24',
+                '-f', 'lavfi', '-i', 'gradients=size=640x360:speed=0.01:c0=0x6f8fa8:c1=0x8fa87f:rate=24',
                 '-f', 'lavfi', '-i', 'sine=frequency=440',
                 '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
                 '-movflags', '+faststart', str(clip_path),
