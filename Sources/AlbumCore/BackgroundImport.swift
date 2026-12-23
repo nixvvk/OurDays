@@ -99,7 +99,7 @@ extension Transfer {
         guard let delivery = history.delivery, !delivery.sent.isEmpty, history.pending == nil,
               client.address.url.absoluteString == history.address else { throw TransferError.changed }
         let count = delivery.sent.count
-        if delivery.sealed {
+        if delivery.sealed || delivery.videoSources != nil {
             progress.finishedBeforeQueue = delivery.earlierReceived ?? 0
             progress.added = delivery.added
             progress.waiting = delivery.waiting

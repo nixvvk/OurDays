@@ -27,9 +27,11 @@ public struct ImportRun: Codable, Equatable, Sendable {
     let rules: [String: Rule]
     var photosLeftOut: Int?
     var videosLeftOut: Bool
+    /// Every chosen video was handed over, or there was none. An import that goes on after a restart sends only its photos.
+    public internal(set) var videosDone: Bool
 
     public init(read: String?, newest: String? = nil, export: Bool = false, start: String? = nil, end: String? = nil,
-                media: MediaChoice, rules: [String: Rule] = [:], videosLeftOut: Bool = false) {
+                media: MediaChoice, rules: [String: Rule] = [:], videosLeftOut: Bool = false, videosDone: Bool = true) {
         // A newest day after the day of reading comes from a camera with a wrong clock and says nothing.
         let known = read.flatMap { read in export ? newest.flatMap { $0 <= read ? $0 : nil } : read }
         reach = known.map { min($0, end ?? $0) }
@@ -38,6 +40,7 @@ public struct ImportRun: Codable, Equatable, Sendable {
         self.media = media
         self.rules = rules.filter { $0.value != .neutral }
         self.videosLeftOut = videosLeftOut
+        self.videosDone = videosDone
         photosLeftOut = media == .videos ? 0 : nil
     }
 }
@@ -66,7 +69,7 @@ public struct ImportDays: Codable, Equatable, Sendable {
             if !photosLeftOut { photos = Self.moved(photos, by: run) }
             rules = run.rules
         }
-        if run.media != .photos, !videosLeftOut { videos = Self.moved(videos, by: run) }
+        if run.media != .photos, run.videosDone, !videosLeftOut { videos = Self.moved(videos, by: run) }
     }
 
     /// The first day of the next import, included. nil: nothing is proposed.
