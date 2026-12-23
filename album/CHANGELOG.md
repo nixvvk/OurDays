@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — One clear way to install the album in the docs
+
+- **What:** One table says what a family needs before the start, and the other pages link to it. A second table says which settings can wait for the Admin page. New: what to do when the computer has only one disk. The advice to write an own startup job is gone, because the installer does it.
+- **Why:** The pages were written at different times and contradicted each other (GitHub issue 300).
+- **Checked:** Each point of the issue against the code, the commands that need no installation, all links. **Not checked:** a whole installation by hand on Linux or Windows, and how long it takes.
+- **Requested by:** owner. **Done by:** od-geminy, reviewed by Claude.
+- **Deployed:** the pages are read on GitHub.
+
 ## 2026-12-23 — The tests of the Admin page are in twelve files
 
 - **What:** `album/test_admin.py` had 11,093 lines. Its classes are now in twelve files by subject, without a changed line inside them.

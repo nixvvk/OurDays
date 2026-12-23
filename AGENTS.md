@@ -6,7 +6,7 @@ Start with [the setup playbook](docs/Agent-setup.md). It covers a disposable dem
 
 - Inspect the existing installation and checkout first. Reuse an existing server and data directory when appropriate. Keep the product website separate from the household's album.
 - Let the owner handle private prompts on their own device. Keep passwords, tokens, certificates, device IDs, photos, people labels, home locations, biometric data and signed app packages out of chats, git, issues and public logs. Never ask for a real-library screenshot.
-- Use the repository's `album/home_album.py` for a new home installation. Do not run legacy host provisioning scripts. For an existing managed server follow that host's documented deployment and rollback procedure.
+- Use `scripts/album-service.py install` (automatic startup) or `album/home_album.py` (manual terminal run) for a new home installation. Do not run legacy host provisioning scripts. For an existing album run behind a custom web server or reverse proxy (see [`album/hosting/README.md`](album/hosting/README.md)), follow that host's own deployment and rollback procedure.
 - Check only the origin the household selected. From the repository root, `python3 scripts/check-install.py ORIGIN` reports readiness without displaying family information. Report what you tested and any unverified device steps.
 
 ## When changing the project
