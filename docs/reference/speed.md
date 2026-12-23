@@ -96,6 +96,15 @@ The pictures repeat every six seconds, so a real video can take longer or shorte
 | 1080p, two people | 29s to 38s | 21s to 33s | 14s to 18s | 1 to 1.5 minutes |
 | 4K | 91s to 115s | 35s to 49s | 25s to 33s | 2.5 to 3.5 minutes |
 
+**DVD and tape.** Their pictures hold two half pictures, which the album joins. One minute with 720×576 pixels, on the same slower cores, only the poster and the copy, two runs:
+
+| One minute | Joined | Left as they are |
+| --- | --- | --- |
+| DVD (MPEG-2), 44 MB | 15s to 21s | 17s to 18s |
+| Tape (DV), 205 MB | 23s to 28s | 20s to 28s |
+
+Joining takes at most 3 seconds a minute, less than the difference between two runs.
+
 **Photos at the same time.** Ten photos of 12 MP were in the album after 21 seconds when nothing else ran, and after 27 to 33 seconds while the copy of the 4K video was made. The list of years and one year of the album were asked for again and again meanwhile, and the slowest answer took 0.2 seconds.
 
 **Memory.** FFmpeg and the face reader need as much as above. The album with every program took about 2,100 MB while it checked photos and made the copy together.

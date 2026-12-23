@@ -36,6 +36,13 @@ function opened(lang){
  return Object.assign(s,{left,video:s.made[0]});
 }
 
+test('a small video is shown at no more than three times its size, in the middle',()=>{
+ for(const [width,height,padding] of [[176,144,'324px 696px'],[1920,1080,'0px 0px'],[undefined,undefined,'0px 0px']]){
+  const s=screen();Object.assign(s.ctx,{innerWidth:1920,innerHeight:1080});
+  s.V.open({...film,width,height},()=>{});
+  assert.equal(s.made[0].style.padding,padding);
+ }
+});
 test('OK loads and plays a video with sound; OK again pauses it and shows the time',()=>{
  const {V,video,$,text,pass}=opened();
  assert.deepEqual([video.src,video.preload,video.calls,!!video.muted],['/m/v/play','none',['play'],false]);

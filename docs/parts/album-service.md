@@ -314,14 +314,17 @@ Run as `python shared_edits.py <command>` by whoever runs the album. Commands wi
 
 Not announced to apps yet. A thread of its own (`Videos.worker`) takes one video at a time. FFmpeg runs at low priority, and new photos go first.
 
-- **Accepted:** MOV and MP4, by their first bytes, with one picture track that can be read and at least 0.5 seconds. FFmpeg gets the container by name and may open local files only. Every call has a time limit and stops with the album.
+- **Accepted:** MOV, MP4 and 3GP, AVI, WMV, MPG, camcorder files (MTS), tape (DV), MKV and WebM, by their first bytes, with one picture track that can be read and at least 0.5 seconds. Every call of FFmpeg has a time limit and stops with the album.
+- **One reader for each kind:** `READERS` in `video_copies.py` is a closed list. FFmpeg gets the reader by name and may open local files only. A reader that opens other files or addresses (playlists, `concat`, HLS, DASH, image sequences) must never get on it. The pictures and the faces are read from the album's own MP4 copy.
+- **What this FFmpeg reads:** `ffmpeg_tools.OLD` names the reader and the decoders of each old kind. An album without them does not offer that kind to the apps (`formats`).
+- **Half pictures:** tape and DVD hold two half pictures in one, and what moves gets teeth. The poster and the copy have them joined (`bwdif`, or `yadif`). The original stays as it is.
 - **Date:** Apple's creation date in the file, else the time the app sent, else the creation time of the container. The last one is in UTC: it is shown in the time zone of the album's computer and marked `dateUncertain`.
 - **Place:** the location in the file, else the one the app sent. 0,0 is no place.
 - **Poster:** the first frame of the first 10 seconds that is neither nearly black nor blurred, in the three sizes of a photo.
 - **Copy for watching:** H.264 and AAC in MP4, at most 1080 pixels on the short side, 1920 on the long side and 30 frames a second, about 60 MB a minute at most. It starts before it has loaded in full. It carries no tag, data track, subtitle or chapter of the original.
 - **HDR** becomes normal colour. When FFmpeg lacks the filters for that (`no-hdr`), the copy is paler and `details.pale` says so.
 - **Memory:** FFmpeg gets at most 4 threads for each step, and 2 when the computer or the container has less than 4 GB. Each thread holds pictures of its own.
-- **Failures:** three tries, then `error` with the code `failed`. A full disk, a busy database and a missing FFmpeg are not the fault of a video, so it waits without a limit.
+- **Failures:** three tries, then `error` with the code `failed`. A program that fails within a minute, twice in the same way, gets no third try. A full disk, a busy database and a missing FFmpeg are not the fault of a video, so it waits without a limit.
 - **Not a photo:** an event lists photos and videos together, and `src` of a video is its poster. Faces and names, similar photos, covers, turning, document and privacy rechecks and printing leave videos out. A download has them only when the person asks. They ask `hosting/stills.py`, or use `Admin.live_stills`. A new feature that opens pictures must do the same. A video is the cover of an event only when the event shows no photo. Dates, places and favourites work for both. Highlights take both and decide in `hosting/highlight_films.py` how many videos, and which part of each, a show has. The MP4 cuts that part with `hosting/highlight_clips.py`. FFmpeg opens few items at a time (`CHUNK` in `hosting/highlight_video.py`) and has the same limit on threads as the copies for watching, so the memory an export needs does not grow with the length of the show.
 - **Afterwards** the video stays `queued`, and no page gets its poster or copy, until its pictures are checked.
 
@@ -330,7 +333,7 @@ Not announced to apps yet. A thread of its own (`Videos.worker`) takes one video
 How far the videos are is the stage `video` of the import progress (`Videos.progress`). The time left comes from the length of the videos and the measured speed of the two steps.
 
 - **Frames:** one every 2 seconds and one at each change of the scene, taken from the copy for watching. At most 300 for one video. A video with more is cut into 300 equal parts, and each part gives its first change of scene, or else its beginning. What is seen for less than 2 seconds without a change of scene can be missed.
-- **Rules:** each frame goes through the readers, thresholds and learned rules of a photo (`video_frames.reasons`). One frame that would hold a photo holds the video, as `document` or `similar`. All frames are checked also after the first one that holds, and `details.found` lists their times and reasons. A video without a date is held as well.
+- **Rules:** each frame goes through the readers, thresholds and learned rules of a photo (`video_frames.reasons`). One frame that would hold a photo holds the video, as `document` or `similar`. All frames are checked also after the first one that holds, and `details.found` lists their times and reasons. A video without a date is held as well. So is every video with less than 240 pixels on its short side (`small`): the readers see too little in it, so a person has to look.
 - **Sound** is not checked.
 - **A stop** costs one frame. The place is written down after each frame. New photos go first, and a frame waits its turn for the recognition models.
 - **When a check does not work,** the video waits without a limit and is never let through. When a check fails three times on one frame but works on an empty picture, the frame is held as `unavailable`: then a person has to look.
@@ -398,7 +401,7 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Tests that cover it
 
-From `album/`: `python3 -m unittest test_shared_edits test_admin test_admin_review test_admin_training test_admin_people test_admin_naming test_admin_series test_admin_stacks test_admin_covers test_admin_inbox test_admin_pages test_admin_highlights test_admin_db test_backup test_backup_restore test_restore test_uploads test_known test_videos test_video_copies test_video_frames test_video_review test_video_people test_video_checks test_video_matching test_video_face_list test_video_places test_video_names test_video_twins test_video_progress test_video_backup test_time_limits test_kept_files test_stills test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
+From `album/`: `python3 -m unittest test_shared_edits test_admin test_admin_review test_admin_training test_admin_people test_admin_naming test_admin_series test_admin_stacks test_admin_covers test_admin_inbox test_admin_pages test_admin_highlights test_admin_db test_backup test_backup_restore test_restore test_uploads test_known test_videos test_video_copies test_old_videos test_video_frames test_video_review test_video_people test_video_checks test_video_matching test_video_face_list test_video_places test_video_names test_video_twins test_video_progress test_video_backup test_time_limits test_kept_files test_stills test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
 
 - `test_shared_edits.py`: schema steps and refusal of a newer database, event saves and versions, health, the certificate route.
 - `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, favourites, downloads, originals, focus points, archive fold. It shares `test_admin_base.py` with the two backup suites.
@@ -407,6 +410,7 @@ From `album/`: `python3 -m unittest test_shared_edits test_admin test_admin_revi
 - `test_known.py`: what an app learns before it sends again: every state of a photo and a video, edits, refused files, a second library.
 - `test_videos.py`: videos in pieces: restart, repeated and misplaced pieces, a full disk, copies, cancel, the 7 days, memory, a wrong checksum, finish and the queue. Also playing, who may see a video, and deleting it for good.
 - `test_video_copies.py`: facts, poster and copy of generated clips, HDR, failures and restarts. It shares `test_videos_base.py` with `test_videos.py`.
+- `test_old_videos.py`: a poster and a copy from generated AVI, 3GP, WMV, MPG, MTS, DV, MKV and WebM, joined half pictures, cut files, and playlists that pretend to be a film.
 - `test_video_frames.py`: which frames are checked, that a frame and a photo get the same answer, a check that does not work, stops, and what each answer leads to.
 - `test_video_review.py`: the list of held videos, the picture at a time, each decision and its undo, a discarded import, and who may ask.
 - `test_video_cards.py`: what a card knows about the faces, the names an administrator chooses there, and what takes them back; the groups without family and their one step for Undo.

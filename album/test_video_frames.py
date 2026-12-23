@@ -175,6 +175,13 @@ class StateTests(Checking):
         self.assertEqual(list((self.root / 'uploads/video').glob('.work-*')), [])
         self.assertEqual(self.ask(f'/api/upload-media/{video}/full')[0], 404, 'the family waits until it is in the album')
 
+    def test_a_very_small_video_waits_for_a_person(self):
+        for number, (width, height, status) in enumerate(((176, 144, 'similar'), (240, 320, 'ready'))):
+            video = self.ready_to_check(f'small-{number}')
+            self.change("UPDATE video_files SET details=json_set(details,'$.width',?,'$.height',?) WHERE id=?", width, height, video)
+            details = self.settled(video, status)
+            self.assertEqual((details['privacy'], details.get('found')), ('unavailable', [{'at': 0, 'why': ['small']}]) if status == 'similar' else ('clear', None))
+
     def test_one_frame_holds_the_video_and_all_are_looked_at(self):
         self.answers = {2: ['private'], 6: ['document', 'private']}
         details = self.settled(self.ready_to_check(), 'document')

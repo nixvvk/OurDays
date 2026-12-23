@@ -298,7 +298,7 @@ class VideoToolsTests(unittest.TestCase):
         pair = self.pair("path")
         result = tools.check(*pair)
         self.assertEqual(result, dict(state="ready", missing=[], ffmpeg=pair[0], ffprobe=pair[1],
-                                      h264Encoders=["libx264", "h264_nvenc"], h264Works=["libx264"]))
+                                      h264Encoders=["libx264", "h264_nvenc"], h264Works=["libx264"], old=[], joins=None))
         path, text = self.said(readers.video)
         self.same([path], [pair[0]])
         self.assertIn("ffmpeg is ready / Відео: ffmpeg готовий", text.replace(".", ""))
@@ -394,6 +394,7 @@ class RealVideoToolsTests(unittest.TestCase):
             # Ubuntu's build has everything.
             self.assertEqual((result["state"], result["missing"]), ("ready", []), result)
             self.assertIn("libx264", result["h264Works"])
+            self.assertEqual((result["old"], result["joins"]), ([ending for endings, *_ in tools.OLD for ending in endings], "bwdif"))
         else:
             self.assertNotIn("ffmpeg", result["missing"])
 
