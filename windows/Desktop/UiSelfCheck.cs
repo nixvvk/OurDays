@@ -201,6 +201,8 @@ internal static partial class UiSelfCheck
                 steps.Add("other-export-offered");
 
                 Click(window.UseOtherExportDate);
+                await WaitUntil(() => activeSelection.StartDate == new DateOnly(2025, 9, 4),
+                    "Start there button applied other export date");
                 await FlushRenderAsync(window);
                 Check(window.UseStartDate.IsChecked == true && activeSelection.StartDate == new DateOnly(2025, 9, 4),
                     $"Expected Start there to set StartDate 2025-09-04, got {activeSelection.StartDate}");
