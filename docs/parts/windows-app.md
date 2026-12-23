@@ -172,7 +172,7 @@ The engine finds and sends videos by the rules of [album/IMPORT.md](../../album/
 
 1. When the choice includes videos, the app asks whether the album takes them, and then searches the same folder or export. An album without videos, or one that cannot count people for "At least two", still gets the photos.
 2. The start date, the archived choice and, in Takeout, the rules for labels also apply to videos. Labels that only videos carry join the list. A video without labels goes without names. In a plain folder all videos do, because tags are only for photos.
-3. Videos over ten minutes, or of unknown length, stay out until "Include videos longer than 10 minutes" is ticked. "I’ve checked which videos may be sent" must be ticked to go on.
+3. Videos over ten minutes, or of unknown length, stay out until "Include videos longer than 10 minutes" is ticked. The preview counts apart the videos of unknown length, those without clear details from Google and those that cannot be read. "I’ve checked which videos may be sent" must be ticked to go on.
 4. The last page shows the count, length and size, what the album had before, what was left out and why, and the free space of the album. Nothing has been sent at that point.
 5. Photos go first. When the album finishes them in the background, the videos do not wait for that. The page shows the bytes of the current video. "Safe to close" appears only when everything has arrived.
 6. An unfinished photo import has to be finished before videos can be chosen. An unfinished video goes on when the same folder and videos are chosen again.

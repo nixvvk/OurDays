@@ -97,6 +97,8 @@ public sealed record Library(
     public int LivePhotoParts { get; init; }
     // Seen beside the photos in a scan for photos: a folder can hold videos only.
     public int VideoFiles { get; init; }
+    // In a scan for videos: files without any bytes. They cannot be sent, and the summary says so.
+    public int EmptyVideos { get; init; }
     private Dictionary<string, string>? Hashes { get; init; }
 
     internal const long MaxArchivePhotoBytes = 100 * 1024 * 1024;
@@ -368,7 +370,7 @@ public sealed record Library(
         var photos = new List<Photo>();
         var live = new LivePhotos();
         var unreadableParts = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        int skipped = 0, corrupt = 0, otherProducts = 0, videoFiles = 0;
+        int skipped = 0, corrupt = 0, otherProducts = 0, videoFiles = 0, emptyVideos = 0;
         long totalSidecarBytes = 0;
         // Pass 0: when any part holds a Google Photos folder, other Google products (Drive, Fit, …) are left unread.
         bool photosScope = ArchivesHavePhotosFolder(files, stop);
@@ -431,6 +433,7 @@ public sealed record Library(
 
                     if (isPhoto)
                     {
+                        if (videos && entry.Length <= 0) emptyVideos++;
                         if (entry.Length <= 0 || (!videos && entry.Length > MaxArchivePhotoBytes)) { skipped++; continue; }
                         if (!seenPhotoPaths.Add(normalized)) { skipped++; continue; }
                         var movie = videos ? Movie.Read(entry.Open) : null;
@@ -546,6 +549,7 @@ public sealed record Library(
             VideosOnly = videos,
             LivePhotoParts = live.Count,
             VideoFiles = videoFiles,
+            EmptyVideos = emptyVideos,
             Hashes = hashes
         };
     }
@@ -616,7 +620,7 @@ public sealed record Library(
         pending.Push((root, !photosScope));
         var photos = new List<Photo>();
         var live = new LivePhotos();
-        int skipped = 0, notRead = 0, videoFiles = 0;
+        int skipped = 0, notRead = 0, videoFiles = 0, emptyVideos = 0;
         while (pending.TryPop(out var next))
         {
             stop.ThrowIfCancellationRequested();
@@ -664,6 +668,7 @@ public sealed record Library(
             {
                 stop.ThrowIfCancellationRequested();
                 if (!videos && IsVideoName(file.Name) && file.Length > 0) videoFiles++;
+                if (videos && IsVideoName(file.Name) && file.Length == 0) emptyVideos++;
                 if (!Wanted(file.Name, videos) || file.Length == 0) continue;
                 var movie = videos ? Movie.Read(file.OpenRead) : null;
                 if (movie != null && live.Holds(file.Name, file.Length, movie.Seconds)) continue;
@@ -687,9 +692,9 @@ public sealed record Library(
                 RawPhotos: rawCopy,
                 OtherZipsIgnored: otherZipCount,
                 OtherProductsNotRead: otherProducts,
-                CopiesNotRead: notRead + hashFailed) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, Hashes = hashes };
+                CopiesNotRead: notRead + hashFailed) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, Hashes = hashes };
         }
-        return new Library(root.FullName, takeout, photos, skipped) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, Hashes = hashes };
+        return new Library(root.FullName, takeout, photos, skipped) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, Hashes = hashes };
     }
 
     private static bool IsYearFolder(string relative) =>

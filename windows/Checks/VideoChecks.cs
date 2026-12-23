@@ -122,6 +122,7 @@ static class VideoChecks
         Check(videos.VideosOnly && videos.Photos.Count == 2 && videos.LivePhotoParts == 1, "two videos and one moving part: " + string.Join(", ", Names(videos)));
         Check(videos.Photos.Single(p => p.Extension == ".m4v").ExifDay == null, "a video without a sure date says so");
         Check(videos.Photos.Single(p => p.Extension == ".mp4").ExifDay == new DateOnly(2026, 7, 4), "the day of the camera");
+        Check(videos.EmptyVideos == 1 && photos.EmptyVideos == 0, "an empty video is counted");
         Check(videos.Counts().Contains("Videos found   2") && videos.Counts().Contains("Moving parts of Live Photos (not sent)   1"), "counts name videos");
     }
 

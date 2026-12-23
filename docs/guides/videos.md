@@ -56,6 +56,7 @@ Good to know on both apps:
 
 - **Live Photos stay still pictures:** a clip up to 10 seconds beside a photo of the same name is skipped. A longer clip counts as a video of its own.
 - **Long clips:** videos over 10 minutes stay off by default. On Windows, tick **Include videos longer than 10 minutes** to include them.
+- **Videos left out:** the preview says how many videos the app leaves out, and why. On a Mac, "Google sent no details" means that a Takeout has no `.json` file for the video, so the app cannot know whether it was archived or in the trash. First check that you chose every part of the Takeout. If the file is still missing, copy the video to an ordinary folder and import that folder. The Windows app sends such a video without a date from Google. A video that cannot be read is damaged, or not all of it was downloaded.
 - **Confirmation and resume:** confirm that the videos may be shared (on Windows, tick **I’ve checked which videos may be sent**), check the preview, then press **Start** (Mac) or **Send to album** (Windows). **Stop** pauses sending; **Resume** or **Resume import** continues one video at a time from where the album left off.
 
 ## 4. How long it takes, and how much space
@@ -79,7 +80,7 @@ Open **Admin → Sort imports**. **Videos to check** appears below the photos wh
 
 Videos wait here for four reasons: the picture check flagged a moment (these come first), the video looks like a copy of a hidden video ("Looks the same as a hidden video"), it has no date, or no one is named in it yet ("Nobody is named in this video yet").
 
-- Each held card says why it is waiting and lists the times to look at. Click a time to see that picture and jump the player to two seconds before it. Watch the whole video, because the album checks pictures only, not the sound.
+- Each held card says why it is waiting and lists the times to look at. Neighbouring times with the same reason are one line, for example "0:00–0:10". Click a time to see that picture and jump the player to two seconds before it. Watch the whole video, because the album checks pictures only, not the sound.
 - Press **Allow this video** to place it in the album. A private video asks you to tick a confirmation; a video without a date asks for a day.
 - Press **Set aside** to keep it out of the album. Its files are deleted after 30 days.
 - For cleared videos that only lack names, **Add videos without names** adds up to 12 at a time without names (**Undo all** takes them back while the page stays open; after a reload, undo one step at a time). Held videos and copies of hidden videos are never included.
@@ -92,7 +93,7 @@ Open **Admin → People & pets** and choose **Faces in videos**. Repeat appearan
 
 - **Naming somebody:** press **Play from here** to see the face in context, pick the person (for example Lia or Dad), and save. For a video already in the album, **Save name in album** updates it where it is. **Undo** beside "Saved." takes back the last answer.
 - **"Is this the right person?":** the album compares a face with the confirmed faces of your photos and other videos, and may suggest a name. **Yes** saves it. When it is wrong, pick another person. A suggestion is only a question: until you answer, the face has no name.
-- **Automatic names:** only for a person who is in very many videos. An administrator answers at least 100 questions about that person under **Results**. When every answer is right, **Turn on video names** lets the album name that person in videos. It can be turned off at any time.
+- **Automatic names:** only for a person who is in very many videos. An administrator answers at least 100 questions about that person under **Results** (the accuracy test). When every answer is right, **Turn on video names** lets the album name that person in videos. It can be turned off at any time.
 - **Putting a stranger aside:** press **Not a family member**. That face does not teach anything and does not count toward **At least two**. Open the **Not a family member** tab and press **Return to review** if you change your mind.
 - **Four tabs:** **Waiting to be named** (longest-seen faces first), **With a name** (pick another person or **No name** to fix a mistake), **Not a family member**, and **Videos to add**.
 - **Adding named videos:** open **Videos to add** and press **Add this video to the album** to confirm the saved names. A video without a date is not listed there; give it a day in **Videos to check** first, and its saved names carry over.
@@ -103,8 +104,8 @@ Open **Admin → People & pets** and choose **Faces in videos**. Repeat appearan
 - **What backups copy:** daily backups include finished videos—both originals and copies for watching—and their posters. Videos still arriving or still being processed are skipped until finished; after a restore, resend them from the import app.
 - **First backup and small disks:** the first backup with videos can take hours and a lot of space. Before any video is backed up, **Admin → Backup** shows how many videos are due and their total size. If the backup disk is too small for all videos, the album still backs up the database, all photos, all video posters, and the smallest videos that fit, keeping room for future photos and databases. **Admin → Backup**, Overview, and **Is everything ready?** show how many videos were left out and how much space is missing. After a restore from that backup, missing videos still show their posters; resending the same file from an import app puts it back in its old event.
 - **Set-aside videos:** unlike set-aside photos (which stay on the server), the files of a video set aside in **Videos to check** are deleted after 30 days, and the next backup removes them too.
-- **Hidden videos:** a video that somebody removed from its event waits in **Admin → Hidden photos**, where an administrator can play it, return it or delete it.
-- **Deleted videos:** **Delete for good** in **Admin → Hidden photos** deletes the video files and records permanently (no undo), removes them from the next backup, and keeps the same file from being uploaded again.
+- **Hidden videos:** a video that somebody removed from its event waits in **Admin → Hidden photos and videos**, where an administrator can play it, return it or delete it.
+- **Deleted videos:** **Delete for good** in **Admin → Hidden photos and videos** deletes the video files and records permanently (no undo), removes them from the next backup, and keeps the same file from being uploaded again.
 
 ## 8. What does not work yet
 

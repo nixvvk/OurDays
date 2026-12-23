@@ -131,7 +131,7 @@ struct WizardView: View {
                     }
                     case .preview: ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            if let videos = model.videos { VideoSummary(preview: videos) }
+                            if let videos = model.videos { VideoSummary(preview: videos, files: model.fileVideos) }
                             if !model.videoOnly { preview }
                         }
                     }
