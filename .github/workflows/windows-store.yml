@@ -132,7 +132,32 @@ jobs:
 
             $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\OurDays.exe'
             Write-Host "ExecutionAlias exists=$(Test-Path $alias): $alias"
+            $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+            Write-Host "Runner elevated administrator=$isAdmin"
             python -B windows/Store/verify_msix.py --exe $alias --package-family-name $pfn
+
+            # Run Windows App Certification Kit (WACK) against the installed test package if available.
+            $appcert = 'C:\Program Files (x86)\Windows Kits\10\App Certification Kit\appcert.exe'
+            if (Test-Path $appcert) {
+              Write-Host "Found WACK at $appcert; running MSIX certification test on $($pkg.PackageFullName)."
+              $wackReport = Join-Path (Get-Location) 'build\wack-report.xml'
+              $PSNativeCommandUseErrorActionPreference = $false
+              & $appcert reset | Out-Null
+              & $appcert test -packagefullname $pkg.PackageFullName -reportoutputpath $wackReport
+              $wackRc = $LASTEXITCODE
+              $PSNativeCommandUseErrorActionPreference = $true
+              Write-Host "WACK exit code=$wackRc"
+              if (Test-Path $wackReport) {
+                [xml]$xml = Get-Content $wackReport
+                Write-Host "WACK OVERALL_RESULT=$($xml.REPORT.OVERALL_RESULT)"
+                foreach ($t in $xml.SelectNodes('//TEST')) {
+                  Write-Host "  WACK TEST [$($t.RESULT)] $($t.NAME)"
+                }
+              }
+              if ($wackRc -ne 0) { throw "WACK failed with exit code $wackRc" }
+            } else {
+              Write-Host "Windows App Certification Kit (appcert.exe) is not installed on this GitHub runner."
+            }
 
             # Remove the test package and inspect what stays on disk in LocalAppData vs LocalCache.
             Remove-AppxPackage -Package $pkg.PackageFullName
@@ -152,22 +177,6 @@ jobs:
             }
             Remove-Item -Recurse -Force $testDir -ErrorAction SilentlyContinue
           }
-      - name: Run Windows App Certification Kit (WACK) if installed on this machine
-        run: |
-          $appcert = 'C:\Program Files (x86)\Windows Kits\10\App Certification Kit\appcert.exe'
-          if (-not (Test-Path $appcert)) {
-            Write-Host "Windows App Certification Kit (appcert.exe) is not installed on this GitHub runner."
-            exit 0
-          }
-          Write-Host "Found WACK at $appcert; running certification check on the unsigned Store MSIX."
-          $report = Join-Path (Get-Location) 'build\wack-report.xml'
-          & $appcert test -apptype desktop -appxpackagepath (Resolve-Path 'build\store-assets\OurDays-Windows-x64.msix').Path -reportoutputpath $report
-          $rc = $LASTEXITCODE
-          if (Test-Path $report) {
-            [xml]$xml = Get-Content $report
-            Write-Host "WACK OVERALL_RESULT=$($xml.REPORT.OVERALL_RESULT)"
-          }
-          if ($rc -ne 0) { throw "WACK failed with exit code $rc" }
       - name: Upload unsigned MSIX artifact for Microsoft Store
         uses: actions/upload-artifact@v7
         with:

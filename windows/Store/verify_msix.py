@@ -166,16 +166,26 @@ def verify_installed_msix(exe, package_family_name):
         root = Path(tmp)
         folder, takeout_dir, web = prepare_weekend_and_web(root)
 
-        # Album 1: full window check (all 5 steps, mid-import close, resume) + ZIP history continuity test.
+        # Album 1 (fresh MSIX user: %LOCALAPPDATA%\OurDays does NOT exist yet):
+        # full window check (all 5 steps, mid-import close, resume) writing directly to %LOCALAPPDATA%\OurDays
+        # so we see whether Windows redirects fresh MSIX writes to LocalCache\Local\OurDays.
+        if real_ourdays_dir.exists():
+            for child in list(real_ourdays_dir.iterdir()):
+                if child.is_file():
+                    child.unlink()
+            try:
+                real_ourdays_dir.rmdir()
+            except OSError:
+                pass
+
         server1, thread1, gate1, url1, get1 = start_album(web, root / "album-1.sqlite3")
         try:
-            state_dir = root / "state"
             run_ui(
                 exe,
                 [
                     "--url", url1,
                     "--folder", str(folder),
-                    "--state-dir", str(state_dir),
+                    "--state-dir", str(real_ourdays_dir),
                     "--mode", "interrupt-after-1",
                     "--keep-out", "Kit",
                     "--tag-file", "frame-4.png",
@@ -190,7 +200,7 @@ def verify_installed_msix(exe, package_family_name):
                 [
                     "--url", url1,
                     "--folder", str(folder),
-                    "--state-dir", str(state_dir),
+                    "--state-dir", str(real_ourdays_dir),
                     "--mode", "resume",
                 ],
                 root / "res-2.json",
@@ -201,11 +211,26 @@ def verify_installed_msix(exe, package_family_name):
             photos = [p for e in get1("library/year/2026")["events"] for p in e["photos"]]
             assert len(photos) == 3 and sorted(p["people"] for p in photos) == [["Ivy"], ["Ivy"], ["Pip"]]
 
-            # Seed real %LOCALAPPDATA%\OurDays with the state files produced above (simulating a prior ZIP user).
+            fresh_real = list_tree(real_ourdays_dir)
+            fresh_cache = list_tree(pkg_local_cache_dir)
+            print(f"[MSIX probe] Fresh run (no prior ZIP dir) real LocalAppData\\OurDays: {fresh_real}", flush=True)
+            print(f"[MSIX probe] Fresh run (no prior ZIP dir) package LocalCache\\Local\\OurDays: {fresh_cache}", flush=True)
+
+            # Copy whichever directory received the state into a backup, clear LocalCache if present,
+            # and seed real %LOCALAPPDATA%\OurDays to simulate a user switching from the ZIP build.
+            src_state = pkg_local_cache_dir if fresh_cache else real_ourdays_dir
+            backup_state = root / "zip-seed"
+            backup_state.mkdir()
+            for f in src_state.iterdir():
+                if f.is_file():
+                    (backup_state / f.name).write_bytes(f.read_bytes())
+            if pkg_local_cache_dir.exists():
+                for f in list(pkg_local_cache_dir.iterdir()):
+                    if f.is_file():
+                        f.unlink()
             real_ourdays_dir.mkdir(parents=True, exist_ok=True)
-            for src in state_dir.iterdir():
-                if src.is_file():
-                    (real_ourdays_dir / src.name).write_bytes(src.read_bytes())
+            for f in backup_state.iterdir():
+                (real_ourdays_dir / f.name).write_bytes(f.read_bytes())
             seeded = set(list_tree(real_ourdays_dir))
             print(f"[MSIX probe] Seeded ZIP-style state in real LocalAppData\\OurDays: {sorted(seeded)}", flush=True)
 
@@ -232,7 +257,7 @@ def verify_installed_msix(exe, package_family_name):
                 [
                     "--url", url1,
                     "--folder", str(folder),
-                    "--state-dir", str(state_dir),
+                    "--state-dir", str(real_ourdays_dir),
                     "--mode", "second-run",
                     "--uk",
                 ],
