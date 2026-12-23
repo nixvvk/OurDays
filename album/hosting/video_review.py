@@ -20,10 +20,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 try:
-    from . import video_copies, video_frames
+    from . import video_copies, video_frames, video_names
 except ImportError:
     import video_copies
     import video_frames
+    import video_names
 
 PAGE = 12
 ASIDE_DAYS = 30                             # to undo; the page says this number too
@@ -47,6 +48,8 @@ def waiting(db):
 def listed(uploads, members, offset=0, few=False):
     """What waits, and the last step that can be undone. What needs a careful look comes first, then the oldest. With `few`
     also the videos that wait for two family members, after all others."""
+    reader = getattr(uploads.processing_handlers.get('faces'), 'reader', None)
+    people = {m['id'] for m in video_names.family(members) if m.get('kind') != 'pet'}
     with closing(uploads.connect()) as db:
         total = waiting(db)
         two = db.execute(f'SELECT count(*) FROM video_files WHERE {FEW}').fetchone()[0]
@@ -55,16 +58,18 @@ def listed(uploads, members, offset=0, few=False):
             ORDER BY few,unnamed,rowid LIMIT ? OFFSET ?""", (PAGE, offset)).fetchall()
         senders = {batch: uploads.import_sender(json.loads(said).get('import', {}), members) for batch in {row['batch'] for row in rows}
                    for said, in db.execute('SELECT payload FROM upload_batches WHERE id=?', (batch,))}
-        named = {row['id'] for row in rows if names(db, row['id'])}
+        known = {row['id']: video_names.known(db, row, people, reader) for row in rows}
         last = db.execute("""SELECT json_extract(details,'$.held.batch') step,count(*) videos,sum(status!='dismissed') allowed FROM video_files
             WHERE status IN ('ready','dismissed','published') AND json_extract(details,'$.held.batch') IS NOT NULL GROUP BY step ORDER BY step DESC LIMIT 1""").fetchone()
     cards = []
     for row in rows:
         said, base = json.loads(row['details']), f"/api/admin/held-media/{row['id']}/"
+        who = known[row['id']]
         cards.append({'id': row['id'], 'sender': senders.get(row['batch']), 'date': said.get('date', ''), 'seconds': said.get('seconds', 0),
-                      'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear', 'likeHidden': bool(said.get('likeHidden')), 'unnamed': bool(row['unnamed']) and row['id'] not in named, 'few': bool(row['few']),
+                      'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear', 'likeHidden': bool(said.get('likeHidden')), 'unnamed': bool(row['unnamed']) and not (who['named'] or who['automatic']), 'few': bool(row['few']), 'who': who,
                       'found': said.get('found', []), 'preview': base + 'preview', 'play': f"/api/admin/upload-media/{row['id']}/play"})
-    return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'few': two, 'last': dict(last) if last else None}
+    return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'few': two, 'last': dict(last) if last else None,
+            'members': [{'id': m['id'], 'pet': m.get('kind') == 'pet', 'close': m.get('group', 'family') in ('family', 'pets')} for m in video_names.family(members)]}
 
 
 def names(db, ident):
@@ -113,8 +118,8 @@ def forget_old(uploads):
     uploads.videos.unlink(gone)
 
 
-def decide(uploads, action, ident, checked=False, date=''):
-    """Allow one held video or set it aside. Returns the step, for Undo."""
+def decide(uploads, action, ident, checked=False, date='', named=()):
+    """Allow one held video or set it aside. Returns the step, for Undo. `named` are the people chosen on its card."""
     if action not in ('allow', 'dismiss') or not isinstance(ident, str) or not re.fullmatch('[a-f0-9]{32}', ident) or not isinstance(date, str):
         raise ValueError('Invalid request')
     step = 'held-' + dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
@@ -139,6 +144,8 @@ def decide(uploads, action, ident, checked=False, date=''):
             said = names(db, ident) if details.get('awaitPeople') else []
             if said:                        # they go into the album with the video, and out again with Undo
                 details['held']['asked'], details['asked'] = details['asked'], {**details['asked'], 'members': said}
+            if named:
+                details['named'] = list(named)
         db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', ('ready' if action == 'allow' else 'dismissed', json.dumps(details), ident))
     uploads.videos.wake.set()
     return step
@@ -160,6 +167,7 @@ def give_back(db, step, keep=()):
     for row in rows:
         details = json.loads(row['details'])
         held = details.pop('held')
+        details.pop('named', None)
         if held.get('dated'):
             details.pop('date'), details.pop('dateFrom')
         if held.get('asked'):
@@ -191,7 +199,8 @@ def route(handler, admin, method, path, payload, headers):
         return handler._write_body(body)
     if method == 'POST' and path == '/api/admin/videos/decide':
         ident = payload.get('video')
-        step = decide(uploads, payload.get('action'), ident, payload.get('privacyChecked'), payload.get('date', ''))
+        named = video_names.wanted(payload.get('members', []), admin.store.site_settings()['members'])
+        step = decide(uploads, payload.get('action'), ident, payload.get('privacyChecked'), payload.get('date', ''), named)
         admin.log('video-' + payload['action'], 'upload-' + ident, '', 'video')
         return handler.reply(200, {'ok': True, 'batch': step}, headers)
     return handler.reply(404, {'error': 'Not found'}, headers)

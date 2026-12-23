@@ -1,0 +1,72 @@
+"""Names on a card in "Videos to check": what the album knows about the people in a video that waits, and the names that
+an administrator gives it there.
+
+Such a name says who is in the video, not which face it is. It stays apart, in `details.named`, and goes into the event
+beside the names of the import and of "Faces in videos". So it teaches the album nothing, and correcting a face does not
+take it away.
+"""
+import json
+
+try:
+    from . import uploads as photos, video_checks as checks, video_matching as matching
+except ImportError:
+    import uploads as photos
+    import video_checks as checks
+    import video_matching as matching
+
+
+def family(members):
+    """Who can be named: people and pets that the album shows."""
+    return [m for m in members if m.get('album', True) and m['id'] in photos.MEMBERS]
+
+
+def wanted(names, members):
+    """The names of a request, checked."""
+    if not isinstance(names, list) or any(type(name) is not str for name in names) or len(set(names)) != len(names):
+        raise ValueError('Invalid request')
+    if not set(names) <= {m['id'] for m in family(members)}:
+        raise ValueError('The list of family members has changed. Refresh the page.')
+    return sorted(names)
+
+
+def by_hand(db, video=None):
+    """{video: the member ids that an administrator chose on its card}."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_files'").fetchone():
+        return {}
+    rows = db.execute("""SELECT id,json_extract(details,'$.named') FROM video_files WHERE json_type(details,'$.named')='array'
+        AND (? IS NULL OR id=?)""", (video, video))
+    return {ident: json.loads(names) for ident, names in rows}
+
+
+def known(db, row, people, reader):
+    """For one card: the names that are sure (`named`), those of a passed check (`automatic`), those to ask about
+    (`suggested`), and how far the search for faces is.
+
+    `state` is '' when the album looks for no faces here: the check of its pictures holds this video, or its import named
+    the people. Otherwise it is `off`, `looking`, `failed` or `read`. After `read`, `faces` counts those that still need an
+    answer, and `aside` those of people outside the family."""
+    details, video = json.loads(row['details']), row['id']
+    said = {'named': set(details.get('asked', {}).get('members', ())), 'automatic': set(), 'suggested': set()}
+    out = {'state': '', 'faces': 0, 'aside': 0}
+    if details.get('awaitPeople') and not details.get('likeHidden') and details.get('privacy') == 'clear':
+        failed = db.execute('SELECT 1 FROM video_read_failure WHERE video=? AND attempts>=3', (video,)).fetchone()
+        out['state'] = ('read' if db.execute('SELECT 1 FROM video_read WHERE video=?', (video,)).fetchone() else
+                        'failed' if failed else 'looking' if reader else 'off')
+        questions = {}                      # several tracks can be one question
+        for face, part, member, aside in db.execute('SELECT id,coalesce(question,track),member,aside FROM video_face WHERE video=? ORDER BY id', (video,)):
+            questions.setdefault(part, []).append((face, member, aside))
+        for tracks in questions.values():
+            names = {member for _, member, _ in tracks} - {None}
+            found = {checks.automatic(db, face) for face, _, _ in tracks} - {None}
+            if any(aside for _, _, aside in tracks):
+                out['aside'] += 1
+            elif names:
+                said['named'] |= names
+            elif len(found) == 1:
+                said['automatic'] |= found
+            else:
+                out['faces'] += 1
+                said['suggested'].add(matching.suggested(db, tracks[0][0], people))
+    said['automatic'] -= said['named']
+    said['suggested'] -= said['named'] | said['automatic'] | {None}
+    return {**out, **{key: sorted(names) for key, names in said.items()}}

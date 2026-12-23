@@ -1,7 +1,7 @@
 // Private video tracks in People. The photo queue owns its own requests and state.
 globalThis.VideoPeople=(()=>{
  const path='/api/admin/people/videos';
- let revision=0,view='todo',last=null;       // last: the face of the last answer and its name before, for Undo
+ let revision=0,view='todo',only='',last=null;       // last: the face of the last answer and its name before, for Undo; only: one video, from its card in "Videos to check"
  const panel=()=>$('#video-people');
  function clear(){
   revision++;
@@ -72,13 +72,14 @@ globalThis.VideoPeople=(()=>{
   const cards=results?[]:view==='ready'?(d.videos||[]).map(waiting):d.faces.map(f=>card(f,d.members));
   const teach=results?'':`<div class="people-tabs" role="group" aria-label="Faces in videos">${tabs.map(([key,title])=>`<button type="button" data-view="${key}" aria-pressed="${key===view}">${title} <b>${d.counts[key]}</b></button>`).join('')}</div>
    ${last?`<p role="status">${last.add?'Saved. You can add the video under “Videos to add”.':'Saved.'} <button type="button" class="text-button" data-choice="undo">Undo</button></p>`:''}
-   ${d.unread?`<p>Videos the album still has to read: ${d.unread}</p>`+(d.reader?'':'<p>Set up face recognition in Album settings.</p>'):''}
+   ${d.unread&&!only?`<p>Videos the album still has to read: ${d.unread}</p>`+(d.reader?'':'<p>Set up face recognition in Album settings.</p>'):''}
    ${(d.failed||[]).map(id=>`<details class="held-video"><summary>This video could not be read.</summary>
     <video controls playsinline preload="none" src="/api/admin/upload-media/${esc(id)}/play"></video></details>`).join('')}
    ${cards.length?`<p>${about[view]}</p><div class="admin-grid held-video-grid">${cards.join('')}</div>`:`<p>${empty[view]}</p>${view==='todo'?'<p><a href="#admin-held">Open Videos to check</a></p>':''}`}
    ${d.offset?'<button type="button" data-choice="previous">Previous</button>':''}
    ${end<d.total?'<button type="button" data-choice="next">Next</button>':''}`;
-  box.innerHTML=`<h3>Faces in videos</h3>${results?
+  const one=only&&!results?'<p>Only the faces of one video. <button type="button" class="text-button" data-choice="every">Show all videos</button> · <a href="#admin-held">Back to Videos to check</a></p>':'';
+  box.innerHTML=`<h3>Faces in videos</h3>${one}${results?
    '<p>The album can name a person in videos by itself after you have checked its answers for that person. This accuracy test starts when two videos have the name and enough new videos look like the person. Until then, name faces under Teach.</p>'+
     d.checks.map(row=>check(row,row.member===member?d.question:null)).join(''):teach}`;
  }
@@ -94,14 +95,17 @@ globalThis.VideoPeople=(()=>{
   if(tabs&&host)results&&!standalone?host.after(box):host.before(box);
   const current=revision;
   last=null;
-  let offset=0,busy=false,faces=[];
+  const address=globalThis.location?.search;
+  only=results||!address?'':new URLSearchParams(address).get('video')||'';
+  if(only)view='todo';
+  let offset=0,busy=false,faces=[],counts=null;
   async function load(body,done){
    if(busy)return;
    busy=true;
    box.setAttribute('aria-busy','true');
    try{
-    const d=await api(path,results?{...body,results:true}:{...body,view},tabSignal());
-    if(current===revision){offset=d.offset;faces=d.faces||[];last=done||null;if(d.paused?.length)toast('Name removed. Automatic naming paused for this person.');render(box,d,results,body?.member);
+    const d=await api(path,results?{...body,results:true}:{...body,view,...(only?{only}:{})},tabSignal());
+    if(current===revision){offset=d.offset;faces=d.faces||[];counts=d.counts;last=done||null;if(d.paused?.length)toast('Name removed. Automatic naming paused for this person.');render(box,d,results,body?.member);
      if(standalone&&!box.hidden)box.insertAdjacentHTML('afterbegin','<button type="button" data-choice="switch">'+(results?'Teach':'Results')+'</button>')}
    }catch(error){
     if(current===revision&&!isAbortError(error)&&error.status!==404)toast(error.message);
@@ -124,6 +128,7 @@ globalThis.VideoPeople=(()=>{
    const item=b.closest('[data-face]'),face=Number(item?.dataset.face);
    const member=b.closest('[data-member]')?.dataset.member;
    const action=b.dataset.choice;
+   if(action==='every'){only='';return load({action:'list',offset:0})}
    if(b.dataset.view){view=b.dataset.view;return load({action:'list',offset:0})}
    if(action==='switch')return open(!results,true);
    if(action==='previous'||action==='next'){
@@ -156,6 +161,8 @@ globalThis.VideoPeople=(()=>{
    return load({action:action==='resume'?'list':action,member,on:b.dataset.on==='true',offset});
   };
   await load();
+  // Every face of this video has its answer: show the names, to be corrected.
+  if(only&&current===revision&&counts&&!counts.todo&&counts.named){view='named';await load()}
  }
  // For the task "People" on the Overview.
  const waits=inbox=>inbox?.videoFaces>0?`Faces in videos · ${inbox.videoFaces.toLocaleString(Locale.locale)}`:'';

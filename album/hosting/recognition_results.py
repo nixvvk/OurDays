@@ -11,9 +11,10 @@ import time
 from contextlib import closing
 
 try:
-    from . import stills, video_people
+    from . import stills, video_names, video_people
 except ImportError:
     import stills
+    import video_names
     import video_people
 
 VIEWS = ('confirmed', 'found', 'waiting', 'tagged')
@@ -192,14 +193,14 @@ def detail(admin, member, view, offset=0, limit=48):
         rev = revision(db)
         faces = faces_for(db, member, view)
         visible = shown(admin, db)
-        films = video_people.origins(db)
+        films, by_hand = video_people.origins(db), video_names.by_hand(db)
     # Filter before paging, so a hidden or private photo never leaves a hole or shows through the total.
     rows = sorted((visible[p] for p in chosen if p in visible), key=lambda r: (str(r[1].get('date', '')), r[1]['id']), reverse=True)
     out = []
     for event, photo in rows[offset:offset+limit]:
         face = faces.get(photo['id'])
         # A name without a face (a library tag, a pet label, an approved name update) is corrected where it was made.
-        fix = 'videos' if (photo['id'], member) in films else None if face is not None and view != 'tagged' else 'library' if view == 'tagged' else 'pets' if pet else 'names'
+        fix = 'card' if member in by_hand.get(photo['id'].removeprefix('upload-'), ()) else 'videos' if (photo['id'], member) in films else None if face is not None and view != 'tagged' else 'library' if view == 'tagged' else 'pets' if pet else 'names'
         out.append(dict(photo=photo['id'], face=str(face) if face is not None else None, canRemove=fix is None, fixIn=fix,
                         thumb=f"/api/admin/media/{photo['id']}/thumb", full=f"/api/admin/media/{photo['id']}/full",
                         crop=f'/api/admin/people/{face}/crop' if face is not None and view != 'tagged' else None,

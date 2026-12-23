@@ -63,9 +63,10 @@ def settle(db, batch, copies):
 def item(row, spec, names, nowhere):
     """One video as an event lists it."""
     details, base = json.loads(row['details']), f"/api/upload-media/{row['id']}/"
+    people = dict.fromkeys([*details['asked']['members'], *details.get('named', ())])       # the second by hand, on the card
     return {'src': base + 'full', 'preview': base + 'preview', 'thumb': base + 'thumb', 'media': 'video', 'play': base + 'play',
             **{key: details[key] for key in ('seconds', 'width', 'height', 'lat', 'lon') if key in details},
-            'id': 'upload-' + row['id'], 'date': details['date'], 'people': [names[member] for member in details['asked']['members']],
+            'id': 'upload-' + row['id'], 'date': details['date'], 'people': [names[member] for member in people],
             'selections': [], 'country': spec['place'] or nowhere, 'place': spec['place'],
             **({'pet': True} if details['asked']['pet'] else {})}
 

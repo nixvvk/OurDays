@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — Name the people on the card of a video
+
+- In "Videos to check" every card has the names of the family. Choose who is in the video and press **Add to album**, also when the album found no face.
+- The card says how far the search for faces is: not ready yet, no face found, or how many faces wait for a name, with a link to the faces of that video.
+- A suggested name is chosen from the start and marked. It is saved only with that button. A name from a card teaches the album nothing about faces.
+- After the video is in the album, such a name can be taken back only with **Undo**, while that is the last step.
+
 ## 2026-12-23 — The Windows app shows its counts in Ukrainian
 
 - The counts of a scan on the second page of the Windows app are in Ukrainian when the window is.
