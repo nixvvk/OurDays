@@ -630,13 +630,13 @@ html:has(#admin-confirm[open]){overflow:hidden}
  .admin-page .admin-bar span{width:100%}
  .admin-page .admin-grid{grid-template-columns:repeat(auto-fill,minmax(min(136px,100%),1fr))}
  .admin-page .held-grid{grid-template-columns:1fr}
- .admin-page .admin-photo-body button{min-height:42px}
+ .admin-page .admin-photo-body button{min-height:44px}
  .admin-page .admin-log table,.admin-page .admin-log tbody,.admin-page .admin-log tr,.admin-page .admin-log td{display:block}
  .admin-page .admin-log thead,.admin-page .admin-log thead :is(tr,th){position:absolute;left:0;display:block;width:1px;height:1px;overflow:hidden;clip-path:inset(100%)}
  .admin-page .admin-log tr{padding:12px 14px;border-bottom:1px solid var(--line)}
  .admin-page .admin-log td{border:0;padding:3px 0}
  .admin-page .admin-log td:empty{display:none}
- .admin-page .text-button{min-height:36px;padding-block:6px}
+ .admin-page .text-button{min-height:44px;padding-block:6px}
 }
 @media(max-width:435px){
  .expanded #care-tools{grid-template-columns:1fr}
@@ -1178,6 +1178,10 @@ img[data-full]{cursor:zoom-in}
 #admin-hidden .admin-photo-body{gap:7px;flex:1}
 #admin-hidden .admin-restore{margin-top:auto}
 #admin-hidden .admin-photo{display:flex;flex-direction:column}
+#admin-hidden .held-video{grid-column:span 2}
+@media(max-width:600px){#admin-hidden .held-video{grid-column:1/-1}}
+@media(max-width:600px){#admin-highlights button,#admin-highlights select,#admin-highlights input:not([type=checkbox]),#admin-music button{min-height:44px}}
+#held-videos p a,#video-people p a{color:var(--green);text-decoration:underline;text-underline-offset:3px}
 #admin-hidden .admin-toolbar{margin-block:10px}
 #admin-held .task-links,#admin-review .task-links{margin-block:10px;gap:8px 18px}
 #exposure-form{align-items:flex-end;flex-wrap:wrap}

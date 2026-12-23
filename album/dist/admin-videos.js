@@ -33,7 +33,7 @@ const HeldVideos=(()=>{
   const pages=all>page?`<p class="held-pages"><button type="button" class="text-button" data-video-page="${offset-page}" ${offset?'':'disabled'}>Previous videos</button> ${offset+1}–${offset+videos.length} of ${all} <button type="button" class="text-button" data-video-page="${offset+page}" ${offset+page<all?'':'disabled'}>More videos</button></p>`:'';
   node.innerHTML=`<h3>Videos to check (${total})</h3><p class="muted">The album checks pictures of each video, not its sound. Watch a video before you allow it. The files of a video that you set aside are deleted after 30 days. Until then you can undo the step.</p>${
    last?`<p><small>${last.allowed?'Last step: allowed.':'Last step: set aside.'}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">${steps(last.step).length>1?`Undo all (${together.length})`:'Undo'}</button></p>`:''}${
-   unnamed?`<p>In some videos nobody is named yet. The checks of their pictures found nothing. You can add them without names.</p><p><button type="button" class="primary" data-video-all>Add all on this page (${unnamed})</button></p>`:''}${
+   unnamed?`<p>In some videos nobody is named yet. The checks of their pictures found nothing. You can add them without names, or name people first in <a href="?people=1">Faces in videos</a>.</p><p><button type="button" class="primary" data-video-all>Add videos without names (${unnamed})</button></p>`:''}${
    few?`<p>Videos that wait until two family members are named in them: ${few}. Their import asked for this. ${two?'They come after all others. You can add them, but then the album does not check the rule of two for them.':'Name them in People & pets, under “Faces in videos”.'}</p><p>${pairs?`<button type="button" class="held-pairs" data-video-pairs>Add those on this page that wait for two names (${pairs})</button> `:''}<button type="button" class="text-button" data-video-two>${two?'Do not show them':'Show them'}</button></p>`:''}
    <div class="admin-grid held-video-grid">${videos.map(card).join('')}</div>${pages}`;
  }
@@ -100,3 +100,17 @@ const HeldVideos=(()=>{
 function videoResult(p,label){
  return `<video class="result-photo" controls playsinline preload="none" poster="${esc(p.thumb)}" src="${esc(p.play)}" aria-label="${'Video'}, ${AlbumVideo.spoken(p.seconds)}, ${label}"></video><small>${'Video'} ${AlbumVideo.clock(p.seconds)} · ${label}</small>${p.fixIn==='videos'?`<small>${'Correct this name under Teach → Faces in videos.'}</small>`:''}`;
 }
+// Hidden photos: one hidden photo or video, how many there are, and how the album asks before it returns or deletes a video.
+const hiddenWords=events=>{const all=events.flatMap(e=>e.photos),videos=all.filter(p=>p.play).length;return AdminCounts.words(all.length-videos,videos)};
+function hiddenCard(e,p){
+ return `<article class="admin-photo${p.play?' held-video':''}${picked.has(p.id)?' picked':''}" data-photo="${esc(p.id)}" data-event="${esc(e.id)}"><label class="admin-pick"><input type="checkbox" data-pick ${picked.has(p.id)?'checked':''} aria-label="${p.play?'Select this video,':'Select this photo,'} ${esc(fmt(p.date))}"></label>
+  ${p.play?`<video controls playsinline preload="none" poster="${esc(p.preview)}" src="${esc(p.play)}" aria-label="Hidden video, ${esc(fmt(p.date))}"></video>`:`<img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Hidden photo, ${esc(fmt(p.date))}">`}
+  <div class="admin-photo-body"><small>${esc(fmt(p.date))} · ${p.play?'Video'+' '+AlbumVideo.clock(p.seconds):p.kind==='upload'?'Uploaded photo':'Archive photo'}</small>${reasonLine(p)}
+  <button type="button" class="admin-restore" data-act="restore">Return to album</button><button type="button" class="admin-delete" data-act="delete">${p.kind==='upload'?'Delete for good':'Hide for good'}</button></div></article>`;
+}
+const HiddenVideo={
+ done:act=>act==='restore'?'Video returned to the album':'Video deleted for good',
+ back:'Return the video to the album?',
+ gone:{title:'Delete the video for good?',
+  text:'The video and its copy for watching will be deleted from the home server. This cannot be undone. The original stays only with the person who sent it. This video cannot be sent to the album again.'}
+};

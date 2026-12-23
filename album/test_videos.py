@@ -483,6 +483,8 @@ class VideoTests(VideoAlbum):
         self.change("UPDATE video_files SET status='published' WHERE id=?", video)
         self.assertEqual(self.as_admin('/api/admin/events/day-1', {'hiddenPhotos': [item['id']], 'revision': 0})[0], 200)
         self.assertEqual((family(), admin()), ((404, 404, 404), (200, 200)), 'hidden by a parent')
+        shown, = [photo for year in json.loads(self.as_admin('/api/admin/hidden')[1])['years'] for event in year['events'] for photo in event['photos']]
+        self.assertEqual((shown['play'], shown['seconds']), (private, item['seconds']), 'the page can play it before somebody deletes it')
         self.store.videos.target(video, 'play').unlink()
         self.assertEqual(self.as_admin(private)[0], 404)
 

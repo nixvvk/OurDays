@@ -983,7 +983,7 @@ for(const lang of ['en','uk']){
   const run={state:'processing',total:33,checked:11,secondsRemaining:130,started:10};
   ctx.renderRunProgress([run]);
   assert.match(node('#import-progress').innerHTML,/11 \/ 33/);
-  assert.match(node('#import-progress').innerHTML,lang==='uk'?/Перевірено фото/:/Photos checked/);
+  assert.match(node('#import-progress').innerHTML,lang==='uk'?/Перевірено файлів/:/Files checked/);
   ctx.renderRunProgress([{...run,state:'complete',finished:Date.now()/1000,added:31,waiting:2,alreadyInAlbum:0,failed:0}]);
   assert.match(node('#import-progress').innerHTML,lang==='uk'?/На перегляді 2/:/Awaiting review 2/);
   ctx.renderRunProgress([]);

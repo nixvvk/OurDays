@@ -216,7 +216,7 @@ function render(){
  events=new Map();for(const y of data?.years||[])for(const e of y.events)events.set(e.id,e);
  // The service returns a shared snapshot. Only build the requested panel.
  if(activeTool==='hidden'){
- $('#admin-summary').textContent=data.total?`Зараз приховано: ${photoWord(data.total)}. Подій із прихованими фото: ${events.size}.`:'Прихованих фото немає.';
+ $('#admin-summary').textContent=data.total?`Зараз приховано: ${hiddenWords([...events.values()])}. Подій із прихованими фото чи відео: ${events.size}.`:'Прихованих фото й відео немає.';
  $('#admin-pending').hidden=!data.albumDeletionsPending;
  $('#admin-pending').innerHTML=`Приховано назавжди з основного архіву: ${photoWord(data.albumDeletionsPending)}. В альбомі їх немає й повернути їх не можна, але файли поки що залишаються на сервері: видалення файлів архіву ще не налаштовано. <a href="/api/admin/album-deletions" download>Список номерів цих фото</a>`;
  const {counts,shown}=hiddenView(data.years,hiddenReason);
@@ -226,7 +226,7 @@ function render(){
  const listed=new Set(shown.flatMap(y=>y.events.flatMap(e=>e.photos.map(p=>p.id))));for(const id of [...picked])if(!listed.has(id))picked.delete(id);
  // Keep the years the admin has open, and the place on the page, across the reload that follows every action.
  const seen=$('#admin-years').children.length>0,open=new Set([...document.querySelectorAll('.admin-year[open]')].map(d=>d.dataset.year)),top=scrollY;
- $('#admin-years').innerHTML=shown.map((y,i)=>`<details class="admin-year" data-year="${esc(y.year)}" ${(seen?open.has(String(y.year)):i===0)?'open':''}><summary>${esc(y.year)}<small>${photoWord(y.photos)} · ${eventWord(y.events.length)}</small></summary>${y.events.map(e=>`<section class="admin-event" data-event="${esc(e.id)}"><div class="admin-event-head"><h3>${esc(Locale.content(e.title)||'Без назви')}</h3>${e.photos.length>1?`<button type="button" class="text-button" data-pick-event>Вибрати всі</button>${hiddenReason==='all'?`<button type="button" class="admin-restore" data-act="restore-event">Повернути всі (${e.photos.length})</button>`:''}`:''}</div><p>${esc(fmt(e.start))}${e.end&&e.end!==e.start?' — '+esc(fmt(e.end)):''}${e.place?' · '+esc(Locale.content(e.place)):''}${e.deleted?' · подію видалено повністю':''}</p><div class="admin-grid">${e.photos.map(p=>`<article class="admin-photo${picked.has(p.id)?' picked':''}" data-photo="${esc(p.id)}" data-event="${esc(e.id)}"><label class="admin-pick"><input type="checkbox" data-pick ${picked.has(p.id)?'checked':''} aria-label="Вибрати фото, ${esc(fmt(p.date))}"></label><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Приховане фото, ${esc(fmt(p.date))}"><div class="admin-photo-body"><small>${esc(fmt(p.date))} · ${p.kind==='upload'?'завантажено':'архів'}</small>${reasonLine(p)}<button type="button" class="admin-restore" data-act="restore">Повернути</button><button type="button" class="admin-delete" data-act="delete">${p.kind==='upload'?'Видалити назавжди':'Приховати назавжди'}</button></div></article>`).join('')}</div></section>`).join('')}</details>`).join('');
+ $('#admin-years').innerHTML=shown.map((y,i)=>`<details class="admin-year" data-year="${esc(y.year)}" ${(seen?open.has(String(y.year)):i===0)?'open':''}><summary>${esc(y.year)}<small>${hiddenWords(y.events)} · ${eventWord(y.events.length)}</small></summary>${y.events.map(e=>`<section class="admin-event" data-event="${esc(e.id)}"><div class="admin-event-head"><h3>${esc(Locale.content(e.title)||'Без назви')}</h3>${e.photos.length>1?`<button type="button" class="text-button" data-pick-event>Вибрати всі</button>${hiddenReason==='all'?`<button type="button" class="admin-restore" data-act="restore-event">Повернути всі (${e.photos.length})</button>`:''}`:''}</div><p>${esc(fmt(e.start))}${e.end&&e.end!==e.start?' — '+esc(fmt(e.end)):''}${e.place?' · '+esc(Locale.content(e.place)):''}${e.deleted?' · подію видалено повністю':''}</p><div class="admin-grid">${e.photos.map(p=>hiddenCard(e,p)).join('')}</div></section>`).join('')}</details>`).join('');
  if(seen)scrollTo(0,top);
  showPicked();
  }else if(activeTool==='removed'){
@@ -319,12 +319,12 @@ async function attachProcessingFailures(target,version,signal){
  return target;
 }
 function importStatus(run){
- const heading={receiving:'Отримуємо фото',processing:'Перевіряємо імпортовані фото',complete:'Перевірку файлів завершено',attention:'Імпорт потребує уваги'}[run.state];
+ const heading={receiving:'Отримуємо фото',processing:'Перевіряємо імпортовані файли',complete:'Перевірку файлів завершено',attention:'Імпорт потребує уваги'}[run.state];
  if(!heading)return '';
  const counts=run.state==='complete'||run.state==='attention';
  const detail=counts?
   `Додано ${Number(run.added)} · Уже в альбомі ${Number(run.alreadyInAlbum)} · На перегляді ${Number(run.waiting)} · Помилка ${Number(run.failed)}`:
-  `Перевірено фото ${Number(run.checked)} / ${Number(run.total)}`;
+  `Перевірено файлів ${Number(run.checked)} / ${Number(run.total)}`;
  const eta=run.state==='processing'&&Number(run.secondsRemaining)>0?
   ` · Орієнтовно залишилося хвилин ${Math.max(1,Math.ceil(run.secondsRemaining/60))}`:'';
  const warning=run.state==='attention'?` · Незавершено ${Number(run.blocked)}`:'';
@@ -353,13 +353,13 @@ let lastProcessing=null,notifyProcessing=false;
 function processingText(p){
  if(p.state==='attention')return 'Обробка потребує уваги';
  if(p.state==='complete')return 'Обробку альбому завершено';
- if(p.receiving)return 'Отримуємо фото';
- if(p.checking||p.placing)return 'Перевіряємо й додаємо фото';
+ if(p.receiving)return 'Отримуємо фото й відео';
+ if(p.checking||p.placing)return 'Перевіряємо й додаємо фото та відео';
  return 'Упорядковуємо альбом';
 }
 function processingNote(p){
  if(p.state==='attention')return 'Перевірте невдалі завдання в розділі навчання або відкрийте журнал дій.';
- if(p.state==='complete')return p.waitingReview===0?'Немає фото, які чекають на розбір імпорту.':'Фото, що очікують на рішення, залишаються приватними. Їх уже можна переглянути.';
+ if(p.state==='complete')return p.waitingReview===0?'Нічого не чекає на розбір імпорту.':'Фото й відео, що очікують на рішення, залишаються приватними. Їх уже можна переглянути.';
  if(p.receiving)return 'Чекаємо на завершення надсилання. Відновіть перерваний імпорт.';
  if(p.checking||p.placing)return `Файлів для перевірки ${Number(p.checking)} · Пакетів для додавання ${Number(p.placing)}`;
  return p.secondsRemaining>0?
@@ -2363,7 +2363,9 @@ function selectRecognitionTab(r,results){
  refreshRecognition(r);
 }
 function resultName(m){
- return typeof m.name==='string'?m.name:m.name?.[Locale.lang]||m.name?.en||m.name?.uk||Locale.member(m.id);
+ const own=Locale.member(m.id);
+ if(typeof m.name==='string')return own===m.id?m.name:own;
+ return m.name?.[Locale.lang]||m.name?.en||m.name?.uk||Locale.member(m.id);
 }
 function scanSummary(scan){
  if(!scan)return '';
@@ -4234,7 +4236,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const privacy=inbox?.review, waiting=inbox?.held;
  const uploads=waiting ? waiting.copy+waiting.frame+waiting.unsure+(waiting.video||0) : null;
  const review={key:'review',title:'Перевірити приватність фото',description:'Вирішіть, чи варто показувати позначені фото в альбомі.',amount:privacy,action:'Перевірити фото'};
- const heldTask={key:'held',title:'Розібрати імпорт',description:'Перевірте імена, дати, документи, знімки екрана й приватні фото.',amount:uploads,action:'Переглянути фото'};
+ const heldTask={key:'held',title:'Розібрати імпорт',description:'Перевірте імена, дати, документи, знімки екрана, приватні фото й відео.',amount:uploads,action:'Переглянути фото'};
  const add={key:'upload',title:'Додати перші фото',description:'Почніть із кількох фото за один день чи з однієї подорожі.',action:'Додати фото'};
  const setup={key:'members',title:'Перевірити список родини',description:'Додайте тих, кого хочете знаходити на фото. Потім завантажте кілька знімків.',action:'Перевірити імена'};
  const grouping={key:'series',label:'Почати',title:'Згрупувати схожі фото',description:'Об’єднайте схожі кадри в серії. Ви завжди можете відкрити серію й побачити всі фото.',action:'Як це працює'};
@@ -4360,7 +4362,7 @@ function drawOverview(library,inbox,groups,copy){
  showAlbumTotals(library);
  $('#care-kicker').textContent=next.key==='album'?'Усе готово':empty?'Перші кроки':'Наступний крок';
  $('#care-action').textContent=next.title;
- $('#care-explain').textContent=next.key==='held'?'Ці фото ще не видно в альбомі. Додайте ті, які хочете показати всім, або відкладіть їх.':next.key==='review'?'Деякі фото можуть бути особистими. Перевірте, які з них бачить родина.':next.description;
+ $('#care-explain').textContent=next.key==='held'?'Ці фото й відео ще не видно в альбомі. Додайте ті, які хочете показати всім, або відкладіть їх.':next.key==='review'?'Деякі фото можуть бути особистими. Перевірте, які з них бачить родина.':next.description;
  if(next.amount>0)$('#care-kicker').textContent+=' · '+n(next.amount);
  if(next.label==='За бажанням')$('#care-kicker').textContent=next.label;
  const go=$('#care-go');go.href=careLink(next.key);go.querySelector('span').textContent=next.action;
@@ -4376,7 +4378,7 @@ function drawOverview(library,inbox,groups,copy){
   const icon=task.key==='upload'?$('#care-upload-icon').content.firstElementChild:tools.get(task.key).querySelector('svg');
   const done=task.done||(task.amount===0&&task.label!=='Перевірити ще раз');
   let label=task.label;
-  if(task.amount>0)label=task.key==='series'?'Групи · '+n(task.amount):photoWord(task.amount).replace(String(task.amount),n(task.amount));
+  if(task.amount>0)label=task.key==='series'?'Групи · '+n(task.amount):task.key==='held'?'Очікування · '+n(task.amount):photoWord(task.amount).replace(String(task.amount),n(task.amount));
   else if(done&&!label)label=task.key==='series'?'Немає груп для перевірки':'Готово';
   else if('amount' in task&&task.amount==null)label='Недоступно';
   const urgent=task.amount>0||task===next||task.key==='backup'&&(copy?.stalled||copy?.last?.ok===false);
@@ -4428,7 +4430,7 @@ function readyInfo(point){
   space:{title:'Вільне місце на диску',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Достатньо вільного місця для фото й резервних копій.',needs:'На диску закінчується вільне місце.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.',...(point.id==='space'&&window.AdminSpace?.words(point))},
   backupDisk:{title:'Резервна копія на іншому диску',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Резервні копії зберігаються на окремому диску.',needs:point.missingVideos?`Відео, які не вміщаються на диск для копії: ${n(point.missingVideos)}. Бракує місця: ${size(point.missingSpace)}. Виберіть більший диск.`:'Виберіть теку резервних копій на іншому диску.',off:'Резервне копіювання вимкнено.',unknown:point.container?CONTAINER_DISK:'Зараз не вдалося перевірити.'},
   restoreCheck:{title:'Остання перевірка відновлення',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:point.at?`Остання перевірка: ${fmtDate(point.at)}`:'Остання резервна копія пройшла перевірку відновлення.',needs:point.at?`Потрібна перевірка. Остання перевірка: ${fmtDate(point.at)}`:'Запустіть перевірку відновлення останньої резервної копії.',off:'Ще немає резервної копії для перевірки.',unknown:'Зараз не вдалося перевірити.'},
-  waiting:{title:'Файли ще очікують',href:'#admin-held',action:'Відкрити «Розібрати імпорти»',done:'Немає завантажених файлів, що очікують завершення.',needs:typeof point.count==='number'?`Файлів ще не збережено в альбомі: ${n(point.count)}`:'Деякі завантажені файли ще не завершили обробку.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
+  waiting:{title:'Файли ще очікують',href:'#admin-held',action:'Відкрити «Розібрати імпорт»',done:'Немає завантажених файлів, що очікують завершення.',needs:typeof point.count==='number'?`Файлів ще не збережено в альбомі: ${n(point.count)}`:'Деякі завантажені файли ще не завершили обробку.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
   originals:{title:'Відсутні оригінали',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Кожне додане фото має збережений оригінал.',needs:typeof point.count==='number'?`Доданих фото без збереженого оригіналу: ${n(point.count)}`:'У деяких доданих фото відсутній файл оригіналу.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
   archive:{title:'Архівні фото, які не вдалося прочитати',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Кожне архівне фото можна порівняти з новими.',needs:point.waiting?`Нові фото чекають. Архівних фото, які не вдається прочитати: ${n(point.count||0)}. Можливо, папки з фото немає: під’єднайте її диск або відновіть папку. Альбом перевіряє знову щохвилини.`:typeof point.count==='number'?`Пропущено фото: ${n(point.count)}. Альбом не впізнає їхніх нових копій. Відновіть файли цих фото з резервної копії та перезапустіть альбом.`:'Деякі архівні фото не вдалося прочитати, тому альбом не впізнає їхніх нових копій.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
   documents:{title:'Перевірка документів і знімків екрана',href:'#admin-training',action:'Відкрити Навчання',done:'Активно. Перевіряє нові завантаження на документи й знімки екрана.',needs:'Недоступно. Перевірте, що Tesseract з англійською мовою працює на цьому комп’ютері, і перезапустіть альбом.',off:'Не встановлено. Встановіть Tesseract з англійською мовою й перезапустіть альбом.',unknown:'Ще не перевірено. Перевіряйте завантаження на документи самостійно, доки не перевірите роботу.'},
@@ -4702,7 +4704,7 @@ function drawTrainingSummary(data){
  const btn=$('#training-summary-review');
  if(btn){
   btn.hidden=!waiting&&!optionalPending;
-  btn.textContent=waiting?`Перевірити ${photoWord(waiting)}`:`Відкрити навчання (${optionalPending})`;
+  btn.textContent=waiting?`Відкрити «Розібрати імпорт» (${waiting})`:`Відкрити навчання (${optionalPending})`;
   btn.onclick=()=>{
    if(waiting>0){
     if(location.hash==='#admin-held')openTool(true);
@@ -6775,16 +6777,19 @@ async function confirmAction(act,id){
   done=`Повернуто фото: ${e.photos.length}`;
  }else{
   ({e,p}=photoOf(id));body=act==='delete'?{photo:id,confirm:id}:{photo:id};
-  done=act==='restore'?'Фото повернуто до альбому':p.kind==='upload'?'Фото видалено назавжди':'Фото приховано назавжди';
+  done=p.play?HiddenVideo.done(act):act==='restore'?'Фото повернуто до альбому':p.kind==='upload'?'Фото видалено назавжди':'Фото приховано назавжди';
  }
  if(act==='restore-event'){
   title=`Повернути всі приховані фото події (${e.photos.length})?`;
   text=`Ці фото (${e.photos.length}) знову з’являться в події “${Locale.content(e.title)||'Без назви'}”, і їх побачать усі, хто відкриває альбом. На зображенні перше з них. Приховати фото можна буде знову в редакторі події.`;
   action='Повернути всі';
  }else if(act==='restore'){
-  title='Повернути фото до альбому?';
-  text=`Фото знову з’явиться в події “${Locale.content(e.title)||'Без назви'}”, і його побачать усі, хто відкриває альбом. Приховати його можна буде знову в редакторі події.`;
+  title=p.play?HiddenVideo.back:'Повернути фото до альбому?';
+  text=`Фото або відео знову з’явиться в події “${Locale.content(e.title)||'Без назви'}”, і його побачать усі, хто відкриває альбом. Приховати його можна буде знову в редакторі події.`;
   action='Повернути';
+ }else if(p.play){
+  ({title,text}=HiddenVideo.gone);
+  action='Видалити назавжди';
  }else if(p.kind==='upload'){
   title='Видалити фото назавжди?';
   text='Файл фото буде видалено з домашнього сервера. Скасувати це не можна. Оригінал залишається лише у фототеці того, хто його завантажив. Завантажити це фото до альбому знову не вдасться.';

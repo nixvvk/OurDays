@@ -33,7 +33,7 @@ const HeldVideos=(()=>{
   const pages=all>page?`<p class="held-pages"><button type="button" class="text-button" data-video-page="${offset-page}" ${offset?'':'disabled'}>Попередні відео</button> ${offset+1}–${offset+videos.length} з ${all} <button type="button" class="text-button" data-video-page="${offset+page}" ${offset+page<all?'':'disabled'}>Наступні відео</button></p>`:'';
   node.innerHTML=`<h3>Відео для перевірки (${total})</h3><p class="muted">Альбом перевіряє кадри кожного відео, але не звук. Перегляньте відео, перш ніж дозволити його. Файли відкладеного відео буде видалено через 30 днів. До того крок можна скасувати.</p>${
    last?`<p><small>${last.allowed?'Останній крок: дозволено.':'Останній крок: відкладено.'}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">${steps(last.step).length>1?`Скасувати всі (${together.length})`:'Скасувати'}</button></p>`:''}${
-   unnamed?`<p>На деяких відео ще нікого не названо. Перевірка їхніх кадрів нічого не знайшла. Їх можна додати без імен.</p><p><button type="button" class="primary" data-video-all>Додати всі на цій сторінці (${unnamed})</button></p>`:''}${
+   unnamed?`<p>На деяких відео ще нікого не названо. Перевірка їхніх кадрів нічого не знайшла. Їх можна додати без імен або спершу назвати людей у розділі <a href="?people=1">Обличчя у відео</a>.</p><p><button type="button" class="primary" data-video-all>Додати відео без імен (${unnamed})</button></p>`:''}${
    few?`<p>Відео, які чекають, доки на них назвуть двох членів родини: ${few}. Так вибрано під час їхнього імпорту. ${two?'Вони йдуть після всіх інших. Їх можна додати, але тоді альбом не перевіряє для них правило двох.':'Назвіть їх у розділі «Люди й тварини», «Обличчя у відео».'}</p><p>${pairs?`<button type="button" class="held-pairs" data-video-pairs>Додати ті на цій сторінці, що чекають на двох (${pairs})</button> `:''}<button type="button" class="text-button" data-video-two>${two?'Не показувати їх':'Показати їх'}</button></p>`:''}
    <div class="admin-grid held-video-grid">${videos.map(card).join('')}</div>${pages}`;
  }
@@ -100,3 +100,17 @@ const HeldVideos=(()=>{
 function videoResult(p,label){
  return `<video class="result-photo" controls playsinline preload="none" poster="${esc(p.thumb)}" src="${esc(p.play)}" aria-label="${'Відео'}, ${AlbumVideo.spoken(p.seconds)}, ${label}"></video><small>${'Відео'} ${AlbumVideo.clock(p.seconds)} · ${label}</small>${p.fixIn==='videos'?`<small>${'Виправте це ім’я в розділі «Навчити» → «Обличчя у відео».'}</small>`:''}`;
 }
+// Hidden photos: one hidden photo or video, how many there are, and how the album asks before it returns or deletes a video.
+const hiddenWords=events=>{const all=events.flatMap(e=>e.photos),videos=all.filter(p=>p.play).length;return AdminCounts.words(all.length-videos,videos)};
+function hiddenCard(e,p){
+ return `<article class="admin-photo${p.play?' held-video':''}${picked.has(p.id)?' picked':''}" data-photo="${esc(p.id)}" data-event="${esc(e.id)}"><label class="admin-pick"><input type="checkbox" data-pick ${picked.has(p.id)?'checked':''} aria-label="${p.play?'Вибрати це відео,':'Вибрати фото,'} ${esc(fmt(p.date))}"></label>
+  ${p.play?`<video controls playsinline preload="none" poster="${esc(p.preview)}" src="${esc(p.play)}" aria-label="Приховане відео, ${esc(fmt(p.date))}"></video>`:`<img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Приховане фото, ${esc(fmt(p.date))}">`}
+  <div class="admin-photo-body"><small>${esc(fmt(p.date))} · ${p.play?'Відео'+' '+AlbumVideo.clock(p.seconds):p.kind==='upload'?'завантажено':'архів'}</small>${reasonLine(p)}
+  <button type="button" class="admin-restore" data-act="restore">Повернути</button><button type="button" class="admin-delete" data-act="delete">${p.kind==='upload'?'Видалити назавжди':'Приховати назавжди'}</button></div></article>`;
+}
+const HiddenVideo={
+ done:act=>act==='restore'?'Відео повернуто до альбому':'Відео видалено назавжди',
+ back:'Повернути відео до альбому?',
+ gone:{title:'Видалити відео назавжди?',
+  text:'Відео та його копію для перегляду буде видалено з домашнього сервера. Скасувати це неможливо. Оригінал залишиться лише в того, хто його надіслав. Це відео не можна буде надіслати до альбому знову.'}
+};
