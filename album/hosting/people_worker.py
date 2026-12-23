@@ -72,8 +72,8 @@ class Reader:
             env.update(OPENCV_FOR_THREADS_NUM='1', OPENCV_FFMPEG_THREADS='1')
         timeout = 95 + 12 * count if module == 'read' else 480
         if module == 'video_tracks':
-            # Allow one second per sampled frame on a small computer, plus startup.
-            timeout = max(timeout, 120 + 2 * seconds)
+            # Two pictures of each second. A slow computer needs about a second for each, and more when many people are in it.
+            timeout += 10 * seconds
         try:
             with subprocess.Popen(command, cwd=script.parent, env=env, stdin=subprocess.PIPE, **flags,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
