@@ -202,6 +202,6 @@ Nothing here proves the service is accurate. Counts measure workload. The tools 
 ## Tests that cover it
 
 - `album/recognition/test_*.py`: `test_matcher`, `test_indexer`, `test_opencv`, `test_models`, `test_sources`, `test_named`, `test_plan`, `test_checks`, `test_nearcopy`, `test_evaluation`, `test_parity`, `test_trial`, `test_read`, `test_standin`, `test_interface2`, `test_old_index`. They use made-up vectors and need no model files.
-- `album/test_admin.py`, class `PeopleReviewTests`: confirm, undo, reject, rounds, checks, birth dates, saved face positions.
+- `album/test_admin_people.py`, class `PeopleReviewTests` (and `album/test_admin_naming.py` for `FaceAuditTests`, `PersonalNamingTests`, `RecurringFacesTests`): confirm, undo, reject, rounds, checks, birth dates, saved face positions.
 
 Run: `python -B -m unittest discover -s recognition -t .` from `album/` (see the [recognition guide](../../album/recognition/README.md)).

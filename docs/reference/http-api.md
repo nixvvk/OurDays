@@ -3,7 +3,7 @@ title: HTTP API of the album service
 summary: Every route the album service answers, who may call it, what it takes and returns, and the rules that apply to all routes.
 type: reference
 audience: [developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/local_album.py, album/home_album.py, album/IMPORT.md, album/hosting/README.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/local_album.py, album/home_album.py, album/IMPORT.md, album/hosting/README.md, album/test_admin.py, album/test_admin_pages.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
 verified: bdb664e
 ---
 
@@ -1213,4 +1213,4 @@ On a lasting installation a web server in front of the service hands out the pag
 ## Code and tests
 
 - Routes: `Handler` in `album/hosting/shared_edits.py` (`do_GET`, `do_POST`, `admin_request`, `upload_request`, `allowed`, `from_lan`). Static files: `local_handler` in `album/local_album.py`; address check: `home_handler` in `album/home_album.py`.
-- Tests: `album/test_shared_edits.py` (events, health, certificate), `album/test_admin.py` (admin routes, downloads, favourites), `album/test_backup.py` (backup), `album/test_uploads.py` (`HTTPUploadTests`, `TripRuleHTTPTests`), `album/test_import.py` (`ImportHTTPTests`).
+- Tests: `album/test_shared_edits.py` (events, health, certificate), `album/test_admin.py` and `album/test_admin_pages.py` (admin routes, downloads, favourites), `album/test_backup.py` (backup), `album/test_uploads.py` (`HTTPUploadTests`, `TripRuleHTTPTests`), `album/test_import.py` (`ImportHTTPTests`).

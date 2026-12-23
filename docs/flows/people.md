@@ -3,7 +3,7 @@ title: People flow
 summary: How a name in a photo library becomes a confirmed name in the album, through import tags, suggestions, confirm, reject, "Find a relative" and undo, and which source of a name wins.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/people_input.py, album/hosting/people_worker.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/recognition/README.md, album/recognition/indexer.py, album/IMPORT.md, album/dist/admin.html, album/dist/admin.js, album/dist/family-filter.js, album/test_admin.py]
+sources: [album/hosting/people_input.py, album/hosting/people_worker.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/recognition/README.md, album/recognition/indexer.py, album/IMPORT.md, album/dist/admin.html, album/dist/admin.js, album/dist/family-filter.js, album/test_admin_people.py, album/test_admin_naming.py]
 verified: f4e97d8
 ---
 
@@ -202,4 +202,4 @@ stateDiagram-v2
 - `Store.confirmed_names`, `before_birth`, `birth_date`, `person_key`, `Admin.add_relative`, `Admin.save_members`, `Admin.inbox`.
 - `UploadStore.import_finish`, `_publish`, `add_people`, `metadata`, `set_members` in `album/hosting/uploads.py`.
 - Routes: `GET /api/admin/people`, `POST /api/admin/people/decide`, `POST /api/admin/people/relative`, `GET /api/admin/people/{id}/crop`, `GET /api/admin/people/{id}/picture`, `GET /api/import/info`, `POST /api/import/batches/{id}/finish`, `POST /api/uploads/people`.
-- Tests: `album/test_admin.py` `PeopleReviewTests`; `album/recognition/test_*.py`.
+- Tests: `album/test_admin_people.py` `PeopleReviewTests`, `album/test_admin_naming.py`; `album/recognition/test_*.py`.
