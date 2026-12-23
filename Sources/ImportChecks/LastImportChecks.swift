@@ -6,7 +6,7 @@ private struct Table: Decodable {
     struct Run: Decodable {
         let read: String
         let newest, start, end: String?
-        let export, finished: Bool?
+        let export, finished, videosDone: Bool?
         let media: MediaChoice
         let leftOut: [String]?
     }
@@ -31,7 +31,8 @@ func checkLastImport() throws {
         let run = item.import
         var days = ImportDays(photos: item.before.photos, videos: item.before.videos)
         if run.finished != false {
-            days.finish(ImportRun(read: run.read, newest: run.newest, export: run.export == true, start: run.start, end: run.end, media: run.media),
+            days.finish(ImportRun(read: run.read, newest: run.newest, export: run.export == true, start: run.start, end: run.end, media: run.media,
+                                  videosDone: run.videosDone != false),
                         photosLeftOut: run.leftOut?.contains("photos") == true, videosLeftOut: run.leftOut?.contains("videos") == true)
         }
         precondition(days.photos == item.after.photos && days.videos == item.after.videos, item.id)

@@ -34,7 +34,7 @@ extension Wizard {
         let media: MediaChoice = videoOnly ? .videos : videoEnabled && videoConsent ? .both : .photos
         return ImportRun(read: libraryRead.map { LocalDay.text($0) }, newest: newest.map { LocalDay.text($0) }, export: export,
                          start: policy.startDate.map { LocalDay.text($0) }, end: policy.endDate.map { LocalDay.text($0) },
-                         media: media, rules: policy.rules, videosLeftOut: (videos?.unavailable ?? 0) > 0)
+                         media: media, rules: policy.rules, videosLeftOut: (videos?.unavailable ?? 0) > 0, videosDone: videos?.ready.isEmpty == true)
     }
 
     /// Why the range is already set, and what it leaves out. Empty when the person chose another first day.
@@ -162,6 +162,7 @@ extension Wizard {
         precondition(w.importRun.reach == "2025-12-21")
         w.library.shots = []
         precondition(w.importRun.reach == nil)
+        precondition(!w.importRun.videosDone, "Nobody has looked for videos")
 
         // Another album has days of its own, and the range that the person chose comes back there.
         try w.history.connect(address, album: info("two"))

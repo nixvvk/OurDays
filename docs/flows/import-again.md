@@ -133,7 +133,7 @@ The Mac app keeps the day of the last import, so that nobody has to look for it.
 
 - **The day** is when the app read the library, not when sending ended. If the import had an earlier end date, that date counts. In a Google Photos Takeout or a folder the newest photo or video counts, because what was taken after the export was made is not in it.
 - **Photos and videos have a day each.** For **Photos and videos** the earlier one counts. If one of them was never imported, the app proposes nothing and shows the range that you chose before.
-- **The day stays where it was** when the import was stopped, when a photo or video failed, or when one was only in iCloud. It also stays when the import began later than the kept day, because the days between were never looked at. An import of an old year does not move it back.
+- **The day stays where it was** when the import was stopped, when a photo or video failed, or when one was only in iCloud. It also stays when the import began later than the kept day, because the days between were never looked at. When the app was closed while it sent the photos of **Photos and videos**, it goes on with the photos only. Then the day of the videos stays, and the next import begins there. An import of an old year does not move it back.
 - **Every album has days of its own**, for each library or folder. After the album was restored from an older backup nothing is known.
 - **More people than last time?** A second line says that their older photos need **Everything**. For videos there is no such line, because name rules do not filter them.
 - **History from an older version of the app** has no such day. Then the app uses the latest edit or capture date among the photos it sent, unless something failed.
