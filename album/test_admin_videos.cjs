@@ -122,12 +122,23 @@ test('an error in the middle of "add all" leaves the rest and says so',async()=>
  assert.equal(p.sent.length,1);assert.equal(p.asked.length,2,'the list is read again');
 });
 test('many times and many videos stay short',async()=>{
- const p=page('en',[held({found:Array.from({length:40},(_,n)=>({at:n*2,why:['document']}))})]);
+ const p=page('en',[held({found:Array.from({length:40},(_,n)=>({at:n*4,why:['document']}))})]);
  p.answer.total=30;await p.ctx.HeldVideos.load();
  assert.equal((p.box.innerHTML.match(/<li hidden>/g)||[]).length,34);
  assert.match(p.box.innerHTML,/Show all times \(40\)/);
  assert.match(p.box.innerHTML,/1–1 of 30/);
  await press(p.box,{videoPage:'12'});assert.match(p.asked[1],/offset=12$/);
+});
+test('neighbouring times with the same reason are one line',async()=>{
+ const found=[...[0,2,4,6,8,10].map(at=>({at,why:['private']})),{at:12,why:['document']},{at:20,why:['document']},{at:22,why:['document']}];
+ for(const lang of ['en','uk']){
+  const p=page(lang,[held({found})]);await p.ctx.HeldVideos.load();
+  const rows=[...p.box.innerHTML.matchAll(/data-video-frame="(\d+)">([^<]*)</g)].map(m=>[m[1],m[2].split(' · ')[0]]);
+  assert.deepEqual(rows,[['0','0:00–0:10'],['6','0:12'],['7','0:20–0:22']]);
+ }
+ // A long video is looked at less often, so its neighbours are further apart.
+ const long=page('en',[held({seconds:1200,found:[0,4,8,16].map(at=>({at,why:['private']}))})]);await long.ctx.HeldVideos.load();
+ assert.match(long.box.innerHTML,/>0:00–0:08 ·/);assert.match(long.box.innerHTML,/>0:16 ·/);
 });
 test('without held videos nothing is shown',async()=>{
  const p=page('en',[]);await p.ctx.HeldVideos.load();assert.equal(p.box.hidden,true);assert.equal(p.panel.hidden,true);
@@ -195,7 +206,7 @@ test('the faces still to name come first, and each tab says how many it has · '
  assert.match(box.innerHTML,uk?/<p>Нікого не відкладено\.<\/p>/:/<p>Nobody was put aside\.<\/p>/);
 });
 }
-test('a person’s video check says what it covers, and a new one can start beside it',async()=>{
+test('a person’s accuracy test for videos says what it covers, and a new one can start beside it',async()=>{
  for(const lang of ['en','uk']){
   const row={member:'a',taught:2,planned:104,done:104,enabled:true,covered:126,available:0,needed:100,state:'passed'};
   const data={waiting:2,unread:0,failed:[],members:['a'],faces:[],counts:counts(),checks:[row],offset:0,total:0};
@@ -203,7 +214,7 @@ test('a person’s video check says what it covers, and a new one can start besi
   const start=/data-choice="start"/,off=/data-choice="toggle" data-on="false"/;
   await ctx.page.open(true);
   assert.match(box.innerHTML,/104 \/ 104/);assert.match(box.innerHTML,off);assert.doesNotMatch(box.innerHTML,start);
-  assert.match(box.innerHTML,lang==='uk'?/Відео, які охоплює перевірка: 126/:/Videos covered by a check: 126/);
+  assert.match(box.innerHTML,lang==='uk'?/Відео, які охоплює тест: 126/:/Videos covered by a test: 126/);
   row.available=150;row.needed=117;
   await click({choice:'toggle',on:'false'});
   assert.match(box.innerHTML,/150 \/ 117/);assert.match(box.innerHTML,start);assert.match(box.innerHTML,off);
@@ -213,6 +224,13 @@ test('a person’s video check says what it covers, and a new one can start besi
   await ctx.page.open(true);
   assert.match(box.innerHTML,lang==='uk'?/призупинено/:/Automatic names paused/);assert.match(box.innerHTML,/3 \/ 100/);
   assert.doesNotMatch(box.innerHTML,/data-choice="(start|toggle)"/);
+ }
+});
+test('the Overview says how many faces in videos wait for a name',()=>{
+ for(const [lang,words] of [['en','Faces in videos'],['uk','Обличчя у відео']]){
+  const {ctx}=people(lang,{}),waits=ctx.page.waits;
+  assert.equal(waits({videoFaces:3}),words+' · 3');
+  for(const inbox of [undefined,null,{},{videoFaces:0}])assert.equal(waits(inbox),'');
  }
 });
 test('another answer than an automatic name asks first, because it pauses the names of that person',async()=>{

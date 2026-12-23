@@ -158,7 +158,7 @@ const HighlightEditor=(()=>{
     <p>Music length · ${trackTime(s.musicSeconds)}</p>
     <p>Add a longer track or turn off Fit to music in the editor.</p></div>`;
   }
-  const verdict={none:'No matching photos',few:'Fewer photos than planned',many:'Best photos selected',ok:'Enough photos'};
+  const verdict={none:'Nothing matches',few:'Fewer photos and videos than planned',many:'The best ones are selected',ok:'Enough for this length'};
   return `<div class="hl-box hl-result">
    <strong>${verdict[s.verdict]}</strong>
    <p>Found · ${s.found} · Selected · ${s.used} / ${s.needed} · Show length · ${trackTime(s.seconds)}</p>

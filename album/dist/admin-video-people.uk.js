@@ -42,24 +42,24 @@ globalThis.VideoPeople=(()=>{
   const banner=`<strong>${name}</strong><small>${row.taught} навчальних відео</small>`;
   let body='';
   if(row.state==='running'){
-   body=`<p>Перевірка відео · ${row.done} / ${row.planned}</p>`+(question?
+   body=`<p>Тест точності · ${row.done} / ${row.planned}</p>`+(question?
     `<div class="held-video" data-face="${question.id}">${picture(question)}<p>Це справді ця людина? · ${name}</p>
     <button type="button" data-choice="yes">Так</button>
     <button type="button" data-choice="no">Ні</button>
     <button type="button" data-choice="unsure">Не знаю</button></div>`:
-    '<button type="button" data-choice="resume">Продовжити перевірку відео</button>');
+    '<button type="button" data-choice="resume">Продовжити тест точності</button>');
   }else{
-   body={passed:`<p>Перевірку відео пройдено · ${row.done} / ${row.planned}</p>`,failed:'<p>Перевірку відео не пройдено.</p>',paused:'<p>Автоматичне додавання імен призупинено</p>'}[row.state]||'';
+   body={passed:`<p>Тест точності пройдено · ${row.done} / ${row.planned}</p>`,failed:'<p>Тест точності не пройдено.</p>',paused:'<p>Автоматичне додавання імен призупинено</p>'}[row.state]||'';
    if(row.available||row.state!=='passed')body+=`<p>Нові відео зі збігами · ${row.available} / ${row.needed}</p>`+
-    (row.state==='passed'?'<p>Остання перевірка їх не охоплює. Нова перевірка їх додасть, а вже надані імена залишаться.</p>':'')+
-    (row.available>=row.needed?'<button type="button" data-choice="start">Почати перевірку відео</button>':'');
+    (row.state==='passed'?'<p>Останній тест їх не охоплює. Новий тест їх додасть, а вже надані імена залишаться.</p>':'')+
+    (row.available>=row.needed?'<button type="button" data-choice="start">Почати тест точності</button>':'');
   }
-  if(row.covered)body+=`<p>Відео, які охоплює перевірка: ${row.covered}</p>
+  if(row.covered)body+=`<p>Відео, які охоплює тест: ${row.covered}</p>
    <button type="button" data-choice="toggle" data-on="${!row.enabled}">${row.enabled?'Вимкнути імена у відео':'Увімкнути імена у відео'}</button>`;
   return `<article class="admin-photo-body" data-member="${esc(row.member)}">${banner}${body}</article>`;
  }
  const about={todo:'Коли ім’я збережено, обличчя зникає з цього списку. Знайти його можна на вкладці «З іменем».',
-  named:'Щоб виправити помилку, виберіть іншу людину або «Без імені». Якщо забрати ім’я, перевірки відео, які на ньому навчалися, скасуються.',
+  named:'Щоб виправити помилку, виберіть іншу людину або «Без імені». Якщо забрати ім’я, тести точності, які на ньому навчалися, скасуються.',
   aside:'На цих обличчях альбом не навчається. Їх можна повернути на перевірку.',
   ready:'На цих відео вже когось названо, але їх ще немає в альбомі. За бажання спершу назвіть інші обличчя.'};
  const empty={todo:'Жодне обличчя не чекає на ім’я. Нове відео з’явиться тут після перевірки його кадрів. Якщо воно чекає у «Відео для перевірки», спершу дозвольте його там.',
@@ -79,7 +79,7 @@ globalThis.VideoPeople=(()=>{
    ${d.offset?'<button type="button" data-choice="previous">Назад</button>':''}
    ${end<d.total?'<button type="button" data-choice="next">Далі</button>':''}`;
   box.innerHTML=`<h3>Обличчя у відео</h3>${results?
-   '<p>Альбом зможе сам називати людину у відео, коли ви перевірите його відповіді щодо неї. Перевірка починається, коли ім’я є у двох відео й набралося досить нових відео зі схожою людиною. До того називайте обличчя в розділі «Навчити».</p>'+
+   '<p>Альбом зможе сам називати людину у відео, коли ви перевірите його відповіді щодо неї. Цей тест точності починається, коли ім’я є у двох відео й набралося досить нових відео зі схожою людиною. До того називайте обличчя в розділі «Навчити».</p>'+
     d.checks.map(row=>check(row,row.member===member?d.question:null)).join(''):teach}`;
  }
  // Another answer than the automatic name pauses all of that person's, as with photos.
@@ -157,5 +157,7 @@ globalThis.VideoPeople=(()=>{
   };
   await load();
  }
- return {open,clear};
+ // For the task "People" on the Overview.
+ const waits=inbox=>inbox?.videoFaces>0?`Обличчя у відео · ${inbox.videoFaces.toLocaleString(Locale.locale)}`:'';
+ return {open,clear,waits};
 })();

@@ -310,6 +310,16 @@ def sort_faces(db):
         FROM face LEFT JOIN auto ON auto.video=face.video AND auto.part=face.part""")
 
 
+def unnamed(store):
+    """For the Overview: how many faces in videos wait for a name, as the list "Waiting to be named" counts them."""
+    with store.lock, closing(store.connect()) as db, db:
+        if not db.execute('SELECT 1 FROM main.video_face WHERE member IS NULL AND NOT aside').fetchone():
+            return 0
+        review_scope(store, db)
+        sort_faces(db)
+        return db.execute('SELECT count(*) FROM review_face WHERE ' + VIEWS['todo']).fetchone()[0]
+
+
 def ready(db):
     """Videos with names that an administrator can add, and how many of their faces still have none.
 
