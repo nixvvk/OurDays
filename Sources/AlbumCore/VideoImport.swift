@@ -400,7 +400,18 @@ public struct VideoTransfer {
             }
             update(progress)
         }
-        if let queue = saved.videoQueue, !queue.sent.isEmpty {
+        if saved.importRun != nil {
+            saved.importRun?.videosDone = true
+            try store.save(saved)
+        }
+        if var queue = saved.videoQueue, !queue.sent.isEmpty {
+            // Kept with the delivery: the app may be closed before the album answers, and nobody could count them again.
+            queue.earlierReceived = progress.finishedBeforeQueue
+            queue.added = progress.added
+            queue.waiting = progress.waiting
+            queue.already = progress.already
+            queue.unavailable = progress.unavailable
+            queue.failed = progress.failed
             saved.delivery = queue
             saved.videoQueue = nil
             try store.save(saved)

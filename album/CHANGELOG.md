@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The Mac app goes on from the last import
+
+- The Mac app remembers the day of the last import and begins the next one there. Photos and videos have a day each, and you can always choose another date.
+- The day moves only over what was really handed over. It stays when an import was stopped, when something failed or when a photo or video was only in iCloud. After a restart in the middle of an import, videos that were not sent keep their day.
+- A line says when you allow more people than last time, because their older photos need "Everything".
+
 ## 2026-12-23 — Sharp icons and text in the Windows app
 
 - The Microsoft Store package has its icons in every size that Windows asks for, also for the taskbar in light and dark.

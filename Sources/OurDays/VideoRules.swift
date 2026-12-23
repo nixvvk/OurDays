@@ -30,7 +30,7 @@ extension Wizard {
 
     func previewVideos() async -> Bool {
         guard let album, let source, !busy, videoConsent else { return false }
-        let saved = history, network = download, input = fileSource
+        let saved = history, network = download, input = fileSource, began = Date()
         busy = true
         readingExport = previewText("Checking local videos…", "Перевіряємо локальні відео…")
         defer { busy = false; readingExport = ""; videoScan = nil }
@@ -51,6 +51,7 @@ extension Wizard {
         videoScan = task
         do {
             (videos, fileVideos) = try await task.value
+            if videoOnly { libraryRead = began }
             return true
         } catch {
             if !(error is CancellationError) { message = error.localizedDescription }
@@ -78,6 +79,7 @@ struct VideoRules: View {
                     model.library = Catalog(people: [], shots: [])
                     model.policy.indexAvailable = true
                 }
+                model.proposeDates()
             })) {
             Text(previewText("Photos only", "Лише фото")).tag(MediaChoice.photos)
             Text(previewText("Videos only", "Лише відео")).tag(MediaChoice.videos)

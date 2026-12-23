@@ -105,10 +105,12 @@ extension Wizard {
         guard policy == history.policy else { message = TransferError.changed.localizedDescription; return }
         let people = library.people, settings = policy, network = download
         let videoFiles = fileVideos, input = fileSource
-        if source.takeout != nil && !transferSelection.isEmpty {
-            do { history = try store.beginTakeout(transferSelection, expected: history, album: album) }
-            catch { message = error.localizedDescription; return }
-        }
+        do {
+            history = try store.begin(importRun, expected: history)
+            if source.takeout != nil && !transferSelection.isEmpty {
+                history = try store.beginTakeout(transferSelection, expected: history, album: album)
+            }
+        } catch { message = error.localizedDescription; return }
         let reviewed = history
         let run = UUID()
         sendID = run
@@ -136,6 +138,7 @@ extension Wizard {
                 result = try await session.run(transferSelection, expected: album)
             }
             guard !clips.isEmpty else { return result }
+            try store.photosDone(result)
             let photos = result
             let checkedFiles: FileVideos?
             if let input {
@@ -185,6 +188,7 @@ extension Wizard {
             do {
                 let result = try await work.value
                 sending = result
+                try? store.finish(result)        // without it the next import only begins earlier
                 finishedAlert(result)
             }
             catch {

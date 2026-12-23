@@ -13,6 +13,7 @@ struct WizardChecks {
         defer { try? FileManager.default.removeItem(at: base) }
         try await checkVideoChoice(base)
         try firstImport(base)
+        try Wizard.checkImportDates(base)
         try checkUnlabelled(base)
         let store = try HistoryFile(package: input, root: base, takeout: true)
         let history = try store.load()
@@ -387,6 +388,7 @@ struct WizardChecks {
             if attempt == 0 { wizard.stop() }
             let checkpoint = try store.load()
             precondition(checkpoint.takeoutSelection == [shots[31].id], "Send lost the selection before verification")
+            precondition(checkpoint.importRun != nil, "Send did not keep what this import covers")
             while wizard.exporting { try await Task.sleep(nanoseconds: 1_000_000) }
             precondition(wizard.sendStopped && wizard.toSend == [shots[31]])
             precondition(checkpoint.resumable(shots) == [shots[31]])
