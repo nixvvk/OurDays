@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The Windows app asks one question less about videos
+
+- The box "I've checked which videos may be sent" is gone, as on the Mac. The preview says beside the number of videos that people rules do not apply to them.
+
 ## 2026-12-23 — Date fields in the Windows app can be read
 
 - A date field shows the date or its hint, never one over the other. The hint is in the language of the app.
