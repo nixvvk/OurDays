@@ -275,6 +275,14 @@ class ImageTests(unittest.TestCase):
         lines = self.lines("Dockerfile")
         self.assertRegex(lines[0], r"^FROM python:3\.12-[a-z-]+@sha256:[0-9a-f]{64}$")
         self.assertEqual([line for line in lines if line.startswith("USER")], ["USER ourdays"])
+        text = (REPO / "Dockerfile").read_text(encoding="utf-8")
+        for expected in (
+                'org.opencontainers.image.source="https://github.com/nixvvk/OurDays"',
+                'org.opencontainers.image.version="${VERSION}"',
+                'org.opencontainers.image.revision="${REVISION}"',
+                'org.opencontainers.image.licenses="MIT"',
+        ):
+            self.assertIn(expected, text)
 
     def test_compose_opens_the_album_to_this_computer_only_and_without_rights(self):
         lines = self.lines("compose.yaml")

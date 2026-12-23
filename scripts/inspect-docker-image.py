@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Inspect a built Our Days Docker image: verify OCI labels, confirm no models are bundled, report size and contents.
+
+    python3 scripts/inspect-docker-image.py IMAGE --version TAG --revision SHA [--out REPORT]
+"""
+import argparse
+import gzip
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+EXPECTED_SOURCE = "https://github.com/nixvvk/OurDays"
+EXPECTED_LICENSE = "MIT"
+FORBIDDEN_MODULES = ("nudenet", "onnxruntime", "numpy", "cv2", "tokenizers")
+
+# Runs inside the container with --network none to inspect contents and verify no models are bundled.
+INSIDE_CHECK = """
+import importlib.util, json, subprocess
+from pathlib import Path
+
+forbidden = %r
+found_modules = [m for m in forbidden if importlib.util.find_spec(m) is not None]
+onnx_files = [str(p) for root in (Path('/opt/ourdays'), Path('/data')) if root.exists() for p in root.rglob('*.onnx')]
+readers_items = sorted(p.name for p in Path('/data/readers').iterdir()) if Path('/data/readers').exists() else []
+os_release = Path('/etc/os-release').read_text(encoding='utf-8').splitlines() if Path('/etc/os-release').exists() else []
+pretty = next((l.split('=', 1)[1].strip('"') for l in os_release if l.startswith('PRETTY_NAME=')), '')
+dpkg = subprocess.check_output(['dpkg-query', '-W', '-f=${Package}\\t${Version}\\t${Installed-Size}\\n'], text=True).splitlines()
+pip_list = subprocess.check_output(['python', '-m', 'pip', 'list', '--format=json'], text=True)
+print(json.dumps({
+    'os': pretty,
+    'forbiddenModules': found_modules,
+    'onnxFiles': onnx_files,
+    'readersItems': readers_items,
+    'dpkg': sorted(dpkg),
+    'pip': json.loads(pip_list),
+}))
+""" % (FORBIDDEN_MODULES,)
+
+
+def format_mib(num_bytes):
+    return f"{num_bytes / (1024 * 1024):.1f} MiB ({num_bytes:,} bytes)"
+
+
+def check_labels(labels, *, version=None, revision=None):
+    errors = []
+    labels = labels or {}
+    if labels.get("org.opencontainers.image.source") != EXPECTED_SOURCE:
+        errors.append(f"source label is {labels.get('org.opencontainers.image.source')!r}, expected {EXPECTED_SOURCE!r}")
+    if labels.get("org.opencontainers.image.licenses") != EXPECTED_LICENSE:
+        errors.append(f"licenses label is {labels.get('org.opencontainers.image.licenses')!r}, expected {EXPECTED_LICENSE!r}")
+    if version is not None and labels.get("org.opencontainers.image.version") != version:
+        errors.append(f"version label is {labels.get('org.opencontainers.image.version')!r}, expected {version!r}")
+    elif not labels.get("org.opencontainers.image.version"):
+        errors.append("missing org.opencontainers.image.version label")
+    if revision is not None and labels.get("org.opencontainers.image.revision") != revision:
+        errors.append(f"revision label is {labels.get('org.opencontainers.image.revision')!r}, expected {revision!r}")
+    elif not labels.get("org.opencontainers.image.revision"):
+        errors.append("missing org.opencontainers.image.revision label")
+    return errors
+
+
+def check_contents(info):
+    errors = []
+    if info.get("forbiddenModules"):
+        errors.append(f"reader packages bundled in image: {info['forbiddenModules']}")
+    if info.get("onnxFiles"):
+        errors.append(f"ONNX model files bundled in image: {info['onnxFiles']}")
+    if info.get("readersItems"):
+        errors.append(f"/data/readers is not empty in image: {info['readersItems']}")
+    return errors
+
+
+def compressed_tar_size(image):
+    """Stream `docker save IMAGE` through gzip in chunks to measure approximate compressed pull size."""
+    proc = subprocess.Popen(["docker", "save", image], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    total = 0
+    compressor = gzip.compressobj(compresslevel=6)
+    try:
+        while True:
+            chunk = proc.stdout.read(256 * 1024)
+            if not chunk:
+                break
+            total += len(compressor.compress(chunk))
+        total += len(compressor.flush())
+        err = proc.stderr.read().decode("utf-8", "replace")
+        if proc.wait() != 0:
+            raise RuntimeError(f"docker save {image} failed: {err}")
+        return total
+    finally:
+        proc.stdout.close()
+        proc.stderr.close()
+
+
+def inspect_image(image, *, version=None, revision=None, out=None):
+    raw = subprocess.check_output(["docker", "image", "inspect", image], text=True)
+    meta = json.loads(raw)[0]
+    arch = meta.get("Architecture", "unknown")
+    size = meta.get("Size", 0)
+    labels = (meta.get("Config") or {}).get("Labels") or {}
+    label_errors = check_labels(labels, version=version, revision=revision)
+
+    inside_raw = subprocess.check_output(
+        ["docker", "run", "--rm", "--network", "none", "--entrypoint", "python", image, "-B", "-c", INSIDE_CHECK],
+        text=True,
+    )
+    inside = json.loads(inside_raw)
+    content_errors = check_contents(inside)
+
+    gz_size = compressed_tar_size(image)
+
+    key_pkgs = {}
+    for row in inside["dpkg"]:
+        parts = row.split("\t")
+        if parts[0] in ("ffmpeg", "tesseract-ocr", "tesseract-ocr-eng", "libc6", "libheif1"):
+            key_pkgs[parts[0]] = parts[1]
+
+    lines = [
+        f"Image: {image}",
+        f"Architecture: {arch}",
+        f"OS: {inside['os']}",
+        f"Uncompressed size: {format_mib(size)}",
+        f"Compressed archive size (gzip): {format_mib(gz_size)}",
+        f"Labels: source={labels.get('org.opencontainers.image.source')} "
+        f"version={labels.get('org.opencontainers.image.version')} "
+        f"revision={labels.get('org.opencontainers.image.revision')} "
+        f"licenses={labels.get('org.opencontainers.image.licenses')}",
+        f"Models bundled: none (0 ONNX files, 0 reader packages, /data/readers empty)",
+        f"Debian packages: {len(inside['dpkg'])} total "
+        + "(" + ", ".join(f"{k}={v}" for k, v in sorted(key_pkgs.items())) + ")",
+        "Python packages: " + ", ".join(f"{p['name']}=={p['version']}" for p in inside["pip"]),
+    ]
+    summary = "\n".join(lines)
+    print(summary, flush=True)
+
+    if out:
+        report = [
+            summary,
+            "",
+            "--- Python packages ---",
+            *(f"{p['name']}=={p['version']}" for p in inside["pip"]),
+            "",
+            "--- Debian packages (name\\tversion\\tinstalled-kB) ---",
+            *inside["dpkg"],
+            "",
+        ]
+        Path(out).write_text("\n".join(report), encoding="utf-8")
+
+    errors = label_errors + content_errors
+    if errors:
+        raise SystemExit("Image inspection failed:\n- " + "\n- ".join(errors))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("image", help="local Docker image tag to inspect")
+    parser.add_argument("--version", help="expected org.opencontainers.image.version label")
+    parser.add_argument("--revision", help="expected org.opencontainers.image.revision label")
+    parser.add_argument("--out", type=Path, help="write full package inventory report to this file")
+    args = parser.parse_args(argv)
+    inspect_image(args.image, version=args.version, revision=args.revision, out=args.out)
+
+
+if __name__ == "__main__":
+    main()

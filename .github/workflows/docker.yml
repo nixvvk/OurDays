@@ -4,7 +4,7 @@ name: Album in Docker
 
 on:
   pull_request:
-    paths: ['Dockerfile', '.dockerignore', 'compose*.yaml', 'album/container.py', 'album/setup_readers.py', 'album/readers.py', 'album/workers.lock', 'album/home_album.py', 'album/restore_check.py', 'album/restore.py', 'album/hosting/backup.py', 'scripts/home_service/requirements.lock', 'scripts/check-docker.py', '.github/workflows/docker.yml']
+    paths: ['Dockerfile', '.dockerignore', 'compose*.yaml', 'album/container.py', 'album/setup_readers.py', 'album/readers.py', 'album/workers.lock', 'album/home_album.py', 'album/restore_check.py', 'album/restore.py', 'album/hosting/backup.py', 'scripts/home_service/requirements.lock', 'scripts/check-docker.py', 'scripts/inspect-docker-image.py', 'scripts/test_inspect_docker_image.py', '.github/workflows/docker.yml', '.github/workflows/docker-image.yml']
   push:
     branches: [main]
     paths: ['Dockerfile', '.dockerignore', 'compose*.yaml', 'album/**', 'scripts/home_service/requirements.lock', 'scripts/check-docker.py', '.github/workflows/docker.yml', '!**/*.md']
@@ -44,7 +44,20 @@ jobs:
         run: |
           python -m pip install -r hosting/requirements.txt
           python -B -m unittest test_container
+          python -B ../scripts/test_inspect_docker_image.py
+      - name: Build and inspect the ready image (labels, no models, size, contents)
+        run: |
+          REV=$(git rev-parse HEAD)
+          VER="check-$(git rev-parse --short HEAD)"
+          CREATED=$(git show -s --format=%cI HEAD)
+          docker build --build-arg "VERSION=$VER" --build-arg "REVISION=$REV" --build-arg "CREATED=$CREATED" -t "ourdays-inspect:${{ matrix.computer }}" .
+          python -B scripts/inspect-docker-image.py "ourdays-inspect:${{ matrix.computer }}" --version "$VER" --revision "$REV"
       - name: A made-up public address, to see that its calls are refused
         run: sudo ip address add 203.0.113.9/32 dev lo
+      - name: Verify the ready image with check-docker.py --image
+        run: python -B scripts/check-docker.py --image "ourdays-inspect:${{ matrix.computer }}" --linux --outside 203.0.113.9
+      - name: Clean up inspected image
+        if: always()
+        run: docker image rm -f "ourdays-inspect:${{ matrix.computer }}" || true
       - name: Start, photos, backup, update, restore
         run: python -B scripts/check-docker.py --linux --outside 203.0.113.9

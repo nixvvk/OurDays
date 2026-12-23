@@ -1,0 +1,153 @@
+# Builds the Our Days multi-arch Docker image (amd64 and arm64) from a release tag,
+# verifies it with scripts/inspect-docker-image.py and scripts/check-docker.py, and lists its contents.
+# Starts by hand only (workflow_dispatch). Default is a dry run that pushes nothing.
+# Publishing requires explicit inputs and only the gated `publish` job receives `packages: write`.
+name: Build Docker image
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build, such as v0.1.0-preview.5. Leave empty for a dry-run rehearsal of the chosen branch.'
+        required: false
+        default: ''
+        type: string
+      publish:
+        description: 'Publish the verified image to GHCR (requires a release tag and confirm_publish=PUBLISH). Default is dry run.'
+        required: false
+        default: false
+        type: boolean
+      confirm_publish:
+        description: 'Type PUBLISH to allow pushing to GHCR when publish is checked. Leave empty for a dry run.'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-image-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-check:
+    name: Build and verify (${{ matrix.computer }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - computer: amd64
+            os: ubuntu-latest
+          - computer: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Check tag and compute image metadata
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          python3 -B scripts/test_inspect_docker_image.py
+          REVISION=$(git rev-parse HEAD)
+          CREATED=$(git show -s --format=%cI HEAD)
+          ALBUM_VER=$(python3 -c "import re, pathlib; print(re.search(r\"ALBUM_VERSION='([^']+)'\", pathlib.Path('album/hosting/shared_edits.py').read_text(encoding='utf-8'))[1])")
+          if [ -n "$TAG" ]; then
+            if [ "$TAG" != "v$ALBUM_VER" ]; then
+              echo "Tag $TAG does not match ALBUM_VERSION ($ALBUM_VER)" >&2
+              exit 1
+            fi
+            VERSION="$TAG"
+          else
+            VERSION="dryrun-$(git rev-parse --short HEAD)"
+          fi
+          echo "IMAGE_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "IMAGE_REVISION=$REVISION" >> "$GITHUB_ENV"
+          echo "IMAGE_CREATED=$CREATED" >> "$GITHUB_ENV"
+      - name: Build image with OCI labels
+        run: |
+          docker build \
+            --build-arg "VERSION=$IMAGE_VERSION" \
+            --build-arg "REVISION=$IMAGE_REVISION" \
+            --build-arg "CREATED=$IMAGE_CREATED" \
+            -t "ourdays-candidate:${{ matrix.computer }}" .
+      - name: Verify labels, confirm no models bundled, measure size and list contents
+        run: |
+          python3 -B scripts/inspect-docker-image.py "ourdays-candidate:${{ matrix.computer }}" \
+            --version "$IMAGE_VERSION" \
+            --revision "$IMAGE_REVISION" \
+            --out "image-contents-${{ matrix.computer }}.txt"
+      - name: Upload image contents and size report
+        uses: actions/upload-artifact@v7
+        with:
+          name: docker-image-contents-${{ matrix.computer }}
+          path: image-contents-${{ matrix.computer }}.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Unit tests for container configuration
+        working-directory: album
+        run: |
+          python -m pip install -r hosting/requirements.txt
+          python -B -m unittest test_container
+      - name: Add made-up public address to verify outside callers are refused
+        run: sudo ip address add 203.0.113.9/32 dev lo
+      - name: Run check-docker.py against the built image
+        run: python3 -B scripts/check-docker.py --image "ourdays-candidate:${{ matrix.computer }}" --linux --outside 203.0.113.9
+
+  publish:
+    name: Publish multi-arch image to GHCR
+    needs: [build-and-check]
+    if: ${{ inputs.publish == true && inputs.confirm_publish == 'PUBLISH' && inputs.tag != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ format('refs/tags/{0}', inputs.tag) }}
+      - name: Validate release tag (no floating preview tag)
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "Refusing non-release tag: $TAG" >&2
+            exit 1
+          fi
+          ALBUM_VER=$(python3 -c "import re, pathlib; print(re.search(r\"ALBUM_VERSION='([^']+)'\", pathlib.Path('album/hosting/shared_edits.py').read_text(encoding='utf-8'))[1])")
+          if [ "$TAG" != "v$ALBUM_VER" ]; then
+            echo "Tag $TAG does not match ALBUM_VERSION ($ALBUM_VER)" >&2
+            exit 1
+          fi
+          echo "IMAGE_REVISION=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "IMAGE_CREATED=$(git show -s --format=%cI HEAD)" >> "$GITHUB_ENV"
+          echo "IMAGE_REPO=$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push multi-arch image for release tag only
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/${{ env.IMAGE_REPO }}:${{ inputs.tag }}
+          build-args: |
+            VERSION=${{ inputs.tag }}
+            REVISION=${{ env.IMAGE_REVISION }}
+            CREATED=${{ env.IMAGE_CREATED }}
