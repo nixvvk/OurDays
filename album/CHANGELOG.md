@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The installer takes a port that was just left
+
+- **What:** After an album is removed, a new one can be installed on the same port at once. Before, the installer called the port in use for about a minute.
+- **Why:** The rehearsal of a restore on a clean Linux computer stopped there, right when a family wants its album back.
+- **Checked:** A test with a port in use, which is still refused on a Mac too, and a port that was just left. **Not checked:** Windows, where nothing changes.
+- **Requested by:** owner. **Done by:** od-geminy found it, Claude corrected it.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-23 — Preview 5 for the album and both import apps
 
 - **What:** The album, the Windows app and the Mac build report Preview 5. The README, the list of functions and the known limits describe videos: the rules for people that do not apply to them on a Mac, time, memory and formats. They also say that the database changes and that going back needs a backup.
