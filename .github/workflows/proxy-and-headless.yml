@@ -25,6 +25,12 @@ on:
       - 'scripts/test_check_proxy_and_headless.py'
       - '.github/workflows/proxy-and-headless.yml'
   workflow_dispatch:
+    inputs:
+      with_readers:
+        description: 'Run the headless Linux account check with real recognition readers (~660 MB download) instead of --manual-readers.'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -37,7 +43,7 @@ jobs:
   proxy-and-headless:
     name: nginx, Caddy and headless Linux account
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: ${{ inputs.with_readers && 20 || 8 }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -55,4 +61,4 @@ jobs:
       - name: Run documented nginx and Caddy examples in front of a real album
         run: sudo /tmp/ourdays-proxy-venv/bin/python -B scripts/check-proxy-and-headless.py --proxies
       - name: Follow the dedicated headless Linux account steps with --boot
-        run: sudo /usr/bin/python3 -B scripts/check-proxy-and-headless.py --headless
+        run: sudo /usr/bin/python3 -B scripts/check-proxy-and-headless.py --headless ${{ inputs.with_readers && '--with-readers' || '' }}

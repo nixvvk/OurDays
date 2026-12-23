@@ -1,0 +1,195 @@
+# Builds the Our Days Docker image natively on amd64 and arm64 from a release tag,
+# verifies each image with scripts/inspect-docker-image.py and scripts/check-docker.py,
+# lists its contents, and saves the exact checked images as artifacts.
+# Starts by hand only (workflow_dispatch). Default is a dry run that pushes nothing.
+# Publishing requires explicit inputs, uses only the docker CLI (no second build, no QEMU,
+# no foreign actions), joins the two verified images into one multi-arch manifest, and is
+# the sole job that receives `packages: write`.
+name: Build Docker image
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build, such as v0.1.0-preview.5. Leave empty for a dry-run rehearsal of the chosen branch.'
+        required: false
+        default: ''
+        type: string
+      publish:
+        description: 'Publish the verified images to GHCR (requires a release tag and confirm_publish=PUBLISH). Default is dry run.'
+        required: false
+        default: false
+        type: boolean
+      confirm_publish:
+        description: 'Type PUBLISH to allow pushing to GHCR when publish is checked. Leave empty for a dry run.'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-image-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-check:
+    name: Build and verify (${{ matrix.computer }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - computer: amd64
+            os: ubuntu-latest
+          - computer: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Check tag and compute image metadata
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          python3 -B scripts/test_inspect_docker_image.py
+          REVISION=$(git rev-parse HEAD)
+          CREATED=$(git show -s --format=%cI HEAD)
+          ALBUM_VER=$(python3 -c "import re, pathlib; print(re.search(r\"ALBUM_VERSION='([^']+)'\", pathlib.Path('album/hosting/shared_edits.py').read_text(encoding='utf-8'))[1])")
+          if [ -n "$TAG" ]; then
+            if [ "$TAG" != "v$ALBUM_VER" ]; then
+              echo "Tag $TAG does not match ALBUM_VERSION ($ALBUM_VER)" >&2
+              exit 1
+            fi
+            VERSION="$TAG"
+          else
+            VERSION="dryrun-$(git rev-parse --short HEAD)"
+          fi
+          echo "IMAGE_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "IMAGE_REVISION=$REVISION" >> "$GITHUB_ENV"
+          echo "IMAGE_CREATED=$CREATED" >> "$GITHUB_ENV"
+      - name: Build single-arch image with OCI labels
+        run: |
+          docker build \
+            --provenance=false \
+            --sbom=false \
+            --build-arg "VERSION=$IMAGE_VERSION" \
+            --build-arg "REVISION=$IMAGE_REVISION" \
+            --build-arg "CREATED=$IMAGE_CREATED" \
+            -t "ourdays-candidate:${{ matrix.computer }}" .
+      - name: Verify labels, confirm no models bundled, measure size and list contents
+        run: |
+          python3 -B scripts/inspect-docker-image.py "ourdays-candidate:${{ matrix.computer }}" \
+            --version "$IMAGE_VERSION" \
+            --revision "$IMAGE_REVISION" \
+            --out "image-contents-${{ matrix.computer }}.txt"
+      - name: Upload image contents and size report
+        uses: actions/upload-artifact@v7
+        with:
+          name: docker-image-contents-${{ matrix.computer }}
+          path: image-contents-${{ matrix.computer }}.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Unit tests for container configuration
+        working-directory: album
+        run: |
+          python -m pip install -r hosting/requirements.txt
+          python -B -m unittest test_container
+      - name: Add made-up public address to verify outside callers are refused
+        run: sudo ip address add 203.0.113.9/32 dev lo
+      - name: Run check-docker.py against the built image
+        run: python3 -B scripts/check-docker.py --image "ourdays-candidate:${{ matrix.computer }}" --linux --outside 203.0.113.9
+      - name: Save the verified image for optional publishing
+        run: docker save -o "image-${{ matrix.computer }}.tar" "ourdays-candidate:${{ matrix.computer }}"
+      - name: Upload verified image archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: docker-image-${{ matrix.computer }}
+          path: image-${{ matrix.computer }}.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish verified multi-arch image to GHCR
+    needs: [build-and-check]
+    if: ${{ inputs.publish == true && inputs.confirm_publish == 'PUBLISH' && inputs.tag != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ format('refs/tags/{0}', inputs.tag) }}
+      - name: Validate release tag (no floating preview tag)
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "Refusing non-release tag: $TAG" >&2
+            exit 1
+          fi
+          ALBUM_VER=$(python3 -c "import re, pathlib; print(re.search(r\"ALBUM_VERSION='([^']+)'\", pathlib.Path('album/hosting/shared_edits.py').read_text(encoding='utf-8'))[1])")
+          if [ "$TAG" != "v$ALBUM_VER" ]; then
+            echo "Tag $TAG does not match ALBUM_VERSION ($ALBUM_VER)" >&2
+            exit 1
+          fi
+          echo "IMAGE_REPO=$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      - name: Download verified amd64 image
+        uses: actions/download-artifact@v7
+        with:
+          name: docker-image-amd64
+          path: verified-images/amd64
+      - name: Download verified arm64 image
+        uses: actions/download-artifact@v7
+        with:
+          name: docker-image-arm64
+          path: verified-images/arm64
+      - name: Load, push and join verified images into one multi-arch manifest
+        env:
+          TAG: ${{ inputs.tag }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          REPO_REF="ghcr.io/${IMAGE_REPO}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+
+          docker load -i verified-images/amd64/image-amd64.tar
+          docker tag ourdays-candidate:amd64 "${REPO_REF}:${TAG}-amd64"
+          docker push "${REPO_REF}:${TAG}-amd64"
+          AMD64_DIGEST="sha256:$(docker buildx imagetools inspect --raw "${REPO_REF}:${TAG}-amd64" | sha256sum | awk '{print $1}')"
+
+          docker load -i verified-images/arm64/image-arm64.tar
+          docker tag ourdays-candidate:arm64 "${REPO_REF}:${TAG}-arm64"
+          docker push "${REPO_REF}:${TAG}-arm64"
+          ARM64_DIGEST="sha256:$(docker buildx imagetools inspect --raw "${REPO_REF}:${TAG}-arm64" | sha256sum | awk '{print $1}')"
+
+          docker buildx imagetools create \
+            -t "${REPO_REF}:${TAG}" \
+            "${REPO_REF}@${AMD64_DIGEST}" \
+            "${REPO_REF}@${ARM64_DIGEST}"
+
+          INDEX_DIGEST="sha256:$(docker buildx imagetools inspect --raw "${REPO_REF}:${TAG}" | sha256sum | awk '{print $1}')"
+          docker buildx imagetools inspect "${REPO_REF}:${TAG}"
+
+          {
+            echo "### Published Our Days Docker image"
+            echo ""
+            echo "| Target | Reference | Digest |"
+            echo "| --- | --- | --- |"
+            echo "| multi-arch | \`${REPO_REF}:${TAG}\` | \`${INDEX_DIGEST}\` |"
+            echo "| linux/amd64 | \`${REPO_REF}:${TAG}-amd64\` | \`${AMD64_DIGEST}\` |"
+            echo "| linux/arm64 | \`${REPO_REF}:${TAG}-arm64\` | \`${ARM64_DIGEST}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
