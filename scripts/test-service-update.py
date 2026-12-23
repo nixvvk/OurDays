@@ -6,14 +6,17 @@ import io
 import os
 from pathlib import Path
 import shutil
+import signal
 import sqlite3
+import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import Mock, patch
 
-from home_service import manager
+from home_service import manager, terminal
 
 ROOT = Path(__file__).resolve().parents[1]
 recovery = manager.recovery
@@ -21,6 +24,136 @@ spec = importlib.util.spec_from_file_location("service_tests", ROOT / "scripts/t
 service_tests = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(service_tests)
 LARGE, VIDEO, POSTER = "uploads/originals/a.mov", "uploads/video/a.mp4", "uploads/images/a-full.jpg"
+
+
+@unittest.skipIf(os.name == "nt", "closing the window ends the command on Windows")
+class ClosedTerminal(unittest.TestCase):
+    """A command in a terminal of its own, with a program that it started and that writes to the same terminal."""
+    WORK = """
+import fcntl, pathlib, subprocess, sys, termios, time
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+sys.path.insert(0, sys.argv[1])
+from home_service import manager, terminal
+root = pathlib.Path(sys.argv[2])
+def wait(name):
+    print("at", name, flush=True)
+    while not (root / name).exists():
+        time.sleep(.02)
+with terminal.steady():
+    with manager.exclusive(root), terminal.remembered(root):
+        try:
+            wait("work")
+        except KeyboardInterrupt:
+            print("going back", flush=True)
+            wait("back")
+            raise
+        subprocess.run([sys.executable, "-c", "print('a program speaks', flush=True)"], check=True)
+        print("the end", flush=True)
+"""
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.screen, inside = os.openpty()
+        self.work = subprocess.Popen([sys.executable, "-B", "-c", self.WORK, str(ROOT / "scripts"), str(self.root)],
+                                     stdin=inside, stdout=inside, stderr=inside, start_new_session=True)
+        os.close(inside)
+        self.addCleanup(self.work.wait)
+        self.addCleanup(self.work.kill)
+        self.until(b"at work")
+
+    def until(self, words):
+        said = b""
+        while words not in said:
+            said += os.read(self.screen, 100)
+
+    def close(self):
+        os.close(self.screen)
+        time.sleep(.3)
+        self.assertIsNone(self.work.poll())
+
+    def ended(self, state, *said):
+        self.work.wait(20)
+        self.assertFalse((self.root / "maintenance.lock").exists())
+        self.assertIn(state, terminal.last_update(self.root))
+        log = (self.root / terminal.LOG).read_text(encoding="utf-8")
+        for words in said:
+            self.assertIn(words, log)
+
+    def test_the_work_goes_on_when_the_terminal_closes(self):
+        self.close()
+        (self.root / "work").touch()
+        self.ended("finished", "a program speaks", "the end")
+        self.assertEqual(self.work.returncode, 0)
+
+    def test_the_way_back_cannot_be_stopped(self):
+        for request in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(request):
+                self.work.send_signal(request)
+                self.until(b"at back")
+                self.work.send_signal(signal.SIGTERM)
+                self.work.send_signal(signal.SIGINT)
+                self.close()
+                (self.root / "back").touch()
+                self.ended("stopped", "going back")
+            self.doCleanups()
+            self.setUp()
+        os.close(self.screen)
+
+    def test_a_second_command_leaves_the_log_alone(self):
+        with self.assertRaisesRegex(RuntimeError, "still at work"), manager.exclusive(self.root):
+            self.fail("two commands at once")
+        (self.root / "work").touch()
+        self.until(b"the end")
+        self.ended("finished", "at work", "the end")
+        os.close(self.screen)
+
+
+@unittest.skipIf(sys.version_info < (3, 12), "Standalone service requires 3.12")
+class Interrupted(unittest.TestCase):
+    """A request to stop at each step of an update, and more of them on the way back: the release from before answers
+    again with every photo, and nothing is left behind."""
+    setUp, release, prepare, start = (getattr(service_tests.ServiceTests, name) for name in ("setUp", "release", "prepare", "start"))
+
+    def test_one_version_runs_in_the_end(self):
+        self.enterContext(redirect_stdout(io.StringIO()))
+        manager.install(self.root, self.config, ROOT / "album/fixtures/lantern-bay-family.json", False, self.prepare, self.start)
+        service = manager.Manager(self.root, 60)
+        first, request = service.active(), service.request
+        totals = manager.probe(self.config, first)
+        self.release("next")
+        folders = {path.name for path in self.folder.parent.iterdir()}
+
+        def ask(times=1):
+            for _ in range(times):
+                signal.raise_signal(signal.SIGINT)
+
+        def requested(step):
+            """Stop right after the service was told to pause or to start a version, and again at every later step."""
+            told = []
+
+            def ordered(mode, release=None):
+                job = request(mode, release)
+                told.append((mode, release))
+                if step in told:
+                    ask()
+                return job
+            return patch.object(service, "request", side_effect=ordered)
+
+        def copying(*args):
+            ask()
+        steps = {"while the pause begins": requested(("pause", None)), "while the copy is made": patch.object(manager, "snapshot", side_effect=copying),
+                 "while the new version starts": requested(("test", "next"))}
+        for name, moment in steps.items():
+            with self.subTest(name), moment, terminal.signals():
+                with self.assertRaises(KeyboardInterrupt):
+                    service.update("next")
+                self.assertEqual(service.active(), first)
+                self.assertEqual(manager.probe(self.config, first), totals)
+                self.assertEqual({path.name for path in self.folder.parent.iterdir()}, folders)
+        with self.subTest("stop"), requested(("pause", None)), terminal.signals():
+            with self.assertRaises(KeyboardInterrupt):
+                service.stop()
+            self.assertEqual(manager.probe(self.config, first), totals)
 
 
 class UpdateSpace(unittest.TestCase):
@@ -107,6 +240,21 @@ class UpdateSpace(unittest.TestCase):
         with patch.object(recovery.os, "walk", vanishing):
             recovery.plan(self.folder)
         self.assertFalse(work.exists())
+
+    def test_too_little_space_is_said_before_the_download(self):
+        self.small_album()
+        service, candidate = Mock(root=self.root, folder=self.folder, config={"https": False}), self.base / "candidate"
+        service.active.return_value = "first"
+        candidate.mkdir()
+        said = io.StringIO()
+        with patch.object(manager, "extract", return_value=candidate), patch.object(manager, "prepare_runtime") as download, \
+                patch.object(recovery.shutil, "disk_usage", return_value=Mock(free=100)), redirect_stdout(said), \
+                self.assertRaisesRegex(RuntimeError, "only 100 bytes free"):
+            manager.update_checkout(service, full=True)
+        download.assert_not_called()
+        service.update.assert_not_called()
+        self.assertFalse(candidate.exists())
+        self.assertIn("Space for the temporary copy", said.getvalue())
 
     def update(self, damage):
         """A real album, then an update that fails after `damage`, a line of Python with `folder`."""

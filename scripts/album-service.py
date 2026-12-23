@@ -9,7 +9,7 @@ import socket
 import subprocess
 import sys
 
-from home_service import preflight
+from home_service import preflight, terminal
 from home_service.erase import console_output, erase as erase_retired
 from home_service.host import read
 from home_service.manager import Manager, SOURCE, check_python, exclusive, install, probe, stage, update_checkout
@@ -168,6 +168,14 @@ def main():
     root = Path.home() / ".ourdays-service"
     if root.is_symlink():
         parser.error("Unexpected service folder link")
+    if args.action in ("install", "update", "remove", "start", "stop"):
+        with terminal.steady() if args.action in ("install", "update", "remove") else terminal.signals():
+            act(args, parser, root)
+    else:
+        act(args, parser, root)
+
+
+def act(args, parser, root):
     if args.action == "install":
         if args.restore is not None and (args.family or args.admin or args.password_stdin or args.backup_folder):
             parser.error("--restore takes the settings and the administrators from the backup. Choose the folder for new "
@@ -202,8 +210,9 @@ def main():
                     args.proxy_url = home_album.proxy_origin(args.proxy_url)
                     if manager.config["https"] or not manager.config["this_computer_only"]:
                         parser.error("Use update --proxy-url only for an existing loopback HTTP listener")
-                update_checkout(manager, manual_readers=args.manual_readers, readers_folder=args.readers_folder,
-                                proxy_url=args.proxy_url, full=args.full)
+                with terminal.remembered(root):
+                    update_checkout(manager, manual_readers=args.manual_readers, readers_folder=args.readers_folder,
+                                    proxy_url=args.proxy_url, full=args.full)
             elif args.action == "stop":
                 manager.stop()
                 print("Album stopped. Run start to resume.")
@@ -211,13 +220,17 @@ def main():
             elif args.action == "start":
                 manager.start()
             elif args.action == "remove":
-                manager.pause()
+                job = read(manager.job)
+                manager.pause_or_return(job["release"]) if job["mode"] == "active" else manager.pause()
+                terminal.settle()       # half registered would be worse than removed
                 register(root, **read(root / "registration.json"), remove=True)
                 manager.request("exit")
                 print("Registration removed. Album, certificates and releases retained.")
                 return
     manager = Manager(root)
     if args.action == "status":
+        if last := terminal.last_update(root):
+            print(last)
         processing_failed = checked_status(manager)
     release = manager.active()
     conf = manager.config
