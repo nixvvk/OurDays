@@ -124,7 +124,8 @@ static class VideoChecks
         Check(videos.Photos.Single(p => p.Extension == ".m4v").ExifDay == null, "a video without a sure date says so");
         Check(videos.Photos.Single(p => p.Extension == ".mp4").ExifDay == new DateOnly(2026, 7, 4), "the day of the camera");
         Check(videos.EmptyVideos == 1 && photos.EmptyVideos == 0, "an empty video is counted");
-        Check(new[] { photos, videos }.All(l => l.Counts().Contains("Videos in a format that the album does not take yet   1 (AVI)", StringComparison.Ordinal)), "both reports name the other format");
+        Check(photos.Counts().Contains("Videos in a format that not every album takes   1 (AVI)", StringComparison.Ordinal)
+            && videos.Counts().Contains("Videos in a format that the album does not take yet   1 (AVI)", StringComparison.Ordinal), "both reports name the other format");
         Check(videos.Counts().Contains("Videos found   2") && videos.Counts().Contains("Moving parts of Live Photos (not sent)   1"), "counts name videos");
     }
 
@@ -172,7 +173,7 @@ static class VideoChecks
         }
     }
 
-    // Videos that no album takes are counted, never opened, and change nothing for the others.
+    // Videos that the album does not take are counted, never opened, and change nothing for the others.
     private static void CheckOtherFormats(string folder)
     {
         const string year = "Takeout/Google Photos/Photos from 2006/", album = "Takeout/Google Photos/Seaside/";
@@ -536,7 +537,7 @@ sealed class VideoAlbum : HttpMessageHandler
     private readonly Dictionary<string, List<string>> runs = [];
     private int results;
 
-    public bool Video = true, Background, Unnamed, HasCopy, LoseLastAnswer, HideVideoAfterRefusal;
+    public bool Video = true, Background, Unnamed, HasCopy, LoseLastAnswer, HideVideoAfterRefusal, OldFormats;
     public string? Unavailable;
     public long Generation = 1;
     public int LoseAnswerOf, CutPiece, Outage, FailChecks;
@@ -582,7 +583,12 @@ sealed class VideoAlbum : HttpMessageHandler
             var info = JsonSerializer.SerializeToNode(new AlbumInfo(2, "Paper Coast", [new Member("lia", "Lia", ["Lia"], "person", "family")],
                 AlbumId: "alb-video", Generation: Generation, BackgroundImport: Background, ProcessingProgress: Background, UnlabelledImport: Unnamed))!.AsObject();
             if (Video) info["video"] = JsonNode.Parse($$"""{"version":1,"maxBytes":4294967296,"maxBatch":20,"chunkBytes":{{Chunk}},"freeBytes":9000000000,"formats":["mov","mp4","m4v"]}""");
-            else if (Unavailable != null) info["videoUnavailable"] = Unavailable;
+            if (Video && OldFormats)
+            {
+                foreach (string format in new[] { "3gp", "3g2", "avi", "divx", "wmv", "asf", "mpg", "mpeg", "mts", "m2ts", "dv", "mkv", "webm" }) info["video"]!["formats"]!.AsArray().Add(format);
+                info["video"]!["fileTime"] = true;
+            }
+            if (!Video && Unavailable != null) info["videoUnavailable"] = Unavailable;
             return Reply(info);
         }
         if (path == "/api/uploads/status") return Reply(new Limits(true, true, true, 5_000_000, 100, ["JPEG", "PNG"]));

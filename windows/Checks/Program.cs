@@ -119,6 +119,7 @@ try
     await MinimumChecks.Run(root.FullName);
     Console.WriteLine("Windows “At least two” people per photo (rules, memory, resume, videos) passed.");
     await VideoChecks.Run(root.FullName);
+    await OldVideoChecks.Run(root.FullName);
     Console.WriteLine("Windows videos: folders, Takeout, pieces, resume, refusals and queue passed.");
     await VideoChoiceChecks.Run(root.FullName);
     Console.WriteLine("Windows “What to import” (photos, videos or both, rules, preview, order) passed.");

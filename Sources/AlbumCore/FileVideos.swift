@@ -8,10 +8,13 @@ public struct FileVideos: Sendable {
     public let clips: [Clip]
     /// Left out, so that the summary can say it: a Takeout video without clear details from Google, and a video that cannot be read.
     public let withoutDetails, unreadable: Int
+    /// Over 4 GB, which no album takes.
+    public let tooLarge: Int
     /// Videos in a format that the album does not take: how many of each, by the ending of the name.
     public let otherFormats: [String:Int]
     private let files: [String:TakeoutSource.Entry]
     private let secret: Data
+    private let taking: Set<String>
     private struct Snapshot: Equatable, Sendable {
         var stamps = [String:TakeoutFolder.Stamp]()
         var metadata = [String:Data]()
@@ -77,7 +80,9 @@ public struct FileVideos: Sendable {
         return Dictionary(grouping: found.subtracting(left)) { ($0.name as NSString).pathExtension }.mapValues(\.count)
     }
 
-    public static func scan(_ source: TakeoutSource, history: History, verifying preview: Self? = nil) async throws -> Self {
+    /// `album` names the formats to look for. Those that it does not take are only counted.
+    public static func scan(_ source: TakeoutSource, history: History, album: VideoLimits? = nil, verifying preview: Self? = nil) async throws -> Self {
+        let taking = preview?.taking ?? TakeoutSource.videoFormats.union(TakeoutSource.oldVideoFormats.intersection(album?.formats ?? []))
         var snapshot = Snapshot()
         guard let secret = history.takeoutKey, history.isPhotoFolder == source.isPhotoFolder else { throw ImportProblem.changed }
         var skipped = Set<String>()
@@ -85,7 +90,7 @@ public struct FileVideos: Sendable {
         switch source {
         case .archives(let parts):
             for url in parts { snapshot.stamps[url.path] = try TakeoutFolder.zipStamp(url) }
-            entries = try TakeoutZip.entries(parts, videos: true)
+            entries = try TakeoutZip.entries(parts, videos: taking)
         case .photos(let url): entries = try TakeoutFolder.entries(url, skipping: &skipped, plain: true, videos: true)
         case .folder(let url): entries = try TakeoutFolder.entries(url, skipping: &skipped, videos: true)
         }
@@ -96,17 +101,17 @@ public struct FileVideos: Sendable {
         for entry in entries {
             try Task.checkCancellation()
             // Never sent, so a change of such a file does not matter.
-            if TakeoutSource.otherVideoFormats.contains((entry.path as NSString).pathExtension.lowercased()) {
+            let ext = (entry.path as NSString).pathExtension.lowercased()
+            if TakeoutSource.otherVideoFormats.contains(ext), !taking.contains(ext) {
                 others.append(entry)
                 continue
             }
             snapshot.names.insert(entry.path)
             snapshot.stamps[entry.path] = entry.stamp
             let path = entry.path as NSString
-            let ext = path.pathExtension.lowercased()
             if TakeoutSource.formats.contains(ext) {
                 stills.insert(path.deletingPathExtension.lowercased())
-            } else if TakeoutSource.videoFormats.contains(ext) {
+            } else if taking.contains(ext) {
                 movies.append(entry)
             } else if ext == "json" {
                 let bytes = try entry.load()
@@ -127,7 +132,7 @@ public struct FileVideos: Sendable {
         // Google gives the moving part of a Live Photo no details of its own, and a copy in an album folder can lack them too.
         // Neither is a video that is missing. Without its length, the size tells a moving part, as in the Windows app.
         struct Same: Hashable { let name: String; let size: Int }
-        var detailed = Set<Same>(), bare = Set<Same>(), unreadable = 0
+        var detailed = Set<Same>(), bare = Set<Same>(), large = Set<Same>(), unreadable = 0
         var veto = Set<String>(), files = [String:TakeoutSource.Entry](), clips = [Clip]()
         let fm = FileManager.default
         let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -139,15 +144,21 @@ public struct FileVideos: Sendable {
             let ext = path.pathExtension.lowercased()
             let meta = labels.match(item.path)
             guard !item.path.split(separator:"/").contains(where: { $0.hasPrefix(".") }) else { continue }
+            let old = !TakeoutSource.videoFormats.contains(ext)
+            let size = item.stamp.map { Int($0.size) } ?? item.hint?.size ?? 0
+            let same = Same(name: path.lastPathComponent.lowercased(), size: size)
             if !source.isPhotoFolder {
-                let size = item.stamp.map { Int($0.size) } ?? item.hint?.size ?? 0
-                let same = Same(name: path.lastPathComponent.lowercased(), size: size)
                 guard meta.match == "matched" else {
-                    let moving = size <= 40 * 1024 * 1024 && stills.contains(path.deletingPathExtension.lowercased())
+                    let moving = !old && size <= 40 * 1024 * 1024 && stills.contains(path.deletingPathExtension.lowercased())
                     if !moving { bare.insert(same) }
                     continue
                 }
                 detailed.insert(same)
+            }
+            if size > TakeoutSource.videoLimit {
+                // A copy of it is as large, so none can be sent.
+                if !keptOut(meta, history, secret) { large.insert(same) }
+                continue
             }
             let url = temp.appendingPathComponent(UUID().uuidString + "." + ext)
             defer { try? fm.removeItem(at: url) }
@@ -160,25 +171,79 @@ public struct FileVideos: Sendable {
             }
             guard let id else { unreadable += 1; continue }
             guard files[id] == nil, !history.policy.favoritesOnly || meta.favorite == true else { continue }
-            let asset = AVURLAsset(url: url)
-            guard let duration = try? await asset.load(.duration).seconds, duration.isFinite, duration > 0,
-                  let tracks = try? await asset.loadTracks(withMediaType: .video), !tracks.isEmpty else {
-                unreadable += 1
-                continue
+            var seconds: Double?, capture: Date?, camera = false
+            if !old || ext.hasPrefix("3g") {
+                let asset = AVURLAsset(url: url)
+                if let duration = try? await asset.load(.duration).seconds, duration.isFinite, duration > 0,
+                   let tracks = try? await asset.loadTracks(withMediaType: .video), !tracks.isEmpty { seconds = duration }
+                capture = try? await asset.load(.creationDate)?.load(.dateValue)
+                camera = (try? await asset.loadMetadata(for: .quickTimeMetadata))?.contains { $0.identifier == .quickTimeMetadataCreationDate } == true
+            } else if ext == "avi" || ext == "divx" {
+                seconds = try AviLength.read(url)
             }
+            // This Mac cannot open most old formats. That says nothing about the file: the album looks at it.
+            if seconds == nil, !old { unreadable += 1; continue }
             // The moving part of a Live Photo takes about 3 seconds. Some cameras number photos and videos together, so a
             // longer one beside a picture of the same name is a video of its own.
-            if duration <= 10, stills.contains(path.deletingPathExtension.lowercased()) { continue }
-            let capture = try? await asset.load(.creationDate)?.load(.dateValue)
+            if !old, let seconds, seconds <= 10, stills.contains(path.deletingPathExtension.lowercased()) { continue }
             let taken = meta.taken ?? capture
             let bytes = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
             // The keyed content ID already changes with the bytes.
             clips.append(Clip(id:id,revision:taken ?? Date(timeIntervalSince1970:0),taken:taken,
-                              seconds:duration,bytes:bytes,cloud:false,location:meta.location,format:ext))
+                              seconds:seconds,bytes:bytes,cloud:false,location:meta.location,format:ext,
+                              fileTime:item.changed(in: source),unsure:meta.taken == nil && !camera))
             files[id] = item
         }
         try Task.checkCancellation()
         return Self(clips:clips.filter { !veto.contains($0.sourceID) },withoutDetails:bare.subtracting(detailed).count,
-                    unreadable:unreadable,otherFormats:otherFormats,files:files,secret:secret,snapshot:snapshot)
+                    unreadable:unreadable,tooLarge:large.count,otherFormats:otherFormats,files:files,secret:secret,taking:taking,snapshot:snapshot)
+    }
+}
+
+private extension TakeoutSource.Entry {
+    /// Files of a Takeout carry the time of the export, which says nothing about the video.
+    func changed(in source: TakeoutSource) -> Date? {
+        guard source.isPhotoFolder, let stamp, stamp.modified > 0 else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(stamp.modified))
+    }
+}
+
+/// The length of an AVI from the lists at its start, or nil when they do not say it. Its pictures are never read.
+enum AviLength {
+    static func read(_ url: URL) throws -> Double? {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        return seconds(try file.read(upToCount: 1 << 20) ?? Data())
+    }
+
+    static func seconds(_ data: Data) -> Double? {
+        let bytes = [UInt8](data)
+        func number(_ at: Int) -> Int { (0..<4).reduce(0) { $0 | Int(bytes[at + $1]) << (8 * $1) } }
+        func name(_ at: Int) -> String { String(decoding: bytes[at..<at + 4], as: UTF8.self) }
+        guard bytes.count >= 12, name(0) == "RIFF", name(8) == "AVI " else { return nil }
+        var frame = 0.0, frames = 0, all = 0, longest = 0.0
+        // Lists are entered, all other parts are stepped over.
+        var at = 12
+        while at + 8 <= bytes.count {
+            let kind = name(at), size = number(at + 4), body = at + 8
+            if kind == "LIST" {
+                guard body + 4 <= bytes.count, name(body) != "movi" else { break }
+                at = body + 4
+                continue
+            }
+            if body + size <= bytes.count {
+                if kind == "avih", size >= 20 {
+                    frame = Double(number(body)) / 1_000_000
+                    frames = number(body + 16)
+                } else if kind == "dmlh", size >= 4 {
+                    all = number(body)                  // a file over 1 GB counts only its first part in `avih`
+                } else if kind == "strh", size >= 36, name(body) == "vids", number(body + 24) > 0 {
+                    longest = max(longest, Double(number(body + 20)) * Double(number(body + 32)) / Double(number(body + 24)))
+                }
+            }
+            at = body + size + size % 2
+        }
+        let seconds = max(longest, frame * Double(max(frames, all)))
+        return seconds > 0 && seconds < 48 * 3600 ? seconds : nil
     }
 }

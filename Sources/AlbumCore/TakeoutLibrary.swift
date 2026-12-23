@@ -61,10 +61,12 @@ public enum TakeoutSource: Sendable {
 
     static let formats = Set(["jpeg","jpg","heif","heic","png","webp"])
     static let videoFormats: Set<String> = ["mov","mp4","m4v"]
-    /// Videos that no album takes yet. They are only counted and never read.
-    static let otherVideoFormats: Set<String> = ["3g2","3gp","asf","avi","divx","dv","flv","m2ts","mkv","mpeg","mpg","mts","ogv","vob","webm","wmv"]
+    /// Sent only to an album that names them. Otherwise they are counted and never read.
+    static let oldVideoFormats: Set<String> = ["3g2","3gp","asf","avi","divx","dv","m2ts","mkv","mpeg","mpg","mts","webm","wmv"]
+    static let otherVideoFormats = oldVideoFormats.union(["flv","ogv","vob"])
+    static let videoLimit = 4 * 1024 * 1024 * 1024
     static func limit(_ ext: String) -> Int {
-        if videoFormats.contains(ext) { return 4 * 1024 * 1024 * 1024 }
+        if videoFormats.contains(ext) || oldVideoFormats.contains(ext) { return videoLimit }
         return ext == "json" ? 2_097_152 : 128 * 1_024 * 1_024
     }
 

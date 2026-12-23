@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -6,8 +7,8 @@ using System.Text.RegularExpressions;
 
 namespace OurDays.Import;
 
-// What the album says about videos (album/IMPORT.md, "Videos").
-public sealed record VideoLimits(int Version, long MaxBytes, int MaxBatch, int ChunkBytes, long FreeBytes, string[] Formats);
+// What the album says about videos (album/IMPORT.md, "Videos"). FileTime: it knows that field. An older album refuses it.
+public sealed record VideoLimits(int Version, long MaxBytes, int MaxBatch, int ChunkBytes, long FreeBytes, string[] Formats, bool FileTime = false);
 
 // Without limits the album takes no videos now. Unavailable is its own sentence about the reason, when it gave one.
 public sealed record VideoOffer(VideoLimits? Limits, string? Unavailable = null);
@@ -160,7 +161,7 @@ public sealed partial class AlbumClient
             var items = Items(chosen);
             var (known, refused) = await Known(items).ConfigureAwait(false);
             var ready = items.Where(i => !known.Contains(i.Id) && !refused.Contains(i.Id)).Select(i => i.Choice.Photo).ToArray();
-            return new(ready.Length, ready.Sum(v => v.Seconds ?? 0), ready.Sum(v => v.Bytes), known.Count, refused.Except(known).Count());
+            return new(ready.Length, ready.Sum(v => v.Seconds ?? 0), ready.Sum(v => v.Bytes), known.Count, refused.Except(known).Count(), ready.Any(v => v.Seconds == null));
         }
 
         // Ask the album which of these it had before. An earlier edit is not sent either: it would become a second video.
@@ -278,6 +279,9 @@ public sealed partial class AlbumClient
                 ["id"] = item.Id, ["rev"] = video.Revision
             };
             if (item.DateHint is { } taken) fields["taken"] = taken;
+            // The last change of the file is a guess. In a Takeout it is the time of the export, which says nothing.
+            else if (limits.FileTime && !review.Library.IsTakeout && photo.Modified > DateTime.UnixEpoch)
+                fields["fileTime"] = new DateTimeOffset(photo.Modified).ToLocalTime().ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);
             if (photo.Data.Location is { } location) fields["location"] = location;
             if (video.Seconds is { } seconds) fields["seconds"] = seconds;
 
@@ -428,7 +432,7 @@ public sealed partial class AlbumClient
         {
             file ??= await Open().ConfigureAwait(false);
             file.Position = 0;
-            double? seconds = Movie.Read(file).Seconds;
+            double? seconds = Movie.Read(file, photo.Extension).Seconds;
             file.Position = 0;
             string sha = photo.Sha256 ?? Convert.ToHexString(await SHA256.HashDataAsync(file, stop).ConfigureAwait(false)).ToLowerInvariant();
             return (sha, seconds);
