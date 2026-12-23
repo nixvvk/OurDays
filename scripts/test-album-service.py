@@ -1087,6 +1087,40 @@ def build(*args, **kwargs):
         self.assertFalse((self.folder / "https").exists())
         self.assertFalse(list(self.folder.rglob("*.key")))
 
+    @unittest.skipIf(sys.platform == "win32", "Windows has a rule of its own for a port in use")
+    def test_a_port_that_was_just_left_is_free_and_a_used_one_is_not(self):
+        import runpy
+        check = runpy.run_path(str(ROOT / "scripts/album-service.py"))["check_port"]
+        for owner in ("127.0.0.1", "0.0.0.0"):
+            with self.subTest(owner=owner), socket.socket() as server:
+                server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                server.bind((owner, 0))
+                server.listen()
+                port = server.getsockname()[1]
+                for host in ("127.0.0.1", "0.0.0.0"):
+                    with self.assertRaises(OSError):
+                        check(host, port)
+                while server_side := self.waiting(server):
+                    server_side.close()
+                with socket.create_connection(("127.0.0.1", port)) as browser:
+                    side, _ = server.accept()
+                    side.close()                # the side that closes first keeps the port for a minute
+                    browser.recv(1)
+                server.close()
+                for host in ("127.0.0.1", "0.0.0.0"):
+                    check(host, port)
+
+    @staticmethod
+    def waiting(server):
+        """A connection that the check of the port made, or None."""
+        server.settimeout(.2)
+        try:
+            return server.accept()[0]
+        except TimeoutError:
+            return None
+        finally:
+            server.settimeout(None)
+
     def test_unusable_key_is_an_option_error_before_installation(self):
         import contextlib, runpy
         sys.path.insert(0, str(ROOT / "album"))

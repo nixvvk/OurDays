@@ -1,5 +1,6 @@
 """Manage one Our Days quick-start installation under the current account."""
 import argparse
+import errno
 import http.client
 import os
 from pathlib import Path
@@ -38,6 +39,28 @@ def checked_status(manager):
             for line in lines[-5:]:
                 print(line, file=sys.stderr)
         raise
+
+
+def check_port(host, port):
+    """Raise OSError when another program uses the port.
+
+    For about a minute after a stop, the system keeps old connections and calls the port in use. The album can start
+    then. On a Mac, SO_REUSEADDR alone would also accept a port that a program really uses, so ask it first."""
+    with socket.socket() as test:
+        if os.name == "nt":
+            test.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            return test.bind((host, port))
+        except OSError:
+            if os.name == "nt":
+                raise
+            with socket.socket() as ask:
+                ask.settimeout(1)
+                if ask.connect_ex(("127.0.0.1", port)) != errno.ECONNREFUSED:
+                    raise
+    with socket.socket() as again:
+        again.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        again.bind((host, port))
 
 
 def listener(args, parser):
@@ -81,13 +104,10 @@ def listener(args, parser):
         config.update(cert_file=str(cert), key_file=str(key))
     elif args.https and not shutil.which("openssl"):
         parser.error("Built-in HTTPS requires the OpenSSL command-line tool")
-    with socket.socket() as test:
-        if os.name == "nt":
-            test.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        try:
-            test.bind(("0.0.0.0" if args.lan else "127.0.0.1", port))
-        except OSError as error:
-            parser.error(f"Cannot listen on port {port} ({error.strerror}). Choose a free --port / Виберіть вільний --port")
+    try:
+        check_port("0.0.0.0" if args.lan else "127.0.0.1", port)
+    except OSError as error:
+        parser.error(f"Cannot listen on port {port} ({error.strerror}). Choose a free --port / Виберіть вільний --port")
     return config
 
 
