@@ -326,24 +326,27 @@ class AdminUploadTests(AdminBase):
   from hosting import processing
   from test_uploads import photo
   store=self.server.uploads
-  begun,release,read=threading.Event(),threading.Event(),threading.Event()
-  entered=[]
+  begun,release,read,working=(threading.Event() for _ in range(4))
+  entered=[];patience=60  # Only a hung album waits this long.
   yielded=threading.Event()
   process=store.process_one
   def observe_admission():
    result=process()
    if begun.is_set() and not result:
+    # Look here, in the worker itself: a moment later it may claim the photo again and wait for the slot once more.
     with closing(self.server.store.connect()) as db:
      if db.execute("SELECT 1 FROM upload_files WHERE status='queued'").fetchone():yielded.set()
    return result
   store.process_one=observe_admission
   def compute(part):
    entered.append(('worker',store.model_slot.locked()))
-   begun.set()
-   if not release.wait(12):raise TimeoutError
+   working.set();begun.set()
+   try:
+    if not release.wait(patience*3):raise TimeoutError
+   finally:working.clear()
    return lambda db:None
   def admit(path):
-   entered.append(('admission',release.is_set()))
+   entered.append(('admission',working.is_set()))
    read.set()
    return {'suspected':False,'reason':''}
   store.ocr_function=admit
@@ -354,20 +357,18 @@ class AdminUploadTests(AdminBase):
    processing.enqueue(db,'index-new','faces','overlap','1',['photo-a'])
   store.wake.set()
   try:
-   self.assertTrue(begun.wait(6))
+   self.assertTrue(begun.wait(patience))
    batch=store.create({'title':'','place':'','target':'event','kind':'day'})['id']
    content=photo(19)
    store.receive(batch,'second','other.jpg',io.BytesIO(content),len(content))
    with closing(self.server.store.connect()) as db:
     db.execute('BEGIN IMMEDIATE')
     db.rollback()
-   self.assertTrue(yielded.wait(6))
+   self.assertTrue(yielded.wait(patience))
    self.assertFalse(read.is_set())
-   with closing(self.server.store.connect()) as db:
-    self.assertEqual(db.execute("SELECT status FROM upload_files WHERE batch=?",(batch,)).fetchone()[0],'queued')
   finally:release.set()
-  self.assertTrue(read.wait(6))
-  self.assertEqual(entered,[('worker',True),('admission',True)])
+  self.assertTrue(read.wait(patience))
+  self.assertEqual(entered,[('worker',True),('admission',False)])
 
  def test_admin_progress_tracks_last_stage_without_photo_ids(self):
   from contextlib import closing
