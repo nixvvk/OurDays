@@ -66,6 +66,57 @@ class PackageMsixTests(unittest.TestCase):
         caps = [el.attrib["Name"] for el in root.findall("m:Capabilities/rescap:Capability", ns)]
         self.assertEqual(caps, ["runFullTrust"])
 
+    def test_icon_specs_cover_all_scales_and_unplated_taskbar_sizes(self):
+        names = {name: (w, h) for name, w, h in MOD.ICON_SPECS}
+        self.assertEqual(len(names), 40)
+        # Spot-check Microsoft Store half-up scale rounding and unplated taskbar variants.
+        self.assertEqual(names["StoreLogo.scale-125.png"], (63, 63))
+        self.assertEqual(names["Square71x71Logo.scale-125.png"], (89, 89))
+        self.assertEqual(names["Square71x71Logo.scale-150.png"], (107, 107))
+        self.assertEqual(names["Square150x150Logo.scale-125.png"], (188, 188))
+        self.assertEqual(names["Square150x150Logo.scale-400.png"], (600, 600))
+        self.assertEqual(names["Wide310x150Logo.scale-125.png"], (388, 188))
+        self.assertEqual(names["Wide310x150Logo.scale-400.png"], (1240, 600))
+        self.assertEqual(names["Square44x44Logo.targetsize-24_altform-unplated.png"], (24, 24))
+        self.assertEqual(names["Square44x44Logo.targetsize-48_altform-lightunplated.png"], (48, 48))
+        self.assertEqual(names["Square44x44Logo.targetsize-256_altform-unplated.png"], (256, 256))
+        # No duplicate unqualified PNGs alongside MRT scale-* assets.
+        self.assertNotIn("StoreLogo.png", names)
+        self.assertNotIn("Square44x44Logo.png", names)
+
+    def test_strip_pri_packaging_and_verify_pri_dump(self):
+        sample_cfg = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            "<resources targetOsVersion=\"10.0.0\" majorVersion=\"1\">"
+            "<packaging><autoResourcePackage qualifier=\"Scale\"/><autoResourcePackage qualifier=\"Language\"/></packaging>"
+            "<index root=\"\\\" startIndexAt=\"\\\"><default><qualifier name=\"Language\" value=\"en-US\"/></default></index>"
+            "</resources>"
+        )
+        stripped = MOD.strip_pri_packaging(sample_cfg)
+        self.assertNotIn("packaging", stripped)
+        self.assertNotIn("autoResourcePackage", stripped)
+        self.assertIn("startIndexAt", stripped)
+
+        good_dump = (
+            "<PriInfo>"
+            + " ".join(f"{b}.png" for b, _, _ in MOD.SCALED_BASES)
+            + " "
+            + " ".join(f"Assets\\{name}" for name, _, _ in MOD.ICON_SPECS)
+            + "</PriInfo>"
+        )
+        MOD.verify_pri_dump(good_dump)
+        with self.assertRaises(SystemExit):
+            MOD.verify_pri_dump(good_dump.replace("Square44x44Logo.targetsize-24_altform-unplated.png", ""))
+
+    def test_desktop_app_manifest_declares_permonitorv2_and_is_linked(self):
+        csproj = (ROOT / "windows/Desktop/Desktop.csproj").read_text(encoding="utf-8")
+        self.assertIn("<ApplicationManifest>app.manifest</ApplicationManifest>", csproj)
+        manifest_text = (ROOT / "windows/Desktop/app.manifest").read_text(encoding="utf-8")
+        root = ET.fromstring(manifest_text)
+        self.assertIn("PerMonitorV2", manifest_text)
+        self.assertIn("asInvoker", manifest_text)
+        self.assertEqual(root.tag.split("}", 1)[-1], "assembly")
+
     def test_stage_layout_renders_valid_manifest_and_generates_png_icons(self):
         if importlib.util.find_spec("PIL") is None:
             self.skipTest("Pillow is not installed in this local Python")
@@ -99,6 +150,7 @@ class PackageMsixTests(unittest.TestCase):
                 icon_file = layout / "Assets" / filename
                 self.assertTrue(icon_file.is_file(), filename)
                 self.assertTrue(icon_file.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertEqual(len(list((layout / "Assets").glob("*.png"))), 40)
 
     def test_windows_store_workflow_keeps_artifact_unsigned_and_publishes_nothing(self):
         raw = (ROOT / ".github/workflows/windows-store.yml").read_text(encoding="utf-8")
