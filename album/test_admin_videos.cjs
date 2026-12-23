@@ -24,9 +24,12 @@ function press(box,data,{checked=false,date='',player={},image={}}={}){
  const article={dataset:{video:ID},querySelector:key=>parts[key],querySelectorAll:()=>[]};
  return box.onclick({target:{closest:()=>({dataset:data,closest:()=>article})}});
 }
-for(const [lang,said] of [['en','Too small for a sure check'],['uk','Замале для надійної перевірки']])test(lang+' a very small video says why it waits',async()=>{
- const p=page(lang,[held({found:[{at:0,why:['small']}]})]);await p.ctx.HeldVideos.load();
- assert.ok(p.box.innerHTML.includes('0:00 · '+said),p.box.innerHTML);
+for(const [lang,said] of [['en','The picture is very small'],['uk','Зображення дуже мале']])test(lang+' a very small video says in one sentence why it waits',async()=>{
+ const p=page(lang,[held({document:true,found:[{at:0,why:['small']}]}),held({found:[{at:4,why:['private']},{at:0,why:['small']}]}),held({found:[]})]);await p.ctx.HeldVideos.load();
+ assert.equal(p.box.innerHTML.split(said).length,3);
+ assert.deepEqual([...p.box.innerHTML.matchAll(/data-video-frame="(\d+)">([\d:]+)/g)].map(m=>m.slice(1)),[['0','0:04']],'it is no moment to look at');
+ assert.equal(p.box.innerHTML.split('data-video-checked').length,4);
+ assert.equal(p.box.innerHTML.split(lang==='en'?'>May be private<':'>Може бути приватним<').length,3,'not when the size is the only reason');
 });
 for(const lang of ['en','uk']){
 test(lang+' a held video says why, when, and that its sound is not checked',async()=>{

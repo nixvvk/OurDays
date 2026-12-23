@@ -14,13 +14,15 @@ const HeldVideos=(()=>{
  let looking=0;                                           // the timer that asks whether the faces have been read
  const box=()=>$('#held-videos');
  const clock=at=>{const s=Math.floor(at),two=n=>String(n).padStart(2,'0');return (s>=3600?Math.floor(s/3600)+':'+two(Math.floor(s/60)%60):Math.floor(s/60))+':'+two(s%60)};
- const reasons={private:'Може бути приватним',document:'Схоже на документ',screenshot:'Схоже на знімок екрана',unavailable:'Не вдалося перевірити',small:'Замале для надійної перевірки'};
+ const reasons={private:'Може бути приватним',document:'Схоже на документ',screenshot:'Схоже на знімок екрана',unavailable:'Не вдалося перевірити'};
+ const tiny=item=>item.why.includes('small');
  const why=item=>item.why.map(key=>reasons[key]||key).join(', ');
  function moments(video){
   // The check looks every two seconds, in a long video at 300 times (hosting/video_frames.py). Neighbours with the same
   // reason are one line, which opens at its first picture.
   const spans=[],step=Math.max(2,video.seconds/300)+.05;
   video.found.forEach((item,n)=>{
+   if(tiny(item))return;                 // the whole video, so the card says it
    const last=spans.at(-1),reason=why(item);
    if(last&&last.reason===reason&&item.at-last.to<=step)last.to=item.at;
    else spans.push({n,at:item.at,to:item.at,reason});
@@ -62,7 +64,7 @@ const HeldVideos=(()=>{
    <video controls playsinline preload="none" poster="${esc(video.preview)}" src="${esc(video.play)}"></video>
    <div class="admin-photo-body"><small>${esc(fmt(video.date))||'Без дати зйомки'} · ${clock(video.seconds)}</small>
    <small class="held-sender">${esc(senderLabel(video.sender))}</small>
-   ${video.likeHidden?'<strong class="paper-alert">Виглядає так само, як приховане відео</strong>':''}${video.document?'<strong class="paper-alert">Може показувати документ або екран</strong>':''}${video.private?'<strong class="paper-alert">Може бути приватним</strong>':''}
+   ${video.likeHidden?'<strong class="paper-alert">Виглядає так само, як приховане відео</strong>':''}${video.document?'<strong class="paper-alert">Може показувати документ або екран</strong>':''}${video.found.some(tiny)?'<strong class="paper-alert">Зображення дуже мале, тому перевірка на приватність менш надійна. Перегляньте відео повністю.</strong>':''}${video.private&&!(video.found.some(tiny)&&!video.found.some(item=>/private|unavailable/.test(item.why)))?'<strong class="paper-alert">Може бути приватним</strong>':''}
    ${moments(video)}
    ${people(video)}
    ${video.date?'':'<label>День, коли його знято<input type="date" data-video-date></label>'}
