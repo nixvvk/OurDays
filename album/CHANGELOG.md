@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — Ready for a release with a signed Mac app only
+
+- **Why:** the Windows app of Preview 5 comes through the Microsoft Store, after Microsoft's review. The album and the Mac app do not wait for it.
+- `package-preview.sh` makes only the Mac ZIP with `OURDAYS_MAC_ONLY=1`.
+- The known limits and the code signing policy say who signs what from Preview 5 on, and that the Windows app of Preview 4.4 still sends photos, but no videos.
+- The roadmap has a new milestone, Preview 6: people of the album.
+
 ## 2026-12-23 — Sort imports fills in the names the album is sure about
 
 - **Why:** photos from messengers arrive without names. The album often knew who was in them, but the page did not say so, and every photo had to be named by hand.

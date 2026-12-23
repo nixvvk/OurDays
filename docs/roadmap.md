@@ -1,6 +1,6 @@
 ---
 title: "Roadmap: from a home album to an album for every family"
-summary: The next six milestones in order, what each one gives a family, what has to be true before it starts, and what the platforms allow. Plans, not promises.
+summary: The next milestones in order, what each one gives a family, what has to be true before it starts, and what the platforms allow. Plans, not promises.
 type: overview
 audience: [viewer, administrator, developer, agent]
 sources: [album/IMPORT.md, album/home_album.py, album/hosting/uploads.py, Sources/AlbumCore/Transfer.swift, album/dist/tv.html]
@@ -11,12 +11,13 @@ verified: 68b8a48
 
 **Plans, not promises.** There are no dates here. A milestone starts when the one it needs is done. What the album does today is in the [feature list](features.md). The tasks of each milestone are on [GitHub](https://github.com/nixvvk/OurDays/milestones).
 
-**What matters most now:** a few dozen families who run Our Days at home and tell us what stopped them. Their answers may change everything below milestone 3.
+**What matters most now:** a few dozen families who run Our Days at home and tell us what stopped them. Their answers may change everything below "First families".
 
 | | Milestone | A family gets | Starts when |
 | --- | --- | --- | --- |
 | 1 | [Easy start](#1-easy-start) | An album that starts without editing a file, "On this day", signed apps | released as Preview 4.4. Signed apps come with Preview 5 |
-| 2 | [Preview 5: videos and Docker](#2-preview-5-videos-and-docker) | Videos next to photos, and an album in one container | now |
+| 2 | [Preview 5: videos and Docker](#2-preview-5-videos-and-docker) | Videos next to photos, and an album in one container | now. The Windows app follows through the Microsoft Store |
+| 2b | [Preview 6: people of the album](#preview-6-people-of-the-album) | An album that knows the family by itself, and knows who sends the photos | Preview 5 is released |
 | 3 | [First families](#3-first-families) | An album improved by people who use it | milestone 1 is released |
 | 4 | [Phone apps](#4-phone-apps) | New photos that arrive at home by themselves | the design after the video upload is agreed, the apps after Preview 5 |
 | 5 | [TVs and other homes](#5-tvs-and-other-homes) | Grandparents who watch the album at their own home | milestone 2, the first part can run beside milestone 4 |
@@ -42,6 +43,15 @@ See the [design](plans/preview-5-design.md) and the [import contract](plans/prev
 - `docker compose up` starts an album (released in Preview 4.4). A ready image to download comes later.
 
 **Later milestones stand on two parts of it.** The upload in pieces is what a phone on weak Wi-Fi needs. The container is what a hosted album would run.
+
+## Preview 6: people of the album
+
+The tasks are in the [milestone on GitHub](https://github.com/nixvvk/OurDays/milestone/7), in this order.
+
+1. **It learns from names that are there.** Apple and Google already named most faces. The album tests itself on these names, then names the people it knows well on new photos and in videos. It asks only when it is not sure.
+2. **People of the album.** Each person gets an invitation by link or code, signs in with the import app, and the album remembers what they sent last. E-mail stays optional.
+3. **Photos without names.** Before sending, the import app can ask the album whether the family is in a photo, and leave the others on the computer.
+4. **Weeks at home,** photo shoots as events of their own, and old family videos in formats that phones no longer use.
 
 ## 3. First families
 

@@ -1,0 +1,33 @@
+name: Pictures of the Windows app
+# Opens the real app on GitHub's Windows, goes through the demo with the invented family, and saves
+# four screens in English and in Ukrainian for the Microsoft Store page. Started by hand only.
+# Holds no secrets and sends nothing to the Microsoft Store.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Install Python image dependencies
+        run: python -m pip install -r album/hosting/requirements.txt
+      - name: Take the pictures
+        run: python windows/store_pictures.py --out store-pictures
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-store-pictures
+          path: store-pictures/*.png
+          if-no-files-found: error

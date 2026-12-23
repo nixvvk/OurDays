@@ -3,7 +3,7 @@ title: Commands reference
 summary: Every command a person or agent can run in the repository, with purpose, options, whether it changes data, dry run, undo and exit codes.
 type: reference
 audience: [family, developer, agent]
-sources: [album/setup_readers.py, album/readers.py, album/home_album.py, album/container.py, album/restore.py, Dockerfile, compose.yaml, compose.linux.yaml, album/local_album.py, album/album_config.py, album/restore_check.py, album/hosting/shared_edits.py, album/hosting/agent_upload.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/build_locales.py, album/refresh_static_frontend.py, album/tv_preview.py, album/privacy_worker.py, album/recognition/build_index.py, album/recognition/models.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/prepare_checks.py, album/recognition/standin.py, album/recognition/rebuild_check.py, scripts/, demo/, windows/check_service.py, windows/check_ui.py, Package.swift]
+sources: [album/setup_readers.py, album/readers.py, album/home_album.py, album/container.py, album/restore.py, Dockerfile, compose.yaml, compose.linux.yaml, album/local_album.py, album/album_config.py, album/restore_check.py, album/hosting/shared_edits.py, album/hosting/agent_upload.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/build_locales.py, album/refresh_static_frontend.py, album/tv_preview.py, album/privacy_worker.py, album/recognition/build_index.py, album/recognition/models.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/prepare_checks.py, album/recognition/standin.py, album/recognition/rebuild_check.py, scripts/, demo/, windows/check_service.py, windows/check_ui.py, windows/store_pictures.py, Package.swift]
 verified: bdb664e
 ---
 
@@ -446,5 +446,6 @@ Name and purpose only; the apps have their own pages.
 | `dotnet run --project windows/Checks` | Windows importer engine checks (and on Windows, automated WPF `OurDays.exe` UI self-checks). Set `TMPDIR=/private/tmp` on macOS. |
 | `python3 windows/check_service.py` | Run the .NET import engine against a temporary album on loopback. Needs Node, Tesseract and the album environment. |
 | `python windows/check_ui.py` | On Windows: build and drive the real WPF `OurDays.exe` desktop window end-to-end against a disposable real album service (all 5 steps, mid-import close, Resume import, and repeat run). |
+| `python windows/store_pictures.py --out FOLDER` | On Windows: take the eight pictures for the Microsoft Store page, four screens in English and in Ukrainian, from the demo and a disposable album. FOLDER must be new or empty. The workflow "Pictures of the Windows app" runs it. |
 
 The built app also accepts `--library-check` and `--demo`.

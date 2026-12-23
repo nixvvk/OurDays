@@ -13,13 +13,13 @@ A signature shows who published a program and that nobody changed it afterwards.
 
 ## What is signed today
 
-**Nothing yet.** Preview 4.4 and earlier have no publisher signature on Windows, and a local (ad hoc) signature on the Mac. Preview 5 is planned as the first signed release. This page describes how signing will work, and it changes when the first signed release is out.
+**The Mac app, from Preview 5 on.** Preview 4.4 and earlier have no publisher signature on Windows, and a local (ad hoc) signature on the Mac. The Windows app of Preview 5 comes only through the Microsoft Store, after Microsoft's review.
 
-| Download | Who will sign it | State |
+| Download | Who signs it | State |
 | --- | --- | --- |
-| Windows app from the Microsoft Store | Microsoft, after its own check | We are preparing the package. It is not in the Store yet. |
-| Windows app as a ZIP on the release page, `OurDays.exe` | Nobody | Windows warns about an unknown publisher. |
-| Mac app, `Our Days.app` | The maintainer, with an Apple Developer ID. Apple also checks the app. | A trial build was signed and accepted by Apple on 23 December 2026. |
+| Windows app from the Microsoft Store | Microsoft, after its own check | Being prepared for Microsoft's review. It is not in the Store yet. |
+| Windows app as a ZIP on the release page, `OurDays.exe` | Nobody | Up to Preview 4.4. Windows warns about an unknown publisher. Preview 5 has no such ZIP. |
+| Mac app, `Our Days.app` | The maintainer, with an Apple Developer ID. Apple also checks the app. | Signed and checked by Apple from Preview 5 on. An app that you build yourself has only a local signature. |
 | The album service and its Docker image | Nobody. You build them from this source. | |
 
 SignPath Foundation, which signs open source programs for free, declined our first application on 23 December 2026: the project is not widely known yet. We may apply again. For the ZIP, compare the SHA-256 checksum on the release page with your download.

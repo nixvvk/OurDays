@@ -25,6 +25,8 @@ internal static partial class UiSelfCheck
     {
         var language = new CultureInfo(args.Contains("--uk") ? "uk-UA" : "en-US");
         CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentUICulture = language;
+        // A date is written as the PC writes it. In a picture that is the way of its language, not of GitHub's PC.
+        if (args.Contains("store-pictures")) CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = language;
     }
 
     public static async Task<int> RunAsync(string[] args)
@@ -114,6 +116,14 @@ internal static partial class UiSelfCheck
                 string told = await WalkDemo(window, steps, opts.GetValueOrDefault("pictures"));
                 window.Close();
                 WriteResult(resultFile, new CheckResult(true, mode, [.. steps], told, null));
+                return 0;
+            }
+
+            if (mode == "store-pictures")
+            {
+                await TakeStorePictures(window, url, Require(opts, "pictures"), LastDay(opts), steps);
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], null, null));
                 return 0;
             }
 
@@ -414,8 +424,9 @@ internal static partial class UiSelfCheck
         }
         catch (Exception ex)
         {
+            string said = window?.Feedback.Text is { Length: > 0 } words ? $"\nThe window said: {words}" : "";
             try { window?.Close(); } catch { }
-            WriteResult(resultFile, new CheckResult(false, mode, [.. steps], null, ex.ToString()));
+            WriteResult(resultFile, new CheckResult(false, mode, [.. steps], null, ex + said));
             Console.Error.WriteLine($"UiSelfCheck failed ({mode}): {ex}");
             return 1;
         }
