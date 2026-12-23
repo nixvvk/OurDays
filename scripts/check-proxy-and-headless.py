@@ -443,24 +443,28 @@ def run_headless():
             time.sleep(0.25)
         expect(bus.is_socket(), f"User service manager socket {bus} did not appear after loginctl enable-linger")
 
-        say(f"[headless] Step 3: Running album-service.py install --boot --manual-readers with piped password (no XDG_RUNTIME_DIR in env)")
+        with contextlib.closing(socket.socket()) as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+
+        say(f"[headless] Step 3: Running album-service.py install --boot --manual-readers on port {port} with piped password (no XDG_RUNTIME_DIR in env)")
         cli = ["/usr/bin/python3", "-B", str(checkout / "scripts/album-service.py")]
         run_as_user(
             user, home,
-            [*cli, "install", "--boot", "--manual-readers", "--admin", "Demo", "--password-stdin",
+            [*cli, "install", "--boot", "--manual-readers", "--port", str(port), "--admin", "Demo", "--password-stdin",
              "--family", str(checkout / "album/fixtures/lantern-bay-family.json")],
             cwd=checkout, stdin_text=password + "\n", timeout=300,
         )
 
         def check_http_and_login(cookie=None):
             for path in ("/api/health", "/", "/tv.html"):
-                conn = http.client.HTTPConnection("127.0.0.1", 8770, timeout=15)
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
                 with contextlib.closing(conn):
                     conn.request("GET", path)
                     r = conn.getresponse()
                     expect(r.status == 200 and len(r.read()) > 0, f"[headless] GET {path} returned {r.status}")
             if cookie is None:
-                conn = http.client.HTTPConnection("127.0.0.1", 8770, timeout=15)
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
                 with contextlib.closing(conn):
                     conn.request("POST", "/api/admin/login",
                                  body=json.dumps({"name": "Demo", "password": password}).encode("utf-8"),
@@ -469,7 +473,7 @@ def run_headless():
                     body = r.read()
                     expect(r.status == 200, f"[headless] admin login returned {r.status}: {body}")
                     return "; ".join(c.split(";", 1)[0] for c in (r.headers.get_all("Set-Cookie") or []))
-            conn = http.client.HTTPConnection("127.0.0.1", 8770, timeout=15)
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
             with contextlib.closing(conn):
                 conn.request("GET", "/api/admin/session", headers={"Cookie": cookie})
                 r = conn.getresponse()
@@ -486,7 +490,7 @@ def run_headless():
         bus_env = {"XDG_RUNTIME_DIR": f"/run/user/{info.pw_uid}",
                    "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{info.pw_uid}/bus"}
         run_as_user(user, home, ["systemctl", "--user", "restart", "ourdays.service"], extra_env=bus_env, timeout=30)
-        wait_for_port("127.0.0.1", 8770, timeout=30)
+        wait_for_port("127.0.0.1", port, timeout=30)
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             try:
