@@ -113,7 +113,7 @@ Limits on the admin page are stricter than in the file:
 
 A member whose id the admin page refuses cannot be saved there until the id is changed.
 
-Not changeable on the admin page: `site.languages`, `site.sourceLanguage`, `grouping.coastKm`, `server.*`.
+Not changeable on the admin page: `site.languages`, `site.sourceLanguage`, `grouping.coastKm`, `server.*`. The page has no field for `grouping.bridgeKm` either. It sends the saved value back unchanged.
 
 ## Which value wins
 

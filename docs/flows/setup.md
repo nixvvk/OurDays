@@ -18,12 +18,10 @@ A family album runs on one computer at home. You can try a disposable demo first
 
 ## Before you start
 
-- A computer that stays on while the family uses the album (Mac, Linux or Windows), with about 4 GB of free space for setting up the pinned local readers (about 1.9 GB stays in use) plus space for photos.
-- **64-bit CPython 3.12+** (CPython 3.12 recommended for prebuilt ONNX Runtime wheel coverage) and git. `home_album.py`, `setup_readers.py` and `try-demo.py` stop at once with a message when Python is older than 3.12.
-- The home network. The album answers devices on home-network addresses only.
-- Recommended: `tesseract` with English data (`eng`), which lets the album run OCR text checks on documents alongside the visual screening worker.
-- Optional: `ffmpeg` with its `ffprobe`, for highlight videos and music. Setup says whether the build can also handle family videos and what is missing; see [`album/SETUP.md`](../../album/SETUP.md#1-get-the-code). Photos work without it.
-- For built-in HTTPS: the `openssl` command-line tool.
+See [What you need](../../album/SETUP.md#what-you-need) for the full table of supported computers, Python versions, download/installed/free disk sizes, and setup time. In short:
+
+- A Mac, Linux computer, or Windows PC that stays on at home, with 64-bit CPython 3.12+ (3.12 recommended), Git, and at least ~4 GB free during setup (~1.9 GB stays in use) plus room for photos.
+- Your home network only, optional Tesseract (`eng`) for OCR, optional FFmpeg for highlights/music, and `openssl` for built-in HTTPS.
 
 ## What only a person does
 
@@ -100,7 +98,7 @@ The import apps accept an `http://` address only in the numeric form `home_album
 |---|---|---|
 | Plain HTTP on the home network | The default. Passwords and photos cross the network unencrypted. | A trusted network, or a trial on this computer only. |
 | Built-in HTTPS | `home_album.py --https`. The album makes its own certificate authority and a server certificate, then deletes the signing key. | A lasting album on a home network. |
-| A web server with a certificate in front | The layout of a managed server (`album/hosting/README.md`). There is no install script. | A host with its own administrator. |
+| A web server with a certificate in front | A custom reverse-proxy layout (`album/hosting/README.md`). There is no install script. | A host with its own administrator. |
 
 Built-in HTTPS:
 

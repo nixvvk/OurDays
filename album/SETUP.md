@@ -12,17 +12,26 @@ This starts a family album on a computer at home. Phones, computers and the TV o
 
 ## What you need
 
-- A computer that stays at home and stays on while the family uses the album: a Mac, a Linux computer or a Windows PC.
-- Python 3.12 or newer, and git. `python3 --version` shows yours (`py --version` on Windows). The Python that comes with a Mac is often older: install a current one from python.org or with Homebrew, and use it in step 1. On Windows, install Python from python.org and Git for Windows from git-scm.com.
-- Your home network. The album answers devices on it and nobody else.
+Everything a family needs before starting (applies to both the automatic service and a manual terminal run):
 
-After each merge, the album tests run on Windows, Mac and Linux with Python 3.12 and 3.15. The steps of this guide have been walked through by hand on a Mac only. On Windows and Linux, tell us how it goes.
+| Need | Details |
+| --- | --- |
+| **Computer & OS** | A Mac, Linux computer (x64 or arm64, glibc 2.28+), or Windows 10/11 (64-bit) PC that stays on at home. |
+| **Python & Git** | **64-bit CPython 3.12+** and Git (`python3 --version`, or `py --version` on Windows). **CPython 3.12 is recommended:** the local readers have prebuilt packages for CPython 3.12–3.14 on Linux, Windows x64, and Apple Silicon (macOS 15+), and 3.12–3.13 on Intel Macs. On Python 3.15, setup stops before downloading and prints a working command if an older Python is installed (or pass `--manual-readers`). On Ubuntu also install `python3-venv`. On Windows, get Python from python.org and Git from git-scm.com. |
+| **Download size** | About **660 MB** of SHA-256-verified models plus Python wheels (roughly 800 MB–1 GB in total; about 1 GB in Docker). |
+| **Space on disk afterwards** | About **1.9 GB** in `~/.ourdays-readers` plus your photos (Docker recommends about 5 GB free for the image and models, plus photos). |
+| **Free space during setup** | At least **4 GB free** (`scripts/album-service.py install` checks **4,224 MiB**, or **640 MiB** with `--manual-readers`). |
+| **Time** | Mostly the download, so it depends on your connection. Each model has up to 30 minutes. If it stops, repeat the command: files that are complete stay. |
+| **Home network** | Your local home network only. The album answers home-network devices and refuses outside callers. Never forward a public port. |
+| **Optional tools** | Tesseract OCR (`eng`) for document text checks; FFmpeg (with `ffprobe`) for highlight videos and music; `openssl` for built-in HTTPS. |
 
-To look at the album with a made-up family before you put your own in, run `.venv/bin/python local_album.py` after step 1.
+Automated checks run on Linux, macOS, and Windows (`.github/workflows/album.yml`, `installation.yml`, `home-service.yml`, `readers.yml`, and `docker.yml`). A full manual walkthrough on a real computer at home has been done on a Mac only; on Linux and Windows, tell us how it goes.
+
+To look at the album with a made-up family without installing readers, run `python3 scripts/try-demo.py --install` from the repository root (or `.venv/bin/python local_album.py` from `album/` after step 1).
 
 ## 1. Get the code
 
-Use **64-bit CPython 3.12** for the widest model support. The server itself supports newer Python, but ONNX Runtime has no packages for some combinations, including Python 3.15. Setup checks this before it downloads anything, and when only the Python version is wrong it prints the command to use with a Python that works. The readers work with CPython 3.12 to 3.14 on Linux (x64 or arm64, glibc 2.28 or newer), Windows x64 and Apple Silicon with macOS 15 or newer, and with CPython 3.12 or 3.13 on an Intel Mac. Elsewhere add `--manual-readers`. Choose a regular account with a private home folder and about 4 GB of free space; about 1.9 GB stays in use. On Ubuntu install `python3-venv`, `tesseract-ocr` and `tesseract-ocr-eng` first. See below for other systems.
+Choose a regular user account with a private home folder and the free space listed under [What you need](#what-you-need). On Ubuntu install `python3-venv`, `tesseract-ocr`, and `tesseract-ocr-eng` first (see Tesseract commands below for other systems).
 
 **Before setup**, review the [component terms](../THIRD-PARTY-NOTICES.md#screening-detector) with your household. The terms for NudeNet 3.4.2 are unclear. Its PyPI packaging says MIT, its repository says AGPL-3 and the 320n weights come from the publisher’s PyPI wheel. Our Days does not redistribute them. For a new installation where you do not accept these downloads, append `--manual-readers` to the setup command. Check readiness before importing anything.
 
@@ -91,7 +100,17 @@ After adding Tesseract or ffmpeg, repeat setup and restart the album. Check **Ad
 
 ## 2. Describe your family
 
-**You can skip this step.** A new album starts without a settings file, with the name "Our Days", no people and no homes. Add them later on the admin page. Without a home the album cannot tell a trip from a week at home, so add it before the first import. Write the file when you prefer to prepare everything first, or when you need a setting that only the file has.
+**You can skip this step.** A new album starts without a settings file, with the name "Our Days", no people and no homes. After your first sign-in, the welcome page asks three things: the name of the album, who is in the family, and the town you live in. You can change them later in Admin, where the other settings are too. Without a home the album cannot tell a trip from a week at home, so add your home before the first import.
+
+| Setting | Can be set later in Admin? | Where |
+| --- | --- | --- |
+| Album name, caption, upload note, design (`Light`, `Dark`, `Christmas`) | Yes | **Admin → Album settings**. The welcome page asks for the name. |
+| Family members, pets, library aliases, birthdays, order | Yes | **Admin → Family**. The welcome page asks for the names. |
+| Homes and their periods, the distance that counts as away (`awayKm`), weeks at home (`weeklyHomeGroups`) | Yes | **Admin → Events & trips → Homes and trips**. The welcome page asks for one town. |
+| Backup folder | Yes | **Admin → Backup** |
+| Languages (`site.languages`, `site.sourceLanguage`), `grouping.bridgeKm`, `grouping.coastKm`, `server.otherHosts` | File only | `config/family.json` (see [Settings reference](../docs/reference/settings.md#settings-the-admin-page-can-change)) |
+
+Write `config/family.json` only if you prefer to prepare everything upfront or need one of the file-only settings above:
 
 ```sh
 test -e config/family.json || cp config/family.example.json config/family.json
@@ -163,7 +182,7 @@ The "Just for us" link in the album's header, signed in as the administrator fro
 - see who sent each import in **Activity log** and hide or undo an import's own photos;
 - change the album's name, design template (Light, Dark or Christmas) and the family members;
 - add other administrators and change passwords;
-- set a **backup folder**: another disk or a network folder that this computer has connected, which only your family can open. Do this early.
+- set a **backup folder**: another disk or a private network folder that this computer has connected. If the album computer has only one internal disk, plug in an external drive or use a shared folder on another computer — see [single-disk backup advice](../docs/flows/backup-and-restore.md#if-the-album-computer-has-only-one-disk). Do this early.
 
 A sign-in lasts 12 hours, also when the album restarts.
 
@@ -177,8 +196,8 @@ After an admin edit, press **Up** from the years, go left to **Refresh** and pre
 
 ## Day to day
 
-- **Start again after a restart of the computer:** the same command as in step 3. To start it automatically, run that command from your system's own start-up mechanism (a launchd agent on a Mac, a systemd unit on Linux, Task Scheduler on Windows). The system's ordinary stop signal stops it cleanly, as Ctrl+C does.
-- **Update** — Verify a restorable backup, record the installed revision, stop the album and check for uncommitted changes. For an unmodified main checkout use `git pull --ff-only`. Review dependency changes. Restart with the same folder and family file and repeat [the checks](../docs/Agent-setup.md#3-check-the-installation). Managed hosts use their administrator’s procedure.
+- **Start again after a restart of the computer:** run the same command from step 3. If you want the album to start automatically at sign-in or boot, use [Start Our Days automatically](../docs/Home-service.md) (`python3 scripts/album-service.py install` on a fresh folder, or back up this album and restore it into the automatic service with `album-service.py install --restore`) rather than writing your own startup job by hand. The system's ordinary stop signal stops `home_album.py` cleanly, as Ctrl+C does.
+- **Update** — Verify a restorable backup, record the installed revision, stop the album and check for uncommitted changes. For an unmodified main checkout use `git pull --ff-only`. Review dependency changes. Restart with the same folder and family file and repeat [the checks](../docs/Agent-setup.md#3-check-the-installation). If an administrator runs the album behind a custom web server or reverse proxy (see [hosting/README.md](hosting/README.md)), follow that host's own update procedure.
 - **Change the family file:** edit `config/family.json`, then stop and start the album. Without that file the album uses its own copy, `family.json` in the album folder. One exception: once you have changed the album's name or the family members on the admin page, the album goes by what you set there, and later edits of that part of the file have no effect. Keep changing it on the admin page.
 - **Another administrator, or a forgotten password:** `.venv/bin/python home_album.py add-admin NAME`, in a terminal (add `--folder DIR` if you used a custom album folder). It takes effect at once, also while the album runs. Without a terminal, give the password twice on standard input, one per line.
 - **Another place for the album:** `--folder DIR`, a new or empty folder. **Another port:** `--port 8771`. **This computer only:** `--this-computer-only`. Pass the same options when restarting the album; for `add-admin`, only `--folder DIR` applies.
@@ -206,7 +225,7 @@ This checks the backup and copies it into a new, empty `OurDaysAlbum` (or `--fol
 
 ## Built-in HTTPS
 
-For a standalone album, keep the same Python environment, folder, family file and port. Use a private, local disk accessible only to the server user. Confirm permissions on Windows before starting. Keep existing managed HTTPS installations on their current setup. You do not need a public domain, public ports or a separate web server.
+For a standalone album, keep the same Python environment, folder, family file and port. Use a private, local disk accessible only to the server user. Confirm permissions on Windows before starting. If an administrator already terminates HTTPS on a reverse proxy (see [hosting/README.md](hosting/README.md)), keep that proxy setup. You do not need a public domain, public ports or a separate web server.
 
 1. Choose a stable address. Reserve the computer's private IPv4 address in your router or use a name ending in `.local` or `.home.arpa` that already resolves on your devices. Check `openssl version` on the server. Creation and renewal require the OpenSSL command-line tool. Python handles subsequent HTTPS launches.
 2. Stop the old standalone process. Start with `.venv/bin/python home_album.py --https` from the album directory. This uses the detected address. For a fixed name pass e.g. `--https --address https://pictures.local:8770`. Keep the same options on each start. The port must match `--port` (default 8770). The port serves HTTPS only. For a local test, use a separate fictional folder with `--this-computer-only`.
