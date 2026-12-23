@@ -667,7 +667,7 @@ public sealed class Selection
             Minimum,
             existing?.Media,
             existing?.LeftOutApps,
-            existing?.Imported,
+            existing.FixedImported(),
             existing?.ActiveRun,
             existing?.OwnStartDate,
             existing?.HasOwnStartDate ?? false);
