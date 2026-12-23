@@ -71,7 +71,11 @@ public sealed record SavedAlbumState(
     SavedDelivery? Delivery = null,
     int Minimum = 1,
     string? Media = null,
-    string[]? LeftOutApps = null)
+    string[]? LeftOutApps = null,
+    Dictionary<string, ImportDays>? Imported = null,
+    LastImportRun? ActiveRun = null,
+    string? OwnStartDate = null,
+    bool HasOwnStartDate = false)
 {
     public const int CurrentVersion = 2;
     // An app from before "At least two" would not see the rule and would send photos of one person. It refuses version 3.
@@ -79,6 +83,8 @@ public sealed record SavedAlbumState(
     public static int VersionFor(int minimum) => minimum == 2 ? MinimumVersion : CurrentVersion;
     public bool HasUnfinishedWork => Pending != null || Delivery != null;
     public bool ProcessingOnAlbum => Pending == null && Delivery is { Sealed: true, Sent.Length: > 0 };
+    public bool HasImportedHistory => Receipts.Count > 0
+        || (Imported != null && Imported.Values.Any(d => d.Photos != null || d.Videos != null));
 }
 
 public sealed record ResumeReport(
@@ -212,7 +218,9 @@ public sealed partial class StateStore
                         Generation = generation,
                         Pending = null,
                         Delivery = null,
-                        Receipts = new Dictionary<string, SavedReceipt>(StringComparer.Ordinal)
+                        Receipts = new Dictionary<string, SavedReceipt>(StringComparer.Ordinal),
+                        Imported = null,
+                        ActiveRun = null
                     }
                     : parsed with { Address = normalized };
             }
@@ -231,7 +239,9 @@ public sealed partial class StateStore
                         Generation = generation,
                         Pending = null,
                         Delivery = null,
-                        Receipts = new Dictionary<string, SavedReceipt>(StringComparer.Ordinal)
+                        Receipts = new Dictionary<string, SavedReceipt>(StringComparer.Ordinal),
+                        Imported = null,
+                        ActiveRun = null
                     };
                 }
             }
@@ -308,8 +318,8 @@ public sealed partial class StateStore
         string path = PathFor(address, albumId);
         if (!File.Exists(path)) return;
         var existing = ReadFile(path, expectedAddress: null, expectedAlbumId: albumId);
-        if (existing.Pending == null && existing.Delivery == null) return;
-        Save(existing with { Pending = null, Delivery = null });
+        if (existing.Pending == null && existing.Delivery == null && existing.ActiveRun == null) return;
+        Save(existing with { Pending = null, Delivery = null, ActiveRun = null });
     }
 
     private static SavedAlbumState ReadFile(string path, string? expectedAddress, string? expectedAlbumId)

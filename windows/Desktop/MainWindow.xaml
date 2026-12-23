@@ -144,6 +144,10 @@
                                     <DatePicker x:Name="StartDatePicker" Width="150" Margin="10,2,0,2" VerticalAlignment="Center" IsEnabled="False" SelectedDateChanged="StartDatePicked" AutomationProperties.Name="Start date"/>
                                 </WrapPanel>
                                 <TextBlock x:Name="StartDateHint" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
+                                <WrapPanel x:Name="OtherExportPanel" VerticalAlignment="Center" Margin="0,6,0,0" Visibility="Collapsed">
+                                    <TextBlock x:Name="OtherExportNote" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource Muted}"/>
+                                    <Button x:Name="UseOtherExportDate" Content="Start there" Click="UseOtherExportDateClick" Padding="10,4" MinHeight="30"/>
+                                </WrapPanel>
                             </StackPanel>
                         </Border>
                         <Border x:Name="ArchivedPanel" Background="{DynamicResource CardPanelBg}" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The Windows app goes on from the last import
+
+- The Windows app remembers the day of the last import too, with the same rules as the Mac app: photos and videos have a day each, and the day moves only over what was really handed over.
+- A new Google Takeout usually comes in a new folder. The app then says how far another export for this album went and offers to start there. It never sets that day by itself.
+
 ## 2026-12-23 — The Mac app has four steps
 
 - The question "Anyone else to keep out?" is gone. You choose who stays out on the People page, and a line there says what to do about somebody who has no name yet.
