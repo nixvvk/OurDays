@@ -49,8 +49,8 @@ class Failed(RuntimeError):
     """A program failed or took too long. Another try may work."""
 
 
-def run(command, seconds, stop):
-    """Run one program at low priority and return what it printed. `stop` is an Event."""
+def run(command, seconds, stop, tail=0):
+    """Run one program at low priority and return what it printed, or the last `tail` bytes of it. `stop` is an Event."""
     flags = 0
     if os.name == 'nt':
         flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
@@ -77,7 +77,7 @@ def run(command, seconds, stop):
                 process.wait()
         if process.returncode:              # -9: killed, as Linux does when the memory runs out
             raise Failed('killed' if process.returncode == -9 else 'exit' if process.returncode > 0 else 'crash')
-        out.seek(0)
+        out.seek(max(0, out.seek(0, os.SEEK_END) - tail) if tail else 0)
         return out.read(4 * 1024 ** 2)
 
 
@@ -144,6 +144,23 @@ def fraction(value):
     return number(top) / (number(bottom) or 1.0)
 
 
+def length(ffprobe, path, kind, picture, stop):
+    """The seconds of a film whose header is silent, as in a live recording or a film that was cut off: up to its last
+    picture. It reads the whole file, without decoding anything."""
+    try:
+        said = run([ffprobe, '-v', 'error', *reading(kind), '-select_streams', str(picture['index']), '-show_entries', 'packet=pts_time,dts_time,duration_time',
+                    '-of', 'csv=print_section=0', path], 300 + path.stat().st_size / 2e6, stop, tail=20_000)
+    except Failed as error:
+        if str(error) in ('time', 'killed'):
+            raise
+        raise Unusable('length') from None
+    ends = []
+    for line in said.decode('ascii', 'replace').splitlines()[-200:]:    # pictures are not stored in the order they are shown
+        shown, stored, lasts, *_ = [*line.split(','), '', '', '']
+        ends.append((number(shown) or number(stored)) + number(lasts))
+    return max(ends, default=0) - number(picture.get('start_time'))
+
+
 def probe(ffprobe, path, stop):
     """The facts of a file as {kind, seconds, width, height, rate, hdr, video, audio, tags}. Width and height are those
     of the picture as it is shown. `video` and `audio` are the numbers of the tracks to use; `audio` may be None."""
@@ -163,8 +180,8 @@ def probe(ffprobe, path, stop):
         raise Unusable('format')
     picture = pictures[0]
     seconds = number(picture.get('duration')) or number(said.get('format', {}).get('duration'))
-    if not seconds:                         # an old film that was cut off does not know its length
-        raise Unusable('unreadable')
+    if not seconds and (seconds := length(ffprobe, path, kind, picture, stop)) <= 0:
+        raise Unusable('length')
     if seconds < SHORTEST:
         raise Unusable('format')
     # Newer iPhones add a second sound track that only Apple can read.

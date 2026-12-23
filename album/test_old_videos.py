@@ -2,6 +2,7 @@
 computer with the codecs of that time; a codec that it cannot write is left out."""
 import re
 import subprocess
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -110,6 +111,24 @@ class OldVideoTests(Clips):
         for kind in video_copies.READERS:
             self.assertEqual(video_copies.reading(kind)[:3], ('-protocol_whitelist', 'file', '-f'))
 
+    def test_a_film_that_does_not_say_its_length_is_asked_itself(self):
+        # As a live recording writes it: into a pipe, so nobody can go back and fill in the length.
+        for name, codec in (('live.webm', ('-c:v', 'libvpx', '-c:a', 'libvorbis', '-f', 'webm')), ('live.wmv', ('-c:v', 'wmv2', '-c:a', 'wmav2', '-f', 'asf')),
+                            ('live.mkv', ('-c:v', 'libx264', '-bf', '2', '-pix_fmt', 'yuv420p', '-c:a', 'ac3', '-f', 'matroska'))):
+            if {codec[1], codec[3]} - set(CODECS) and name != 'live.mkv':
+                continue
+            with self.subTest(name):
+                clip = self.clips / name
+                clip.write_bytes(subprocess.run([TOOLS['ffmpeg'], '-v', 'error', '-nostdin', *picture('352x288', seconds=3), *sound(3), *codec, 'pipe:1'],
+                                                check=True, capture_output=True, timeout=60).stdout)
+                said = self.look(clip)[0]
+                self.assertNotIn('duration', said['format'], 'the header is silent')
+                self.assertAlmostEqual(video_copies.probe(TOOLS['ffprobe'], clip, threading.Event())['seconds'], 3, delta=.1)
+                self.assertAlmostEqual(self.make(clip)[0]['seconds'], 3, delta=.2)
+                with patch.object(video_copies, 'length', return_value=0), self.assertRaises(video_copies.Unusable) as refused:
+                    video_copies.probe(TOOLS['ffprobe'], clip, threading.Event())
+                self.assertEqual(refused.exception.code, 'length')
+
     def test_a_cut_film_is_used_or_refused_and_never_asked_for_again(self):
         for name in ('mjpeg.avi', 'film.mpg', 'film.mkv', 'film.wmv'):
             clip = self.film(name)
@@ -117,12 +136,12 @@ class OldVideoTests(Clips):
                 continue
             with self.subTest(name):
                 content = clip.read_bytes()
-                (self.clips / ('cut-' + name)).write_bytes(content[:len(content) // 2])
+                (self.clips / ('cut-' + name)).write_bytes(content[:len(content) * 3 // 4])
                 try:
                     facts, _ = self.make(self.clips / ('cut-' + name))
                     self.assertLess(facts['seconds'], 2)
                 except video_copies.Unusable as refused:
-                    self.assertEqual(refused.code, 'unreadable')
+                    self.assertIn(refused.code, ('unreadable', 'length'))
 
 
 if __name__ == '__main__':

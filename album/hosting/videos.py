@@ -62,6 +62,7 @@ ABANDONED = """status IN ('received','queued','ready') AND batch IN (SELECT id F
 REASONS = {'checksum': 'The video that arrived is not the one that was sent. Send it again.',
            'storage': 'The album could not read or save the video. Send it again.',
            'format': 'The album cannot play this kind of video.',
+           'length': 'The length of this video cannot be read.',
            'unreadable': 'This video is damaged or cannot be read.',
            'failed': 'The album could not prepare this video on this computer.'}
 AGAIN = ('checksum', 'storage')
