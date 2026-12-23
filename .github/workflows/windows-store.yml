@@ -73,6 +73,8 @@ jobs:
           -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:ContinuousIntegrationBuild=true -o build/windows
       - name: Build unsigned x64 MSIX for Microsoft Store upload
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           python -B windows/Store/package_msix.py `
             --published build/windows `
             --out build/store-assets `
@@ -89,6 +91,7 @@ jobs:
       - name: Test-sign a disposable copy, install, exercise the packaged app, and remove it
         run: |
           $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           $testDir = Join-Path (Get-Location) 'build\store-test'
           New-Item -ItemType Directory -Force -Path $testDir | Out-Null
           $testMsix = Join-Path $testDir 'OurDays-Windows-x64-test.msix'
