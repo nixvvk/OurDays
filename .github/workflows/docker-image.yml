@@ -1,10 +1,12 @@
 # Builds the Our Days Docker image natively on amd64 and arm64 from a release tag,
-# verifies each image with scripts/inspect-docker-image.py and scripts/check-docker.py,
-# lists its contents, and saves the exact checked images as artifacts.
+# verifies each image with scripts/inspect-docker-image.py, scripts/collect-image-sources.py
+# and scripts/check-docker.py, builds the layered companion Corresponding Source image from
+# the exact packages inside the checked images, and saves the checked images as artifacts.
 # Starts by hand only (workflow_dispatch). Default is a dry run that pushes nothing.
 # Publishing requires explicit inputs, uses only the docker CLI (no second build, no QEMU,
-# no foreign actions), joins the two verified images into one multi-arch manifest, and is
-# the sole job that receives `packages: write`.
+# no foreign actions), publishes the companion source image FIRST (stopping if it fails),
+# then joins the two verified runtime images into one multi-arch manifest, and is the sole
+# job that receives `packages: write`.
 name: Build Docker image
 
 on:
@@ -60,6 +62,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           python3 -B scripts/test_inspect_docker_image.py
+          python3 -B scripts/test_collect_image_sources.py
           REVISION=$(git rev-parse HEAD)
           CREATED=$(git show -s --format=%cI HEAD)
           ALBUM_VER=$(python3 -c "import re, pathlib; print(re.search(r\"ALBUM_VERSION='([^']+)'\", pathlib.Path('album/hosting/shared_edits.py').read_text(encoding='utf-8'))[1])")
@@ -97,6 +100,20 @@ jobs:
           path: image-contents-${{ matrix.computer }}.txt
           if-no-files-found: error
           retention-days: 14
+      - name: Verify every package has a source and licence, export manifest and notices
+        run: |
+          python3 -B scripts/collect-image-sources.py check "ourdays-candidate:${{ matrix.computer }}" \
+            --manifest "image-sources-${{ matrix.computer }}.json" \
+            --export-notices "image-notices-${{ matrix.computer }}.tar.gz"
+      - name: Upload verified source manifest and notices
+        uses: actions/upload-artifact@v7
+        with:
+          name: docker-image-sources-${{ matrix.computer }}
+          path: |
+            image-sources-${{ matrix.computer }}.json
+            image-notices-${{ matrix.computer }}.tar.gz
+          if-no-files-found: error
+          retention-days: 14
       - name: Unit tests for container configuration
         working-directory: album
         run: |
@@ -116,12 +133,91 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  build-source-image:
+    name: Collect sources and build companion source image
+    needs: [build-and-check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Compute image metadata
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          REVISION=$(git rev-parse HEAD)
+          CREATED=$(git show -s --format=%cI HEAD)
+          if [ -n "$TAG" ]; then
+            VERSION="$TAG"
+          else
+            VERSION="dryrun-$(git rev-parse --short HEAD)"
+          fi
+          echo "IMAGE_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "IMAGE_REVISION=$REVISION" >> "$GITHUB_ENV"
+          echo "IMAGE_CREATED=$CREATED" >> "$GITHUB_ENV"
+      - name: Download verified amd64 source manifest and notices
+        uses: actions/download-artifact@v7
+        with:
+          name: docker-image-sources-amd64
+          path: checked-manifests/amd64
+      - name: Download verified arm64 source manifest and notices
+        uses: actions/download-artifact@v7
+        with:
+          name: docker-image-sources-arm64
+          path: checked-manifests/arm64
+      - name: Collect and SHA-256-verify all Corresponding Source archives
+        run: |
+          python3 -B scripts/collect-image-sources.py collect \
+            --manifest checked-manifests/amd64/image-sources-amd64.json \
+            --manifest checked-manifests/arm64/image-sources-arm64.json \
+            --notices checked-manifests/amd64/image-notices-amd64.tar.gz \
+            --notices checked-manifests/arm64/image-notices-arm64.tar.gz \
+            --out-dir source-image-ctx \
+            --version "$IMAGE_VERSION" \
+            --revision "$IMAGE_REVISION" \
+            --created "$IMAGE_CREATED"
+      - name: Build layered companion source image
+        run: |
+          docker build \
+            --provenance=false \
+            --sbom=false \
+            -f source-image-ctx/Dockerfile.source \
+            -t ourdays-source-candidate:local \
+            source-image-ctx
+          docker image inspect --format 'Source image layers={{len .RootFS.Layers}} size={{.Size}} bytes' ourdays-source-candidate:local
+      - name: Upload collected source manifest and SHA256SUMS
+        uses: actions/upload-artifact@v7
+        with:
+          name: docker-source-manifest
+          path: |
+            source-image-ctx/manifest.json
+            source-image-ctx/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+      - name: Save companion source image for publishing
+        if: ${{ inputs.publish == true && inputs.confirm_publish == 'PUBLISH' && inputs.tag != '' }}
+        run: docker save -o source-image.tar ourdays-source-candidate:local
+      - name: Upload companion source image archive
+        if: ${{ inputs.publish == true && inputs.confirm_publish == 'PUBLISH' && inputs.tag != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: docker-source-image
+          path: source-image.tar
+          if-no-files-found: error
+          retention-days: 1
+
   publish:
     name: Publish verified multi-arch image to GHCR
-    needs: [build-and-check]
+    needs: [build-and-check, build-source-image]
     if: ${{ inputs.publish == true && inputs.confirm_publish == 'PUBLISH' && inputs.tag != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
@@ -145,6 +241,11 @@ jobs:
             exit 1
           fi
           echo "IMAGE_REPO=$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      - name: Download verified companion source image
+        uses: actions/download-artifact@v7
+        with:
+          name: docker-source-image
+          path: verified-images/source
       - name: Download verified amd64 image
         uses: actions/download-artifact@v7
         with:
@@ -155,7 +256,7 @@ jobs:
         with:
           name: docker-image-arm64
           path: verified-images/arm64
-      - name: Load, push and join verified images into one multi-arch manifest
+      - name: Load and push source image first, then runtime images and multi-arch manifest
         env:
           TAG: ${{ inputs.tag }}
           GHCR_USER: ${{ github.actor }}
@@ -165,6 +266,12 @@ jobs:
           REPO_REF="ghcr.io/${IMAGE_REPO}"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+
+          # Source image publishes FIRST; if this fails, no runtime binary image is published.
+          docker load -i verified-images/source/source-image.tar
+          docker tag ourdays-source-candidate:local "${REPO_REF}:${TAG}-source"
+          docker push "${REPO_REF}:${TAG}-source"
+          SOURCE_DIGEST="sha256:$(docker buildx imagetools inspect --raw "${REPO_REF}:${TAG}-source" | sha256sum | awk '{print $1}')"
 
           docker load -i verified-images/amd64/image-amd64.tar
           docker tag ourdays-candidate:amd64 "${REPO_REF}:${TAG}-amd64"
@@ -189,6 +296,7 @@ jobs:
             echo ""
             echo "| Target | Reference | Digest |"
             echo "| --- | --- | --- |"
+            echo "| source (published first) | \`${REPO_REF}:${TAG}-source\` | \`${SOURCE_DIGEST}\` |"
             echo "| multi-arch | \`${REPO_REF}:${TAG}\` | \`${INDEX_DIGEST}\` |"
             echo "| linux/amd64 | \`${REPO_REF}:${TAG}-amd64\` | \`${AMD64_DIGEST}\` |"
             echo "| linux/arm64 | \`${REPO_REF}:${TAG}-arm64\` | \`${ARM64_DIGEST}\` |"

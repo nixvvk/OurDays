@@ -8,10 +8,14 @@ The [base requirements](album/hosting/requirements.txt) install the two Python p
 
 | Component | Purpose | Publisher terms |
 | --- | --- | --- |
-| [Pillow](https://pypi.org/project/pillow/) | Reading, resizing and exporting pictures | MIT-CMU |
-| [pillow-heif](https://pypi.org/project/pillow-heif/) | Reading HEIF | BSD-3-Clause for the wrapper. The underlying [libheif library](https://github.com/strukturag/libheif/blob/master/COPYING) uses the LGPL. Codecs can have separate terms. |
-| [Python image](https://hub.docker.com/_/python), [Debian](https://www.debian.org/legal/licenses/) and Debian's [FFmpeg](https://packages.debian.org/trixie/ffmpeg) | Only in the Docker image that a household builds with the [Dockerfile](Dockerfile) | Python: PSF. Debian packages keep their own terms, in `/usr/share/doc` of the image. This FFmpeg build uses the GPL. |
+| [Pillow](https://pypi.org/project/pillow/) | Reading, resizing and exporting pictures | MIT-CMU. The bundled binary wheels also include permissive libraries listed in `pillow-*.dist-info/licenses/LICENSE`, including FreeType under the FreeType License: portions of this software are copyright The FreeType Project. |
+| [pillow-heif](https://pypi.org/project/pillow-heif/) | Reading HEIF | BSD-3-Clause for the wrapper. Its prebuilt binary wheels bundle [libheif](https://github.com/strukturag/libheif/blob/master/COPYING) (LGPL-3.0-or-later), [libde265](https://github.com/strukturag/libde265/blob/master/COPYING) (LGPL-3.0-or-later), and [x265](https://github.com/Multicorewareinc/x265/blob/master/COPYING) (GPL-2.0-or-later); see `pillow_heif-*.dist-info/licenses/LICENSES_bundled.txt`. |
+| [Python image](https://hub.docker.com/_/python), [Debian](https://www.debian.org/legal/licenses/) and Debian's [FFmpeg](https://packages.debian.org/trixie/ffmpeg) | Only in the Docker image built from the [Dockerfile](Dockerfile) | Python: PSF-2.0. Debian packages keep their own terms in `/usr/share/doc/*/copyright` and full licence texts in `/usr/share/common-licenses/` inside the image. This FFmpeg build uses the GPL. |
 | [Tesseract](https://github.com/tesseract-ocr/tesseract/blob/main/LICENSE) and [tessdata](https://github.com/tesseract-ocr/tessdata/blob/main/LICENSE) | Optional local document checks | Apache-2.0 for the linked projects. Check any additional language data you obtain. |
+
+### Docker image source code
+
+Today families build the image themselves from [Dockerfile](Dockerfile). When ready-made images are published on GitHub Container Registry (`ghcr.io/nixvvk/ourdays:<version>`), each published tag will be accompanied by a companion Corresponding Source image at `ghcr.io/nixvvk/ourdays:<version>-source` containing the exact Debian source packages, CPython tarball, PyPI source distributions, `pillow-heif` native codec tarballs, Our Days source, and licence notices from the same build. Each `-source` image is published before its runtime image and kept for as long as the runtime image can be downloaded, plus three years after it is retired.
 
 ### Place names
 
