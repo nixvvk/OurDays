@@ -363,6 +363,6 @@ A photo that has no capture date in its file and none from Photos fails at the a
 | `WeekendChecks` | `bash scripts/check-weekend.sh`, with `--service` for the real album | Sending a fictional weekend: library IDs, exclusions, pets, members, dates, locations, batch limit, repeat run |
 | `VideoJourney` | `album/.venv/bin/python scripts/check-videos.py` | Photos and videos of an invented Takeout to a real album: stop and resume, repeat, a smaller copy from a second library |
 | `ResumeChecks` | `python3 scripts/check-resume.py` | Interrupting a 1,001 file transfer, resuming, and replaying |
-| Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | Preview, saved archive switch, partial checks, immediate Stop and Resume after a failed drive check with synthetic files |
+| Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | Preview, connecting for videos only with saved people rules, saved archive switch, partial checks, immediate Stop and Resume after a failed drive check with synthetic files |
 | Demo run | `swift run OurDays --verify-demo` (debug build) | Wizard steps in the demo |
 | `album/test_import.py`, `demo/test_reconnect.py` | `python3 -m unittest` in `album/` and `demo/` | The album side of every request above |

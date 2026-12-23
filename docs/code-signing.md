@@ -17,11 +17,11 @@ A signature shows who published a program and that nobody changed it afterwards.
 
 | Download | Who will sign it | State |
 | --- | --- | --- |
-| Windows app, `OurDays.exe` | SignPath Foundation | We are preparing the application. The foundation decides whether it accepts the project. |
+| Windows app, `OurDays.exe` | Not decided | SignPath Foundation declined our first application on 23 December 2026: the project is not widely known yet. We may apply again. |
 | Mac app, `Our Days.app` | The maintainer, with an Apple Developer ID. Apple also checks the app. | The build is ready. The certificate is not there yet. |
 | The album service and its Docker image | Nobody. You build them from this source. | |
 
-For the Windows app we plan to use: free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Windows will then show "SignPath Foundation" as the publisher.
+For the Windows app we would like to use free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). The foundation asks for more public recognition first, and we can apply again later. Until then Windows warns about an unknown publisher. Compare the SHA-256 checksum on the release page with your download.
 
 ## How a Windows build is made
 
@@ -29,7 +29,7 @@ For the Windows app we plan to use: free code signing provided by [SignPath.io](
 2. The workflow [`windows-package.yml`](../.github/workflows/windows-package.yml) checks out that tag on a fresh machine of GitHub. It refuses when the tag and the version of the app differ.
 3. It runs the importer checks, builds one program, and checks its product name, company and version.
 4. [`package-windows.py`](../scripts/package-windows.py) makes the ZIP with the licence, the guide and Microsoft's notices, and writes its SHA-256 checksum. The run also records the exact commit.
-5. When signing is set up, the program from this run goes to SignPath, and a person approves the request. No build from a private computer is signed.
+5. When signing is set up, the program from this run goes to the signing service, and a person approves the request. No build from a private computer is signed.
 
 Only `OurDays.exe` is signed. It contains our code and the parts of Microsoft .NET that run it. It has no other third-party packages. [Third-party notices](../THIRD-PARTY-NOTICES.md#importers-and-television) say which parts of .NET are not open source.
 
@@ -55,4 +55,4 @@ The Windows app has no installer and does not change Windows settings. [Remove t
 
 ## Report a problem
 
-If a signed file looks wrong, or you think that a signature was misused, write to us [privately](../SECURITY.md). We look into it, and SignPath Foundation or Apple can cancel a certificate.
+If a signed file looks wrong, or you think that a signature was misused, write to us [privately](../SECURITY.md). We look into it, and whoever issued a certificate can cancel it.

@@ -120,6 +120,29 @@ struct WizardChecks {
         precondition(!wizard.allowed)
         wizard.reset()
         precondition(!wizard.videoConsent && !wizard.videoOnly)
+        // Somebody who sent photos before has saved rules for people. Videos only reads no people, so those cards are missing
+        // here. They must stop neither Connect nor sending: an address that cannot be right has to be refused aloud.
+        wizard.source = SourceLibrary(package: base.appendingPathComponent("Example.photoslibrary"))
+        wizard.policy.rules = ["first": .include, "second": .exclude]
+        wizard.policy.aliases = ["first": "member"]
+        wizard.policy.media = .videos
+        wizard.choosingMedia = true
+        await wizard.chooseMedia()
+        precondition(wizard.plan.paused && wizard.issues.isEmpty)
+        wizard.address = "not an address"
+        await wizard.connectAlbum()
+        precondition(wizard.message != nil && !wizard.connecting, "Connect did nothing and said nothing")
+        wizard.message = nil
+        wizard.album = try JSONDecoder().decode(AlbumInfo.self, from: new)
+        wizard.videoConsent = true
+        precondition(wizard.canAdvance && wizard.mapped)
+        precondition(wizard.policy.rules == ["first": .include, "second": .exclude])
+        // For photos the same missing cards still stop everything.
+        wizard.policy.media = .photos
+        wizard.album = nil
+        await wizard.connectAlbum()
+        precondition(wizard.message == nil && !wizard.canAdvance)
+        wizard.reset()
         print("Videos only bypasses the photo index and requires album support and confirmation")
     }
 

@@ -38,6 +38,8 @@ jobs:
           echo "$RUNNER_TEMP/python-$WANT/bin" >> "$GITHUB_PATH"
       - run: python3 -m pip install -r album/hosting/requirements.txt
       - run: swift run ImportChecks
+      - name: Walk through the wizard without its window
+        run: swift run --scratch-path .build/wizard -Xswiftc -DWIZARD_CHECKS OurDays
       - run: bash scripts/build-app.sh
       - run: bash scripts/test-app-signing.sh
       - run: python3 scripts/check-resume.py
