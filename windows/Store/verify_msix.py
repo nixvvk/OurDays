@@ -7,8 +7,8 @@ Run on Windows AFTER installing the test-signed MSIX package:
 
 Runs without modifying the app or windows/check_ui.py:
 1. Starts the installed packaged app with the existing real WPF window check against a live
-   loopback album service (all 5 steps, mid-import close, resume, repeat run) reading a photo
-   folder outside the package directory.
+   loopback album service (all 5 steps, mid-import close, offline demo in both languages with an
+   unfinished import on disk, resume, repeat run) reading a photo folder outside the package.
 2. Copies the saved ZIP-style state files into real %LOCALAPPDATA%\\OurDays, then re-runs the
    packaged app with --state-dir=%LOCALAPPDATA%\\OurDays to verify whether the MSIX app reads
    prior ZIP-version import history and sends 0 duplicate photos.
@@ -16,11 +16,12 @@ Runs without modifying the app or windows/check_ui.py:
    Takeout .zip archive outside the package directory while writing fresh state into
    %LOCALAPPDATA%\\OurDays, then reports whether Windows redirected writes into
    Packages\\<PFN>\\LocalCache\\Local\\OurDays or wrote directly to %LOCALAPPDATA%\\OurDays.
-4. Verifies Ukrainian High Contrast UI inside the installed MSIX package.
+4. Verifies Ukrainian UI (uk-UA) inside the installed MSIX package.
 """
 import argparse
 from contextlib import closing
 import datetime
+import hashlib
 import json
 import os
 import subprocess
@@ -84,8 +85,13 @@ class UploadGate:
     def __init__(self):
         self.hold_second = True
         self.uploads_seen = 0
+        self.requests_seen = 0
         self._lock = threading.Lock()
         self._release = threading.Event()
+
+    def record_request(self):
+        with self._lock:
+            self.requests_seen += 1
 
     def release(self):
         self.hold_second = False
@@ -110,7 +116,12 @@ def start_album(web, db_path):
     base_cls = server.RequestHandlerClass
 
     class GatedHandler(base_cls):
+        def do_GET(self):
+            gate.record_request()
+            return super().do_GET()
+
         def do_POST(self):
+            gate.record_request()
             if gate.should_hold(self.path):
                 gate.wait_hold()
                 self.close_connection = True
@@ -150,6 +161,16 @@ def list_tree(path):
     if not path.exists():
         return []
     return sorted(p.relative_to(path).as_posix() for p in path.rglob("*") if p.is_file())
+
+
+def snapshot_tree(path):
+    if not path.exists():
+        return {}
+    return {
+        p.relative_to(path).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(path.rglob("*"))
+        if p.is_file()
+    }
 
 
 def verify_installed_msix(exe, package_family_name):
@@ -195,6 +216,36 @@ def verify_installed_msix(exe, package_family_name):
                 root / "res-1.json",
             )
             gate1.release()
+
+            # Offline demo inside the installed MSIX package (English + Ukrainian) while the
+            # unfinished import is saved on disk: must walk both sources, contact no album, and
+            # leave both real LocalAppData\OurDays and package LocalCache untouched.
+            real_before_demo = snapshot_tree(real_ourdays_dir)
+            cache_before_demo = snapshot_tree(pkg_local_cache_dir)
+            requests_before_demo = gate1.requests_seen
+            for lang_tag, extra_args in (("en", []), ("uk", ["--uk"])):
+                demo_res = run_ui(
+                    exe,
+                    [
+                        "--url", url1,
+                        "--folder", str(folder),
+                        "--state-dir", str(real_ourdays_dir),
+                        "--mode", "demo",
+                        *extra_args,
+                    ],
+                    root / f"res-demo-{lang_tag}.json",
+                )
+                steps = demo_res.get("steps") or []
+                assert any(s.startswith("demo-export-") for s in steps) and any(
+                    s.startswith("demo-folder-") for s in steps
+                ), f"Expected both demo sources in steps ({lang_tag}): {steps}"
+                print(f"[MSIX probe] Offline --mode demo ({lang_tag}) passed: {', '.join(steps)}", flush=True)
+            assert snapshot_tree(real_ourdays_dir) == real_before_demo, "Demo modified real LocalAppData\\OurDays"
+            assert snapshot_tree(pkg_local_cache_dir) == cache_before_demo, "Demo modified package LocalCache\\Local\\OurDays"
+            assert gate1.requests_seen == requests_before_demo, (
+                f"Demo contacted album {gate1.requests_seen - requests_before_demo} time(s)"
+            )
+
             run_ui(
                 exe,
                 [

@@ -115,7 +115,10 @@ class PackageMsixTests(unittest.TestCase):
         self.assertIn("NotSigned", wf)
         self.assertIn("Remove-AppxPackage", wf)
         self.assertIn("PublishSingleFile=false", wf)
-        self.assertIn("$failedTests.Count -gt 0", wf)
+        self.assertIn("$overallResult -ceq 'FAIL'", wf)
+        self.assertIn("$name -cne 'Blocked executables'", wf)
+        self.assertIn("$requiredFailures.Count -gt 0", wf)
+        self.assertIn("https://learn.microsoft.com/en-us/windows/uwp/debug-test-perf/windows-desktop-bridge-app-tests", raw)
         # Never sends anything to Partner Center / Microsoft Store.
         self.assertNotRegex(wf, r"(?i)msstore\s+publish|storebroker|partnercenter")
 

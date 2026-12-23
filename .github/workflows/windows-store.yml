@@ -146,27 +146,36 @@ jobs:
               $wackRc = $LASTEXITCODE
               $PSNativeCommandUseErrorActionPreference = $true
               Write-Host "WACK exit code=$wackRc"
-              $failedTests = @()
-              if (Test-Path $wackReport) {
-                [xml]$xml = Get-Content $wackReport
-                Write-Host "WACK OVERALL_RESULT=$($xml.REPORT.OVERALL_RESULT)"
-                foreach ($t in $xml.SelectNodes('//TEST')) {
-                  $res = $t.SelectSingleNode('RESULT').InnerText.Trim()
-                  Write-Host "  WACK TEST [$res] $($t.NAME)"
-                  if ($res -ne 'PASS') {
-                    foreach ($m in $t.SelectNodes('.//MESSAGE')) {
-                      $txt = $m.GetAttribute('TEXT')
-                      if ($txt) { Write-Host "    -> $txt" }
-                    }
+              if (-not (Test-Path $wackReport)) {
+                throw "WACK did not produce report at $wackReport (exit code=$wackRc)"
+              }
+              $overallResult = ''
+              $requiredFailures = @()
+              [xml]$xml = Get-Content $wackReport
+              $overallResult = "$($xml.REPORT.OVERALL_RESULT)".Trim()
+              Write-Host "WACK OVERALL_RESULT=$overallResult"
+              foreach ($t in $xml.SelectNodes('//TEST')) {
+                $res = $t.SelectSingleNode('RESULT').InnerText.Trim()
+                $name = "$($t.NAME)".Trim()
+                Write-Host "  WACK TEST [$res] $name"
+                if ($res -ne 'PASS') {
+                  foreach ($m in $t.SelectNodes('.//MESSAGE')) {
+                    $txt = $m.GetAttribute('TEXT')
+                    if ($txt) { Write-Host "    -> $txt" }
                   }
-                  if ($res -eq 'FAIL') {
-                    $failedTests += $t.NAME
-                  }
+                }
+                # "Blocked executables" is in WACK's list of optional tests, which are informational
+                # only and do not decide Microsoft Store acceptance for full-trust desktop MSIX apps.
+                # Every line it reports is still printed above.
+                # https://learn.microsoft.com/en-us/windows/uwp/debug-test-perf/windows-desktop-bridge-app-tests
+                if ($res -eq 'FAIL' -and $name -cne 'Blocked executables') {
+                  $requiredFailures += $name
                 }
               }
               if ($wackRc -ne 0) { throw "WACK failed with exit code $wackRc" }
-              if ($failedTests.Count -gt 0) {
-                throw "WACK reported FAIL in test(s): $($failedTests -join ', ')"
+              if ($overallResult -ceq 'FAIL') { throw "WACK OVERALL_RESULT was FAIL" }
+              if ($requiredFailures.Count -gt 0) {
+                throw "WACK reported FAIL in required test(s): $($requiredFailures -join ', ')"
               }
             } else {
               Write-Host "Windows App Certification Kit (appcert.exe) is not installed on this GitHub runner."
