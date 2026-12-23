@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — Correct the names of a video later
+
+- "Videos to check" lists the videos in the album in which nobody is named, and those with names that an administrator chose by hand. Change the names there and press **Save names**. The video stays in its event.
+- **Correct names** does the same at a video in the results of a person.
+- A name from the import or from a face is corrected where it was made. A correction has no Undo, but it is in the change history.
+
 ## 2026-12-23 — Leave out the videos from WhatsApp
 
 - The previews of the Mac and the Windows app show **Where they came from**: how many videos have a file name from WhatsApp, and how many come from an app that is not known. Take out a tick, and those videos are not sent.

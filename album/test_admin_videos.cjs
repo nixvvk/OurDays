@@ -11,7 +11,8 @@ function page(lang,videos,last=null,few=0){
  const sent=[],said=[],asked=[];
  const answer={total:videos.length,offset:0,page:12,videos,last,few};
  const panel={hidden:true};
- const ctx={$:key=>({'#held-videos':box,'#admin-held':panel})[key],esc:s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'),
+ const document={addEventListener:(name,fn)=>{ctx.edit=fn},querySelector:()=>null};
+ const ctx={document,$:key=>({'#held-videos':box,'#admin-held':panel})[key],esc:s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'),
   clearTimeout(){},fmt:d=>d.slice(0,10),senderLabel:()=>'',toast:text=>said.push(text),heldRun:fn=>fn(),
   api:async(path,body)=>{if(body){sent.push([path,body]);return {ok:true,batch:'held-'+sent.length}}asked.push(path);return answer}};
  vm.createContext(ctx);vm.runInContext(fs.readFileSync('dist/'+script,'utf8')+';globalThis.HeldVideos=HeldVideos',ctx);
@@ -390,13 +391,58 @@ test('a video is added with the names the page shows, and a suggested name is on
 test('a video among the results of a person plays there, and loads nothing before that',()=>{
  for(const lang of ['en','uk']){
   const {ctx}=page(lang,[]);ctx.AlbumVideo={clock:()=>'0:08',spoken:()=>'8 s'};
-  const film=ctx.videoResult({thumb:'/a',play:'/play"',seconds:8},'2003 · Hill &lt;b&gt;');
+  const film=ctx.videoResult({photo:'upload-'+ID,thumb:'/a',play:'/play"',seconds:8},'2003 · Hill &lt;b&gt;');
   assert.match(film,/<video class="result-photo" controls playsinline preload="none" poster="\/a" src="\/play&quot;"/);
   assert.ok(film.includes(`<small>${lang==='uk'?'Відео':'Video'} 0:08 · 2003 · Hill &lt;b&gt;</small>`));
   assert.doesNotMatch(film,/<img|data-full|Teach|Навчити/);
-  assert.match(ctx.videoResult({thumb:'/a',play:'/p',seconds:8,fixIn:'videos'},'2003'),lang==='uk'?/<small>Виправте це ім’я в розділі «Навчити»/:/<small>Correct this name under Teach → Faces in videos/);
+  assert.ok(film.endsWith(`<button type="button" class="text-button" data-video-correct="${ID}">${lang==='uk'?'Виправити імена':'Correct names'}</button>`));
+  assert.match(ctx.videoResult({photo:'upload-'+ID,thumb:'/a',play:'/p',seconds:8,fixIn:'videos'},'2003'),lang==='uk'?/<small>Виправте це ім’я в розділі «Навчити»/:/<small>Correct this name under Teach → Faces in videos/);
   assert.match(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),/if\(p\.media==='video'\)return `<article>\$\{videoResult\(p,label\)\}/);
  }
+});
+// A video that is in the album: the names somebody chose can be changed, the others are only shown.
+const inAlbum=(more={})=>({id:ID,date:'2026-07-04T20:30:00',seconds:8,event:'Hill <b>',preview:'/p',play:'/v',unnamed:false,who:who({state:'read',named:['mum'],suggested:['dad'],chosen:['lia'],...more})});
+function edited(p){
+ // The place that a click finds, and what is drawn into it.
+ const place={dataset:{videoEdit:ID},querySelectorAll:()=>[]};
+ Object.defineProperty(place,'outerHTML',{set(html){p.editor=html}});
+ p.ctx.document.querySelector=()=>place;
+ return data=>{const button={dataset:data,closest:key=>key==='button'?button:place};Object.defineProperty(button,'outerHTML',{set(html){p.editor=html}});return p.ctx.edit({target:button})};
+}
+test('the names of a video in the album are corrected from the results of a person',async()=>{
+ const p=page('en',[]),click=edited(p),opened=[];p.ctx.Locale={member:id=>'<'+id+'>'};
+ p.answer={group:'album',total:1,offset:0,page:12,videos:[inAlbum()],members:FAMILY};
+ p.ctx.api=async(path,body)=>{(body?p.sent:p.asked).push(body?[path,body]:path);return p.answer};
+ p.box.contains=()=>false;p.ctx.recognition={detail:{id:'lia',view:'confirmed',offset:24}};p.ctx.loadResultPage=async(...all)=>opened.push(all.slice(1));
+ await click({videoCorrect:ID});
+ assert.equal(p.asked[0],'/api/admin/videos/names?video='+ID);
+ assert.deepEqual(chips(p.editor),[['lia',true,false,''],['mum',true,true,''],['dad',false,false,' · suggested name']],'a suggestion is not chosen here');
+ assert.match(p.editor,/data-video-save disabled/);assert.match(p.editor,/comes from the import or from a face/);
+ await click({videoName:'dad'});await click({videoName:'lia'});
+ assert.doesNotMatch(p.editor,/data-video-save disabled/);
+ await click({videoSave:''});
+ assert.deepEqual(JSON.parse(JSON.stringify(p.sent)),[['/api/admin/videos/names',{video:ID,members:['dad']}]]);
+ assert.deepEqual(opened,[['lia','confirmed',24]],'the same page of the results is read again');
+});
+for(const lang of ['en','uk'])test(lang+' videos without names in the album have a list of their own',async()=>{
+ const p=page(lang,[]);p.ctx.Locale={member:id=>'<'+id+'>'};
+ await p.ctx.HeldVideos.load();assert.equal(p.box.hidden,true);
+ p.answer={...p.answer,groups:{none:0,outside:0,album:2,hand:1},total:0,videos:[]};
+ const listed={group:'album',total:2,offset:0,page:12,members:FAMILY,videos:[{...inAlbum({named:[],suggested:[],chosen:[]}),unnamed:true}]};
+ p.ctx.api=async path=>{p.asked.push(path);return path.includes('/names')?listed:p.answer};
+ await p.ctx.HeldVideos.load();
+ assert.equal(p.box.hidden,false,'also when nothing waits');assert.match(p.box.innerHTML,/data-group="album"/);
+ await press(p.box,{group:'album'});
+ assert.equal(p.asked.at(-1),'/api/admin/videos/names?group=album&offset=0');
+ assert.match(p.box.innerHTML,lang==='uk'?/В альбомі без імен \(2\)/:/In the album without names \(2\)/);
+ assert.match(p.box.innerHTML,/Hill &lt;b>/);assert.equal(chips(p.box.innerHTML).length,3);
+ assert.doesNotMatch(p.box.innerHTML,/data-group-tick|data-video-dismiss|undefined|null/,'nothing there takes a video out of the album');
+ if(lang==='uk')assert.doesNotMatch(p.box.innerHTML.replace(/Hill &lt;b>/,'').replace(/<[^>]*>/g,' ').replace(/lia|mum|dad/gi,''),/[A-Za-z]{3}/,'no English is left');
+ listed.group='hand';listed.total=1;listed.videos=[{...inAlbum({named:[],suggested:[],chosen:['mum']}),unnamed:false}];
+ await press(p.box,{group:'hand'});
+ assert.equal(p.asked.at(-1),'/api/admin/videos/names?group=hand&offset=0');
+ assert.match(p.box.innerHTML,lang==='uk'?/В альбомі з іменами, вибраними вручну \(1\)/:/In the album with names chosen by hand \(1\)/);
+ assert.deepEqual(chips(p.box.innerHTML).filter(c=>c[1]).map(c=>c[0]),['mum']);
 });
 for(const lang of ['en','uk'])test(lang+' "Is everything ready?" gives the reason of the apps, and off is a choice with one next step',()=>{
  const uk=lang==='uk',reason='This album needs FFmpeg to take videos. See the setup page.',list={children:[]},section={};

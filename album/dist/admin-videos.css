@@ -12,6 +12,10 @@
 .held-video-people .held-video-name{flex:0 0 auto;min-height:40px;padding:8px 14px;border:1px solid var(--line-advance);border-radius:20px;background:var(--surface);color:var(--ink);font-size:14px;overflow-wrap:anywhere}
 .held-video-people .held-video-name[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--ink-on-dark)}
 .held-video-people .held-video-name:disabled{opacity:.75;cursor:default}
+.held-video-edit{display:grid;gap:8px}
+#people-work .held-video-edit .held-video-name:disabled{opacity:.75}
+.admin-page .held-video-edit [data-video-save]:disabled{opacity:.5;cursor:default}
+.result-photos article:has(.held-video-edit){grid-column:1/-1;max-width:480px}
 .held-small-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin:12px 0}
 .held-small{min-width:0;display:grid;align-content:start;gap:2px;padding:6px;border:2px solid var(--line);border-radius:12px;background:var(--surface)}
 .held-small.picked{border-color:var(--green-select);background:var(--tint-picked)}

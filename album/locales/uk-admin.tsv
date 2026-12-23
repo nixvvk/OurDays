@@ -1816,7 +1816,16 @@ suggested name	підказка
 Who is in this video?	Хто на цьому відео?
 More names	Більше імен
 Add to album	Додати до альбому
-You chose this name in “Videos to check”.	Це ім’я ви вибрали у «Відео для перевірки».
+You chose this name by hand.	Це ім’я вибрано вручну.
+In the album without names	В альбомі без імен
+In the album with names chosen by hand	В альбомі з іменами, вибраними вручну
+You or another administrator chose names for these videos. A correction changes only the names: the video stays in its event.	Імена для цих відео вибрали ви або інший адміністратор. Виправлення змінює лише імена: відео залишається у своїй події.
+A name that cannot be pressed comes from the import or from a face. Correct it there.	Ім’я, яке не натискається, походить з імпорту або з обличчя. Виправте його там.
+Save names	Зберегти імена
+Names saved.	Імена збережено.
+Correct names	Виправити імена
+Corrected video names	Виправлено імена у відео
+The family sees these videos, but nobody is named in them. A name changes nothing else: the video stays in its event.	Родина бачить ці відео, але на них нікого не названо. Ім’я більше нічого не змінює: відео залишається у своїй події.
 Only the faces of one video. 	Лише обличчя з одного відео. 
 Show all videos	Показати всі відео
 Back to Videos to check	Назад до відео для перевірки
