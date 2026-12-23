@@ -1,0 +1,58 @@
+# Runs the documented nginx, Caddy, and dedicated headless Linux account steps from
+# docs/parts/album-service.md on a clean Ubuntu runner with made-up photos only.
+name: Proxy and headless Linux check
+
+on:
+  pull_request:
+    paths:
+      - 'docs/parts/album-service.md'
+      - 'album/home_album.py'
+      - 'album/hosting/shared_edits.py'
+      - 'album/hosting/admin_cookies.py'
+      - 'scripts/home_service/native.py'
+      - 'scripts/check-proxy-and-headless.py'
+      - 'scripts/test_check_proxy_and_headless.py'
+      - '.github/workflows/proxy-and-headless.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'docs/parts/album-service.md'
+      - 'album/home_album.py'
+      - 'album/hosting/shared_edits.py'
+      - 'album/hosting/admin_cookies.py'
+      - 'scripts/home_service/native.py'
+      - 'scripts/check-proxy-and-headless.py'
+      - 'scripts/test_check_proxy_and_headless.py'
+      - '.github/workflows/proxy-and-headless.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proxy-headless-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proxy-and-headless:
+    name: nginx, Caddy and headless Linux account
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install nginx, Caddy and python3-venv
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nginx caddy python3-venv
+          sudo systemctl stop nginx caddy || true
+      - name: Prepare album Python environment and unit-test doc extraction
+        run: |
+          python3 -B scripts/test_check_proxy_and_headless.py
+          /usr/bin/python3 -m venv /tmp/ourdays-proxy-venv
+          /tmp/ourdays-proxy-venv/bin/pip install -r album/hosting/requirements.txt
+      - name: Run documented nginx and Caddy examples in front of a real album
+        run: sudo /tmp/ourdays-proxy-venv/bin/python -B scripts/check-proxy-and-headless.py --proxies
+      - name: Follow the dedicated headless Linux account steps with --boot
+        run: sudo /usr/bin/python3 -B scripts/check-proxy-and-headless.py --headless

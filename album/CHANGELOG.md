@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The examples for an own web server run on a clean Linux computer
+
+- **What:** A check on GitHub takes the nginx and Caddy examples out of the docs page and runs them in front of a real album with invented photos. It also follows the steps for a Linux account without a desktop.
+- **Why:** Nobody had run these instructions, and a wrong line could let people outside the home in (GitHub issues 298 and 299).
+- **Checked:** With both web servers: pages, sign-in, a photo of 7 MB, and an address outside the home is refused, also with a false forwarding header. The album without a desktop answers again after its service restarted. The examples needed no change. **Not checked:** a restart of the whole computer, the firewall rules, IPv6, and other versions of nginx and Caddy.
+- **Requested by:** owner. **Done by:** od-geminy, reviewed by Claude.
+- **Deployed:** docs and checks only.
+
 ## 2026-12-23 — Two albums on one computer keep their own sign-in
 
 - **What:** Each album has a sign-in cookie with its own name, so signing in to one no longer signs the other out. The old name is still sent, because the Windows app of Preview 4.4 knows only that one. The docs have examples for nginx and Caddy in front of the album, firewall rules, and the steps for a Linux account without a desktop.
