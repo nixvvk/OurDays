@@ -163,4 +163,10 @@ Commands that clean up Docker, such as `docker volume prune -a` or "Clean / Purg
 | The backup folder cannot be written | On Linux: `sudo chown 1000` on that folder. In Docker Desktop: share the folder in its settings. |
 | You forgot the password | `docker compose exec album python home_album.py add-admin NAME --folder /data/album` sets a new one. |
 
+## Licences and source code
+
+Our Days is MIT-licensed; the Docker image also contains Debian, Python, FFmpeg (GPL), Tesseract (Apache-2.0), Pillow (MIT-CMU and FreeType), and `pillow-heif` (BSD-3-Clause wrapper with LGPLv3 `libheif`/`libde265` and GPL-2.0-or-later `libx265`). Inside the image, you can read `/opt/ourdays/LICENSE`, `/opt/ourdays/THIRD-PARTY-NOTICES.md`, `/usr/share/common-licenses/`, `/usr/share/doc/*/copyright`, and the `.dist-info/licenses/` directories under `/usr/local/lib/python3.12/site-packages/`. See [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) for the full list.
+
+When ready-made images are published on GitHub Container Registry (`ghcr.io/nixvvk/ourdays:<version>`), each tag has a matching companion source image at `ghcr.io/nixvvk/ourdays:<version>-source` containing the exact matching source code and licence notices. Keep each `<version>-source` image available for as long as the matching runtime image can be downloaded, and for three years after the runtime image is retired.
+
 Related: [commands](../reference/commands.md#albumcontainerpy-dockerfile-and-composeyaml), [set up without Docker](../../album/SETUP.md), [backup and restore](../flows/backup-and-restore.md), [first import](../flows/import.md).
