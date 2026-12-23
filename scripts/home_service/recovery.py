@@ -286,13 +286,13 @@ def can_clone(folder, media):
     return False
 
 
-def copy_and_hash(src, dst):
+def copy_and_hash(src, dst, keep=os.name == "nt"):
     hasher = hashlib.sha256()
     with open_regular(src) as reader, dst.open("wb") as writer:
         while chunk := reader.read(1048576):
             hasher.update(chunk)
             writer.write(chunk)
-        if os.name == "nt":
+        if keep:                    # Windows has no `sync` for everything, so there each file is written out at once
             writer.flush()
             os.fsync(writer.fileno())
     shutil.copystat(src, dst, follow_symlinks=False)
@@ -300,15 +300,26 @@ def copy_and_hash(src, dst):
 
 
 def copy_verified(src, dst):
-    expected = copy_and_hash(src, dst)
+    expected = copy_and_hash(src, dst, keep=True)
     if digest(dst) != expected:
         raise RuntimeError("Rollback copy failed verification")
 
 
-def to_disk():
-    """Everything written so far has to survive a power cut. Windows has no such call: see copy_and_hash."""
-    if hasattr(os, "sync"):
+def to_disk(target=None):
+    """What was written so far has to survive a power cut. With a target only that folder counts: its large files were
+    written before, and `copy_verified` wrote the rest. Writing everything takes minutes on a slow disk, because each
+    of many thousand files has moved."""
+    if os.name == "nt":
+        return
+    if target is None:
         os.sync()
+        return
+    for folder in [*(path for path, _, _ in os.walk(target)), target.parent, target.parent.parent]:
+        opened = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(opened)
+        finally:
+            os.close(opened)
 
 
 def measure(folder):

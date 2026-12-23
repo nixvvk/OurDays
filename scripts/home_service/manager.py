@@ -300,7 +300,8 @@ class Manager:
                 cutoff.keep_linked(scratch, linked)
                 copy = recovery.measure(scratch / "before")
                 recovery.say("Paused · Writing the copy to the disk / Пауза · Запис копії на диск")
-                recovery.to_disk()
+                # Files that share their blocks with the album are not complete on the disk when their folder is.
+                recovery.to_disk(None if recovery.can_clone(self.folder, media) else scratch / "before")
                 # From here on the album itself may be changed, and the copy is what counts.
                 self.note("testing", copy=copy)
                 shutil.rmtree(scratch / "media-cache", ignore_errors=True)

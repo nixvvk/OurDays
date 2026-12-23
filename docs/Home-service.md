@@ -109,6 +109,8 @@ The command prints the phase, file counts, bytes, elapsed time and the duration 
 
 ### When nginx fronts the album
 
+Before the new version starts, the update waits until the copy is really on the disk, so that a power cut cannot damage it. On a slow disk with tens of thousands of photos the pause can take a minute or two.
+
 The local proxy backend returns **503** and `Retry-After: 10` during the stopped copy and while testing a staged release. There can be gaps between listeners, including during startup or recovery. The album cannot answer while no process owns the port. To cover those gaps as well, add these directives to the **existing album proxy location** and add the named location next to it in the same dedicated server block. Keep all existing access restrictions, forwarded headers, TLS settings and upload limits. Do not retry writes automatically.
 
 ```nginx
@@ -142,7 +144,7 @@ If the service answers but a background job failed, `status` and `check-install.
 
 ## When something goes wrong
 
-**The album does not open after a power cut during an update,** or after the window of an update was closed on Windows. The browser then shows nothing at all. Run this in the folder from which you updated:
+**The album does not open after a power cut during an update,** or after the window of an update was closed on Windows. The browser then cannot reach the album or shows `Album maintenance`. Run this in the folder from which you updated:
 
 ```sh
 python3 scripts/album-service.py recover
