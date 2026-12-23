@@ -20,8 +20,13 @@ The album copies its photos and its database into a folder the family chooses, o
 ## Before you start
 
 - A folder on a disk that is not the album's own disk, or a network folder that the album computer has connected. Only the family may be able to open it.
-- The album runs from `home_album.py`, or from a managed server. A managed server needs `OURDAYS_BACKUP_FAMILY` set (see [settings](../reference/settings.md#environment-variables)), or a new backup cannot complete.
+- The album runs from `home_album.py`, `scripts/album-service.py`, Docker, or a custom web-server setup (`album/hosting/README.md`). A custom web-server setup needs `OURDAYS_BACKUP_FAMILY` set (see [settings](../reference/settings.md#environment-variables)), or a new backup cannot complete.
 - For the rehearsal: the same revision of the code and the setup Python of [setup](setup.md) on the second computer, and an empty private scratch folder outside the backup with room for the whole archive.
+
+### If the album computer has only one disk
+
+- **Use an external drive or another computer:** plug in a separate USB/external drive, or mount a private shared folder on another computer or NAS on your home network, and choose that folder in **Admin → Backup** (or `--backup-folder` during install).
+- **What is lost on a single disk:** Our Days lets you save a backup folder on the album's own disk, but warns you in **Admin → Backup** and during `album-service.py install`. A same-disk copy protects against accidental deletion or a bad edit, **not** against a disk failure or a broken computer — if that disk fails, both the album and its backup are lost. Keep your original photo libraries until you have a tested backup on a separate disk or computer.
 
 ## What a backup holds and leaves out
 

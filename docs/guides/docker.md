@@ -18,7 +18,7 @@ Docker is one of three ways to run the album. Choose it when Docker is already p
 |---|---|
 | **Works on** | Docker on Linux, and Docker Desktop on a Mac or a Windows PC, with an Intel, AMD or ARM processor of 64 bits. |
 | **Tried by our checks** | Linux on Intel and ARM, at every change of these files. Docker Desktop has not been tried yet: [tell us how it goes](../../album/SETUP.md#tell-us-how-it-went). |
-| **You need** | Docker with Compose (`docker compose version` shows 2.24 or newer), Git, and about 5 GB of free disk for the program and its models. Your photos come on top. |
+| **You need** | Docker with Compose (`docker compose version` shows 2.24 or newer), Git, and about 5 GB of free disk for the program and its models (FFmpeg and Tesseract are already inside the image). Your photos come on top. For non-Docker requirements see [What you need](../../album/SETUP.md#what-you-need). |
 | **Downloads** | About 1 GB in all for the first start: some 220 MB for the program itself, then 800 MB of models and their packages. Read [what the models are and their licences](../../album/SETUP.md#what-setup-downloads) first. In Docker the album does not start without them, because they check every photo for private pictures and documents. |
 
 ```mermaid
@@ -99,7 +99,7 @@ The photos live in a volume of Docker, not in a folder you can see. So a backup 
 
    Six numbers mean that this backup can be restored. The check needs free space for a second copy of the album.
 
-In a container, two folders of one disk can look like two disks. The album says so on the admin page. Make sure yourself that the folder is on another disk.
+In a container, two folders of one disk can look like two disks. The album says so on the admin page. Make sure yourself that the folder is on another disk (for a computer with only one disk, see [single-disk backup advice](../flows/backup-and-restore.md#if-the-album-computer-has-only-one-disk)).
 
 ## 4. Update
 
