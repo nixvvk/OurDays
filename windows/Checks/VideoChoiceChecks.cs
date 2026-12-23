@@ -140,6 +140,18 @@ static class VideoChoiceChecks
         Check(Chosen(VideoChoice.Make(photos, videos, Movies, longOnes: true).Review) == "ivy long plain tenminutes", "long ones when chosen");
         Check(photos.WithUpdatedAlbum(album).Rules.ContainsKey("Oak"), "the labels stay after a new member");
 
+        // No video is left out in silence, and none is called long when its length is not known.
+        File.WriteAllText(Path.Combine(export, "broken.mov"), "no film");
+        Video(export, "unclear.mov");
+        File.WriteAllText(Path.Combine(export, "unclear.mov.json"), "no details");
+        File.WriteAllBytes(Path.Combine(export, "empty.mov"), []);
+        var more = Library.Scan(export, takeout: true, videos: true);
+        choice = VideoChoice.Make(photos, more, Movies, longOnes: false);
+        Check(choice is { Long: 1, NoLength: 1 } && choice.Review.UnclearDetails == 1 && more.EmptyVideos == 1 && Chosen(choice.Review) == "ivy plain tenminutes",
+            $"each reason is counted, got {choice.Long}, {choice.NoLength}, {choice.Review.UnclearDetails}, {more.EmptyVideos}: {Chosen(choice.Review)}");
+        choice = VideoChoice.Make(photos, more, Movies, longOnes: true);
+        Check(choice is { Long: 0, NoLength: 0 } && Chosen(choice.Review) == "broken ivy long plain tenminutes", "with the long ones it is sent, and the album looks at it");
+
         photos.SetMinimum(2);
         Check(!VideoChoice.Allowed(photos), "an album that cannot count people gets no videos with at least two");
         photos.SetMinimum(1);

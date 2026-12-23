@@ -51,6 +51,6 @@ func counts(_ value: TransferProgress) -> [String: Int] {
     ["added": value.added, "already": value.already, "waiting": value.waiting, "failed": value.failed, "unavailable": value.unavailable]
 }
 let after = try store.load()
-let answer: [String: Any] = ["photos": counts(counted), "all": counts(result), "found": files.clips.count, "known": preview.known,
+let answer: [String: Any] = ["photos": counts(counted), "all": counts(result), "found": files.clips.count, "withoutDetails": files.withoutDetails, "known": preview.known,
                              "sent": preview.ready.count, "exported": exported, "receipts": after.videoResults?.count ?? 0]
 print(String(decoding: try JSONSerialization.data(withJSONObject: answer, options: [.sortedKeys]), as: UTF8.self))
