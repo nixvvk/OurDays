@@ -1109,6 +1109,8 @@ The `audit` object has `state` (none, running, insufficient, passed or paused), 
 
 An administrator gets `revision` and `people`. Each member has `member`, `name`, `controls`, `audit`, `enabled`, `paused`, `total`, `recent` and `nextOffset`. The first 50 visible system names appear newest first. For later pages, send `member` and `offset` set to the returned `nextOffset` together. The same envelope then contains only that member. Stop at `nextOffset: null` and refresh after edits. Keep face ids as strings.
 
+`enabled` is true when the blind check or the exam on library names allows this person's names. `paused` is true when either of them stopped after a wrong name. `canTurnOn` says whether the toggle accepts `enabled: true`. `library` has `state` (none, insufficient, passed, paused or off), `allowed` (the last exam that counted allows new names) and `exam` with the counts of the current index, or null: `checked`, `wrong`, `upper`, `strangers`, `mistaken`, `strangerUpper`, `enough` and `passed`.
+
 #### POST /api/admin/people/auto-name/audit
 
 Send `member`, `revision` and a unique `retry` key on each write. Reuse the key when retrying the same request. After a pause or inconclusive check, `audit.remaining` counts fresh candidates. A new check requires enough unused pictures for the whole sample. Earlier answers stay separate. Optional boolean `applyAfter` defaults to false. True gives advance permission for this draw only. The final page applies that name to the eligible checked population only on a pass (at least 100 definite answers, zero errors and an upper error bound of at most 1%). Sending `enabled: false` to the toggle endpoint withdraws consent.
@@ -1123,7 +1125,7 @@ Add `answers` in page order with one string `face` and one `answer` per item. An
 
 #### POST /api/admin/people/auto-name/toggle
 
-Add the boolean `enabled`. Enabling requires a passed check for the current rule and person. Family views include automatic names only while this exact person and rule have an enabled, passed check. Switching off, pausing or losing permission retains the assignments for administrator review and removes them from subsequent family responses.
+Add the boolean `enabled`. It covers the blind check and the exam on library names together. Enabling requires a passed check for the current rule and person, or a passed exam. Family views include automatic names only while this exact person and rule have an enabled, passed check. Switching off, pausing or losing permission retains the assignments for administrator review and removes them from subsequent family responses.
 
 #### POST /api/admin/people/auto-name/remove
 

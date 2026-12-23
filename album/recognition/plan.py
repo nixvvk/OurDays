@@ -122,10 +122,12 @@ def plan(data, readings, dimensions=None, *, links=None):
     # A wider gap can support a review suggestion at a lower similarity.
     # This never relaxes the original gate for eligibility below.
     wide = Rule(*rule['wideReview'], limits.review) if version == 2 and 'wideReview' in rule else None
-    personal, agreement = {}, {}
+    personal, agreement, exams = {}, {}, {}
     if version == 2 and rule.get('calibrate'):
         from .calibration import calibrate
+        from .library_exam import examine, sure
         personal, agreement = calibrate(photos, faces, labels, known, limits)
+        exams = examine(photos, faces, labels, known, limits)
 
     def decision(key):
         ranked = ranks.get(key, [])
@@ -204,6 +206,9 @@ def plan(data, readings, dimensions=None, *, links=None):
                         eligible = top
                 rows[-1].update(index=key[1], usable=bool(face['usable']), saved=linked.get(key),
                                 reference=key in references,eligible=eligible)
+                # The exam tests the fixed limits, so its permission needs them too. Tuned ones can only add to them.
+                if eligible and exams and sure(ranking, limits):
+                    rows[-1]['sure'] = eligible
         if not photo['named']:
             classification[p] = ('sure' if state == 2 else 'confirm' if state else
                                  'no_family' if keys else 'no_people')
@@ -231,6 +236,8 @@ def plan(data, readings, dimensions=None, *, links=None):
                                automatic='off', record=None)
         if member in agreement:
             summary[member]['agreement'] = agreement[member]
+        if member in exams:
+            summary[member]['exam'] = exams[member]
     # No automatic publication until the household has chosen the audit rule.
     result = dict(interface=version, rule=rule['version'], faces=rows, cards=questions, unknown=recurring,
                 names=[], groups=classification, people=summary)

@@ -5,16 +5,18 @@ import re
 import sqlite3
 
 if __package__:
-    from . import face_audit as audit, face_candidates as candidates, shared_edits as edits
+    from . import face_audit as audit, face_candidates as candidates, library_names, shared_edits as edits
 else:
-    import face_audit as audit, face_candidates as candidates, shared_edits as edits
+    import face_audit as audit, face_candidates as candidates, library_names, shared_edits as edits
 
 
-def checkpoint(db, generation, rules, pools):
+def checkpoint(db, generation, rules, pools, exams=None):
     generation(db)
+    for m,result in (exams or {}).items():
+        library_names.record(db,m,rules,result)
     enabled = db.execute('SELECT member,rule FROM person_audit WHERE enabled!=0').fetchall()
     db.executemany('UPDATE person_audit SET enabled=0 WHERE member=? AND rule=?',
-                   ((m,r) for m,r in enabled if rules.get(m)!=r))
+                   ((m,r) for m,r in enabled if rules.get(m)!=r and r!=library_names.RULE))
     for m,rule in rules.items():
         # A fixed blind sample cannot silently swap out a missing example.
         # Keep answers for the history and allow a fresh attempt on new data.
@@ -40,10 +42,16 @@ def checkpoint(db, generation, rules, pools):
 def prepare(store, generation):
     with closing(store.connect()) as db, closing(read_index(generation.path)) as index:
         rules,pools = candidates.inventory(index,db)
+        exams = read_exams(index)
     def publish(db):
-        checkpoint(db,generation,rules,pools)
+        checkpoint(db,generation,rules,pools,exams)
     publish.before_write = generation.before_write
     return publish
+
+
+def read_exams(index):
+    summary = json.loads(index.execute('SELECT data FROM summary').fetchone()[0])
+    return {m:stats['exam'] for m,stats in summary.items() if stats.get('exam')}
 
 
 def read_index(path):
@@ -106,6 +114,7 @@ def request(admin, action, member, payload=None, *, offset=0):
             raise FileExistsError
         with closing(read_index(people.path)) as index:
             rules,pools = candidates.inventory(index,db)
+            exams = read_exams(index)
             version = candidates.digest([start,active,rules])
             private = {p for p, in db.execute("SELECT photo FROM review_items WHERE kind='sensitive' AND state='open'")}
 
@@ -145,10 +154,14 @@ def request(admin, action, member, payload=None, *, offset=0):
                         if offset <= total < offset+50:
                             recent.append(item(i,p))
                         total += 1
+                    learned = library_names.row(db,m)
                     rows.append(dict(member=m,name=profile['name'][language],controls=controls,
                                      total=total,nextOffset=offset+50 if total>offset+50 else None,
-                                     enabled=audit.enabled(db,m,rules.get(m,'')),
-                                     paused=info['state']=='paused',audit=info,recent=recent))
+                                     enabled=audit.enabled(db,m,rules.get(m,'')) or bool(learned and learned['enabled']),
+                                     paused='paused' in (info['state'],learned and learned['state']),audit=info,recent=recent,
+                                     canTurnOn=audit.qualified(db,m,rules.get(m,'')) or library_names.can_start(db,m),
+                                     library=dict(exam=exams.get(m),state=learned['state'] if learned else 'none',
+                                                  allowed=bool(learned and learned['allowed']))))
                 return dict(revision=version,people=rows)
 
             rule = rules.get(member,'')

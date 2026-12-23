@@ -107,7 +107,7 @@ class HeldNames(Base):
         with opened(admin.store.db) as db:
             self.assertEqual(held_names.marked(db), {key: {'ben'}})
         row = next(p for p in people_input.snapshot(admin).data['photos'] if p['photo'] == key)
-        self.assertEqual((row['named'], row['names']), (True, []))
+        self.assertEqual((row['named'], row['names'], row['suggested']), (True, ['anna', 'ben'], True))
         self.assertEqual(len(admin.album_index()[key][1]['people']), 2)
         # The way back forgets the mark too: the next time a person may give the same name.
         self.assertEqual(self.request('/api/admin/held/undo', dict(batch=added['batch']))[1]['taken'], 1)
@@ -116,7 +116,7 @@ class HeldNames(Base):
                                                                                    differentPhoto=True)]))[0], 200)
         self.assertIsNone(self.mark(photo))
         row = next(p for p in people_input.snapshot(admin).data['photos'] if p['photo'] == key)
-        self.assertEqual(row['names'], ['ben'])
+        self.assertEqual((row['names'], 'suggested' in row), (['ben'], False))
 
     def test_one_photo_added_alone_is_marked_as_well(self):
         photo = self.ready()[0]

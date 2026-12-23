@@ -11,8 +11,9 @@ import time
 from contextlib import closing
 
 try:
-    from . import stills, video_names, video_people
+    from . import library_names, stills, video_names, video_people
 except ImportError:
+    import library_names
     import stills
     import video_names
     import video_people
@@ -279,7 +280,7 @@ def not_this(admin, member, body, stamp):
         db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
                    (stamp, 'results-not', photo, '', member, actor))
         paused = any(state == 'paused' for _, state, _ in after['audit']) and not any(state == 'paused' for _, state, _ in before['audit'])
-        audit = next(({'state': s, 'enabled': bool(e)} for r, s, e in after['audit'] if not r.startswith('previous:')), None)
+        audit = next(({'state': s, 'enabled': bool(e)} for r, s, e in sorted(after['audit'], key=lambda r: r[0] == library_names.RULE) if not r.startswith('previous:')), None)
     admin.cache_key = None
     admin.people.queue_key = None
     return dict(removed=1, batch=token, paused=paused, audit=audit)
@@ -314,6 +315,8 @@ def undo(admin, body, stamp):
         db.executemany('UPDATE person_system SET control=? WHERE face=?', [(c, f) for f, _, c in before['system']])
         db.executemany('UPDATE person_audit SET state=?,enabled=? WHERE member=? AND rule=?',
                        [(s, e, member, r) for r, s, e in before['audit']])
+        if library_names.RULE not in {r for r, _, _ in before['audit']}:
+            db.execute('DELETE FROM person_audit WHERE member=? AND rule=?', (member, library_names.RULE))
         db.execute('DELETE FROM recognition_undo WHERE batch=?', (token,))
         db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
                    (stamp, 'results-undo', '', '', member, getattr(admin.actor, 'name', '') or ''))

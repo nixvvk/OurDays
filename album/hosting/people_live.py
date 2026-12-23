@@ -191,8 +191,9 @@ def reconcile_erased_faces(people):
                         if 'proposal' in tables:
                             idx.execute('DELETE FROM proposal WHERE face NOT IN (SELECT id FROM face)')
                     for m in stale_members:
-                        if 'proposal' in tables:
-                            idx.execute('DELETE FROM proposal WHERE member=?', (m,))
+                        for tbl in ('proposal', 'sure'):
+                            if tbl in tables:
+                                idx.execute(f'DELETE FROM {tbl} WHERE member=?', (m,))
                         if 'summary' in tables:
                             idx.execute('UPDATE summary SET data=json_remove(data,?)', ('$.' + json.dumps(m),))
                     if is_modern and (stale_faces or stale_members) and 'snapshot' in tables:
@@ -297,10 +298,10 @@ class Live:
             self.checked_imports = mark
             return False
         if __package__:
-            from . import face_audit, auto_name
+            from . import face_audit, auto_name, library_names
             from .shared_edits import before_birth
         else:
-            import face_audit, auto_name
+            import face_audit, auto_name, library_names
             from shared_edits import before_birth
         family = self.admin.store.site_settings()['members']
         members = {m['id'] for m in family if m.get('kind') != 'pet'}
@@ -350,6 +351,9 @@ class Live:
                 choices[photo] = row[0]
                 if len(choices)>=12:
                     break
+            learned = {p:v for p,v in library_names.choose(db,index,pending,self.admin.store,birthdays,rules,
+                                                           12-len(choices)).items() if p not in choices}
+            choices.update((p,stamp) for p,(stamp,_) in learned.items())
         if not choices:
             self.checked_imports = mark
             return False
@@ -371,6 +375,8 @@ class Live:
                 # Keep the name as a reversible overlay. Do not copy it to
                 # library tags where rejecting or forgetting it would fail.
                 uploads._place_held(con,events,ident,[],'',False,'',recognized=ident)
+                if key in learned:
+                    library_names.give(con,key,learned[key][1])
                 count += 1
         if count:
             self.admin.held_cache = None

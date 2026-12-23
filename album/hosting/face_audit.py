@@ -5,8 +5,10 @@ import secrets
 import time
 
 try:
+    from . import library_names
     from .filter_audit import bound
 except ImportError:
+    import library_names
     from filter_audit import bound
 
 TARGET = .01
@@ -47,17 +49,21 @@ def eligible_age(photo, born, verified):
     return age >= 16 or (age >= 0 and any(abs(day.year-y) <= 2 for y in verified))
 
 
-def visible_assignments(db, events, confirmations):
-    """Check permission and current dates each time a family view is built, for photos and for videos."""
+def visible_assignments(db, events, confirmations, settings=None):
+    """Check permission and current dates each time a family view is built, for photos and for videos.
+
+    settings: reads the family's names. Then a dated library name also proves a year, for names the exam allowed."""
     try:
         from . import video_people
     except ImportError:
         import video_people
-    assigned = db.execute("""SELECT s.photo,s.member FROM person_system s
+    rows = db.execute("""SELECT s.photo,s.member,s.rule FROM person_system s
         JOIN person_audit a ON a.member=s.member AND a.rule=s.rule
         WHERE a.state='passed' AND a.enabled=1 AND NOT EXISTS(
         SELECT 1 FROM person_choice c WHERE c.face=s.face OR (c.photo=s.photo AND c.member=s.member))
         AND NOT EXISTS(SELECT 1 FROM person_exclusion e WHERE e.photo=s.photo AND e.member=s.member)""").fetchall()
+    assigned = [(photo, member) for photo, member, _ in rows]
+    learned = {(photo, member) for photo, member, rule in rows if rule == library_names.RULE}
     films = video_people.origins(db)
     assigned += [key for key, sure in films.items() if not sure]
     confirmations = [*confirmations, *(key for key, sure in films.items() if sure)]
@@ -83,8 +89,14 @@ def visible_assignments(db, events, confirmations):
             continue
         if day.isoformat() >= births.get(member, ''):
             verified.setdefault(member, set()).add(day.year)
-    return [(key, m) for key, m in assigned if key in photos and
-            eligible_age(photos[key], births.get(m), verified.get(m, ()))]
+    fits = {(key, m) for key, m in assigned if key in photos and
+            eligible_age(photos[key], births.get(m), verified.get(m, ()))}
+    late = [(key, m) for key, m in learned - fits if key in photos] if settings else []
+    if late:
+        years = library_names.label_years(db, events, settings(db), births)
+        fits.update((key, m) for key, m in late if
+                    eligible_age(photos[key], births.get(m), {*verified.get(m, ()), *years.get(m, ())}))
+    return [pair for pair in assigned if pair in fits]
 
 
 def required(total):
@@ -195,6 +207,9 @@ def check(db, member, rule, answers, *, visible=None):
     # refusal immediately, without ending the fixed blind sample early.
     for (i,p),(_,answer) in zip(items,answers):
         if answer == 'no':
+            if db.execute('SELECT 1 FROM person_system WHERE face=? AND photo=? AND member=? AND rule=?',
+                          (i,p,member,library_names.RULE)).fetchone():
+                library_names.stop(db,member,'paused')
             if db.execute('DELETE FROM person_system WHERE face=? AND photo=? AND member=?',(i,p,member)).rowcount:
                 db.execute('INSERT OR IGNORE INTO person_rejected VALUES(?,?,?)',(i,p,member))
         else:
@@ -211,15 +226,21 @@ def check(db, member, rule, answers, *, visible=None):
         db.execute('UPDATE person_audit SET state=?,enabled=? WHERE member=? AND rule=?',
                    ('passed' if passed else 'insufficient',int(enable),member,rule))
         if enable:
-            db.execute('UPDATE person_audit SET enabled=0 WHERE member=? AND rule!=?',(member,rule))
+            db.execute('UPDATE person_audit SET enabled=0 WHERE member=? AND rule NOT IN (?,?)',(member,rule,library_names.RULE))
 
 
 def toggle(db, member, rule, on):
     if type(on) is not bool:
         raise ValueError('Invalid choice')
-    if on and not qualified(db,member,rule):
+    blind = on and qualified(db,member,rule)
+    if on and not blind and not library_names.can_start(db,member):
         raise FileExistsError
-    db.execute('UPDATE person_audit SET enabled=(rule=? AND ?) WHERE member=?',(rule,on,member))
+    # One switch for both permissions. Turning on gives back only what a passed check or exam allows.
+    db.execute('UPDATE person_audit SET enabled=(rule=? AND ?) WHERE member=? AND rule!=?',(rule,blind,member,library_names.RULE))
+    if on:
+        library_names.start(db,member)
+    else:
+        library_names.stop(db,member,'off')
 
 
 def qualified(db, member, rule):
@@ -268,7 +289,11 @@ def remove(db, member, face):
         raise FileExistsError
     db.execute('DELETE FROM person_system WHERE face=?',(face,))
     db.execute('INSERT OR IGNORE INTO person_rejected VALUES(?,?,?)',(face,row[0],member))
-    if not db.execute("UPDATE person_audit SET state='paused',enabled=0 WHERE member=? AND state IN ('passed','running')",(member,)).rowcount:
+    stopped = db.execute("UPDATE person_audit SET state='paused',enabled=0 WHERE member=? AND state IN ('passed','running')",(member,)).rowcount
+    earlier = library_names.row(db,member)
+    if not earlier or earlier['state'] == 'insufficient':
+        library_names.stop(db,member,'paused')
+    if not stopped:
         return
     db.execute('''UPDATE person_system SET control=1 WHERE face IN
                (SELECT face FROM person_system WHERE member=? AND control=0 ORDER BY created DESC,face LIMIT 5)''',

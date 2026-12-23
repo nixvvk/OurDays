@@ -491,7 +491,7 @@ class Store:
     pets=con.execute("SELECT photo,member FROM person_choice WHERE action='pet'").fetchall()
     try:from . import face_audit
     except ImportError:import face_audit
-    rows.extend(face_audit.visible_assignments(con,events,rows))
+    rows.extend(face_audit.visible_assignments(con,events,rows,self.site_settings))
    approved=self.visible_approved_names(con)
    pets.extend(self.pet_labels(con).items())
   if not rows and not pets and not approved:return events
@@ -1977,7 +1977,7 @@ class Admin:
    films=video_people.origins(db,True)
    confirm=db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
    named=confirm+db.execute("SELECT photo,member FROM person_choice WHERE action='pet'").fetchall()+list(self.store.pet_labels(db).items())
-   found=list(face_audit.visible_assignments(db,events,confirm))+list(self.store.visible_approved_names(db))
+   found=list(face_audit.visible_assignments(db,events,confirm,self.store.site_settings))+list(self.store.visible_approved_names(db))
    waiting=db.execute("""SELECT s.photo,s.member FROM person_system s WHERE NOT EXISTS(
     SELECT 1 FROM person_audit a WHERE a.member=s.member AND a.rule=s.rule AND a.state='passed' AND a.enabled=1)
     AND NOT EXISTS(SELECT 1 FROM person_choice c WHERE c.face=s.face OR (c.photo=s.photo AND c.member=s.member))
