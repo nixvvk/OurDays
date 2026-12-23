@@ -9,7 +9,13 @@ private actor RestartAlbum {
     /// The app is closed when it asks for the state of the import the first time.
     var closes = true
 
-    init(maxBatch: Int) { self.maxBatch = maxBatch }
+    /// Photos of which the album had this very edit and can never use it.
+    let refused: [String]
+
+    init(maxBatch: Int, refused: [String] = []) {
+        self.maxBatch = maxBatch
+        self.refused = refused
+    }
 
     func exchange(_ request: URLRequest) throws -> (Data, Int) {
         let path = request.url!.path
@@ -23,7 +29,7 @@ private actor RestartAlbum {
         case "/api/uploads/status":
             return try reply(["enabled": true, "indexReady": true, "keepsOriginals": true, "maxBatch": maxBatch, "maxFileBytes": 41943040,
                               "formats": ["JPEG", "PNG"], "error": ""])
-        case "/api/import/known": return try reply(["known": [], "older": [], "refused": []])
+        case "/api/import/known": return try reply(["known": [], "older": [], "refused": refused.map { ["id": $0, "reason": "format"] }])
         case "/api/import/batches":
             batches.append([])
             return try reply(["id": String(format: "%032x", batches.count)], 201)
@@ -64,10 +70,10 @@ func checkLastImportRestart(file: CurrentFile) async throws {
         return shot
     }
 
-    func open(_ name: String, maxBatch: Int) async throws -> (HistoryFile, AlbumClient, AlbumInfo) {
+    func open(_ name: String, maxBatch: Int, refused: [String] = []) async throws -> (HistoryFile, AlbumClient, AlbumInfo) {
         let package = root.appendingPathComponent(name)
         try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
-        let store = try HistoryFile(package: package, root: package), server = RestartAlbum(maxBatch: maxBatch)
+        let store = try HistoryFile(package: package, root: package), server = RestartAlbum(maxBatch: maxBatch, refused: refused)
         let client = try AlbumClient("https://album.invalid") { try await server.exchange($0) }
         let album = try await client.info()
         var history = try store.load()
@@ -106,6 +112,16 @@ func checkLastImportRestart(file: CurrentFile) async throws {
         try store.finish(result)
         let days = try store.load().importedDays()
         precondition(days.photos == (missing == nil ? "2026-12-15" : nil) && days.videos == nil, name)
+    }
+
+    // The album had one of the photos before and can never use it. Sending it again changes nothing, so it must not hold the day for ever.
+    do {
+        let (store, client, album) = try await open("refused", maxBatch: 3, refused: [shots[0].id])
+        let result = try await photos(store, client, album, missing: nil, closeAt: nil)
+        precondition(result.failed == 1 && result.added == 2)
+        try store.finish(result)
+        let days = try store.load().importedDays()
+        precondition(days.photos == "2026-12-15")
     }
 
     // Every video was handed over, and the app is closed before the album answers. A video that was only in iCloud must not be forgotten.
