@@ -17,7 +17,7 @@ The website has samples and downloads. It does not host albums.
 - **Not there yet:** videos, phone apps and watching from another home. The Mac and Windows apps are not signed. The album works only on the home network and does not replace a backup.
 - **Who makes it:** people design the album, review the work and check the result. A team of AI agents writes and tests the code.
 
-More: [website](https://ourdays.dev/), [features](https://ourdays.dev/features.html), [release notes](https://ourdays.dev/notes.html), [roadmap](https://github.com/nixvvk/OurDays/blob/main/docs/roadmap.md), [source](https://github.com/nixvvk/OurDays), [questions and answers](https://github.com/nixvvk/OurDays/discussions).
+More: [website](https://ourdays.dev/), [features](https://ourdays.dev/features.html), [release notes](https://ourdays.dev/notes.html), [privacy policy](https://ourdays.dev/privacy.html), [roadmap](https://github.com/nixvvk/OurDays/blob/main/docs/roadmap.md), [source](https://github.com/nixvvk/OurDays), [questions and answers](https://github.com/nixvvk/OurDays/discussions).
 
 ## Help a household install Our Days
 
