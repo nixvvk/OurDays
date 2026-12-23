@@ -52,7 +52,8 @@ From `album/`, with the packages in `hosting/requirements.txt` installed:
 
 ```bash
 node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.cjs
-python3 -m unittest test_shared_edits test_admin test_admin_review test_admin_training test_admin_people test_admin_naming test_admin_series test_admin_stacks test_admin_covers test_admin_inbox test_admin_pages test_admin_highlights test_admin_db test_backup test_backup_restore test_uploads test_videos test_video_copies test_video_frames test_video_review test_video_people test_video_checks test_video_matching test_video_face_list test_video_places test_video_names test_video_twins test_video_progress test_stills test_import test_local_album test_home_album test_setup_code test_https_client test_config test_container test_time_limits
+python3 ../scripts/run-tests.py                  # every suite, on several cores; its SUITES is the list, add new files there
+python3 -m unittest test_shared_edits            # one suite while you work on it
 ```
 
 Run both suites locally on a Mac for review and include the result in the merge note. GitHub checks album code on Linux and Windows before merge and all three platforms after merge. Follow [rule 7](../AGENTS.md#review-and-merging) for checks before merges and tags, including hosted Mac jobs that never started.

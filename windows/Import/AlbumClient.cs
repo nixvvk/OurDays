@@ -374,12 +374,15 @@ public sealed partial class AlbumClient : IDisposable
         review.Known = total - pending.Count;
     }
 
+    private static string CookieHeader(string adminCookie) =>
+        adminCookie.Contains('=') ? adminCookie : "album_admin=" + adminCookie;
+
     private async Task<T> AdminRequest<T>(Uri url, HttpContent body, string adminCookie, HttpStatusCode expected, CancellationToken stop)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = body };
         string origin = url.GetLeftPart(UriPartial.Authority);
         request.Headers.TryAddWithoutValidation("Origin", origin);
-        request.Headers.TryAddWithoutValidation("Cookie", "album_admin=" + adminCookie);
+        request.Headers.TryAddWithoutValidation("Cookie", CookieHeader(adminCookie));
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
         deadline.CancelAfter(requestTimeout);
         try
@@ -432,8 +435,9 @@ public sealed partial class AlbumClient : IDisposable
             foreach (var raw in cookies)
             {
                 var part = raw.Split(';', 2)[0].Trim();
-                if (part.StartsWith("album_admin=", StringComparison.Ordinal))
-                    return part["album_admin=".Length..];
+                if (part.StartsWith("album_admin=", StringComparison.Ordinal)
+                    || (part.StartsWith("album_admin_", StringComparison.Ordinal) && part.IndexOf('=') > "album_admin_".Length))
+                    return part;
             }
         }
         throw Unexpected();
@@ -447,7 +451,7 @@ public sealed partial class AlbumClient : IDisposable
             var url = Origin(address.AbsoluteUri);
             using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(url, "api/admin/logout")) { Content = Body(new { }) };
             request.Headers.TryAddWithoutValidation("Origin", url.GetLeftPart(UriPartial.Authority));
-            request.Headers.TryAddWithoutValidation("Cookie", $"album_admin={adminCookie}");
+            request.Headers.TryAddWithoutValidation("Cookie", CookieHeader(adminCookie));
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
             using var _ = await http.SendAsync(request, deadline.Token).ConfigureAwait(false);
