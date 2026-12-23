@@ -163,7 +163,7 @@ class DecisionTests(Reviewing):
         self.assertEqual((again['state'], self.state(again['video'])[0]), ('received', 'removed'), 'it stays out')
         self.assertEqual(self.waiting()['last']['allowed'], 1)
         page = (Path(__file__).parent / 'dist/admin-videos.js').read_text(encoding='utf-8')
-        self.assertEqual(page.count(f'are deleted after {video_review.ASIDE_DAYS} days.'), 2, 'the page says so')
+        self.assertEqual(page.count(f'are deleted after {video_review.ASIDE_DAYS} days.'), 3, 'the page says so each time')
         page = (Path(__file__).parent / 'dist/admin.js').read_text(encoding='utf-8')
         self.assertEqual(page.count(f'The files of its videos are deleted after {video_review.ASIDE_DAYS} days.'), 1, 'and before an import is discarded')
 

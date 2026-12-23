@@ -43,27 +43,28 @@ def known(db, row, people, reader):
     (`suggested`), and how far the search for faces is.
 
     `state` is '' when the album looks for no faces here: the check of its pictures holds this video, or its import named
-    the people. Otherwise it is `off`, `looking`, `failed` or `read`. After `read`, `faces` counts those that still need an
-    answer, and `aside` those of people outside the family."""
+    the people. Otherwise it is `off`, `looking`, `failed`, `read`, or `forgotten`: it had faces, but they went when somebody
+    was forgotten. After `read`, `faces` counts those that still need an answer, and `aside` those of people outside the
+    family."""
     details, video = json.loads(row['details']), row['id']
     said = {'named': set(details.get('asked', {}).get('members', ())), 'automatic': set(), 'suggested': set()}
     out = {'state': '', 'faces': 0, 'aside': 0}
     if details.get('awaitPeople') and not details.get('likeHidden') and details.get('privacy') == 'clear':
         failed = db.execute('SELECT 1 FROM video_read_failure WHERE video=? AND attempts>=3', (video,)).fetchone()
-        out['state'] = ('read' if db.execute('SELECT 1 FROM video_read WHERE video=?', (video,)).fetchone() else
-                        'failed' if failed else 'looking' if reader else 'off')
+        found = db.execute('SELECT faces FROM video_read WHERE video=?', (video,)).fetchone()
         questions = {}                      # several tracks can be one question
         for face, part, member, aside in db.execute('SELECT id,coalesce(question,track),member,aside FROM video_face WHERE video=? ORDER BY id', (video,)):
             questions.setdefault(part, []).append((face, member, aside))
+        out['state'] = ('forgotten' if found[0] and not questions else 'read') if found else 'failed' if failed else 'looking' if reader else 'off'
         for tracks in questions.values():
             names = {member for _, member, _ in tracks} - {None}
-            found = {checks.automatic(db, face) for face, _, _ in tracks} - {None}
+            passed = {checks.automatic(db, face) for face, _, _ in tracks} - {None}
             if any(aside for _, _, aside in tracks):
                 out['aside'] += 1
             elif names:
                 said['named'] |= names
-            elif len(found) == 1:
-                said['automatic'] |= found
+            elif len(passed) == 1:
+                said['automatic'] |= passed
             else:
                 out['faces'] += 1
                 said['suggested'].add(matching.suggested(db, tracks[0][0], people))

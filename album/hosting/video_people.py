@@ -86,6 +86,10 @@ def create(db):
     for name in ('seen', 'aside'):          # how long the face is in the picture (ms); 1 for a face outside the family
         if name not in {row[1] for row in db.execute('PRAGMA table_info(video_face)')}:
             db.execute(f'ALTER TABLE video_face ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0')
+    if 'faces' not in {row[1] for row in db.execute('PRAGMA table_info(video_read)')}:
+        # How many faces the album found. It stays when a person is forgotten, so such a video is never one without faces.
+        db.execute('ALTER TABLE video_read ADD COLUMN faces INTEGER NOT NULL DEFAULT 0')
+        db.execute('UPDATE video_read SET faces=(SELECT count(*) FROM video_face WHERE video_face.video=video_read.video)')
     db.execute('CREATE INDEX IF NOT EXISTS video_face_member ON video_face(member)')
     db.execute('CREATE TABLE IF NOT EXISTS video_epoch(id INTEGER PRIMARY KEY, revision INTEGER)')
     db.execute('INSERT OR IGNORE INTO video_epoch VALUES(1,0)')
@@ -120,7 +124,8 @@ def clear(db, member=None):
 
 def save(db, video, rows):
     db.execute('DELETE FROM video_read_failure WHERE video=?', (video,))
-    db.execute('INSERT INTO video_read VALUES(?)', (video,))
+    rows = list(rows)
+    db.execute('INSERT INTO video_read(video,faces) VALUES(?,?)', (video, len(rows)))
     for track, ms, vector, crop, question, *seen in rows:
         checks.unit(vector)
         if not crop or len(crop) > 200000 or ms < 0:
