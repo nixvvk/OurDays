@@ -170,23 +170,23 @@ def wait_for_port(ip, port, timeout=15):
     raise Failed(f"{ip}:{port} did not start listening within {timeout}s")
 
 
-def make_invented_jpegs():
-    """Return (small_jpeg, large_jpeg > 4 MiB) using deterministic invented pixels."""
+def make_invented_jpegs(seed):
+    """Return (small_jpeg, large_jpeg > 4 MiB) with distinct pixels and dates per `seed`."""
     from PIL import Image, ImageDraw
     sys.path.insert(0, str(ROOT / "album"))
     import local_album
 
-    small_im = Image.new("RGB", (640, 480), (90, 140, 190))
+    small_im = Image.new("RGB", (640, 480), (60 + seed * 35, 140, 210 - seed * 35))
     draw = ImageDraw.Draw(small_im)
-    draw.ellipse((120, 90, 520, 390), fill=(210, 160, 70))
-    small = local_album.jpeg(small_im, "2024-06-15T10:20:00", None)
+    draw.ellipse((100 + seed * 40, 80, 480 + seed * 20, 390), fill=(210 - seed * 25, 120 + seed * 30, 70))
+    small = local_album.jpeg(small_im, f"2024-0{5 + seed}-15T10:20:00", None)
 
     # Random RGB noise does not compress well, producing a ~5-7 MiB JPEG (well above nginx's 1 MiB default).
     w, h = 2000, 1400
     large_im = Image.frombytes("RGB", (w, h), os.urandom(w * h * 3))
     out = io.BytesIO()
     exif = Image.Exif()
-    exif[36867] = "2024-07-20 14:30:00"
+    exif[36867] = f"2024-0{6 + seed}-20 14:30:00"
     large_im.save(out, "JPEG", quality=96, subsampling=0, exif=exif.tobytes())
     large = out.getvalue()
     expect(len(large) > 4 * 1024 * 1024, f"Large test JPEG was only {len(large)} bytes")
@@ -343,7 +343,8 @@ def run_proxies():
         os.chmod(tmp, 0o755)
         ca_crt, fullchain, privkey = make_test_certs(tmp, HOST)
         tls = ssl.create_default_context(cafile=str(ca_crt))
-        small_jpg, large_jpg = make_invented_jpegs()
+        ng_small, ng_large = make_invented_jpegs(1)
+        cd_small, cd_large = make_invented_jpegs(2)
 
         album_dir = tmp / "album"
         server, thread, password, seen, seen_lock = start_real_album(album_dir, HOST, 8770)
@@ -375,7 +376,7 @@ def run_proxies():
                 try:
                     wait_for_port(LAN_IP, 443)
                     verify_through_proxy("nginx", host=HOST, port=443, tls=tls, password=password,
-                                         seen=seen, seen_lock=seen_lock, small_jpg=small_jpg, large_jpg=large_jpg, tag="ng")
+                                         seen=seen, seen_lock=seen_lock, small_jpg=ng_small, large_jpg=ng_large, tag="ng")
                 finally:
                     proc.terminate()
                     proc.wait(timeout=15)
@@ -388,7 +389,7 @@ def run_proxies():
                 try:
                     wait_for_port(LAN_IP, 443)
                     verify_through_proxy("Caddy", host=HOST, port=443, tls=tls, password=password,
-                                         seen=seen, seen_lock=seen_lock, small_jpg=small_jpg, large_jpg=large_jpg, tag="cd")
+                                         seen=seen, seen_lock=seen_lock, small_jpg=cd_small, large_jpg=cd_large, tag="cd")
                 finally:
                     proc.terminate()
                     proc.wait(timeout=15)
