@@ -12,7 +12,6 @@ import http.client
 import json
 import os
 from pathlib import Path
-import pwd
 import re
 import secrets
 import shutil
@@ -342,6 +341,7 @@ def probe_downtime(port, stop_event, stats):
 def run_service_drill(from_tag):
     """Run the 5-step real Linux album-service.py update and rollback rehearsal."""
     expect(sys.platform.startswith('linux') and os.geteuid() == 0, 'Run --service as root (sudo) on Linux')
+    import pwd      # Windows has no such module, and its tests use seed() of this file
     expect(shutil.which('ffmpeg') is None, 'FFmpeg must not be installed before Step 3 (remove it first)')
 
     target_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
