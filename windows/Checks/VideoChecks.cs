@@ -126,6 +126,8 @@ static class VideoChecks
         Check(videos.EmptyVideos == 1 && photos.EmptyVideos == 0, "an empty video is counted");
         Check(new[] { photos, videos }.All(l => l.Counts().Contains("Videos in a format that the album does not take yet   1 (AVI)", StringComparison.Ordinal)), "both reports name the other format");
         Check(videos.Counts().Contains("Videos found   2") && videos.Counts().Contains("Moving parts of Live Photos (not sent)   1"), "counts name videos");
+        CheckHelpers.CheckCounts(photos);
+        CheckHelpers.CheckCounts(videos);
     }
 
     private static string Card(string title, params string[] people) => JsonSerializer.Serialize(new
