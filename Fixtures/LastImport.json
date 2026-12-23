@@ -1,7 +1,7 @@
 {
   "note": "Where the next import begins. Used by the checks of the Mac app and the Windows app. Every day is a day on the calendar of the computer, never a moment in UTC. The days belong to one source and to one album in one generation: after a restore from an older backup nothing is known.",
   "after": {
-    "note": "The kept days before and after one import. `read` is the day on which the app read the library, `start` and `end` are the range of that import. `media` is what was really sent: photos when the videos were not allowed. `finished` is false when somebody stopped the import. `leftOut` says for which kind something failed or was not on this computer.",
+    "note": "The kept days before and after one import. `read` is the day on which the app read the library, `start` and `end` are the range of that import. `media` is what was really sent: photos when the videos were not allowed. `finished` is false when somebody stopped the import. `leftOut` says for which kind something failed or was not on this computer. `export` is true for a Google Takeout or a plain folder. There the newest capture day in it, `newest`, counts instead of a later `read`: what was taken after the export was made is not in it. Without any capture day the kept day does not move.",
     "cases": [
       {"id": "first", "before": {}, "import": {"read": "2026-12-15", "media": "both"}, "after": {"photos": "2026-12-15", "videos": "2026-12-15"}},
       {"id": "photos-only", "before": {}, "import": {"read": "2026-12-15", "media": "photos"}, "after": {"photos": "2026-12-15"}},
@@ -18,6 +18,10 @@
       {"id": "a-photo-left-out", "before": {"photos": "2026-12-01", "videos": "2026-12-01"}, "import": {"read": "2026-12-15", "media": "both", "leftOut": ["photos"]}, "after": {"photos": "2026-12-01", "videos": "2026-12-15"}},
       {"id": "a-video-left-out", "before": {}, "import": {"read": "2026-12-15", "media": "both", "leftOut": ["videos"]}, "after": {"photos": "2026-12-15"}},
       {"id": "the-same-day-again", "before": {"photos": "2026-12-15"}, "import": {"read": "2026-12-15", "start": "2026-12-15", "media": "photos"}, "after": {"photos": "2026-12-15"}},
+      {"id": "an-export-from-earlier", "before": {}, "import": {"read": "2026-12-15", "export": true, "newest": "2026-12-10", "media": "photos"}, "after": {"photos": "2026-12-10"}},
+      {"id": "an-export-with-a-wrong-clock", "before": {}, "import": {"read": "2026-12-15", "export": true, "newest": "2031-01-01", "media": "photos"}, "after": {"photos": "2026-12-15"}},
+      {"id": "an-export-without-days", "before": {"photos": "2026-12-01"}, "import": {"read": "2026-12-15", "export": true, "media": "photos"}, "after": {"photos": "2026-12-01"}},
+      {"id": "a-start-after-the-export", "before": {}, "import": {"read": "2026-12-15", "export": true, "newest": "2026-12-10", "start": "2026-12-12", "media": "photos"}, "after": {}},
       {"id": "clock-went-back", "before": {"photos": "2026-12-15"}, "import": {"read": "2026-12-14", "media": "photos"}, "after": {"photos": "2026-12-15"}}
     ]
   },
@@ -42,6 +46,7 @@
       {"id": "one-failed", "known": ["2026-12-10"], "failed": true, "today": "2026-12-23", "day": null},
       {"id": "unfinished", "known": ["2026-12-10"], "unfinished": true, "today": "2026-12-23", "day": null},
       {"id": "kept-end", "known": ["2026-12-10"], "end": "2025-12-31", "today": "2026-12-23", "day": "2025-12-31"},
+      {"id": "no-real-day", "known": ["1970-01-01"], "today": "2026-12-23", "day": null},
       {"id": "later-than-today", "known": ["2026-12-10", "2031-01-01"], "today": "2026-12-23", "day": "2026-12-10"}
     ]
   },
