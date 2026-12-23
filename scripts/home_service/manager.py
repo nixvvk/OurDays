@@ -17,7 +17,7 @@ import venv
 import zipfile
 
 from .host import read, write
-from . import maintenance, metadata, native, preflight, recovery
+from . import maintenance, metadata, native, preflight, recovery, terminal
 
 SOURCE = Path(__file__).resolve().parents[2]
 
@@ -25,7 +25,12 @@ SOURCE = Path(__file__).resolve().parents[2]
 @contextmanager
 def exclusive(root):
     lock = root / "maintenance.lock"
-    lock.mkdir()
+    try:
+        lock.mkdir()
+    except FileExistsError:
+        raise RuntimeError(f"Another command is still at work here, or it was cut off. What it said is in {root / terminal.LOG} "
+                           "/ Інша команда ще працює, або її було перервано") from None
+    terminal.keep_log(root)
     try:
         yield
     finally:
@@ -160,9 +165,14 @@ def update_checkout(manager, *, manual_readers=False, readers_folder=None, proxy
             finally:
                 shutil.rmtree(candidate)
             return
-    recovery.say("Online · Preparing runtime / Альбом працює · Підготовка середовища")
     try:
-        preflight.runtime(manager.root, manual_readers)
+        # Asked again right before the copy. Here it saves a long download that could not be used.
+        needed, free = recovery.survey(manager.folder)[2:]
+        recovery.say(f"Space for the temporary copy of the album: {needed / 1e9:.1f} GB. Free: {free / 1e9:.1f} GB. "
+                     f"/ Місце для тимчасової копії альбому: {needed / 1e9:.1f} ГБ. Вільно: {free / 1e9:.1f} ГБ.")
+        recovery.fits(needed, free)
+        preflight.runtime(manager.root, manual_readers, (manager.folder.parent, needed // 1024 ** 2 + 1))
+        recovery.say("Online · Preparing runtime / Альбом працює · Підготовка середовища")
     except BaseException:
         shutil.rmtree(candidate)
         raise
@@ -194,6 +204,18 @@ class Manager:
                 return
             time.sleep(.25)
         raise RuntimeError("Stop unconfirmed. Keep all data in place and check the service.")
+
+    def pause_or_return(self, release):
+        """Until the pause is confirmed nothing has changed. The request to stop may have reached the service already."""
+        try:
+            self.pause()
+        except BaseException:
+            terminal.settle()
+            try:
+                self.activate(release)
+            except (OSError, RuntimeError):
+                recovery.say("The album did not answer again. Run status. / Альбом ще не відповідає. Виконайте status.")
+            raise
 
     def activate(self, release, expected=None):
         job = self.request("test", release)
@@ -232,7 +254,8 @@ class Manager:
 
     def stop(self):
         release = self.active()
-        self.pause()
+        self.pause_or_return(release)
+        terminal.settle()
         write(self.root / "resume.json", {"release": release, "job": read(self.job)})
 
     def start(self):
@@ -242,6 +265,7 @@ class Manager:
         try:
             self.activate(saved["release"])
         except BaseException:
+            terminal.settle()
             if read(self.job)["mode"] != "active":
                 self.pause()
                 write(self.root / "resume.json", dict(saved, job=read(self.job)))
@@ -263,8 +287,9 @@ class Manager:
             expected = probe(self.config, prior)
             recovery.say("Pausing · Draining requests / Зупинка · Очікування завершення запитів")
             started = time.monotonic()
-            self.pause()
+            self.pause_or_return(prior)
         except BaseException:
+            terminal.settle()
             shutil.rmtree(scratch)
             raise
         try:
@@ -272,6 +297,7 @@ class Manager:
                 linked = snapshot(self.folder, scratch / "before", total, scratch / "media-cache")
                 shutil.rmtree(scratch / "media-cache", ignore_errors=True)
         except BaseException:
+            terminal.settle()
             recovery.say("Copy failed · Restarting previous version / Помилка копіювання · Запуск попередньої версії")
             try:
                 self.activate(prior)
@@ -285,6 +311,7 @@ class Manager:
             recovery.say("Paused · Starting and verifying update / Пауза · Запуск і перевірка оновлення")
             self.activate(candidate, expected)
         except BaseException as error:
+            terminal.settle()
             # Never overwrite edits made after activation, even on Ctrl+C.
             if read(self.job)["mode"] == "active":
                 raise
@@ -303,7 +330,10 @@ class Manager:
                     f"Update failed. The previous album is back, but the update changed {changed} originals or videos. "
                     f"Restore them from your backup. / Оновлення не вдалося. Попередній альбом повернуто, але оновлення "
                     f"змінило оригінали або відео: {changed}. Відновіть їх із резервної копії.") from error
+            if isinstance(error, KeyboardInterrupt):
+                raise
             raise RuntimeError("Update failed. Previous album restored and checked.") from error
+        terminal.settle()
         recovery.say(f"Online · Pause / Альбом працює · Пауза {time.monotonic()-started:.1f} s")
         # The temporary snapshot can contain private originals. Do not retain
         # old copies outside the album's normal deletion and backup policy.
@@ -318,6 +348,7 @@ def restored(root, config, release, backup):
     try:
         code = child.wait()
     except BaseException:
+        terminal.pass_on(child)
         child.wait()        # Ctrl+C reaches it too. Let it empty the album folder, however large the copy is.
         raise
     if code:
@@ -354,6 +385,7 @@ def install(root, config, family, boot, prepare=stage, register=native.register,
         native.check(root, boot)
         administrator = preflight.administrator(*administrator)
     root.mkdir(mode=0o700)
+    terminal.keep_log(root)
     # Nothing has been registered or written into the album yet. Move a
     # failed stage aside so the exact same install command is safe to repeat.
     try:
