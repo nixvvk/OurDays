@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The checks of the Windows app are split by subject
+
+- **What:** `windows/Checks/Program.cs` had 5,339 lines. It is now the list of what runs, and each subject has a file of its own.
+- **Why:** Whoever changed one check had to read all of them, and two builders could not work there at once.
+- **Checked:** Every line is still there, except the headings that had to change. The same 24 checks run on Windows in the same order.
+- **Requested by:** owner. **Done by:** od-geminy, reviewed by Claude.
+- **Deployed:** checks only.
+
 ## 2026-12-23 — The way of a video, walked as a new family
 
 - **What:** The admin page calls videos videos, a hidden one can be watched before it is returned or deleted, and the lists for videos lead to each other. “Is everything ready?” says whether the album takes videos, and why not. Buttons of these parts are at least 44 px high on a phone.
