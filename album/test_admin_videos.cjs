@@ -23,6 +23,11 @@ function press(box,data,{checked=false,date='',player={},image={}}={}){
  const article={dataset:{video:ID},querySelector:key=>parts[key],querySelectorAll:()=>[]};
  return box.onclick({target:{closest:()=>({dataset:data,closest:()=>article})}});
 }
+for(const [lang,said] of [['en','This day is a guess'],['uk','Цей день — лише припущення']])test(lang+' a day that is a guess is filled in and said to be one',async()=>{
+ const p=page(lang,[held({date:'',guess:'2005-07-01T18:30:00'}),held({date:''})]);await p.ctx.HeldVideos.load();
+ assert.equal(p.box.innerHTML.split(said).length,2);
+ assert.deepEqual([...p.box.innerHTML.matchAll(/data-video-date value="([^"]*)"/g)].map(m=>m[1]),['2005-07-01','']);
+});
 for(const [lang,said] of [['en','The picture is very small'],['uk','Зображення дуже мале']])test(lang+' a very small video says in one sentence why it waits',async()=>{
  const p=page(lang,[held({document:true,found:[{at:0,why:['small']}]}),held({found:[{at:4,why:['private']},{at:0,why:['small']}]}),held({found:[]})]);await p.ctx.HeldVideos.load();
  assert.equal(p.box.innerHTML.split(said).length,3);

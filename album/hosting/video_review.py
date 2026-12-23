@@ -61,7 +61,7 @@ def listed(uploads, members, offset=0, few=False):
     cards = []
     for row in rows:
         said, base = json.loads(row['details']), f"/api/admin/held-media/{row['id']}/"
-        cards.append({'id': row['id'], 'sender': senders.get(row['batch']), 'date': said.get('date', ''), 'seconds': said.get('seconds', 0),
+        cards.append({'id': row['id'], 'sender': senders.get(row['batch']), 'date': said.get('date', ''), **({'guess': said['guess']} if said.get('guess') and not said.get('date') else {}), 'seconds': said.get('seconds', 0),
                       'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear', 'likeHidden': bool(said.get('likeHidden')), 'unnamed': bool(row['unnamed']) and row['id'] not in named, 'few': bool(row['few']),
                       'found': said.get('found', []), 'preview': base + 'preview', 'play': f"/api/admin/upload-media/{row['id']}/play"})
     return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'few': two, 'last': dict(last) if last else None}
@@ -132,9 +132,11 @@ def decide(uploads, action, ident, checked=False, date=''):
                 raise ValueError('This video was deleted for good. Set it aside.')
             if not details.get('date'):
                 try:
-                    details['date'] = dt.datetime.fromisoformat(date).replace(tzinfo=None).isoformat(timespec='seconds')
+                    day = dt.datetime.fromisoformat(date).replace(tzinfo=None).isoformat(timespec='seconds')
                 except ValueError:
                     raise ValueError('Enter the day when this video was made') from None
+                guess = details.get('guess', '')
+                details['date'] = guess if guess[:10] == date else day      # a day that was right keeps its time
                 details['dateFrom'], details['held']['dated'] = 'administrator', 1
             said = names(db, ident) if details.get('awaitPeople') else []
             if said:                        # they go into the album with the video, and out again with Undo
@@ -170,6 +172,14 @@ def give_back(db, step, keep=()):
     return len(rows), {'upload-' + row['id'] for row in rows if row['status'] == 'published'}
 
 
+def doubt(uploads, ident):
+    """The date of a video in the album when it is only the one that its file says, or nothing."""
+    with closing(uploads.connect()) as db:
+        row = db.execute("SELECT details FROM video_files WHERE id=? AND status='published'", (ident,)).fetchone()
+    said = json.loads(row['details']) if row else {}
+    return said.get('date', '') if said.get('dateUncertain') else ''
+
+
 def route(handler, admin, method, path, payload, headers):
     """Everything below /api/admin/videos/. The caller has checked the sign-in and that it comes from home."""
     uploads = getattr(admin.store, 'uploads', None)
@@ -180,6 +190,9 @@ def route(handler, admin, method, path, payload, headers):
     if method == 'GET' and path == '/api/admin/videos/held':
         offset = asked.get('offset', ['0'])[0]
         return handler.reply(200, listed(uploads, admin.store.site_settings()['members'], int(offset) if re.fullmatch('[0-9]{1,6}', offset) else 0, asked.get('few') == ['1']), headers)
+    dated = re.fullmatch('/api/admin/videos/([a-f0-9]{32})/date', path)
+    if method == 'GET' and dated:
+        return handler.reply(200, {'uncertain': doubt(uploads, dated[1])}, headers)
     if method == 'GET' and frame:
         at = asked.get('at', [''])[0]
         body = picture(uploads, frame[1], float(at) if re.fullmatch(r'\d{1,6}(\.\d{1,3})?', at) else -1)

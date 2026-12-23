@@ -83,6 +83,7 @@ Videos wait here for four reasons: the picture check flagged a moment (these com
 
 - Each held card says why it is waiting and lists the times to look at. Neighbouring times with the same reason are one line, for example "0:00–0:10". Click a time to see that picture and jump the player to two seconds before it. Watch the whole video, because the album checks pictures only, not the sound.
 - Press **Allow this video** to place it in the album. A private video asks you to tick a confirmation; a video without a date asks for a day.
+- **A date can be wrong.** When only the video file itself says when it was made, an administrator who opens the video in the album reads "Date from the file, may be wrong". A camera whose clock was never set (1 January 2000, for example) counts as having no date.
 - Press **Set aside** to keep it out of the album. Its files are deleted after 30 days.
 - For cleared videos that only lack names, **Add videos without names** adds up to 12 at a time without names (**Undo all** takes them back while the page stays open; after a reload, undo one step at a time). Held videos and copies of hidden videos are never included.
 - If an import asked for **At least two** family members, those videos stay out of the list at first and the page shows how many wait. Press **Show them** to list them at the end and add one or all on the page with their own button (the page notes that the rule of two is not checked), or name two people in **Faces in videos** so they enter their events automatically. **Add videos without names** never includes them.

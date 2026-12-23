@@ -31,7 +31,7 @@ const HeldVideos=(()=>{
    <small class="held-sender">${esc(senderLabel(video.sender))}</small>
    ${video.likeHidden?'<strong class="paper-alert">Looks the same as a hidden video</strong>':''}${video.document?'<strong class="paper-alert">May show a document or a screen</strong>':''}${video.found.some(tiny)?'<strong class="paper-alert">The picture is very small, so the private check is less sure. Please watch the whole video.</strong>':''}${video.private&&!(video.found.some(tiny)&&!video.found.some(item=>/private|unavailable/.test(item.why)))?'<strong class="paper-alert">May be private</strong>':''}${video.few?'<strong>Waits for two names. If you allow it, this rule is not checked.</strong>':video.unnamed?'<strong>Nobody is named in this video yet</strong>':''}
    ${moments(video)}
-   ${video.date?'':'<label>Day when it was made<input type="date" data-video-date></label>'}
+   ${video.date?'':`${video.guess?'<strong class="paper-alert">This day is a guess. Please check it.</strong>':''}<label>Day when it was made<input type="date" data-video-date value="${esc(String(video.guess||'').slice(0,10))}"></label>`}
    ${video.private?'<label class="held-video-check"><input type="checkbox" data-video-checked><span>I watched the video. The family may see all of it.</span></label>':''}
    <button type="button" class="admin-restore" data-video-allow>Allow this video</button><button type="button" class="admin-delete" data-video-dismiss>Set aside</button></div></article>`;
  }
