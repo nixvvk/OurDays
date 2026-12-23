@@ -181,9 +181,12 @@ static class LastImportChecks
         string folder = Path.Combine(parentRoot, "last-import-export");
         Directory.CreateDirectory(folder);
         byte[] minimalJpeg = [0xFF, 0xD8, 0xFF, 0xD9];
+        byte tag = 1;
         void Add(string name, DateTimeOffset? taken)
         {
-            File.WriteAllBytes(Path.Combine(folder, name), minimalJpeg);
+            // Distinct trailing byte so intra-export SHA-256 deduplication treats each fixture as its own photo.
+            byte[] bytes = [.. minimalJpeg, tag++];
+            File.WriteAllBytes(Path.Combine(folder, name), bytes);
             if (taken is { } t)
             {
                 File.WriteAllText(Path.Combine(folder, name + ".json"),
