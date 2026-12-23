@@ -275,6 +275,7 @@ Wait until all videos have arrived	Зачекайте, доки надійдут
 The video that arrived is not the one that was sent. Send it again.	Відео надійшло не таким, яким його надіслали. Надішліть його ще раз.
 The album could not read or save the video. Send it again.	Альбом не зміг прочитати або зберегти відео. Надішліть його ще раз.
 The album cannot play this kind of video.	Альбом не відтворює відео такого типу.
+The length of this video cannot be read.	Не вдалося визначити тривалість цього відео.
 This video is damaged or cannot be read.	Це відео пошкоджене або не читається.
 The album could not prepare this video on this computer.	Альбом не зміг підготувати це відео на цьому комп’ютері.
 The album cannot use this video.	Альбом не може використати це відео.
