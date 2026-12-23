@@ -9,7 +9,7 @@ verified: 9afdfe1
 
 # Old family videos: AVI, 3GP, MKV and others
 
-**Planned, not built.** For the release after Preview 5. Until then the import apps count these videos and leave them out. Remove a section here when the page about that part describes it.
+**The album can read them, no app sends them yet.** For the release after Preview 5. Until then the import apps count these videos and leave them out. What the album does now is described in [the album service](../parts/album-service.md), "What the album makes from a video", and in "Videos" in [IMPORT.md](../../album/IMPORT.md).
 
 ## 1. What a trial showed
 
@@ -56,25 +56,7 @@ An album of Preview 5 refuses a request with an unknown field, so the app has to
 
 ## 4. The date
 
-In this order:
-
-1. Apple's date in the file.
-2. The date that the app sends, from Google or from the photo library.
-3. The date of recording in the file. **A guess.**
-4. `fileTime`. **A guess.** Copying a file often changes it.
-5. Nothing. The video waits in **Videos to check** and asks for the day, as today.
-
-**A camera without a set clock** is no source. These count as no date, in the file and in `fileTime`, for MP4 and MOV too:
-
-- 1 January of 1970, 1980 or 2000;
-- a day in the future;
-- a day before 1990, because no camera wrote such a file then.
-
-A date that the app sends from Google or the photo library stays as it is: a person can have set it there, for a film from 1975 for example.
-
-**What the family sees.** A guess never puts one of the new videos into an event by itself. The video waits in **Videos to check** with the day filled in and the words "This day is a guess. Please check it." An administrator keeps or changes the day. After that it counts as given by an administrator, and nobody else has to know.
-
-MP4 and MOV go into events as in Preview 5, also with a date of kind 3. The album marks these dates today but shows it nowhere. The viewer then says "Date from the file, may be wrong" to administrators.
+Built: a guess never puts a video into an event by itself.
 
 ## 5. The length, before sending
 
@@ -84,9 +66,7 @@ MP4 and MOV go into events as in Preview 5, also with a date of kind 3. The albu
 
 ## 6. The picture
 
-- **Half pictures** are joined in the copy for watching when the file says that it has them. DV always has them. The original stays as it is. The checks and the faces use the copy, so they get whole pictures too.
-- **Very small pictures,** for example 176 × 144 from an old phone, are never enlarged in the copy. The viewer now fills the screen with any video. A small one should be shown at no more than three times its own size, on the album page and on the TV.
-- **Faces and private pictures** are harder to see in so few points. The checks run as for every video. Before part 1 is merged, the private check and the face reader have to be measured on clips made that small. If the private check finds clearly less, small videos always wait for an administrator.
+Built: half pictures are joined, and very small videos always wait for an administrator. How well the private check works on so few points was not measured, because that needs private pictures.
 
 ## 7. What stays
 
@@ -94,8 +74,8 @@ The limits of size (4 GB), length and memory, one video at a time, the private c
 
 ## 8. In this order
 
-1. The album: readers, joined half pictures, small pictures, `formats`, refusals in plain words.
-2. The date: `fileTime`, guesses in **Videos to check**, the words in the viewer.
+1. Built. The album: readers, joined half pictures, small pictures, `formats`, refusals in plain words.
+2. Built. The date: `fileTime`, guesses in **Videos to check**, the words in the viewer.
 3. The apps: which files they offer, the length of AVI, the preview.
 
 Each part is a pull request of its own. They wait as drafts until Preview 5 is out.

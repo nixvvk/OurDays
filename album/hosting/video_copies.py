@@ -192,22 +192,37 @@ def moment(text):
         return None
 
 
-def taken(tags, sent=''):
-    """When the video was made, as {date, taken?, dateFrom?, dateUncertain?}. `date` is the clock time where it was made.
-    `taken` keeps the offset, to compare two videos as moments."""
+def believable(made, now=None):
+    """Whether a camera with a set clock can have written this. One without begins at 1 January 1970, 1980 or 2000, and no
+    camera wrote such a file before 1990."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    zoned = made if made.tzinfo else made.replace(tzinfo=dt.timezone.utc)
+    if not 1990 <= made.year <= now.year + 1 or zoned > now + dt.timedelta(days=1):
+        return False
+    # The clock may have been turned into UTC before it was written.
+    return not any((day.month, day.day, day.year) == (1, 1, 2000) for day in (made, zoned.astimezone()))
+
+
+def taken(tags, sent='', changed='', old=False):
+    """When the video was made, as {date, taken?, dateFrom?, dateUncertain?} or {guess}. `date` is the clock time where it
+    was made. `taken` keeps the offset, to compare two videos as moments. A `guess` is no date: a person has to confirm it.
+    `changed` is the last change of the file. In an `old` format the date of recording is a guess too."""
     apple = moment(tags.get('com.apple.quicktime.creationdate'))
-    if apple:
+    if apple and believable(apple):
         return {'date': apple.replace(tzinfo=None).isoformat(timespec='seconds'), **({'taken': apple.isoformat(timespec='seconds')} if apple.tzinfo else {})}
     app = moment(sent)
     if app:
         return {'date': app.replace(tzinfo=None).isoformat(timespec='seconds'), 'dateFrom': 'sender',
                 **({'taken': app.isoformat(timespec='seconds')} if app.tzinfo else {})}
     made = moment(tags.get('creation_time'))
-    if made and made.year > 1970:           # cameras without a clock write 1904 or 1970
+    if made and believable(made):
         made = made if made.tzinfo else made.replace(tzinfo=dt.timezone.utc)
         # Only the moment is known. Where it was made is not, so the clock is the one of this computer.
-        return {'date': made.astimezone().replace(tzinfo=None).isoformat(timespec='seconds'), 'dateFrom': 'container', 'dateUncertain': True,
-                'taken': made.isoformat(timespec='seconds')}
+        date = made.astimezone().replace(tzinfo=None).isoformat(timespec='seconds')
+        return {'guess': date} if old else {'date': date, 'dateFrom': 'container', 'dateUncertain': True, 'taken': made.isoformat(timespec='seconds')}
+    last = moment(changed)
+    if last and believable(last):
+        return {'guess': last.replace(tzinfo=None).isoformat(timespec='seconds')}
     return {}
 
 
@@ -331,4 +346,5 @@ def make(tools, source, target, work, details, hint, stop):
     size = fit(facts, SHORT_SIDE, LONG_SIDE)
     return {'kind': facts['kind'], 'seconds': seconds, 'width': size[0], 'height': size[1], 'playBytes': Path(target('play')).stat().st_size,
             **({'hdr': True} if facts['hdr'] else {}), **({'pale': True} if facts['hdr'] and not colours(facts, tools) else {}),
-            **taken(facts['tags'], details.get('taken', '')), **place(facts['tags'], hint)}
+            **taken(facts['tags'], details.get('taken', ''), details.get('fileTime', ''), details.get('old') or facts['kind'] not in ('mov', 'mp4')),
+            **place(facts['tags'], hint)}
