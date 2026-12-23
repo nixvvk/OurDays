@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — Sort out videos without the family, many at once
+
+- "Videos to check" has two new lists: **No face found** and **Only people outside the family**. They show small pictures, and nothing is ticked at first.
+- **Set aside those I ticked** is one step, and one **Undo** brings all of them back for 30 days. After that their files are deleted.
+- A video that is not read yet, or could not be read, is in neither list. Somebody seen from behind can still be in a video without a found face, and the page says so.
+- After Undo the album first looks for faces in these videos again, then they come back to their list.
+
 ## 2026-12-23 — Name the people on the card of a video
 
 - In "Videos to check" every card has the names of the family. Choose who is in the video and press **Add to album**, also when the album found no face.

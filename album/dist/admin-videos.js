@@ -1,12 +1,14 @@
 // Sort imports: the videos that wait for an administrator. One that the check of its pictures holds shows why and at which
 // times, plays from just before such a time, and is allowed or set aside. Those that only have no names can be added together.
 // Those whose import asked for two family members are only counted, until somebody asks to see them (`two`).
+// Videos without a face, and those with only strangers, are two groups in small pictures, to set aside many at once (`group`).
 // Each card names the people in the video, with or without a found face, and says how far the search for faces is.
 // Loaded before admin.js, whose $, api, esc, fmt, senderLabel, toast, askAdmin and heldRun it uses once the page runs.
 const HeldVideos=(()=>{
  const FIRST=6,LEAD=2,NAMES=12,AGAIN=20000;
  let list=null,offset=0,asked=0,two=false,together=[];      // the steps of the last "Add all", so that one Undo takes all of them back
  const chosen=new Map();                                   // {video: Set of ids} for the cards on which somebody changed the names
+ let group=null,ticked=new Set();                         // the group that is open instead of the cards, and what is ticked in it
  let looking=0;                                           // the timer that asks whether the faces have been read
  const box=()=>$('#held-videos');
  const clock=at=>{const s=Math.floor(at),two=n=>String(n).padStart(2,'0');return (s>=3600?Math.floor(s/3600)+':'+two(Math.floor(s/60)%60):Math.floor(s/60))+':'+two(s%60)};
@@ -34,6 +36,7 @@ const HeldVideos=(()=>{
   const {state,faces,aside,named,automatic}=known(video);
   if(state==='looking')return 'Looking for faces, not ready yet';
   if(state==='off')return 'Face recognition is not set up, so the album does not look for faces.';
+  if(state==='forgotten')return 'The faces found here were deleted when a person was forgotten.';
   if(state==='failed')return 'The album could not look for faces in this video.';
   if(state!=='read')return '';
   if(faces)return `<a href="?people=1&amp;video=${esc(video.id)}">${faces===1?'1 face to name':`Faces to name: ${faces}`}</a>`;
@@ -63,16 +66,43 @@ const HeldVideos=(()=>{
    ${video.private?'<label class="held-video-check"><input type="checkbox" data-video-checked><span>I watched the video. The family may see all of it.</span></label>':''}
    <button type="button" class="admin-restore" data-video-allow>${held?'Allow this video':'Add to album'}</button><button type="button" class="admin-delete" data-video-dismiss>Set aside</button></div></article>`;
  }
+ const groups={none:'No face found',outside:'Only people outside the family'};
+ function small(video){
+  return `<article class="held-small${ticked.has(video.id)?' picked':''}" data-video="${esc(video.id)}"><label><input type="checkbox" data-group-tick ${ticked.has(video.id)?'checked':''} aria-label="${'Select this video,'} ${esc(fmt(video.date))}"><img loading="lazy" decoding="async" src="${esc(video.thumb)}" alt=""></label>
+   <button type="button" class="text-button" data-group-play>Play · ${clock(video.seconds)}</button><small>${esc(fmt(video.date))||'No capture date'}</small></article>`;
+ }
+ function drawGroup(){
+  const node=box(),{total,page,videos,offset:from}=group,all=videos.length>0&&videos.every(video=>ticked.has(video.id));
+  const pages=total>page?`<p class="held-pages"><button type="button" class="text-button" data-group-page="${from-page}" ${from?'':'disabled'}>Previous videos</button> ${from+1}–${from+videos.length} of ${total} <button type="button" class="text-button" data-group-page="${from+page}" ${from+page<total?'':'disabled'}>More videos</button></p>`:'';
+  node.innerHTML=`<h3>${groups[group.group]} (${total})</h3><p><button type="button" class="text-button" data-group="">Back to all videos</button></p>
+   <p>${group.group==='none'?'The album found no face in these videos. Somebody seen from behind or far away can still be in them, so look at the pictures first.':'All faces in these videos were put aside as people outside the family. Somebody seen from behind can still be in them.'} ${'Undo works for 30 days, the newest step first. After that the files of a video that was set aside are deleted.'}</p>
+   ${undo()}${videos.length?`<div class="held-group-tools"><button type="button" class="text-button" data-group-all>${all?'Untick all':'Tick all on this page'}</button><button type="button" class="admin-delete" data-group-aside ${ticked.size?'':'disabled'}>Set aside those I ticked (${ticked.size})</button></div>
+   <div class="held-small-grid">${videos.map(small).join('')}</div>${pages}`:'<p>No video is left here.</p>'}`;
+ }
+ // After a tick only the numbers change: a video that plays goes on.
+ function count(){
+  const all=group.videos.every(video=>ticked.has(video.id)),aside=box().querySelector('[data-group-aside]');
+  box().querySelector('[data-group-all]').textContent=all?'Untick all':'Tick all on this page';
+  aside.textContent=`Set aside those I ticked (${ticked.size})`;aside.disabled=!ticked.size;
+  for(const card of box().querySelectorAll('.held-small')){const on=ticked.has(card.dataset.video);card.classList.toggle('picked',on);card.querySelector('[data-group-tick]').checked=on}
+ }
+ async function openGroup(name,from=0){
+  const turn=++asked,answer=await api('/api/admin/videos/group?name='+name+'&offset='+from);
+  if(turn!==asked)return;
+  clearTimeout(looking);
+  group=answer;ticked=new Set();drawGroup();
+ }
+ const undo=()=>{const last=list.last;return last?`<p><small>${last.allowed?'Last step: allowed.':'Last step: set aside.'}${last.videos>1?' '+`Videos: ${last.videos}.`:''}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">${steps(last.step).length>1?`Undo all (${together.length})`:'Undo'}</button></p>`:''};
  function draw(){
   const node=box(),{total,page,videos,last,few=0}=list,unnamed=videos.filter(video=>plain(video)&&!video.few).length,pairs=videos.filter(video=>plain(video)&&video.few).length,all=total+(two?few:0);
   node.hidden=!total&&!last&&!few;
   if(node.hidden)return node.replaceChildren();
   $('#admin-held').hidden=false;           // renderHeld hides it when no photo waits
   const pages=all>page?`<p class="held-pages"><button type="button" class="text-button" data-video-page="${offset-page}" ${offset?'':'disabled'}>Previous videos</button> ${offset+1}–${offset+videos.length} of ${all} <button type="button" class="text-button" data-video-page="${offset+page}" ${offset+page<all?'':'disabled'}>More videos</button></p>`:'';
-  node.innerHTML=`<h3>Videos to check (${total})</h3><p class="muted">The album checks pictures of each video, not its sound. Watch a video before you allow it. The files of a video that you set aside are deleted after 30 days. Until then you can undo the step.</p>${
-   last?`<p><small>${last.allowed?'Last step: allowed.':'Last step: set aside.'}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">${steps(last.step).length>1?`Undo all (${together.length})`:'Undo'}</button></p>`:''}${
+  node.innerHTML=`<h3>Videos to check (${total})</h3><p class="muted">The album checks pictures of each video, not its sound. Watch a video before you allow it. The files of a video that you set aside are deleted after 30 days. Until then you can undo the step.</p>${undo()}${
    unnamed?`<p>In some videos nobody is named yet. The checks of their pictures found nothing. Choose who is in a video on its card, or add these without names. You can also name the faces first in <a href="?people=1">Faces in videos</a>.</p><p><button type="button" class="primary" data-video-all>Add videos without names (${unnamed})</button></p>`:''}${
    few?`<p>Videos that wait until two family members are named in them: ${few}. Their import asked for this. ${two?'They come after all others. Choose two people on each card. If you add them with fewer, the album does not check the rule of two for them.':'Show them to choose the people on their cards, or name the faces in People & pets, under “Faces in videos”.'}</p><p>${pairs?`<button type="button" class="held-pairs" data-video-pairs>Add those on this page that wait for two names (${pairs})</button> `:''}<button type="button" class="text-button" data-video-two>${two?'Do not show them':'Show them'}</button></p>`:''}
+   ${Object.entries(groups).filter(([key])=>list.groups?.[key]).map(([key,title])=>`<p>${title}: ${list.groups[key]} <button type="button" class="held-pairs" data-group="${key}">Look through them</button></p>`).join('')}
    <div class="admin-grid held-video-grid">${videos.map(card).join('')}</div>${pages}`;
  }
  const steps=last=>together.at(-1)===last?together:[last];
@@ -81,8 +111,10 @@ const HeldVideos=(()=>{
   let answer;
   try{answer=await api('/api/admin/videos/held?offset='+offset+(two?'&few=1':''))}catch(err){if(err.status===404)return;throw err}
   if(turn!==asked)return;
-  list=answer;offset=answer.offset;if(!answer.few)two=false;draw();
-  box().onclick=click;
+  list=answer;offset=answer.offset;if(!answer.few)two=false;
+  box().onclick=click;box().onchange=tick;
+  if(group)return openGroup(group.group,group.offset);
+  draw();
   wait();
  }
  // While the album looks for faces, ask again now and then. Only the names on a card change, so a video goes on playing.
@@ -139,15 +171,42 @@ const HeldVideos=(()=>{
    await load();
   });
  }
+ async function grouped(button,data){
+  if(data.group!==undefined)return heldRun(async()=>{
+   if(data.group)await openGroup(data.group);
+   else{group=null;await load()}
+   box().scrollIntoView({block:'start'});
+  });
+  if(data.groupPage!==undefined)return heldRun(async()=>{await openGroup(group.group,Number(data.groupPage));box().scrollIntoView({block:'start'})});
+  if(data.groupAll!==undefined){const all=group.videos.every(video=>ticked.has(video.id));ticked=new Set(all?[]:group.videos.map(video=>video.id));return count()}
+  if(data.groupAside!==undefined)return heldRun(async()=>{
+   try{
+    const done=await api('/api/admin/videos/group',{name:group.group,videos:[...ticked]});
+    toast(`Set aside: ${done.videos}. The files are deleted after 30 days.`);
+   }finally{await load()}
+  });
+  if(data.groupPlay!==undefined){
+   const card=button.closest('[data-video]'),video=group.videos.find(v=>v.id===card.dataset.video),player=document.createElement('video');
+   Object.assign(player,{controls:true,playsInline:true,autoplay:true,src:video.play});
+   card.classList.add('playing');button.replaceWith(player);
+  }
+ }
+ function tick(ev){
+  if(ev.target.dataset.groupTick===undefined)return;
+  const id=ev.target.closest('[data-video]').dataset.video;
+  if(!ticked.delete(id))ticked.add(id);
+  count();
+ }
  async function click(ev){
   const button=ev.target.closest('button');
   if(!button)return;
   const data=button.dataset;
   if(data.videoUndo)return heldRun(async()=>{
    const back=[...steps(data.videoUndo)];
-   try{for(const batch of back.reverse()){await api('/api/admin/held/undo',{batch});together=together.filter(step=>step!==batch)}toast(back.length>1?'Steps undone. The videos wait again.':'Step undone. The video waits again.')}
+   try{for(const batch of back.reverse()){await api('/api/admin/held/undo',{batch});together=together.filter(step=>step!==batch)}toast(group?'Step undone. The album looks for faces in these videos again first. Then they come back here.':back.length>1?'Steps undone. The videos wait again.':'Step undone. The video waits again.')}
    finally{await load()}
   });
+  if(group||data.group)return grouped(button,data);
   // The first page with them: they come after all others.
   if(data.videoTwo!==undefined)return heldRun(async()=>{two=!two;offset=two?Math.floor(list.total/list.page)*list.page:0;await load()});
   const pairs=data.videoPairs!==undefined;

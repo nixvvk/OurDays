@@ -20,10 +20,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 try:
-    from . import video_copies, video_frames, video_names
+    from . import video_copies, video_frames, video_groups, video_names
 except ImportError:
     import video_copies
     import video_frames
+    import video_groups
     import video_names
 
 PAGE = 12
@@ -58,6 +59,7 @@ def listed(uploads, members, offset=0, few=False):
             ORDER BY few,unnamed,rowid LIMIT ? OFFSET ?""", (PAGE, offset)).fetchall()
         senders = {batch: uploads.import_sender(json.loads(said).get('import', {}), members) for batch in {row['batch'] for row in rows}
                    for said, in db.execute('SELECT payload FROM upload_batches WHERE id=?', (batch,))}
+        groups = video_groups.counts(db)
         known = {row['id']: video_names.known(db, row, people, reader) for row in rows}
         last = db.execute("""SELECT json_extract(details,'$.held.batch') step,count(*) videos,sum(status!='dismissed') allowed FROM video_files
             WHERE status IN ('ready','dismissed','published') AND json_extract(details,'$.held.batch') IS NOT NULL GROUP BY step ORDER BY step DESC LIMIT 1""").fetchone()
@@ -68,7 +70,7 @@ def listed(uploads, members, offset=0, few=False):
         cards.append({'id': row['id'], 'sender': senders.get(row['batch']), 'date': said.get('date', ''), 'seconds': said.get('seconds', 0),
                       'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear', 'likeHidden': bool(said.get('likeHidden')), 'unnamed': bool(row['unnamed']) and not (who['named'] or who['automatic']), 'few': bool(row['few']), 'who': who,
                       'found': said.get('found', []), 'preview': base + 'preview', 'play': f"/api/admin/upload-media/{row['id']}/play"})
-    return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'few': two, 'last': dict(last) if last else None,
+    return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'few': two, 'groups': groups, 'last': dict(last) if last else None,
             'members': [{'id': m['id'], 'pet': m.get('kind') == 'pet', 'close': m.get('group', 'family') in ('family', 'pets')} for m in video_names.family(members)]}
 
 
@@ -98,6 +100,10 @@ def picture(uploads, ident, at):
         shutil.rmtree(work, ignore_errors=True)
 
 
+def new_step():
+    return 'held-' + dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
+
+
 def receipt(step, before, **more):
     return {'batch': step, 'as': before, 'at': int(time.time()), **more}
 
@@ -122,7 +128,7 @@ def decide(uploads, action, ident, checked=False, date='', named=()):
     """Allow one held video or set it aside. Returns the step, for Undo. `named` are the people chosen on its card."""
     if action not in ('allow', 'dismiss') or not isinstance(ident, str) or not re.fullmatch('[a-f0-9]{32}', ident) or not isinstance(date, str):
         raise ValueError('Invalid request')
-    step = 'held-' + dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
+    step = new_step()
     with uploads.lock, closing(uploads.connect()) as db, db:
         db.execute('BEGIN IMMEDIATE')
         row = db.execute(f'SELECT status,sha256,details FROM video_files WHERE id=? AND {ALL}', (ident,)).fetchone()
@@ -197,6 +203,13 @@ def route(handler, admin, method, path, payload, headers):
             handler.send_header(name, value)
         handler.end_headers()
         return handler._write_body(body)
+    if method == 'GET' and path == '/api/admin/videos/group':
+        offset = asked.get('offset', ['0'])[0]
+        return handler.reply(200, video_groups.listed(uploads, asked.get('name', [''])[0], int(offset) if re.fullmatch('[0-9]{1,6}', offset) else 0), headers)
+    if method == 'POST' and path == '/api/admin/videos/group':
+        step, taken = video_groups.set_aside(uploads, payload.get('name'), payload.get('videos'))
+        admin.log('held-dismiss', str(taken), '', 'video')
+        return handler.reply(200, {'ok': True, 'batch': step, 'videos': taken}, headers)
     if method == 'POST' and path == '/api/admin/videos/decide':
         ident = payload.get('video')
         named = video_names.wanted(payload.get('members', []), admin.store.site_settings()['members'])

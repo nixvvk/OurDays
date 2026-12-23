@@ -5,13 +5,13 @@ import json
 from types import SimpleNamespace
 import unittest
 
-from hosting import uploads, video_people
+from hosting import uploads, video_people, video_review
 from test_video_people import PATH, vector
 from test_video_places import HOME, Placing
 from test_video_review import PRIVATE
 
 
-class CardTests(Placing):
+class Cards(Placing):
     def unnamed(self, client='v-1', batch=None, two=False, **more):
         """A cleared video that waits, because nobody has said who is in it."""
         video = self.ready(client, where=HOME, batch=batch, **more)
@@ -43,6 +43,8 @@ class CardTests(Placing):
     def labels(self, *members):
         return [uploads.MEMBERS[member] for member in members]
 
+
+class CardTests(Cards):
     def test_the_card_tells_what_the_album_knows_about_the_faces(self):
         video = self.unnamed()
         who = lambda: self.card(video)['who']
@@ -156,6 +158,95 @@ class CardTests(Placing):
         one = ask(only=second)
         self.assertEqual((one['counts'], [face['video'] for face in one['faces']]), ({'todo': 1, 'named': 0, 'aside': 0, 'ready': 0}, [second]))
         self.assertEqual(self.as_admin(PATH, {'action': 'list', 'only': 'x'})[0], 400)
+
+
+class GroupTests(Cards):
+    """The two groups that an administrator can set aside many at once (hosting/video_groups.py)."""
+    def group(self, name='none', offset=0):
+        status, answer = self.admin(f'/api/admin/videos/group?name={name}&offset={offset}')
+        self.assertEqual(status, 200, answer)
+        self.assertEqual(answer['total'], self.waiting()['groups'][name])
+        return [video['id'] for video in answer['videos']]
+
+    def aside(self, *videos, name='none'):
+        return self.admin('/api/admin/videos/group', {'name': name, 'videos': list(videos)})
+
+    def many(self, count):
+        return [self.unnamed(f'v-{n}', self.new_batch()) for n in range(1, count + 1)]
+
+    def test_only_a_video_that_was_read_without_a_face_is_in_the_group(self):
+        empty, unread, failed, some = self.many(4)
+        self.faces(empty)
+        self.change('INSERT INTO video_read_failure VALUES(?,3,0)', failed)
+        self.faces(some, 1)
+        private = self.held('v-9', batch=self.new_batch(), **PRIVATE)
+        self.faces(private)
+        self.assertEqual((self.group(), self.group('outside')), ([empty], []))
+        for wrong in (unread, failed, some, private):
+            self.assertEqual(self.aside(wrong)[0], 404)
+        self.assertEqual(self.admin('/api/admin/videos/group?name=x')[0], 400)
+        for wrong in ([], [empty, empty], ['x'], [1], None, [empty] * 49):
+            self.assertEqual(self.admin('/api/admin/videos/group', {'name': 'none', 'videos': wrong})[0], 400, wrong)
+        self.assertEqual(self.fetch('/api/admin/videos/group?name=none')[0], 401)
+
+    def test_only_strangers_is_a_group_when_every_face_has_its_answer(self):
+        video = self.unnamed()
+        self.faces(video, 1, 1, 2)
+        faces = [face['id'] for face in json.loads(self.as_admin(PATH)[1])['faces']]
+        answer = lambda face, action, **more: self.assertEqual(self.admin(PATH, {'action': action, 'face': face, **more})[0], 200)
+        answer(faces[0], 'aside')
+        self.assertEqual(self.group('outside'), [], 'one face still waits for an answer')
+        answer(faces[1], 'aside')
+        self.assertEqual((self.group('outside'), self.group()), ([video], []))
+        answer(faces[1], 'teach', member=self.member)
+        self.assertEqual(self.group('outside'), [], 'one of the family is in it')
+
+    def test_a_group_is_one_step_and_undo_brings_all_of_it_back(self):
+        videos = self.many(3)
+        for video in videos:
+            self.faces(video)
+        self.assertEqual(self.decide('allow', videos[2])[0], 200)       # by somebody else, after the page was read
+        self.settled(videos[2], 'published')
+        status, answer = self.aside(*videos)
+        self.assertEqual((status, answer['videos']), (200, 2))
+        self.assertEqual([self.state(video)[0] for video in videos], ['dismissed', 'dismissed', 'published'])
+        self.assertEqual(self.waiting()['last'], {'step': answer['batch'], 'videos': 2, 'allowed': 0})
+        self.assertEqual(self.group(), [])
+        self.assertEqual(self.admin('/api/admin/held/undo', {'batch': answer['batch']})[0], 200)
+        self.assertEqual([self.state(video)[0] for video in videos], ['similar', 'similar', 'published'])
+        self.assertEqual(self.group(), [], 'the faces are looked for again first')
+        self.faces(videos[0])
+        self.assertEqual(self.group(), [videos[0]])
+
+    def test_the_files_go_after_thirty_days_as_for_one_video(self):
+        video = self.unnamed()
+        self.faces(video)
+        self.assertEqual(self.aside(video)[0], 200)
+        self.change("UPDATE video_files SET details=json_set(details,'$.held.at',json_extract(details,'$.held.at')-31*86400) WHERE id=?", video)
+        video_review.forget_old(self.store)
+        self.assertEqual(self.row(video)['status'], 'removed')
+        self.assertFalse(self.store.videos.target(video, 'play').exists())
+
+    def test_videos_of_an_import_that_asked_for_two_are_in_the_group_too(self):
+        video = self.unnamed(two=True)
+        self.faces(video)
+        self.assertEqual((self.waiting()['videos'], self.group()), ([], [video]))
+
+    def test_a_video_whose_faces_were_forgotten_is_not_one_without_faces(self):
+        video = self.unnamed()
+        self.faces(video, 1, 2)
+        with closing(self.store.connect()) as db, db:
+            video_people.clear(db, self.member)
+        self.assertEqual((self.group(), self.group('outside'), self.card(video)['who']['state']), ([], [], 'forgotten'))
+
+    def test_an_album_that_read_its_videos_before_counts_their_faces_once(self):
+        empty, some = self.many(2)
+        self.faces(empty)
+        self.faces(some, 1, 2)
+        with closing(self.store.connect()) as db, db:
+            db.execute('ALTER TABLE video_read DROP COLUMN faces')
+            video_people.create(db)
+            self.assertEqual(dict(db.execute('SELECT video,faces FROM video_read')), {empty: 0, some: 2})
 
 
 if __name__ == '__main__':
