@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — Date fields in the Windows app can be read
+
+- A date field shows the date or its hint, never one over the other. The hint is in the language of the app.
+- The app no longer says "Finish the photo import before adding videos" right after connecting when no import is unfinished.
+
 ## 2026-12-23 — An event takes its place from its photos
 
 - An event no longer says "Location not yet set" when some of its photos have coordinates. It shows the place of the home when most of them were taken there, else the city, island or region, else the country. This also helps events that are already in the album.

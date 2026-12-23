@@ -25,6 +25,7 @@ public partial class MainWindow
     private bool VideosOnly => MediaPicker.SelectedIndex == OnlyVideos;
     // The album takes videos, and can keep to the rules for them.
     private bool VideosReady => WantsVideos && videoLibrary != null && videoOffer?.Limits != null && selection != null && VideoChoice.Allowed(selection);
+    private bool photosUnfinished;
     private bool PhotosUnfinished()
     {
         try { return selection is { } s && store.Load(s.Album.Address, s.Album.Info.AlbumId, s.Album.Info.Generation)?.HasUnfinishedWork == true; }
@@ -55,7 +56,7 @@ public partial class MainWindow
     // On the People step, after connecting.
     private void ShowMedia()
     {
-        bool unfinished = PhotosUnfinished();
+        bool unfinished = photosUnfinished = PhotosUnfinished();
         if (unfinished && WantsVideos) SetMedia(PhotosOnly);
         MediaPicker.IsEnabled = !unfinished;
         UpdateVideoNotes();
@@ -117,7 +118,8 @@ public partial class MainWindow
         LongVideosCheck.Content = Strings.T("Include videos longer than 10 minutes", "Додати відео довші за 10 хвилин");
         VideoConsentCheck.Content = Strings.T("I’ve checked which videos may be sent", "Я перевірив, які відео можна надсилати");
         MediaUnfinished.Text = Strings.T("Finish the photo import before adding videos.", "Завершіть імпорт фото перед додаванням відео.");
-        MediaUnfinished.Visibility = MediaPicker.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
+        // Not by MediaPicker.IsEnabled: that is also false while the whole page is busy, as it is right after connecting.
+        MediaUnfinished.Visibility = photosUnfinished ? Visibility.Visible : Visibility.Collapsed;
         if (step == 2) Next.Content = VideosOnly ? Strings.T("Preview videos", "Переглянути відео") : Strings.T("Review photos", "Переглянути фото");
         SenderLabel.Text = VideosOnly ? Strings.T("Who is sending these videos?", "Хто надсилає ці відео?") : Strings.T("Who is sending these photos?", "Хто надсилає ці фото?");
         AutomationProperties.SetName(SenderPicker, SenderLabel.Text);
