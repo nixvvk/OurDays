@@ -3,7 +3,7 @@ import json,sqlite3,time,unittest
 from unittest.mock import patch
 from hosting import face_audit as audit,library_names as names
 from hosting.shared_edits import opened
-from test_admin_base import AdminBase
+from test_admin_base import AdminBase,HAVE_IMAGES
 import test_admin_inbox
 
 RULE=names.RULE
@@ -89,8 +89,12 @@ class PermissionTests(unittest.TestCase):
   self.db.execute('INSERT INTO upload_files VALUES(?,?,?)',('f',json.dumps(dict(suggestedNames=['m'])),'published'))
   self.assertEqual(names.label_years(self.db,events,settings,{'m':'2010-01-01'}),{'m':{2015,2018}})
 
+@unittest.skipUnless(HAVE_IMAGES,'needs Pillow and pillow-heif (.venv-upload)')
 class WaitingPhotoTests(AdminBase):
  uploads=True
+ def setUp(self):
+  super().setUp();store=self.server.uploads   # the document reader is not on every computer
+  store.ocr_function=lambda path:{'suspected':False,'reason':''};store.available=True
  pending_import=test_admin_inbox.HeldInboxTests.pending_import
  recognition_fixture=test_admin_inbox.HeldInboxTests.recognition_fixture
  def waiting(self,undated=False,born='1980-01-01',exams=None,sure='ben',**rule):

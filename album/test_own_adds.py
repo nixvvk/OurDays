@@ -6,7 +6,7 @@ import test_admin_inbox
 import test_library_names
 from hosting import recognition_results as results
 from hosting.shared_edits import now, opened
-from test_admin_base import AdminBase
+from test_admin_base import AdminBase, HAVE_IMAGES
 from test_library_names import exam
 from test_uploads import photo
 
@@ -15,8 +15,15 @@ Waiting = test_library_names.WaitingPhotoTests
 del test_library_names
 
 
+@unittest.skipUnless(HAVE_IMAGES, 'needs Pillow and pillow-heif (.venv-upload)')
 class OwnAdds(AdminBase):
     uploads = True
+
+    def setUp(self):
+        super().setUp()
+        store = self.server.uploads    # the document reader is not on every computer
+        store.ocr_function, store.available = lambda path: dict(suspected=False, reason=''), True
+
     pending_import = test_admin_inbox.HeldInboxTests.pending_import
     recognition_fixture = test_admin_inbox.HeldInboxTests.recognition_fixture
     publish = test_admin_inbox.HeldInboxTests.publish
