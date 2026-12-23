@@ -36,4 +36,16 @@
     <xhtml:link rel="alternate" hreflang="uk" href="https://ourdays.dev/notes-uk.html"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://ourdays.dev/notes.html"/>
   </url>
+  <url>
+    <loc>https://ourdays.dev/privacy.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ourdays.dev/privacy.html"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://ourdays.dev/privacy-uk.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ourdays.dev/privacy.html"/>
+  </url>
+  <url>
+    <loc>https://ourdays.dev/privacy-uk.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ourdays.dev/privacy.html"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://ourdays.dev/privacy-uk.html"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ourdays.dev/privacy.html"/>
+  </url>
 </urlset>

@@ -32,8 +32,13 @@ PAGES = HOME + FEATURES
 # Release notes: same structure, accessibility and EN/UK checks, but they name
 # past and upcoming versions, so the guide-text and version checks skip them.
 NOTES = ("notes.html", "notes-uk.html")
+# The privacy policy: checked like the notes, and it needs the date from which it is valid.
+POLICY = ("privacy.html", "privacy-uk.html")
+TEXTS = NOTES + POLICY
 # SignPath asks for these two links in the code signing policy.
-ALLOWED_HOSTS = {"github.com", "raw.githubusercontent.com", "ourdays.dev", "about.signpath.io", "signpath.org"}
+ALLOWED_HOSTS = {"github.com", "raw.githubusercontent.com", "ourdays.dev", "about.signpath.io", "signpath.org",
+                 # The privacy policy links to the policies of the services that setup downloads from.
+                 "docs.github.com", "huggingface.co", "policies.python.org", "www.docker.com"}
 # Follow links in the footer: plain links to the project's own accounts, never loaded by the page.
 FOLLOW_HOSTS = {"x.com", "mastodon.social"}
 MAX_IMAGE_BYTES = 200 * 1024
@@ -216,7 +221,7 @@ def check_search() -> list[str]:
     """What search engines and assistants read: the site map, and the facts about the app with the version of the downloads."""
     errors = []
     listed = re.findall(r"<loc>https://ourdays\.dev/([^<]*)</loc>", (ROOT / "sitemap.xml").read_text(encoding="utf-8"))
-    if sorted(page or "index.html" for page in listed) != sorted(PAGES + NOTES):
+    if sorted(page or "index.html" for page in listed) != sorted(PAGES + TEXTS):
         errors.append(f"sitemap.xml: lists {sorted(listed)}, not the pages of the site")
     if "Sitemap: https://ourdays.dev/sitemap.xml" not in (ROOT / "robots.txt").read_text(encoding="utf-8"):
         errors.append("robots.txt: does not name the site map")
@@ -242,7 +247,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
     release = "v0.1.0-preview.4.4"
     label = "Preview " + release.split("-preview.")[-1]
 
-    for page_name in PAGES + NOTES:
+    for page_name in PAGES + TEXTS:
         page_path = ROOT / page_name
         if not page_path.is_file():
             errors.append(f"Missing page: {page_name}")
@@ -260,7 +265,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
 
         # Check landmarks, h1, skip link, buttons, sections, links, images, video
         html_elems = [e for e in p.elements if e["tag"] == "html"]
-        expected_lang = "en" if page_name in (HOME[0], FEATURES[0], NOTES[0]) else "uk"
+        expected_lang = "en" if page_name in (HOME[0], FEATURES[0], NOTES[0], POLICY[0]) else "uk"
         if not html_elems or html_elems[0]["attrs"].get("lang") != expected_lang:
             errors.append(f"{page_name}: <html lang> must be {expected_lang!r}")
 
@@ -371,9 +376,9 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
         uk = expected_lang == "uk"
         if uk and re.search(r"попередн[^ ]* версі", low):
             errors.append(f"{page_name}: use тестова версія for the current preview")
-        if page_name in NOTES:
+        if page_name in TEXTS:
             if not any(e["tag"] == "time" and e["attrs"].get("datetime") for e in p.elements):
-                errors.append(f"{page_name}: each release note needs a <time datetime>")
+                errors.append(f"{page_name}: needs a <time datetime>")
             continue
         if page_name in HOME:
             setup = raw_html.partition('id="import-apps"')[2].partition('class="downloads"')[0]
@@ -476,7 +481,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
                 errors.append(f"style.css: contrast {label} ({fg} on {bg}) is {r:.2f}:1 (< 4.5:1)")
 
     # EN / UK parity checks
-    for english, ukrainian in (HOME, FEATURES, NOTES):
+    for english, ukrainian in (HOME, FEATURES, NOTES, POLICY):
         if english not in parsed or ukrainian not in parsed:
             continue
         en, uk = parsed[english], parsed[ukrainian]
@@ -596,7 +601,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
 
     # Verify every local page and referenced file answers HTTP 200 over loopback
     local_paths = {
-        "", *PAGES, *NOTES, "llms.txt", "feed.xml", "style.css",
+        "", *PAGES, *TEXTS, "llms.txt", "feed.xml", "style.css",
         "trip.js", "tv-demo.js", "story.js", "assistant.js", "language.js",
         "cascais.vtt", "cascais.uk.vtt", "icon.png", "cascais.mp4",
         "robots.txt", "sitemap.xml", "favicon.ico", "404.html",
