@@ -9,7 +9,7 @@ verified: 9afdfe1
 
 # Old family videos: AVI, 3GP, MKV and others
 
-**The album can read them, no app sends them yet.** For the release after Preview 5. Until then the import apps count these videos and leave them out. What the album does now is described in [the album service](../parts/album-service.md), "What the album makes from a video", and in "Videos" in [IMPORT.md](../../album/IMPORT.md).
+**All three parts are built, for the release after Preview 5.** What the album does is described in [the album service](../parts/album-service.md), "What the album makes from a video", and in "Videos" in [IMPORT.md](../../album/IMPORT.md). What the apps do is in [the Mac app](../parts/mac-app.md) and [the Windows app](../parts/windows-app.md). For families: [Videos in the album](../guides/videos.md).
 
 ## 1. What a trial showed
 
@@ -60,8 +60,10 @@ Built: a guess never puts a video into an event by itself.
 
 ## 5. The length, before sending
 
-- The apps read the length of AVI from its first bytes. 3GP they can read already, once they look at it.
-- For WMV, MPG, MTS, DV and MKV the app does not know it. It says so before sending: "Length not known: N, together 3.2 GB. To send them, include videos longer than 10 minutes." Without that tick they stay out, as in the Windows app today.
+Built:
+
+- The apps read the length of AVI from its first bytes, and that of 3GP as they read MP4.
+- For WMV, MPG, MTS, DV and MKV the app does not know it. It says so before sending: "Length not known: N, together 3.2 GB. To send them, include videos longer than 10 minutes." Without that tick they stay out.
 - The album finds the length after the video has arrived. It refuses nothing for being long, as today.
 
 ## 6. The picture
@@ -76,6 +78,6 @@ The limits of size (4 GB), length and memory, one video at a time, the private c
 
 1. Built. The album: readers, joined half pictures, small pictures, `formats`, refusals in plain words.
 2. Built. The date: `fileTime`, guesses in **Videos to check**, the words in the viewer.
-3. The apps: which files they offer, the length of AVI, the preview.
+3. Built. The apps: which files they offer, the length of AVI, the preview. With a date limit, a video without a date stays out and is counted. The time of a file is sent only from an ordinary folder: in a Takeout it is the time of the export.
 
 Each part is a pull request of its own. They wait as drafts until Preview 5 is out.

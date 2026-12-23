@@ -33,7 +33,7 @@ public sealed record Photo(
     public string ComputeSha256(CancellationToken stop = default)
     {
         if (!string.IsNullOrEmpty(Sha256)) return Sha256;
-        if (Archive is { Pool: { } pool } zip && Library.IsVideoName(zip.EntryName)) return pool.Sha256(zip, Bytes, stop);
+        if (Archive is { Pool: { } pool } zip && Library.IsMovie(zip.EntryName)) return pool.Sha256(zip, Bytes, stop);
         using var stream = Open();
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
@@ -103,8 +103,10 @@ public sealed record Library(
     public int UnreadableFolders { get; init; }
     public int UnreadableFiles { get; init; }
     public bool HasUnreadableParts => IncompleteTakeout || UnreadableFolders > 0 || UnreadableFiles > 0;
-    // Videos that no album takes yet, in both kinds of scan, so that the report and the summary can say it.
+    // Videos that the album does not take, so that the summary can say it. A scan for photos does not know the album yet, so
+    // there it holds every old format.
     public IReadOnlyList<OtherVideo> OtherVideos { get; init; } = [];
+    private string[] OldFormats { get; init; } = [];
     private Dictionary<string, string>? Hashes { get; init; }
 
     internal const long MaxArchivePhotoBytes = 100 * 1024 * 1024;
@@ -132,7 +134,9 @@ public sealed record Library(
         ".jpg" or ".jpeg" or ".png" or ".heic" or ".heif" or ".webp";
 
     internal static bool IsVideoName(string name) => Path.GetExtension(name).ToLowerInvariant() is ".mov" or ".mp4" or ".m4v";
-    private static bool Wanted(string name, bool videos) => videos ? IsVideoName(name) : IsPhotoName(name);
+    internal static bool IsMovie(string name) => IsVideoName(name) || OtherVideo.Old(name);
+    private static Func<string, bool> Wants(bool videos, HashSet<string> old) =>
+        !videos ? IsPhotoName : name => IsVideoName(name) || old.Contains(Path.GetExtension(name));
 
     // Also omit cloud placeholders with RECALL_ON_OPEN or RECALL_ON_DATA_ACCESS.
     private const FileAttributes Skip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.Offline |
@@ -328,8 +332,9 @@ public sealed record Library(
         IProgress<int>? progress = null,
         string? logicalRoot = null,
         long maxTotalSidecarBytes = MaxTotalSidecarBytes,
-        bool videos = false) =>
-        ScanArchivesCore(zipPaths, stop, progress, logicalRoot, loosePhotosIgnored: 0, maxTotalSidecarBytes: maxTotalSidecarBytes, videos: videos);
+        bool videos = false,
+        string[]? formats = null) =>
+        ScanArchivesCore(zipPaths, stop, progress, logicalRoot, loosePhotosIgnored: 0, maxTotalSidecarBytes: maxTotalSidecarBytes, videos: videos, formats: formats);
 
     internal static Library ScanArchivesCore(
         IEnumerable<string> zipPaths,
@@ -341,8 +346,10 @@ public sealed record Library(
         int otherZipCount = 0,
         int foldersNotRead = 0,
         bool videos = false,
-        Dictionary<string, string>? hashes = null)
+        Dictionary<string, string>? hashes = null,
+        string[]? formats = null)
     {
+        var wanted = Wants(videos, OtherVideo.Taken(formats));
         var files = zipPaths
             .Select(p => new FileInfo(Path.GetFullPath(p)))
             .OrderBy(f => f.FullName, StringComparer.OrdinalIgnoreCase)
@@ -398,7 +405,7 @@ public sealed record Library(
                     if (photosScope && normalized != null && !InPhotosScope(normalized))
                     {
                         // Never open, cache or count another product's files toward the sidecar limit or unreadable parts.
-                        if (Wanted(normalized, videos) || IsJsonName(normalized)) otherProducts++;
+                        if (wanted(normalized) || IsJsonName(normalized)) otherProducts++;
                         continue;
                     }
                     if (IsZipSymlink(entry) || IsZipHidden(entry))
@@ -418,11 +425,11 @@ public sealed record Library(
                     string name = slash >= 0 ? normalized[(slash + 1)..] : normalized;
                     if (Screenshot(name)) { skipped++; continue; }
 
-                    bool isPhoto = Wanted(name, videos);
+                    bool isPhoto = wanted(name);
                     bool isJson = IsJsonName(name);
                     if (!isPhoto && !isJson && !(videos && IsPhotoName(name)))
                     {
-                        if (IsVideoName(name)) videoFiles++;
+                        if (IsMovie(name)) videoFiles++;
                         if (OtherVideo.Is(name) && entry.Length > 0)
                         {
                             if (!othersByDir.TryGetValue(dir, out var there)) othersByDir[dir] = there = [];
@@ -436,23 +443,9 @@ public sealed record Library(
                         if (videos && entry.Length <= 0) emptyVideos++;
                         if (entry.Length <= 0 || (!videos && entry.Length > MaxArchivePhotoBytes)) { skipped++; continue; }
                         if (!seenPhotoPaths.Add(normalized)) { skipped++; continue; }
-                        MovieFacts? movie = null;
-                        DateOnly? exif = null;
-                        if (videos)
-                        {
-                            try
-                            {
-                                using var es = entry.Open();
-                                movie = Movie.Read(es);
-                            }
-                            catch (Exception ex) when (ex is InvalidDataException or IOException)
-                            {
-                                filesNotRead++;
-                                movie = new MovieFacts(null, null);
-                            }
-                            exif = movie.Day;
-                        }
-                        else if (!countOnly)
+                        var movie = videos ? Movie.Read(entry.Open, name, () => filesNotRead++) : null;
+                        DateOnly? exif = videos ? movie?.Day : null;
+                        if (!videos && !countOnly)
                         {
                             try
                             {
@@ -544,14 +537,14 @@ public sealed record Library(
                 () => jsonCache.TryGetValue((it.ArchivePath, it.EntryName), out var bytes)
                     ? new MemoryStream(bytes, writable: false)
                     : throw new InvalidDataException("Missing cached JSON"))).ToArray();
-            var index = new Takeout(sourceItems, stop, incompleteArchive, videos);
+            var index = new Takeout(sourceItems, stop, incompleteArchive, videos ? wanted : null);
             if (othersByDir.TryGetValue(dirKey, out var beside))
                 others.AddRange(beside.Select(f => new OtherVideo(f.Name, f.Bytes, index.Find(f.Name))));
             live.Folder(videos ? items.Select(it => it.FileName) : []);
             foreach (var it in items)
             {
                 stop.ThrowIfCancellationRequested();
-                if (!Wanted(it.FileName, videos) || live.Holds(it.FileName, it.Length, it.Seconds)) continue;
+                if (!wanted(it.FileName) || (IsVideoName(it.FileName) && live.Holds(it.FileName, it.Length, it.Seconds))) continue;
                 var meta = index.Find(it.FileName);
                 var zipLoc = new ZipLocation(it.ArchivePath, it.EntryName, it.ArchiveBytes, it.ArchiveModified, it.Crc32) { Pool = pool };
                 string relative = it.NormalizedPath.Replace('/', Path.DirectorySeparatorChar);
@@ -584,17 +577,21 @@ public sealed record Library(
             EmptyVideos = emptyVideos,
             UnreadableFiles = filesNotRead,
             OtherVideos = others,
+            OldFormats = formats ?? [],
             Hashes = hashes
         };
     }
 
-    public static Library Scan(string path, bool takeout, CancellationToken stop = default, IProgress<int>? progress = null, bool videos = false) =>
-        ScanCore(path, takeout, stop, progress, videos, []);
+    public static Library Scan(string path, bool takeout, CancellationToken stop = default, IProgress<int>? progress = null, bool videos = false,
+        string[]? formats = null) => ScanCore(path, takeout, stop, progress, videos, [], formats);
 
-    private static Library ScanCore(string path, bool takeout, CancellationToken stop, IProgress<int>? progress, bool videos, Dictionary<string, string> hashes)
+    // Formats: those of the album, for a scan for videos. The others are only counted.
+    private static Library ScanCore(string path, bool takeout, CancellationToken stop, IProgress<int>? progress, bool videos, Dictionary<string, string> hashes,
+        string[]? formats)
     {
+        var wanted = Wants(videos, OtherVideo.Taken(formats));
         if (takeout && File.Exists(path) && path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-            return ScanArchives([path], stop, progress, Path.GetDirectoryName(Path.GetFullPath(path)), videos: videos);
+            return ScanArchives([path], stop, progress, Path.GetDirectoryName(Path.GetFullPath(path)), videos: videos, formats: formats);
 
         var root = new DirectoryInfo(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
         ValidateLocalPath(root);
@@ -631,7 +628,7 @@ public sealed record Library(
                         {
                             if (IsTakeoutZipName(file.Name)) takeoutZips.Add(file.FullName);
                             else if (file.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)) otherZipCount++;
-                            else if (Wanted(file.Name, videos) && file.Length > 0) loosePhotoCount++;
+                            else if (wanted(file.Name) && file.Length > 0) loosePhotoCount++;
                         }
                     }
                 }
@@ -643,7 +640,7 @@ public sealed record Library(
                 }
             }
             if (takeoutZips.Count > 0)
-                return ScanArchivesCore(takeoutZips, stop, progress, root.FullName, loosePhotoCount, MaxTotalSidecarBytes, otherZipCount, probeNotRead, videos, hashes);
+                return ScanArchivesCore(takeoutZips, stop, progress, root.FullName, loosePhotoCount, MaxTotalSidecarBytes, otherZipCount, probeNotRead, videos, hashes, formats);
         }
 
         // A chosen Takeout folder (or its parent) can hold other Google products next to Google Photos.
@@ -674,7 +671,7 @@ public sealed record Library(
                             skipped++;
                             // A hidden, system or cloud-only folder, photo or JSON file in Takeout may be a copy whose labels we cannot see.
                             // Dot names ("._x.jpg" left by a Mac, ".DS_Store") are never Takeout copies.
-                            if (!Screenshot(item.Name) && !item.Name.StartsWith('.') && (item is DirectoryInfo || (item is FileInfo f && (Wanted(f.Name, videos) || IsJsonName(f.Name))))) notRead++;
+                            if (!Screenshot(item.Name) && !item.Name.StartsWith('.') && (item is DirectoryInfo || (item is FileInfo f && (wanted(f.Name) || IsJsonName(f.Name))))) notRead++;
                         }
                         continue;
                     }
@@ -693,11 +690,11 @@ public sealed record Library(
             }
             if (!inScope)
             {
-                otherProducts += files.Count(f => Wanted(f.Name, videos) || IsJsonName(f.Name));
+                otherProducts += files.Count(f => wanted(f.Name) || IsJsonName(f.Name));
                 continue;
             }
 
-            var index = takeout ? new Takeout(files, stop, videos) : null;
+            var index = takeout ? new Takeout(files, stop, videos ? wanted : null) : null;
             live.Folder(videos ? files.Select(f => f.Name) : []);
             foreach (var file in files)
             {
@@ -711,29 +708,16 @@ public sealed record Library(
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    if (Wanted(file.Name, videos)) filesNotRead++;
+                    if (wanted(file.Name)) filesNotRead++;
                     continue;
                 }
-                if (!videos && IsVideoName(file.Name) && fileLength > 0) videoFiles++;
-                if (videos && IsVideoName(file.Name) && fileLength == 0) emptyVideos++;
-                if (OtherVideo.Is(file.Name) && fileLength > 0) others.Add(new(file.Name, fileLength, index?.Find(file.Name) ?? Metadata.Empty(Match.Folder)));
-                if (!Wanted(file.Name, videos) || fileLength == 0) continue;
-                MovieFacts? movie = null;
+                if (!videos && IsMovie(file.Name) && fileLength > 0) videoFiles++;
+                if (videos && wanted(file.Name) && fileLength == 0) emptyVideos++;
+                if (OtherVideo.Is(file.Name) && !wanted(file.Name) && fileLength > 0) others.Add(new(file.Name, fileLength, index?.Find(file.Name) ?? Metadata.Empty(Match.Folder)));
+                if (!wanted(file.Name) || fileLength == 0) continue;
+                var movie = videos ? Movie.Read(file.OpenRead, file.Name, () => filesNotRead++) : null;
                 DateOnly? exif = null;
-                if (videos)
-                {
-                    try
-                    {
-                        using var s = file.OpenRead();
-                        movie = Movie.Read(s);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                        filesNotRead++;
-                        movie = new MovieFacts(null, null);
-                    }
-                }
-                else if (!countOnly)
+                if (!videos && !countOnly)
                 {
                     try
                     {
@@ -745,7 +729,7 @@ public sealed record Library(
                         filesNotRead++;
                     }
                 }
-                if (movie != null && live.Holds(file.Name, fileLength, movie.Seconds)) continue;
+                if (movie != null && IsVideoName(file.Name) && live.Holds(file.Name, fileLength, movie.Seconds)) continue;
                 var meta = index?.Find(file.Name) ?? Metadata.Empty(Match.Folder);
                 photos.Add(new Photo(file.FullName, Path.GetRelativePath(root.FullName, file.FullName),
                     fileLength, fileModified, meta, videos ? movie?.Day : exif,
@@ -766,9 +750,9 @@ public sealed record Library(
                 RawPhotos: rawCopy,
                 OtherZipsIgnored: otherZipCount,
                 OtherProductsNotRead: otherProducts,
-                CopiesNotRead: notRead + hashFailed) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, OtherVideos = others, Hashes = hashes, UnreadableFolders = foldersNotRead, UnreadableFiles = filesNotRead };
+                CopiesNotRead: notRead + hashFailed) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, OtherVideos = others, OldFormats = formats ?? [], Hashes = hashes, UnreadableFolders = foldersNotRead, UnreadableFiles = filesNotRead };
         }
-        return new Library(root.FullName, takeout, photos, skipped) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, OtherVideos = others, Hashes = hashes, UnreadableFolders = foldersNotRead, UnreadableFiles = filesNotRead };
+        return new Library(root.FullName, takeout, photos, skipped) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, OtherVideos = others, OldFormats = formats ?? [], Hashes = hashes, UnreadableFolders = foldersNotRead, UnreadableFiles = filesNotRead };
     }
 
     private static bool IsYearFolder(string relative) =>
@@ -783,7 +767,7 @@ public sealed record Library(
 
         // Only hash files that share the exact byte length with at least one other photo. For a video in a ZIP part its
         // checksum has to match too, and a video read once is not read again for the check before a send.
-        foreach (var sizeBucket in photos.GroupBy(p => (p.Bytes, IsVideoName(p.Extension) ? p.Archive?.Crc32 : null)))
+        foreach (var sizeBucket in photos.GroupBy(p => (p.Bytes, IsMovie(p.Extension) ? p.Archive?.Crc32 : null)))
         {
             stop.ThrowIfCancellationRequested();
             var list = sizeBucket.ToList();
@@ -797,7 +781,7 @@ public sealed record Library(
             {
                 stop.ThrowIfCancellationRequested();
                 string sha;
-                string? key = IsVideoName(p.Extension) ? string.Join('|', p.PathName, p.Bytes, p.Modified.Ticks, p.Archive?.Crc32, p.Archive?.ArchiveModified.Ticks) : null;
+                string? key = IsMovie(p.Extension) ? string.Join('|', p.PathName, p.Bytes, p.Modified.Ticks, p.Archive?.Crc32, p.Archive?.ArchiveModified.Ticks) : null;
                 try
                 {
                     if (key == null || hashes == null || !hashes.TryGetValue(key, out sha!)) sha = p.ComputeSha256(stop);
@@ -899,7 +883,9 @@ public sealed record Library(
         Line("Files or folders skipped", "Пропущено файлів або папок", Skipped);
         if (VideoFiles > 0) Line("Video files (you can choose them after connecting)", "Відеофайли (їх можна вибрати після під’єднання)", VideoFiles);
         if (OtherFormats.Of(OtherVideos, data => data.Trashed == true) is { Count: > 0 } other)
-            Line("Videos in a format that the album does not take yet", "Відео у форматі, якого альбом ще не приймає", $"{other.Count} ({other.Names})");
+            Line($"Videos in a format that {(VideosOnly ? "the album does not take yet" : "not every album takes")}",
+                VideosOnly ? "Відео у форматі, якого альбом ще не приймає" : "Відео у форматі, який приймає не кожен альбом",
+                $"{other.Count} ({other.Names})");
         if (LivePhotoParts > 0) Line("Moving parts of Live Photos (not sent)", "Рухомі частини Live Photos (не надсилаються)", LivePhotoParts);
         if (IsTakeout)
         {
@@ -966,8 +952,8 @@ public sealed record Library(
     }
 
     private Library Again(CancellationToken stop) => ArchivePaths is { Length: > 0 }
-        ? ScanArchivesCore(ArchivePaths, stop, null, Root, loosePhotosIgnored: 0, MaxTotalSidecarBytes, videos: VideosOnly, hashes: Hashes)
-        : ScanCore(Root, IsTakeout, stop, null, VideosOnly, Hashes ?? []);
+        ? ScanArchivesCore(ArchivePaths, stop, null, Root, loosePhotosIgnored: 0, MaxTotalSidecarBytes, videos: VideosOnly, hashes: Hashes, formats: OldFormats)
+        : ScanCore(Root, IsTakeout, stop, null, VideosOnly, Hashes ?? [], OldFormats);
 
     internal void Recheck(IReadOnlyCollection<Choice> chosen, CancellationToken stop)
     {

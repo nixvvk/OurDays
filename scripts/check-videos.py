@@ -134,11 +134,14 @@ def first_library(folder):
 
 
 def second_library(folder, first):
-    """The second phone got the video of the waves in a smaller size."""
+    """The second phone got the video of the waves in a smaller size. Beside it lies a film of an old camera."""
     folder.mkdir(parents=True)
     still(folder / 'evening.jpg', 4, NOON + 30000, BAY, ['Anna'])
     ffmpeg('-i', first / 'waves.mp4', '-vf', 'scale=854:-2', '-c:v', 'libx264', '-crf', '30', '-c:a', 'aac', folder / 'sent-to-me.mp4')
     card(folder / 'sent-to-me.mp4', NOON + 601, None)
+    ffmpeg('-f', 'lavfi', '-i', 'mandelbrot=size=640x480:rate=25:start_x=-0.7436:start_y=-0.1318:start_scale=2', '-f', 'lavfi', '-i', 'sine=frequency=330',
+           '-t', 6, '-c:v', 'mjpeg', '-q:v', '5', '-c:a', 'pcm_s16le', folder / 'camera.avi')
+    card(folder / 'camera.avi', NOON + 40000, None)
 
 
 class Watch(threading.Thread):
@@ -323,18 +326,18 @@ def check(journey, root, watch, reading):
 
     other = journey.send(second)
     print('Second library:', other)
-    assert (other['sent'], other['all']['failed']) == (1, 0), other
-    assert len(journey.allow(unnamed=True)) == 1
+    assert (other['sent'], other['all']['failed']) == (2, 0), other
+    assert len(journey.allow(unnamed=True)) == 2
 
     events, videos = journey.album(), journey.videos()
     home = journey.shown()
-    assert {video['status'] for video in videos} == {'published'} and len(videos) == 5, videos
+    assert {video['status'] for video in videos} == {'published'} and len(videos) == 6, videos
     assert all('upload-' + video['id'] in home for video in videos), 'A video is in no event'
-    small, = [video for video in videos if video['id'] not in {video['id'] for video in sent}]
+    small, = [video for video in videos if video['id'] not in {video['id'] for video in sent} and not video['name'].endswith('.avi')]
     waves, = [video for video in sent if video['seconds'] > 11]
     stack, = home['upload-' + small['id']]['stacks']
     assert stack['photos'] == ['upload-' + waves['id'], 'upload-' + small['id']], stack
-    assert len(home) == 4 + 5 == answer['found'] + 3 + other['found'] + 1, 'The app and the album count differently'
+    assert len(home) == 4 + 6 == answer['found'] + 3 + other['found'] + 1, 'The app and the album count differently'
 
     result = subprocess.run(['node', ROOT / 'scripts/play-videos.mjs', journey.facts['address'] + '/', root / 'chrome'],
                             stdout=subprocess.PIPE, text=True, timeout=120, check=True)

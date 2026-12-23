@@ -54,18 +54,27 @@ public static class Movie
     private const int MostIndexBytes = 32 * 1024 * 1024;
     private static readonly MovieFacts Nothing = new(null, null);
 
-    public static MovieFacts Read(Func<Stream> open)
+    // The ending of the name tells where the length can be. Most old formats do not say it at their start, and the album finds it.
+    public static MovieFacts Read(Func<Stream> open, string name = ".mov", Action? onError = null)
     {
+        if (OtherVideo.Old(name) && !SaysLength(name)) return Nothing;
         try
         {
             using var stream = open();
-            return Read(stream);
+            return Read(stream, name);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
         {
+            onError?.Invoke();
             return Nothing;
         }
     }
+
+    private static bool SaysLength(string name) => Path.GetExtension(name).ToLowerInvariant() is ".avi" or ".divx" or ".3gp" or ".3g2";
+
+    public static MovieFacts Read(Stream stream, string name) =>
+        Path.GetExtension(name).ToLowerInvariant() is ".avi" or ".divx" ? new(AviLength(stream), null)
+        : OtherVideo.Old(name) && !SaysLength(name) ? Nothing : Read(stream);
 
     // Reads the index of the file, never its pictures. In a packed ZIP entry the index is found only when it comes first.
     public static MovieFacts Read(Stream stream)
@@ -122,6 +131,45 @@ public static class Movie
             seconds = Length(BinaryPrimitives.ReadUInt32BigEndian(header[20..]), BinaryPrimitives.ReadUInt64BigEndian(header[24..]));
         // A phone writes its facts directly in the index. A file that another program has copied can have them one level deeper.
         return new(seconds, CameraDay(Box(moov, "meta")) ?? CameraDay(Box(Box(moov, "udta"), "meta")));
+    }
+
+    // From the lists at the start of an AVI. Its pictures are never read.
+    private static double? AviLength(Stream stream)
+    {
+        byte[] start = new byte[1 << 20];
+        ReadOnlySpan<byte> data = start.AsSpan(0, stream.ReadAtLeast(start, start.Length, throwOnEndOfStream: false));
+        if (data.Length < 12 || !data.StartsWith("RIFF"u8) || !data[8..].StartsWith("AVI "u8)) return null;
+        double frame = 0, longest = 0;
+        uint frames = 0;
+        // Lists are entered, all other parts are stepped over.
+        for (long at = 12; at + 8 <= data.Length;)
+        {
+            var part = data[(int)at..];
+            uint size = BinaryPrimitives.ReadUInt32LittleEndian(part[4..]);
+            if (part.StartsWith("LIST"u8))
+            {
+                if (part.Length < 12 || part[8..].StartsWith("movi"u8)) break;
+                at += 12;
+                continue;
+            }
+            uint Number(ReadOnlySpan<byte> body, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(body[offset..]);
+            if (size <= part.Length - 8)
+            {
+                var body = part.Slice(8, (int)size);
+                if (part.StartsWith("avih"u8) && size >= 20)
+                {
+                    frame = Number(body, 0) / 1e6;
+                    frames = Math.Max(frames, Number(body, 16));
+                }
+                else if (part.StartsWith("dmlh"u8) && size >= 4)
+                    frames = Math.Max(frames, Number(body, 0));         // over 1 GB, `avih` counts only the first part of the file
+                else if (part.StartsWith("strh"u8) && size >= 36 && body.StartsWith("vids"u8) && Number(body, 24) > 0)
+                    longest = Math.Max(longest, Number(body, 32) * (double)Number(body, 20) / Number(body, 24));
+            }
+            at += 8 + (long)size + size % 2;
+        }
+        double seconds = Math.Max(longest, frame * frames);
+        return seconds is > 0 and < 48 * 3600 ? Math.Round(seconds, 3) : null;
     }
 
     private static double? Length(uint scale, ulong duration)

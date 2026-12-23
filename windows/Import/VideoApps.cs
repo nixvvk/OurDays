@@ -32,7 +32,7 @@ public sealed record VideoAppChoice(VideoPreview Preview, VideoAppLine[] Lines, 
         var lines = byApp.Any(a => a.Key != VideoApp.Unknown || leftOut.Contains(a.Key))
             ? byApp.OrderBy(a => a.Key == VideoApp.Unknown).ThenBy(a => a.Key, StringComparer.Ordinal).Select(a => new VideoAppLine(a.Key, a.Count())).ToArray() : [];
         var sent = offered.Items.Where(v => !leftOut.Contains(VideoApp.Of(v))).ToArray();
-        return new(offered with { Ready = sent.Length, Seconds = sent.Sum(v => v.Seconds ?? 0), Bytes = sent.Sum(v => v.Bytes), Items = sent },
+        return new(offered with { Ready = sent.Length, Seconds = sent.Sum(v => v.Seconds ?? 0), Bytes = sent.Sum(v => v.Bytes), Longer = sent.Any(v => v.Seconds == null), Items = sent },
             lines, offered.Items.Length - sent.Length);
     }
 
