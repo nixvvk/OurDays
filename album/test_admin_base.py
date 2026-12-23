@@ -89,3 +89,9 @@ class BackupBase(AdminBase):
   super().tearDown();self.place.cleanup()
  def copy(self):return self.folder/'album-backup'
  def files(self,part):return sorted(p.name for p in (self.copy()/part).iterdir())
+
+# An invented gazetteer for trip names: two regions on a coast and an island, far out in the ocean.
+TRIP_PLACES={'cities':[['Seaside','Морське',10.0,-30.0,'XA','01',50000],['Harbourview','',10.1,-30.0,'XA','01',5000],
+ ['Hillview','Пагорбове',12.0,-32.0,'XA','02',20000],['Fernport','',14.0,-34.0,'XA','03',16000]],
+ 'regions':{'XA.01':['Coastland','Узбережжя'],'XA.02':['Hill Country','Пагорби'],'XA.03':['Isles','Острови']},
+ 'islands':[{'country':'XA','name':'Fern Isle','uk':'Острів Папороті','box':[13.5,-34.5,14.5,-33.5]}]}

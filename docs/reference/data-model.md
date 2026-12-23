@@ -3,7 +3,7 @@ title: Data model of the album service
 summary: The SQLite tables, JSON shapes, folders, upload statuses and settings keys that the album service creates and uses.
 type: reference
 audience: [developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/hosting/cover_evidence.py, album/hosting/cover_rounds.py, album/hosting/document_scores.py, album/hosting/face_audit.py, album/hosting/filter_audit.py, album/hosting/forget.py, album/hosting/forget_history.py, album/hosting/import_queue.py, album/hosting/import_update.py, album/hosting/other_faces.py, album/hosting/people_generation.py, album/hosting/people_live.py, album/hosting/people_worker.py, album/hosting/photo_turns.py, album/hosting/processing.py, album/hosting/training.py, album/hosting/training_journal.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/test_admin.py, album/test_uploads.py]
+sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/hosting/cover_evidence.py, album/hosting/cover_rounds.py, album/hosting/document_scores.py, album/hosting/face_audit.py, album/hosting/filter_audit.py, album/hosting/forget.py, album/hosting/forget_history.py, album/hosting/import_queue.py, album/hosting/import_update.py, album/hosting/other_faces.py, album/hosting/people_generation.py, album/hosting/people_live.py, album/hosting/people_worker.py, album/hosting/photo_turns.py, album/hosting/processing.py, album/hosting/training.py, album/hosting/training_journal.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/test_admin.py, album/test_admin_review.py, album/test_admin_inbox.py, album/test_admin_db.py, album/test_uploads.py]
 verified: bdb664e
 ---
 
@@ -406,4 +406,4 @@ Settings that live outside the database: the shared setup password hashes (a tex
 ## Code and tests
 
 - Table definitions: `Store._schema_1`, `Store._schema_2`, `face_tables` in `album/hosting/shared_edits.py`; `UploadStore.__init__` and `save_homes` in `album/hosting/uploads.py`.
-- Tests: `album/test_shared_edits.py` (`VersionTests`: both schema steps, refusal of a newer database), `album/test_admin.py` (`ArchiveFoldTests`, `HeldInboxTests`, `StackFollowsPhotoTests`), `album/test_backup.py`, `album/test_uploads.py` (`UploadTests`, `TripRuleTests`), `album/test_import.py`.
+- Tests: `album/test_shared_edits.py` (`VersionTests`: both schema steps, refusal of a newer database), `album/test_admin.py` (`ArchiveFoldTests`), `album/test_admin_inbox.py` (`HeldInboxTests`), `album/test_admin_review.py` (`StackFollowsPhotoTests`), `album/test_admin_db.py` (`SqliteWalIndexesAndLocksTests`), `album/test_backup.py`, `album/test_uploads.py` (`UploadTests`, `TripRuleTests`), `album/test_import.py`.

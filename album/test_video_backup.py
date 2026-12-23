@@ -413,6 +413,7 @@ class ReturnTests(BackupAlbum):
         self.assertEqual((answer['state'], answer['offset']), ('receiving', 0))
         self.send(answer['video'], content)
         self.until(lambda: self.row(answer['video'])['status'] == status)
+        self.until(lambda: self.files(answer['video']) == [])       # they go a moment after the new status is saved
         return answer['video']
 
     def files(self, video):
@@ -502,7 +503,8 @@ class ReturnTests(BackupAlbum):
         self.send(first, VIDEO + b'two')
         self.send(second, VIDEO + b'two')
         self.until(lambda: {self.row(first)['status'], self.row(second)['status']} == {'duplicate'})
-        self.assertEqual((self.made, self.files(first), self.files(second)), (1, [], []))
+        self.until(lambda: self.files(first) + self.files(second) == [])
+        self.assertEqual(self.made, 1)
         self.assert_back(video)
         self.assertNotIn('pale', json.loads(self.row(video)['details']), 'this ffmpeg has the filters')
 

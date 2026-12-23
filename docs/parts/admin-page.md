@@ -3,7 +3,7 @@ title: Admin page
 summary: Every section and button of the admin page (admin.html), what each one changes, whether it can be undone, and what needs sign-in.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin-setup.js, album/dist/admin-welcome.js, album/dist/admin-videos.js, album/dist/admin-video-people.js, album/hosting/video_people.py, album/dist/admin-space.js, album/dist/admin-counts.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/video_review.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py]
+sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin-setup.js, album/dist/admin-welcome.js, album/dist/admin-videos.js, album/dist/admin-video-people.js, album/hosting/video_people.py, album/dist/admin-space.js, album/dist/admin-counts.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/video_review.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_admin_review.py, album/test_admin_training.py, album/test_admin_people.py, album/test_admin_naming.py, album/test_admin_series.py, album/test_admin_stacks.py, album/test_admin_covers.py, album/test_admin_inbox.py, album/test_admin_pages.py, album/test_admin_highlights.py, album/test_admin_db.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py]
 verified: cc7e665
 ---
 
@@ -525,7 +525,7 @@ Below that sits a table of the last 200 recorded actions: time, administrator, w
 
 ## Tests that cover it
 
-- `album/test_admin.py`: sign-in and limits, hidden list, restore and delete, review, held uploads, series and stacks, covers, family, settings, accounts, and the generated admin pages.
+- `album/test_admin.py` and `album/test_admin_*.py` (`review`, `training`, `people`, `naming`, `series`, `stacks`, `covers`, `inbox`, `pages`, `highlights`, `db`): sign-in and limits, hidden list, restore and delete, review, held uploads, training and people, series and stacks, covers, highlights and music, family, settings, accounts, database locks, and the generated admin pages.
 - `album/test_uploads.py`: held uploads, removal records and later uploads.
 - `album/test_locales.cjs`: the Ukrainian admin page matches its source.
 - `album/test_admin_tokens.cjs`: no hardcoded colours outside the `.admin-page` token block in `admin.css` or inline SVG colours in `admin.html`, every colour variable defined, and default Light text/background pairs meet 4.5:1 contrast.

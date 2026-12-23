@@ -361,7 +361,8 @@ class ClipTests(Making):
         for path in (self.store.videos.target(video, 'play'), self.store.videos.original(video)):
             path.unlink()
         sent = self.arrive(content, client='v-2', status='duplicate')
-        self.assertEqual((dict(self.row(video)), self.files(video), self.files(sent)), (before, files, []))
+        self.until(lambda: self.files(sent) == [])                  # they go a moment after the new status is saved
+        self.assertEqual((dict(self.row(video)), self.files(video)), (before, files))
         self.assertEqual(self.store.videos.original(video).read_bytes(), content)
         self.assertEqual(len(self.look(self.store.videos.target(video, 'play'))[0]['streams']), 2)
 
