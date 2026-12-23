@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — Photos that got a name after the last import
+
+- Photos often finds a person days after the picture was taken. Rules in the Mac app now says how many photos from the 30 days before the last import match and were never sent, and "Include them" adds them to this import.
+- A photo or video that the album can never use no longer keeps the next import from moving on in the Mac app.
+
 ## 2026-12-23 — The Windows app goes on from the last import
 
 - The Windows app remembers the day of the last import too, with the same rules as the Mac app: photos and videos have a day each, and the day moves only over what was really handed over.

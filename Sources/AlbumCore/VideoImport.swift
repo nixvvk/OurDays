@@ -365,7 +365,7 @@ public struct VideoTransfer {
             try Task.checkCancellation()
             // The album already has this video, also when it was edited in Photos since. The edit must not stop the rest.
             if saved.videoQueue?.sent[clip.sourceID] != nil { continue }
-            if matches.refused.contains(clip.sourceID) { progress.failed += 1; continue }
+            if matches.refused.contains(clip.sourceID) { progress.failed += 1; progress.refused += 1; continue }
             if known.contains(clip.sourceID) { progress.already += 1; continue }
             guard saved.policy.includesDate(clip.taken), saved.policy.longVideos == true || clip.seconds <= 600,
                   limits.formats.contains(clip.format), saved.policy.media == .both || saved.policy.media == .videos,
@@ -412,6 +412,7 @@ public struct VideoTransfer {
             queue.already = progress.already
             queue.unavailable = progress.unavailable
             queue.failed = progress.failed
+            queue.refused = progress.refused
             saved.delivery = queue
             saved.videoQueue = nil
             try store.save(saved)

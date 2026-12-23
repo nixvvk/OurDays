@@ -49,6 +49,8 @@ public struct ImportRun: Codable, Equatable, Sendable {
 public struct ImportDays: Codable, Equatable, Sendable {
     public var photos, videos: String?
     public var rules: [String: Rule]?
+    /// The first day of the photos without a gap before `photos`. nil: all of them, or nobody knows.
+    var photosFrom: String?
 
     public init(photos: String? = nil, videos: String? = nil, rules: [String: Rule]? = nil) {
         self.photos = photos
@@ -66,7 +68,12 @@ public struct ImportDays: Codable, Equatable, Sendable {
 
     public mutating func finish(_ run: ImportRun, photosLeftOut: Bool, videosLeftOut: Bool) {
         if run.media != .videos {
-            if !photosLeftOut { photos = Self.moved(photos, by: run) }
+            if !photosLeftOut, let reach = run.reach {
+                let before = photos
+                photos = Self.moved(photos, by: run)
+                if before == nil { photosFrom = photos == nil ? nil : run.start }
+                else if let from = photosFrom, reach >= from { photosFrom = run.start.map { min($0, from) } }
+            }
             rules = run.rules
         }
         if run.media != .photos, run.videosDone, !videosLeftOut { videos = Self.moved(videos, by: run) }
@@ -117,6 +124,12 @@ extension Policy {
         ownDates = day == nil ? nil : own
     }
 
+    /// For this import only: the person's own range stays kept.
+    public mutating func beginEarlier(_ day: Date) {
+        if ownDates == nil { ownDates = DateRange(start: startDate, end: endDate) }
+        startDate = day
+    }
+
     public mutating func chooseDates(start: Date?, end: Date?) {
         startDate = start
         endDate = end
@@ -134,13 +147,39 @@ extension History {
     public func importedDays(now: Date = Date(), zone: TimeZone = .current) -> ImportDays {
         if let imported { return imported }
         let today = LocalDay.text(now, zone: zone)
-        return ImportDays(photos: older(receipts, today: today, zone: zone), videos: older(videoResults ?? [:], today: today, zone: zone))
+        var days = ImportDays(photos: older(receipts, today: today, zone: zone), videos: older(videoResults ?? [:], today: today, zone: zone))
+        days.photosFrom = (policy.ownDates?.start ?? policy.startDate).map { LocalDay.text($0, zone: zone) }
+        return days
     }
 
     public func nextStart(for media: MediaChoice, now: Date = Date(), zone: TimeZone = .current) -> Date? {
         guard !unfinished else { return nil }
         return importedDays(now: now, zone: zone).start(for: media, today: LocalDay.text(now, zone: zone))
             .flatMap { LocalDay.date($0, zone: zone) }
+    }
+}
+
+/// Photos from shortly before the last import that match now and were never sent. Photos often finds a name days after the picture was taken.
+public struct LatePhotos: Equatable, Sendable {
+    public let count: Int
+    public let start: Date
+}
+
+extension History {
+    public func latePhotos(in shots: [Shot], before day: Date, policy: Policy, days: Int = 30, now: Date = Date(), zone: TimeZone = .current) -> LatePhotos? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        guard !unfinished, var start = calendar.date(byAdding: .day, value: -days, to: day) else { return nil }
+        // What the person left out with a first day of their own stays out.
+        if let from = importedDays(now: now, zone: zone).photosFrom.flatMap({ LocalDay.date($0, zone: zone) }) { start = max(start, from) }
+        var wide = policy
+        wide.startDate = start
+        wide.endDate = nil
+        let count = shots.lazy.filter { shot in
+            guard let date = shot.date, date >= start, date < day, receipts[shot.id] == nil else { return false }
+            return wide.evaluate(shot) == .ready
+        }.count
+        return count > 0 ? LatePhotos(count: count, start: start) : nil
     }
 }
 
@@ -163,7 +202,7 @@ extension HistoryFile {
     public func photosDone(_ result: TransferProgress) throws {
         var current = try load()
         guard current.importRun != nil else { return }
-        current.importRun?.photosLeftOut = result.failed + result.unavailable
+        current.importRun?.photosLeftOut = result.leftOut
         try save(current)
     }
 
@@ -171,7 +210,7 @@ extension HistoryFile {
     public func finish(_ result: TransferProgress) throws {
         var current = try load()
         guard !current.unfinished, let run = current.importRun else { return }
-        let all = result.failed + result.unavailable, photos = run.photosLeftOut ?? all
+        let all = result.leftOut, photos = run.photosLeftOut ?? all
         var days = current.importedDays()
         days.finish(run, photosLeftOut: photos > 0, videosLeftOut: run.videosLeftOut || all > photos)
         current.imported = days

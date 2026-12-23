@@ -18,6 +18,19 @@ extension Wizard {
         policy.propose(proposedStart)
     }
 
+    /// Only for Apple Photos, where names come later. Nobody names a photo in an export or a folder.
+    var latePhotos: LatePhotos? {
+        guard !demo, !videoOnly, fileSource == nil, source?.takeout == nil, !plan.paused,
+              let day = proposedStart, policy.startDate == day else { return nil }
+        return history.latePhotos(in: library.shots, before: day, policy: policy)
+    }
+
+    func includeLatePhotos() {
+        guard let late = latePhotos else { return }
+        datesChosen = true
+        policy.beginEarlier(late.start)
+    }
+
     func chooseDates(start: Date?, end: Date?) {
         datesChosen = true
         policy.chooseDates(start: start, end: end)
@@ -150,6 +163,34 @@ extension Wizard {
         try finish(w, read: "2025-12-22", failed)
         w = try open()
         precondition(w.policy.startDate == day("2025-12-20"))
+
+        // Photos found a name after the last import. The button goes back for them once, and the kept day goes on as before.
+        w.library.shots = [("late", "2025-12-10"), ("too-old", "2025-11-19"), ("new", "2025-12-21")].map { id, text in
+            var shot = Shot(id: id, cards: ["a"])
+            shot.date = day(text)
+            shot.revision = day(text)
+            return shot
+        }
+        w.library.people = ["a", "b"].map { Person(id: $0, name: "Example \($0)") }
+        w.plan = w.policy.plan(w.library)
+        precondition(w.latePhotos?.count == 1 && w.latePhotos?.start == day("2025-11-20"))
+        w.fileSource = .photos(package)
+        precondition(w.latePhotos == nil, "Nobody names a photo in an export")
+        w.fileSource = nil
+        w.policy.media = .videos
+        precondition(w.latePhotos == nil, "Videos have no names")
+        w.policy.media = .photos
+        w.includeLatePhotos()
+        w.proposeDates()
+        precondition(w.policy.startDate == day("2025-11-20") && w.latePhotos == nil && w.dateNotes.isEmpty)
+        try finish(w, read: "2025-12-21")
+        w = try open()
+        precondition(w.policy.startDate == day("2025-12-21"), "Only for one import")
+        w.policy.media = .videos
+        w.proposeDates()
+        precondition(w.policy.startDate == nil, "The person's own range is still known")
+        w.policy.media = .photos
+        w.proposeDates()
 
         // An export ends with its newest photo. A camera with a wrong clock does not count.
         w.fileSource = .photos(package)
