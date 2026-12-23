@@ -57,6 +57,7 @@ test('a video waits for the person, and leaving it ends its transfer',()=>{
  assert.deepEqual(player.calls,[]);
  assert.equal(player.attributes['aria-label'],'Seaside, 1 minute 5 seconds');
  assert.equal(player.style['--video-shape'],'0.5625');
+ assert.equal(player.style.maxWidth,3*film.width+'px','a small video stays small');
  assert.equal(picture.hidden,true);
  player.focus();
  assert.equal(V.show(photo,'Seaside'),false);

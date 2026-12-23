@@ -57,6 +57,10 @@ class VideoTests(VideoAlbum):
             self.restart()
             self.assertTrue(asked.wait(10))
 
+    def test_the_album_names_only_the_old_formats_that_its_ffmpeg_reads(self):
+        with patch.object(videos.Videos, 'tools', staticmethod(lambda: {'state': 'ready', 'old': ['avi', '3gp']})):
+            self.assertEqual(self.ask('/api/import/info')[1]['video']['formats'], ['mov', 'mp4', 'm4v', 'avi', '3gp'])
+
     def test_a_video_arrives_in_pieces(self):
         told = self.ask('/api/import/info')[1]
         self.assertEqual(told['contract'], 2)

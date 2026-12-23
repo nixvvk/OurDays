@@ -7,7 +7,7 @@ const HeldVideos=(()=>{
  let list=null,offset=0,asked=0,two=false,together=[];      // the steps of the last "Add all", so that one Undo takes all of them back
  const box=()=>$('#held-videos');
  const clock=at=>{const s=Math.floor(at),two=n=>String(n).padStart(2,'0');return (s>=3600?Math.floor(s/3600)+':'+two(Math.floor(s/60)%60):Math.floor(s/60))+':'+two(s%60)};
- const reasons={private:'May be private',document:'Looks like a document',screenshot:'Looks like a screenshot',unavailable:'Could not be checked'};
+ const reasons={private:'May be private',document:'Looks like a document',screenshot:'Looks like a screenshot',unavailable:'Could not be checked',small:'Too small for a sure check'};
  const why=item=>item.why.map(key=>reasons[key]||key).join(', ');
  function moments(video){
   // The check looks every two seconds, in a long video at 300 times (hosting/video_frames.py). Neighbours with the same

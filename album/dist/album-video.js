@@ -68,6 +68,8 @@
   video.poster=photo.src;video.setAttribute('aria-label',[name,known(photo)?spoken(photo.seconds):''].filter(Boolean).join(', '));
   const shape=Number(photo.width)/Number(photo.height);
   if(shape>0&&Number.isFinite(shape))video.style.setProperty('--video-shape',shape.toFixed(4));
+  // A video of an old phone would be a blur on a whole screen.
+  if(photo.width>0)video.style.maxWidth=3*photo.width+'px';
   video.addEventListener('error',()=>{
    if(video!==player)return;
    stop();

@@ -43,6 +43,8 @@ KEEP_DAYS = 7                           # a transfer without new bytes
 KEEP_UNFINISHED = 30                    # days for videos that arrived, when the app never finishes their batch
 TRIES = 5                               # to read a file for its check, before the app has to send it again
 MAKE_TRIES = 3                          # to make the poster and the copy
+AT_ONCE = 60                            # seconds; a program that fails twice within them will fail a third time too
+SMALL = 240                             # points of the shorter side; the checks see too little in a smaller picture
 LONGEST = 48 * 3600                     # seconds an app may say
 FORMATS = ('mov', 'mp4', 'm4v')
 # A video in one of these states is on the album for good, or was removed for good. Its copy costs no upload.
@@ -160,6 +162,7 @@ class Videos:
         self.match_after = [0, 0]           # when the faces may be compared again: usually, and while videos wait to be read
         self.turns = {}                     # video id -> [lock, the request that may write now]
         self.wake = threading.Event()       # a file has arrived in full
+        self.gave_up = {}                   # video id -> how its program failed at once
         self.postponed = {}                 # video id -> [failed tries, when to try again]
         self.thread = None
         self.unlink = uploads.unlink_deleted_files      # the album waits here while a backup copies these files
@@ -174,7 +177,7 @@ class Videos:
         with closing(self.uploads.connect()) as db:
             free = shutil.disk_usage(self.uploads.root).free - RESERVE - self.promised(db)
             return {'video': {'version': 1, 'maxBytes': self.limit(db), 'maxBatch': MAX_BATCH, 'chunkBytes': CHUNK,
-                              'freeBytes': max(0, free), 'formats': list(FORMATS)}}
+                              'freeBytes': max(0, free), 'formats': [*FORMATS, *self.tools().get('old', ())]}}
 
     def screened(self):
         """Whether this album has the local privacy check. An album from before it takes photos without one, never videos."""
@@ -653,11 +656,10 @@ class Videos:
         if known:
             self.settle(ident, row['status'], '')
             return True
-        work = self.uploads.root / 'video' / f'.work-{ident}'
+        work, began = self.uploads.root / 'video' / f'.work-{ident}', time.monotonic()
         try:
             shutil.rmtree(work, ignore_errors=True)
             work.mkdir(parents=True)
-            began = time.monotonic()
             made = video_copies.make(tools, self.path(ident), lambda label: work / f'done-{label}' if lost else self.target(ident, label),
                                      work, details, dict(hint) if hint else None, self.uploads.stop)
             if lost:
@@ -669,27 +671,32 @@ class Videos:
             self.uploads.processing_rates.record('video-copy', made['seconds'], time.monotonic() - began)
             self.keep_original(ident)       # recover() repeats this when the album stops right here
             self.postponed.pop(ident, None)
+            self.gave_up.pop(ident, None)
         except video_copies.Stopped:
             pass                            # recover() puts it back
         except video_copies.Unusable as error:
             self.settle(ident, 'processing', error.code)
             self.postponed.pop(ident, None)
         except Exception as error:
-            self.failed(ident, error)
+            self.failed(ident, error, time.monotonic() - began)
         finally:
             shutil.rmtree(work, ignore_errors=True)
         return True
 
-    def failed(self, ident, error):
+    def failed(self, ident, error, took=AT_ONCE):
         """Back into the queue, with a limit. A full disk or a busy database says nothing about the video, so then it waits
-        without one."""
+        without one. A program that fails at once, twice in the same way, gets no third try."""
         error_log.report(error)
         blameless = disk_is_full(error) or isinstance(error, sqlite3.Error)
         tries = self.postponed.get(ident, (0, 0))[0] + (not blameless)
+        how = str(error) if isinstance(error, video_copies.Failed) and str(error) in ('exit', 'crash') and took < AT_ONCE else None
+        if how and self.gave_up.get(ident) == how:
+            tries = MAKE_TRIES
+        self.gave_up[ident] = how
         self.postponed[ident] = [tries, time.monotonic() + (600 if blameless else 30 * 2 ** tries)]
         if tries >= MAKE_TRIES:
             self.settle(ident, 'processing', 'storage' if isinstance(error, OSError) else 'failed')
-            del self.postponed[ident]
+            del self.postponed[ident], self.gave_up[ident]
             return
         with closing(self.uploads.connect()) as db, db:
             db.execute("UPDATE video_files SET status='queued' WHERE id=? AND status='processing'", (ident,))
@@ -809,12 +816,14 @@ class Videos:
             if not row:
                 return
             details = json.loads(row['details'])
+            if min(details.get('width', SMALL), details.get('height', SMALL)) < SMALL:
+                found, why = [*found, {'at': 0, 'why': ['small']}], why | {'small'}
             details['frames'] = len(details.pop('look')['times'])
             if prints:
                 details['prints'] = prints
             status, more = self.known_copy(db, row)         # the same video may have been added or removed since
             if not status:
-                more = {'privacy': 'hold' if 'private' in why else 'unavailable' if 'unavailable' in why else 'clear', **({'found': found} if found else {})}
+                more = {'privacy': 'hold' if 'private' in why else 'unavailable' if why & {'unavailable', 'small'} else 'clear', **({'found': found} if found else {})}
                 status = 'document' if why & {'document', 'screenshot'} else 'similar' if why or not details.get('date') else 'ready'
             db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', (status, json.dumps({**details, **more}), ident))
         if status in ('duplicate', 'removed'):
