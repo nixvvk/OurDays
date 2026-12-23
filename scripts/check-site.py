@@ -35,8 +35,7 @@ NOTES = ("notes.html", "notes-uk.html")
 # The privacy policy: checked like the notes, and it needs the date from which it is valid.
 POLICY = ("privacy.html", "privacy-uk.html")
 TEXTS = NOTES + POLICY
-# SignPath asks for these two links in the code signing policy.
-ALLOWED_HOSTS = {"github.com", "raw.githubusercontent.com", "ourdays.dev", "about.signpath.io", "signpath.org",
+ALLOWED_HOSTS = {"github.com", "raw.githubusercontent.com", "ourdays.dev",
                  # The privacy policy links to the policies of the services that setup downloads from.
                  "docs.github.com", "huggingface.co", "policies.python.org", "www.docker.com"}
 # Follow links in the footer: plain links to the project's own accounts, never loaded by the page.
