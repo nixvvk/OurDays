@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The Windows app has a demo
+
+- "Try the demo" on the first page of the Windows app goes through a whole import with an invented family and drawn photos. It needs no album and no photos.
+- Nothing is sent and nothing is saved: the window of the demo has no network, and an unfinished import on the same PC stays as it is.
+- The demo has no videos. It is not checked by hand on a Windows PC yet.
+
 ## 2026-12-23 — The signing page tells the new plan
 
 - **What:** The code signing page and the roadmap say that Preview 5 is planned with a Mac app signed with an Apple Developer ID, and with a Windows app from the Microsoft Store. The ZIP for Windows stays unsigned.
