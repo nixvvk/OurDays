@@ -1,0 +1,41 @@
+# Rehearses updating the real Linux album service from an older release tag to this commit,
+# testing videos, a failed-update rollback, and returning to the older release via backup.
+# Starts by hand only (workflow_dispatch); uses made-up data and a disposable Linux account.
+name: Rehearse service update
+
+on:
+  workflow_dispatch:
+    inputs:
+      from_tag:
+        description: 'Release tag to install first and upgrade from (e.g. v0.1.0-preview.4.4).'
+        required: false
+        default: 'v0.1.0-preview.4.4'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rehearse-update-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  rehearse-update:
+    name: Update and rollback rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Unit-test rehearsal helpers and ensure clean Linux prerequisites (no FFmpeg yet)
+        run: |
+          python3 -B scripts/test_rehearse_update.py
+          sudo apt-get update
+          sudo apt-get install -y python3-venv
+          if command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get remove -y ffmpeg || true
+          fi
+      - name: Run 5-step real-service update and rollback rehearsal
+        run: sudo /usr/bin/python3 -B scripts/rehearse-update.py --service --from "${{ inputs.from_tag || 'v0.1.0-preview.4.4' }}"

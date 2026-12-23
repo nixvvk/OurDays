@@ -2,13 +2,19 @@
 
 Use a clean checkout of the candidate and the Python environment from [home setup](../album/SETUP.md). The repository must include the public Preview 2 tag. Verify the source you plan to run. The rehearsal checks the previous tag against a fixed commit. Both versions use the current Python environment.
 
-From the repository root on macOS or Linux run the following.
+From the repository root on macOS or Linux run the following (pass `--from TAG` to test another release tag):
 
 ```sh
 album/.venv/bin/python scripts/rehearse-update.py
 ```
 
 On Windows use `album\.venv\Scripts\python scripts\rehearse-update.py`.
+
+To rehearse the real `scripts/album-service.py` update and rollback on a clean Linux computer (installs `--from TAG` with `--boot --manual-readers`, adds invented photos and edits, backs up, updates to `HEAD`, verifies videos without and then with FFmpeg, tests a broken-update rollback, verifies the older release refuses the upgraded database unchanged, and restores the pre-update backup into the older release), run the manual GitHub workflow `rehearse-update.yml` or on a clean Linux host:
+
+```sh
+sudo python3 -B scripts/rehearse-update.py --service --from v0.1.0-preview.4.4
+```
 
 1. The script opens the previous release in a temporary directory on loopback. It generates two images, starts an administrator account, records a keep decision and a hide decision, then stops the process.
 2. With the service stopped, it copies the whole fictional album. It starts the candidate with a copy on an unused port, checks readiness, the album, admin and TV pages, compares the database and originals, then repeats after restart.
