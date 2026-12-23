@@ -3,15 +3,15 @@ title: "Ready Docker image: licences and source code"
 summary: Decision page before publishing ready Our Days Docker images. Lists what is inside the image, quotes licence duties, compares ways to provide source code, covers pillow-heif and PyPI wheels, and names questions for a lawyer.
 type: overview
 audience: [developer, agent]
-sources: [Dockerfile, THIRD-PARTY-NOTICES.md, scripts/home_service/requirements.lock, .github/workflows/docker-image.yml]
+sources: [Dockerfile, THIRD-PARTY-NOTICES.md, scripts/home_service/requirements.lock, scripts/collect-image-sources.py, .github/workflows/docker.yml, .github/workflows/docker-image.yml]
 verified: 09458bd
 ---
 
 # Ready Docker image: licences and source code
 
-**Decision page, not legal advice.** Before Our Days publishes ready-made Docker images on GitHub Container Registry (GHCR), we have to put the licences and source code for everything inside the image in order. Today families build the image themselves from `Dockerfile`, so they download Debian, Python, FFmpeg, Tesseract and the Python wheels directly. Once we publish a built image, *we* are distributing all of those binaries.
+**Decision recorded; publishing still off; not legal advice.** Before Our Days publishes ready-made Docker images on GitHub Container Registry (GHCR), we have to put the licences and source code for everything inside the image in order. Today families build the image themselves from `Dockerfile`, so they download Debian, Python, FFmpeg, Tesseract and the Python wheels directly. Once we publish a built image, *we* are distributing all of those binaries.
 
-This page does not change code or publishing settings. It states what is in the image built by the `docker-image.yml` dry run (`51234880531`, commit `03caf5b`), quotes the licence terms that create duties, compares ways to provide the source code, examines `pillow-heif` and PyPI wheels, and names the questions that still need a lawyer.
+This page records the inventory from the `docker-image.yml` dry run (`51234880531`, commit `03caf5b`), quotes the licence terms that create duties, records the chosen source-delivery and `pillow-heif` approach (**Option A** and **Choice P2**, implemented in `scripts/collect-image-sources.py`, `docker.yml` and `docker-image.yml`), and keeps every open question for a lawyer visible before publishing is enabled.
 
 ## 1. What is in the image
 
@@ -196,9 +196,13 @@ That gives us two clean choices for `pillow-heif` inside `Dockerfile`:
     3. `pillow-heif` itself is compiled from the exact BSD-3-Clause sdist we archive (so there is zero gap between the binary we ship and the source we provide), and dynamically links Debian's system `libheif1` (directly satisfying LGPLv3 §4(d)(1) shared-library linking).
     4. Keeps `scripts/home_service/requirements.lock` untouched for Mac, Windows, and non-Docker Linux installs.
   - *Verification needed in Phase 2:* Confirm `pillow-heif==1.9.0` compiles cleanly against Debian `trixie`'s `libheif 1.23.6` (using a multi-stage builder so `gcc`/`libheif-dev` stay out of the final runtime image) and passes HEIC upload decoding tests. (Note: Debian `ffmpeg` already includes `libx265-215` via `libavcodec61`, so `x265` still exists in the Debian layer for FFmpeg, where Debian's exact `x265` source package covers it.)
-- **Choice P2: Keep the PyPI `pillow-heif` wheel unchanged.**
-  - We must ship: `pillow_heif-1.9.0.tar.gz` **plus** the three upstream tarballs pinned in `libheif/build_libs.py` (`libheif-1.23.7.tar.gz`, `libde265-1.1.3.tar.gz`, `x265_4.3.tar.gz` — 4.6 MiB total), **plus** the full texts of GPLv2, GPLv3, and LGPLv3 inside the image (since the wheel omits them).
-  - Caveat: We did not build those `.so` binaries ourselves, so we rely on upstream's release wheel having been built strictly from those three tarballs, and the wheel's `GPLv2` vs `LGPLv3` notice should be cleared by a lawyer.
+- **Choice P2 (Chosen): Keep the PyPI `pillow-heif` wheel unchanged, with its three upstream source archives, its PyPI sdist, and the full licence texts.**
+  - Reasons chosen:
+    1. Families without Docker install the same PyPI wheel; keeping one HEIC reader everywhere is worth more than saving 23 MB.
+    2. Choice P1 would bring a C/C++ compiler into every build a family makes itself, including on slower home computers.
+    3. `x265` source headers grant GPLv2-or-later (compatible with LGPLv3), and Debian's `ffmpeg` already brings `libx265` anyway.
+  - What `scripts/collect-image-sources.py` enforces for P2: checks `LICENSES_bundled.txt` inside the built image, parses `libheif/build_libs.py` inside the exact `pillow_heif` sdist, fails if any of the three URLs/versions differ from the reviewed list, downloads all three tarballs (`libheif-1.23.7.tar.gz`, `libde265-1.1.3.tar.gz`, `x265_4.3.tar.gz` — 4.6 MiB total) and verifies each by pinned SHA-256, and verifies that the full GPL-2, GPL-3, LGPL-2.1 and LGPL-3 texts are present in `/usr/share/common-licenses/` and copied into the companion source image.
+  - **Fallback if a lawyer advises otherwise:** Choice P1 above (multi-stage `Dockerfile` building `pillow-heif` from sdist against Debian `trixie`'s `libheif-dev` and `libheif-plugin-libde265`, without `libx265`).
 
 ### `Pillow==13.0.0`
 
@@ -230,7 +234,7 @@ Families and auditors should be able to find every notice and licence text in **
 |---|---|---|
 | `/opt/ourdays/LICENSE` | Our Days MIT licence | Already in `Dockerfile` |
 | `/opt/ourdays/THIRD-PARTY-NOTICES.md` | Plain-English summary of every major component (Debian, FFmpeg GPL, Tesseract Apache-2.0, CPython PSF-2.0, Pillow + FreeType credit, `pillow-heif` + `libheif`/`libde265`, GeoNames CC BY 4.0) **plus** the exact command and URL to fetch the matching Corresponding Source | Already copied; update text before publishing |
-| `/opt/ourdays/LICENSES/` | Full verbatim texts of GPLv2, GPLv3, LGPLv2.1, LGPLv3, MPL-2.0, Apache-2.0, PSF-2.0, CC BY 4.0, collected Apache `NOTICE` files (Apache-2.0 §4(d)), and the generated `image-manifest.json` listing every Debian and Python package version in that image | **Add in Phase 2** (fixes missing GPL/LGPL texts in wheels and guarantees Apache `NOTICE` preservation) |
+| `/usr/share/common-licenses/` | Full verbatim texts of GPL-2, GPL-3, LGPL-2.1, LGPL-3, MPL-2.0, Apache-2.0, and CC-BY-4.0 from Debian `base-files` | Already present; checked on every PR and copied into `/notices/` of the companion source image |
 | `/usr/share/doc/*/copyright` | Debian's per-package copyright and licence files for all 309 / 306 installed `.deb` packages | Already present; Phase 2 check ensures none are stripped |
 | `/usr/local/lib/python3.12/site-packages/*.dist-info/licenses/` | Upstream licence files for `Pillow`, `pillow-heif`, and `pip` | Already present; Phase 2 check ensures none are stripped |
 
@@ -244,22 +248,18 @@ The existing OCI label `org.opencontainers.image.documentation` already points t
 
 ---
 
-## 5. Recommendation
+## 5. Decisions and implementation
 
-To move cleanly to Phase 2 (the source-collection script and the `docker-image.yml` gate) without over-engineering or leaving compliance gaps, we recommend:
+The following decisions are now implemented in `scripts/collect-image-sources.py`, `.github/workflows/docker.yml`, `.github/workflows/docker-image.yml`, `THIRD-PARTY-NOTICES.md`, and `docs/guides/docker.md` (with publishing still disabled by default):
 
-1. **Source delivery — Option A (Companion OCI source image `ghcr.io/nixvvk/ourdays:<version>-source`)**, with clear directions next to the runtime image on GHCR and in the GitHub Release notes.
-   - It is literally **"the same place"** as the binary image (cleanest match for GPLv2 §3 and GPLv3 §6(d)), has no 2 GiB file-size cap, adds zero manual release steps, and is ~1.19 GiB.
-   - *Decision for ODlead:* **Option A only** (smallest, one place), or **Option C (Option A + GitHub Release `.tar`)** if you also want a plain browser click without Docker?
-2. **Scope of collected sources — Collect all 223 Debian source packages + CPython + all PyPI sdists (no licence-based exclusion).**
-   - Total is ~1.19 GiB. Including permissive Debian packages avoids ever shipping a missing source due to a misparsed `copyright` file.
-3. **`pillow-heif` — Choice P1 (build `pillow-heif==1.9.0` from sdist against Debian `trixie`'s `libheif-dev` + `libheif-plugin-libde265`, without `libx265`).**
-   - Removes the 22.9 MB unused GPL-2+ encoder blob from `pillow-heif`, removes the third-party binary provenance gap, and lets Debian's own source packages cover `libheif` and `libde265`.
-   - *Decision for ODlead:* Approve **Choice P1** (multi-stage `Dockerfile` tweak, keeping `requirements.lock` unchanged for non-Docker installs), or stay on **Choice P2** (keep the PyPI wheel and archive the three upstream C/C++ tarballs)?
-4. **Phase 2 implementation (only after ODlead decides):**
-   - Add one script (`scripts/collect-image-sources.py`) that inspects the built `amd64` and `arm64` images, collects exact-version Debian sources (`deb.debian.org` with `snapshot.debian.org` fallback), CPython tarball, and PyPI sdists, verifies checksums, builds `/opt/ourdays/LICENSES/` + `manifest.json`, and **fails the build** if:
-     - any installed Debian package has no `/usr/share/doc/<pkg>/copyright` or no exact-version Debian source package;
-     - any installed Python package has no sdist, or bundles native `*.libs/*.so*` files outside an explicit reviewed list;
-     - any Apache-2.0 package's `NOTICE` file or required copyleft licence text is missing.
-   - Add that check to `.github/workflows/docker-image.yml` (still dry-run only; no publishing enabled).
-5. **Before the owner turns publishing on:** Review the lawyer questions in Section 1 — especially **H.264 / H.265 codec patent exposure** from redistributing `ffmpeg` (`libx264`, `libx265`) and `libde265` binaries, and **how long to retain source tags** if old binary tags are ever removed.
+1. **Source delivery — Option A (companion OCI source image `ghcr.io/nixvvk/ourdays:<version>-source`, no copy on the GitHub Release page):**
+   - Both images come from the same workflow run: packages are read directly from the built and checked `amd64` and `arm64` runtime images (`dpkg-query` + `importlib.metadata`), never from today's live Debian binary index.
+   - **Publishing order:** `publish` pushes `<version>-source` **first**, verifies its digest, and only then pushes the `amd64`, `arm64`, and multi-arch runtime images. If the source image fails, no runtime image is published.
+   - **Separate layers:** `Dockerfile.source` copies Debian sources (`/sources/debian`), Python/PyPI sources (`/sources/python`), and Our Days + notices (`/sources/ourdays`, `/notices`) in separate layers with normalized timestamps on the Debian and Python layers so unchanged parts are not stored again across releases.
+   - **Retention rule (written into `THIRD-PARTY-NOTICES.md` and `docs/guides/docker.md`):** keep each `<version>-source` image for as long as the matching runtime image can be downloaded, **and three years after it is retired**.
+2. **Scope of collected sources:** Collect all installed Debian source packages (223 packages, 1.10 GiB), the exact CPython `.tar.xz` verified by python.org SHA-256, all PyPI sdists verified by PyPI SHA-256, the three `pillow-heif` native codec tarballs verified against `build_libs.py` and pinned SHA-256, Our Days `git archive`, and all licence/copyright files exported from the checked images.
+3. **`pillow-heif` — Choice P2 (keep the PyPI wheel as-is):** Keep one HEIC reader across Docker and non-Docker installs without adding a C/C++ compiler to family builds. **Choice P1** remains documented above as the fallback if a lawyer advises otherwise.
+4. **Checks in CI:**
+   - **Pull requests (`.github/workflows/docker.yml`):** Runs `scripts/collect-image-sources.py check` only (no 1.2 GiB download). Fails if any Debian package lacks a source package or `/usr/share/doc/*/copyright`, any required file in `/usr/share/common-licenses/` or `/opt/ourdays/` is missing, any Python package lacks licence files or a PyPI sdist, any wheel bundles an unreviewed native `.so` library, or `pillow-heif`'s `build_libs.py` URLs differ from the reviewed list.
+   - **Manual image build (`.github/workflows/docker-image.yml`):** Runs `check` on both `amd64` and `arm64`, then runs `build-source-image` (`collect-image-sources.py collect` + `docker build -f Dockerfile.source`) to download, SHA-256-verify, and build the layered companion source image on every dry run and release run.
+5. **Before the owner turns publishing on:** Review every lawyer question in Section 1 — above all **H.264 / H.265 codec patent exposure** from redistributing `ffmpeg` (`libx264`, `libx265`) and `libde265` binaries. That question stays open for the owner's decision before anything is published.
