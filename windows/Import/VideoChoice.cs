@@ -12,7 +12,7 @@ public static class MediaChoice
 // that could not be read, and left out for that.
 // NoLength: the file does not say how long it is, or it is packed in a ZIP part so that this cannot be read. Such a video could
 // be a long one, so it is sent only together with the long ones.
-public sealed record VideoChoice(Selection Review, int Long, int NoLength = 0)
+public sealed record VideoChoice(Selection Review, int Long, int NoLength = 0, long NoLengthBytes = 0)
 {
     public const double LongSeconds = 600;
 
@@ -38,13 +38,14 @@ public sealed record VideoChoice(Selection Review, int Long, int NoLength = 0)
         review.ApplyRules();
         var tooLong = longOnes ? [] : videos.Photos.Where(v => review.Get(v) != null && v.Seconds is not <= LongSeconds).ToArray();
         foreach (var video in tooLong) review.Remove(video);
-        int noLength = tooLong.Count(v => v.Seconds == null);
-        return new(review, tooLong.Length - noLength, noLength);
+        var noLength = tooLong.Where(v => v.Seconds == null).ToArray();
+        return new(review, tooLong.Length - noLength.Length, noLength.Length, noLength.Sum(v => v.Bytes));
     }
 }
 
-// What a send would do. Ready does not hold the videos that the album had before or refused for good.
-public sealed record VideoPreview(int Ready, double Seconds, long Bytes, int Known, int Refused)
+// What a send would do. Ready does not hold the videos that the album had before or refused for good. Longer: the length of
+// some is not known, so Seconds is too short.
+public sealed record VideoPreview(int Ready, double Seconds, long Bytes, int Known, int Refused, bool Longer = false)
 {
     public Photo[] Items { get; init; } = [];       // the ones that are ready
 }

@@ -22,7 +22,7 @@ for card in photos.catalog.people {
     history.policy.aliases[card.id] = album.match(card, previous: nil)
 }
 try store.save(history)
-let files = try await FileVideos.scan(source, history: history)
+let files = try await FileVideos.scan(source, history: history, album: album.video)
 let preview = try await VideoPreview.check(files.clips, history: history, album: album, client: client, network: false)
 let ready = history.policy.plan(history.applying(to: photos.catalog)).ready
 if !ready.isEmpty { history = try store.beginTakeout(ready, expected: history, album: album) }

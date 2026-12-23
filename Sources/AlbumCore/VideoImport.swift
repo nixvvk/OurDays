@@ -6,6 +6,8 @@ public enum MediaChoice: String, Codable, Sendable { case photos, videos, both }
 public struct VideoLimits: Codable, Equatable, Sendable {
     public let version, maxBytes, maxBatch, chunkBytes, freeBytes: Int
     public let formats: [String]
+    /// The album knows the field `fileTime`. An older one refuses it.
+    public var fileTime: Bool? = nil
     public var supported: Bool {
         version == 1 && maxBytes > 0 && maxBatch > 0 && chunkBytes > 0 && freeBytes >= 0 && formats.contains("mov")
     }
@@ -15,14 +17,26 @@ public struct Clip: SourceRevision, Sendable, Equatable {
     public let sourceID: String
     public let revision: Date
     public let taken: Date?
-    public let seconds: Double
+    /// `taken` is only the time in the header of the file, often the time of an export or of a clock that was never set. It
+    /// serves the chosen period and is not sent as a sure date: the album reads it itself and says that it may be wrong.
+    public let unsure: Bool
+    /// Nil when the app cannot read the length. The album finds it.
+    public let seconds: Double?
+    /// The last change of the file, only when no sure date is known. It is a guess.
+    public let fileTime: Date?
     public let bytes: Int?
     public let cloud: Bool?
     public let location: String?
     public let format: String
     public internal(set) var app: String?       // where it came from, when something says so; never sent
 
-    public init(id: String, revision: Date, taken: Date?, seconds: Double, bytes: Int?, cloud: Bool?, location: String?, format: String = "mov", app: String? = nil) {
+    /// Over ten minutes, or perhaps: such a video is sent only when somebody chose the long ones.
+    var long: Bool { seconds.map { $0 > 600 } ?? true }
+
+    public init(id: String, revision: Date, taken: Date?, seconds: Double?, bytes: Int?, cloud: Bool?, location: String?, format: String = "mov",
+                app: String? = nil, fileTime: Date? = nil, unsure: Bool = false) {
+        self.fileTime = fileTime
+        self.unsure = unsure
         self.format = format
         self.app = app
         self.sourceID = id
@@ -48,6 +62,10 @@ public struct VideoPreview: Sendable {
     public var unknownAvailability: Int { selected.filter { $0.cloud == nil }.count }
     public var apps: [VideoApp.Line] { VideoApp.lines(offered, leftOut: leftOutApps) }
     public var leftOutByApp: Int { offered.count - selected.count }
+    /// Left out, because the app cannot read the length and nobody chose the long ones.
+    public let noLength: [Clip]
+    /// Without any date, and left out because a period is chosen.
+    public let undated: Int
     /// Clips from Apple Photos in a format that the album does not take: how many of each, by the ending of the name.
     public let otherFormats: [String:Int]
     public let limits: VideoLimits
@@ -64,10 +82,13 @@ public struct VideoPreview: Sendable {
         let matches = try await client.knownDetails(history.library, source: history.source, items)
         let excluded = matches.all
         let fresh = items.filter { !excluded.contains($0.sourceID) }
-        let selected = fresh.filter { $0.seconds <= 600 || history.policy.longVideos == true }
+        let selected = fresh.filter { !$0.long || history.policy.longVideos == true }
         return Self(known: matches.current.count + matches.older.count, refused: matches.refused.count,
-                    long: fresh.filter { $0.seconds > 600 }.count, offered: selected, network: network,
-                    leftOutApps: history.policy.leftOutApps ?? [], otherFormats: others, limits: limits)
+                    long: fresh.filter { $0.seconds != nil && $0.long }.count, offered: selected, network: network,
+                    leftOutApps: history.policy.leftOutApps ?? [],
+                    noLength: fresh.filter { $0.seconds == nil && history.policy.longVideos != true },
+                    undated: clips.filter { $0.taken == nil }.count - dated.filter { $0.taken == nil }.count,
+                    otherFormats: others, limits: limits)
     }
 }
 
@@ -145,10 +166,13 @@ public struct VideoTransfer {
         guard let batch = item.batch else { throw TransferError.changed }
         let path = "\(batch)/videos"
         var fields: [String:Any] = ["client": item.client.uuidString, "name": "clip.\(clip.format)", "size": item.size,
-                                    "sha256": item.sha256, "id": clip.sourceID, "rev": clip.rev, "seconds": clip.seconds]
+                                    "sha256": item.sha256, "id": clip.sourceID, "rev": clip.rev]
         let clock = ISO8601DateFormatter()
         clock.timeZone = .current
-        fields["taken"] = clip.taken.map(clock.string)
+        fields["seconds"] = clip.seconds
+        let sure = clip.unsure ? nil : clip.taken
+        fields["taken"] = sure.map(clock.string)
+        if sure == nil, limits.fileTime == true { fields["fileTime"] = clip.fileTime.map(clock.string) }
         fields["location"] = clip.location
         let body = try JSONSerialization.data(withJSONObject: fields)
         let start = try await retry { try await post(path, body) }
@@ -372,7 +396,7 @@ public struct VideoTransfer {
             if saved.videoQueue?.sent[clip.sourceID] != nil { continue }
             if matches.refused.contains(clip.sourceID) { progress.failed += 1; progress.refused += 1; continue }
             if known.contains(clip.sourceID) { progress.already += 1; continue }
-            guard saved.policy.includesDate(clip.taken), saved.policy.longVideos == true || clip.seconds <= 600,
+            guard saved.policy.includesDate(clip.taken), saved.policy.longVideos == true || !clip.long,
                   limits.formats.contains(clip.format), saved.policy.media == .both || saved.policy.media == .videos,
                   saved.policy.leftOutApps?.contains(clip.app ?? VideoApp.unknown) != true
             else { throw TransferError.changed }
