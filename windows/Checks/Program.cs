@@ -1969,7 +1969,7 @@ static async Task CheckDuplicatesAndResendG4(string parentRoot)
 
     // 2b. Multi-page apply against realistic catalogRevision bump on apply (PageSize = 2, 5 photos = 3 pages!)
     {
-        var mpServer = new ExactUpdateSimulated { PageSize = 2 };
+        var mpServer = new ExactUpdateSimulated { PageSize = 2, AdminCookieName = "album_admin_8771_deadbeef" };
         using var mpClient = new AlbumClient(mpServer, retryDelay: TimeSpan.FromMilliseconds(5));
         var mpUrl = new Uri("https://mp.home.test/");
         var mpAlbum = await mpClient.Connect(mpUrl.AbsoluteUri);
@@ -4363,6 +4363,7 @@ sealed class BackgroundQueueSimulated : HttpMessageHandler
     public string AlbumId { get; set; } = "alb-wave2";
     public long Generation { get; set; } = 3L;
     public int MaxBatch { get; set; } = 100;
+    public string AdminCookieName { get; set; } = "album_admin";
     public bool BackgroundImport { get; set; }
     public bool ProcessingProgress { get; set; }
     public bool UnlabelledImport { get; set; }
@@ -4859,6 +4860,7 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
     public bool AdvertiseRecordsSenders { get; set; }
     public int PageSize { get; set; } = 2000;
     public int MaxBatch { get; set; } = 100;
+    public string AdminCookieName { get; set; } = "album_admin";
     public bool ForceBadIndex { get; set; }
     public int TransientDisconnects { get; set; }
     public int TotalUploads { get; private set; }
@@ -4923,7 +4925,7 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
         if (path == "/api/admin/login")
         {
             var resp = JsonOk(new { ok = true });
-            resp.Headers.Add("Set-Cookie", "album_admin=valid-admin-cookie; Path=/; HttpOnly; SameSite=Strict");
+            resp.Headers.Add("Set-Cookie", $"{AdminCookieName}=valid-admin-cookie; Path=/; HttpOnly; SameSite=Strict");
             return resp;
         }
         if (path == "/api/admin/logout")
@@ -4932,7 +4934,7 @@ sealed class ExactUpdateSimulated : HttpMessageHandler
         {
             if (!request.Headers.TryGetValues("Origin", out var origins) || origins.FirstOrDefault() != request.RequestUri.GetLeftPart(UriPartial.Authority))
                 return new HttpResponseMessage(HttpStatusCode.Forbidden);
-            if (!request.Headers.TryGetValues("Cookie", out var cookies) || !cookies.Any(c => c.Contains("album_admin=valid-admin-cookie")))
+            if (!request.Headers.TryGetValues("Cookie", out var cookies) || !cookies.Any(c => c.Contains($"{AdminCookieName}=valid-admin-cookie")))
                 return new HttpResponseMessage(HttpStatusCode.Unauthorized);
             using var doc = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(stop));
             var root = doc.RootElement;

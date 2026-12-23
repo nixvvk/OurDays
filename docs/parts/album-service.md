@@ -3,7 +3,7 @@ title: The album service
 summary: What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
 type: part
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/known.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/video_review.py, album/hosting/video_places.py, album/hosting/video_twins.py, album/hosting/ranges.py, album/hosting/stills.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/known.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/video_review.py, album/hosting/video_places.py, album/hosting/video_twins.py, album/hosting/ranges.py, album/hosting/stills.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py, scripts/home_service/native.py]
 verified: bdb664e
 ---
 
@@ -19,6 +19,86 @@ The service uses `album/hosting/shared_edits.py` (edits, admin, the HTTP handler
 - For direct HTTPS use `--https --address https://photos.example.org:8770 --cert-file fullchain.pem --key-file private.pem`. Add `--lan` on the service installer. Keep the key readable only by the service account and both files outside the album. Restart after renewing both files. Local probes verify the configured name against the supplied certificate over loopback. Check the complete chain and device trust from a separate device.
 - An omitted HTTPS port means 443. For the unprivileged installer choose the proxy or an explicit high port. Direct `--port` must agree with the URL. A proxy and direct HTTPS are mutually exclusive.
 - The explicit origin becomes `server.url` and its authority becomes `server.host`. List any additional trusted names in `server.otherHosts` without ports. They do not redirect, allow other proxy machines or add names to a certificate. An implicit local address keeps the old host as a local alias.
+- With `--proxy-url`, both `home_album.py` and `scripts/album-service.py` print that family HTTPS origin for browsers and import apps (not `127.0.0.1`).
+
+### Reverse proxy examples (nginx and Caddy)
+
+Start the album with `--proxy-url https://photos.example.org` (or move an existing loopback service with `python3 scripts/album-service.py update --proxy-url https://photos.example.org`). The backend listens on IPv4 loopback (`127.0.0.1:8770` by default). Forward to `127.0.0.1` explicitly — not `localhost`, which can resolve to `::1` — and restrict clients to your home network at the proxy as well.
+
+`album/home_album.py` (`proxy_request`) requires a single home-network `X-Forwarded-For` value (overwrite, do not append), `X-Forwarded-Proto: https`, matching `Host`, and no `Forwarded` header. Photo uploads accept up to 40 MiB per file (`MAX_FILE` in `album/hosting/uploads.py`; videos are sent in 8 MiB pieces per `CHUNK` in `album/hosting/videos.py`), so allow at least `45m` in nginx.
+
+**nginx** (replace `photos.example.org` and the certificate paths with your own; test with `nginx -t` before reloading):
+
+```nginx
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name photos.example.org;
+
+    ssl_certificate     /path/to/fullchain.pem;
+    ssl_certificate_key /path/to/privkey.pem;
+
+    # Allow only this computer and your home network (replace with your
+    # router's private RFC 1918 / ULA subnet, within 10/8, 172.16/12, 192.168/16 or fc00::/7).
+    allow 127.0.0.1;
+    allow ::1;
+    allow <YOUR-LAN-SUBNET>;
+    allow fe80::/10;
+    deny all;
+
+    client_max_body_size 45m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8770;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Host "";
+        proxy_set_header Forwarded "";
+    }
+}
+```
+
+**Caddy** (use an existing certificate so port 80 does not need to open to the internet; Caddy overwrites default forwarding headers with `header_up`):
+
+```caddy
+photos.example.org {
+    tls /path/to/fullchain.pem /path/to/privkey.pem
+
+    @outside not remote_ip private_ranges
+    abort @outside
+
+    reverse_proxy 127.0.0.1:8770 {
+        header_up Host {http.request.host}
+        header_up X-Forwarded-Proto https
+        header_up X-Forwarded-For {remote_host}
+        header_up -X-Real-IP
+        header_up -X-Forwarded-Host
+        header_up -Forwarded
+    }
+}
+```
+
+### Home-network firewall
+
+Allow only your home network subnet to reach the album port — `8770/tcp` for direct `--lan --https`, or `443/tcp` when nginx or Caddy fronts it. Never forward the port from your router to the internet.
+
+| System | Allow from your home network (replace `<YOUR-LAN-SUBNET>` with your router's private subnet, e.g. your `/24` inside `192.168/16`, `10/8` or `172.16/12`) |
+| --- | --- |
+| Ubuntu / Debian (`ufw`) | `sudo ufw allow from <YOUR-LAN-SUBNET> to any port 8770 proto tcp` (or port `443` behind a local proxy) |
+| Fedora / RHEL (`firewalld`) | `sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="<YOUR-LAN-SUBNET>" port port="8770" protocol="tcp" accept'` then `sudo firewall-cmd --reload` |
+| macOS | Click **Allow** when the firewall asks about incoming connections for Python (or nginx/Caddy) |
+| Windows | Allow Python on **Private networks** only when Windows Defender Firewall asks (not Public networks) |
+
+### Dedicated headless Linux account
+
+To run the automatic service under its own non-login Linux account (without a desktop session):
+
+1. Create a regular user account that owns only the checkout, `~/.ourdays-service`, `~/.ourdays-readers`, and the album folder.
+2. As an administrator, enable lingering for that account once so systemd starts its user service manager (`/run/user/<uid>/bus`) at boot: `sudo loginctl enable-linger ALBUMUSER`.
+3. Switch to that account and run `python3 scripts/album-service.py install --boot ...` (add `--admin NAME --password-stdin` to supply the first administrator password from a pipe without waiting at the terminal). `scripts/home_service/native.py` sets `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` from `/run/user/<uid>` automatically when invoking `systemctl --user`.
 
 ## What it does
 

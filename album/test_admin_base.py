@@ -11,7 +11,7 @@ def admin_cookie(server):
     token = secrets.token_urlsafe(16)
     with server.admin.lock:
         server.admin.sessions[hashlib.sha256(token.encode()).hexdigest()] = (time.monotonic() + 3600, '')
-    return 'album_admin=' + token
+    return f"{getattr(server, 'admin_cookie', 'album_admin')}={token}"
 
 try:
  import PIL,pillow_heif
@@ -74,7 +74,7 @@ class AdminBase(unittest.TestCase):
     return (r.status,r.read()) if raw else (r.status,json.load(r))
   except urllib.error.HTTPError as e:return e.code,(e.read() if raw else json.load(e))
  def login(self):
-  status,_=self.request('/api/admin/login',{'password':PASSWORD});self.assertEqual(status,200);self.assertTrue(self.cookie.startswith('album_admin='))
+  status,_=self.request('/api/admin/login',{'password':PASSWORD});self.assertEqual(status,200);self.assertTrue(self.cookie.startswith(self.server.admin_cookie+'='))
  def hide(self,ids,revision=0):
   status,d=self.request('/api/admin/events/event',{'hiddenPhotos':ids,'revision':revision});self.assertEqual(status,200,d);return d
 
