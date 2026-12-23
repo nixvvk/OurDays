@@ -4,8 +4,6 @@ name: Pictures of the Windows app
 # Holds no secrets and sends nothing to the Microsoft Store.
 on:
   workflow_dispatch:
-  push:
-    branches: [od-dev/store-pictures]
 
 permissions:
   contents: read
