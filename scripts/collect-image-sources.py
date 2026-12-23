@@ -98,19 +98,20 @@ if Path('/etc/os-release').is_file():
             k, v = line.split('=', 1)
             os_release[k.strip()] = v.strip().strip('"')
 
-fmt = '${db:Status-Abbrev}\\t${Package}\\t${Architecture}\\t${Version}\\t${source:Package}\\t${source:Version}\\n'
+fmt = '${db:Status-Abbrev}\\t${Package}\\t${Architecture}\\t${Version}\\t${source:Package}\\t${source:Version}\\t${Built-Using}\\t${Static-Built-Using}\\n'
 rows = subprocess.check_output(['dpkg-query', '-W', f'-f={fmt}'], text=True).splitlines()
 debian = []
 for row in rows:
     parts = row.split('\\t')
-    if len(parts) != 6:
+    if len(parts) != 8:
         continue
-    status, pkg, arch, ver, src_pkg, src_ver = [p.strip() for p in parts]
+    status, pkg, arch, ver, src_pkg, src_ver, built_using, static_built_using = [p.strip() for p in parts]
     cpaths = [Path(f'/usr/share/doc/{pkg}/copyright'), Path(f'/usr/share/doc/{pkg}:{arch}/copyright')]
     cfile = next((str(p) for p in cpaths if p.is_file() and p.stat().st_size > 0), '')
     debian.append({
         'status': status, 'package': pkg, 'arch': arch, 'version': ver,
         'source_package': src_pkg, 'source_version': src_ver, 'copyright_file': cfile,
+        'built_using': built_using, 'static_built_using': static_built_using,
     })
 
 common_licenses = {}
@@ -253,6 +254,54 @@ def parse_dsc_sha256(text):
     return out
 
 
+BUILT_USING_ENTRY = re.compile(r"^\s*([a-z0-9][a-z0-9+.-]*)\s*\(\s*=\s*([^)\s]+)\s*\)\s*$")
+
+
+def parse_built_using(field_value):
+    """Parse Debian `Built-Using` or `Static-Built-Using` field into [(source_package, exact_version), ...]."""
+    out = []
+    if not field_value or not field_value.strip():
+        return out
+    for raw_part in field_value.split(","):
+        part = raw_part.strip()
+        if not part:
+            continue
+        m = BUILT_USING_ENTRY.match(part)
+        if not m:
+            raise ValueError(f"cannot parse Built-Using / Static-Built-Using entry: {part!r}")
+        out.append((m.group(1), m.group(2)))
+    return out
+
+
+def collect_debian_source_specs(inv):
+    """Return (direct_sources, built_in_sources, all_sources, packages_with_built_in) from an image inventory."""
+    direct = set()
+    built_in = set()
+    pkgs_with_built_in = 0
+    for pkg in inv.get("debian") or []:
+        if pkg.get("source_package") and pkg.get("source_version"):
+            direct.add((pkg["source_package"], pkg["source_version"]))
+        found_for_pkg = False
+        for field in ("built_using", "static_built_using"):
+            entries = parse_built_using(pkg.get(field) or "")
+            if entries:
+                found_for_pkg = True
+                built_in.update(entries)
+        if found_for_pkg:
+            pkgs_with_built_in += 1
+    extra_only = sorted(built_in - direct)
+    return sorted(direct), sorted(built_in), sorted(direct | built_in), extra_only, pkgs_with_built_in
+
+
+def format_built_using_status(debian_count, built_in_sources, pkgs_with_built_in):
+    if not built_in_sources:
+        return f"Built-Using / Static-Built-Using: none (checked all {debian_count} Debian packages; both fields empty)."
+    return (
+        f"Built-Using / Static-Built-Using: {len(built_in_sources)} source package(s) referenced "
+        f"by {pkgs_with_built_in} of {debian_count} Debian packages."
+    )
+
+
 def validate_inventory(inv):
     """Validate offline facts read from a built image. Returns a list of error strings."""
     errors = []
@@ -279,6 +328,11 @@ def validate_inventory(inv):
             errors.append(f"Debian package {name} ({pkg.get('version')}) has no source package/version")
         if not pkg.get("copyright_file"):
             errors.append(f"Debian package {name} ({pkg.get('version')}) has no /usr/share/doc/*/copyright file")
+        for field in ("built_using", "static_built_using"):
+            try:
+                parse_built_using(pkg.get(field) or "")
+            except ValueError as err:
+                errors.append(f"Debian package {name} ({pkg.get('version')}) invalid {field}: {err}")
 
     unowned = inv.get("unowned_libs") or {}
     if unowned:
@@ -552,7 +606,9 @@ def export_image_notices(image, out_tar_gz):
 def run_check(args):
     inv = inspect_built_image(args.image)
     errors = validate_inventory(inv)
-    unique_deb = sorted({(p["source_package"], p["source_version"]) for p in inv["debian"] if p["source_package"]})
+    direct_deb, built_in_deb, unique_deb, extra_built_in, pkgs_with_built_in = (
+        ([], [], [], [], 0) if errors else collect_debian_source_specs(inv)
+    )
     resolved_deb = {}
     resolved_pypi = []
     resolved_cpython = None
@@ -623,6 +679,9 @@ def run_check(args):
         "os_codename": inv["os_codename"],
         "os_pretty": inv["os_pretty"],
         "debian_binary_count": len(inv["debian"]),
+        "debian_direct_source_count": len(direct_deb),
+        "debian_built_in_source_count": len(built_in_deb),
+        "debian_built_in_extra_count": len(extra_built_in),
         "debian_sources": resolved_deb,
         "cpython": resolved_cpython,
         "python_packages": resolved_pypi,
@@ -634,13 +693,15 @@ def run_check(args):
         export_image_notices(args.image, args.export_notices)
 
     deb_bytes = sum(f["size"] for s in resolved_deb.values() for f in s["files"])
+    size_note = f" ({deb_bytes / (1024 * 1024):.1f} MiB)" if not args.offline else " (offline check)"
     print(
         f"Source check passed for {args.image} ({inv['arch']}): "
         f"{len(inv['debian'])} Debian binaries -> {len(resolved_deb)} source packages "
-        f"({deb_bytes / (1024 * 1024):.1f} MiB), CPython {inv['python_version']}, "
-        f"{len(resolved_pypi)} Python packages.",
+        f"({len(direct_deb)} direct + {len(extra_built_in)} from Built-Using/Static-Built-Using){size_note}, "
+        f"CPython {inv['python_version']}, {len(resolved_pypi)} Python packages.",
         flush=True,
     )
+    print(format_built_using_status(len(inv["debian"]), built_in_deb, pkgs_with_built_in), flush=True)
 
 
 def merge_manifests(manifests):

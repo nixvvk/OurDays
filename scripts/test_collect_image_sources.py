@@ -183,15 +183,58 @@ class CollectImageSourcesTests(unittest.TestCase):
             self.assertIn("COPY python /sources/python", df)
             self.assertIn("COPY ourdays /sources/ourdays", df)
 
-    def test_workflows_enforce_fast_pr_check_and_source_first_publish(self):
+    def test_built_using_and_static_built_using_sources(self):
+        # Empty fields on all packages print an explicit confirmation that both fields were checked.
+        inv_empty = sample_inventory()
+        direct, built_in, all_srcs, extra, count = MOD.collect_debian_source_specs(inv_empty)
+        self.assertEqual(built_in, [])
+        self.assertEqual(count, 0)
+        self.assertIn("both fields empty", MOD.format_built_using_status(len(inv_empty["debian"]), built_in, count))
+
+        # Invented package carrying both Built-Using and Static-Built-Using adds exact source versions.
+        inv = sample_inventory()
+        inv["debian"].append({
+            "status": "ii",
+            "package": "invented-rust-tool",
+            "arch": "amd64",
+            "version": "1.0-1",
+            "source_package": "invented-rust-tool",
+            "source_version": "1.0-1",
+            "copyright_file": "/usr/share/doc/invented-rust-tool/copyright",
+            "built_using": "rustc (= 1.85.0+dfsg3-1), rust-nettle (= 7.3.0-1)",
+            "static_built_using": "rust-aho-corasick (= 1.1.3-1), rustc (= 1.85.0+dfsg3-1)",
+        })
+        self.assertEqual(MOD.validate_inventory(inv), [])
+        direct, built_in, all_srcs, extra, count = MOD.collect_debian_source_specs(inv)
+        self.assertEqual(count, 1)
+        self.assertEqual(
+            built_in,
+            [
+                ("rust-aho-corasick", "1.1.3-1"),
+                ("rust-nettle", "7.3.0-1"),
+                ("rustc", "1.85.0+dfsg3-1"),
+            ],
+        )
+        self.assertIn(("rustc", "1.85.0+dfsg3-1"), all_srcs)
+        self.assertIn(("rust-aho-corasick", "1.1.3-1"), extra)
+        status_line = MOD.format_built_using_status(len(inv["debian"]), built_in, count)
+        self.assertIn("3 source package(s)", status_line)
+
+        # Malformed Built-Using entry fails validation cleanly.
+        inv_bad = sample_inventory()
+        inv_bad["debian"][0]["built_using"] = "not-a-valid-entry"
+        self.assertTrue(any("built_using" in e for e in MOD.validate_inventory(inv_bad)))
+
+    def test_workflows_enforce_offline_pr_check_and_source_first_publish(self):
         docker_yml = (ROOT / ".github/workflows/docker.yml").read_text(encoding="utf-8")
-        self.assertIn("collect-image-sources.py check", docker_yml)
+        self.assertIn("collect-image-sources.py check --offline", docker_yml)
         self.assertNotIn("collect-image-sources.py collect", docker_yml)
 
         img_wf_raw = (ROOT / ".github/workflows/docker-image.yml").read_text(encoding="utf-8")
         img_wf = "\n".join(line for line in img_wf_raw.splitlines() if not line.lstrip().startswith("#"))
         self.assertIn("build-source-image:", img_wf)
         self.assertIn("collect-image-sources.py check", img_wf)
+        self.assertNotIn("collect-image-sources.py check --offline", img_wf)
         self.assertIn("collect-image-sources.py collect", img_wf)
 
         before_publish, publish_section = img_wf.split("\n  publish:\n", 1)

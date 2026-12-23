@@ -53,8 +53,8 @@ jobs:
         run: python -B scripts/check-docker.py --linux --outside 203.0.113.9 --keep-image "ourdays-inspect:${{ matrix.computer }}"
       - name: Inspect the built image (labels, no models, size, contents)
         run: python -B scripts/inspect-docker-image.py "ourdays-inspect:${{ matrix.computer }}"
-      - name: Check every package in the built image has a source and licence (list check only)
-        run: python -B scripts/collect-image-sources.py check "ourdays-inspect:${{ matrix.computer }}"
+      - name: Check every package in the built image has a source name, licence and reviewed wheel libs (offline)
+        run: python -B scripts/collect-image-sources.py check --offline "ourdays-inspect:${{ matrix.computer }}"
       - name: Clean up inspected image
         if: always()
         run: docker image rm -f "ourdays-inspect:${{ matrix.computer }}" || true
