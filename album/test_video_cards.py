@@ -249,5 +249,109 @@ class GroupTests(Cards):
             self.assertEqual(dict(db.execute('SELECT video,faces FROM video_read')), {empty: 0, some: 2})
 
 
+class AlbumTests(Cards):
+    """Names of videos that are in the album already (hosting/video_album.py)."""
+    def album(self, group='album'):
+        status, answer = self.admin(f'/api/admin/videos/names?group={group}')
+        self.assertEqual(status, 200, answer)
+        self.assertEqual(answer['total'], self.waiting()['groups'][group])
+        return [video['id'] for video in answer['videos']]
+
+    def one(self, video):
+        return self.admin(f'/api/admin/videos/names?video={video}')
+
+    def correct(self, video, *members):
+        return self.admin('/api/admin/videos/names', {'video': video, 'members': list(members)})
+
+    def test_a_name_by_hand_is_corrected_and_the_video_stays_where_it_is(self):
+        video = self.unnamed()
+        self.faces(video)
+        self.add(video, self.member)
+        before = self.where(video)
+        self.assertEqual(self.one(video)[1]['videos'][0]['who'],
+                         {'state': 'read', 'faces': 0, 'aside': 0, 'named': [], 'automatic': [], 'suggested': [], 'chosen': [self.member]})
+        self.assertEqual(self.correct(video, self.other)[0], 200)
+        self.assertEqual((self.people(video), self.state(video)[1]['named']), (self.labels(self.other), [self.other]))
+        plain = lambda events: [{**event, 'photos': [{**item, 'people': []} for item in event['photos']]} for event in events]
+        self.assertEqual(plain(self.where(video)), plain(before))
+        self.assertEqual((self.album(), self.album('hand')), ([], [video]))
+        self.assertEqual(self.correct(video)[0], 200)
+        self.assertEqual(self.album('hand'), [])
+        self.assertEqual((self.people(video), 'named' in self.state(video)[1], self.album()), ([], False, [video]))
+        self.assertEqual(self.correct(video, self.member, self.other)[0], 200)
+        self.assertCountEqual(self.people(video), self.labels(self.member, self.other))
+
+    def test_the_list_holds_what_the_family_sees_without_a_name(self):
+        old, new, named = (self.unnamed(f'v-{n}', self.new_batch()) for n in (1, 2, 3))
+        waits = self.unnamed('v-4', self.new_batch())
+        self.change("UPDATE video_files SET details=json_set(details,'$.date','2019-05-01T10:00:00') WHERE id=?", old)
+        self.add(old), self.add(new), self.add(named, self.member)
+        self.assertEqual(self.album(), [new, old], 'the newest first')
+        self.assertEqual(self.album('hand'), [named])
+        self.assertNotIn(waits, self.album())
+        self.assertNotIn('album', self.waiting('?again=1')['groups'], 'not counted again every few seconds')
+        event, = self.where(old)
+        status, answer = self.admin('/api/admin/events/' + event['id'], {'hiddenPhotos': ['upload-' + old], 'revision': 0})
+        self.assertEqual(status, 200, answer)
+        self.assertEqual(self.album(), [new], 'a hidden video is not in the album')
+        self.assertEqual(self.one(old)[0], 404)
+
+    def test_a_name_of_the_import_or_of_a_face_stays(self):
+        sent = self.ready('v-1', where=HOME)
+        self.finish('v-1')
+        self.settled(sent, 'published')
+        self.assertEqual(self.one(sent)[1]['videos'][0]['who']['named'], [self.member])
+        self.assertEqual(self.correct(sent, self.other)[0], 200)
+        self.assertCountEqual(self.people(sent), self.labels(self.member, self.other))
+        self.assertEqual(self.correct(sent)[0], 200)
+        self.assertEqual(self.people(sent), self.labels(self.member))
+
+        face = self.unnamed('v-2', self.new_batch())
+        self.faces(face, 1, named=[(1, self.member)])
+        self.add(face, self.other)
+        who = self.one(face)[1]['videos'][0]['who']
+        self.assertEqual((who['named'], who['chosen']), ([self.member], [self.other]))
+        self.assertEqual(self.correct(face)[0], 200)
+        self.assertEqual(self.people(face), self.labels(self.member))
+        # Somebody takes the name from the face. From then on it is free on the card too.
+        ident = json.loads(self.as_admin(PATH, {'action': 'list', 'view': 'named', 'only': face})[1])['faces'][0]['id']
+        self.assertEqual(self.admin(PATH, {'action': 'teach', 'face': ident, 'member': ''})[0], 200)
+        self.assertEqual((self.people(face), self.album()), ([], [face]))
+        self.assertEqual(self.correct(face, self.member)[0], 200)
+        self.assertEqual(self.one(face)[1]['videos'][0]['who']['chosen'], [self.member])
+        self.assertEqual(self.correct(face)[0], 200)
+        self.assertEqual(self.people(face), [])
+
+    def test_a_name_by_hand_stays_when_a_face_has_it_too(self):
+        video = self.unnamed()
+        self.add(video, self.member)
+        self.faces(video, 1)
+        ident = json.loads(self.as_admin(PATH, {'action': 'list', 'only': video})[1])['faces'][0]['id']
+        teach = lambda member: self.assertEqual(self.admin(PATH, {'action': 'teach', 'face': ident, 'member': member})[0], 200)
+        teach(self.member)
+        self.assertEqual(self.one(video)[1]['videos'][0]['who']['named'], [self.member])
+        self.assertEqual(self.correct(video, self.other)[0], 200)        # the page cannot take out what is sure
+        teach('')
+        self.assertCountEqual(self.people(video), self.labels(self.member, self.other))
+
+    def test_undo_of_the_first_step_takes_a_corrected_name_too(self):
+        video = self.unnamed()
+        step = self.add(video, self.member)
+        self.correct(video, self.other)
+        self.assertEqual(self.admin('/api/admin/held/undo', {'batch': step})[0], 200)
+        self.assertEqual((self.where(video), 'named' in self.state(video)[1]), ([], False))
+
+    def test_wrong_requests_change_nothing(self):
+        video, waits = self.unnamed(), self.unnamed('v-2', self.new_batch())
+        self.add(video, self.member)
+        for wrong in ('x', ['nobody'], [self.other, self.other], None):
+            self.assertEqual(self.admin('/api/admin/videos/names', {'video': video, 'members': wrong})[0], 400, wrong)
+        self.assertEqual(self.admin('/api/admin/videos/names', {'video': 'x', 'members': []})[0], 400)
+        self.assertEqual(self.admin('/api/admin/videos/names?group=none')[0], 400)
+        self.assertEqual(self.correct(waits, self.member)[0], 404)
+        self.assertEqual(self.one(waits)[0], 404)
+        self.assertEqual(self.people(video), self.labels(self.member))
+
+
 if __name__ == '__main__':
     unittest.main()

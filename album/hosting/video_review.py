@@ -20,8 +20,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 try:
-    from . import video_copies, video_frames, video_groups, video_names
+    from . import video_album, video_copies, video_frames, video_groups, video_names
 except ImportError:
+    import video_album
     import video_copies
     import video_frames
     import video_groups
@@ -71,7 +72,7 @@ def listed(uploads, members, offset=0, few=False):
                       'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear', 'likeHidden': bool(said.get('likeHidden')), 'unnamed': bool(row['unnamed']) and not (who['named'] or who['automatic']), 'few': bool(row['few']), 'who': who,
                       'found': said.get('found', []), 'preview': base + 'preview', 'play': f"/api/admin/upload-media/{row['id']}/play"})
     return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'few': two, 'groups': groups, 'last': dict(last) if last else None,
-            'members': [{'id': m['id'], 'pet': m.get('kind') == 'pet', 'close': m.get('group', 'family') in ('family', 'pets')} for m in video_names.family(members)]}
+            'members': video_names.choices(members)}
 
 
 def names(db, ident):
@@ -193,7 +194,11 @@ def route(handler, admin, method, path, payload, headers):
         return handler.reply(404, {'error': 'Not found'}, headers)
     if method == 'GET' and path == '/api/admin/videos/held':
         offset = asked.get('offset', ['0'])[0]
-        return handler.reply(200, listed(uploads, admin.store.site_settings()['members'], int(offset) if re.fullmatch('[0-9]{1,6}', offset) else 0, asked.get('few') == ['1']), headers)
+        answer = listed(uploads, admin.store.site_settings()['members'], int(offset) if re.fullmatch('[0-9]{1,6}', offset) else 0, asked.get('few') == ['1'])
+        if asked.get('again') != ['1']:     # the page asks again and again while the album looks for faces
+            with closing(uploads.connect()) as db:
+                answer['groups'].update((name, len(rows)) for name, rows in video_album.groups(admin, db).items())
+        return handler.reply(200, answer, headers)
     if method == 'GET' and frame:
         at = asked.get('at', [''])[0]
         body = picture(uploads, frame[1], float(at) if re.fullmatch(r'\d{1,6}(\.\d{1,3})?', at) else -1)
@@ -206,6 +211,16 @@ def route(handler, admin, method, path, payload, headers):
     if method == 'GET' and path == '/api/admin/videos/group':
         offset = asked.get('offset', ['0'])[0]
         return handler.reply(200, video_groups.listed(uploads, asked.get('name', [''])[0], int(offset) if re.fullmatch('[0-9]{1,6}', offset) else 0), headers)
+    if method == 'GET' and path == '/api/admin/videos/names':
+        offset, video, group = (asked.get(name, [other])[0] for name, other in (('offset', '0'), ('video', ''), ('group', 'album')))
+        if video and not re.fullmatch('[a-f0-9]{32}', video) or group not in ('album', 'hand'):
+            raise ValueError('Invalid request')
+        return handler.reply(200, video_album.listed(admin, group, int(offset) if re.fullmatch('[0-9]{1,6}', offset) else 0, video), headers)
+    if method == 'POST' and path == '/api/admin/videos/names':
+        ident = payload.get('video')
+        video_album.correct(admin, ident, payload.get('members'))
+        admin.log('video-names', 'upload-' + ident, '', 'video')
+        return handler.reply(200, {'ok': True}, headers)
     if method == 'POST' and path == '/api/admin/videos/group':
         step, taken = video_groups.set_aside(uploads, payload.get('name'), payload.get('videos'))
         admin.log('held-dismiss', str(taken), '', 'video')

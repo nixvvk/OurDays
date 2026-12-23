@@ -296,6 +296,13 @@ def teach(db, key, member, members, aside=False):
                 names.append(photos.MEMBERS[member])
             item['people'] = names
             db.execute('UPDATE upload_timeline SET payload=? WHERE id=?', (json.dumps(event), ident))
+            if previous and previous not in confirmed(db, video):
+                # "Add to album" wrote the names of the faces beside those of the import. This one is no longer sure.
+                details = json.loads(db.execute('SELECT details FROM video_files WHERE id=?', (video,)).fetchone()[0])
+                said = details.get('asked', {}).get('members', [])
+                if previous in said:
+                    details['asked']['members'] = [name for name in said if name != previous]
+                    db.execute('UPDATE video_files SET details=? WHERE id=?', (json.dumps(details), video))
             return False, paused
     raise FileExistsError
 
