@@ -51,3 +51,11 @@ test('a card with a video says so, with its length',async()=>{
  await settle();
  assert.match(nodes['on-this-day-cards'].innerHTML,/aria-hidden="true">.*1:05<\/span><span class="sr-only">Video, 1 minute 5 seconds<\/span><b>6 years ago/);
 });
+test('a card does not repeat a day that its title already has',async()=>{
+ for(const [lang,title] of [['en','Boat · 12 June 2020'],['uk','Човен · 12 червня 2020']]){
+  const {nodes,api}=page([{date:'2026-06-12',near:false,events:[{id:'a',title,yearsAgo:6,cover:'p',photos:[{id:'p',date:'2020-06-12T10:00:00'}]}]}]);
+  api.start({visible:e=>e.photos,title:e=>e.title,lang,image:()=>'<img>',observe(){},open(){}});
+  await settle();
+  assert.doesNotMatch(nodes['on-this-day-cards'].innerHTML,/<small>/,lang);
+ }
+});

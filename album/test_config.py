@@ -315,7 +315,7 @@ class UkrainianPagesTests(unittest.TestCase):
         self.assertIn('<html lang="uk">', page); self.assertIn('src="/admin.uk.js"', page); self.assertIn('href="/uk.html"', page)
         self.assertIn('href="/admin-uk.html"', (ROOT / 'dist/uk.html').read_text(encoding='utf-8'))
         for english in ('Sign in', 'Album settings', 'Activity log'): self.assertNotIn('>' + english + '<', page)
-        for code in ("'#admin-login'", "'/api/admin/accounts/password'", "data-act=\"restore\"", "Locale.count(n,'photo')", "f.elements.password"): self.assertIn(code, script)
+        for code in ("'#admin-login'", "'/api/admin/accounts/password'", "data-act=\"restore-event\"", "Locale.count(n,'photo')", "f.elements.password"): self.assertIn(code, script)
 
 
 class ServiceMessagesTests(unittest.TestCase):

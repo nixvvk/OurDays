@@ -77,7 +77,7 @@ test('an undated video needs a day, and the last step can be undone',async()=>{
 for(const lang of ['en','uk'])test(lang+' videos without names are added together, and the others are not',async()=>{
  const plain=id=>held({id:id.repeat(32),private:false,found:[],unnamed:true});
  const p=page(lang,[held(),plain('b'),plain('c')],null,4);await p.ctx.HeldVideos.load();
- assert.match(p.box.innerHTML,lang==='uk'?/Додати всі на цій сторінці \(2\)/:/Add all on this page \(2\)/);
+ assert.match(p.box.innerHTML,lang==='uk'?/Додати відео без імен \(2\)/:/Add videos without names \(2\)/);
  assert.match(p.box.innerHTML,lang==='uk'?/двох членів родини: 4\./:/two family members are named in them: 4\./);
  assert.equal((p.box.innerHTML.match(lang==='uk'?/<strong>На цьому відео ще нікого не названо/g:/<strong>Nobody is named in this video yet/g)||[]).length,2);
  if(lang==='uk')assert.doesNotMatch(p.box.innerHTML.replace(/<[^>]*>/g,' '),/[A-Za-z]{3}/,'no English is left');
@@ -192,7 +192,7 @@ test('the faces still to name come first, and each tab says how many it has · '
  if(uk)assert.doesNotMatch(box.innerHTML.replace(/<[^>]*>|&lt;Lia>/g,' '),/[A-Za-z]{3}/);
  data.videos=[];
  await click({view:'aside'});
- assert.match(box.innerHTML,uk?/<p>Тут нічого немає<\/p>/:/<p>Nothing here<\/p>/);
+ assert.match(box.innerHTML,uk?/<p>Нікого не відкладено\.<\/p>/:/<p>Nobody was put aside\.<\/p>/);
 });
 }
 test('a person’s video check says what it covers, and a new one can start beside it',async()=>{

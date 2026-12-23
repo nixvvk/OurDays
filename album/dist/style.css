@@ -86,8 +86,8 @@ html[data-read-only="true"][data-editable="true"] #edit-event,html[data-read-onl
 
 #edit-photo-section{margin:28px 0;padding-top:20px;border-top:1px solid var(--line)}
 #edit-photo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-height:55vh;overflow:auto;padding:2px 3px 8px}
-.edit-photo{min-width:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--paper)}
-.edit-photo img{width:100%;height:130px;object-fit:contain;display:block;background:var(--surface-edit-media)}
+.edit-photo{position:relative;min-width:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--paper)}
+.edit-photo .video-badge{top:8px;bottom:auto}.edit-photo img{width:100%;height:130px;object-fit:contain;display:block;background:var(--surface-edit-media)}
 .edit-photo small{display:block;padding:7px 8px;color:var(--muted-soft);font-size:11px}
 .edit-photo button{width:100%;min-height:44px;padding:8px 4px;font-size:12px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--danger-action);cursor:pointer}
 .edit-photo.is-removed img{opacity:.42}.edit-photo.is-removed button{color:var(--ink-strong);background:var(--surface-restored)}
@@ -316,4 +316,4 @@ a.private:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #place-options li{padding:7px 12px;cursor:pointer;font-size:14px}#place-options li:hover,#place-options li:focus{background:var(--surface-soft);outline:none}
 /* Merge with another event, in the event editor. */
 #edit-merge ul{list-style:none;margin:0 0 8px;padding:0}#edit-merge li{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--line)}
-#edit-merge li .merge-title{font-weight:600}#edit-merge li button{margin-left:auto}
+#edit-merge li .merge-title{font-weight:600}#edit-merge li button{margin-left:auto;min-height:44px}

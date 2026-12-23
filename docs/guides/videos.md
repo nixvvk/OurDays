@@ -82,8 +82,8 @@ Videos wait here for four reasons: the picture check flagged a moment (these com
 - Each held card says why it is waiting and lists the times to look at. Click a time to see that picture and jump the player to two seconds before it. Watch the whole video, because the album checks pictures only, not the sound.
 - Press **Allow this video** to place it in the album. A private video asks you to tick a confirmation; a video without a date asks for a day.
 - Press **Set aside** to keep it out of the album. Its files are deleted after 30 days.
-- For cleared videos that only lack names, **Add all on this page** adds up to 12 at a time without names (**Undo all** takes them back while the page stays open; after a reload, undo one step at a time). Held videos and copies of hidden videos are never included.
-- If an import asked for **At least two** family members, those videos stay out of the list at first and the page shows how many wait. Press **Show them** to list them at the end and add one or all on the page with their own button (the page notes that the rule of two is not checked), or name two people in **Faces in videos** so they enter their events automatically. **Add all on this page** never includes them.
+- For cleared videos that only lack names, **Add videos without names** adds up to 12 at a time without names (**Undo all** takes them back while the page stays open; after a reload, undo one step at a time). Held videos and copies of hidden videos are never included.
+- If an import asked for **At least two** family members, those videos stay out of the list at first and the page shows how many wait. Press **Show them** to list them at the end and add one or all on the page with their own button (the page notes that the rule of two is not checked), or name two people in **Faces in videos** so they enter their events automatically. **Add videos without names** never includes them.
 - The last action can be undone.
 
 ## 6. Faces in videos
@@ -103,6 +103,7 @@ Open **Admin → People & pets** and choose **Faces in videos**. Repeat appearan
 - **What backups copy:** daily backups include finished videos—both originals and copies for watching—and their posters. Videos still arriving or still being processed are skipped until finished; after a restore, resend them from the import app.
 - **First backup and small disks:** the first backup with videos can take hours and a lot of space. Before any video is backed up, **Admin → Backup** shows how many videos are due and their total size. If the backup disk is too small for all videos, the album still backs up the database, all photos, all video posters, and the smallest videos that fit, keeping room for future photos and databases. **Admin → Backup**, Overview, and **Is everything ready?** show how many videos were left out and how much space is missing. After a restore from that backup, missing videos still show their posters; resending the same file from an import app puts it back in its old event.
 - **Set-aside videos:** unlike set-aside photos (which stay on the server), the files of a video set aside in **Videos to check** are deleted after 30 days, and the next backup removes them too.
+- **Hidden videos:** a video that somebody removed from its event waits in **Admin → Hidden photos**, where an administrator can play it, return it or delete it.
 - **Deleted videos:** **Delete for good** in **Admin → Hidden photos** deletes the video files and records permanently (no undo), removes them from the next backup, and keeps the same file from being uploaded again.
 
 ## 8. What does not work yet

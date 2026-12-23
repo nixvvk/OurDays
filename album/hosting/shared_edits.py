@@ -2408,7 +2408,7 @@ class Admin:
   for photo_id,(e,p) in self.entries().items():
    edit=edits.get(e['id'],{});year=years.setdefault((e.get('start') or p.get('date',''))[:4] or 'unknown',{})
    ev=year.setdefault(e['id'],{'id':e['id'],'title':edit.get('title') or e.get('title',''),'place':edit.get('place') or e.get('place',''),'start':e.get('start',''),'end':e.get('end',''),'deleted':bool(e.get('deleted')),'photos':[]})
-   ev['photos'].append({'id':photo_id,'kind':'upload' if photo_id.startswith('upload-') else 'album','date':p.get('date',''),'thumb':f'/api/admin/media/{photo_id}/thumb','preview':f'/api/admin/media/{photo_id}/preview'})
+   ev['photos'].append({'id':photo_id,'kind':'upload' if photo_id.startswith('upload-') else 'album','date':p.get('date',''),'thumb':f'/api/admin/media/{photo_id}/thumb','preview':f'/api/admin/media/{photo_id}/preview',**({'play':f'/api/admin/upload-media/{photo_id[7:]}/play','seconds':p.get('seconds',0)} if p.get('media')=='video' else {})})
   # Why each photo is hidden: its active holds, read only. Photos hidden before holds existed get [].
   with contextlib.closing(self.store.connect()) as db:
    try:active=db.execute('SELECT photo,reason,source,at FROM photo_hold WHERE released IS NULL ORDER BY at').fetchall()
