@@ -140,6 +140,10 @@ public sealed class Selection
     public bool IsAloneOnly(Photo photo) => aloneOnly.ContainsKey(photo);
     public int Unsupported => Library.Photos.Count - available.Count;
     public int BeforeStartDate => StartDate == null ? 0 : available.Count(p => !excluded.Contains(p) && p.Data.Trashed != true && (IncludeArchived || p.Data.Archived != true) && !MatchesStartDate(p));
+    // Not chosen, because more than one file of the export could describe it, or because its details cannot be read.
+    public int UnclearDetails => !Library.IsTakeout ? 0 : available.Count(p => p.Data.Status is Match.Ambiguous or Match.Invalid
+        && !excluded.Contains(p) && p.Data.Trashed != true && (IncludeArchived || p.Data.Archived != true) && MatchesStartDate(p)
+        && !chosen.ContainsKey(p) && !aloneOnly.ContainsKey(p));
     public Choice? Get(Photo photo) => chosen.GetValueOrDefault(photo);
     public bool CanChoose(Photo photo) => available.Contains(photo)
         && photo.Data.Trashed != true

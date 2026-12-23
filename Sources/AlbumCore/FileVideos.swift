@@ -6,6 +6,8 @@ import Foundation
 /// Only movie entries are streamed. Still filenames identify Live Photo pairs.
 public struct FileVideos: Sendable {
     public let clips: [Clip]
+    /// Left out, so that the summary can say it: a Takeout video without clear details from Google, and a video that cannot be read.
+    public let withoutDetails, unreadable: Int
     private let files: [String:TakeoutSource.Entry]
     private let secret: Data
     private struct Snapshot: Equatable, Sendable {
@@ -15,7 +17,8 @@ public struct FileVideos: Sendable {
     }
     private let snapshot: Snapshot
 
-    private static func copy(_ entry: TakeoutSource.Entry, to url: URL, secret: Data) throws -> String {
+    /// The keyed hash of the bytes, or nil for a file that cannot be read: an empty one, or one that is only in a cloud.
+    private static func copy(_ entry: TakeoutSource.Entry, to url: URL, secret: Data) throws -> String? {
         guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
         else { throw ImportProblem.unavailable }
         let handle = try FileHandle(forWritingTo: url)
@@ -34,7 +37,7 @@ public struct FileVideos: Sendable {
             catch { failure = error }
         }
         if let failure { throw failure }
-        guard ok else { throw ImportProblem.unavailable }
+        guard ok else { return nil }
         try handle.close()
         return hash.finalize().map { String(format:"%02x",$0) }.joined()
     }
@@ -84,6 +87,10 @@ public struct FileVideos: Sendable {
             return preview
         }
         let labels = Takeout(paths: entries.map(\.path).filter { !$0.lowercased().hasSuffix(".json") }, sidecars: sidecars)
+        // Google gives the moving part of a Live Photo no details of its own, and a copy in an album folder can lack them too.
+        // Neither is a video that is missing. Without its length, the size tells a moving part, as in the Windows app.
+        struct Same: Hashable { let name: String; let size: Int }
+        var detailed = Set<Same>(), bare = Set<Same>(), unreadable = 0
         var veto = Set<String>(), files = [String:TakeoutSource.Entry](), clips = [Clip]()
         let fm = FileManager.default
         let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -94,8 +101,17 @@ public struct FileVideos: Sendable {
             let path = item.path as NSString
             let ext = path.pathExtension.lowercased()
             let meta = labels.match(item.path)
-            guard !item.path.split(separator:"/").contains(where: { $0.hasPrefix(".") }),
-                  source.isPhotoFolder || meta.match == "matched" else { continue }
+            guard !item.path.split(separator:"/").contains(where: { $0.hasPrefix(".") }) else { continue }
+            if !source.isPhotoFolder {
+                let size = item.stamp.map { Int($0.size) } ?? item.hint?.size ?? 0
+                let same = Same(name: path.lastPathComponent.lowercased(), size: size)
+                guard meta.match == "matched" else {
+                    let moving = size <= 40 * 1024 * 1024 && stills.contains(path.deletingPathExtension.lowercased())
+                    if !moving { bare.insert(same) }
+                    continue
+                }
+                detailed.insert(same)
+            }
             let url = temp.appendingPathComponent(UUID().uuidString + "." + ext)
             defer { try? fm.removeItem(at: url) }
             let id = try copy(item, to: url, secret: secret)
@@ -104,13 +120,19 @@ public struct FileVideos: Sendable {
                 return history.policy.effectiveRule(card) == .exclude
             }
             if meta.trashed == true || meta.archived == true || excluded {
+                // Its bytes keep out every other copy. When they cannot be read, no copy is safe to send.
+                guard let id else { throw ImportProblem.unavailable }
                 veto.insert(id)
                 continue
             }
+            guard let id else { unreadable += 1; continue }
             guard files[id] == nil, !history.policy.favoritesOnly || meta.favorite == true else { continue }
             let asset = AVURLAsset(url: url)
             guard let duration = try? await asset.load(.duration).seconds, duration.isFinite, duration > 0,
-                  let tracks = try? await asset.loadTracks(withMediaType: .video), !tracks.isEmpty else { continue }
+                  let tracks = try? await asset.loadTracks(withMediaType: .video), !tracks.isEmpty else {
+                unreadable += 1
+                continue
+            }
             // The moving part of a Live Photo takes about 3 seconds. Some cameras number photos and videos together, so a
             // longer one beside a picture of the same name is a video of its own.
             if duration <= 10, stills.contains(path.deletingPathExtension.lowercased()) { continue }
@@ -123,6 +145,7 @@ public struct FileVideos: Sendable {
             files[id] = item
         }
         try Task.checkCancellation()
-        return Self(clips:clips.filter { !veto.contains($0.sourceID) },files:files,secret:secret,snapshot:snapshot)
+        return Self(clips:clips.filter { !veto.contains($0.sourceID) },withoutDetails:bare.subtracting(detailed).count,
+                    unreadable:unreadable,files:files,secret:secret,snapshot:snapshot)
     }
 }

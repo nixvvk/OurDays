@@ -10,7 +10,9 @@ public static class MediaChoice
 
 // The videos to send, chosen by the same dates, labels and exclusions as the photos. Long: over ten minutes, or of a length
 // that could not be read, and left out for that.
-public sealed record VideoChoice(Selection Review, int Long)
+// NoLength: the file does not say how long it is, or it is packed in a ZIP part so that this cannot be read. Such a video could
+// be a long one, so it is sent only together with the long ones.
+public sealed record VideoChoice(Selection Review, int Long, int NoLength = 0)
 {
     public const double LongSeconds = 600;
 
@@ -36,7 +38,8 @@ public sealed record VideoChoice(Selection Review, int Long)
         review.ApplyRules();
         var tooLong = longOnes ? [] : videos.Photos.Where(v => review.Get(v) != null && v.Seconds is not <= LongSeconds).ToArray();
         foreach (var video in tooLong) review.Remove(video);
-        return new(review, tooLong.Length);
+        int noLength = tooLong.Count(v => v.Seconds == null);
+        return new(review, tooLong.Length - noLength, noLength);
     }
 }
 

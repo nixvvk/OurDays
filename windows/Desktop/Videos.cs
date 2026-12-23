@@ -188,9 +188,14 @@ public partial class MainWindow
         };
         if (preview.Refused > 0) lines.Add(Strings.T($"Previously refused: {preview.Refused:N0}", $"Раніше відхилено: {preview.Refused:N0}"));
         int early = choice.Review.BeforeStartDate, unusable = choice.Review.Unsupported;
-        int ruled = choice.Review.Library.Photos.Count - choice.Review.Count - choice.Long - early - unusable;
+        int unclear = choice.Review.UnclearDetails, empty = choice.Review.Library.EmptyVideos;
+        int ruled = choice.Review.Library.Photos.Count - choice.Review.Count - choice.Long - choice.NoLength - early - unusable - unclear;
         if (early > 0) lines.Add(Strings.T($"Before the start date, or without a sure date: {early:N0}", $"До початкової дати або без певної дати: {early:N0}"));
         if (ruled > 0) lines.Add(Strings.T($"Left out by your rules: {ruled:N0}", $"Не додано за вашими правилами: {ruled:N0}"));
+        if (choice.NoLength > 0) lines.Add(Strings.T($"Videos left out, because their length is not known: {choice.NoLength:N0}. To send them, include videos longer than 10 minutes.",
+            $"Відео, які не додано, бо їхня тривалість невідома: {choice.NoLength:N0}. Щоб надіслати їх, додайте відео довші за 10 хвилин."));
+        if (unclear > 0) lines.Add(Strings.T($"Videos left out, because Google sent no clear details: {unclear:N0}", $"Відео, які не додано, бо дані про них від Google неоднозначні: {unclear:N0}"));
+        if (empty > 0) lines.Add(Strings.T($"Videos left out, because they cannot be read: {empty:N0}", $"Відео, які не додано, бо їх не вдалося прочитати: {empty:N0}"));
         if (unusable > 0) lines.Add(Strings.T($"Too large or in another format: {unusable:N0}", $"Завеликі або в іншому форматі: {unusable:N0}"));
         lines.Add(Strings.T($"Available on album: {Size(limits.FreeBytes)}", $"Вільно в альбомі: {Size(limits.FreeBytes)}"));
         if (preview.Bytes > limits.FreeBytes) lines.Add(Strings.T("Space may run out. Try a shorter date range.", "Може забракнути місця. Скоротіть період."));
