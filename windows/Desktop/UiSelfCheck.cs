@@ -15,7 +15,7 @@ using OurDays.Import;
 
 namespace OurDays.Desktop;
 
-internal static class UiSelfCheck
+internal static partial class UiSelfCheck
 {
     private sealed record CheckResult(bool Ok, string Mode, string[] Steps, string? Details, string? Error);
 
@@ -98,6 +98,14 @@ internal static class UiSelfCheck
                 string details = window.Details.Text;
                 window.Close();
                 WriteResult(resultFile, new CheckResult(true, mode, [.. steps], details, null));
+                return 0;
+            }
+
+            if (mode == "demo")
+            {
+                string told = await WalkDemo(window, steps, opts.GetValueOrDefault("pictures"));
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], told, null));
                 return 0;
             }
 
@@ -336,6 +344,8 @@ internal static class UiSelfCheck
         await WaitUntil(() => window.Feedback.Text.Length > 0 || window.CurrentStep != 2, "an answer to Next without the tick");
         Check(window.CurrentStep == 2, "Expected to stay until the videos are confirmed");
         Check(window.Feedback.Text.Contains(window.VideoConsentCheck.Content.ToString()!, StringComparison.Ordinal), $"Expected the box “{window.VideoConsentCheck.Content}”, got: {window.Feedback.Text}");
+        Check(MainWindow.WhyNoVideos(new(null), false).Contains("Preview 5", StringComparison.Ordinal), "Expected an older album to be named");
+        Check(MainWindow.WhyNoVideos(new(null, "FFmpeg is missing."), true) == "FFmpeg is missing.", "Expected the album’s own reason");
         window.VideoConsentCheck.IsChecked = true;
         Click(window.Next);
         await WaitUntil(() => window.CurrentStep == 3 && !window.IsBusy, "Step 3 review visible for videos");

@@ -478,8 +478,9 @@ public partial class MainWindow
                 try
                 {
                     if (!grid.IsLoaded) return;
-                    var bitmap = await Task.Run(() =>
+                    var bitmap = await Task.Run<ImageSource>(() =>
                     {
+                        if (demo != null) return DemoPictures.Draw(demo.SceneOf(photo));
                         using var stream = photo.Open();
                         var image = new BitmapImage();
                         image.BeginInit();

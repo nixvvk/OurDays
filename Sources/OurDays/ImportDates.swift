@@ -24,8 +24,14 @@ struct ImportDates: View {
             if model.policy.startDate != nil {
                 DatePicker(datesText("Taken on or after", "Знято починаючи з"),
                            selection: date, displayedComponents: .date).fixedSize()
-                Text(datesText("Earlier photos and photos without a capture date stay out.",
-                               "Раніші фото та фото без дати знімання буде пропущено."))
+                Text(model.videoOnly
+                     ? datesText("Earlier videos and videos without a capture date stay out.",
+                                 "Раніші відео та відео без дати знімання буде пропущено.")
+                     : model.wantsVideos
+                     ? datesText("Earlier photos and videos stay out, and so do those without a capture date.",
+                                 "Раніші фото й відео, а також фото й відео без дати знімання буде пропущено.")
+                     : datesText("Earlier photos and photos without a capture date stay out.",
+                                 "Раніші фото та фото без дати знімання буде пропущено."))
                     .foregroundStyle(.secondary)
             }
             Toggle(datesText("End on a date", "До дати включно"), isOn: Binding(

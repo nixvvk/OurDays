@@ -14,7 +14,7 @@ namespace OurDays.Desktop;
 
 public partial class MainWindow : Window
 {
-    private readonly AlbumClient client = new();
+    private readonly AlbumClient client;
     private readonly StateStore store;
     private readonly string? stateDirectory;
     private readonly Func<string?>? pickFolder;
@@ -33,13 +33,16 @@ public partial class MainWindow : Window
 
     public MainWindow() : this(null, null) { }
 
-    internal MainWindow(string? stateDirectory, Func<string?>? pickFolder)
+    internal MainWindow(string? stateDirectory, Func<string?>? pickFolder, Demo? demo = null)
     {
+        this.demo = demo;
+        client = demo == null ? new AlbumClient() : new AlbumClient(demo.Network);
         this.stateDirectory = stateDirectory;
         this.pickFolder = pickFolder;
-        store = new StateStore(stateDirectory, ProtectUserOnly);
+        store = new StateStore(demo?.NoFolder ?? stateDirectory, ProtectUserOnly);
         InitializeComponent();
         Strings.ApplyStaticText(this);
+        PrepareDemo();
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         Closed += (_, _) => { active?.Cancel(); client.Dispose(); };
@@ -90,7 +93,7 @@ public partial class MainWindow : Window
 
     private void SaveChoices()
     {
-        if (selection == null) return;
+        if (selection == null || demo != null) return;
         try
         {
             var existing = store.Load(selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation);
@@ -375,6 +378,7 @@ public partial class MainWindow : Window
                 ShowVideos();
                 break;
         }
+        ShowDemo();
     }
 
     private static bool NeedsIncompleteArchiveOptIn(Library? lib) => lib is { IncompleteTakeout: true };
@@ -524,7 +528,7 @@ public partial class MainWindow : Window
     private async Task RunStep(bool checkOnly)
     {
         if (active != null || (checkOnly && (step != 4 || finished))) return;
-        if (finished) { Reset(); return; }
+        if (finished) { if (demo != null) Close(); else Reset(); return; }
         if (step == 2)
         {
             if (!VideoChoiceMade()) return;
@@ -581,7 +585,7 @@ public partial class MainWindow : Window
             return;
         }
         string? chosenFolder = null;
-        if (step == 0)
+        if (step == 0 && demo == null)
         {
             if (pickFolder != null)
             {
@@ -613,7 +617,7 @@ public partial class MainWindow : Window
                 var count = new Progress<int>(n => { if (active == operation) Feedback.Text = Strings.T($"Scanning · {n:N0} photos", $"Сканування · {n:N0} фото"); });
                 library?.ReleaseArchives();
                 ForgetVideos();
-                library = await Task.Run(() => Library.Scan(path, takeout, stop, count), stop);
+                library = demo?.Read(takeout) ?? await Task.Run(() => Library.Scan(path, takeout, stop, count), stop);
                 ShowStep(1);
             }
             else if (step == 1)
@@ -626,7 +630,7 @@ public partial class MainWindow : Window
                     return;
                 }
                 Feedback.Text = Strings.T("Reading album settings…", "Зчитуємо налаштування альбому…");
-                var target = await client.Connect(Address.Text, stop);
+                var target = demo != null ? Demo.Album : await client.Connect(Address.Text, stop);
                 ForgetVideos();
                 selection = new Selection(library!, target);
                 activeAlbumAddress = target.Address;
@@ -763,7 +767,7 @@ public partial class MainWindow : Window
                     "Could not read the selected files or local settings. Check permissions and try again.",
                     "Не вдалося прочитати вибрані файли або локальні налаштування. Перевірте права доступу й спробуйте ще раз.")
             };
-            if (step == 4) Next.Content = Strings.T("Resume import", "Продовжити імпорт");
+            if (step == 4 && demo == null) Next.Content = Strings.T("Resume import", "Продовжити імпорт");
         }
         finally
         {
@@ -1009,6 +1013,7 @@ public partial class MainWindow : Window
 
     private string ProfileKey()
     {
+        if (demo != null) throw new InvalidOperationException("The demo has no key.");
         string dir = stateDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OurDays");
         Directory.CreateDirectory(dir);
         ProtectUserOnly(dir);

@@ -2,6 +2,10 @@
 
 A Windows x64 preview (English and Ukrainian, following your Windows display language) for Google Photos Takeout exports (all ZIP parts or an extracted folder) and ordinary photo folders. The importer is a native WPF app with a .NET 10 engine and no third-party packages. You can scan offline. Sending requires a family server with [import contract v2](../album/IMPORT.md).
 
+## Look at it first
+
+No album yet? Open the app and choose **Try the demo**. It goes through all five steps with invented photos and people and ends with a simulated result. It opens none of your folders, sends nothing and saves nothing.
+
 ## Try a small folder first
 
 1. Extract the Windows ZIP into its own folder and open **OurDays.exe**. The build is unsigned. Only use a build you trust. If Windows blocks it, leave protections in place and use a local build from reviewed source.

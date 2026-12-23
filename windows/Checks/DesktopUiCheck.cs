@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 using OurDays.Import;
 
-internal static class DesktopUiCheck
+internal static partial class DesktopUiCheck
 {
     // Smallest valid 1x1 JPEG so WPF BitmapImage decodes real thumbnails during the UI walk-through.
     private static readonly byte[] MinimalJpeg =
@@ -86,6 +86,9 @@ internal static class DesktopUiCheck
             var savedBeforeResume = new StateStore(stateDir).Load(new Uri(url), server.AlbumId, server.Generation);
             Assert(savedBeforeResume?.Pending != null && savedBeforeResume.Generation == server.Generation,
                 "Expected saved pending batch with 64-bit generation on disk after mid-import close");
+
+            // The demo, in both languages, on a PC that has this unfinished import.
+            CheckDemo(exePath, photoFolder, parentRoot, stateDir, server);
 
             // 2. Reopen a brand-new OurDays.exe process, click "Resume import" on the banner, finish the same batch.
             server.HoldSecondUpload = false;
@@ -292,7 +295,8 @@ internal static class DesktopUiCheck
         private readonly object gate = new();
         private readonly Dictionary<string, BatchState> batches = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> known = new(StringComparer.Ordinal);
-        private int nextBatch;
+        private int nextBatch, connections;
+        public int Connections => Volatile.Read(ref connections);
 
         private sealed class BatchState
         {
@@ -337,6 +341,7 @@ internal static class DesktopUiCheck
                 try { client = await listener.AcceptTcpClientAsync(stop.Token); }
                 catch (OperationCanceledException) { break; }
                 catch (ObjectDisposedException) { break; }
+                Interlocked.Increment(ref connections);
                 _ = Task.Run(() => HandleClientAsync(client));
             }
         }
