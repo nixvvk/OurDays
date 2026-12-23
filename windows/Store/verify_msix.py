@@ -36,7 +36,7 @@ sys.path.insert(0, str(ROOT / "album"))
 sys.path.insert(0, str(ROOT / "windows"))
 
 from hosting.shared_edits import serve  # noqa: E402
-from check_ui import HoldSecondUploadProxy, run_ui  # noqa: E402
+from check_ui import run_ui  # noqa: E402
 
 
 def prepare_weekend_and_web(root):
@@ -77,13 +77,48 @@ def prepare_weekend_and_web(root):
     return folder, takeout_dir, web
 
 
+class UploadGate:
+    """Delays the second file upload POST cleanly even when HttpClient reuses one keep-alive connection."""
+
+    def __init__(self):
+        self.hold_second = True
+        self.uploads_seen = 0
+        self._lock = threading.Lock()
+        self._release = threading.Event()
+
+    def release(self):
+        self.hold_second = False
+        self._release.set()
+
+    def should_hold(self, path):
+        if not (path.startswith("/api/uploads/batches/") and path.endswith("/files")):
+            return False
+        with self._lock:
+            self.uploads_seen += 1
+            return self.hold_second and self.uploads_seen >= 2
+
+    def wait_hold(self):
+        self._release.wait(5.0)
+
+
 def start_album(web, db_path):
     server = serve(web, db_path, 0, hosts={"127.0.0.1"}, uploads=True)
     server.uploads.available = True
     server.uploads.ocr_function = lambda path: {"suspected": False, "reason": ""}
+    gate = UploadGate()
+    base_cls = server.RequestHandlerClass
+
+    class GatedHandler(base_cls):
+        def do_POST(self):
+            if gate.should_hold(self.path):
+                gate.wait_hold()
+                self.close_connection = True
+                return
+            return super().do_POST()
+
+    server.RequestHandlerClass = GatedHandler
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    proxy = HoldSecondUploadProxy(server.server_address[1])
     port = server.server_address[1]
     opener = build_opener(ProxyHandler({}))
 
@@ -99,11 +134,11 @@ def start_album(web, db_path):
         time.sleep(0.05)
     else:
         raise RuntimeError(f"Album upload worker did not become ready in time: {last_status}")
-    return server, thread, proxy, get
+    return server, thread, gate, f"http://127.0.0.1:{port}/", get
 
 
-def stop_album(server, thread, proxy):
-    proxy.close()
+def stop_album(server, thread, gate):
+    gate.release()
     server.shutdown()
     server.server_close()
     server.uploads.close()
@@ -131,14 +166,13 @@ def verify_installed_msix(exe, package_family_name):
         folder, takeout_dir, web = prepare_weekend_and_web(root)
 
         # Album 1: full window check (all 5 steps, mid-import close, resume) + ZIP history continuity test.
-        server1, thread1, proxy1, get1 = start_album(web, root / "album-1.sqlite3")
+        server1, thread1, gate1, url1, get1 = start_album(web, root / "album-1.sqlite3")
         try:
-            proxy_url1 = f"http://127.0.0.1:{proxy1.port}/"
             state_dir = root / "state"
             run_ui(
                 exe,
                 [
-                    "--url", proxy_url1,
+                    "--url", url1,
                     "--folder", str(folder),
                     "--state-dir", str(state_dir),
                     "--mode", "interrupt-after-1",
@@ -149,11 +183,11 @@ def verify_installed_msix(exe, package_family_name):
                 ],
                 root / "res-1.json",
             )
-            proxy1.hold_second = False
+            gate1.release()
             run_ui(
                 exe,
                 [
-                    "--url", proxy_url1,
+                    "--url", url1,
                     "--folder", str(folder),
                     "--state-dir", str(state_dir),
                     "--mode", "resume",
@@ -179,7 +213,7 @@ def verify_installed_msix(exe, package_family_name):
             res3 = run_ui(
                 exe,
                 [
-                    "--url", proxy_url1,
+                    "--url", url1,
                     "--folder", str(folder),
                     "--state-dir", str(real_ourdays_dir),
                     "--mode", "second-run",
@@ -195,7 +229,7 @@ def verify_installed_msix(exe, package_family_name):
             run_ui(
                 exe,
                 [
-                    "--url", proxy_url1,
+                    "--url", url1,
                     "--folder", str(folder),
                     "--state-dir", str(state_dir),
                     "--mode", "high-contrast",
@@ -204,17 +238,16 @@ def verify_installed_msix(exe, package_family_name):
                 root / "res-uk.json",
             )
         finally:
-            stop_album(server1, thread1, proxy1)
+            stop_album(server1, thread1, gate1)
 
         # Album 2: read an external Google Takeout .zip outside the package folder AND write brand-new
         # state files to %LOCALAPPDATA%\OurDays so we observe directly where Windows stores new MSIX writes.
-        server2, thread2, proxy2, get2 = start_album(web, root / "album-2.sqlite3")
+        server2, thread2, gate2, url2, get2 = start_album(web, root / "album-2.sqlite3")
         try:
-            proxy_url2 = f"http://127.0.0.1:{proxy2.port}/"
             run_ui(
                 exe,
                 [
-                    "--url", proxy_url2,
+                    "--url", url2,
                     "--folder", str(takeout_dir),
                     "--state-dir", str(real_ourdays_dir),
                     "--mode", "interrupt-after-1",
@@ -225,11 +258,11 @@ def verify_installed_msix(exe, package_family_name):
                 ],
                 root / "res-zip-1.json",
             )
-            proxy2.hold_second = False
+            gate2.release()
             run_ui(
                 exe,
                 [
-                    "--url", proxy_url2,
+                    "--url", url2,
                     "--folder", str(takeout_dir),
                     "--state-dir", str(real_ourdays_dir),
                     "--mode", "resume",
@@ -241,7 +274,7 @@ def verify_installed_msix(exe, package_family_name):
             assert len(zip_rows) == 3 and all(r[2] == "published" for r in zip_rows), f"Unexpected Takeout ZIP rows: {zip_rows}"
             print("[MSIX probe] External Google Takeout ZIP import + resume succeeded (3/3 photos published).", flush=True)
         finally:
-            stop_album(server2, thread2, proxy2)
+            stop_album(server2, thread2, gate2)
 
         real_after = set(list_tree(real_ourdays_dir))
         cache_after = set(list_tree(pkg_local_cache_dir))
