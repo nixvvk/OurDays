@@ -29,8 +29,8 @@ const HeldNames=(()=>{
   },
   note(p,labels){
    if(!p.names)return '';
-   const list=ids=>ids.filter(id=>labels.has(id)).map(id=>esc(labels.get(id))).join(', '),line=(text,ids)=>list(ids)?`<small class="held-own">${text} · ${list(ids)}</small>`:'';
-   return line('Named in Confirm people',p.names.confirmed)+line('Suggested by the album, please check',p.names.sure)+
+   const list=ids=>ids.filter(id=>labels.has(id)).map(id=>esc(labels.get(id))).join(', '),line=(text,ids,own)=>list(ids)?`<small${own?' class="held-own"':''}>${text} · ${list(ids)}</small>`:'';
+   return line('Named in Confirm people',p.names.confirmed)+line('Suggested by the album, please check',p.names.sure,true)+
     line('Perhaps also, not filled in',p.names.maybe)+(p.names.others?`<small>Faces without a sure name · ${Number(p.names.others)}</small>`:'');
   },
   select:()=>ready().length?`<button type="button" class="text-button" data-held-own>Select photos with suggested names (${ready().length})</button>`:'',

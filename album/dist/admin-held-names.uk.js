@@ -29,8 +29,8 @@ const HeldNames=(()=>{
   },
   note(p,labels){
    if(!p.names)return '';
-   const list=ids=>ids.filter(id=>labels.has(id)).map(id=>esc(labels.get(id))).join(', '),line=(text,ids)=>list(ids)?`<small class="held-own">${text} · ${list(ids)}</small>`:'';
-   return line('Імена, підтверджені в розділі «Люди»',p.names.confirmed)+line('Пропонує альбом, перевірте',p.names.sure)+
+   const list=ids=>ids.filter(id=>labels.has(id)).map(id=>esc(labels.get(id))).join(', '),line=(text,ids,own)=>list(ids)?`<small${own?' class="held-own"':''}>${text} · ${list(ids)}</small>`:'';
+   return line('Імена, підтверджені в розділі «Люди»',p.names.confirmed)+line('Пропонує альбом, перевірте',p.names.sure,true)+
     line('Можливо, ще (не позначено)',p.names.maybe)+(p.names.others?`<small>Обличчя без певного імені · ${Number(p.names.others)}</small>`:'');
   },
   select:()=>ready().length?`<button type="button" class="text-button" data-held-own>Вибрати фото із запропонованими іменами (${ready().length})</button>`:'',
