@@ -2,6 +2,38 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The update from Preview 4.4 is rehearsed, and the way back too
+
+- **What:** A rehearsal on a clean Linux computer installs Preview 4.4 as a service, adds photos and edits, updates to the new version, turns videos on, breaks an update on purpose, and goes back to 4.4 from a backup. The guide has a short list to read before an update.
+- **Why:** Preview 5 changes the database. A family has to know before the update that a backup is the only way back.
+- **Checked:** All five steps passed at GitHub, everything was there afterwards, and 4.4 left the new database untouched. **Not checked:** a large album, a Mac, Windows.
+- **Requested by:** owner. **Done by:** od-geminy, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-23 — The installer takes a port that was just left
+
+- **What:** After an album is removed, a new one can be installed on the same port at once. Before, the installer called the port in use for about a minute.
+- **Why:** The rehearsal of a restore on a clean Linux computer stopped there, right when a family wants its album back.
+- **Checked:** A test with a port in use, which is still refused on a Mac too, and a port that was just left. **Not checked:** Windows, where nothing changes.
+- **Requested by:** owner. **Done by:** od-geminy found it, Claude corrected it.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-23 — Preview 5 for the album and both import apps
+
+- **What:** The album, the Windows app and the Mac build report Preview 5. The README, the list of functions and the known limits describe videos: the rules for people that do not apply to them on a Mac, time, memory and formats. They also say that the database changes and that going back needs a backup.
+- **Why:** The release candidate for the trial on a real family album.
+- **Checked:** All tests on the Mac mini. **Not checked:** real family videos.
+- **Requested by:** owner. **Done by:** od-geminy and Claude, reviewed by Claude.
+- **Deployed:** not yet, the release needs the word of the owner.
+
+## 2026-12-23 — The apps say which videos are in a format the album does not take
+
+- **What:** Before sending, both import apps count videos in formats such as AVI, 3GP or MKV and name the formats. They only count them and never open them. The video guide says what to do meanwhile.
+- **Why:** Old family videos are often in such a format, and they stayed behind without a word.
+- **Checked:** The import checks of both apps with a Takeout, its ZIP parts and an ordinary folder. **Not checked:** the new line in the real windows of both apps, and such a video inside Apple Photos.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-23 — No video is left out in silence
 
 - **What:** Both import apps say how many videos they leave out, and why: Google sent no clear details, the file cannot be read, or its length is not known. One unreadable video no longer stops the whole search on a Mac. “Files still waiting” counts videos in preparation, and the Overview shows how many faces in videos wait for a name. The pages say “photos and videos” where both are meant, and the check of a person is now the “accuracy test”.

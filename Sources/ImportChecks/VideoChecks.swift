@@ -93,13 +93,15 @@ func checkVideos() async throws {
     saved.policy.startDate = day
     saved.policy.endDate = day
     try store.save(saved)
-    let items = ["known","edited","bad","long","cloud","outside","new"].map { id in
-        Clip(id:id,revision:day,taken:day.addingTimeInterval(id == "outside" ? 100000 : 60),
-             seconds:id == "long" ? 601 : 600,bytes:10,cloud:id == "cloud",location:nil,format:"mp4")
+    let items = ["known","edited","bad","long","cloud","outside","new","old.avi","older.avi","phone.3gp"].map { (id: String) -> Clip in
+        let format = id.contains(".") ? (id as NSString).pathExtension : "mp4"
+        let taken = day.addingTimeInterval(id == "outside" ? 100000 : 60)
+        return Clip(id:id,revision:day,taken:taken,seconds:id == "long" ? 601 : 600,bytes:10,
+                    cloud:id == "cloud",location:nil,format:format)
     }
     let preview = try await VideoPreview.check(items,history:saved,album:album,client:client,network:false)
     precondition(preview.known == 2 && preview.refused == 1 && preview.long == 1 && preview.unavailable == 1)
-    precondition(preview.ready.map(\.sourceID) == ["new"])
+    precondition(preview.ready.map(\.sourceID) == ["new"] && preview.otherFormats == ["avi":2,"3gp":1])
     let started = await server.started
     precondition(started == 0)
     let bytes = Data(0..<10)

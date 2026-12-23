@@ -78,7 +78,7 @@ This is the folder chosen on the admin page, or `album-backup` inside it. The co
 
 **Afterwards** sign in with the old password and look at the album. Then choose the backup folder again on the admin page. It may be the same one.
 
-**If it says that the automatic start is not ready,** the photos are all back, but the service could not be registered or did not start. Find the cause with [the help below](#when-status-cannot-reach-the-album). To begin again, run `remove` if the job is registered. Then rename `~/.ourdays-service` and the album folder, and repeat the command. Do the same to put a backup in the place of an album that is already installed here. Delete the renamed folders only when the new album is right.
+**If it says that the automatic start is not ready,** the photos are all back, but the service could not be registered or did not start. Find the cause with [the help below](#when-status-cannot-reach-the-album). To begin again, run `remove` if the job is registered. Then rename `~/.ourdays-service` and the album folder, and repeat the command. Do the same to put a backup in the place of an album that is already installed here or to go back to an earlier release. Everything that was added or changed after the backup is then missing. Going back to Preview 4.4 or earlier, wait a minute after `remove`, or its installer calls the port in use. Delete the renamed folders only when the new album is right.
 
 ## Verify
 
@@ -87,6 +87,13 @@ Run `python3 scripts/album-service.py status`. Open the printed address, sign in
 The [service rehearsal](reference/checks.md) on GitHub checks the per-user job on a disposable Mac and Linux runner. It reloads the job through the operating system. Still verify a real reboot, sign-in or pre-login mode, drive access and device trust on the computer that will host the album.
 
 ## Update
+
+### Before you update
+
+1. **Make a fresh backup.** Open **Admin → Backup**, choose **Back up now** and wait until it is finished. Preview 5 changes the database, and Preview 4.4 cannot open it afterwards. The only way back is this backup, without anything that was added or changed later.
+2. **Check the free space.** The update asks for 4 GB on the disk of `~/.ourdays-service`, or 512 MB with `--manual-readers`. Most of it is free again afterwards: a release takes about 95 MB. The local readers take another 1.6 GB if they were not installed before.
+3. **Pick a quiet minute.** Stop imports first. In a rehearsal with an album of four photos the update took half a minute, and the album did not answer for 3 to 5 seconds. A large album takes longer. Administrators stay signed in.
+4. **Use the same options as before.** If you installed with `--manual-readers`, videos stay off. To turn them on, update without this option.
 
 ### What happens during an update
 

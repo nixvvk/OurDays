@@ -32,6 +32,8 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | See which photos the album already has | Sender | Both apps, "Check this album" | [Importing again](flows/import-again.md) | `POST /api/import/known` |
 | Add missing names or links to already-imported photos | Parent | Both apps, "Check for changes" | [Importing again](flows/import-again.md) | `POST /api/admin/import/update/preview` |
 | Send, stop and resume | Sender | Both apps | [First import](flows/import.md) | `POST /api/import/batches` |
+| Choose photos only, videos only, or photos and videos | Sender | Both apps, "What to import" | [Videos in the album](guides/videos.md), [Mac app](parts/mac-app.md#import-videos), [Windows app](parts/windows-app.md#videos) | none |
+| Send videos (MOV, MP4, M4V), pause and resume one at a time (on Windows, people rules apply only to labelled Takeout videos; unlabelled videos wait in "Videos to check") | Sender | Both apps | [Videos in the album](guides/videos.md) | `POST /api/import/batches` |
 | Make private copies instead of sending | Sender | Mac app, "Local copies…" | [Mac app](parts/mac-app.md) | none |
 | Add photos in a browser | Anyone | `/upload.html` | [First import](flows/import.md) | `POST /api/uploads/batches` |
 | Add a folder with an assistant's help | Assistant | `agent_upload.py` | [Commands](reference/commands.md) | `POST /api/uploads/batches` |
@@ -46,6 +48,9 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Hold private pictures | Album, optional | Worker | [Privacy check](parts/privacy-check.md) | during upload |
 | Keep deleted photos out of later imports | Album | Service | [Hide, restore and delete](flows/hide-restore-delete.md) | during upload |
 | Sort waiting photos, one by one or in groups | Parent | "Sort imports" | [Review the inbox](flows/review-inbox.md) | `GET /api/admin/held` |
+| Keep original video, make an MP4 copy for watching and pick a poster | Album | Service (needs FFmpeg) | [Videos in the album](guides/videos.md) | during upload |
+| Check still pictures from a video before showing it | Album | Worker | [Videos in the album](guides/videos.md) | during upload |
+| Review held, undated, unnamed or "At least two" videos, allow or set aside | Parent | "Sort imports" → "Videos to check" | [Videos in the album](guides/videos.md), [Admin page](parts/admin-page.md#sort-imports-admin-held) | `GET /api/admin/held` |
 | Decide about flagged photos already in the album | Parent | "Privacy check" | [Review the inbox](flows/review-inbox.md) | `GET /api/admin/review` |
 
 ## Arrange the album
@@ -75,7 +80,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Review and return photos held by an automatic filter | Parent | "Training" → "Hidden by filter" | [Training](flows/training.md), [Hide, restore and delete](flows/hide-restore-delete.md) | `GET /api/admin/training/hidden`, `POST /api/admin/training/hidden/return` |
 | Undo an automatic training run or restore an earlier rule version | Parent | "Training" → "Run history" | [Series](flows/series.md), [Training](flows/training.md) | `GET /api/admin/training/<module>/runs`, `POST /api/admin/training/<module>/runs/<id>/undo`, `POST /api/admin/training/<module>/restore` |
 | Review recurring unnamed faces and name only selected examples | Parent | "Training" → "Other faces" | [People](flows/people.md), [Training](flows/training.md) | `GET /api/admin/people/other-faces`, `POST /api/admin/people/other-faces/decide` |
-| Run a 100-photo blind check and opt in to automatic names per person | Parent | "Training" → "Automatic naming" | [People](flows/people.md), [Training](flows/training.md) | `GET /api/admin/people/auto-name`, `POST /api/admin/people/auto-name/audit`, `POST /api/admin/people/auto-name/toggle` |
+| Run the accuracy test (100 photos or more) and opt in to automatic names per person. Videos have a test of their own | Parent | "Training" → "Automatic naming" | [People](flows/people.md), [Training](flows/training.md) | `GET /api/admin/people/auto-name`, `POST /api/admin/people/auto-name/audit`, `POST /api/admin/people/auto-name/toggle` |
 | Forget learned faces for a person without changing library labels (and reconcile on restore) | Parent | "Training" → "Automatic naming" | [People](flows/people.md), [Training](flows/training.md) | `GET /api/admin/people/auto-name/forget`, `POST /api/admin/people/auto-name/forget`, `POST /api/admin/people/auto-name/recover` |
 | Teach event cover preferences in short rounds (automatic pass runs when a round closes or on restore) | Parent | "Training" → Event covers | [Training](flows/training.md) | `GET /api/admin/training/covers/round`, `POST /api/admin/training/covers/answer`, `POST /api/admin/training/covers/more` |
 
@@ -85,6 +90,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | --- | --- | --- | --- | --- |
 | Take names from the sender's library | Album | Service | [People](flows/people.md) | on finishing an import |
 | Teach and check video faces separately for each person | Parent | People → Teach and Results | [Video tracks](parts/recognition.md#video-tracks) | `GET` and `POST /api/admin/people/videos` |
+| Name faces in videos, review video face suggestions (questions, not names), put strangers aside, or add named videos | Parent | "People & pets" → "Faces in videos" | [Videos in the album](guides/videos.md), [Admin page](parts/admin-page.md) | `GET` and `POST /api/admin/people/videos` |
 | Suggest names for faces in groups | Album, optional | Worker | [People recognition](parts/recognition.md) | `GET /api/admin/people` |
 | Confirm, reject or postpone a suggestion | Parent | "Confirm people" | [People](flows/people.md) | `POST /api/admin/people/decide` |
 | Name a recurring unknown face | Parent | "Find a relative" | [People](flows/people.md) | `GET /api/admin/people` |
@@ -101,9 +107,10 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Search in a year | Anyone | Album page | [Album pages](parts/album-pages.md) | none, in the page |
 | See places on a map | Anyone | "Places" | [Album pages](parts/album-pages.md) | none, in the page |
 | View a photo, step through a series | Anyone | Viewer | [Album pages](parts/album-pages.md) | `GET /api/upload-media/<id>/<size>` |
-| Play a video | Anyone | Viewer | [Album pages](parts/album-pages.md#videos) | `GET /api/upload-media/<id>/play` |
+| Play a video | Anyone | Viewer, TV | [Album pages](parts/album-pages.md#videos), [Videos in the album](guides/videos.md) | `GET /api/upload-media/<id>/play` |
+| Include short video clips in highlights (and export highlight videos) | Parent / Anyone | "Highlights" / Album & TV | [Admin page](parts/admin-page.md), [Album pages](parts/album-pages.md#highlights) | several |
 | Mark a favourite | Anyone | Viewer | [Watch and share](flows/watch-and-share.md) | `POST /api/favourites` |
-| Download photos for print | Anyone | Event, favourites, viewer | [Watch and share](flows/watch-and-share.md) | `POST /api/download` |
+| Download photos (and videos on request) | Anyone | Event, favourites, viewer | [Watch and share](flows/watch-and-share.md), [Album pages](parts/album-pages.md) | `POST /api/download` |
 | Switch between English and Ukrainian | Anyone | Every page | [Album pages](parts/album-pages.md) | none, in the page |
 | Browse and play on a TV | Anyone | `/tv.html` | [TV](parts/tv.md) | `GET /api/library` |
 | Open the album from the TV's home screen | Anyone | Samsung launcher | [TV](parts/tv.md) | none |
@@ -115,7 +122,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Hide a photo, remove an event | Administrator (signed in) | Event window, "Edit" | [Hide, restore and delete](flows/hide-restore-delete.md) | `POST /api/admin/events/<id>` |
 | See and return hidden photos | Parent | "Hidden photos and videos" | [Hide, restore and delete](flows/hide-restore-delete.md) | `GET /api/admin/hidden` |
 | Return a removed event | Parent | "Removed events" | [Hide, restore and delete](flows/hide-restore-delete.md) | `POST /api/admin/restore-removed-event` |
-| Delete an uploaded photo for good | Parent | "Hidden photos and videos" | [Hide, restore and delete](flows/hide-restore-delete.md) | `POST /api/admin/delete` |
+| Delete an uploaded photo or video for good (set-aside videos are deleted after 30 days) | Parent | "Hidden photos and videos", "Videos to check" | [Hide, restore and delete](flows/hide-restore-delete.md), [Videos in the album](guides/videos.md) | `POST /api/admin/delete` |
 | Hide or undo an import's own photos | Parent | "Activity log" → Imports | [Admin page](parts/admin-page.md) | `GET /api/admin/imports` |
 | Take back the last step | Parent | Next to the step | [Admin page](parts/admin-page.md) | several |
 
@@ -125,11 +132,12 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | --- | --- | --- | --- | --- |
 | Try a made-up album | Anyone | `scripts/try-demo.py` | [Set up](flows/setup.md) | none |
 | Start a family's album (or install automatic startup) | Parent or assistant | `home_album.py` / `scripts/album-service.py` | [Set up](flows/setup.md), [Start automatically](Home-service.md) | none |
+| Run the album in Docker (includes FFmpeg and Tesseract) | Parent or assistant | `docker compose up -d` | [Our Days in Docker](guides/docker.md) | none |
 | Serve over HTTPS and trust it on a device | Parent | `home_album.py --https` | [Set up](flows/setup.md) | `GET /api/tls/ca` |
 | Check an installation or readiness checklist | Parent or assistant | `scripts/check-install.py` / Overview | [Commands](reference/commands.md), [Admin page](parts/admin-page.md) | `GET /api/health`, `GET /api/admin/ready` |
 | Manage administrators | Parent | "Administrators" | [Admin page](parts/admin-page.md) | `GET /api/admin/accounts` |
 | Change name, caption and design (Light, Dark, Christmas) | Parent | "Album settings" | [Settings](reference/settings.md) | `POST /api/admin/settings` |
-| Copy the album to another disk every day | Album | "Backup" | [Backup and restore](flows/backup-and-restore.md) | `POST /api/admin/backup` |
+| Copy the album (photos, finished videos and database) to another disk every day | Album | "Backup" | [Backup and restore](flows/backup-and-restore.md), [Videos in the album](guides/videos.md) | `POST /api/admin/backup` |
 | Rehearse a restore from a backup | Assistant | `restore_check.py` | [Backup and restore](flows/backup-and-restore.md) | none |
 | Restore a backup into a new album | Parent or assistant | `home_album.py --restore`, `album-service.py install --restore` | [Backup and restore](flows/backup-and-restore.md#restore-for-real) | none |
 | See what was done and when | Parent | "Activity log" | [Admin page](parts/admin-page.md) | `GET /api/admin/hidden` |
