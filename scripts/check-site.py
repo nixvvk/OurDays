@@ -243,7 +243,8 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
     parsed: dict[str, SiteHTMLParser] = {}
     external_urls: set[str] = set()
     referenced_images: set[Path] = set()
-    release = "v0.1.0-preview.4.4"
+    release = "v0.1.0-preview.5"
+    windows = "v0.1.0-preview.4.4"  # until the next Windows app is in the Microsoft Store
     label = "Preview " + release.split("-preview.")[-1]
 
     for page_name in PAGES + TEXTS:
@@ -400,7 +401,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
             if term not in raw_html:
                 errors.append(f"{page_name}: missing guide text {term}")
         for version in re.findall(r"v[0-9.]+-preview[.][0-9.]+", raw_html):
-            if version != release:
+            if version not in (release, windows):
                 errors.append(f"{page_name}: unexpected preview version {version}")
         for term in ("Tesseract", "--https"):
             if term not in raw_html:
@@ -410,9 +411,10 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
             if not any(el["attrs"].get("href") == notes for el in p.elements):
                 errors.append(f"{page_name}: missing release notes for {release}")
             for asset in ("OurDays-macOS-arm64.zip", "OurDays-Windows-x64.zip", "SHA256SUMS.txt"):
-                url = f"https://github.com/nixvvk/OurDays/releases/download/{release}/{asset}"
+                of = windows if "Windows" in asset else release
+                url = f"https://github.com/nixvvk/OurDays/releases/download/{of}/{asset}"
                 if not any(el["attrs"].get("href") == url for el in p.elements):
-                    errors.append(f"{page_name}: missing {asset} for {release}")
+                    errors.append(f"{page_name}: missing {asset} for {of}")
 
     # JS checks (local assets, lazy loading, no third-party/tracking)
     for js_name in ("trip.js", "tv-demo.js", "story.js", "assistant.js", "language.js"):
