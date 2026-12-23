@@ -3658,9 +3658,9 @@ function prepareCorrection(){
   const person=people.find(m=>m.id===from.value);
   if(!person)return;
   to.innerHTML='<option value="">Виберіть людину</option>'+people.filter(m=>m!==person).map(option).join('');
-  tag.innerHTML='<option value="">Виберіть ім’я з бібліотеки</option>'+
+  tag.innerHTML='<option value="">Виберіть ім’я</option>'+
    person.aliases.filter(t=>t.toLowerCase()!==person.name[lang].toLowerCase()).map((t,i)=>`<option value="${i}">${esc(t)}</option>`).join('')+
-   '<option value="all">Усі імена · об’єднати дублікати профілів</option>';
+   '<option value="all">Усі: це одна людина, записана двічі</option>';
  }
  from.innerHTML=people.map(option).join('');fill();
  from.onchange=fill;to.onchange=tag.onchange=cancel.onclick=reset;
@@ -3672,7 +3672,7 @@ function prepareCorrection(){
  review.onclick=()=>{
   reset();
   if(!ready())return;
-  if(!tag.value||!to.value){err.textContent='Виберіть ім’я з бібліотеки й іншу людину.';return}
+  if(!tag.value||!to.value){err.textContent='Виберіть ім’я та людину, якій його передати.';return}
   const choice=tag.value==='all'?null:tag.selectedOptions[0].textContent;
   pending=correctedMembers(family.members,lang,from.value,to.value,choice);
   if(!pending){err.textContent='Спочатку перевірте обидва профілі та дати народження.';return}

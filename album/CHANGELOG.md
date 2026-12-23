@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — Family says plainly how to give a library name to another person
+
+- The section in **Family** for a photo library name that is tied to the wrong person now asks **Take from**, **Which name from the photo library** and **Give to**, and says that all photos with that name go along. What it does has not changed.
+
+## 2026-12-23 — Two questions fewer before a Mac import
+
+- **What to import** is now on top of the People page. Before, it was a page of its own with nothing else on it.
+- The box "I’ve checked which videos may be sent" is gone. The preview shows how many videos go, says that the rules for people do not apply to them, and nothing is sent before **Start**.
+- The number of matching photos on People names the days that it counts.
+
 ## 2026-12-23 — The Mac app can send new photos that have no names yet
 
 - The preview has a tick for the photos of the chosen days in which nobody has a name in Photos. The album looks for the family in them, so a family does not have to wait until Photos on that Mac has found everybody. It is off at first and never takes the whole library.

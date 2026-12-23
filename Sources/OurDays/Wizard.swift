@@ -48,7 +48,7 @@ final class Wizard: ObservableObject {
     }
     @Published var album: AlbumInfo? {
         didSet {
-            if album == nil { videoConsent = false; videos = nil; fileVideos = nil }
+            if album == nil { videos = nil; fileVideos = nil }
             clearComparison()
             repeatCheck = TakeoutRepeat()
             if policy.minimum == 2 && policy.includeUnlabelled == true &&
@@ -122,8 +122,8 @@ final class Wizard: ObservableObject {
     @Published var query = ""
     /// Continue on People after the last scan, or the tick for a plain folder. Every new list takes it back, so nobody new slips through.
     @Published var reviewed = false
+    /// The photos were not read: the reading failed or was stopped. People then offers the choice of media and another try.
     @Published var choosingMedia = false
-    @Published var videoConsent = false
     @Published var videoPlace: String?      // where Rules has to scroll
     @Published var videos: VideoPreview?
     var videoScan: Task<(VideoPreview, FileVideos?), Error>?
@@ -184,8 +184,8 @@ final class Wizard: ObservableObject {
     }
 
     var allowed: Bool {
-        if videoOnly { return videoEnabled && videoConsent && !history.unfinished }
-        return (!videoEnabled || videoConsent || history.unfinished) && !scanningPets && (stage != .preview || source?.takeout?.transferIssue(for: policy) == nil)
+        if videoOnly { return videoEnabled && !history.unfinished }
+        return !scanningPets && (stage != .preview || source?.takeout?.transferIssue(for: policy) == nil)
             && issues.isEmpty && !plan.paused && policy.conflicts.isEmpty && (participantCount >= policy.minimum || acceptsUnlabelled)
     }
 
@@ -210,7 +210,6 @@ final class Wizard: ObservableObject {
         guard !busy && !exporting else { return }
         library = Catalog(people: [], shots: [])
         choosingMedia = false
-        videoConsent = false
         videos = nil
         fileSource = nil
         fileVideos = nil
@@ -313,7 +312,7 @@ final class Wizard: ObservableObject {
         source = SourceLibrary(package: url)
         proposeDates()
         if history.unfinished { await load() }
-        else { choosingMedia = true; stage = .rules }
+        else { await openMedia() }
     }
 
     func setGoogleKind(_ card: String, pet: Bool?) {
@@ -382,8 +381,7 @@ final class Wizard: ObservableObject {
             else {
                 source = SourceLibrary(package: url)
                 proposeDates()
-                choosingMedia = true
-                stage = .rules
+                await openMedia()
             }
         } catch { message = error.localizedDescription }
     }

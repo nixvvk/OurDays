@@ -3658,9 +3658,9 @@ function prepareCorrection(){
   const person=people.find(m=>m.id===from.value);
   if(!person)return;
   to.innerHTML='<option value="">Choose a person</option>'+people.filter(m=>m!==person).map(option).join('');
-  tag.innerHTML='<option value="">Choose a library name</option>'+
+  tag.innerHTML='<option value="">Choose a name</option>'+
    person.aliases.filter(t=>t.toLowerCase()!==person.name[lang].toLowerCase()).map((t,i)=>`<option value="${i}">${esc(t)}</option>`).join('')+
-   '<option value="all">All names · combine duplicate profiles</option>';
+   '<option value="all">All of them: this is one person, listed twice</option>';
  }
  from.innerHTML=people.map(option).join('');fill();
  from.onchange=fill;to.onchange=tag.onchange=cancel.onclick=reset;
@@ -3672,7 +3672,7 @@ function prepareCorrection(){
  review.onclick=()=>{
   reset();
   if(!ready())return;
-  if(!tag.value||!to.value){err.textContent='Choose a library name and another person.';return}
+  if(!tag.value||!to.value){err.textContent='Choose a name and the person who gets it.';return}
   const choice=tag.value==='all'?null:tag.selectedOptions[0].textContent;
   pending=correctedMembers(family.members,lang,from.value,to.value,choice);
   if(!pending){err.textContent='Check the two profiles and their birthdays first.';return}

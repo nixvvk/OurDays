@@ -5,6 +5,19 @@ private func datesText(_ en: String, _ uk: String) -> String {
     Locale.preferredLanguages.first?.hasPrefix("uk") == true ? uk : en
 }
 
+extension Wizard {
+    /// Beside a number that counts only these days. Without it a few photos look like a mistake.
+    var chosenDays: String {
+        func day(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .omitted) }
+        switch (policy.startDate, policy.endDate) {
+        case let (start?, end?): return datesText(", \(day(start)) – \(day(end))", ", \(day(start)) – \(day(end))")
+        case let (start?, nil): return datesText(" since \(day(start))", " від \(day(start))")
+        case let (nil, end?): return datesText(" until \(day(end))", " до \(day(end))")
+        default: return ""
+        }
+    }
+}
+
 struct ImportDates: View {
     @ObservedObject var model: Wizard
 
