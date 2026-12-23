@@ -317,7 +317,6 @@ Add to the album	Додати до альбому
 Set aside	Відкласти
 Set aside these photos (	Відкласти ці фото (
 Added behind their photos: 	Додано за їхніми фото: 
-Set aside: 	Відкладено: 
 Step undone. Photos waiting again: 	Крок скасовано. Знову чекають фото: 
 Added to the album: 	Додано до альбому: 
 Backup	Резервна копія
@@ -1797,6 +1796,21 @@ Faces to name: 	Облич без імені:
 Check the names of the faces	Перевірити імена облич
 Only people outside the family	Лише люди не з родини
 No face found	Облич не знайдено
+The faces found here were deleted when a person was forgotten.	Знайдені тут обличчя видалено, коли альбом забув людину.
+The album found no face in these videos. Somebody seen from behind or far away can still be in them, so look at the pictures first.	Альбом не знайшов облич у цих відео. На них усе одно може бути хтось зі спини або здалеку, тому спершу перегляньте кадри.
+All faces in these videos were put aside as people outside the family. Somebody seen from behind can still be in them.	Усі обличчя в цих відео позначено як людей не з родини. На них усе одно може бути хтось зі спини.
+Undo works for 30 days, the newest step first. After that the files of a video that was set aside are deleted.	Скасувати крок можна протягом 30 днів, починаючи з останнього. Потім файли відкладеного відео буде видалено.
+Back to all videos	Назад до всіх відео
+Look through them	Переглянути їх
+Tick all on this page	Позначити всі на цій сторінці
+Untick all	Зняти всі позначки
+Set aside those I ticked (	Відкласти позначені (
+Set aside: 	Відкладено: 
+. The files are deleted after 30 days.	. Файли буде видалено через 30 днів.
+No video is left here.	Тут більше немає відео.
+Play · 	Відтворити · 
+Videos: 	Відео: 
+Step undone. The album looks for faces in these videos again first. Then they come back here.	Крок скасовано. Спершу альбом знову пошукає обличчя в цих відео. Потім вони повернуться сюди.
 named by the album	назвав альбом
 suggested name	підказка
 Who is in this video?	Хто на цьому відео?
