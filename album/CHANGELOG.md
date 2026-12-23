@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The signing page tells the new plan
+
+- **What:** The code signing page and the roadmap say that Preview 5 is planned with a Mac app signed with an Apple Developer ID, and with a Windows app from the Microsoft Store. The ZIP for Windows stays unsigned.
+- **Why:** SignPath Foundation declined the first application. The owner chose the Microsoft Store and wants Preview 5 to wait for it.
+- **Checked:** Apple accepted a signed trial build of the Mac app without remarks, and macOS accepted a copy marked as downloaded. **Not checked:** another Mac. There is no Store package yet.
+- **Requested by:** owner. **Done by:** Claude.
+- **Deployed:** Documentation only.
+
 ## 2026-12-23 — The import app says what is missing before Preview
 
 - **What:** With videos, the Mac app says beside the Preview button what is still missing: the address, Connect, an update of the album, "At least one", or the box to tick. A press on the line scrolls there. With "Videos only" the page speaks of videos, and the connection part is in Ukrainian too. The Windows app names an album that is too old and scrolls to the box.
