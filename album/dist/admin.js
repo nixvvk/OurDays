@@ -59,7 +59,7 @@ function showLogin(message=''){
  }
  clearTimeout(importPoll);importSession++;processingFailures=[];renderRunProgress([]);renderProcessing(null);
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);clearTimeout(overviewScanTimer);
- savedForm=null;peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();HeldDates.clear();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
+ savedForm=null;peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();HeldNames.clear();HeldDates.clear();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
  resetCoversTraining();
  heldOffset=0;heldKind='all';coverState=null;coverOpen=0;seriesContinue=0;seriesShown='';seriesKeep.clear();held=null;review=null;data=null;
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
@@ -1938,6 +1938,7 @@ function renderHeld(){
  const grid=$('#held-unsure');
  if(!held.unsure.length){grid.textContent=c.unsure?'Nothing in this category.':'';return}
 
+ HeldNames.fill(labels);
  grid.innerHTML=heldToolbar(labels)+'<div class="admin-grid held-grid">'+
   held.unsure.map(p=>heldCard(p,p.privacyResult||heldKind)).join('')+'</div>';
  // The mixed private view has one category per photo. Only the chosen tab
@@ -1961,6 +1962,7 @@ function renderHeld(){
    ${HeldDates.field(p)}
    ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Check the library names</strong>':''}
    ${suggested.length?`<small>Names from import · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
+   ${HeldNames.note(p,labels)}
    ${p.printProof?'<details><summary>Tag people (optional)</summary>':'<small>Who should be tagged if you add this?</small>'}
    <div class="held-people" role="group" aria-label="Who is in the photo">${[...labels].map(([id,name])=>
     `<button type="button" class="held-person" data-person="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
@@ -2012,6 +2014,7 @@ async function resumeCleared(){
  });
 }
 function updateHeld(){
+ HeldNames.update();
  const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
  const prints=chosen.length>0&&chosen.every(p=>p.printProof);
  const n=chosen.length,missing=chosen.filter(p=>!p.printProof&&!heldPeople.get(p.id)?.size).length;
@@ -2169,7 +2172,7 @@ async function addOldPhotos(chosen,fromQueue=false){
      (fromQueue?!archiveChoice(p):p.document||!p.printProof)))return;
  const documents=chosen.some(p=>p.document);
  const dated=chosen.filter(p=>p.date).length;
- const photos=chosen.map(p=>({photo:p.id,members:[...(heldPeople.get(p.id)||[])],differentPhoto:true,
+ const photos=chosen.map(p=>({photo:p.id,members:[...(heldPeople.get(p.id)||[])],...HeldNames.sent(p.id),differentPhoto:true,
   ...(p.document?{printProof:p.documentPrintProof,notDocument:true,ignoreCaptureDate:!!p.date}:{printProof:fromQueue?p.archiveProof:p.printProof})}));
  const note=documents?'I checked every selected picture. These are old photos and contain no documents or screenshots. Share them with the family. Only the names I selected will be added.':
   'I checked these old photos. Share them with the family without a date. Only the names I selected will be added.';
@@ -2212,6 +2215,7 @@ $('#admin-held').addEventListener('click',async ev=>{
  const page=ev.target.closest('[data-held-page]');
  if(page)return heldPage(held.offset+Number(page.dataset.heldPage)*held.page,held.page);
  if(ev.target.closest('[data-held-select]')){held.unsure.filter(heldEligible).forEach(p=>heldSelected.add(p.id));return updateHeld()}
+ if(ev.target.closest('[data-held-own]'))return HeldNames.pick();
  if(ev.target.closest('[data-held-clear]')){heldSelected.clear();return updateHeld()}
  if(ev.target.closest('[data-print-documents]'))return addOldPhotos(held.unsure.filter(p=>heldSelected.has(p.id)),true);
  if(ev.target.closest('[data-held-many]'))return addHeldSelection();
@@ -2248,7 +2252,7 @@ $('#admin-held').addEventListener('click',async ev=>{
  if(ev.target.closest('[data-held-add]')&&!await askAdmin('held','Add this photo to the album?','Add to the album',
   privatePhoto?'This photo was held for privacy. Confirm you have checked it and it is safe for everyone in the album.':'Everyone will see this photo with the selected names. Check that it is safe to share.',
   {preview:card.querySelector('img').src}))return;
- if(ev.target.closest('[data-held-add]'))return heldRun(async()=>{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])],privacyChecked:privatePhoto,date:HeldDates.typed(id)});heldPeople.delete(id);heldSelected.delete(id);toast(`Added to the album: ${Locale.content(r.eventTitle)||'Untitled'}`);await load()});
+ if(ev.target.closest('[data-held-add]'))return heldRun(async()=>{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])],...HeldNames.sent(id),privacyChecked:privatePhoto,date:HeldDates.typed(id)});heldPeople.delete(id);heldSelected.delete(id);toast(`Added to the album: ${Locale.content(r.eventTitle)||'Untitled'}`);await load()});
 });
 async function decideReview(kind,photos,action){
  const back=photos.filter(id=>review.kinds[kind].items.find(p=>p.photo===id)?.hidden).length;

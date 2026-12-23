@@ -41,6 +41,7 @@ function heldToolbar(labels){
  <div class="held-tools">
  <div><strong aria-live="polite">Вибрано: <span id="held-count">0</span></strong>
  <button type="button" class="text-button" data-held-select>Вибрати всі доступні</button>
+ ${HeldNames.select()}
  <button type="button" class="text-button" data-held-clear>Зняти вибір</button></div>
  <small id="held-explain" aria-live="polite" ${privateTab(heldKind)?'hidden':''}></small>
  ${privateTab(heldKind)?'<small>Щоб вибрати фото окремо, підтвердьте, що його можна показати всім.</small>':''}
@@ -69,8 +70,8 @@ async function addHeldSelection(){
  const papers=chosen.filter(p=>p.document).length,privateCount=chosen.filter(p=>p.private).length;
  if(!await askAdmin('held',`Додати вибрані фото (${chosen.length})?`,'Додати вибрані',
   `Усі побачать фото з вибраними іменами. Цю дію можна скасувати.\n\nДокументи й знімки екрана · ${papers}\nПідтвердьте, що перевірили всі фото на наявність документів і знімків екрана.`+
-  (privateCount?'\n\n'+'Приватних фото, які ви дозволили показати всім'+' · '+privateCount:'')))return;
- const photos=chosen.map(p=>({photo:p.id,members:[...heldPeople.get(p.id)],...(HeldDates.typed(p.id)?{date:HeldDates.typed(p.id)}:{}),notDocument:true,differentPhoto:true,...(p.private?{confirmation:heldChecked.get(p.id)}:{})}));
+  (privateCount?'\n\n'+'Приватних фото, які ви дозволили показати всім'+' · '+privateCount:'')+HeldNames.asks(chosen)))return;
+ const photos=chosen.map(p=>({photo:p.id,members:[...heldPeople.get(p.id)],...HeldNames.sent(p.id),...(HeldDates.typed(p.id)?{date:HeldDates.typed(p.id)}:{}),notDocument:true,differentPhoto:true,...(p.private?{confirmation:heldChecked.get(p.id)}:{})}));
  return heldRun(async()=>{
   const r=await api('/api/admin/held/add-many',{photos});
   for(const p of chosen)heldPeople.delete(p.id);

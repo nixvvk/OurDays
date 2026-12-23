@@ -150,7 +150,7 @@ def build(report=False):
   (ROOT/f'dist/{script}.uk.js').write_text(text.replace('href="/?year=','href="/uk.html?year='),encoding='utf-8')
   html=(ROOT/'dist'/source).read_text(encoding='utf-8');html=translate(html,pairs,html_text(html),seen)
   if script=='admin':
-   for part in ('highlight-editor','admin-setup','admin-welcome','admin-videos','admin-video-people','admin-held-dates'):
+   for part in ('highlight-editor','admin-setup','admin-welcome','admin-videos','admin-video-people','admin-held-names','admin-held-dates'):
     text=(ROOT/f'dist/{part}.js').read_text(encoding='utf-8')
     (ROOT/f'dist/{part}.uk.js').write_text(translate(text,pairs,js_text(text),seen),encoding='utf-8')
     html=html.replace(f'src="/{part}.js"',f'src="/{part}.uk.js"')
