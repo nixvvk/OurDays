@@ -201,7 +201,7 @@ flowchart TD
 - Both undo routes record one activity entry. An intervening pass with no changes cannot leave stale suggestions for a reversed group. Retry still resumes failed work after a separate compaction pass, provided no newer queued run or rule superseded it.
 - An older `auto-…` run: `stack_undo` removes its stacks, and every photo shows separately again.
 - “Undo last decision” in “Review groups” restores the previous stacks after a collapse or returns frames hidden by that decision. Only your last choice can be undone. Changes to the event or the affected stacks can prevent undo, including a new choice of shown frame.
-- A stack ended with `hide`: return the photos from "Hidden photos".
+- A stack ended with `hide`: return the photos from "Hidden photos and videos".
 - Held steps: `POST /api/admin/held/undo`.
 
 ## Code and routes involved

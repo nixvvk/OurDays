@@ -56,7 +56,7 @@ Five module cards appear on the Training page:
 
 ### Independent hold reasons
 
-A photo can be held for more than one reason at once (`photo_hold`: `manual`, `documents`, `nudity`, `series`, `import`). Choosing "Keep" on one check or returning a photo from **Hidden by filter** releases only that check's reason. If another reason still holds the photo, it stays hidden and the reply reports `stillHidden`. Global restore lives only in **Hidden photos**. See [Hide, restore and delete](hide-restore-delete.md).
+A photo can be held for more than one reason at once (`photo_hold`: `manual`, `documents`, `nudity`, `series`, `import`). Choosing "Keep" on one check or returning a photo from **Hidden by filter** releases only that check's reason. If another reason still holds the photo, it stays hidden and the reply reports `stillHidden`. Global restore lives only in **Hidden photos and videos**. See [Hide, restore and delete](hide-restore-delete.md).
 
 ### Filter rounds, verification, automatic holds, and Hidden by filter
 

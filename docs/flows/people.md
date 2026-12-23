@@ -9,7 +9,7 @@ verified: f4e97d8
 
 # People flow
 
-A photo gets a person's name in four ways: from the photo library's own tags, from the person who imports or uploads it, by an administrator's explicit confirmation of a face, or by an administrator tagging an upload by hand. The [recognition worker](../parts/recognition.md) can also propose missing names. A system name requires per-person consent and an independent accuracy check.
+A photo gets a person's name in four ways: from the photo library's own tags, from the person who imports or uploads it, by an administrator's explicit confirmation of a face, or by an administrator tagging an upload by hand. The [recognition worker](../parts/recognition.md) can also propose missing names. A system name requires per-person consent and an independent accuracy test.
 
 ## Who and goal
 

@@ -42,24 +42,24 @@ globalThis.VideoPeople=(()=>{
   const banner=`<strong>${name}</strong><small>${row.taught} teaching videos</small>`;
   let body='';
   if(row.state==='running'){
-   body=`<p>Video check · ${row.done} / ${row.planned}</p>`+(question?
+   body=`<p>Accuracy test · ${row.done} / ${row.planned}</p>`+(question?
     `<div class="held-video" data-face="${question.id}">${picture(question)}<p>Is this the right person? · ${name}</p>
     <button type="button" data-choice="yes">Yes</button>
     <button type="button" data-choice="no">No</button>
     <button type="button" data-choice="unsure">Not sure</button></div>`:
-    '<button type="button" data-choice="resume">Continue video check</button>');
+    '<button type="button" data-choice="resume">Continue accuracy test</button>');
   }else{
-   body={passed:`<p>Video check passed · ${row.done} / ${row.planned}</p>`,failed:'<p>Video check did not pass.</p>',paused:'<p>Automatic names paused</p>'}[row.state]||'';
+   body={passed:`<p>Accuracy test passed · ${row.done} / ${row.planned}</p>`,failed:'<p>Accuracy test not passed.</p>',paused:'<p>Automatic names paused</p>'}[row.state]||'';
    if(row.available||row.state!=='passed')body+=`<p>New matching videos · ${row.available} / ${row.needed}</p>`+
-    (row.state==='passed'?'<p>The last check does not cover these. A new check adds them, and the names it gave stay.</p>':'')+
-    (row.available>=row.needed?'<button type="button" data-choice="start">Start video check</button>':'');
+    (row.state==='passed'?'<p>The last test does not cover these. A new test adds them, and the names it gave stay.</p>':'')+
+    (row.available>=row.needed?'<button type="button" data-choice="start">Start accuracy test</button>':'');
   }
-  if(row.covered)body+=`<p>Videos covered by a check: ${row.covered}</p>
+  if(row.covered)body+=`<p>Videos covered by a test: ${row.covered}</p>
    <button type="button" data-choice="toggle" data-on="${!row.enabled}">${row.enabled?'Turn off video names':'Turn on video names'}</button>`;
   return `<article class="admin-photo-body" data-member="${esc(row.member)}">${banner}${body}</article>`;
  }
  const about={todo:'After a name is saved, the face leaves this list. You find it again under “With a name”.',
-  named:'Another person or “No name” corrects a mistake. Taking back a name ends the video checks that learned from it.',
+  named:'Another person or “No name” corrects a mistake. Taking back a name ends the accuracy tests that learned from it.',
   aside:'These faces teach the album nothing. You can return them to the review.',
   ready:'These videos have a name and are not in the album yet. Name the other faces first if you want to.'};
  const empty={todo:'No face waits for a name. A new video comes here after the check of its pictures. If it waits in “Videos to check”, allow it there first.',
@@ -79,7 +79,7 @@ globalThis.VideoPeople=(()=>{
    ${d.offset?'<button type="button" data-choice="previous">Previous</button>':''}
    ${end<d.total?'<button type="button" data-choice="next">Next</button>':''}`;
   box.innerHTML=`<h3>Faces in videos</h3>${results?
-   '<p>The album can name a person in videos by itself after you have checked its answers for that person. The check starts when two videos have the name and enough new videos look like the person. Until then, name faces under Teach.</p>'+
+   '<p>The album can name a person in videos by itself after you have checked its answers for that person. This accuracy test starts when two videos have the name and enough new videos look like the person. Until then, name faces under Teach.</p>'+
     d.checks.map(row=>check(row,row.member===member?d.question:null)).join(''):teach}`;
  }
  // Another answer than the automatic name pauses all of that person's, as with photos.
@@ -157,5 +157,7 @@ globalThis.VideoPeople=(()=>{
   };
   await load();
  }
- return {open,clear};
+ // For the task "People" on the Overview.
+ const waits=inbox=>inbox?.videoFaces>0?`Faces in videos · ${inbox.videoFaces.toLocaleString(Locale.locale)}`:'';
+ return {open,clear,waits};
 })();

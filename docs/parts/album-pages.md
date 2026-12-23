@@ -106,7 +106,7 @@ An event opens in a dialog with a hero image, the title, date range and place. I
 - The photos grouped by day. Each tile opens the viewer. A tile that stands for a series carries a sign with the number of photos.
 - "Our places": a map of the event's photos that have GPS, the route if the event has one, the number of photos and days, and a note when places were inferred or unknown.
 - A note "Showing N of M event photos matching the current filters" when filters hide some photos.
-- Buttons: "Close event", "Review similar photos" (a link to the admin page for this event; it asks for a sign-in there), "Download photos", "Edit".
+- Buttons: "Close event", "Review similar photos" (a link to the admin page for this event; it asks for a sign-in there), "Download", "Edit".
 
 ### Viewer
 
@@ -157,14 +157,14 @@ Rules that apply:
 
 ### Favourites
 
-A heart on a photo belongs to the whole family, not to a person. It is stored on the home server and shows on every device. The heart is in the viewer. A marked photo shows a small heart on its tile. The "Favourites" chip filters to marked photos, and the year buttons then count only hearts. While the chip is on, the timeline offers "Download these photos". A heart on a photo that is later hidden, or whose event is removed, is kept but not listed; it returns when the photo does. A heart on a photo deleted for good is erased with it. Favourites do not affect the TV page. The admin cover suggestions use hearts as one signal.
+A heart on a photo belongs to the whole family, not to a person. It is stored on the home server and shows on every device. The heart is in the viewer. A marked photo shows a small heart on its tile. The "Favourites" chip filters to marked photos, and the year buttons then count only hearts. While the chip is on, the timeline offers "Download favourites". A heart on a photo that is later hidden, or whose event is removed, is kept but not listed; it returns when the photo does. A heart on a photo deleted for good is erased with it. Favourites do not affect the TV page. The admin cover suggestions use hearts as one signal.
 
 ### Choosing and downloading photos for print
 
 | Where | What the person gets |
 |---|---|
-| "Download photos" in an event window | One zip archive with the photos the event shows now: the current filters applied, one photo per series. |
-| "Download these photos" with the Favourites chip on | One zip archive of the hearted photos of the open year, one per series. |
+| "Download" in an event window | One zip archive with the photos the event shows now: the current filters applied, one photo per series. |
+| "Download favourites" with the Favourites chip on | One zip archive of the hearted photos of the open year, one per series. |
 | The download button in the viewer | One JPEG of that photo. For a video, its copy for watching (MP4). |
 
 When the set also has videos, the page says how many and how large they are, and asks: "Photos only", "Photos and videos" or "Cancel". A set with only videos offers "Download videos". The archive gets the copies for watching.
@@ -230,7 +230,7 @@ For the translation rules and the other word lists, see [album/locales/README.md
 | Open a series | The sign with a number on a tile | Nothing |
 | Review similar photos | "Review similar photos", "Choose the photo to show" | Opens the admin page (sign-in needed) |
 | Mark a favourite | Heart in the viewer, key `F` | The family's shared favourites |
-| Download an event or favourites | "Download photos", "Download these photos" | Nothing stored; a 10-minute download address |
+| Download an event or favourites | "Download", "Download favourites" | Nothing stored; a 10-minute download address |
 | Download one photo | Download button in the viewer | Nothing |
 | Edit title, place, description | "Edit", "Add a memory" | The event's saved edits |
 | Remove a photo from the album | "Edit", "Remove from album" | Hides the photo on every device |

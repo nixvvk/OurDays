@@ -1924,7 +1924,7 @@ class Admin:
    for key in ('waiting','originals','documents','privacy','faces'):add(key,'off')
    return {'points':rows}
   with contextlib.closing(self.store.connect()) as db:
-   waiting=db.execute('SELECT count(*) FROM upload_files WHERE '+PENDING_UPLOADS).fetchone()[0]
+   waiting=db.execute('SELECT count(*) FROM upload_files WHERE '+PENDING_UPLOADS).fetchone()[0]+uploads.videos.unfinished(db)
    gaps=missing_originals(db)
   for key,count in (('waiting',waiting),('originals',gaps)):
    add(key,'needs' if count else 'done',count=count)
@@ -2822,6 +2822,13 @@ class Admin:
     result['people']=guided['remaining']
     result['peopleReady']=guided['ready']
     result['total']+=result['people']
+   except (sqlite3.Error,OSError,ValueError):pass
+  if not session and getattr(self.store,'uploads',None):
+   try:from . import video_people
+   except ImportError:import video_people
+   try:
+    faces=video_people.unnamed(self.store.uploads)
+    if faces:result['videoFaces']=faces
    except (sqlite3.Error,OSError,ValueError):pass
   return result
  @staticmethod

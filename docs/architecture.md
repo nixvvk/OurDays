@@ -90,7 +90,7 @@ flowchart TD
   inbox -- parent adds --> place
   inbox -- parent leaves out --> out["Not in the album"]
   place --> album["Album pages and TV"]
-  album -- administrator hides --> hidden["Hidden photos"]
+  album -- administrator hides --> hidden["Hidden photos and videos"]
   hidden -- restore --> album
   hidden -- delete for good --> gone["Files erased, kept out of later imports"]
 ```

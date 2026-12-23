@@ -158,7 +158,7 @@ const HighlightEditor=(()=>{
     <p>Тривалість музики · ${trackTime(s.musicSeconds)}</p>
     <p>Додайте довшу композицію або вимкніть припасування до музики в редакторі.</p></div>`;
   }
-  const verdict={none:'Відповідних фото немає',few:'Фото менше, ніж заплановано',many:'Вибрано найкращі фото',ok:'Фото достатньо'};
+  const verdict={none:'Нічого не знайдено',few:'Фото й відео менше, ніж заплановано',many:'Вибрано найкращі',ok:'Для цієї тривалості вистачає'};
   return `<div class="hl-box hl-result">
    <strong>${verdict[s.verdict]}</strong>
    <p>Знайдено · ${s.found} · Вибрано · ${s.used} / ${s.needed} · Тривалість показу · ${trackTime(s.seconds)}</p>
