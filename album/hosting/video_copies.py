@@ -19,7 +19,10 @@ import time
 
 from PIL import Image, ImageFilter, ImageStat
 
-INPUT = ('-protocol_whitelist', 'file', '-f', 'mov')      # MOV and MP4 are one container; never the network
+INPUT = ('-protocol_whitelist', 'file', '-f', 'mov')      # the album's own copies; never the network
+# What an original can be: the ending of its name in `originals`, and the one reader of FFmpeg that may open it. The list is
+# closed. A reader that opens other files or addresses (playlists, concat, HLS, DASH, image sequences) never gets on it.
+READERS = {'mov': 'mov', 'mp4': 'mov', 'avi': 'avi', 'mkv': 'matroska', 'wmv': 'asf', 'mpg': 'mpeg', 'mts': 'mpegts', 'dv': 'dv'}
 SHORTEST = .5                               # seconds
 SHORT_SIDE, LONG_SIDE, RATE = 1080, 1920, 30
 BITS = 7_500_000                            # with the sound about 60 MB a minute, as videos.COPY_RATE promises
@@ -72,8 +75,8 @@ def run(command, seconds, stop):
             if process.poll() is None:
                 process.kill()
                 process.wait()
-        if process.returncode:              # below zero: killed, as Linux does when the memory runs out
-            raise Failed('exit' if process.returncode > 0 else 'killed')
+        if process.returncode:              # -9: killed, as Linux does when the memory runs out
+            raise Failed('killed' if process.returncode == -9 else 'exit' if process.returncode > 0 else 'crash')
         out.seek(0)
         return out.read(4 * 1024 ** 2)
 
@@ -103,14 +106,29 @@ def threads():
 # --- the facts ------------------------------------------------------------------------------------------------------
 
 def container(path):
-    """`mov` or `mp4`, from the first bytes. A name says nothing."""
+    """One of `READERS`, from the first bytes. A name says nothing. 3GP is an MP4 of a phone."""
     with path.open('rb') as file:
-        head = file.read(12)
+        head = file.read(400)
     if head[4:8] == b'ftyp':
         return 'mov' if head[8:12] == b'qt  ' else 'mp4'
     if head[4:8] in (b'moov', b'mdat', b'wide', b'free', b'skip'):      # QuickTime before `ftyp`
         return 'mov'
+    if head[:4] == b'RIFF' and head[8:12] in (b'AVI ', b'AVIX'):
+        return 'avi'
+    for kind, start in (('mkv', b'\x1aE\xdf\xa3'), ('wmv', b'0&\xb2u\x8ef\xcf\x11'), ('mpg', b'\0\0\1\xba')):
+        if head.startswith(start):
+            return kind
+    # A transport stream repeats its sign every 188 bytes. A camcorder puts four bytes of time before each part.
+    if head[:1] == head[188:189] == head[376:377] == b'G' or head[4:5] == head[196:197] == head[388:389] == b'G':
+        return 'mts'
+    if head[:3] == b'\x1f\x07\0' and head[80:82] == b'\x3f\x07':      # the first two blocks of a frame of tape
+        return 'dv'
     raise Unusable('format')
+
+
+def reading(kind):
+    """The arguments before `-i` for an original."""
+    return ('-protocol_whitelist', 'file', '-f', READERS[kind])
 
 
 def number(value):
@@ -131,7 +149,7 @@ def probe(ffprobe, path, stop):
     of the picture as it is shown. `video` and `audio` are the numbers of the tracks to use; `audio` may be None."""
     kind = container(path)
     try:
-        said = json.loads(run([ffprobe, '-v', 'error', *INPUT, '-show_format', '-show_streams', '-of', 'json', path], 120, stop))
+        said = json.loads(run([ffprobe, '-v', 'error', *reading(kind), '-show_format', '-show_streams', '-of', 'json', path], 120, stop))
     except (Failed, ValueError) as error:
         if str(error) in ('time', 'killed'):        # a busy computer, not a damaged file
             raise
@@ -145,6 +163,8 @@ def probe(ffprobe, path, stop):
         raise Unusable('format')
     picture = pictures[0]
     seconds = number(picture.get('duration')) or number(said.get('format', {}).get('duration'))
+    if not seconds:                         # an old film that was cut off does not know its length
+        raise Unusable('unreadable')
     if seconds < SHORTEST:
         raise Unusable('format')
     # Newer iPhones add a second sound track that only Apple can read.
@@ -159,6 +179,8 @@ def probe(ffprobe, path, stop):
         width, height = height, width
     return {'kind': kind, 'seconds': round(seconds, 2), 'width': width, 'height': height,
             'rate': fraction(picture.get('avg_frame_rate')), 'hdr': HDR.get(picture.get('color_transfer'), ''),
+            # Tape and DVD hold two half pictures in one. Shown together, everything that moves has teeth.
+            'halves': picture.get('codec_name') == 'dvvideo' or picture.get('field_order') in ('tt', 'bb', 'tb', 'bt'),
             'video': picture['index'], 'audio': sounds[0]['index'] if sounds else None,
             'tags': {**picture.get('tags', {}), **said.get('format', {}).get('tags', {})}}
 
@@ -225,7 +247,8 @@ def filters(facts, tools, size, *more):
     # Smaller first: turning colours is the slowest step. FFmpeg has turned the picture upright before the first filter.
     normal = colours(facts, tools)
     scale = 'scale={}:{}'.format(*size) + ('' if normal else ':out_color_matrix=bt709:out_range=limited')
-    return ','.join([*more, scale, 'setsar=1', *normal, 'format=yuv420p', 'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709'])
+    whole = [tools['joins'] + '=mode=send_frame'] if facts.get('halves') and tools.get('joins') else []
+    return ','.join([*whole, *more, scale, 'setsar=1', *normal, 'format=yuv420p', 'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709'])
 
 
 def sharpness(picture):
@@ -252,7 +275,7 @@ def choose(frames):
 def poster(tools, source, facts, work, target, stop):
     """Write the poster in the three sizes. `target(label)` names each file."""
     size, few = fit(facts, 2000, 2000), ['-threads', threads()]
-    run([tools['ffmpeg'], '-v', 'error', '-nostdin', '-filter_threads', threads(), *few, *INPUT, '-i', source, *few, '-t', POSTER_SECONDS, '-map', f"0:{facts['video']}",
+    run([tools['ffmpeg'], '-v', 'error', '-nostdin', '-filter_threads', threads(), *few, *reading(facts['kind']), '-i', source, *few, '-t', POSTER_SECONDS, '-map', f"0:{facts['video']}",
          '-vf', filters(facts, tools, size, f'fps={POSTER_RATE}:start_time=0:round=up'), '-q:v', '2', '-map_metadata', '-1',
          '-f', 'image2', work / 'poster-%03d.jpg'], 300 + 60 * POSTER_SECONDS, stop)
     with Image.open(choose(sorted(work.glob('poster-*.jpg')))) as picture:
@@ -276,7 +299,7 @@ def copy(tools, source, facts, out, stop):
     slower = [f'fps={RATE}'] if facts['rate'] > RATE + .5 else []
     sound = ['-map', f"0:{facts['audio']}", '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2'] if facts['audio'] is not None else ['-an']
     few = ['-threads', threads()]           # before the file for reading it, after it for writing the copy
-    run([tools['ffmpeg'], '-v', 'error', '-nostdin', '-y', '-filter_threads', threads(), *few, *INPUT, '-i', source, *few,
+    run([tools['ffmpeg'], '-v', 'error', '-nostdin', '-y', '-filter_threads', threads(), *few, *reading(facts['kind']), '-i', source, *few,
          '-map', f"0:{facts['video']}", '-vf', filters(facts, tools, size, *slower), '-c:v', encoder, *quality,
          '-force_key_frames', 'expr:gte(t,n_forced*2)', *sound, '-sn', '-dn',
          '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1', '-write_tmcd', '0', '-fflags', '+bitexact',
