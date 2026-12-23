@@ -194,6 +194,7 @@ func checkFileVideos() async throws {
     let plain = try HistoryFile(package:folder,root:base,photoFolder:true).load()
     let paired = try await FileVideos.scan(.photos(folder),history:plain)
     precondition(paired.clips.isEmpty)
+    try await checkVideosLeftOut(base,movie,metadata,history)
     let parts = ["part-001.zip","part-002.zip","part-003.zip"].map { base.appendingPathComponent($0) }
     let prefix = "Takeout/Google Photos/sample"
     try sampleZip(prefix+".mov",Data(contentsOf:movie)).write(to:parts[0])
@@ -204,6 +205,41 @@ func checkFileVideos() async throws {
     let multipart = try await FileVideos.scan(.archives(parts),history:history)
     precondition(multipart.clips.isEmpty)
     print("Generated movie, folder, archive, trash and cross-part Live Photo exclusions passed")
+}
+
+/// A video that is left out is counted, and one that only seems to be missing is not.
+private func checkVideosLeftOut(_ base: URL, _ movie: URL, _ metadata: Data, _ history: History) async throws {
+    let fm = FileManager.default
+    let folder = base.appendingPathComponent("Left out/Google Photos"), album = folder.appendingPathComponent("Seaside")
+    try fm.createDirectory(at:album,withIntermediateDirectories:true)
+    func put(_ name: String, _ bytes: Data, details: Bool) throws {
+        try bytes.write(to:folder.appendingPathComponent(name))
+        if details { try JSONSerialization.data(withJSONObject:["title":(name as NSString).lastPathComponent]).write(to:folder.appendingPathComponent(name+".json")) }
+    }
+    let film = try Data(contentsOf:movie)
+    try put("sample.mov",film,details:true)
+    try put("Seaside/sample.mov",film,details:false)        // a copy in an album folder
+    try put("moving.mp4",film,details:false)                // the moving part of a Live Photo
+    try put("moving.heic",Data([1]),details:true)
+    let source = TakeoutSource.folder(folder)
+    let whole = try await FileVideos.scan(source,history:history)
+    precondition(whole.clips.count == 1 && whole.withoutDetails == 0 && whole.unreadable == 0)
+    try put("walk.mp4",film,details:false)
+    try put("Seaside/walk.mp4",film,details:false)          // the same one twice
+    try put("broken.mp4",Data("no film".utf8),details:true)
+    try put("empty.mp4",Data(),details:true)
+    let some = try await FileVideos.scan(source,history:history)
+    precondition(some.clips == whole.clips && some.withoutDetails == 1 && some.unreadable == 2)
+    // The bytes of an archived video keep out its copies. When they cannot be read, nothing is sent.
+    try JSONSerialization.data(withJSONObject:["title":"empty.mp4","archived":true]).write(to:folder.appendingPathComponent("empty.mp4.json"))
+    do {
+        _ = try await FileVideos.scan(source,history:history)
+        preconditionFailure("An archived video that cannot be read must stop the scan")
+    } catch ImportProblem.unavailable {}
+    let zip = base.appendingPathComponent("left-out.zip")
+    try sampleZip("Takeout/Google Photos/walk.mov",film).write(to:zip)
+    let packed = try await FileVideos.scan(.archives([zip]),history:history)
+    precondition(packed.clips.isEmpty && packed.withoutDetails == 1)
 }
 
 private actor QueueAlbum {

@@ -125,6 +125,7 @@ struct VideoRules: View {
 
 struct VideoSummary: View {
     let preview: VideoPreview
+    var files: FileVideos? = nil
 
     func size(_ clips: [Clip]) -> String {
         let bytes = clips.compactMap(\.bytes)
@@ -145,6 +146,14 @@ struct VideoSummary: View {
                              "Уже опрацьовано: \(preview.known) · Понад 10 хвилин: \(preview.long)"))
             if preview.refused > 0 {
                 Text(previewText("Previously refused: \(preview.refused)", "Раніше відхилено: \(preview.refused)"))
+            }
+            if let files, files.withoutDetails > 0 {
+                Text(previewText("Videos left out, because Google sent no details: \(files.withoutDetails)",
+                                 "Відео, які не додано, бо Google не надіслав даних про них: \(files.withoutDetails)"))
+            }
+            if let files, files.unreadable > 0 {
+                Text(previewText("Videos left out, because they cannot be read: \(files.unreadable)",
+                                 "Відео, які не додано, бо їх не вдалося прочитати: \(files.unreadable)"))
             }
             Text(previewText("iCloud: \(cloud.count) · \(size(cloud)) · Skipped offline: \(preview.unavailable)",
                              "iCloud: \(cloud.count) · \(size(cloud)) · Пропущено без мережі: \(preview.unavailable)"))
