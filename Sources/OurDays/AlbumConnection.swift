@@ -51,6 +51,8 @@ extension Wizard {
             if mediaImport { policy.media = media }
             address = next.address
             album = info
+            if switched { datesChosen = false }
+            proposeDates()
             if switched && !videoOnly {
                 skippedCards = [:]
                 reviewDestination()

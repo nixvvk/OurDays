@@ -21,6 +21,9 @@ public struct History: Codable, Sendable {
         takeoutZone = zone.identifier
     }
     public var videoResults: [String: Receipt]?
+    // Up to which day this library is in this album, and the import that runs now. See LastImport.swift.
+    public internal(set) var imported: ImportDays?
+    public internal(set) var importRun: ImportRun?
     public var pending: PendingBatch?
     var delivery: Delivery?
     var videoQueue: Delivery?
@@ -76,6 +79,7 @@ public struct History: Codable, Sendable {
         let videos: [String:Receipt]?
         let selection: Policy?
         let labels: [String:Person]?
+        let imported: ImportDays?
     }
     private var otherAlbums: [String:Memory]?
     public private(set) var albumId: String?
@@ -100,10 +104,11 @@ public struct History: Codable, Sendable {
         guard !unfinished || same else { throw TransferError.changed }
         if !same {
             videoQueue = nil
+            importRun = nil
             if let id = albumId, id != album.albumId {
                 if otherAlbums == nil { otherAlbums = [:] }
                 otherAlbums?[id] = Memory(generation: generation, aliases: policy.aliases, receipts: receipts, videos: videoResults,
-                                          selection: policy, labels: includedCards)
+                                          selection: policy, labels: includedCards, imported: imported)
             }
             if albumId != nil || (!address.isEmpty && address != newAddress) { clearPermission() }
             let memory = album.albumId.flatMap { otherAlbums?.removeValue(forKey: $0) }
@@ -117,7 +122,9 @@ public struct History: Codable, Sendable {
                 policy.aliases = memory.aliases.filter { policy.rules[$0.key]?.selected == true }
                 receipts = memory.receipts
                 videoResults = memory.videos
+                imported = memory.imported
             } else {
+                imported = nil
                 policy.aliases.removeAll()
                 receipts.removeAll()
                 videoResults = nil
@@ -138,6 +145,8 @@ public struct History: Codable, Sendable {
             receipts.removeAll()
             videoResults = nil
             videoQueue = nil
+            imported = nil
+            importRun = nil
             pending = nil
             delivery = nil
             takeoutSelection = nil
@@ -259,6 +268,7 @@ public struct HistoryFile: Sendable {
         current.pending = nil
         current.delivery = nil
         current.takeoutSelection = nil
+        current.importRun = nil
         try save(current)
         return current
     }

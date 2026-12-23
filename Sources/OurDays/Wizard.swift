@@ -114,6 +114,8 @@ final class Wizard: ObservableObject {
         }
     }
     @Published var history = History()
+    var datesChosen = false          // by the person, for this import
+    var libraryRead: Date?           // when this library or export was read
     var store: HistoryFile?
     @Published var groupsShown = 0
     @Published var query = ""
@@ -203,6 +205,8 @@ final class Wizard: ObservableObject {
         videos = nil
         fileSource = nil
         fileVideos = nil
+        datesChosen = false
+        libraryRead = nil
         source = nil
         store = nil
         expected = [:]
@@ -297,6 +301,7 @@ final class Wizard: ObservableObject {
             return
         }
         source = SourceLibrary(package: url)
+        proposeDates()
         if history.unfinished { await load() }
         else { choosingMedia = true; stage = .rules }
     }
@@ -366,6 +371,7 @@ final class Wizard: ObservableObject {
             if history.unfinished { await readExport(input, at: url) }
             else {
                 source = SourceLibrary(package: url)
+                proposeDates()
                 choosingMedia = true
                 stage = .rules
             }
@@ -390,9 +396,11 @@ final class Wizard: ObservableObject {
                 try TakeoutLibrary.read(input, history: saved, zone: zone, progress: update)
             }
             exportTask = task
+            let began = Date()
             let result = try await task.value
             guard !task.isCancelled else { throw CancellationError() }
             source = SourceLibrary(package: url, takeout: result)
+            libraryRead = began
             acceptScan(policy.typed(result.catalog))
         } catch let problem as TakeoutIssue {
             policy.indexAvailable = false
@@ -433,12 +441,13 @@ final class Wizard: ObservableObject {
     }
 
     private func load() async {
-        let adapter = source
+        let adapter = source, began = Date()
         do {
             let ids = policy.included.union(policy.blocked)
             let catalog = try await Task.detached(priority: .userInitiated) {
                 try adapter?.scan(savedCards: ids) ?? Catalog.example(refreshed: true)
             }.value
+            libraryRead = began
             acceptScan(catalog)
         } catch {
             policy.indexAvailable = false
