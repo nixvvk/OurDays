@@ -78,6 +78,8 @@ This is the folder chosen on the admin page, or `album-backup` inside it. The co
 
 **Afterwards** sign in with the old password and look at the album. Then choose the backup folder again on the admin page. It may be the same one.
 
+**The album then checks all photos again in the background,** because a backup does not hold the results of the local readers. The photos stay visible, and you can use the album meanwhile. The text check of 17,000 invented photos needs [about an hour on a fast computer](reference/speed.md#updating-a-large-album). A small home server needs much longer.
+
 **If it says that the automatic start is not ready,** the photos are all back, but the service could not be registered or did not start. Find the cause with [the help below](#when-status-cannot-reach-the-album). To begin again, run `remove` if the job is registered. Then rename `~/.ourdays-service` and the album folder, and repeat the command. Do the same to put a backup in the place of an album that is already installed here or to go back to an earlier release. Everything that was added or changed after the backup is then missing. Going back to Preview 4.4 or earlier, wait a minute after `remove`, or its installer calls the port in use. Delete the renamed folders only when the new album is right.
 
 ## Verify
@@ -90,7 +92,7 @@ The [service rehearsal](reference/checks.md) on GitHub checks the per-user job o
 
 ### Before you update
 
-1. **Make a fresh backup.** Open **Admin → Backup**, choose **Back up now** and wait until it is finished. Preview 5 changes the database, and Preview 4.4 cannot open it afterwards. The only way back is this backup, without anything that was added or changed later.
+1. **Make a fresh backup.** Open **Admin → Backup**, choose **Back up now** and wait until it is finished. Preview 5 changes the database, and Preview 4.4 cannot open it afterwards. The only way back is this backup, without anything that was added or changed later. With 20,000 small invented photos the way back took [half a minute](reference/speed.md#updating-a-large-album). Real photos take as long as it takes to copy the whole backup, and the disk needs room for the album a second time.
 2. **Check the free space.** The update asks for 4 GB on the disk of `~/.ourdays-service`, or 512 MB with `--manual-readers`. A release keeps about 95 MB of it. The local readers take another 1.6 GB if they were not installed before.
    **A large album needs more on ext4 (most Linux computers) and on Windows,** because the update copies the smaller pictures and the database for a while. Look at the size of `uploads/images` in the album folder, for example with `du -sh ~/OurDaysAlbum/uploads/images`. Expect up to 1 MB for each photo, so about 20 GB for 20,000 photos. All of it is free again after the update. The update says how much it needs before it downloads anything, and stops there when the disk has too little. A Mac and disks with Btrfs or XFS need almost nothing for this ([why](#what-happens-during-an-update)).
 3. **Pick a quiet minute.** Stop imports first. In a rehearsal with an album of four photos the update took half a minute, and the album did not answer for 3 to 5 seconds. With 20,000 invented photos on a fast SSD the pause was about as long, but on a slow hard disk it can take minutes. Administrators stay signed in.
