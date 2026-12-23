@@ -13,15 +13,16 @@ A signature shows who published a program and that nobody changed it afterwards.
 
 ## What is signed today
 
-**Nothing yet.** Preview 5 and earlier have no publisher signature on Windows, and a local (ad hoc) signature on the Mac. This page describes how signing will work, and it changes when the first signed release is out.
+**Nothing yet.** Preview 4.4 and earlier have no publisher signature on Windows, and a local (ad hoc) signature on the Mac. Preview 5 is planned as the first signed release. This page describes how signing will work, and it changes when the first signed release is out.
 
 | Download | Who will sign it | State |
 | --- | --- | --- |
-| Windows app, `OurDays.exe` | Not decided | SignPath Foundation declined our first application on 23 December 2026: the project is not widely known yet. We may apply again. |
-| Mac app, `Our Days.app` | The maintainer, with an Apple Developer ID. Apple also checks the app. | The build is ready. The certificate is not there yet. |
+| Windows app from the Microsoft Store | Microsoft, after its own check | We are preparing the package. It is not in the Store yet. |
+| Windows app as a ZIP on the release page, `OurDays.exe` | Nobody | Windows warns about an unknown publisher. |
+| Mac app, `Our Days.app` | The maintainer, with an Apple Developer ID. Apple also checks the app. | A trial build was signed and accepted by Apple on 23 December 2026. |
 | The album service and its Docker image | Nobody. You build them from this source. | |
 
-For the Windows app we would like to use free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). The foundation asks for more public recognition first, and we can apply again later. Until then Windows warns about an unknown publisher. Compare the SHA-256 checksum on the release page with your download.
+SignPath Foundation, which signs open source programs for free, declined our first application on 23 December 2026: the project is not widely known yet. We may apply again. For the ZIP, compare the SHA-256 checksum on the release page with your download.
 
 ## How a Windows build is made
 
@@ -29,9 +30,9 @@ For the Windows app we would like to use free code signing provided by [SignPath
 2. The workflow [`windows-package.yml`](../.github/workflows/windows-package.yml) checks out that tag on a fresh machine of GitHub. It refuses when the tag and the version of the app differ.
 3. It runs the importer checks, builds one program, and checks its product name, company and version.
 4. [`package-windows.py`](../scripts/package-windows.py) makes the ZIP with the licence, the guide and Microsoft's notices, and writes its SHA-256 checksum. The run also records the exact commit.
-5. When signing is set up, the program from this run goes to the signing service, and a person approves the request. No build from a private computer is signed.
+5. The Store package will be built on GitHub from the same tagged source. The maintainer decides when it is sent to Microsoft, and Microsoft signs it after its check.
 
-Only `OurDays.exe` is signed. It contains our code and the parts of Microsoft .NET that run it. It has no other third-party packages. [Third-party notices](../THIRD-PARTY-NOTICES.md#importers-and-television) say which parts of .NET are not open source.
+`OurDays.exe` contains our code and the parts of Microsoft .NET that run it. It has no other third-party packages. [Third-party notices](../THIRD-PARTY-NOTICES.md#importers-and-television) say which parts of .NET are not open source.
 
 ## Who does what
 
@@ -39,9 +40,9 @@ Only `OurDays.exe` is signed. It contains our code and the parts of Microsoft .N
 | --- | --- | --- |
 | Authors | The [contributors](https://github.com/nixvvk/OurDays/graphs/contributors). AI agents write most of the code, under the maintainer's account or as co-authors. | Propose changes as pull requests. |
 | Reviewer | The lead agent, by the rules in [AGENTS.md](../AGENTS.md#review-and-merging) | Reads every change, runs the tests, and merges. Works with the maintainer's permission. |
-| Approver | [@nixvvk](https://github.com/nixvvk), the maintainer | A person. Decides about each release and approves each signing request by hand. |
+| Approver | [@nixvvk](https://github.com/nixvvk), the maintainer | A person. Decides about each release and about everything that is sent to the Microsoft Store. |
 
-Everyone who can change the repository or approve a signature must use sign-in with a second factor.
+Everyone who can change the repository or the store account must use sign-in with a second factor.
 
 ## What the app sends
 

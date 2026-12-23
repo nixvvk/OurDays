@@ -2,6 +2,22 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The signing page tells the new plan
+
+- **What:** The code signing page and the roadmap say that Preview 5 is planned with a Mac app signed with an Apple Developer ID, and with a Windows app from the Microsoft Store. The ZIP for Windows stays unsigned.
+- **Why:** SignPath Foundation declined the first application. The owner chose the Microsoft Store and wants Preview 5 to wait for it.
+- **Checked:** Apple accepted a signed trial build of the Mac app without remarks, and macOS accepted a copy marked as downloaded. **Not checked:** another Mac. There is no Store package yet.
+- **Requested by:** owner. **Done by:** Claude.
+- **Deployed:** Documentation only.
+
+## 2026-12-23 — The import app says what is missing before Preview
+
+- **What:** With videos, the Mac app says beside the Preview button what is still missing: the address, Connect, an update of the album, "At least one", or the box to tick. A press on the line scrolls there. With "Videos only" the page speaks of videos, and the connection part is in Ukrainian too. The Windows app names an album that is too old and scrolls to the box.
+- **Why:** In the trial of Preview 5 the owner met a grey Preview button twice. Nothing said that the album was not connected, or that the box to tick was below the edge of the window.
+- **Checked:** The wizard checks go through each state in both languages, and the page was drawn at the smallest and the usual window size. What may be sent did not change. **Not checked:** a click with a real mouse, VoiceOver and a real album. The reasons that the album itself gives are in English only.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** With Preview 5.
+
 ## 2026-12-23 — The Mac app connects for videos only
 
 - **What:** With "Videos only", Connect works again for somebody who chose people for photos before. The checks of the wizard now run on GitHub too. The code signing page says that SignPath Foundation declined our first application.
