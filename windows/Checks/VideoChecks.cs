@@ -302,6 +302,13 @@ static class VideoChecks
         int pieces = plain.Server.Pieces;
         Check((await plain.Send()).Summary == new Summary(0, 2, 0, 0) && plain.Server.Pieces == pieces, "a second import sends nothing");
 
+        var counter = Start(Path.Combine(root, "counter"));
+        Check((await counter.Send()).Summary.Added == 1, "the first video of that name");
+        Put(counter.Folder, "v0.mov", Clip(140, 50_000), 1);
+        counter.Server.Newer = true;
+        Check((await counter.Send()).Summary == new Summary(1, 0, 0, 0) && counter.Server.Batches == 2, "another video under the same name is sent");
+        counter.Server.Arrived(counter.Folder, "v0.mov");
+
         var copy = Start(Path.Combine(root, "copy"));
         copy.Server.HasCopy = true;
         Check((await copy.Send()).Summary.AlreadyInAlbum == 1 && copy.Server.Pieces == 0, "an exact copy costs no upload");
@@ -463,7 +470,7 @@ static class VideoChecks
         var held = Start(Path.Combine(root, "held"), 3);
         held.Server.Results = ["similar", "error", "ready"];
         Check((await held.Send()).Summary == new Summary(1, 0, 1, 1), "held and unusable videos are counted");
-        Check((await held.Send()).Summary == new Summary(0, 2, 0, 1) && held.Server.Batches == 3, "and not sent again");
+        Check((await held.Send()).Summary == new Summary(0, 2, 0, 1, Refused: 1) && held.Server.Batches == 3, "and not sent again");
     }
 
     private static async Task CheckQueue(string root)
@@ -538,7 +545,7 @@ sealed class VideoAlbum : HttpMessageHandler
     private readonly Dictionary<string, List<string>> runs = [];
     private int results;
 
-    public bool Video = true, Background, Unnamed, HasCopy, LoseLastAnswer, HideVideoAfterRefusal;
+    public bool Video = true, Background, Unnamed, HasCopy, LoseLastAnswer, HideVideoAfterRefusal, Newer;
     public string? Unavailable;
     public long Generation = 1;
     public int LoseAnswerOf, CutPiece, Outage, FailChecks;
@@ -596,7 +603,8 @@ sealed class VideoAlbum : HttpMessageHandler
         if (path == "/api/import/known")
         {
             string[] ids = [.. json.GetProperty("photos").EnumerateArray().Select(p => p.GetProperty("id").GetString()!)];
-            return Reply(new { known = ids.Where(known.Contains), older = Array.Empty<string>(), refused = ids.Where(refused.Contains).Select(id => new { id, reason = "unreadable" }) });
+            string[] had = [.. ids.Where(known.Contains)];
+            return Reply(new { known = Newer ? [] : had, older = Newer ? had : [], refused = ids.Where(refused.Contains).Select(id => new { id, reason = "unreadable" }) });
         }
         if (path == "/api/import/batches")
         {

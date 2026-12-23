@@ -22,6 +22,7 @@ sealed class BackgroundQueueSimulated : HttpMessageHandler
     private readonly Dictionary<string, BatchRecord> batches = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RunRecord> runs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> known = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> refused = new(StringComparer.Ordinal);
 
     public string AlbumId { get; set; } = "alb-wave2";
     public long Generation { get; set; } = 3L;
@@ -49,6 +50,7 @@ sealed class BackgroundQueueSimulated : HttpMessageHandler
     ];
 
     public readonly Dictionary<string, string> SettledFileStatuses = new(StringComparer.Ordinal);
+    public readonly HashSet<string> PermanentlyUnusableIds = new(StringComparer.Ordinal);
     public readonly HashSet<string> RunTokensSeen = new(StringComparer.Ordinal);
     public readonly List<int> SealCountsSeen = [];
     public readonly List<string> AdminActions = [];
@@ -162,14 +164,22 @@ sealed class BackgroundQueueSimulated : HttpMessageHandler
         {
             using var doc = JsonDocument.Parse(body);
             var matched = new List<string>();
+            var olderMatched = new List<string>();
+            var refusedMatched = new List<object>();
             foreach (var p in doc.RootElement.GetProperty("photos").EnumerateArray())
             {
                 string id = p.GetProperty("id").GetString()!;
                 string rev = p.GetProperty("rev").GetString()!;
                 if (known.TryGetValue(id, out var seenRev) && seenRev == rev)
                     matched.Add(id);
+                else if (refused.TryGetValue(id, out var refRev) && refRev == rev)
+                    refusedMatched.Add(new { id, reason = "format" });
+                else if (seenRev != null)
+                    olderMatched.Add(id);
             }
-            return Reply(new { known = matched });
+            return refusedMatched.Count + olderMatched.Count > 0
+                ? Reply(new { known = matched, older = olderMatched, refused = refusedMatched })
+                : Reply(new { known = matched });
         }
 
         if (path == "/api/import/batches")
@@ -376,6 +386,8 @@ sealed class BackgroundQueueSimulated : HttpMessageHandler
             {
                 if (SettledFileStatuses.GetValueOrDefault(fid, "published") != "error")
                     known[fid] = frev;
+                else if (PermanentlyUnusableIds.Contains(fid))
+                    refused[fid] = frev;
             }
             int added = 0, already = 0, waiting = 0, failed = 0;
             foreach (var (fid, recognize) in items)
@@ -462,6 +474,8 @@ sealed class BackgroundQueueSimulated : HttpMessageHandler
             {
                 if (SettledFileStatuses.GetValueOrDefault(fid, "published") != "error")
                     known[fid] = frev;
+                else if (PermanentlyUnusableIds.Contains(fid))
+                    refused[fid] = frev;
             }
         }
     }

@@ -42,7 +42,8 @@ public sealed record SavedDelivery(
     int EarlierAdded = 0,
     int EarlierAlreadyInAlbum = 0,
     int EarlierWaiting = 0,
-    int EarlierFailed = 0);
+    int EarlierFailed = 0,
+    int EarlierRefused = 0);
 
 public sealed record SavedReceipt(string Revision, string Outcome);
 

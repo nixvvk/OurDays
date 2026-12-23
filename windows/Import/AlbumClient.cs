@@ -7,10 +7,12 @@ using System.Text.RegularExpressions;
 
 namespace OurDays.Import;
 
-public record Summary(int Added, int AlreadyInAlbum, int Waiting, int Failed)
+/// `Refused` is part of `Failed`: files of which the album had this very edit before and can never use it.
+public record Summary(int Added, int AlreadyInAlbum, int Waiting, int Failed, int Refused = 0)
 {
+    public int UnresolvedFailures => Math.Max(0, Failed - Refused);
     internal Summary Plus(Summary next) => new(Added + next.Added, AlreadyInAlbum + next.AlreadyInAlbum,
-        Waiting + next.Waiting, Failed + next.Failed);
+        Waiting + next.Waiting, Failed + next.Failed, Refused + next.Refused);
 }
 
 public sealed record ProcessingStage(string Module, int Done, int Total, bool Active, bool Failed)
@@ -90,7 +92,7 @@ public sealed partial class AlbumClient : IDisposable
         RespectNullableAnnotations = true
     };
     private readonly Dictionary<string, string> unfinished = [];
-    private sealed record KnownFiles(string[] Known);
+    private sealed record KnownFiles(string[] Known, string[]? Older = null, RefusedItem[]? Refused = null);
     private sealed record Batch(string Id);
     private sealed record FileState(string Id, string Status);
     private sealed record State(FileState[] Files, bool Published);
@@ -370,8 +372,8 @@ public sealed partial class AlbumClient : IDisposable
     // Check import records without creating a batch or opening an original.
     public async Task Compare(Selection review, string localKey, CancellationToken stop = default)
     {
-        var (total, _, pending) = await Preflight(review, localKey, null, stop);
-        review.Known = total - pending.Count;
+        var (_, _, _, knownCount, _) = await Preflight(review, localKey, null, stop);
+        review.Known = knownCount;
     }
 
     private static string CookieHeader(string adminCookie) =>
@@ -957,7 +959,26 @@ public sealed partial class AlbumClient : IDisposable
         return current;
     }
 
-    private async Task<(int Total, string Key, List<Item> Pending)> Preflight(
+    // `older` is checked but not skipped. An id here stands for a place in a folder and not for a picture, so a newer
+    // file in that place can be another photo: a camera that starts counting again. The album recognises real copies.
+    private static (HashSet<string> Known, HashSet<string> Refused) ParseKnownReply(KnownFiles prior, Item[] files)
+    {
+        var asked = files.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
+        var known = prior.Known.ToHashSet(StringComparer.Ordinal);
+        if (known.Count != prior.Known.Length || known.Except(asked).Any()) throw Unexpected();
+        if (prior.Older != null)
+        {
+            var older = prior.Older.ToHashSet(StringComparer.Ordinal);
+            if (older.Count != prior.Older.Length || older.Except(asked).Any() || older.Overlaps(known)) throw Unexpected();
+        }
+        var refused = new HashSet<string>(StringComparer.Ordinal);
+        if (prior.Refused != null)
+            foreach (var item in prior.Refused)
+                if (!asked.Contains(item.Id) || known.Contains(item.Id) || !refused.Add(item.Id)) throw Unexpected();
+        return (known, refused);
+    }
+
+    private async Task<(int Total, string Key, List<Item> Pending, int Known, int Refused)> Preflight(
         Selection review, string localKey, IProgress<string>? progress, CancellationToken stop,
         HashSet<string>? alreadyFinished = null)
     {
@@ -975,20 +996,22 @@ public sealed partial class AlbumClient : IDisposable
             .Where(f => alreadyFinished == null || !alreadyFinished.Contains(f.Id))
             .ToArray();
         var pending = new List<Item>();
+        int knownCount = 0, refusedCount = 0;
         progress?.Report("Checking for earlier imports…");
         foreach (var files in toAsk.Chunk(2000))
         {
             var photos = files.Select(f => new { id = f.Id, rev = f.Choice.Photo.Revision });
             var prior = await CheckedRequest<KnownFiles>(new(url, "api/import/known"),
                 Body(new { source, library = key, photos }), HttpStatusCode.OK, stop);
-            var known = prior.Known.ToHashSet();
-            if (known.Count != prior.Known.Length || known.Except(files.Select(f => f.Id)).Any()) throw Unexpected();
-            pending.AddRange(files.Where(f => !known.Contains(f.Id)));
+            var (known, refused) = ParseKnownReply(prior, files);
+            knownCount += known.Count;
+            refusedCount += refused.Count;
+            pending.AddRange(files.Where(f => !known.Contains(f.Id) && !refused.Contains(f.Id)));
         }
 
         stop.ThrowIfCancellationRequested();
         if (!selected.SequenceEqual(review.Reviewed())) throw Library.Changed();
-        return (toAsk.Length, key, pending);
+        return (toAsk.Length, key, pending, knownCount, refusedCount);
     }
 
     private async Task<State> PollBatch(
@@ -1046,7 +1069,7 @@ public sealed partial class AlbumClient : IDisposable
         if (result.Added < 0 || result.AlreadyInAlbum < 0 || result.Waiting < 0 || result.Failed < 0 ||
             (long)result.Added + result.AlreadyInAlbum + result.Waiting + result.Failed != items.Count)
             throw Unexpected();
-        return result;
+        return result with { Refused = 0 };
     }
 
     private async Task<bool> TryEnqueueBatch(
@@ -1316,7 +1339,8 @@ public sealed partial class AlbumClient : IDisposable
                 current.EarlierAdded + latestReport.Added,
                 current.EarlierAlreadyInAlbum + latestReport.AlreadyInAlbum,
                 current.EarlierWaiting + latestReport.Waiting,
-                current.EarlierFailed + latestReport.Failed),
+                current.EarlierFailed + latestReport.Failed,
+                current.EarlierRefused),
             processingWarning);
     }
 
@@ -1504,7 +1528,7 @@ public sealed partial class AlbumClient : IDisposable
             activeDelivery = nextDelivery;
             var activeRun = saved?.ActiveRun;
             if (activeRun != null && !activeRun.PhotosLeftOut
-                && (skippedFiles.Count > 0 || resumeReport.DroppedDeleted > 0 || total.Failed > 0))
+                && (skippedFiles.Count > 0 || resumeReport.DroppedDeleted > 0 || total.UnresolvedFailures > 0))
                 activeRun = activeRun with { PhotosLeftOut = true };
             var exported = review.ExportState(saved) with
             {
@@ -1785,7 +1809,8 @@ public sealed partial class AlbumClient : IDisposable
                     EarlierAdded = activeDelivery.EarlierAdded + total.Added,
                     EarlierAlreadyInAlbum = activeDelivery.EarlierAlreadyInAlbum + total.AlreadyInAlbum,
                     EarlierWaiting = activeDelivery.EarlierWaiting + total.Waiting,
-                    EarlierFailed = activeDelivery.EarlierFailed + total.Failed
+                    EarlierFailed = activeDelivery.EarlierFailed + total.Failed,
+                    EarlierRefused = activeDelivery.EarlierRefused + total.Refused
                 };
                 var (finalFromPending, warnFromPending) = await FollowDeliveryCore(
                     url, verifiedDest.Info.ProcessingProgress, queuedOnly, receipts,
@@ -1841,7 +1866,8 @@ public sealed partial class AlbumClient : IDisposable
                     EarlierAdded = activeDelivery.EarlierAdded + total.Added,
                     EarlierAlreadyInAlbum = activeDelivery.EarlierAlreadyInAlbum + total.AlreadyInAlbum,
                     EarlierWaiting = activeDelivery.EarlierWaiting + total.Waiting,
-                    EarlierFailed = activeDelivery.EarlierFailed + total.Failed
+                    EarlierFailed = activeDelivery.EarlierFailed + total.Failed,
+                    EarlierRefused = activeDelivery.EarlierRefused + total.Refused
                 };
                 var (followed, followedWarn) = await FollowDeliveryCore(
                     url, verifiedDest.Info.ProcessingProgress, readyDelivery, receipts,
@@ -1858,21 +1884,23 @@ public sealed partial class AlbumClient : IDisposable
             SaveCheckpoint(BuildPending("", source, key, review.Library.Root, toAsk, [], allowedIds));
 
         var remaining = new List<Item>();
+        int knownCount = 0, refusedCount = 0;
         progress?.Report("Checking for earlier imports…");
         foreach (var files in toAsk.Chunk(2000))
         {
             var photos = files.Select(f => new { id = f.Id, rev = f.Choice.Photo.Revision });
             var prior = await WithRetry(() => Request<KnownFiles>(new(url, "api/import/known"),
                 Body(new { source, library = key, photos }), HttpStatusCode.OK, stop), progress, stop);
-            var known = prior.Known.ToHashSet();
-            if (known.Count != prior.Known.Length || known.Except(files.Select(f => f.Id)).Any()) throw Unexpected();
-            remaining.AddRange(files.Where(f => !known.Contains(f.Id)));
+            var (known, refused) = ParseKnownReply(prior, files);
+            knownCount += known.Count;
+            refusedCount += refused.Count;
+            remaining.AddRange(files.Where(f => !known.Contains(f.Id) && !refused.Contains(f.Id)));
         }
 
         int alreadyQueuedCount = activeDelivery?.Sent.Length ?? 0;
         int count = (allowedIds != null && !freshExact ? toAsk.Length : allSelectedItems.Length) + alreadyQueuedCount;
-        int done = alreadyQueuedCount + preMatchedCount + (toAsk.Length - remaining.Count);
-        total = total.Plus(new Summary(0, preMatchedCount + (toAsk.Length - remaining.Count), 0, 0));
+        int done = alreadyQueuedCount + preMatchedCount + knownCount + refusedCount;
+        total = total.Plus(new Summary(0, preMatchedCount + knownCount, 0, refusedCount, refusedCount));
 
         if (remaining.Count == 0)
         {
@@ -1883,7 +1911,8 @@ public sealed partial class AlbumClient : IDisposable
                     EarlierAdded = activeDelivery.EarlierAdded + total.Added,
                     EarlierAlreadyInAlbum = activeDelivery.EarlierAlreadyInAlbum + total.AlreadyInAlbum,
                     EarlierWaiting = activeDelivery.EarlierWaiting + total.Waiting,
-                    EarlierFailed = activeDelivery.EarlierFailed + total.Failed
+                    EarlierFailed = activeDelivery.EarlierFailed + total.Failed,
+                    EarlierRefused = activeDelivery.EarlierRefused + total.Refused
                 };
                 var (followed, followedWarn) = await FollowDeliveryCore(
                     url, verifiedDest.Info.ProcessingProgress, readyDelivery, receipts,
@@ -1998,7 +2027,8 @@ public sealed partial class AlbumClient : IDisposable
                 EarlierAdded = activeDelivery.EarlierAdded + total.Added,
                 EarlierAlreadyInAlbum = activeDelivery.EarlierAlreadyInAlbum + total.AlreadyInAlbum,
                 EarlierWaiting = activeDelivery.EarlierWaiting + total.Waiting,
-                EarlierFailed = activeDelivery.EarlierFailed + total.Failed
+                EarlierFailed = activeDelivery.EarlierFailed + total.Failed,
+                EarlierRefused = activeDelivery.EarlierRefused + total.Refused
             };
             var (finalSummary, finalWarning) = await FollowDeliveryCore(
                 url, verifiedDest.Info.ProcessingProgress, readyDelivery, receipts,
@@ -2019,11 +2049,11 @@ public sealed partial class AlbumClient : IDisposable
         if (review.Library.IncompleteTakeout)
             throw new ImportProblem("Part of this Google Takeout export could not be read. Restore it and scan again. Nothing was sent.");
         await Task.Run(() => review.Library.CheckNothingLost(stop), stop);
-        var (count, key, pending) = await Preflight(review, localKey, progress, stop);
+        var (count, key, pending, knownCount, refusedCount) = await Preflight(review, localKey, progress, stop);
         var url = review.Album.Address;
         var source = review.Library.Source;
-        int done = count - pending.Count;
-        var total = new Summary(0, done, 0, 0);
+        int done = knownCount + refusedCount;
+        var total = new Summary(0, knownCount, 0, refusedCount, refusedCount);
         foreach (var items in pending.Chunk(Math.Min(100, review.Album.Limits.MaxBatch)))
         {
             stop.ThrowIfCancellationRequested();

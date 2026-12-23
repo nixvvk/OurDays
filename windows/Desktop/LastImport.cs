@@ -232,9 +232,9 @@ public partial class MainWindow
     {
         if (demo != null || selection == null) return;
         bool photosLeftOut = sent.Photos is { } p
-            && (p.Summary.Failed > 0 || p.Skipped.Length > 0 || p.Resume.DroppedDeleted > 0);
+            && (p.Summary.UnresolvedFailures > 0 || p.Skipped.Length > 0 || p.Resume.DroppedDeleted > 0);
         bool videosLeftOut = sent.Videos is { } v
-            && (v.Summary.Failed > 0 || v.Skipped.Length > 0 || v.Stopped != null);
+            && (v.Summary.UnresolvedFailures > 0 || v.Skipped.Length > 0 || v.Stopped != null);
         // Videos count as finished only when this import actually checked/covered videos (including 0 ready in range).
         bool videosCompleted = VideosReady;
         try

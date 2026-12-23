@@ -138,7 +138,7 @@ public sealed partial class AlbumClient
                 at = at with { Item = n + 1 };
                 if (saved.Delivery?.Sent.Any(s => s.ChoiceSignature == item.Id && s.Revision == item.Choice.Photo.Revision) == true) continue;
                 if (known.Contains(item.Id)) { total = total with { AlreadyInAlbum = total.AlreadyInAlbum + 1 }; continue; }
-                if (refused.Contains(item.Id)) { total = total with { Failed = total.Failed + 1 }; continue; }
+                if (refused.Contains(item.Id)) { total = total with { Failed = total.Failed + 1, Refused = total.Refused + 1 }; continue; }
                 try
                 {
                     if (await Deliver(item).ConfigureAwait(false) is { } result) total = total.Plus(result);
@@ -163,7 +163,8 @@ public sealed partial class AlbumClient
             return new(ready.Length, ready.Sum(v => v.Seconds ?? 0), ready.Sum(v => v.Bytes), known.Count, refused.Except(known).Count()) { Items = ready };
         }
 
-        // Ask the album which of these it had before. An earlier edit is not sent either: it would become a second video.
+        // Ask the album which of these it had before. A newer file in the same place is sent, because it can be another
+        // video: a camera that starts counting again. An exact copy costs no upload.
         private async Task<(HashSet<string> Known, HashSet<string> Refused)> Known(Item[] items)
         {
             var known = new HashSet<string>(StringComparer.Ordinal);
@@ -172,9 +173,9 @@ public sealed partial class AlbumClient
             {
                 var photos = part.Select(i => new { id = i.Id, rev = i.Choice.Photo.Revision });
                 var reply = await Post<KnownVideos>("api/import/known", new { source, library = libraryId, photos }, HttpStatusCode.OK).ConfigureAwait(false);
-                string[] had = [.. reply.Known, .. reply.Older ?? []], never = [.. (reply.Refused ?? []).Select(r => r.Id)];
-                if (had.Concat(never).Except(part.Select(i => i.Id)).Any()) throw Unexpected();
-                known.UnionWith(had);
+                string[] older = reply.Older ?? [], never = [.. (reply.Refused ?? []).Select(r => r.Id)];
+                if (reply.Known.Concat(older).Concat(never).Except(part.Select(i => i.Id)).Any()) throw Unexpected();
+                known.UnionWith(reply.Known);
                 refused.UnionWith(never);
             }
             return (known, refused);
@@ -354,7 +355,7 @@ public sealed partial class AlbumClient
             }
             var result = await Post<Summary>($"api/import/batches/{video.Batch}/finish", new { photos }, HttpStatusCode.OK, mayBeGone: true).ConfigureAwait(false);
             if (new[] { result.Added, result.AlreadyInAlbum, result.Waiting, result.Failed }.Order().ToArray() is not [0, 0, 0, 1]) throw Unexpected();
-            return result;
+            return result with { Refused = 0 };
         }
 
         private async Task<Exception> Refusal(HttpStatusCode status, VideoReply reply)
