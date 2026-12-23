@@ -187,9 +187,9 @@ public static class LastImport
 
     public static ImportDays ImportedDaysFor(this SavedAlbumState saved, string sourceKey, string? today = null, TimeZoneInfo? zone = null)
     {
-        if (saved.Imported != null && saved.Imported.TryGetValue(sourceKey, out var kept))
-            return kept;
-        // Legacy fallback: derive photo day from non-failed receipts only when they belong to this exact source and folder.
+        if (saved.Imported != null)
+            return saved.Imported.TryGetValue(sourceKey, out var kept) ? kept : new ImportDays();
+        // Legacy fallback: only for a state from before `Imported` existed, when receipts belong to this exact source and folder.
         if (saved.Source == null || saved.Root == null
             || !string.Equals(SourceKey(saved.Source, saved.Root), sourceKey, StringComparison.Ordinal))
             return new ImportDays();
@@ -202,6 +202,22 @@ public static class LastImport
             .Select(d => d!);
         string? photosDay = ImportDays.Older(known, anyFailed, saved.HasUnfinishedWork, end: null, today: todayText);
         return new ImportDays(Photos: photosDay);
+    }
+
+    /// Preserves kept days when saving state, fixing a pre-feature state's days under its own
+    /// `Source` and `Root` before another folder overwrites them.
+    public static Dictionary<string, ImportDays> FixedImported(
+        this SavedAlbumState? existing, string? today = null, TimeZoneInfo? zone = null)
+    {
+        if (existing?.Imported != null)
+            return new Dictionary<string, ImportDays>(existing.Imported, StringComparer.Ordinal);
+        var map = new Dictionary<string, ImportDays>(StringComparer.Ordinal);
+        if (existing != null && existing.Source != null && existing.Root != null)
+        {
+            string oldKey = SourceKey(existing.Source, existing.Root);
+            map[oldKey] = existing.ImportedDaysFor(oldKey, today, zone);
+        }
+        return map;
     }
 
     public static DateOnly? NextStart(this SavedAlbumState saved, string sourceKey, string media, string? today = null, TimeZoneInfo? zone = null)
@@ -235,10 +251,10 @@ public static class LastImport
                 Consider(days.Start(media, todayText));
             }
         }
-        if (saved.Source == "google-takeout" && saved.Root != null)
+        else if (saved.Source == "google-takeout" && saved.Root != null)
         {
             string legacyKey = SourceKey(saved.Source, saved.Root);
-            if (legacyKey != currentSourceKey && (saved.Imported == null || !saved.Imported.ContainsKey(legacyKey)))
+            if (legacyKey != currentSourceKey)
                 Consider(saved.ImportedDaysFor(legacyKey, todayText, zone).Start(media, todayText));
         }
         return LocalDay.Parse(best);
@@ -256,11 +272,9 @@ public sealed partial class StateStore
         if (current.HasUnfinishedWork && current.ActiveRun != null) return current;
 
         // Freeze pre-run days now so partial receipts from a stopped import never look like an older history.
-        var frozen = current.ImportedDaysFor(run.SourceKey, today, zone);
-        var imported = current.Imported != null
-            ? new Dictionary<string, ImportDays>(current.Imported, StringComparer.Ordinal)
-            : new Dictionary<string, ImportDays>(StringComparer.Ordinal);
-        imported[run.SourceKey] = frozen;
+        var imported = current.FixedImported(today, zone);
+        if (!imported.ContainsKey(run.SourceKey))
+            imported[run.SourceKey] = new ImportDays();
         var updated = current with { Imported = imported, ActiveRun = run };
         Save(updated);
         return updated;

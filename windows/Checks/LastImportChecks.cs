@@ -82,6 +82,7 @@ static class LastImportChecks
         }
 
         CheckHistoryPersistence(parentRoot);
+        CheckFolderSwitchState(parentRoot);
         CheckOtherTakeoutOffer(parentRoot);
         await CheckSealedDeliveryBeforeVideos(parentRoot);
         CheckExportCaptureDay(parentRoot);
@@ -188,6 +189,138 @@ static class LastImportChecks
         var restored = store.Load(url, "album-one", generation: 2)!;
         Check(restored.Imported == null && restored.ActiveRun == null, "restore generation bump clears imported days");
         Check(restored.NextStart(srcA, MediaChoice.Photos, today, utc) == null, "restored album proposes nothing");
+    }
+
+    private static void CheckFolderSwitchState(string parentRoot)
+    {
+        var utc = TimeZoneInfo.Utc;
+        const string today = "2026-12-23";
+        byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xD9];
+        string folderA = Path.Combine(parentRoot, "switch-takeout-a");
+        string folderB = Path.Combine(parentRoot, "switch-takeout-b");
+        Directory.CreateDirectory(folderA);
+        Directory.CreateDirectory(folderB);
+        byte[] bytesA = [.. jpeg, 31];
+        byte[] bytesB = [.. jpeg, 32];
+        File.WriteAllBytes(Path.Combine(folderA, "a.jpg"), bytesA);
+        File.WriteAllBytes(Path.Combine(folderB, "b.jpg"), bytesB);
+
+        var libA = Library.Scan(folderA, takeout: true);
+        var libB = Library.Scan(folderB, takeout: true);
+        var url = new Uri("http://127.0.0.1:8765/");
+        var dest = new Destination(url,
+            new AlbumInfo(2, "Switch", [], AlbumId: "alb-switch", Generation: 1),
+            new Limits(true, true, true, 40_000_000, 100, ["JPEG"]));
+        var selA = new Selection(libA, dest);
+        var selB = new Selection(libB, dest);
+        string keyA = LastImport.SourceKey(libA.Source, libA.Root);
+        string keyB = LastImport.SourceKey(libB.Source, libB.Root);
+
+        // 1. Folder A imported (with album receipts timestamped today), folder B opened, saved and loaded again:
+        //    B proposes nothing, the other-export offer still names A's day, and reopening A still proposes A's day.
+        {
+            var store = new StateStore(Path.Combine(parentRoot, "switch-modern-state"));
+            var seeded = selA.ExportState() with
+            {
+                Receipts = new Dictionary<string, SavedReceipt>(StringComparer.Ordinal)
+                {
+                    ["rec-a"] = new("2026-12-23T12:00:00.000000Z", "confirmed")
+                }
+            };
+            store.Save(seeded);
+            var runA = LastImportRun.Create(today, "2025-09-04", export: true, media: MediaChoice.Photos, sourceKey: keyA);
+            store.BeginRun(url, "alb-switch", 1, runA, today, utc);
+            store.FinishRun(url, "alb-switch", 1, photosLeftOut: false, videosLeftOut: false);
+
+            var beforeB = store.Load(url, "alb-switch", 1)!;
+            store.Save(selB.ExportState(beforeB));
+            var afterB = store.Load(url, "alb-switch", 1)!;
+            Check(afterB.Root == libB.Root && afterB.Receipts.ContainsKey("rec-a"),
+                "ExportState wrote folder B's Root beside album receipts");
+            Check(afterB.NextStart(keyB, MediaChoice.Photos, today, utc) == null,
+                "folder B must propose nothing after saving choices beside folder A's receipts");
+            Check(afterB.OtherTakeoutDay(keyB, MediaChoice.Photos, today, utc) == new DateOnly(2025, 9, 4),
+                "other-export offer on folder B must still name folder A's day");
+            Check(afterB.NextStart(keyA, MediaChoice.Photos, today, utc) == new DateOnly(2025, 9, 4),
+                "folder A opened again after folder B must still keep its day");
+            store.Save(selA.ExportState(afterB));
+            var backToA = store.Load(url, "alb-switch", 1)!;
+            Check(backToA.NextStart(keyA, MediaChoice.Photos, today, utc) == new DateOnly(2025, 9, 4),
+                "folder A keeps its day after saving again");
+            Check(backToA.NextStart(keyB, MediaChoice.Photos, today, utc) == null,
+                "folder B still proposes nothing after returning to folder A");
+        }
+
+        // 2. Old pre-feature state (Imported == null) for folder A: opening & saving folder B fixes A's day
+        //    under A's old Source/Root first so B proposes nothing, offer names A, and A keeps its day.
+        {
+            var store = new StateStore(Path.Combine(parentRoot, "switch-legacy-state"));
+            var legacy = new SavedAlbumState(
+                Version: 2,
+                Address: url.AbsoluteUri,
+                Source: libA.Source,
+                Root: libA.Root,
+                DefaultZoneId: utc.Id,
+                Rules: [],
+                Choices: [],
+                TripZones: [],
+                Pending: null,
+                Receipts: new Dictionary<string, SavedReceipt>(StringComparer.Ordinal)
+                {
+                    ["old-a"] = new("2025-11-20T12:00:00.000000Z", "confirmed")
+                },
+                AlbumId: "alb-switch",
+                Generation: 1);
+            store.Save(legacy);
+
+            var beforeB = store.Load(url, "alb-switch", 1)!;
+            Check(beforeB.Imported == null, "old state begins without Imported");
+            store.Save(selB.ExportState(beforeB));
+            var afterB = store.Load(url, "alb-switch", 1)!;
+            Check(afterB.Imported != null && afterB.Root == libB.Root,
+                "ExportState fixes old state's days before overwriting Root with folder B");
+            Check(afterB.NextStart(keyB, MediaChoice.Photos, today, utc) == null,
+                "folder B must propose nothing after migrating old state without Imported");
+            Check(afterB.OtherTakeoutDay(keyB, MediaChoice.Photos, today, utc) == new DateOnly(2025, 11, 20),
+                "other-export offer on folder B must name folder A's migrated day");
+            Check(afterB.NextStart(keyA, MediaChoice.Photos, today, utc) == new DateOnly(2025, 11, 20),
+                "folder A opened again after folder B must still have its migrated day");
+        }
+
+        // 3. Old pre-feature state with a failed receipt or unfinished pending batch fixes an empty entry for A.
+        foreach (bool withPending in new[] { false, true })
+        {
+            var store = new StateStore(Path.Combine(parentRoot, withPending ? "switch-legacy-pending" : "switch-legacy-failed"));
+            var legacy = new SavedAlbumState(
+                Version: 2,
+                Address: url.AbsoluteUri,
+                Source: libA.Source,
+                Root: libA.Root,
+                DefaultZoneId: utc.Id,
+                Rules: [],
+                Choices: [],
+                TripZones: [],
+                Pending: withPending ? new PendingBatch("b-old", libA.Source, "lib", libA.Root, [], []) : null,
+                Receipts: new Dictionary<string, SavedReceipt>(StringComparer.Ordinal)
+                {
+                    ["ok"] = new("2025-11-20T12:00:00.000000Z", "confirmed"),
+                    ["bad"] = new("2025-11-20T12:00:00.000000Z", withPending ? "confirmed" : "failed")
+                },
+                AlbumId: "alb-switch",
+                Generation: 1);
+            store.Save(legacy);
+
+            store.Save(selB.ExportState(store.Load(url, "alb-switch", 1)!));
+            if (withPending) store.ClearPending(url, "alb-switch");
+            var after = store.Load(url, "alb-switch", 1)!;
+            Check(after.Imported != null && after.Imported.TryGetValue(keyA, out var fixedA)
+                && fixedA.Photos == null && fixedA.Videos == null,
+                "unfinished or failed old state fixes an empty entry under folder A");
+            Check(after.NextStart(keyA, MediaChoice.Photos, today, utc) == null
+                && after.NextStart(keyB, MediaChoice.Photos, today, utc) == null
+                && after.OtherTakeoutDay(keyB, MediaChoice.Photos, today, utc) == null,
+                "unfinished or failed old state proposes nothing for A or B");
+        }
     }
 
     private static void CheckOtherTakeoutOffer(string parentRoot)
