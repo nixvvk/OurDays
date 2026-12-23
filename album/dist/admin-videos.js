@@ -45,9 +45,9 @@ const HeldVideos=(()=>{
   const note=id=>who.automatic.includes(id)?' · '+'named by the album':!sure(id)&&who.suggested.includes(id)?' · '+'suggested name':'';
   // A large family: relatives and friends come after one more press, but nobody who is already chosen.
   const near=all.length>NAMES&&!video.everybody?all.filter(m=>m.close||sure(m.id)||picked.includes(m.id)||who.suggested.includes(m.id)):all;
-  const buttons=near.map(m=>`<button type="button" class="held-name" data-video-name="${esc(m.id)}" aria-pressed="${sure(m.id)||picked.includes(m.id)}" ${sure(m.id)?'disabled':''}>${esc(Locale.member(m.id))}${note(m.id)}</button>`).join('');
+  const buttons=near.map(m=>`<button type="button" class="held-video-name" data-video-name="${esc(m.id)}" aria-pressed="${sure(m.id)||picked.includes(m.id)}" ${sure(m.id)?'disabled':''}>${esc(Locale.member(m.id))}${note(m.id)}</button>`).join('');
   const two=new Set([...who.named,...picked].filter(id=>!(all.find(m=>m.id===id)||{}).pet)).size>1;
-  return `<div class="held-people" data-video-people>${video.few&&!two?'<strong>Waits for two names. If you add it with fewer, this rule is not checked.</strong>':video.unnamed&&!picked.length?'<strong>Nobody is named in this video yet</strong>':''}${
+  return `<div class="held-video-people" data-video-people>${video.few&&!two?'<strong>Waits for two names. If you add it with fewer, this rule is not checked.</strong>':video.unnamed&&!picked.length?'<strong>Nobody is named in this video yet</strong>':''}${
    state?`<small>${state}</small>`:''}${all.length?`<div role="group" aria-label="Who is in this video?"><small>Who is in this video?</small>${buttons}${near.length<all.length?`<button type="button" class="text-button" data-video-everybody>More names</button>`:''}</div>`:''}</div>`;
  }
  function card(video){
