@@ -8,7 +8,7 @@ import json
 import re
 
 PAGE = 50
-ANNOUNCED = 'people.announced'    # settings: members that an administrator has read about in `news`
+ANNOUNCED = 'people.announced'    # settings: members that an administrator has read about in `news`. Absent: nobody has yet
 
 
 def mark(db, ident):
@@ -88,12 +88,18 @@ def announced(db):
     return set(json.loads(row[0])) if row else set()
 
 
+def started(db):
+    """An administrator has read the first announcement. That is asked once for the whole album, not for each person."""
+    return bool(db.execute('SELECT 1 FROM settings WHERE key=?', (ANNOUNCED,)).fetchone())
+
+
 def news(db, order):
     """People whom the album names by itself after its own test, and nobody was told yet. Said once for each person."""
     try:
         from . import library_names
     except ImportError:
         import library_names
+    # The first time, photos wait for the answer. Later people are only announced.
     new = library_names.allowed(db) - announced(db)
     return [m for m in order if m in new]
 
@@ -110,6 +116,9 @@ def seen(admin, members):
         db.execute('BEGIN IMMEDIATE')
         db.execute('INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES(?,?,?)',
                    (ANNOUNCED, json.dumps(sorted(announced(db) | set(members))), now()))
+        # It also makes the worker look at the waiting photos again, without waiting for another change.
+        db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
+                   (now(), 'person-automatic', '', '', 'seen', getattr(admin.actor, 'name', '') or ''))
     return dict(ok=True)
 
 
@@ -129,7 +138,7 @@ def listed(admin, member, offset):
         import recognition_results
     order = [m['id'] for m in settings['members']]
     with closing(admin.store.connect()) as db:
-        new = news(db, order) if not member and not offset else []
+        new, begun = news(db, order) if not member and not offset else [], started(db)
         found = steps(db, member)
         visible = recognition_results.shown(admin, db) if found else {}
         keys = [p for p in found if p in visible]
@@ -146,7 +155,7 @@ def listed(admin, member, offset):
                            eventTitle=admin.store.all().get(event['id'], {}).get('title') or event.get('title', ''),
                            names=[m for m in order if m in names.get(key, ())], canReturn=key not in stay,
                            thumb=f'/api/admin/media/{key}/thumb', full=f'/api/admin/media/{key}/full'))
-    return dict(total=len(keys), offset=offset, limit=PAGE, member=member, photos=photos, news=new)
+    return dict(total=len(keys), offset=offset, limit=PAGE, member=member, photos=photos, news=new, started=begun)
 
 
 def request(admin, action, member, payload, offset):

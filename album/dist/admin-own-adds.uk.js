@@ -1,6 +1,6 @@
 /* Sort imports: photos the album added by itself, because it was sure of every face on them. The list is open to look
    through, and each photo has a way back. ?own=ben#admin-held opens it for one person, ?own=-#admin-held for all. The
-   overview says once whom the album has learned, and Automatic naming how far each person is. Loaded before admin.js, whose $,
+   overview says once whom the album has learned (the first time, nothing moves before that is read), and Automatic naming how far each person is. Loaded before admin.js, whose $,
    api, esc, toast, heldRun, load and resultPhotoLabel it uses once the page runs. */
 const OwnAdds=(()=>{
  'use strict';
@@ -49,8 +49,8 @@ const OwnAdds=(()=>{
   const b=newsBox(),who=answer?.news||[];
   b.hidden=!who.length;b.onclick=ev=>{const button=ev.target.closest('[data-own-seen]');if(button)return seen(button)};
   b.innerHTML=!who.length?'':`<p><strong>${'Альбом навчився впізнавати цих людей за іменами з вашої фототеки'} · ${who.map(id=>esc(Locale.member(id))).join(', ')}</strong></p>
-   <p>${'Тепер фото, що чекає, потрапляє в альбом саме, якщо альбом певен щодо кожного обличчя на ньому. Кожне таке фото можна повернути.'}</p>
-   <div class="task-links">${answer.total?`<a href="?own=-#admin-held">${'Фото, які альбом додав сам'} · ${Number(answer.total)}</a>`:''}<button type="button" class="text-button" data-own-seen="${esc(who.join(' '))}">Зрозуміло</button></div>`;
+   <p>${answer.started?'Тепер фото з цими людьми, що чекає, потрапляє в альбом саме, якщо альбом певен щодо кожного обличчя на ньому. Кожне таке фото можна повернути.':'Коли ви натиснете «Зрозуміло», фото, що чекають, потраплятимуть в альбом самі, якщо альбом певен щодо кожного обличчя на них. Кожне таке фото можна повернути. Доти нічого не зміниться.'}</p>
+   ${answer.total?`<div class="task-links"><a href="?own=-#admin-held">${'Фото, які альбом додав сам'} · ${Number(answer.total)}</a></div>`:''}<div class="training-card-actions"><button type="button" class="text-button" data-own-seen="${esc(who.join(' '))}">Зрозуміло</button></div>`;
  }
  async function seen(button){
   button.disabled=true;

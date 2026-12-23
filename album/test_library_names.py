@@ -97,13 +97,14 @@ class WaitingPhotoTests(AdminBase):
   store.ocr_function=lambda path:{'suspected':False,'reason':''};store.available=True
  pending_import=test_admin_inbox.HeldInboxTests.pending_import
  recognition_fixture=test_admin_inbox.HeldInboxTests.recognition_fixture
- def waiting(self,undated=False,born='1980-01-01',exams=None,sure='ben',**rule):
+ def waiting(self,undated=False,born='1980-01-01',exams=None,sure='ben',started=True,**rule):
   """One waiting photo of 1 June 2018 on which the index is sure of Ben."""
   from hosting import auto_name,people_generation as gen,people_input
   self.live,self.key,_,_,source,self.result,_=self.recognition_fixture(undated=undated,**rule)
   self.admin=self.server.admin
   with opened(self.admin.store.db) as db:
    if born:db.execute("INSERT OR REPLACE INTO person_birthday VALUES('ben',?)",(born,))
+   if started:db.execute("INSERT INTO settings VALUES('people.announced','[]','')")
    db.commit()
   self.result['people']={m:dict(exam=e) for m,e in (exams or {'ben':exam()}).items()}
   self.result['cards']=[];self.result['faces'][0]['sure']=sure

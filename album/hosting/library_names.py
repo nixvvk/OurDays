@@ -135,15 +135,17 @@ def choose(db, index, pending, store, births, rules, limit):
     """{photo: (stamp, [(face, member)])} for waiting photos on which every face has a sure name.
 
     Anything else keeps waiting: a face without a name can be a person the family wants to keep out. So can a face that
-    was found and is too small or blurred to compare. Such a face is only in the number of detections."""
+    was found and is too small or blurred to compare. Such a face is only in the number of detections.
+
+    Nothing at all moves before an administrator has read the first announcement (own_adds.news)."""
     try:
-        from . import face_audit
+        from . import face_audit, own_adds
         from .shared_edits import before_birth
     except ImportError:
-        import face_audit
+        import face_audit, own_adds
         from shared_edits import before_birth
     members = allowed(db)
-    if not members or limit <= 0 or not index.execute("SELECT 1 FROM sqlite_master WHERE name='sure'").fetchone():
+    if not members or not own_adds.started(db) or limit <= 0 or not index.execute("SELECT 1 FROM sqlite_master WHERE name='sure'").fetchone():
         return {}
     names = dict(index.execute('SELECT face,member FROM sure'))
     photos = {p for p, in index.execute('SELECT DISTINCT photo FROM face JOIN sure ON sure.face=face.id')} & pending.keys()

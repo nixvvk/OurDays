@@ -1135,7 +1135,7 @@ Add the string `face` and its `photo` id from any page. Removing a system name p
 
 #### GET /api/admin/people/auto-name/added
 
-Photos that the album added by itself, newest first, 50 at a time. Query `member` (optional) and `offset`. Response `{"total", "offset", "limit", "member", "photos", "news"}`. `news` lists members whom the album names after its own test and whom no administrator has read about yet; it is empty with `member` or `offset`. Each photo is `{"photo", "added", "date", "event", "eventTitle", "names", "canReturn", "thumb", "full"}`. Hidden photos are left out. `canReturn` is false when somebody has worked on the photo since. `404` for an unknown member, `400` in an album without uploads.
+Photos that the album added by itself, newest first, 50 at a time. Query `member` (optional) and `offset`. Response `{"total", "offset", "limit", "member", "photos", "news", "started"}`. `news` lists members whom the album names after its own test and whom no administrator has read about yet; it is empty with `member` or `offset`. `started` is false until `seen` was sent once: until then the album adds no photo because of its own test. Each photo is `{"photo", "added", "date", "event", "eventTitle", "names", "canReturn", "thumb", "full"}`. Hidden photos are left out. `canReturn` is false when somebody has worked on the photo since. `404` for an unknown member, `400` in an album without uploads.
 
 #### POST /api/admin/people/auto-name/back
 
@@ -1143,7 +1143,7 @@ Request `{"photo"}`. Sends one such photo back to Sort imports. Response `{"ok",
 
 #### POST /api/admin/people/auto-name/seen
 
-Request `{"members"}`, a list of member ids from `news`. They are not listed there again. Response `{"ok"}`. `400` for an empty list or an unknown member.
+Request `{"members"}`, a list of member ids from `news`. They are not listed there again. The first call for an album also allows it to add waiting photos by itself. Response `{"ok"}`. `400` for an empty list or an unknown member.
 
 While a restored album still has to repeat a later Forget, `added`, `back` and `seen` answer `409`, like the other actions here.
 

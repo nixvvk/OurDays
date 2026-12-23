@@ -236,6 +236,7 @@ class WholeWayTests(test_admin.AdminBase):
         self.assertTrue(result['people']['anna']['exam']['passed'] and result['people']['ben']['exam']['passed'])
         with opened(admin.store.db) as db:
             generation = gen.prepare(admin.store.db, reader.path, source, result, gen.revision(db))
+            db.execute("INSERT INTO settings VALUES('people.announced','[]','')")
             auto_name.prepare(admin.store, generation)(db)
             db.commit()
             gen.activate(admin.people)

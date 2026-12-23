@@ -1902,7 +1902,8 @@ Automatic naming is off. Somebody turned it off, or it ended when the album read
 Photos that wait in Sort imports again	Фото, що знову чекають у розділі «Розібрати імпорт»
 Check accuracy and automatic naming	Перевірити точність і автоназивання
 The album has learned these people from the names in your photo library	Альбом навчився впізнавати цих людей за іменами з вашої фототеки
-A waiting photo now goes into the album by itself when every face on it is one the album is sure of. You can send each one back.	Тепер фото, що чекає, потрапляє в альбом саме, якщо альбом певен щодо кожного обличчя на ньому. Кожне таке фото можна повернути.
+A waiting photo with these people now goes into the album by itself when the album is sure of every face on it. You can send each one back.	Тепер фото з цими людьми, що чекає, потрапляє в альбом саме, якщо альбом певен щодо кожного обличчя на ньому. Кожне таке фото можна повернути.
+After you press “Got it”, waiting photos go into the album by themselves when the album is sure of every face on them. You can send each one back. Until then nothing moves.	Коли ви натиснете «Зрозуміло», фото, що чекають, потраплятимуть в альбом самі, якщо альбом певен щодо кожного обличчя на них. Кожне таке фото можна повернути. Доти нічого не зміниться.
 Got it	Зрозуміло
 No birthday is saved for this person, so the album only compares photos taken within one year of each other.	Для цієї людини не вказано день народження, тому альбом порівнює лише фото, зняті з різницею не більше року.
 Add the birthday in Family	Додати день народження в розділі «Родина»

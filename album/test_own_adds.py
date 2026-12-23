@@ -1,10 +1,11 @@
 """Photos the album added by itself: they can be seen, and a wrong name or an administrator sends them back to Sort imports."""
+from contextlib import closing
 import json
 import unittest
 
 import test_admin_inbox
 import test_library_names
-from hosting import recognition_results as results
+from hosting import auto_name, recognition_results as results
 from hosting.shared_edits import now, opened
 from test_admin_base import AdminBase, HAVE_IMAGES
 from test_library_names import exam
@@ -232,10 +233,38 @@ class OwnAdds(AdminBase):
                 status, answer = self.request('/api/admin/people/auto-name/'+path, body)
                 self.assertEqual((status, 'photos' in answer), (409, False), answer)
         self.assertIn(self.key, self.admin.album_index())
-        self.assertEqual(self.sql("SELECT count(*) FROM settings WHERE key='people.announced'"), [(0,)])
+        self.assertEqual(self.sql("SELECT value FROM settings WHERE key='people.announced'"), [('[]',)])
         self.assertEqual(self.sql("SELECT count(*) FROM person_system"), [(1,)])
         self.admin.store.recognition_block = None
         self.assertEqual((self.listed()['total'], self.back()[1]['sentBack']), (1, 1))
+
+    def test_the_first_time_nothing_moves_before_an_administrator_has_read_it(self):
+        self.waiting(exams={'ben': exam(), 'leo': exam(checked=40, passed=False, enough=False)}, started=False)
+        self.assertFalse(self.place())
+        answer = self.listed()
+        self.assertEqual((answer['news'], answer['started'], answer['total']), (['ben'], False, 0))
+        self.assertNotIn(self.key, self.admin.album_index())
+        # The worker has looked and found nothing. Reading the line is enough to make it look again.
+        with opened(self.admin.store.db) as db:
+            again = lambda: self.live.place_imports(db, self.generation.revision, self.generation.token)
+            self.assertFalse(again())
+            self.assertEqual(self.request('/api/admin/people/auto-name/seen', dict(members=['ben']))[0], 200)
+            self.assertTrue(again())
+        self.assertIn(self.key, self.admin.album_index())
+        # A person learned later is only announced: there is no second question.
+        self.sql("UPDATE person_audit SET state='passed',enabled=1,planned=1 WHERE member='leo'")
+        self.sql("INSERT INTO person_audit VALUES('leo','library-1',0,200,1,'passed',1) ON CONFLICT DO NOTHING")
+        answer = self.listed()
+        self.assertEqual((answer['news'], answer['started'], answer['total']), (['leo'], True, 1))
+
+    def test_an_answer_of_a_person_moves_a_photo_without_the_first_announcement(self):
+        self.waiting(started=False)
+        with closing(auto_name.read_index(self.admin.people.path)) as index:
+            face = index.execute('SELECT id FROM face WHERE photo=?', (self.key,)).fetchone()[0]
+        self.sql("INSERT INTO person_choice VALUES(?,?,'confirm','ben',1,'Test','2026-01-01','')", face, self.key)
+        self.sql("INSERT OR REPLACE INTO person_face_link(photo,face,saved) VALUES(?,?,'1')", self.key, face)
+        self.assertTrue(self.place())
+        self.assertEqual(self.listed()['total'], 0)
 
     def test_each_new_person_is_announced_once(self):
         self.added()

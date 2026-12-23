@@ -72,7 +72,7 @@ Check up to five randomly selected additions after a pass. One confirmed mistake
 
 ### Names the album has learned from the photo library
 
-An import from Apple Photos or Google Photos brings names. The album tests itself on them each time it builds the index: it hides each name, guesses it from other occasions and counts the errors. It also asks whether it gives this person's name to other family members. It says nothing about strangers. A person who passes needs no blind check. The album then names this person on **new photos that wait in Sort imports**. It never adds such names to photos that are in the album already.
+An import from Apple Photos or Google Photos brings names. The album tests itself on them each time it builds the index: it hides each name, guesses it from other occasions and counts the errors. It also asks whether it gives this person's name to other family members. The test itself says nothing about strangers. They were measured once, on a public set of about 5,700 people: none of them got a family name. Children outside the family, and relatives who are not in the album, were not measured. A person who passes needs no blind check. The album then names this person on **new photos that wait in Sort imports**. It never adds such names to photos that are in the album already.
 
 A waiting photo goes into the album without a question only when all of this is true:
 
@@ -91,7 +91,7 @@ One wrong name pauses the person, and so does a "No" in a blind check. If automa
 
 **Birthdays help.** Without a birthday the album cannot know whether a person is a child, so it only compares photos taken within one year of each other. An adult with a birthday has no such limit. The page says so for each person without one, with a link to **Family**.
 
-**The first time,** the overview says whom the album has learned, with a link to the photos it added by itself. The line stays until an administrator presses **Got it**. Each person is announced once.
+**The first time,** the overview says whom the album has learned, and no photo moves before an administrator has pressed **Got it**. This is asked once for the whole album. A person whom the album learns later is only announced there, with a link to the photos it added by itself. Each person is announced once. Photos that a blind check or your confirmation allows do not wait for this.
 
 **After a restore** that still has to repeat a later Forget, the album shows none of these names and moves no photo until an administrator has chosen what to do.
 

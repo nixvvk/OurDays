@@ -12,7 +12,7 @@ WRONG = .02
 # A new photo can hold several people who are not in the family for each face that is. With four of them to one
 # family face, half a percent each adds two wrong names to a hundred right ones, as many as WRONG allows.
 # Here only the other family members play those people. Their many occasions are not many different faces, so this
-# limit says how well a person is told apart from them. It is no limit for strangers: that needs a public face set.
+# limit says how well a person is told apart from them. It is no limit for strangers: see docs/parts/recognition.md.
 OTHERS = .005
 PEOPLE, EACH = 3, 20    # at least so many other people, on so many occasions each
 ADULT = 16*12           # months
