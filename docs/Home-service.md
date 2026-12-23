@@ -72,7 +72,7 @@ This is the folder chosen on the admin page, or `album-backup` inside it. The co
 3. It copies the backup into the new album folder and checks the copy, as described in [Restore for real](flows/backup-and-restore.md#restore-for-real). The backup is only read.
 4. Only then does it register the service. It starts the album and compares the number of photos and events with the backup once more.
 
-**When something fails or you press Ctrl+C before step 4,** the album folder is empty again and no service exists. Correct the cause and repeat the same command. After a power cut, the command names the folder of the unfinished installation: rename that folder first.
+**When something fails or you press Ctrl+C before step 4,** the album folder is empty again and no service exists. Correct the cause and repeat the same command. After a power cut, run [`recover`](#when-something-goes-wrong): it says what to rename before you repeat the command.
 
 **The address is not taken from the backup,** because the new computer usually has another one. Without an option the album opens only on this computer. If the family used it with HTTPS, the command stops at once and asks for `--lan --https --address URL` or `--proxy-url URL`. With the album's own certificate every device has to [trust the new one](../album/SETUP.md#built-in-https).
 
@@ -95,7 +95,7 @@ The [service rehearsal](reference/checks.md) on GitHub checks the per-user job o
    **A large album needs more on ext4 (most Linux computers) and on Windows,** because the update copies the smaller pictures and the database for a while. Look at the size of `uploads/images` in the album folder, for example with `du -sh ~/OurDaysAlbum/uploads/images`. Expect up to 1 MB for each photo, so about 20 GB for 20,000 photos. All of it is free again after the update. The update says how much it needs before it downloads anything, and stops there when the disk has too little. A Mac and disks with Btrfs or XFS need almost nothing for this ([why](#what-happens-during-an-update)).
 3. **Pick a quiet minute.** Stop imports first. In a rehearsal with an album of four photos the update took half a minute, and the album did not answer for 3 to 5 seconds. With 20,000 invented photos on a fast SSD the pause was about as long, but on a slow hard disk it can take minutes. Administrators stay signed in.
 4. **Use the same options as before.** If you installed with `--manual-readers`, videos stay off. To turn them on, update without this option.
-5. **Leave the computer on until the update is finished.** On macOS and Linux the terminal may close, for example when an SSH connection drops: the update goes on. Sign in again after a few minutes and run `status`. It names the result of the last update. What the update printed is in `~/.ourdays-service/last-command.txt`, which can hold private paths. While the update is still at work, `status` says so. On Windows closing the window ends the update, so keep it open.
+5. **Leave the computer on until the update is finished.** On macOS and Linux the terminal may close, for example when an SSH connection drops: the update goes on. Sign in again after a few minutes and run `status`. It names the result of the last update. What the update printed is in `~/.ourdays-service/last-command.txt`, which can hold private paths. While the update is still at work, `status` says so. On Windows closing the window ends the update, so keep it open. If the update was cut off anyway, see [When something goes wrong](#when-something-goes-wrong).
 6. **To stop an update press Ctrl+C once.** The version from before comes back with all photos. This can take as long as the pause so far, and a second Ctrl+C is ignored.
 
 ### What happens during an update
@@ -106,6 +106,8 @@ The command prints the phase, file counts, bytes, elapsed time and the duration 
 - **Full update.** A code or reader-mode change, a proxy change, a missing reader-mode record, or `update --full` uses the full procedure. Keep using the same reader options as on install. During preparation, originals, image copies and archived media are copied to private temporary storage beside the live album. After draining requests, the service walks the stopped data again and compares SHA-256 hashes. It recopies changed files, adds new files, omits deleted files and always copies and verifies the stopped database. A failed copy restarts the previous service. A failed activation restores the verified snapshot. Keep the separate backup and free space for the copy.
 - **This copy is not a backup.** It lies on the same disk as the album, serves only this one update and is deleted afterwards. If the disk fails, both are lost.
 - **Space for the copy.** On a Mac (APFS) and on Linux disks that can clone files (Btrfs, XFS) the copy of photos and videos takes almost no space. On other disks (ext4, Windows) the originals and the copies for watching get a hard link, a second name for the same file, and take no space either. Only the rest is copied: the database, the smaller pictures and the photos of the first archive. A disk without hard links, such as exFAT, needs as much free space as the whole album.
+
+Before the new version starts, the update waits until the copy is really on the disk, so that a power cut cannot damage it. On a slow disk with tens of thousands of photos the pause can take a minute or two.
 
 ### When nginx fronts the album
 
@@ -140,6 +142,28 @@ Arrange an idle period. Verify a separate restorable backup. Check out the revie
 
 If the service answers but a background job failed, `status` and `check-install.py` warn and exit 2. Open **Admin → Training → Retry failed jobs** to retry all failed work when ready. Check again afterwards. A failure does not trigger an automatic retry or a rollback. Older servers may omit this signal.
 
+## When something goes wrong
+
+**The album does not open after a power cut during an update,** or after the window of an update was closed on Windows. The browser then cannot reach the album or shows `Album maintenance`. Run this in the folder from which you updated:
+
+```sh
+python3 scripts/album-service.py recover
+```
+
+On Windows: `py scripts/album-service.py recover`. Every other command names this line too when it finds an update that was cut off.
+
+- **It brings the album back** as it was before the update, with all photos. If the new version was already running for the family, it stays.
+- **It deletes nothing.** At the end it names a folder that is left over, next to the album. This folder holds private photos. Look at the album first, then delete the folder.
+- **It can be repeated.** If the power fails again, run the same line again.
+- **It stops and changes nothing when it cannot be sure,** for example when the copy that the update made is not whole. Then keep all folders and [restore your backup](#restore-a-backup).
+- **It needs the service.** If the album starts at sign-in, sign in first. If `recover` ends with `Stop unconfirmed`, restart the computer and run it again.
+
+Afterwards run `status`, look at the album, and start the update again when you like.
+
+**After a power cut during `install`** there is no album to bring back yet. `recover` then removes a half-made registration and names the folders of the unfinished installation. Give them another name and repeat the install command. With `--restore` your backup is only read, so it is still whole.
+
+**"Left from an older version of this command":** Preview 4.4 and earlier did not write down what they were doing, so `recover` cannot know which copy is whole. If no such command runs any more, do not move or delete anything, and ask for help with the folders `~/.ourdays-service` and `.ourdays-recovery-*` as they are.
+
 ## When status cannot reach the album
 
 The supervisor keeps up to twelve recent startup error categories and the exit code in the private file `~/.ourdays-service/last-error.txt`. A fresh start clears it. Status prints up to five lines on failure. Tracebacks can include private paths, so the file omits arbitrary error text. A permissions error calls for checking that the account can open the drive. A missing module calls for checking the recorded Python environment. Keep the report on this computer.
@@ -162,7 +186,7 @@ Use `stop` to pause and `start` to resume in place of `status`. For certificate 
 
 Use `remove` to stop and unregister. This keeps the data, certificates, settings and code. Secure those files and retire any device trust separately. For a failed first install inspect the registration, private service directory and album before retrying. Never overwrite or discard a partial album. If staging failed before creating an album or registering a job, move the incomplete private service directory aside before retrying.
 
-If the computer loses power, stopping is unconfirmed or rollback itself fails, stop imports. Preserve the private service folder, the album and any adjacent `.ourdays-recovery-*` directory. A `before` folder may contain the only complete pre-update copy. Protect it like the originals. Do not clear maintenance locks or start another writer. Confirm the job is stopped, check a copy in isolation and recover with the prior recorded release and a verified backup. A temporary upgrade copy does not replace off-computer backups.
+If the computer loses power during an update, or an update cannot finish the way back, use [`recover`](#when-something-goes-wrong). Do not clear `maintenance.lock` or start another writer. The folder `before` inside `.ourdays-recovery-*` next to the album may hold the only complete copy from before the update, so protect it like the originals. It does not replace a backup on another disk.
 
 ## Permanently erase a retired album
 

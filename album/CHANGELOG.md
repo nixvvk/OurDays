@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — One command brings the album back after a power cut
+
+- **What:** When the power fails during an update, or when its window is closed on Windows, `python3 scripts/album-service.py recover` brings the album back as it was before the update. If the new version already ran for the family, it stays. The command deletes nothing, can be repeated, and stops when the copy is not whole. After an installation that was cut off it says how to begin again. Every other command names it, and the guide has a part "When something goes wrong".
+- **Why:** After a power cut the album stayed closed, and the way back was work by hand that a family cannot do.
+- **Checked:** A real service on Linux with 20,000 invented photos, killed at 12 points of the update from 4.4, and the virtual computer switched off hard six times: 4.4 came back each time. In five of the six cases every photo was checked. All tests on the Mac mini. **Not checked:** Windows by hand, a real update on a Mac, a real computer that loses its power.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-23 — An update goes on when its terminal closes
 
 - **What:** Closing the terminal or losing the SSH connection no longer cuts off an installation, an update or a removal on macOS and Linux. `status` names the result of the last update. One Ctrl+C brings the version from before back, and a second one can no longer leave the album closed. The update says how much space its temporary copy needs before it downloads anything.

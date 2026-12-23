@@ -127,20 +127,22 @@ def steady():
         yield
 
 
+def keep(root, state, text=""):
+    write(root / RESULT, {"at": time.strftime("%Y-%m-%d %H:%M", time.gmtime()), "state": state, "text": text[:500]})
+
+
 @contextmanager
 def remembered(root):
     """Leave the result of an update for `status`."""
-    def keep(state, text=""):
-        write(root / RESULT, {"at": time.strftime("%Y-%m-%d %H:%M", time.gmtime()), "state": state, "text": text[:500]})
     try:
         yield
     except KeyboardInterrupt:
-        keep("stopped")
+        keep(root, "stopped")
         raise
     except BaseException as error:
-        keep("failed", str(error))
+        keep(root, "failed", str(error))
         raise
-    keep("finished")
+    keep(root, "finished")
 
 
 def last_update(root):
