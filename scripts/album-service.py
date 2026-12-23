@@ -9,7 +9,7 @@ import socket
 import subprocess
 import sys
 
-from home_service import preflight, terminal
+from home_service import cutoff, preflight, terminal
 from home_service.erase import console_output, erase as erase_retired
 from home_service.host import read
 from home_service.manager import Manager, SOURCE, check_python, exclusive, install, probe, stage, update_checkout
@@ -143,6 +143,7 @@ def main():
     cache = sub.add_parser("readers-only", help="only download and check the reader files, for a later installation")
     cache.add_argument("--readers-folder", type=Path, required=True, help="where to keep them")
     sub.add_parser("status", help="check the running service")
+    sub.add_parser("recover", help="bring the album back after a command that was cut off, such as an update in a power cut")
     sub.add_parser("stop", help="pause the album, keeping registration")
     sub.add_parser("start", help="resume a deliberately stopped album")
     sub.add_parser("remove", help="stop and unregister, preserving all files")
@@ -168,8 +169,8 @@ def main():
     root = Path.home() / ".ourdays-service"
     if root.is_symlink():
         parser.error("Unexpected service folder link")
-    if args.action in ("install", "update", "remove", "start", "stop"):
-        with terminal.steady() if args.action in ("install", "update", "remove") else terminal.signals():
+    if args.action in ("install", "update", "remove", "recover", "start", "stop"):
+        with terminal.steady() if args.action not in ("start", "stop") else terminal.signals():
             act(args, parser, root)
     else:
         act(args, parser, root)
@@ -181,6 +182,7 @@ def act(args, parser, root):
             parser.error("--restore takes the settings and the administrators from the backup. Choose the folder for new "
                          "backups in Admin afterwards / Налаштування й адміністратори беруться з копії. Теку для нових копій "
                          "виберіть потім в адмінці")
+        cutoff.refuse(root)
         config = listener(args, parser)
         from functools import partial
         family = args.family.expanduser() if args.family is not None else SOURCE / "album/config/family.json"
@@ -196,8 +198,16 @@ def act(args, parser, root):
                 backup_folder=args.backup_folder, restore=backup,
                 prepare=partial(stage, manual_readers=args.manual_readers, readers_folder=args.readers_folder))
     else:
-        with exclusive(root):
+        with exclusive(root, args.action, recovering=args.action == "recover") as cut:
+            if cut:
+                cutoff.half_installed(root, register)
             manager = Manager(root)
+            if args.action == "recover":
+                if not cut:
+                    print("Nothing was cut off here. Run status. / Тут нічого не перервано. Виконайте status.")
+                    return
+                if not cutoff.recover(manager, register):
+                    return
             if args.action == "erase":
                 if not erase_retired(manager, args.backup):
                     sys.exit("Cancelled. / Скасовано.")
@@ -223,8 +233,10 @@ def act(args, parser, root):
                 job = read(manager.job)
                 manager.pause_or_return(job["release"]) if job["mode"] == "active" else manager.pause()
                 terminal.settle()       # half registered would be worse than removed
+                manager.note("removing")
                 register(root, **read(root / "registration.json"), remove=True)
                 manager.request("exit")
+                manager.note(None)
                 print("Registration removed. Album, certificates and releases retained.")
                 return
     manager = Manager(root)
