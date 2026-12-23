@@ -20,9 +20,11 @@ public struct Clip: SourceRevision, Sendable, Equatable {
     public let cloud: Bool?
     public let location: String?
     public let format: String
+    public internal(set) var app: String?       // where it came from, when something says so; never sent
 
-    public init(id: String, revision: Date, taken: Date?, seconds: Double, bytes: Int?, cloud: Bool?, location: String?, format: String = "mov") {
+    public init(id: String, revision: Date, taken: Date?, seconds: Double, bytes: Int?, cloud: Bool?, location: String?, format: String = "mov", app: String? = nil) {
         self.format = format
+        self.app = app
         self.sourceID = id
         self.revision = revision
         self.taken = taken
@@ -34,9 +36,18 @@ public struct Clip: SourceRevision, Sendable, Equatable {
 }
 
 public struct VideoPreview: Sendable {
-    public let ready: [Clip]
-    public let known, refused, long, unavailable, unknownAvailability: Int
-    public let cloud: [Clip]
+    public let known, refused, long: Int
+    /// What all other rules let through. The apps that stay out are taken off here, so a tick needs no new question to the album.
+    private let offered: [Clip]
+    private let network: Bool
+    public var leftOutApps: Set<String>
+    private var selected: [Clip] { leftOutApps.isEmpty ? offered : offered.filter { !leftOutApps.contains($0.app ?? VideoApp.unknown) } }
+    public var ready: [Clip] { selected.filter { network || $0.cloud != true } }
+    public var cloud: [Clip] { selected.filter { $0.cloud == true } }
+    public var unavailable: Int { network ? 0 : cloud.count }
+    public var unknownAvailability: Int { selected.filter { $0.cloud == nil }.count }
+    public var apps: [VideoApp.Line] { VideoApp.lines(offered, leftOut: leftOutApps) }
+    public var leftOutByApp: Int { offered.count - selected.count }
     /// Clips from Apple Photos in a format that the album does not take: how many of each, by the ending of the name.
     public let otherFormats: [String:Int]
     public let limits: VideoLimits
@@ -54,11 +65,9 @@ public struct VideoPreview: Sendable {
         let excluded = matches.all
         let fresh = items.filter { !excluded.contains($0.sourceID) }
         let selected = fresh.filter { $0.seconds <= 600 || history.policy.longVideos == true }
-        return Self(ready: selected.filter { network || $0.cloud != true }, known: matches.current.count + matches.older.count, refused: matches.refused.count,
-                    long: fresh.filter { $0.seconds > 600 }.count,
-                    unavailable: network ? 0 : selected.filter { $0.cloud == true }.count,
-                    unknownAvailability: selected.filter { $0.cloud == nil }.count,
-                    cloud: selected.filter { $0.cloud == true }, otherFormats: others, limits: limits)
+        return Self(known: matches.current.count + matches.older.count, refused: matches.refused.count,
+                    long: fresh.filter { $0.seconds > 600 }.count, offered: selected, network: network,
+                    leftOutApps: history.policy.leftOutApps ?? [], otherFormats: others, limits: limits)
     }
 }
 
@@ -359,7 +368,8 @@ public struct VideoTransfer {
             if matches.refused.contains(clip.sourceID) { progress.failed += 1; continue }
             if known.contains(clip.sourceID) { progress.already += 1; continue }
             guard saved.policy.includesDate(clip.taken), saved.policy.longVideos == true || clip.seconds <= 600,
-                  limits.formats.contains(clip.format), saved.policy.media == .both || saved.policy.media == .videos
+                  limits.formats.contains(clip.format), saved.policy.media == .both || saved.policy.media == .videos,
+                  saved.policy.leftOutApps?.contains(clip.app ?? VideoApp.unknown) != true
             else { throw TransferError.changed }
             try validate(clip)
             progress.phase = transferText("Preparing video", "Підготовка відео") + " \(index + 1)/\(clips.count)"

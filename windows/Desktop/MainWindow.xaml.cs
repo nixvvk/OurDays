@@ -94,7 +94,7 @@ public partial class MainWindow : Window
         try
         {
             var existing = store.Load(selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation);
-            store.Save(selection.ExportState(existing) with { Media = wantedMedia });
+            store.Save(selection.ExportState(existing) with { Media = wantedMedia, LeftOutApps = SavedApps });
         }
         catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException)
         {
@@ -631,7 +631,7 @@ public partial class MainWindow : Window
                 selection = new Selection(library!, target);
                 activeAlbumAddress = target.Address;
                 var prior = store.Load(target.Address, target.Info.AlbumId, target.Info.Generation);
-                wantedMedia = MediaChoice.For(prior);
+                RememberVideos(prior);
                 bool hasHistory = prior != null && prior.Receipts.Count > 0;
                 if (prior != null)
                 {
@@ -922,7 +922,7 @@ public partial class MainWindow : Window
             selection = new Selection(library, target);
             activeAlbumAddress = target.Address;
             var matched = store.Load(target.Address, target.Info.AlbumId, target.Info.Generation);
-            wantedMedia = MediaChoice.For(matched);
+            RememberVideos(matched);
             if (matched != null)
             {
                 selection.RestoreFrom(matched);
