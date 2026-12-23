@@ -302,9 +302,21 @@ def copy_verified(src, dst):
         raise RuntimeError("Rollback copy failed verification")
 
 
+def fits(needed, free):
+    if free < needed:
+        raise RuntimeError(f"Recovery needs {needed} bytes, only {free} bytes free. "
+                           f"Для відновлення потрібно {needed} байтів, вільно {free} байтів.")
+
+
 def plan(folder):
-    """Count all files. Only immutable media locations are eligible for staging. Files that will share their bytes with
-    the rollback copy need neither space nor staging."""
+    total, media, needed, free = survey(folder)
+    fits(needed, free)
+    return total, media
+
+
+def survey(folder):
+    """Count all files: (bytes, files to stage, bytes the rollback copy needs, bytes free). Only immutable media
+    locations are eligible for staging. Files that will share their bytes with the copy need neither space nor staging."""
     def fail(error):
         raise error
     inspect(folder)
@@ -336,11 +348,7 @@ def plan(folder):
         staged = [(relative, size) for relative, size in media if relative.parts[:2] not in LINKED_MEDIA]
         needed -= media_bytes - sum(size for _, size in staged)
         media = staged
-    free = shutil.disk_usage(folder.parent).free
-    if free < needed:
-        raise RuntimeError(f"Recovery needs {needed} bytes, only {free} bytes free. "
-                           f"Для відновлення потрібно {needed} байтів, вільно {free} байтів.")
-    return progress.done, media
+    return progress.done, media, needed, shutil.disk_usage(folder.parent).free
 
 
 def warm(folder, cache, media):
