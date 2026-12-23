@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The way of a video, walked as a new family
+
+- **What:** The admin page calls videos videos, a hidden one can be watched before it is returned or deleted, and the lists for videos lead to each other. “Is everything ready?” says whether the album takes videos, and why not. Buttons of these parts are at least 44 px high on a phone.
+- **Why:** Every page was tested alone. An invented family went the whole way from the import to the TV for the first time.
+- **Checked:** The whole way in Chrome at 375 and 1280 px, in English and Ukrainian, with drawn people. A TV page with the arrow keys. An album without FFmpeg. **Not checked:** a real phone or TV, Safari, Windows, and every admin page in Ukrainian.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-23 — A ready Docker image can be built and checked, and is not published
 
 - **What:** A workflow that starts by hand builds the image for Intel and ARM, checks exactly these two images with the whole Docker journey, and lists what is inside. Publishing is a separate step behind a second confirmation, and it takes the checked images instead of building again. The Linux installation can also be rehearsed with the real reader files.

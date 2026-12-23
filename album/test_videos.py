@@ -35,6 +35,22 @@ class VideoTests(VideoAlbum):
         self.refused(self.piece('0' * 32, 0), 'off')
         self.new_batch('photo')
 
+    def test_is_everything_ready_says_what_the_apps_are_told(self):
+        def point():
+            return next(p for p in json.loads(self.as_admin('/api/admin/ready')[1])['points'] if p['id'] == 'videos')
+        self.assertEqual(point(), {'id': 'videos', 'state': 'done'})
+        with patch.object(videos.Videos, 'tools', staticmethod(lambda: {'state': 'no-hdr'})):
+            self.assertEqual(point(), {'id': 'videos', 'state': 'done', 'paleHdr': True})
+        with patch.object(videos.Videos, 'tools', staticmethod(lambda: {'state': 'missing'})):
+            told = self.ask('/api/import/info')[1]['videoUnavailable']
+            self.assertIn('FFmpeg', told)
+            self.assertEqual(point(), {'id': 'videos', 'state': 'off', 'reason': told})
+        with patch.object(videos.shutil, 'disk_usage', return_value=shutil._ntuple_diskusage(10, 0, videos.RESERVE)):
+            self.assertEqual(self.ask('/api/import/info')[1]['video']['freeBytes'], 0)
+            self.assertEqual(point(), {'id': 'videos', 'state': 'needs'})
+        with patch.object(videos.shutil, 'disk_usage', side_effect=OSError('gone')):
+            self.assertEqual(point(), {'id': 'videos', 'state': 'unknown'})
+
     def test_ffmpeg_is_checked_when_the_album_starts_and_not_when_an_app_asks(self):
         asked = threading.Event()
         with patch.object(videos.Videos, 'tools', staticmethod(lambda: asked.set() or {'state': 'ready'})):

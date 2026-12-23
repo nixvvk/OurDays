@@ -114,3 +114,13 @@ const HiddenVideo={
  gone:{title:'Delete the video for good?',
   text:'The video and its copy for watching will be deleted from the home server. This cannot be undone. The original stays only with the person who sent it. This video cannot be sent to the album again.'}
 };
+// The line about videos in "Is everything ready?". Off is a choice, so it has one next step and is no task.
+const VideoReady={
+ facts:raw=>({...(raw.paleHdr===true?{paleHdr:true}:{}),...(typeof raw.reason==='string'?{reason:raw.reason}:{})}),
+ words:point=>({title:'Videos',href:'#admin-backup',action:'Open Backup',
+  done:point.paleHdr?'Active. HDR videos play with paler colours, because this FFmpeg cannot convert them.':'Active. Checks new videos and makes a copy for watching.',
+  needs:'No room for new videos. Free some space on the album disk.',
+  off:`${point.reason?Locale.error(point.reason):'This album does not take videos now.'} Photos are not affected.`,
+  offHref:'https://github.com/nixvvk/OurDays/blob/main/docs/guides/videos.md#2-what-you-need',offAction:'Open the video guide',
+  unknown:'Could not check right now.'})
+};
