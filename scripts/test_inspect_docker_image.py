@@ -1,5 +1,7 @@
 """Unit tests for scripts/inspect-docker-image.py and .github/workflows/docker-image.yml safety rules."""
+import gzip
 import importlib.util
+import io
 import re
 import unittest
 from pathlib import Path
@@ -31,6 +33,13 @@ class InspectDockerImageTests(unittest.TestCase):
             "readersItems": ["ourdays-readers.json"],
         })
         self.assertEqual(len(content_errors), 3)
+
+    def test_gzip_stream_size_matches_gzip_output(self):
+        payload = b"ourdays-image-layer-sample\n" * 4000
+        size = MOD.gzip_stream_size(io.BytesIO(payload), chunk_size=1024)
+        self.assertGreater(size, 0)
+        self.assertLess(size, len(payload))
+        self.assertAlmostEqual(size, len(gzip.compress(payload, compresslevel=6)), delta=32)
 
     def test_docker_image_workflow_is_manual_only_and_dry_run_by_default(self):
         raw = (ROOT / ".github/workflows/docker-image.yml").read_text(encoding="utf-8")

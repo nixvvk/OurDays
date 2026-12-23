@@ -376,7 +376,7 @@ def journey(work, name, port, old, linux, outside, made, image=None):
 
     say("9. HTTPS")                          # the last step, because an album keeps it
     os.environ["OURDAYS_HTTPS"] = "1"
-    second.compose("up", "-d", quiet=False)
+    second.compose("up", "-d", *(("--no-build", "--pull", "never") if second.prebuilt else ()), quiet=False)
     second.healthy()
     second.trust()
     second.cookie = None

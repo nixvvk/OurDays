@@ -4,10 +4,10 @@
     python3 scripts/inspect-docker-image.py IMAGE --version TAG --revision SHA [--out REPORT]
 """
 import argparse
-import gzip
 import json
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 EXPECTED_SOURCE = "https://github.com/nixvvk/OurDays"
@@ -71,18 +71,24 @@ def check_contents(info):
     return errors
 
 
+def gzip_stream_size(stream, *, chunk_size=256 * 1024):
+    """Return the byte length of gzip-compressing a binary stream without buffering it in memory."""
+    total = 0
+    compressor = zlib.compressobj(6, zlib.DEFLATED, 16 + zlib.MAX_WBITS)
+    while True:
+        chunk = stream.read(chunk_size)
+        if not chunk:
+            break
+        total += len(compressor.compress(chunk))
+    total += len(compressor.flush())
+    return total
+
+
 def compressed_tar_size(image):
     """Stream `docker save IMAGE` through gzip in chunks to measure approximate compressed pull size."""
     proc = subprocess.Popen(["docker", "save", image], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    total = 0
-    compressor = gzip.compressobj(compresslevel=6)
     try:
-        while True:
-            chunk = proc.stdout.read(256 * 1024)
-            if not chunk:
-                break
-            total += len(compressor.compress(chunk))
-        total += len(compressor.flush())
+        total = gzip_stream_size(proc.stdout)
         err = proc.stderr.read().decode("utf-8", "replace")
         if proc.wait() != 0:
             raise RuntimeError(f"docker save {image} failed: {err}")
