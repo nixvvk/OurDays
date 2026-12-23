@@ -66,11 +66,10 @@ jobs:
           "APP_VERSION=$version" >> $env:GITHUB_ENV
       - name: Unit tests for MSIX packaging
         run: python -B windows/Store/test_package_msix.py
-      - name: Publish the same self-contained single-file app as windows-package.yml
+      - name: Publish self-contained unpacked app (MSIX compresses the package directly)
         run: >-
           dotnet publish windows/Desktop -c Release -r win-x64 --self-contained true
-          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-          -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:ContinuousIntegrationBuild=true -o build/windows
+          -p:PublishSingleFile=false -p:DebugType=none -p:ContinuousIntegrationBuild=true -o build/windows
       - name: Build unsigned x64 MSIX for Microsoft Store upload
         run: |
           $ErrorActionPreference = 'Stop'
@@ -147,6 +146,7 @@ jobs:
               $wackRc = $LASTEXITCODE
               $PSNativeCommandUseErrorActionPreference = $true
               Write-Host "WACK exit code=$wackRc"
+              $failedTests = @()
               if (Test-Path $wackReport) {
                 [xml]$xml = Get-Content $wackReport
                 Write-Host "WACK OVERALL_RESULT=$($xml.REPORT.OVERALL_RESULT)"
@@ -159,9 +159,15 @@ jobs:
                       if ($txt) { Write-Host "    -> $txt" }
                     }
                   }
+                  if ($res -eq 'FAIL') {
+                    $failedTests += $t.NAME
+                  }
                 }
               }
               if ($wackRc -ne 0) { throw "WACK failed with exit code $wackRc" }
+              if ($failedTests.Count -gt 0) {
+                throw "WACK reported FAIL in test(s): $($failedTests -join ', ')"
+              }
             } else {
               Write-Host "Windows App Certification Kit (appcert.exe) is not installed on this GitHub runner."
             }

@@ -74,6 +74,8 @@ class PackageMsixTests(unittest.TestCase):
             published = root / "published"
             published.mkdir()
             (published / "OurDays.exe").write_bytes(b"MZfake-exe")
+            (published / "OurDays.dll").write_bytes(b"fake-dll")
+            (published / "OurDays.pdb").write_bytes(b"debug-symbols")
             layout = root / "layout"
             msix_ver = MOD.stage_layout(
                 published=published,
@@ -87,6 +89,12 @@ class PackageMsixTests(unittest.TestCase):
             )
             self.assertEqual(msix_ver, "1.1.50.0")
             self.assertTrue((layout / "AppxManifest.xml").is_file())
+            self.assertTrue((layout / "OurDays.exe").is_file())
+            self.assertTrue((layout / "OurDays.dll").is_file())
+            self.assertTrue((layout / "LICENSE.txt").is_file())
+            # ZIP README and PDBs must stay out of the Store MSIX.
+            self.assertFalse((layout / "Readme.txt").exists())
+            self.assertFalse((layout / "OurDays.pdb").exists())
             for filename, width, height in MOD.ICON_SPECS:
                 icon_file = layout / "Assets" / filename
                 self.assertTrue(icon_file.is_file(), filename)
@@ -106,6 +114,8 @@ class PackageMsixTests(unittest.TestCase):
         self.assertIn("OurDays-Windows-x64-test.msix", wf)
         self.assertIn("NotSigned", wf)
         self.assertIn("Remove-AppxPackage", wf)
+        self.assertIn("PublishSingleFile=false", wf)
+        self.assertIn("$failedTests.Count -gt 0", wf)
         # Never sends anything to Partner Center / Microsoft Store.
         self.assertNotRegex(wf, r"(?i)msstore\s+publish|storebroker|partnercenter")
 

@@ -32,9 +32,9 @@ MSIX_NAME = "OurDays-Windows-x64.msix"
 SUMS_NAME = "SHA256SUMS-Windows-MSIX.txt"
 
 RUNTIME_NOTICES = (
-    ("netcore.app.runtime", ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT")),
-    ("netcore.app.host", ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT")),
-    ("windowsdesktop.app.runtime", ("LICENSE",)),
+    ("netcore.app.runtime", ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"), True),
+    ("netcore.app.host", ("LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"), False),
+    ("windowsdesktop.app.runtime", ("LICENSE",), True),
 )
 
 # Required unqualified Store PNG assets (no MRT .scale-* qualifiers so MakeAppx needs no resources.pri).
@@ -146,10 +146,12 @@ def collect_runtime_notices(assets_file):
         for item in framework.get("downloadDependencies", [])
     }
     found = []
-    for family, files in RUNTIME_NOTICES:
+    for family, files, required in RUNTIME_NOTICES:
         pack = f"microsoft.{family}.win-x64"
         version = re.fullmatch(r"\[([0-9.]+), *\1\]", packs.get(pack, ""))
         if not version:
+            if not required:
+                continue
             raise SystemExit("Missing exact SDK pack version for " + pack)
         for filename in files:
             source = next((p for p in (root / pack / version[1] / filename for root in folders) if p.is_file()), None)
@@ -193,18 +195,25 @@ def stage_layout(
     program = published / "OurDays.exe"
     if not program.is_file() or not program.stat().st_size:
         raise SystemExit(f"OurDays.exe is missing or empty in {published}")
-    others = sorted(p.name for p in published.iterdir() if p != program)
-    if others:
-        raise SystemExit("Expected one file, OurDays.exe. Also found: " + ", ".join(others))
 
     msix_version = to_msix_version(app_version)
     if layout_dir.exists():
         shutil.rmtree(layout_dir)
     layout_dir.mkdir(parents=True, exist_ok=True)
 
-    shutil.copy2(program, layout_dir / "OurDays.exe")
+    # Copy the unpacked self-contained published folder (OurDays.exe + .NET runtime DLLs/resources).
+    # Exclude PDBs if any slipped in; MSIX compresses the package itself so PublishSingleFile is not used here.
+    for entry in sorted(published.iterdir()):
+        if entry.suffix.lower() == ".pdb":
+            continue
+        dest = layout_dir / entry.name
+        if entry.is_dir():
+            shutil.copytree(entry, dest)
+        else:
+            shutil.copy2(entry, dest)
+
+    # Include LICENSE and Microsoft .NET runtime notices, but NOT windows/README.md (which is for the unsigned ZIP).
     shutil.copy2(ROOT / "LICENSE", layout_dir / "LICENSE.txt")
-    shutil.copy2(ROOT / "windows/README.md", layout_dir / "Readme.txt")
     if not skip_notices:
         notices_dir = layout_dir / "Notices"
         notices_dir.mkdir(parents=True, exist_ok=True)
