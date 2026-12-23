@@ -3,7 +3,7 @@ title: Events and trips flow
 summary: How uploaded photos become events, week groups and trips, how a late photo joins an event, how event names are made, how merge, move, absorb and rename work, and where home places and distances are set.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/event_names.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/album_config.py, album/config/family.example.json, album/IMPORT.md, album/hosting/README.md, album/skills/album-organize-events/SKILL.md, album/test_import.py, album/test_uploads.py, album/test_admin.py, album/hosting/home_rules.py, album/hosting/trip_places.py, album/hosting/trip_evidence.py]
+sources: [album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/event_names.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/album_config.py, album/config/family.example.json, album/IMPORT.md, album/hosting/README.md, album/skills/album-organize-events/SKILL.md, album/test_import.py, album/test_uploads.py, album/test_admin.py, album/test_admin_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py, album/hosting/trip_evidence.py]
 verified: a408428
 ---
 
@@ -190,4 +190,4 @@ flowchart TD
 - `album/hosting/shared_edits.py`: `Store.save`, `apply_title`, `store_suggestion`, `Admin.stack_relink`, command `homes-set`.
 - `album/hosting/event_names.py`: `suggest`, `render`, `Facts`, `Person`.
 - Routes: `POST /api/admin/events/{id}`, `/api/uploads/events/{id}/merge`, `/absorb`, `/move`, `GET /api/uploads/trips/review`, `GET /api/uploads/events`, `/api/uploads/batches/{id}/plan`, `POST /api/import/batches/{id}/finish`.
-- Tests: `album/test_import.py` (`test_photos_taken_at_home_gather_in_the_week_of_that_home`, `test_photos_taken_away_start_a_trip_and_home_photos_stay_at_home`, `test_a_trip_the_album_has_takes_the_photos_of_its_days_and_the_days_next_to_it`, `test_without_weekly_groups_a_day_at_home_is_its_own_event`), `album/test_uploads.py` `TripRuleTests`, `album/test_admin.py` `StackFollowsPhotoTests` and `HiddenFollowsPhotoTests`, `album/test_shared_edits.py` `EventNameTests`.
+- Tests: `album/test_import.py` (`test_photos_taken_at_home_gather_in_the_week_of_that_home`, `test_photos_taken_away_start_a_trip_and_home_photos_stay_at_home`, `test_a_trip_the_album_has_takes_the_photos_of_its_days_and_the_days_next_to_it`, `test_without_weekly_groups_a_day_at_home_is_its_own_event`), `album/test_uploads.py` `TripRuleTests`, `album/test_admin_review.py` `StackFollowsPhotoTests` and `HiddenFollowsPhotoTests`, `album/test_shared_edits.py` `EventNameTests`.

@@ -3,7 +3,7 @@ title: Series flow
 summary: How the album finds near-identical photos, groups them into stacks, chooses the photo shown, asks the administrator about doubtful groups, and what it never hides by itself.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/scene_journal.py, album/hosting/series_choices.py, album/hosting/series_rounds.py, album/Series.md, docs/Series.md, album/IMPORT.md, album/dist/admin.html, album/dist/admin.js, album/test_admin.py]
+sources: [album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/scene_journal.py, album/hosting/series_choices.py, album/hosting/series_rounds.py, album/Series.md, docs/Series.md, album/IMPORT.md, album/dist/admin.html, album/dist/admin.js, album/test_admin_series.py, album/test_admin_stacks.py, album/test_admin_review.py]
 verified: cc7e665
 ---
 
@@ -210,4 +210,4 @@ flowchart TD
 - `album/hosting/shared_edits.py`: `Admin.stack_run`, `scene_run`, `scene_undo`, `scene_pending`, `group_event`, `event_series_list`, `event_series_change`, `album_series_list`, `stack_list`, `stack_cover`, `stack_decide`, `stack_relink`, `stack_undo`, `series_scan`, `series_decide`, `active_stacks`, `public_year`; constants `STACK_CHANCE`, `STACK_PAGE` (24), `SERIES_PAGE` (6).
 - Routes: `/api/admin/stacks`, `/stacks/compact`, `/stacks/run`, `/stacks/cover`, `/stacks/decide`, `/stacks/undo`, `/api/admin/series/wider`, `/series/wider/decide`, `/series/wider/undo`, `/api/admin/event-series/{event}` (`/decide`, `/undo`; `?match=wider`).
 - Commands: `shared_edits.py stacks-auto`, `scenes-auto`, `stacks-relink`, `stacks`.
-- Tests: `album/test_admin.py` classes `SeriesReviewTests`, `AllYearsSeriesTests`, `StackFollowsPhotoTests`; `album/test_uploads.py` `SeveralModelTests`.
+- Tests: `album/test_admin_series.py` (`SeriesReviewTests`), `album/test_admin_stacks.py` (`AllYearsSeriesTests`), `album/test_admin_review.py` (`StackFollowsPhotoTests`); `album/test_uploads.py` `SeveralModelTests`.

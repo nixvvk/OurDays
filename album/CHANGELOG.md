@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The tests of the Admin page are in twelve files
+
+- **What:** `album/test_admin.py` had 11,093 lines. Its classes are now in twelve files by subject, without a changed line inside them.
+- **Why:** Whoever changes one page had to open all of it, and two people often changed the same file.
+- **Checked:** The same 454 tests before and after, each class compared line by line, and the whole run. **Not checked:** nothing else, only tests moved.
+- **Requested by:** owner. **Done by:** od-geminy, reviewed by Claude.
+- **Deployed:** not needed, only tests.
+
 ## 2026-12-23 — The import of videos on Windows is checked against the real album
 
 - **What:** GitHub runs the import engine of the Windows app against the real album with real FFmpeg, on Windows. An invented Google Takeout has a video to send, one to keep out and one without a label. The import stops in the middle of a video and goes on. A second import sends nothing.
