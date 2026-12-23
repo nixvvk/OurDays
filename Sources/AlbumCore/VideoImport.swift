@@ -37,6 +37,8 @@ public struct VideoPreview: Sendable {
     public let ready: [Clip]
     public let known, refused, long, unavailable, unknownAvailability: Int
     public let cloud: [Clip]
+    /// Clips from Apple Photos in a format that the album does not take: how many of each, by the ending of the name.
+    public let otherFormats: [String:Int]
     public let limits: VideoLimits
     public var estimatedBytes: Int { ready.reduce(0) { $0 + ($1.bytes ?? 0) } }
 
@@ -44,7 +46,9 @@ public struct VideoPreview: Sendable {
                              client: AlbumClient, network: Bool) async throws -> Self {
         guard let limits = album.video, limits.supported, history.matches(album),
               history.address == client.address.url.absoluteString else { throw TransferError.changed }
-        let items = clips.filter { history.policy.includesDate($0.taken) && limits.formats.contains($0.format) }
+        let dated = clips.filter { history.policy.includesDate($0.taken) }
+        let items = dated.filter { limits.formats.contains($0.format) }
+        let others = Dictionary(grouping: dated.filter { !limits.formats.contains($0.format) }, by: { $0.format.isEmpty ? "?" : $0.format }).mapValues(\.count)
         guard Set(items.map(\.sourceID)).count == items.count else { throw TransferError.changed }
         let matches = try await client.knownDetails(history.library, source: history.source, items)
         let excluded = matches.all
@@ -54,7 +58,7 @@ public struct VideoPreview: Sendable {
                     long: fresh.filter { $0.seconds > 600 }.count,
                     unavailable: network ? 0 : selected.filter { $0.cloud == true }.count,
                     unknownAvailability: selected.filter { $0.cloud == nil }.count,
-                    cloud: selected.filter { $0.cloud == true }, limits: limits)
+                    cloud: selected.filter { $0.cloud == true }, otherFormats: others, limits: limits)
     }
 }
 
