@@ -19,7 +19,7 @@ SEEN = {'upload_files': ('published', 'similar', 'document', 'duplicate', 'dismi
         'video_files': ('ready', 'published', 'similar', 'document', 'duplicate', 'dismissed', 'removed', 'deleted')}
 # The same bytes cannot become usable, so sending them again is of no use. Other errors may pass.
 FORMAT = ('Only JPEG, PNG, HEIC and WebP are supported', 'Animated images are not supported')
-FINAL = ('format', 'unreadable', 'failed')
+FINAL = ('format', 'length', 'unreadable', 'failed')
 
 
 def asked_for(payload):

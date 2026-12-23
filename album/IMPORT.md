@@ -86,7 +86,7 @@ When discovery advertises `"knownDetails": true`, the question takes photos and 
 ```
 
 - `older`: the album received only an **earlier edit** of this item. Do not send it: a photo edited after its import is not updated, and it would become a second picture.
-- `refused`: this very edit arrived in full and the album can never use it. `reason` is `format`, `unreadable` or `failed`. Do not send it again unless the person asks. A newer edit is in no list, because it may work.
+- `refused`: this very edit arrived in full and the album can never use it. `reason` is `format`, `length`, `unreadable` or `failed`. Do not send it again unless the person asks. A newer edit is in no list, because it may work.
 
 An item is in at most one list. One that is in none is new to the album, or its transfer never finished: send it. An older album answers with `known` alone.
 
@@ -277,7 +277,7 @@ The album compares the whole file with `sha256` in the background, one video at 
 The code of an `error`:
 
 - `checksum`: the bytes are not the ones the app named. `storage`: the album could not read or save the file. For both, the app starts the transfer again with the same `client`. The answer has a new `video` and `offset` 0.
-- `format`: not a video of at least half a second in one of the `formats`. `unreadable`: the video is damaged. `failed`: three tries to make its copy did not work on this computer, which can be too slow or have too little memory. When FFmpeg fails at once and twice in the same way, there is no third try. The app does not send these files again by itself.
+- `format`: not a video of at least half a second in one of the `formats`. `length`: its length cannot be read, not even from its pictures. `unreadable`: the video is damaged. `failed`: three tries to make its copy did not work on this computer, which can be too slow or have too little memory. When FFmpeg fails at once and twice in the same way, there is no third try. The app does not send these files again by itself.
 
 Finish and the background queue take the same request as for photos, and the list keeps the name `photos`. Both answer `400` while a video of the batch is still `receiving`. Finish also waits for the checks. The queue takes the batch as soon as every video has arrived and finishes it after the checks. A batch that was finished or queued takes no more videos.
 
