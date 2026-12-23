@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — A package of the Windows app for the Microsoft Store
+
+- GitHub builds the Windows app as a package for the Microsoft Store and tries it: install, a whole import, going on after a stop, the demo, and Microsoft's own test. Nothing is sent to the Store by itself.
+- The Store app finds the import history of the app from the ZIP file, so it does not send the same photos again.
+
 ## 2026-12-23 — Correct the names of a video later
 
 - "Videos to check" lists the videos in the album in which nobody is named, and those with names that an administrator chose by hand. Change the names there and press **Save names**. The video stays in its event.
