@@ -152,6 +152,25 @@ static class VideoChoiceChecks
         choice = VideoChoice.Make(photos, more, Movies, longOnes: true);
         Check(choice is { Long: 0, NoLength: 0 } && Chosen(choice.Review) == "broken ivy long plain tenminutes", "with the long ones it is sent, and the album looks at it");
 
+        // Of the other formats, only those that nothing else leaves out.
+        void Old(string name, string details)
+        {
+            File.WriteAllText(Path.Combine(export, name), "old film " + name);
+            File.WriteAllText(Path.Combine(export, name + ".json"), details);
+        }
+        Old("kept.avi", """{"people":[{"name":"Oak"}]}""");
+        Old("archive.mpg", """{"archived":true}""");
+        Old("early.wmv", """{"photoTakenTime":{"timestamp":"1136203200"}}""");
+        Old("ivy.3gp", """{"people":[{"name":"Ivy"}]}""");
+        more = Library.Scan(export, takeout: true, videos: true);
+        string Others() => OtherFormats.For(photos, more) is var other ? $"{other.Count} {other.Names}" : "";
+        Check(Others() == "2 3GP, WMV", "Keep out and the archive, got " + Others());
+        photos.SetIncludeArchived(true);
+        photos.SetStartDate(new DateOnly(2010, 1, 1));
+        Check(Others() == "2 3GP, MPG", "the archive is included and one is too early, got " + Others());
+        photos.SetIncludeArchived(false);
+        photos.SetStartDate(null);
+
         photos.SetMinimum(2);
         Check(!VideoChoice.Allowed(photos), "an album that cannot count people gets no videos with at least two");
         photos.SetMinimum(1);

@@ -196,6 +196,9 @@ public partial class MainWindow
             $"Відео, які не додано, бо їхня тривалість невідома: {choice.NoLength:N0}. Щоб надіслати їх, додайте відео довші за 10 хвилин."));
         if (unclear > 0) lines.Add(Strings.T($"Videos left out, because Google sent no clear details: {unclear:N0}", $"Відео, які не додано, бо дані про них від Google неоднозначні: {unclear:N0}"));
         if (empty > 0) lines.Add(Strings.T($"Videos left out, because they cannot be read: {empty:N0}", $"Відео, які не додано, бо їх не вдалося прочитати: {empty:N0}"));
+        if (OtherFormats.For(selection!, choice.Review.Library) is { Count: > 0 } other)
+            lines.Add(Strings.T($"Videos left out, because the album does not take this format yet: {other.Count:N0} ({other.Names})",
+                $"Відео, які не додано, бо альбом ще не приймає цього формату: {other.Count:N0} ({other.Names})"));
         if (unusable > 0) lines.Add(Strings.T($"Too large or in another format: {unusable:N0}", $"Завеликі або в іншому форматі: {unusable:N0}"));
         lines.Add(Strings.T($"Available on album: {Size(limits.FreeBytes)}", $"Вільно в альбомі: {Size(limits.FreeBytes)}"));
         if (preview.Bytes > limits.FreeBytes) lines.Add(Strings.T("Space may run out. Try a shorter date range.", "Може забракнути місця. Скоротіть період."));
