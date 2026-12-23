@@ -12,7 +12,7 @@ function page(lang,videos,last=null,few=0){
  const answer={total:videos.length,offset:0,page:12,videos,last,few};
  const panel={hidden:true};
  const ctx={$:key=>({'#held-videos':box,'#admin-held':panel})[key],esc:s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'),
-  fmt:d=>d.slice(0,10),senderLabel:()=>'',toast:text=>said.push(text),heldRun:fn=>fn(),
+  clearTimeout(){},fmt:d=>d.slice(0,10),senderLabel:()=>'',toast:text=>said.push(text),heldRun:fn=>fn(),
   api:async(path,body)=>{if(body){sent.push([path,body]);return {ok:true,batch:'held-'+sent.length}}asked.push(path);return answer}};
  vm.createContext(ctx);vm.runInContext(fs.readFileSync('dist/'+script,'utf8')+';globalThis.HeldVideos=HeldVideos',ctx);
  return {ctx,panel,box,sent,said,asked,answer};
@@ -114,6 +114,75 @@ for(const lang of ['en','uk'])test(lang+' videos that wait for two names are sho
  await press(p.box,{videoTwo:''});assert.equal(p.asked.at(-1),'/api/admin/videos/held?offset=0');
  await press(p.box,{videoTwo:''});p.answer.few=0;await p.ctx.HeldVideos.load();await p.ctx.HeldVideos.load();
  assert.doesNotMatch(p.asked.at(-1),/few/,'none is left, so the list is the ordinary one again');
+});
+// The names on a card. The box is made of text, so a card that is drawn again is found by its video.
+const FAMILY=['lia','mum','dad'].map(id=>({id,pet:false,close:true}));
+const who=(more={})=>({state:'read',faces:0,aside:0,named:[],automatic:[],suggested:[],...more});
+function family(p,members=FAMILY){
+ p.answer.members=members;p.ctx.Locale={member:id=>'<'+id+'>'};p.ctx.document={activeElement:null,hidden:false};
+ p.timers=[];p.ctx.setTimeout=fn=>p.timers.push(fn);p.ctx.clearTimeout=()=>{};
+ p.drawn={};p.buttons={'[data-video-all]':{},'[data-video-pairs]':{}};p.box.isConnected=true;p.box.offsetParent={};
+ p.box.querySelector=key=>p.buttons[key];
+ p.box.querySelectorAll=key=>key==='[data-video]'?p.answer.videos.map(video=>({dataset:{video:video.id},querySelector:()=>({contains:()=>false,set outerHTML(text){p.drawn[video.id]=text}})})):[];
+ return p;
+}
+const chips=html=>[...html.matchAll(/data-video-name="(\w+)" aria-pressed="(\w+)" (disabled)?>([^<]*)&lt;\w+>([^<]*)</g)].map(m=>[m[1],m[2]==='true',Boolean(m[3]),m[5]]);
+for(const lang of ['en','uk'])test(lang+' a card says how far the search for faces is',async()=>{
+ const uk=lang==='uk',plain=more=>held({private:false,found:[],unnamed:true,who:who(more)});
+ for(const [more,words] of [[{state:'looking'},uk?/Шукаємо обличчя, ще не готово/:/Looking for faces, not ready yet/],[{},uk?/Облич не знайдено/:/No face found/],
+  [{faces:2,suggested:['dad']},uk?/video=a{32}">Облич без імені: 2</:/video=a{32}">Faces to name: 2</],[{faces:1},uk?/>1 обличчя без імені</:/>1 face to name</],
+  [{aside:2},uk?/Лише люди не з родини/:/Only people outside the family/],[{state:'failed'},uk?/не вдалося пошукати/:/could not look for faces/],
+  [{state:'off'},uk?/не налаштовано/:/not set up/],[{named:['mum']},uk?/>Перевірити імена облич</:/>Check the names of the faces</]]){
+  const p=family(page(lang,[plain(more)]));await p.ctx.HeldVideos.load();
+  assert.match(p.box.innerHTML,words);
+  assert.match(p.box.innerHTML,uk?/>Додати до альбому</:/>Add to album</);
+  if(uk)assert.doesNotMatch(p.box.innerHTML.replace(/<[^>]*>|&lt;\w+>/g,' '),/[A-Za-z]{3}/,'no English is left');
+ }
+ const p=family(page(lang,[held({who:who({state:''})})]));await p.ctx.HeldVideos.load();
+ assert.doesNotMatch(p.box.innerHTML,uk?/Облич не знайдено/:/No face found/,'nothing is said about the faces of a private one');
+ assert.match(p.box.innerHTML,uk?/>Дозволити це відео</:/>Allow this video</);assert.equal(chips(p.box.innerHTML).length,3,'but its people can be named');
+});
+test('a name goes with the video only when somebody adds it, and a suggestion says that it is one',async()=>{
+ const video=held({private:false,found:[],unnamed:true,who:who({faces:1,suggested:['dad']})}),p=family(page('en',[video]));
+ await p.ctx.HeldVideos.load();
+ assert.deepEqual(chips(p.box.innerHTML),[['lia',false,false,''],['mum',false,false,''],['dad',true,false,' · suggested name']]);
+ await press(p.box,{videoAll:''});
+ assert.deepEqual(JSON.parse(JSON.stringify(p.sent[0][1])),{video:ID,action:'allow'},'"without names" means it');
+ await press(p.box,{videoName:'lia'});await press(p.box,{videoName:'dad'});
+ assert.deepEqual(chips(p.drawn[ID]),[['lia',true,false,''],['mum',false,false,''],['dad',false,false,' · suggested name']]);
+ assert.equal(p.buttons['[data-video-all]'].disabled,true,'a card with a chosen name is not added without it');
+ await press(p.box,{videoDismiss:''});assert.deepEqual(JSON.parse(JSON.stringify(p.sent[1][1])),{video:ID,action:'dismiss'});
+ await press(p.box,{videoName:'lia'});await press(p.box,{videoAllow:''});
+ assert.deepEqual(JSON.parse(JSON.stringify(p.sent[2][1])),{video:ID,action:'allow',privacyChecked:false,members:['dad','lia']});
+});
+test('a choice on one card stays when another card is decided',async()=>{
+ const other='b'.repeat(32),p=family(page('en',[held({private:false,found:[],unnamed:true,who:who()}),held({id:other,private:false,found:[],unnamed:true,who:who()})]));
+ await p.ctx.HeldVideos.load();await press(p.box,{videoName:'mum'});
+ await p.ctx.HeldVideos.load();
+ assert.deepEqual(chips(p.box.innerHTML).map(row=>row[1]),[false,true,false,false,false,false]);
+ assert.match(p.box.innerHTML,/data-video-all>[^<]*\(1\)/);
+});
+test('names that are sure cannot be changed on the card, and two people meet the rule of two',async()=>{
+ const video=held({private:false,found:[],few:true,who:who({named:['mum']})}),dog={id:'dog',pet:true,close:true},p=family(page('en',[video]),[...FAMILY,dog]);
+ await p.ctx.HeldVideos.load();
+ assert.deepEqual(chips(p.box.innerHTML)[1],['mum',true,true,'']);assert.match(p.box.innerHTML,/Waits for two names/);
+ await press(p.box,{videoName:'dog'});assert.match(p.drawn[ID],/Waits for two names/,'a pet is not the second person');
+ await press(p.box,{videoName:'lia'});assert.doesNotMatch(p.drawn[ID],/Waits for two names/);
+ await press(p.box,{videoAllow:''});assert.deepEqual(p.sent[0][1].members.join(),'dog,lia');
+});
+test('a large family shows relatives and friends after one more press',async()=>{
+ const many=Array.from({length:14},(_,n)=>({id:'m'+n,pet:false,close:n<3})),p=family(page('en',[held({private:false,found:[],who:who({suggested:['m9']})})]),many);
+ await p.ctx.HeldVideos.load();
+ assert.deepEqual(chips(p.box.innerHTML).map(row=>row[0]),['m0','m1','m2','m9']);
+ await press(p.box,{videoEverybody:''});assert.equal(chips(p.drawn[ID]).length,14);assert.doesNotMatch(p.drawn[ID],/data-video-everybody/);
+});
+test('a video that is read while the page is open changes only the names on its card',async()=>{
+ const video=held({private:false,found:[],unnamed:true,who:who({state:'looking'})}),p=family(page('en',[video]));
+ await p.ctx.HeldVideos.load();const before=p.box.innerHTML;assert.equal(p.timers.length,1);
+ p.answer={...p.answer,videos:[{...video,who:who({faces:1,suggested:['mum']})}]};p.ctx.api=async path=>{p.asked.push(path);return p.answer};
+ await p.timers[0]();
+ assert.equal(p.box.innerHTML,before,'the player is not drawn again');assert.match(p.drawn[ID],/1 face to name/);assert.equal(chips(p.drawn[ID])[1][1],true);
+ assert.equal(p.timers.length,1,'nothing is left to wait for');
 });
 test('an error in the middle of "add all" leaves the rest and says so',async()=>{
  const p=page('en',['b','c'].map(id=>held({id:id.repeat(32),private:false,found:[],unnamed:true})));await p.ctx.HeldVideos.load();

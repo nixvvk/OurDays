@@ -1,7 +1,7 @@
 // Private video tracks in People. The photo queue owns its own requests and state.
 globalThis.VideoPeople=(()=>{
  const path='/api/admin/people/videos';
- let revision=0,view='todo',last=null;       // last: the face of the last answer and its name before, for Undo
+ let revision=0,view='todo',only='',last=null;       // last: the face of the last answer and its name before, for Undo; only: one video, from its card in "Videos to check"
  const panel=()=>$('#video-people');
  function clear(){
   revision++;
@@ -78,7 +78,8 @@ globalThis.VideoPeople=(()=>{
    ${cards.length?`<p>${about[view]}</p><div class="admin-grid held-video-grid">${cards.join('')}</div>`:`<p>${empty[view]}</p>${view==='todo'?'<p><a href="#admin-held">Відкрити «Відео для перевірки»</a></p>':''}`}
    ${d.offset?'<button type="button" data-choice="previous">Назад</button>':''}
    ${end<d.total?'<button type="button" data-choice="next">Далі</button>':''}`;
-  box.innerHTML=`<h3>Обличчя у відео</h3>${results?
+  const one=only&&!results?'<p>Лише обличчя з одного відео. <button type="button" class="text-button" data-choice="every">Показати всі відео</button> · <a href="#admin-held">Назад до відео для перевірки</a></p>':'';
+  box.innerHTML=`<h3>Обличчя у відео</h3>${one}${results?
    '<p>Альбом зможе сам називати людину у відео, коли ви перевірите його відповіді щодо неї. Цей тест точності починається, коли ім’я є у двох відео й набралося досить нових відео зі схожою людиною. До того називайте обличчя в розділі «Навчити».</p>'+
     d.checks.map(row=>check(row,row.member===member?d.question:null)).join(''):teach}`;
  }
@@ -94,14 +95,17 @@ globalThis.VideoPeople=(()=>{
   if(tabs&&host)results&&!standalone?host.after(box):host.before(box);
   const current=revision;
   last=null;
-  let offset=0,busy=false,faces=[];
+  const address=globalThis.location?.search;
+  only=results||!address?'':new URLSearchParams(address).get('video')||'';
+  if(only)view='todo';
+  let offset=0,busy=false,faces=[],counts=null;
   async function load(body,done){
    if(busy)return;
    busy=true;
    box.setAttribute('aria-busy','true');
    try{
-    const d=await api(path,results?{...body,results:true}:{...body,view},tabSignal());
-    if(current===revision){offset=d.offset;faces=d.faces||[];last=done||null;if(d.paused?.length)toast('Ім’я знято. Автоназивання для цієї людини призупинено.');render(box,d,results,body?.member);
+    const d=await api(path,results?{...body,results:true}:{...body,view,...(only?{only}:{})},tabSignal());
+    if(current===revision){offset=d.offset;faces=d.faces||[];counts=d.counts;last=done||null;if(d.paused?.length)toast('Ім’я знято. Автоназивання для цієї людини призупинено.');render(box,d,results,body?.member);
      if(standalone&&!box.hidden)box.insertAdjacentHTML('afterbegin','<button type="button" data-choice="switch">'+(results?'Навчити':'Результати')+'</button>')}
    }catch(error){
     if(current===revision&&!isAbortError(error)&&error.status!==404)toast(error.message);
@@ -124,6 +128,7 @@ globalThis.VideoPeople=(()=>{
    const item=b.closest('[data-face]'),face=Number(item?.dataset.face);
    const member=b.closest('[data-member]')?.dataset.member;
    const action=b.dataset.choice;
+   if(action==='every'){only='';return load({action:'list',offset:0})}
    if(b.dataset.view){view=b.dataset.view;return load({action:'list',offset:0})}
    if(action==='switch')return open(!results,true);
    if(action==='previous'||action==='next'){
@@ -156,6 +161,8 @@ globalThis.VideoPeople=(()=>{
    return load({action:action==='resume'?'list':action,member,on:b.dataset.on==='true',offset});
   };
   await load();
+  // Every face of this video has its answer: show the names, to be corrected.
+  if(only&&current===revision&&counts&&!counts.todo&&counts.named){view='named';await load()}
  }
  // For the task "People" on the Overview.
  const waits=inbox=>inbox?.videoFaces>0?`Обличчя у відео · ${inbox.videoFaces.toLocaleString(Locale.locale)}`:'';

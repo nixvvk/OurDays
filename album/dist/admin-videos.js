@@ -1,10 +1,13 @@
 // Sort imports: the videos that wait for an administrator. One that the check of its pictures holds shows why and at which
 // times, plays from just before such a time, and is allowed or set aside. Those that only have no names can be added together.
 // Those whose import asked for two family members are only counted, until somebody asks to see them (`two`).
+// Each card names the people in the video, with or without a found face, and says how far the search for faces is.
 // Loaded before admin.js, whose $, api, esc, fmt, senderLabel, toast, askAdmin and heldRun it uses once the page runs.
 const HeldVideos=(()=>{
- const FIRST=6,LEAD=2;
+ const FIRST=6,LEAD=2,NAMES=12,AGAIN=20000;
  let list=null,offset=0,asked=0,two=false,together=[];      // the steps of the last "Add all", so that one Undo takes all of them back
+ const chosen=new Map();                                   // {video: Set of ids} for the cards on which somebody changed the names
+ let looking=0;                                           // the timer that asks whether the faces have been read
  const box=()=>$('#held-videos');
  const clock=at=>{const s=Math.floor(at),two=n=>String(n).padStart(2,'0');return (s>=3600?Math.floor(s/3600)+':'+two(Math.floor(s/60)%60):Math.floor(s/60))+':'+two(s%60)};
  const reasons={private:'May be private',document:'Looks like a document',screenshot:'Looks like a screenshot',unavailable:'Could not be checked'};
@@ -22,26 +25,53 @@ const HeldVideos=(()=>{
   return rows.length?`<small>Times to look at. Open one to see the picture and play from just before it.</small><ul class="held-moments">${rows.join('')}</ul>${
    rows.length>FIRST?`<button type="button" class="text-button" data-video-more>Show all times (${rows.length})</button>`:''}<img data-video-picture hidden alt="The picture at this time">`:'';
  }
+ const known=video=>video.who||{state:'',faces:0,aside:0,named:[],automatic:[],suggested:[]};
+ // Whom "Add to album" names: the suggestions, until somebody changes them. A name that is sure needs no choice.
+ const names=video=>{const who=known(video),sure=[...who.named,...who.automatic];return [...(chosen.get(video.id)||who.suggested)].filter(id=>!sure.includes(id))};
+ // "Add all" adds without names, so it leaves out a card on which somebody chose a name.
+ const plain=video=>video.unnamed&&!(chosen.has(video.id)&&names(video).length);
+ function search(video){
+  const {state,faces,aside,named,automatic}=known(video);
+  if(state==='looking')return 'Looking for faces, not ready yet';
+  if(state==='off')return 'Face recognition is not set up, so the album does not look for faces.';
+  if(state==='failed')return 'The album could not look for faces in this video.';
+  if(state!=='read')return '';
+  if(faces)return `<a href="?people=1&amp;video=${esc(video.id)}">${faces===1?'1 face to name':`Faces to name: ${faces}`}</a>`;
+  if(named.length||automatic.length)return `<a href="?people=1&amp;video=${esc(video.id)}">Check the names of the faces</a>`;
+  return aside?'Only people outside the family':'No face found';
+ }
+ function people(video){
+  const who=known(video),picked=names(video),all=list.members||[],sure=id=>who.named.includes(id)||who.automatic.includes(id),state=search(video);
+  const note=id=>who.automatic.includes(id)?' · '+'named by the album':!sure(id)&&who.suggested.includes(id)?' · '+'suggested name':'';
+  // A large family: relatives and friends come after one more press, but nobody who is already chosen.
+  const near=all.length>NAMES&&!video.everybody?all.filter(m=>m.close||sure(m.id)||picked.includes(m.id)||who.suggested.includes(m.id)):all;
+  const buttons=near.map(m=>`<button type="button" class="held-name" data-video-name="${esc(m.id)}" aria-pressed="${sure(m.id)||picked.includes(m.id)}" ${sure(m.id)?'disabled':''}>${esc(Locale.member(m.id))}${note(m.id)}</button>`).join('');
+  const two=new Set([...who.named,...picked].filter(id=>!(all.find(m=>m.id===id)||{}).pet)).size>1;
+  return `<div class="held-people" data-video-people>${video.few&&!two?'<strong>Waits for two names. If you add it with fewer, this rule is not checked.</strong>':video.unnamed&&!picked.length?'<strong>Nobody is named in this video yet</strong>':''}${
+   state?`<small>${state}</small>`:''}${all.length?`<div role="group" aria-label="Who is in this video?"><small>Who is in this video?</small>${buttons}${near.length<all.length?`<button type="button" class="text-button" data-video-everybody>More names</button>`:''}</div>`:''}</div>`;
+ }
  function card(video){
+  const held=video.private||video.document||video.likeHidden;
   return `<article class="admin-photo held-video" data-video="${esc(video.id)}">
    <video controls playsinline preload="none" poster="${esc(video.preview)}" src="${esc(video.play)}"></video>
    <div class="admin-photo-body"><small>${esc(fmt(video.date))||'No capture date'} · ${clock(video.seconds)}</small>
    <small class="held-sender">${esc(senderLabel(video.sender))}</small>
-   ${video.likeHidden?'<strong class="paper-alert">Looks the same as a hidden video</strong>':''}${video.document?'<strong class="paper-alert">May show a document or a screen</strong>':''}${video.private?'<strong class="paper-alert">May be private</strong>':''}${video.few?'<strong>Waits for two names. If you allow it, this rule is not checked.</strong>':video.unnamed?'<strong>Nobody is named in this video yet</strong>':''}
+   ${video.likeHidden?'<strong class="paper-alert">Looks the same as a hidden video</strong>':''}${video.document?'<strong class="paper-alert">May show a document or a screen</strong>':''}${video.private?'<strong class="paper-alert">May be private</strong>':''}
    ${moments(video)}
+   ${people(video)}
    ${video.date?'':'<label>Day when it was made<input type="date" data-video-date></label>'}
    ${video.private?'<label class="held-video-check"><input type="checkbox" data-video-checked><span>I watched the video. The family may see all of it.</span></label>':''}
-   <button type="button" class="admin-restore" data-video-allow>Allow this video</button><button type="button" class="admin-delete" data-video-dismiss>Set aside</button></div></article>`;
+   <button type="button" class="admin-restore" data-video-allow>${held?'Allow this video':'Add to album'}</button><button type="button" class="admin-delete" data-video-dismiss>Set aside</button></div></article>`;
  }
  function draw(){
-  const node=box(),{total,page,videos,last,few=0}=list,unnamed=videos.filter(video=>video.unnamed&&!video.few).length,pairs=videos.filter(video=>video.unnamed&&video.few).length,all=total+(two?few:0);
+  const node=box(),{total,page,videos,last,few=0}=list,unnamed=videos.filter(video=>plain(video)&&!video.few).length,pairs=videos.filter(video=>plain(video)&&video.few).length,all=total+(two?few:0);
   node.hidden=!total&&!last&&!few;
   if(node.hidden)return node.replaceChildren();
   $('#admin-held').hidden=false;           // renderHeld hides it when no photo waits
   const pages=all>page?`<p class="held-pages"><button type="button" class="text-button" data-video-page="${offset-page}" ${offset?'':'disabled'}>Previous videos</button> ${offset+1}–${offset+videos.length} of ${all} <button type="button" class="text-button" data-video-page="${offset+page}" ${offset+page<all?'':'disabled'}>More videos</button></p>`:'';
   node.innerHTML=`<h3>Videos to check (${total})</h3><p class="muted">The album checks pictures of each video, not its sound. Watch a video before you allow it. The files of a video that you set aside are deleted after 30 days. Until then you can undo the step.</p>${
    last?`<p><small>${last.allowed?'Last step: allowed.':'Last step: set aside.'}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">${steps(last.step).length>1?`Undo all (${together.length})`:'Undo'}</button></p>`:''}${
-   unnamed?`<p>In some videos nobody is named yet. The checks of their pictures found nothing. You can add them without names, or name people first in <a href="?people=1">Faces in videos</a>.</p><p><button type="button" class="primary" data-video-all>Add videos without names (${unnamed})</button></p>`:''}${
+   unnamed?`<p>In some videos nobody is named yet. The checks of their pictures found nothing. Choose who is in a video on its card, or add these without names. You can also name the faces first in <a href="?people=1">Faces in videos</a>.</p><p><button type="button" class="primary" data-video-all>Add videos without names (${unnamed})</button></p>`:''}${
    few?`<p>Videos that wait until two family members are named in them: ${few}. Their import asked for this. ${two?'They come after all others. You can add them, but then the album does not check the rule of two for them.':'Name them in People & pets, under “Faces in videos”.'}</p><p>${pairs?`<button type="button" class="held-pairs" data-video-pairs>Add those on this page that wait for two names (${pairs})</button> `:''}<button type="button" class="text-button" data-video-two>${two?'Do not show them':'Show them'}</button></p>`:''}
    <div class="admin-grid held-video-grid">${videos.map(card).join('')}</div>${pages}`;
  }
@@ -53,6 +83,37 @@ const HeldVideos=(()=>{
   if(turn!==asked)return;
   list=answer;offset=answer.offset;if(!answer.few)two=false;draw();
   box().onclick=click;
+  wait();
+ }
+ // While the album looks for faces, ask again now and then. Only the names on a card change, so a video goes on playing.
+ function wait(){
+  clearTimeout(looking);
+  if(!list.videos.some(video=>known(video).state==='looking'))return;
+  looking=setTimeout(async()=>{
+   const node=box(),turn=asked;
+   if(!node?.isConnected||node.hidden)return;
+   if(!document.hidden&&node.offsetParent)try{
+    const answer=await api('/api/admin/videos/held?offset='+offset+(two?'&few=1':''));
+    if(turn!==asked)return;
+    for(const video of list.videos){
+     const now=answer.videos.find(other=>other.id===video.id);
+     if(now&&JSON.stringify(now.who)!==JSON.stringify(video.who)){video.who=now.who;video.unnamed=now.unnamed;again(video)}
+    }
+   }catch{}
+   if(turn===asked)wait();
+  },AGAIN);
+ }
+ // Draw the names of one card again, and how many videos have none.
+ function again(video){
+  const node=[...box().querySelectorAll('[data-video]')].find(article=>article.dataset.video===video.id)?.querySelector('[data-video-people]');
+  if(!node)return;
+  const at=node.contains(document.activeElement)?document.activeElement.dataset.videoName:'';
+  node.outerHTML=people(video);
+  if(at)[...box().querySelectorAll('[data-video-name]')].find(button=>button.dataset.videoName===at&&button.closest('[data-video]').dataset.video===video.id)?.focus();
+  for(const [key,few,text] of [['[data-video-all]',false,n=>`Add videos without names (${n})`],['[data-video-pairs]',true,n=>`Add those on this page that wait for two names (${n})`]]){
+   const button=box().querySelector(key),count=list.videos.filter(other=>plain(other)&&Boolean(other.few)===few).length;
+   if(button){button.textContent=text(count);button.disabled=!count}
+  }
  }
  async function open(article,video,n){
   const item=video.found[n],image=article.querySelector('[data-video-picture]'),player=article.querySelector('video');
@@ -70,8 +131,10 @@ const HeldVideos=(()=>{
    if(video.private&&!checked)return toast('Watch the video and tick the box first.');
    if(!video.date&&!date)return toast('Enter the day when this video was made.');
   }
+  const members=action==='allow'?names(video):[];
   await heldRun(async()=>{
-   await api('/api/admin/videos/decide',{video:video.id,action,...(action==='allow'?{privacyChecked:checked,...(date?{date}:{})}:{})});
+   await api('/api/admin/videos/decide',{video:video.id,action,...(action==='allow'?{privacyChecked:checked,...(date?{date}:{}),...(members.length?{members}:{})}:{})});
+   chosen.delete(video.id);
    toast(action==='allow'?'Allowed. The album adds the video with its import.':'Set aside. It stays out of the album, and its files are deleted after 30 days.');
    await load();
   });
@@ -91,12 +154,19 @@ const HeldVideos=(()=>{
   if(pairs||data.videoAll!==undefined)return heldRun(async()=>{
    together=[];
    // One after another: each is a decision of its own, and one that fails leaves the rest waiting.
-   try{for(const {id} of list.videos.filter(video=>video.unnamed&&Boolean(video.few)===pairs))together.push((await api('/api/admin/videos/decide',{video:id,action:'allow'})).batch);toast('Added. The videos appear in their events in a moment.')}
+   try{for(const {id} of list.videos.filter(video=>plain(video)&&Boolean(video.few)===pairs))together.push((await api('/api/admin/videos/decide',{video:id,action:'allow'})).batch);toast('Added. The videos appear in their events in a moment.')}
    finally{await load()}
   });
   if(data.videoPage!==undefined)return heldRun(async()=>{offset=Number(data.videoPage);await load();box().scrollIntoView({block:'start'})});
   const article=button.closest('[data-video]'),video=list.videos.find(v=>v.id===article?.dataset.video);
   if(!video)return;
+  if(data.videoName!==undefined){
+   const now=new Set(names(video));
+   if(!now.delete(data.videoName))now.add(data.videoName);
+   chosen.set(video.id,now);
+   return again(video);
+  }
+  if(data.videoEverybody!==undefined){video.everybody=true;return again(video)}
   if(data.videoFrame!==undefined)return open(article,video,Number(data.videoFrame));
   if(data.videoMore!==undefined){for(const row of article.querySelectorAll('.held-moments li'))row.hidden=false;button.hidden=true;return}
   if(data.videoAllow!==undefined)return decide(article,video,'allow');
@@ -106,7 +176,7 @@ const HeldVideos=(()=>{
 })();
 // A video among the results of a person, with its label already escaped. It plays there and loads nothing before that.
 function videoResult(p,label){
- return `<video class="result-photo" controls playsinline preload="none" poster="${esc(p.thumb)}" src="${esc(p.play)}" aria-label="${'Video'}, ${AlbumVideo.spoken(p.seconds)}, ${label}"></video><small>${'Video'} ${AlbumVideo.clock(p.seconds)} · ${label}</small>${p.fixIn==='videos'?`<small>${'Correct this name under Teach → Faces in videos.'}</small>`:''}`;
+ return `<video class="result-photo" controls playsinline preload="none" poster="${esc(p.thumb)}" src="${esc(p.play)}" aria-label="${'Video'}, ${AlbumVideo.spoken(p.seconds)}, ${label}"></video><small>${'Video'} ${AlbumVideo.clock(p.seconds)} · ${label}</small>${p.fixIn==='videos'?`<small>${'Correct this name under Teach → Faces in videos.'}</small>`:p.fixIn==='card'?`<small>${'You chose this name in “Videos to check”.'}</small>`:''}`;
 }
 // Hidden photos: one hidden photo or video, how many there are, and how the album asks before it returns or deletes a video.
 const hiddenWords=events=>{const all=events.flatMap(e=>e.photos),videos=all.filter(p=>p.play).length;return AdminCounts.words(all.length-videos,videos)};

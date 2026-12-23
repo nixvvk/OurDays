@@ -1787,8 +1787,25 @@ Correct this name under Teach → Faces in videos.	Виправте це ім’
 Add those on this page that wait for two names (	Додати ті на цій сторінці, що чекають на двох (
 Show them	Показати їх
 Do not show them	Не показувати їх
-Waits for two names. If you allow it, this rule is not checked.	Чекає на двох членів родини. Якщо дозволити, це правило не перевіряється.
-In some videos nobody is named yet. The checks of their pictures found nothing. You can add them without names, or name people first in 	На деяких відео ще нікого не названо. Перевірка їхніх кадрів нічого не знайшла. Їх можна додати без імен або спершу назвати людей у розділі 
+Waits for two names. If you add it with fewer, this rule is not checked.	Чекає на двох членів родини. Якщо додати з меншою кількістю імен, це правило не перевіряється.
+In some videos nobody is named yet. The checks of their pictures found nothing. Choose who is in a video on its card, or add these without names. You can also name the faces first in 	На деяких відео ще нікого не названо. Перевірка їхніх кадрів нічого не знайшла. Виберіть людей на картці відео або додайте ці відео без імен. Спершу можна також назвати обличчя в розділі 
+Looking for faces, not ready yet	Шукаємо обличчя, ще не готово
+Face recognition is not set up, so the album does not look for faces.	Розпізнавання облич не налаштовано, тому альбом не шукає облич.
+The album could not look for faces in this video.	Альбому не вдалося пошукати обличчя в цьому відео.
+1 face to name	1 обличчя без імені
+Faces to name: 	Облич без імені: 
+Check the names of the faces	Перевірити імена облич
+Only people outside the family	Лише люди не з родини
+No face found	Облич не знайдено
+named by the album	назвав альбом
+suggested name	підказка
+Who is in this video?	Хто на цьому відео?
+More names	Більше імен
+Add to album	Додати до альбому
+You chose this name in “Videos to check”.	Це ім’я ви вибрали у «Відео для перевірки».
+Only the faces of one video. 	Лише обличчя з одного відео. 
+Show all videos	Показати всі відео
+Back to Videos to check	Назад до відео для перевірки
 Add videos without names (	Додати відео без імен (
 Steps undone. The videos wait again.	Кроки скасовано. Відео знову чекають.
 Added. The videos appear in their events in a moment.	Додано. Відео з’являться у своїх подіях за мить.
