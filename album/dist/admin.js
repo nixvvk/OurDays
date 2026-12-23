@@ -4393,7 +4393,7 @@ function drawOverview(library,inbox,groups,copy){
  }
 }
 const READY_ORDER=['signIn','secure','space','backupDisk','restoreCheck','waiting','originals','documents','privacy'];
-const READY_KNOWN=new Set([...READY_ORDER,'callers','archive','faces']);
+const READY_KNOWN=new Set([...READY_ORDER,'callers','archive','faces','videos']);
 const CONTAINER_DISK='In Docker the album cannot see which disk this folder is on. Make sure that it is not the disk of the album.';
 const READY_STATES=new Set(['done','needs','off','unknown']);
 function normalizeReady(payload){
@@ -4409,6 +4409,7 @@ function normalizeReady(payload){
   if(raw.id==='backupDisk'&&raw.container===true)item.container=true;
   if(raw.id==='backupDisk'&&Number.isInteger(raw.missingVideos)&&Number.isFinite(raw.missingSpace))Object.assign(item,{missingVideos:raw.missingVideos,missingSpace:raw.missingSpace});
   if(raw.id==='secure'&&state==='needs'&&typeof raw.expires==='string'&&Number.isFinite(Date.parse(raw.expires)))item.expires=raw.expires;
+  if(raw.id==='videos')Object.assign(item,VideoReady.facts(raw));
   if(raw.id==='restoreCheck'&&typeof raw.at==='string'&&raw.at.trim())item.at=raw.at.trim();
   byId.set(raw.id,item);
  }
@@ -4417,7 +4418,7 @@ function normalizeReady(payload){
  if(byId.has('callers'))list.splice(READY_ORDER.indexOf('secure')+1,0,byId.get('callers'));
  // Sent only when pictures of the first archive could not be read.
  if(byId.has('archive'))list.splice(list.findIndex(p=>p.id==='originals')+1,0,byId.get('archive'));
- if(byId.has('faces'))list.push(byId.get('faces'));
+ for(const id of ['faces','videos'])if(byId.has(id))list.push(byId.get(id));
  return list;
 }
 function readyInfo(point){
@@ -4437,7 +4438,7 @@ function readyInfo(point){
   privacy:{title:'Private content check',href:'#admin-training',action:'Open Training',done:'Active. Checks new uploads for private content.',needs:'Unavailable. Run setup_readers.py to repair the private content reader, then restart the album.',off:'Missing. Run setup_readers.py in the album environment and restart the album.',unknown:'Not verified yet. Run setup_readers.py or check uploads yourself until verified.'},
   faces:{title:'Face recognition',href:'#admin-training',action:'Open Training',done:'Active. Reads faces locally and suggests family members.',needs:'Unavailable. Run setup_readers.py to repair the face reader, then restart the album.',off:'Missing. Run setup_readers.py in the album environment and restart the album.',unknown:'Not verified yet. Check the face reader setup and restart the album.'}
  };
- return entries[point.id];
+ return point.id==='videos'?VideoReady.words(point):entries[point.id];
 }
 function drawReady(payload){
  const section=$('#care-ready'),list=$('#care-ready-list');
@@ -4465,12 +4466,13 @@ function drawReady(payload){
   badge.className='ready-badge';
   badge.textContent=badges[point.state];
   meta.append(badge);
-  if(point.state==='needs'&&info.href){
+  const off=point.state==='off'&&info.offHref;
+  if(off||point.state==='needs'&&info.href){
    const link=document.createElement('a');
    link.className='ready-link';
-   link.href=info.href;
-   link.textContent=info.action;
-   if(info.external){link.target='_blank';link.rel='noopener noreferrer'}
+   link.href=off||info.href;
+   link.textContent=off?info.offAction:info.action;
+   if(off||info.external){link.target='_blank';link.rel='noopener noreferrer'}
    meta.append(link);
   }
   li.append(text,meta);
