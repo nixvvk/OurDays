@@ -278,11 +278,14 @@ class ImageTests(unittest.TestCase):
         text = (REPO / "Dockerfile").read_text(encoding="utf-8")
         for expected in (
                 'org.opencontainers.image.source="https://github.com/nixvvk/OurDays"',
+                'org.opencontainers.image.documentation="https://github.com/nixvvk/OurDays/blob/main/THIRD-PARTY-NOTICES.md"',
                 'org.opencontainers.image.version="${VERSION}"',
                 'org.opencontainers.image.revision="${REVISION}"',
-                'org.opencontainers.image.licenses="MIT"',
         ):
             self.assertIn(expected, text)
+        self.assertNotIn('org.opencontainers.image.licenses=', text)
+        self.assertGreater(text.index("LABEL "), text.index("RUN pip install"),
+                           "labels belong at the end so version bumps reuse package layers")
 
     def test_compose_opens_the_album_to_this_computer_only_and_without_rights(self):
         lines = self.lines("compose.yaml")

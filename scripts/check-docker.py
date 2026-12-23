@@ -150,9 +150,11 @@ class Album:
                                body=None if payload is None else json.dumps(payload).encode())
             answer = connection.getresponse()
             body = answer.read()
-            given = answer.getheader("Set-Cookie")
-            if given and answer.status == 200:
-                self.cookie = given.split(";")[0]
+            given = answer.headers.get_all("Set-Cookie")
+            if given:                                    # keep every cookie by its name, as a browser does
+                jar = dict(part.split("=", 1) for part in (self.cookie or "").split("; ") if part)
+                jar.update(line.split(";")[0].split("=", 1) for line in given)
+                self.cookie = "; ".join(f"{name}={value}" for name, value in jar.items() if value)
             return answer.status, body
 
     def get(self, path, payload=None):
@@ -282,7 +284,7 @@ def same(before, after, when):
         expect(before[name] == after[name], f"{when}: \"{name}\" is not what it was before")
 
 
-def journey(work, name, port, old, linux, outside, made, image=None):
+def journey(work, name, port, old, linux, outside, made, image=None, keep_image=None):
     first = Album(work / "old home", name, port, (ROOT / "album/config/family.example.json").read_text(encoding="utf-8"), image=image)
     made.append(first)
     if image:
@@ -316,6 +318,8 @@ def journey(work, name, port, old, linux, outside, made, image=None):
         say(f"Version {version['version']}, database {version['schema']}: all photos are there, and the sign-in still works.")
         say("5. A backup with the new version")
         first.backup()
+        if keep_image:
+            run(["docker", "tag", first.image, keep_image])
     first.compose("down")
 
     say("6. The restore into a new, empty album")
@@ -359,9 +363,6 @@ def journey(work, name, port, old, linux, outside, made, image=None):
     os.environ["OURDAYS_PORT"] = str(second.port)
     second.start()
     second.healthy()
-    # Per-album admin cookies include the port, so moving to another port signs in there.
-    second.cookie = None
-    second.get("/api/admin/login", {"name": person, "password": password})
     same(facts, second.facts(), "On another port")
 
     if linux:
@@ -393,12 +394,15 @@ def main():
     parser.add_argument("--previous", metavar="REF", help="the version to update from (default: the newest release with an image, "
                                                           "otherwise the commit before)")
     parser.add_argument("--image", metavar="TAG", help="test an already-built local image tag directly without rebuilding")
+    parser.add_argument("--keep-image", metavar="TAG", help="tag the built HEAD image with TAG and keep it for inspection")
     parser.add_argument("--port", type=int, default=8770, help="only 8770 (the default) is without a file .env")
     parser.add_argument("--linux", action="store_true", help="also try compose.linux.yaml; only for Docker on a Linux computer")
     parser.add_argument("--outside", metavar="ADDRESS", help="with --linux: a public address of this computer, whose call must be refused")
     args = parser.parse_args()
     if args.outside and not args.linux:
         parser.error("--outside needs --linux")
+    if args.image and args.keep_image:
+        parser.error("--keep-image cannot be combined with --image")
     # The settings of a family's own .env must not reach this album.
     for name in [name for name in os.environ if name.startswith(("OURDAYS_", "COMPOSE_"))]:
         del os.environ[name]
@@ -413,7 +417,8 @@ def main():
     (ROOT / "build").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="check-docker-", dir=ROOT / "build", ignore_cleanup_errors=True) as folder:
         try:
-            journey(Path(folder), name, args.port, old, args.linux, args.outside, made, image=args.image)
+            journey(Path(folder), name, args.port, old, args.linux, args.outside, made, image=args.image,
+                    keep_image=args.keep_image)
         except (Failed, OSError, ValueError, KeyError, subprocess.SubprocessError, http.client.HTTPException) as error:
             for album in made:
                 with contextlib.suppress(Exception):

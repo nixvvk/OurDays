@@ -16,17 +16,19 @@ class InspectDockerImageTests(unittest.TestCase):
     def test_valid_labels_and_empty_model_contents_pass(self):
         labels = {
             "org.opencontainers.image.source": "https://github.com/nixvvk/OurDays",
+            "org.opencontainers.image.documentation": "https://github.com/nixvvk/OurDays/blob/main/THIRD-PARTY-NOTICES.md",
             "org.opencontainers.image.version": "v0.1.0-preview.5",
             "org.opencontainers.image.revision": "a" * 40,
-            "org.opencontainers.image.licenses": "MIT",
         }
         self.assertEqual(MOD.check_labels(labels, version="v0.1.0-preview.5", revision="a" * 40), [])
         self.assertEqual(MOD.check_contents({"forbiddenModules": [], "onnxFiles": [], "readersItems": []}), [])
 
     def test_missing_or_wrong_labels_and_bundled_models_fail(self):
-        errors = MOD.check_labels({"org.opencontainers.image.source": "https://example.invalid"},
-                                  version="v0.1.0-preview.5", revision="abc")
-        self.assertEqual(len(errors), 4)
+        errors = MOD.check_labels({
+            "org.opencontainers.image.source": "https://example.invalid",
+            "org.opencontainers.image.licenses": "MIT",
+        }, version="v0.1.0-preview.5", revision="abc")
+        self.assertEqual(len(errors), 5)
         content_errors = MOD.check_contents({
             "forbiddenModules": ["nudenet"],
             "onnxFiles": ["/opt/ourdays/320n.onnx"],
@@ -59,6 +61,17 @@ class InspectDockerImageTests(unittest.TestCase):
         self.assertIn("packages: write", publish_section)
         # Never publishes a :latest tag.
         self.assertNotIn(":latest", wf)
+        # Publish job uses no foreign actions, no QEMU, and no second docker build: it loads, pushes and joins the checked images.
+        for uses in re.findall(r"uses:\s*(\S+)", publish_section):
+            self.assertTrue(
+                uses.startswith("actions/") or re.search(r"@[0-9a-f]{40}$", uses),
+                f"unpinned third-party action in publish job: {uses}",
+            )
+        self.assertNotIn("qemu", publish_section.lower())
+        self.assertNotIn("docker build ", publish_section)
+        self.assertIn("docker load", publish_section)
+        self.assertIn("docker login ghcr.io", publish_section)
+        self.assertIn("docker buildx imagetools create", publish_section)
 
 
 if __name__ == "__main__":

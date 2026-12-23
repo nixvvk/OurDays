@@ -11,7 +11,7 @@ import zlib
 from pathlib import Path
 
 EXPECTED_SOURCE = "https://github.com/nixvvk/OurDays"
-EXPECTED_LICENSE = "MIT"
+EXPECTED_DOCUMENTATION = "https://github.com/nixvvk/OurDays/blob/main/THIRD-PARTY-NOTICES.md"
 FORBIDDEN_MODULES = ("nudenet", "onnxruntime", "numpy", "cv2", "tokenizers")
 
 # Runs inside the container with --network none to inspect contents and verify no models are bundled.
@@ -47,8 +47,16 @@ def check_labels(labels, *, version=None, revision=None):
     labels = labels or {}
     if labels.get("org.opencontainers.image.source") != EXPECTED_SOURCE:
         errors.append(f"source label is {labels.get('org.opencontainers.image.source')!r}, expected {EXPECTED_SOURCE!r}")
-    if labels.get("org.opencontainers.image.licenses") != EXPECTED_LICENSE:
-        errors.append(f"licenses label is {labels.get('org.opencontainers.image.licenses')!r}, expected {EXPECTED_LICENSE!r}")
+    if labels.get("org.opencontainers.image.documentation") != EXPECTED_DOCUMENTATION:
+        errors.append(
+            f"documentation label is {labels.get('org.opencontainers.image.documentation')!r}, "
+            f"expected {EXPECTED_DOCUMENTATION!r}"
+        )
+    if "org.opencontainers.image.licenses" in labels:
+        errors.append(
+            f"org.opencontainers.image.licenses should be omitted (got {labels['org.opencontainers.image.licenses']!r}); "
+            "the image carries mixed licences documented in THIRD-PARTY-NOTICES.md"
+        )
     if version is not None and labels.get("org.opencontainers.image.version") != version:
         errors.append(f"version label is {labels.get('org.opencontainers.image.version')!r}, expected {version!r}")
     elif not labels.get("org.opencontainers.image.version"):
@@ -133,9 +141,9 @@ def inspect_image(image, *, version=None, revision=None, out=None):
         f"Uncompressed size: {format_mib(unpacked_size)}",
         f"Compressed archive size (gzip): {format_mib(gz_size)}",
         f"Labels: source={labels.get('org.opencontainers.image.source')} "
+        f"documentation={labels.get('org.opencontainers.image.documentation')} "
         f"version={labels.get('org.opencontainers.image.version')} "
-        f"revision={labels.get('org.opencontainers.image.revision')} "
-        f"licenses={labels.get('org.opencontainers.image.licenses')}",
+        f"revision={labels.get('org.opencontainers.image.revision')}",
         f"Models bundled: none (0 ONNX files, 0 reader packages, /data/readers empty)",
         f"Debian packages: {len(inside['dpkg'])} total "
         + "(" + ", ".join(f"{k}={v}" for k, v in sorted(key_pkgs.items())) + ")",

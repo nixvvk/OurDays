@@ -1,7 +1,10 @@
-# Builds the Our Days multi-arch Docker image (amd64 and arm64) from a release tag,
-# verifies it with scripts/inspect-docker-image.py and scripts/check-docker.py, and lists its contents.
+# Builds the Our Days Docker image natively on amd64 and arm64 from a release tag,
+# verifies each image with scripts/inspect-docker-image.py and scripts/check-docker.py,
+# lists its contents, and saves the exact checked images as artifacts.
 # Starts by hand only (workflow_dispatch). Default is a dry run that pushes nothing.
-# Publishing requires explicit inputs and only the gated `publish` job receives `packages: write`.
+# Publishing requires explicit inputs, uses only the docker CLI (no second build, no QEMU,
+# no foreign actions), joins the two verified images into one multi-arch manifest, and is
+# the sole job that receives `packages: write`.
 name: Build Docker image
 
 on:
@@ -13,7 +16,7 @@ on:
         default: ''
         type: string
       publish:
-        description: 'Publish the verified image to GHCR (requires a release tag and confirm_publish=PUBLISH). Default is dry run.'
+        description: 'Publish the verified images to GHCR (requires a release tag and confirm_publish=PUBLISH). Default is dry run.'
         required: false
         default: false
         type: boolean
@@ -72,9 +75,11 @@ jobs:
           echo "IMAGE_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "IMAGE_REVISION=$REVISION" >> "$GITHUB_ENV"
           echo "IMAGE_CREATED=$CREATED" >> "$GITHUB_ENV"
-      - name: Build image with OCI labels
+      - name: Build single-arch image with OCI labels
         run: |
           docker build \
+            --provenance=false \
+            --sbom=false \
             --build-arg "VERSION=$IMAGE_VERSION" \
             --build-arg "REVISION=$IMAGE_REVISION" \
             --build-arg "CREATED=$IMAGE_CREATED" \
@@ -101,13 +106,22 @@ jobs:
         run: sudo ip address add 203.0.113.9/32 dev lo
       - name: Run check-docker.py against the built image
         run: python3 -B scripts/check-docker.py --image "ourdays-candidate:${{ matrix.computer }}" --linux --outside 203.0.113.9
+      - name: Save the verified image for optional publishing
+        run: docker save -o "image-${{ matrix.computer }}.tar" "ourdays-candidate:${{ matrix.computer }}"
+      - name: Upload verified image archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: docker-image-${{ matrix.computer }}
+          path: image-${{ matrix.computer }}.tar
+          if-no-files-found: error
+          retention-days: 1
 
   publish:
-    name: Publish multi-arch image to GHCR
+    name: Publish verified multi-arch image to GHCR
     needs: [build-and-check]
     if: ${{ inputs.publish == true && inputs.confirm_publish == 'PUBLISH' && inputs.tag != '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
@@ -130,24 +144,52 @@ jobs:
             echo "Tag $TAG does not match ALBUM_VERSION ($ALBUM_VER)" >&2
             exit 1
           fi
-          echo "IMAGE_REVISION=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-          echo "IMAGE_CREATED=$(git show -s --format=%cI HEAD)" >> "$GITHUB_ENV"
           echo "IMAGE_REPO=$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - name: Download verified amd64 image
+        uses: actions/download-artifact@v7
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push multi-arch image for release tag only
-        uses: docker/build-push-action@v6
+          name: docker-image-amd64
+          path: verified-images/amd64
+      - name: Download verified arm64 image
+        uses: actions/download-artifact@v7
         with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ghcr.io/${{ env.IMAGE_REPO }}:${{ inputs.tag }}
-          build-args: |
-            VERSION=${{ inputs.tag }}
-            REVISION=${{ env.IMAGE_REVISION }}
-            CREATED=${{ env.IMAGE_CREATED }}
+          name: docker-image-arm64
+          path: verified-images/arm64
+      - name: Load, push and join verified images into one multi-arch manifest
+        env:
+          TAG: ${{ inputs.tag }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          REPO_REF="ghcr.io/${IMAGE_REPO}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+
+          docker load -i verified-images/amd64/image-amd64.tar
+          docker tag ourdays-candidate:amd64 "${REPO_REF}:${TAG}-amd64"
+          docker push "${REPO_REF}:${TAG}-amd64"
+          AMD64_DIGEST="sha256:$(docker buildx imagetools inspect --raw "${REPO_REF}:${TAG}-amd64" | sha256sum | awk '{print $1}')"
+
+          docker load -i verified-images/arm64/image-arm64.tar
+          docker tag ourdays-candidate:arm64 "${REPO_REF}:${TAG}-arm64"
+          docker push "${REPO_REF}:${TAG}-arm64"
+          ARM64_DIGEST="sha256:$(docker buildx imagetools inspect --raw "${REPO_REF}:${TAG}-arm64" | sha256sum | awk '{print $1}')"
+
+          docker buildx imagetools create \
+            -t "${REPO_REF}:${TAG}" \
+            "${REPO_REF}@${AMD64_DIGEST}" \
+            "${REPO_REF}@${ARM64_DIGEST}"
+
+          INDEX_DIGEST="sha256:$(docker buildx imagetools inspect --raw "${REPO_REF}:${TAG}" | sha256sum | awk '{print $1}')"
+          docker buildx imagetools inspect "${REPO_REF}:${TAG}"
+
+          {
+            echo "### Published Our Days Docker image"
+            echo ""
+            echo "| Target | Reference | Digest |"
+            echo "| --- | --- | --- |"
+            echo "| multi-arch | \`${REPO_REF}:${TAG}\` | \`${INDEX_DIGEST}\` |"
+            echo "| linux/amd64 | \`${REPO_REF}:${TAG}-amd64\` | \`${AMD64_DIGEST}\` |"
+            echo "| linux/arm64 | \`${REPO_REF}:${TAG}-arm64\` | \`${ARM64_DIGEST}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
