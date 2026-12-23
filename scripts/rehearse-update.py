@@ -289,7 +289,7 @@ class AlbumClient:
             for ev in sorted(events, key=lambda e: e['id'])
         ]
         favs = self.json('/api/favourites')
-        hidden = self.json('/api/admin/hidden')
+        hidden = self.json('/api/admin/hidden')['years']
         return {
             'totalPhotos': lib['totalPhotos'],
             'totalEvents': lib['totalEvents'],
