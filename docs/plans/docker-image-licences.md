@@ -4,7 +4,7 @@ summary: Decision page before publishing ready Our Days Docker images. Lists wha
 type: overview
 audience: [developer, agent]
 sources: [Dockerfile, THIRD-PARTY-NOTICES.md, scripts/home_service/requirements.lock, scripts/collect-image-sources.py, .github/workflows/docker.yml, .github/workflows/docker-image.yml]
-verified: 09458bd
+verified: 81add6a
 ---
 
 # Ready Docker image: licences and source code
