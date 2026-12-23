@@ -88,3 +88,53 @@ func checkDatedLeftOut() {
     policy.startDate = day
     precondition(policy.plan(many).dated.withoutFaces == 30 && policy.plan(many).dated.examples.count == 12)
 }
+
+/// The tick for photos without a name: only from Apple Photos, only from a first day on, and never instead of a rule.
+func checkNameless() {
+    let day = Date(timeIntervalSince1970: 1_700_000_000)
+    let people = [Person(id: "a", name: "A"), Person(id: "b", name: "B"), Person(id: "dog", name: "Dog", pet: true),
+                  Person(id: "group", name: "Unnamed group", unnamed: true), Person(id: "out", name: "Unnamed group", unnamed: true)]
+    func shot(_ id: String, _ cards: Set<String>, nameless: Bool, after seconds: Double = 60, change: (inout Shot) -> Void = { _ in }) -> Shot {
+        var shot = Shot(id: id, cards: cards)
+        shot.date = day.addingTimeInterval(seconds)
+        shot.revision = shot.date
+        shot.nameless = nameless
+        change(&shot)
+        return shot
+    }
+    let shots = [shot("nobody", [], nameless: true), shot("group", ["group"], nameless: true), shot("friend", ["b"], nameless: false),
+                 shot("family", ["a"], nameless: false), shot("old", [], nameless: true, after: -60), shot("out", ["out"], nameless: true),
+                 shot("dog", ["dog"], nameless: false) { $0.petCards = ["dog"] }, shot("screen", [], nameless: true) { $0.screenshot = true },
+                 shot("hidden", [], nameless: true) { $0.hidden = true }, shot("undated", [], nameless: true) { $0.date = nil }]
+    let library = Catalog(people: people, shots: shots)
+    var policy = Policy()
+    policy.rules = ["a": .include, "out": .exclude]
+    policy.startDate = day
+    func ready() -> [String] { policy.plan(library).ready.map(\.id) }
+    precondition(ready() == ["family"] && policy.plan(library).nameless.count == 2, "Off until the person asks for it")
+    policy.includeUnlabelled = true
+    precondition(ready() == ["nobody", "group", "family"])
+    let plan = policy.plan(library)
+    precondition(plan.nameless.count == 2 && plan.nameless.examples.map(\.id) == ["nobody", "group"])
+    precondition(plan.dated.withoutFaces == 0 && plan.dated.tooFew == 1 && plan[.blocked] == 1)
+    precondition(plan.ready.map(policy.recognizeOnAlbum) == [true, true, false])
+    // Somebody chose this group and linked it: it goes with its member and not as unknown.
+    policy.rules["group"] = .include
+    precondition(!policy.recognizeOnAlbum(shots[1]) && ready().contains("group"))
+    policy.rules["group"] = nil
+    policy.minimum = 2
+    precondition(ready().isEmpty, "The album has to promise the minimum")
+    policy.albumEnforcesMinimum = true
+    precondition(ready() == ["nobody", "group"])
+    policy.minimum = 1
+    policy.startDate = nil
+    precondition(ready() == ["family"], "Never the whole library")
+    policy.endDate = day.addingTimeInterval(86_400)
+    precondition(!ready().contains("nobody"))
+    // Names that came later are another question.
+    var history = History()
+    history.record(shots[3], as: .confirmed)
+    policy.endDate = nil
+    policy.startDate = day.addingTimeInterval(86_400)
+    precondition(history.latePhotos(in: shots.filter { $0.id != "family" }, before: policy.startDate!, policy: policy, now: day.addingTimeInterval(172_800)) == nil)
+}

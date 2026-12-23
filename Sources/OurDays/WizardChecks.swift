@@ -15,6 +15,7 @@ struct WizardChecks {
         try firstImport(base)
         try Wizard.checkImportDates(base)
         try checkUnlabelled(base)
+        try await checkNamelessChoice(base)
         await checkPeopleReview(base)
         let store = try HistoryFile(package: input, root: base, takeout: true)
         let history = try store.load()

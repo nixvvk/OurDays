@@ -36,6 +36,8 @@ public struct Shot: Equatable, Sendable {
     public var width = 0
     public var height = 0
     public var unnamed = false
+    /// From Apple Photos, and nobody in it has a name there.
+    public var nameless = false
     public var hidden = false
     public var archived = false
     public var screenshot = false
@@ -191,8 +193,8 @@ public struct Policy: Codable, Sendable, Equatable {
         includeUnlabelled == true && (minimum == 1 || (minimum == 2 && albumEnforcesMinimum == true))
     }
     public func recognizeOnAlbum(_ shot: Shot) -> Bool {
-        allowsRecognition && shot.fileSource && shot.cards.isEmpty
-            && shot.petCards.isEmpty && !hasPet(shot)
+        guard allowsRecognition else { return false }
+        return namelessInDays(shot) || shot.fileSource && shot.cards.isEmpty && shot.petCards.isEmpty && !hasPet(shot)
     }
     public var indexAvailable = true
     public var favoritesOnly = false
@@ -220,7 +222,7 @@ public struct Policy: Codable, Sendable, Equatable {
         return [.exclude, .neutral, .withOthers, .include].first(where: choices.contains) ?? own
     }
 
-    private func hasPet(_ shot: Shot) -> Bool {
+    func hasPet(_ shot: Shot) -> Bool {
         if !shot.petCards.isEmpty {
             return includePets && shot.petCards.contains { effectiveRule($0).selected }
         }
@@ -290,7 +292,9 @@ public struct Policy: Codable, Sendable, Equatable {
             let reason = checked.evaluate(item)
             if checked.scansPets && checked.needsPetCheck(item) { result.petCandidates += 1 }
             result.counts[reason, default: 0] += 1
-            if reason == .noMatch, checked.passesButPeople(item) { result.dated.add(item, unnamed: unnamedCards) }
+            let left = reason == .noMatch && checked.passesButPeople(item)
+            if left { result.dated.add(item, unnamed: unnamedCards) }
+            if (left || reason == .ready) && checked.namelessInDays(item) { result.nameless.add(item) }
             if reason == .onlyAlone {
                 let position = Int.random(in: 0..<result.counts[reason, default: 1])
                 if result.alone.count < 12 { result.alone.append(item) }
@@ -312,6 +316,7 @@ public struct Plan: Sendable {
     public var ready = [Shot]()
     public var alone = [Shot]()
     public var dated = DatedLeftOut()
+    public var nameless = NamelessShots()
     public var pets = 0
     public var petReviews = 0
     public var petCandidates = 0

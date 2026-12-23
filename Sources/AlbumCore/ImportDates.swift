@@ -54,7 +54,24 @@ public struct DatedLeftOut: Sendable {
     }
 }
 
+/// Photos of the chosen days in which nobody has a name in Photos. The album can look for the family in them.
+public struct NamelessShots: Sendable {
+    public private(set) var count = 0
+    public private(set) var examples = [Shot]()
+
+    mutating func add(_ shot: Shot) {
+        count += 1
+        if examples.count < 12 { examples.append(shot) }
+    }
+}
+
 extension Policy {
+    /// Only from a first day on: a whole library without names would be receipts, landscapes and other people's children.
+    /// A photo in which the person chose somebody, or a pet, goes the usual way.
+    func namelessInDays(_ shot: Shot) -> Bool {
+        shot.nameless && startDate != nil && selectedCards(in: shot).isEmpty && !hasPet(shot)
+    }
+
     /// Everything but the people is right, and the person chose the days.
     func passesButPeople(_ shot: Shot) -> Bool {
         (startDate != nil || endDate != nil) && includesDate(shot.date) && permitsSource(shot)

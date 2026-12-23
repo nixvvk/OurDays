@@ -506,7 +506,7 @@ struct WizardView: View {
                 Text(previewText("If off, any unavailable images are skipped and counted.", "Якщо вимкнено, недоступні фото буде пропущено й пораховано.")).foregroundStyle(muted)
             }
             if !model.demo { Divider(); AlbumConnection(model: model) }
-            if model.acceptsUnlabelled, let album = model.album, album.unlabelledImport == true, album.faceReader != true {
+            if model.acceptsUnlabelled || model.sendsNameless, let album = model.album, album.unlabelledImport == true, album.faceReader != true {
                 note(previewText("Automatic face checks are unavailable. Photos without names will wait for you in Sort imports.",
                                  "Автоматична перевірка облич недоступна. Фото без імен чекатимуть на вас у розділі сортування."), warning: true)
             }
@@ -586,10 +586,10 @@ struct WizardView: View {
     private var preview: some View {
         Group {
             title(previewText("\(model.plan.ready.count.formatted()) photos selected.", "Вибрано фото · \(model.plan.ready.count.formatted())"),
-                  model.acceptsUnlabelled ? previewText("Photos without names go to the album for private review.", "Фото без імен надійдуть до альбому на приватну перевірку.") :
+                  model.acceptsUnlabelled || model.sendsNameless ? previewText("Photos without names go to the album for private review.", "Фото без імен надійдуть до альбому на приватну перевірку.") :
                   previewText("\(model.plan.unnamed.formatted()) contain unnamed faces detected in the index.", "Фото з обличчями без імен · \(model.plan.unnamed.formatted())"))
             if !model.demo && model.source?.takeout == nil && !model.videoOnly {
-                DatedLeftOutNote(left: model.plan.dated, since: model.policy.startDate, minimum: model.policy.minimum)
+                DatedLeftOutNote(model: model)
             }
             VStack(spacing: 9) {
                 if !model.demo { petProgress; ImportYears(plan: model.plan) }
