@@ -40,6 +40,7 @@ struct SourceLibrary: Sendable {
             var shot = Shot(id: id, cards: cards)
             shot.petCards = cards.intersection(index.pets)
             shot.unnamed = index.unnamed.contains(key)
+            shot.nameless = !cards.contains { index.names[$0] != nil }
             shot.date = asset.creationDate
             shot.revision = asset.modificationDate
             shot.width = asset.pixelWidth

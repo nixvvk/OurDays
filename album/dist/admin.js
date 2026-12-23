@@ -59,7 +59,7 @@ function showLogin(message=''){
  }
  clearTimeout(importPoll);importSession++;processingFailures=[];renderRunProgress([]);renderProcessing(null);
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);clearTimeout(overviewScanTimer);
- savedForm=null;peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
+ savedForm=null;peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();HeldDates.clear();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
  resetCoversTraining();
  heldOffset=0;heldKind='all';coverState=null;coverOpen=0;seriesContinue=0;seriesShown='';seriesKeep.clear();held=null;review=null;data=null;
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
@@ -1958,7 +1958,7 @@ function renderHeld(){
    ${p.needPeople?'<small>The sender asked for photos with at least two family members</small>':''}
    ${p.screenshot?'<strong class="paper-alert">Looks like a screenshot</strong>':p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'No exposure flagged':held.recheck&&heldKind==='unverified'?'Needs a manual check':p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small data-private-note>${heldKind==='recheck'?'Review here or resume cleared imports above.':'Review individually before sharing.'}</small><button type="button" class="held-confirm" data-held-confirm hidden>Safe to share · select</button>`:''}
    ${archiveChoice(p)?'<button type="button" class="admin-restore" data-print-document disabled>Add to Old photos</button><small>Rephotographed print? You can leave the year and names unknown.</small>':''}
-   ${!p.date&&!p.printProof?'<label>Capture date<input type="date" data-held-date></label>':''}
+   ${HeldDates.field(p)}
    ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Check the library names</strong>':''}
    ${suggested.length?`<small>Names from import · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
    ${p.printProof?'<details><summary>Tag people (optional)</summary>':'<small>Who should be tagged if you add this?</small>'}
@@ -2011,26 +2011,6 @@ async function resumeCleared(){
   }
  });
 }
-function heldToolbar(labels){
- const end=held.offset+held.unsure.length,more=held.filtered>end;
- return `<div class="held-pages">
- <button type="button" class="text-button" data-held-page="-1" ${held.offset?'':'disabled'}>Previous page</button>
- <b>${held.offset+1}–${end} / ${held.filtered}</b>
- <button type="button" class="text-button" data-held-page="1" ${more?'':'disabled'}>Next page</button>
- <label>Per page <select data-held-limit>${[24,48,96].map(n=>`<option ${n===held.page?'selected':''}>${n}</option>`).join('')}</select></label></div>
- <div class="held-tools">
- <div><strong aria-live="polite">Selected now: <span id="held-count">0</span></strong>
- <button type="button" class="text-button" data-held-select>Select all eligible</button>
- <button type="button" class="text-button" data-held-clear>Clear selection</button></div>
- <small id="held-explain" aria-live="polite" ${privateTab(heldKind)?'hidden':''}></small>
- ${privateTab(heldKind)?'<small>To select a photo individually, confirm it is safe to share.</small>':''}
- <div class="held-selection" hidden><div class="held-people"><span>In every selected photo</span>
- ${[...labels].map(([id,name])=>`<button type="button" class="held-person" data-held-tag="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
- <div><button type="button" class="admin-restore" data-held-many disabled>${heldKind==='prints'||heldKind==='undated'?'Add to Old photos':'Add selected'}</button>
- ${held.unsure.some(archiveChoice)?'<button type="button" class="admin-restore" data-print-documents disabled>Add to Old photos</button>':''}
- <button type="button" class="admin-delete" data-held-aside>Set aside selected</button>
- <small id="held-missing"></small></div></div></div>`;
-}
 function updateHeld(){
  const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
  const prints=chosen.length>0&&chosen.every(p=>p.printProof);
@@ -2043,8 +2023,8 @@ function updateHeld(){
  const asPrints=$('[data-print-documents]');
  if(asPrints)asPrints.disabled=!archive||chosen.some(p=>!printLoaded(p));
  const waiting=(prints||archive)&&chosen.some(p=>!printLoaded(p));
- $('[data-held-many]').disabled=!n||!!missing||waiting||chosen.some(p=>!p.date&&!p.printProof);
- $('#held-missing').textContent=waiting?'Wait for the selected previews to load.':archive?'Old photos can be shared without a date or names.':chosen.some(archiveChoice)?'For Old photos, select only pictures with the Add to Old photos button.':chosen.some(p=>!p.date&&!p.printProof)?'Add dates on the upload page first.':missing?`Still need people · ${missing}`:'';
+ $('[data-held-many]').disabled=!n||!!missing||waiting||chosen.some(HeldDates.missing);
+ $('#held-missing').textContent=heldMissing(chosen,waiting,archive,missing);
  for(const b of document.querySelectorAll('[data-held-tag]')){
   const count=chosen.filter(p=>heldPeople.get(p.id)?.has(b.dataset.heldTag)).length;
   b.classList.toggle('on',n>0&&count===n);b.setAttribute('aria-pressed',!count?'false':count===n?'true':'mixed');
@@ -2079,7 +2059,7 @@ function updateHeld(){
     shown&&!loaded?'Wait for the photo to load. If it fails, refresh this page.':
     resumeTab(heldKind)&&held.resumeParts?.some(part=>part.photos.includes(id))?'Review here or resume cleared imports above.':'Review individually before sharing.';
   }
-  card.querySelector('[data-held-add]').disabled=!who?.size||!(photo?.date||card.querySelector('[data-held-date]')?.value)||!!card.querySelector('[data-reveal]')||(photo?.private&&!card.querySelector('img').naturalWidth);
+  card.querySelector('[data-held-add]').disabled=!who?.size||!HeldDates.of(photo)||!!card.querySelector('[data-reveal]')||(photo?.private&&!card.querySelector('img').naturalWidth);
  }
 }
 let heldDrafts=[];
@@ -2203,25 +2183,10 @@ async function addOldPhotos(chosen,fromQueue=false){
   await load();
  });
 }
-async function addHeldSelection(){
- const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
- if(chosen.some(p=>p.printProof))return addOldPhotos(chosen);
- if(!chosen.length||chosen.some(p=>!heldEligible(p)||!p.date||!heldPeople.get(p.id)?.size))return;
- const papers=chosen.filter(p=>p.document).length,privateCount=chosen.filter(p=>p.private).length;
- if(!await askAdmin('held',`Add selected photos (${chosen.length})?`,'Add selected',
-  `Everyone will see the photos with the names you marked. You can undo this step.\n\nDocuments and screenshots · ${papers}\nConfirm you checked every photo for documents and screenshots.`+
-  (privateCount?'\n\n'+'Private photos you confirmed for everyone'+' · '+privateCount:'')))return;
- const photos=chosen.map(p=>({photo:p.id,members:[...heldPeople.get(p.id)],notDocument:true,differentPhoto:true,...(p.private?{confirmation:heldChecked.get(p.id)}:{})}));
- return heldRun(async()=>{
-  const r=await api('/api/admin/held/add-many',{photos});
-  for(const p of chosen)heldPeople.delete(p.id);
-  heldSelected.clear();toast(`Added to the album: ${r.added}`);await load();
- });
-}
 $('#admin-held').addEventListener('change',ev=>{
  const el=ev.target;
  if(el.matches('[data-held-limit]'))return heldPage(0,Number(el.value));
- if(el.matches('[data-held-date]'))return updateHeld();
+ if(HeldDates.change(el))return updateHeld();
  if(!el.matches('[data-held-pick]')||el.disabled)return;
  const id=el.closest('.held-card').dataset.held;
  const item=held.unsure.find(p=>p.id===id);
@@ -2283,7 +2248,7 @@ $('#admin-held').addEventListener('click',async ev=>{
  if(ev.target.closest('[data-held-add]')&&!await askAdmin('held','Add this photo to the album?','Add to the album',
   privatePhoto?'This photo was held for privacy. Confirm you have checked it and it is safe for everyone in the album.':'Everyone will see this photo with the selected names. Check that it is safe to share.',
   {preview:card.querySelector('img').src}))return;
- if(ev.target.closest('[data-held-add]'))return heldRun(async()=>{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])],privacyChecked:privatePhoto,date:card.querySelector('[data-held-date]')?.value});heldPeople.delete(id);heldSelected.delete(id);toast(`Added to the album: ${Locale.content(r.eventTitle)||'Untitled'}`);await load()});
+ if(ev.target.closest('[data-held-add]'))return heldRun(async()=>{const r=await api('/api/admin/held/add',{photo:id,members:[...(heldPeople.get(id)||[])],privacyChecked:privatePhoto,date:HeldDates.typed(id)});heldPeople.delete(id);heldSelected.delete(id);toast(`Added to the album: ${Locale.content(r.eventTitle)||'Untitled'}`);await load()});
 });
 async function decideReview(kind,photos,action){
  const back=photos.filter(id=>review.kinds[kind].items.find(p=>p.photo===id)?.hidden).length;
@@ -3693,9 +3658,9 @@ function prepareCorrection(){
   const person=people.find(m=>m.id===from.value);
   if(!person)return;
   to.innerHTML='<option value="">Choose a person</option>'+people.filter(m=>m!==person).map(option).join('');
-  tag.innerHTML='<option value="">Choose a library name</option>'+
+  tag.innerHTML='<option value="">Choose a name</option>'+
    person.aliases.filter(t=>t.toLowerCase()!==person.name[lang].toLowerCase()).map((t,i)=>`<option value="${i}">${esc(t)}</option>`).join('')+
-   '<option value="all">All names · combine duplicate profiles</option>';
+   '<option value="all">All of them: this is one person, listed twice</option>';
  }
  from.innerHTML=people.map(option).join('');fill();
  from.onchange=fill;to.onchange=tag.onchange=cancel.onclick=reset;
@@ -3707,7 +3672,7 @@ function prepareCorrection(){
  review.onclick=()=>{
   reset();
   if(!ready())return;
-  if(!tag.value||!to.value){err.textContent='Choose a library name and another person.';return}
+  if(!tag.value||!to.value){err.textContent='Choose a name and the person who gets it.';return}
   const choice=tag.value==='all'?null:tag.selectedOptions[0].textContent;
   pending=correctedMembers(family.members,lang,from.value,to.value,choice);
   if(!pending){err.textContent='Check the two profiles and their birthdays first.';return}

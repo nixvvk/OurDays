@@ -3237,6 +3237,16 @@ class Admin:
  def held_add_many(self,payload,session=''):
   with self.held_check_lock:
    return self._held_add_many(payload,hashlib.sha256(session.encode()).digest())
+ @staticmethod
+ def held_day(day,old):
+  """The date typed for one undated photo of a group. A photo for Old photos keeps none."""
+  if day=='':return ''
+  try:
+   if old or not re.fullmatch(r'\d{4}-\d\d-\d\d',day) or not '1800'<=day[:4]:raise ValueError
+   # Somewhere it is already tomorrow.
+   if datetime.date.fromisoformat(day)>datetime.date.today()+datetime.timedelta(days=1):raise ValueError
+  except (TypeError,ValueError):raise ValueError('Invalid date') from None
+  return day
  def _held_add_many(self,payload,session_key):
   uploads=getattr(self.store,'uploads',None)
   if not uploads:raise ValueError('Uploaded photos are unavailable')
@@ -3264,9 +3274,10 @@ class Admin:
     reviewed.add(photo)
    if item['status']=='document' and entry.get('notDocument') is not True:raise ValueError('Confirm that the selected photo is not a document')
    if entry.get('differentPhoto') is not True:raise ValueError('Review similar photos: duplicates should not be added')
+   day='' if item['date'] else self.held_day(entry.get('date',''),payload.get('oldPhotos') is True)
    twin=index.get(item['twin']);prefer=''
-   if twin and not twin[2] and str(twin[1].get('date',''))[:10]==item['date'][:10]:prefer=twin[0]['id']
-   rows.append((photo,entry.get('members'),prefer))
+   if twin and not twin[2] and str(twin[1].get('date',''))[:10]==(item['date'] or day)[:10]:prefer=twin[0]['id']
+   rows.append((photo,entry.get('members'),prefer,day))
   batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
   check_prints=None
   if payload.get('oldPhotos') is True:

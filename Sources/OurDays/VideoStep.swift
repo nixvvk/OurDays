@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What is missing before the preview, in the order in which a person meets it. Most of it is about videos.
 enum VideoStep: Equatable {
-    case photosFirst, address, connect, oldAlbum, mismatch, refused(String), twoPeople, consent, folder, ready
+    case photosFirst, address, connect, oldAlbum, mismatch, refused(String), twoPeople, folder, ready
 
     /// The part of the page that answers it. Rules scrolls there.
     var place: String? {
@@ -12,7 +12,6 @@ enum VideoStep: Equatable {
         case .address, .connect: "video-connection"
         case .oldAlbum, .mismatch, .refused: "video-note"
         case .twoPeople: "video-people"
-        case .consent: "video-consent"
         case .folder: "folder-check"
         }
     }
@@ -27,7 +26,6 @@ enum VideoStep: Equatable {
         case .mismatch: previewText("The app needs an update for this album.", "Для цього альбому потрібно оновити програму.")
         case .refused: previewText("The album takes no videos now. See why.", "Альбом зараз не приймає відео. Чому?")
         case .twoPeople: previewText("Choose “At least one” to go on.", "Щоб продовжити, виберіть «Принаймні одна».")
-        case .consent: previewText("Tick the box above to go on.", "Щоб продовжити, поставте позначку вище.")
         case .folder: previewText("Check the folder and tick its box above.", "Перевірте папку й поставте позначку вище.")
         case .ready: previewText("Ready. Nothing is sent before Start.", "Готово. До початку нічого не буде надіслано.")
         }
@@ -45,7 +43,7 @@ enum VideoStep: Equatable {
         case .refused(let reason): reason
         case .twoPeople: previewText("This album cannot apply “At least two” to videos. Choose “At least one”.",
                                      "Цей альбом не може застосувати правило «Принаймні дві» до відео. Виберіть «Принаймні одна».")
-        case .consent, .folder, .ready: ""
+        case .folder, .ready: ""
         }
     }
 }
@@ -57,13 +55,13 @@ extension Wizard {
         guard let limits = album.video else { return album.videoUnavailable.map(VideoStep.refused) ?? .oldAlbum }
         if !limits.supported { return .mismatch }
         if !videoEnabled { return .twoPeople }
-        return videoConsent ? .ready : .consent
+        return .ready
     }
 
     /// Beside Preview, only what keeps it grey: photos can also be prepared without an album.
     var videoHint: VideoStep? {
         guard stage == .rules, !choosingMedia else { return nil }
-        if wantsVideos, videoOnly || videoStep == .consent { return videoStep }
+        if videoOnly { return videoStep }
         return plainFolder && !reviewed ? .folder : nil
     }
 }

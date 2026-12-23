@@ -101,7 +101,7 @@ extension Wizard {
               let album, hasTransfer, history.address == address else { return }
         guard !comparing, allowUnchecked || uncheckedFiles == 0 else { return }
         let approved = plan.ready, transferSelection = videoOnly ? [] : toSend
-        let clips = videoEnabled && videoConsent ? (videos?.ready ?? []) : []
+        let clips = videoEnabled ? (videos?.ready ?? []) : []
         guard policy == history.policy else { message = TransferError.changed.localizedDescription; return }
         let people = library.people, settings = policy, network = download
         let videoFiles = fileVideos, input = fileSource

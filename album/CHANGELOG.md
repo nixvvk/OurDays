@@ -2,6 +2,47 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The Windows app asks one question less about videos
+
+- The box "I've checked which videos may be sent" is gone, as on the Mac. The preview says beside the number of videos that people rules do not apply to them.
+
+## 2026-12-23 — Date fields in the Windows app can be read
+
+- A date field shows the date or its hint, never one over the other. The hint is in the language of the app.
+- The app no longer says "Finish the photo import before adding videos" right after connecting when no import is unfinished.
+
+## 2026-12-23 — An event takes its place from its photos
+
+- An event no longer says "Location not yet set" when some of its photos have coordinates. It shows the place of the home when most of them were taken there, else the city, island or region, else the country. This also helps events that are already in the album.
+- Nothing is written to the photos, a place that somebody gave stays, and a hidden photo does not give its place away.
+
+## 2026-12-23 — Family says plainly how to give a library name to another person
+
+- The section in **Family** for a photo library name that is tied to the wrong person now asks **Take from**, **Which name from the photo library** and **Give to**, and says that all photos with that name go along. What it does has not changed.
+
+## 2026-12-23 — Two questions fewer before a Mac import
+
+- **What to import** is now on top of the People page. Before, it was a page of its own with nothing else on it.
+- The box "I’ve checked which videos may be sent" is gone. The preview shows how many videos go, says that the rules for people do not apply to them, and nothing is sent before **Start**.
+- The number of matching photos on People names the days that it counts.
+
+## 2026-12-23 — The Mac app can send new photos that have no names yet
+
+- The preview has a tick for the photos of the chosen days in which nobody has a name in Photos. The album looks for the family in them, so a family does not have to wait until Photos on that Mac has found everybody. It is off at first and never takes the whole library.
+- The rest is as for photos without names from a folder: what the album cannot place waits in **Sort imports**. A photo with a named person who is not included still stays out.
+
+## 2026-12-23 — The Mac app finds the library by itself, says why new photos stay out, and answers at once
+
+- The Mac app offers the Photos library whatever the language of the Mac. It looked only for the English name, so on other Macs the family had to drag the library from Finder. With several libraries it still asks.
+- When the chosen days have photos that only the rule about people keeps out, the preview says how many, why, and shows the newest ones. Until now an import could say that nothing is left to send on a day full of new photos.
+- After an import with an older app, every click and every typed letter waited for seconds on a large library: the day of the last import was worked out from a text for each sent photo. It is worked out from the latest moment now. On an invented history of 25,000 photos this took 2.2 seconds before and 1 millisecond after.
+
+## 2026-12-23 — Undated photos are added together
+
+- In **Sort imports**, dates typed for photos without a capture date stay when another photo is added. Before, each added photo emptied the date fields of the others.
+- **Add selected** now accepts typed dates. It stayed off when one selected photo had come without a date, for example from Telegram.
+- One date can be given to every selected photo that has none. The text beside the button says what is still missing.
+
 ## 2026-12-23 — Windows app: an unusable file no longer holds the day
 
 - A photo or video that the album can never use holds the day of the last import once. From the next import on it no longer does. A file that failed for another reason, for example a broken connection, still holds it.

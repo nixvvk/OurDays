@@ -3,7 +3,8 @@ import AlbumCore
 
 private actor FolderAlbum {
     private let two: Bool
-    init(two: Bool = false) { self.two = two }
+    private let source: String
+    init(two: Bool = false, source: String = "photo-folder") { self.two = two; self.source = source }
     private var id = ""
     private var finished = false
     private var count = 0
@@ -30,12 +31,12 @@ private actor FolderAlbum {
         let body = bytes.isEmpty ? [:] : try JSONSerialization.jsonObject(with:bytes) as! Dict
         switch path {
         case "/api/import/known":
-            precondition(body["source"] as? String == "photo-folder")
+            precondition(body["source"] as? String == source)
             result = ["known":finished ? [id] : []]
         case "/api/import/batches":
             if two { precondition(body["minimumMembers"] as? Int == 2) }
             else { precondition(body["minimumMembers"] == nil) }
-            precondition(body["source"] as? String == "photo-folder")
+            precondition(body["source"] as? String == source)
             return (Data(#"{"id":"0123456789abcdef0123456789abcdef"}"#.utf8),201)
         case let path where path.hasSuffix("/finish"):
             let rows = body["photos"] as! [Dict]
@@ -54,6 +55,37 @@ private actor FolderAlbum {
     func verify() { precondition(count == 1 && finished) }
 }
 
+/// A photo from Apple Photos without a name asks the album to look for the family, and an album without that gets nothing.
+private func checkNamelessSend(_ bytes: Data, in base: URL) async throws {
+    let package = base.appendingPathComponent("Example.photoslibrary"), dst = "https://example.invalid"
+    try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+    let file = try HistoryFile(package: package, root: base)
+    var history = try file.load()
+    var shot = Shot(id: "new-photo/L0/001", cards: [])
+    shot.date = Date(timeIntervalSince1970: 1_700_000_000)
+    shot.revision = shot.date
+    shot.nameless = true
+    history.policy.startDate = shot.date
+    history.policy.includeUnlabelled = true
+    let old = Data(#"{"contract":2,"members":[],"album":"Example"}"#.utf8)
+    let previous = try JSONDecoder().decode(AlbumInfo.self, from: old)
+    try history.connect(dst, album: previous)
+    try file.save(history)
+    let shots = history.policy.plan(Catalog(people: [], shots: [shot])).ready
+    precondition(shots.count == 1)
+    var refused = Transfer(client: try AlbumClient(dst) { _ in (old, 200) }, store: file, history: history, read: { _ in preconditionFailure() }, update: { _ in })
+    do {
+        _ = try await refused.run(shots, expected: previous)
+        preconditionFailure("An older album must not receive it")
+    } catch TransferError.recognitionUnavailable {}
+    let album = FolderAlbum(source: "apple-photos")
+    let client = try AlbumClient(dst) { try await album.exchange($0) }
+    var sender = Transfer(client: client, store: file, history: history, read: { _ in try CurrentFile(bytes: bytes, type: "public.jpeg") }, update: { _ in })
+    let report = try await sender.run(shots, expected: try await client.info())
+    precondition(report.waiting == 1 && report.added == 0)
+    await album.verify()
+}
+
 func checkFolders(_ bytes: Data) async throws {
     let fm = FileManager.default
     let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -67,6 +99,7 @@ func checkFolders(_ bytes: Data) async throws {
     try (bytes + Data([1])).write(to:root.appendingPathComponent(".hidden.jpg"))
     try (bytes + Data([2])).write(to:base.appendingPathComponent("outside.jpg"))
     try fm.createSymbolicLink(at:root.appendingPathComponent("linked.jpg"),withDestinationURL:base.appendingPathComponent("outside.jpg"))
+    try await checkNamelessSend(bytes, in: base)
     let file = try HistoryFile(package:root,root:base,photoFolder:true)
     var history = try file.load()
     let google = try HistoryFile(package:root,root:base,takeout:true).load()

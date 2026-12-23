@@ -48,7 +48,7 @@ final class Wizard: ObservableObject {
     }
     @Published var album: AlbumInfo? {
         didSet {
-            if album == nil { videoConsent = false; videos = nil; fileVideos = nil }
+            if album == nil { videos = nil; fileVideos = nil }
             clearComparison()
             repeatCheck = TakeoutRepeat()
             if policy.minimum == 2 && policy.includeUnlabelled == true &&
@@ -122,8 +122,8 @@ final class Wizard: ObservableObject {
     @Published var query = ""
     /// Continue on People after the last scan, or the tick for a plain folder. Every new list takes it back, so nobody new slips through.
     @Published var reviewed = false
+    /// The photos were not read: the reading failed or was stopped. People then offers the choice of media and another try.
     @Published var choosingMedia = false
-    @Published var videoConsent = false
     @Published var videoPlace: String?      // where Rules has to scroll
     @Published var videos: VideoPreview?
     var videoScan: Task<(VideoPreview, FileVideos?), Error>?
@@ -184,8 +184,8 @@ final class Wizard: ObservableObject {
     }
 
     var allowed: Bool {
-        if videoOnly { return videoEnabled && videoConsent && !history.unfinished }
-        return (!videoEnabled || videoConsent || history.unfinished) && !scanningPets && (stage != .preview || source?.takeout?.transferIssue(for: policy) == nil)
+        if videoOnly { return videoEnabled && !history.unfinished }
+        return !scanningPets && (stage != .preview || source?.takeout?.transferIssue(for: policy) == nil)
             && issues.isEmpty && !plan.paused && policy.conflicts.isEmpty && (participantCount >= policy.minimum || acceptsUnlabelled)
     }
 
@@ -210,7 +210,6 @@ final class Wizard: ObservableObject {
         guard !busy && !exporting else { return }
         library = Catalog(people: [], shots: [])
         choosingMedia = false
-        videoConsent = false
         videos = nil
         fileSource = nil
         fileVideos = nil
@@ -280,8 +279,9 @@ final class Wizard: ObservableObject {
         }
         let url: URL
         do {
-            guard let selected = try await LibraryChoice.resolve(suggestion: LibraryChoice.usual, chosen: chosenLibrary, pick: {
-                let manual = LibraryChoice.browse(from: LibraryChoice.usual, needsAccess: true)
+            let suggestion = LibraryChoice.suggestion()
+            guard let selected = try await LibraryChoice.resolve(suggestion: suggestion, chosen: chosenLibrary, pick: {
+                let manual = LibraryChoice.browse(from: suggestion, needsAccess: true)
                 chosenLibrary = manual
                 return manual
             }) else { return }
@@ -312,7 +312,7 @@ final class Wizard: ObservableObject {
         source = SourceLibrary(package: url)
         proposeDates()
         if history.unfinished { await load() }
-        else { choosingMedia = true; stage = .rules }
+        else { await openMedia() }
     }
 
     func setGoogleKind(_ card: String, pet: Bool?) {
@@ -381,8 +381,7 @@ final class Wizard: ObservableObject {
             else {
                 source = SourceLibrary(package: url)
                 proposeDates()
-                choosingMedia = true
-                stage = .rules
+                await openMedia()
             }
         } catch { message = error.localizedDescription }
     }
@@ -496,6 +495,27 @@ final class Wizard: ObservableObject {
     var showArchiveChoice: Bool {
         guard let export = source?.takeout else { return false }
         return export.hasArchivedFiles || policy.skipArchived != nil
+    }
+
+    /// Photos of the chosen days without a name go to the album, which looks for the family in them.
+    var sendsNameless: Bool { source != nil && source?.takeout == nil && policy.allowsRecognition && policy.startDate != nil }
+    var canChooseNameless: Bool {
+        source != nil && source?.takeout == nil && stage == .preview && !busy && !exporting && !scanningPets && !history.unfinished
+            && album?.unlabelledImport == true
+    }
+
+    func includeNameless(_ include: Bool) {
+        guard canChooseNameless else { return }
+        let before = policy
+        clearComparison()
+        policy.includeUnlabelled = include ? true : nil
+        var next = history
+        next.policy = policy
+        do { try store?.save(next); history = next }
+        catch {
+            policy = before
+            message = previewText("Your settings could not be saved. Check Application Support and try again.", "Не вдалося зберегти налаштування. Перевірте папку Application Support і повторіть спробу.")
+        }
     }
 
     func includeArchived(_ include: Bool) async {

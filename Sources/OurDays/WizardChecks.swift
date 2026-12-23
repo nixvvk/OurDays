@@ -15,6 +15,7 @@ struct WizardChecks {
         try firstImport(base)
         try Wizard.checkImportDates(base)
         try checkUnlabelled(base)
+        try await checkNamelessChoice(base)
         await checkPeopleReview(base)
         let store = try HistoryFile(package: input, root: base, takeout: true)
         let history = try store.load()
@@ -122,25 +123,22 @@ struct WizardChecks {
         let without = Data(#"{"contract":2,"members":[],"album":"Example","videoUnavailable":"This album needs FFmpeg."}"#.utf8)
         wizard.album = try JSONDecoder().decode(AlbumInfo.self, from: without)
         precondition(says(.refused("This album needs FFmpeg.")) && wizard.videoStep.note == "This album needs FFmpeg.")
-        let steps: [VideoStep] = [.address, .connect, .oldAlbum, .mismatch, .refused("x"), .twoPeople, .consent, .ready]
+        let steps: [VideoStep] = [.address, .connect, .oldAlbum, .mismatch, .refused("x"), .twoPeople, .ready]
         precondition(Set(steps.map(\.hint)).count == steps.count)
         let new = Data(#"{"contract":2,"members":[],"album":"Example","video":{"version":1,"formats":["mov"],"maxBytes":1024,"maxBatch":1,"chunkBytes":8,"freeBytes":1024}}"#.utf8)
         wizard.album = try JSONDecoder().decode(AlbumInfo.self, from: new)
-        precondition(wizard.videoEnabled && !wizard.allowed && says(.consent))
-        wizard.videoConsent = true
-        precondition(wizard.allowed && says(.ready))
+        precondition(wizard.videoEnabled && wizard.allowed && says(.ready), "An album that takes videos is all that Preview needs")
+        precondition(!wizard.hasTransfer, "Nothing can be sent before the preview has counted the videos")
         wizard.policy.minimum = 2
         precondition(!wizard.allowed && says(.twoPeople))
         wizard.policy.minimum = 1
         wizard.policy.media = .both
         precondition(wizard.videoHint == nil)
-        wizard.videoConsent = false
-        precondition(wizard.videoHint == .consent)
         wizard.stage = .preview
         precondition(wizard.videoHint == nil)
         try await Wizard.checkVideoApps(wizard, album: new, at: base)
         wizard.reset()
-        precondition(!wizard.videoConsent && !wizard.videoOnly)
+        precondition(!wizard.videoOnly && wizard.videos == nil)
         // Somebody who sent photos before has saved rules for people. Videos only reads no people, so those cards are missing
         // here. They must stop neither Connect nor sending: an address that cannot be right has to be refused aloud.
         wizard.source = SourceLibrary(package: base.appendingPathComponent("Example.photoslibrary"))
@@ -149,13 +147,12 @@ struct WizardChecks {
         wizard.policy.media = .videos
         wizard.choosingMedia = true
         await wizard.chooseMedia()
-        precondition(wizard.plan.paused && wizard.issues.isEmpty)
+        precondition(wizard.stage == .rules && wizard.plan.paused && wizard.issues.isEmpty)
         wizard.address = "not an address"
         await wizard.connectAlbum()
         precondition(wizard.message != nil && !wizard.connecting, "Connect did nothing and said nothing")
         wizard.message = nil
         wizard.album = try JSONDecoder().decode(AlbumInfo.self, from: new)
-        wizard.videoConsent = true
         precondition(wizard.canAdvance && wizard.mapped)
         precondition(wizard.policy.rules == ["first": .include, "second": .exclude])
         // For photos the same missing cards still stop everything.
@@ -164,6 +161,7 @@ struct WizardChecks {
         await wizard.connectAlbum()
         precondition(wizard.message == nil && !wizard.canAdvance)
         wizard.reset()
+        try await checkMediaChoice(base)
         print("Videos only bypasses the photo index and requires album support and confirmation")
     }
 

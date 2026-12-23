@@ -1,0 +1,79 @@
+/* Sort imports: capture dates typed for photos that came without one, and adding the selected photos together.
+   A typed date stays until the page is closed or the administrator signs out, so adding one photo does not lose the
+   dates of the others. Loaded before admin.js and uses its page state when called. */
+const HeldDates=(()=>{
+ 'use strict';
+ const typed=new Map();   // held photo -> YYYY-MM-DD
+ const today=()=>{const d=new Date();return [d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-')};
+ const valid=day=>/^\d{4}-\d\d-\d\d$/.test(day)&&day>='1800-01-01'&&day<=today();
+ const asks=p=>!!p&&!p.date&&!p.printProof;
+ const input=(name,value='')=>`<input type="date" ${name} min="1800-01-01" max="${today()}" value="${value}">`;
+ return {
+  of:p=>p?.date||typed.get(p?.id)||'',
+  typed:id=>typed.get(id),
+  missing:p=>asks(p)&&!typed.has(p.id),
+  field:p=>asks(p)?`<label>Capture date${input('data-held-date',typed.get(p.id))}</label>`:'',
+  all:photos=>photos.some(asks)?`<label class="held-date-all">Capture date for every selected photo without one${input('data-held-date-all')}</label>`:'',
+  /* A changed field on one card, or the one above the list. Returns false for any other control. */
+  change(el){
+   const one=el.matches('[data-held-date]');
+   if(!one&&!el.matches('[data-held-date-all]'))return false;
+   const day=valid(el.value)?el.value:'';
+   // A half-typed year must not clear dates already given to the other photos.
+   if(!one&&!day)return true;
+   const photos=held.unsure.filter(p=>asks(p)&&(one?p.id===el.closest('.held-card').dataset.held:heldSelected.has(p.id)));
+   for(const p of photos){
+    if(day)typed.set(p.id,day);else typed.delete(p.id);
+    if(!one){const field=document.querySelector(`[data-held="${p.id}"] [data-held-date]`);if(field)field.value=day}
+   }
+   return true;
+  },
+  clear:()=>typed.clear()
+ };
+})();
+function heldToolbar(labels){
+ const end=held.offset+held.unsure.length,more=held.filtered>end;
+ return `<div class="held-pages">
+ <button type="button" class="text-button" data-held-page="-1" ${held.offset?'':'disabled'}>Previous page</button>
+ <b>${held.offset+1}–${end} / ${held.filtered}</b>
+ <button type="button" class="text-button" data-held-page="1" ${more?'':'disabled'}>Next page</button>
+ <label>Per page <select data-held-limit>${[24,48,96].map(n=>`<option ${n===held.page?'selected':''}>${n}</option>`).join('')}</select></label></div>
+ <div class="held-tools">
+ <div><strong aria-live="polite">Selected now: <span id="held-count">0</span></strong>
+ <button type="button" class="text-button" data-held-select>Select all eligible</button>
+ <button type="button" class="text-button" data-held-clear>Clear selection</button></div>
+ <small id="held-explain" aria-live="polite" ${privateTab(heldKind)?'hidden':''}></small>
+ ${privateTab(heldKind)?'<small>To select a photo individually, confirm it is safe to share.</small>':''}
+ <div class="held-selection" hidden><div class="held-people"><span>In every selected photo</span>
+ ${[...labels].map(([id,name])=>`<button type="button" class="held-person" data-held-tag="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
+ ${HeldDates.all(held.unsure)}
+ <div><button type="button" class="admin-restore" data-held-many disabled>${heldKind==='prints'||heldKind==='undated'?'Add to Old photos':'Add selected'}</button>
+ ${held.unsure.some(archiveChoice)?'<button type="button" class="admin-restore" data-print-documents disabled>Add to Old photos</button>':''}
+ <button type="button" class="admin-delete" data-held-aside>Set aside selected</button>
+ <small id="held-missing"></small></div></div></div>`;
+}
+/* What still holds the buttons for the selection back. Old photos need neither a date nor names, the album needs both. */
+function heldMissing(chosen,waiting,archive,people){
+ if(waiting)return 'Wait for the selected previews to load.';
+ const dates=chosen.filter(HeldDates.missing).length,needs=[];
+ if(dates)needs.push(`Still need a date · ${dates}`);
+ if(people)needs.push(`Still need people · ${people}`);
+ if(archive&&(dates||people||chosen.every(p=>p.document)))needs.push('Old photos can be shared without a date or names.');
+ else if(!archive&&chosen.some(archiveChoice))needs.push('For Old photos, select only pictures with the Add to Old photos button.');
+ return needs.join('; ');
+}
+async function addHeldSelection(){
+ const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
+ if(chosen.some(p=>p.printProof))return addOldPhotos(chosen);
+ if(!chosen.length||chosen.some(p=>!heldEligible(p)||!HeldDates.of(p)||!heldPeople.get(p.id)?.size))return;
+ const papers=chosen.filter(p=>p.document).length,privateCount=chosen.filter(p=>p.private).length;
+ if(!await askAdmin('held',`Add selected photos (${chosen.length})?`,'Add selected',
+  `Everyone will see the photos with the names you marked. You can undo this step.\n\nDocuments and screenshots · ${papers}\nConfirm you checked every photo for documents and screenshots.`+
+  (privateCount?'\n\n'+'Private photos you confirmed for everyone'+' · '+privateCount:'')))return;
+ const photos=chosen.map(p=>({photo:p.id,members:[...heldPeople.get(p.id)],...(HeldDates.typed(p.id)?{date:HeldDates.typed(p.id)}:{}),notDocument:true,differentPhoto:true,...(p.private?{confirmation:heldChecked.get(p.id)}:{})}));
+ return heldRun(async()=>{
+  const r=await api('/api/admin/held/add-many',{photos});
+  for(const p of chosen)heldPeople.delete(p.id);
+  heldSelected.clear();toast(`Added to the album: ${r.added}`);await load();
+ });
+}

@@ -2537,11 +2537,11 @@ class UploadStore:
    current={e['id']:e for e in self.events(con)}
    if check_prints is not None:check_prints(con)
    results=[]
-   for ident,members,prefer in rows:
+   for ident,members,prefer,*day in rows:   # a fourth value is the date an administrator gave this undated photo
     existing=con.execute("SELECT status FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
     if not existing:raise LookupError('This photo is no longer waiting. Refresh the page.')
     if (privacy_checked or date) and (len(rows)!=1 or batch):raise ValueError('Review this upload individually')
-    result=self._place_held(con,current,ident,members,prefer,privacy_checked is True or ident in reviewed,date,old_print=ident if check_prints is not None else None)
+    result=self._place_held(con,current,ident,members,prefer,privacy_checked is True or ident in reviewed,day[0] if day else date,old_print=ident if check_prints is not None else None)
     if batch:
      mark=json.dumps({'batch':batch,'as':existing['status'],'manual':True})
      con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)) WHERE id=?",(mark,ident))
@@ -2694,7 +2694,7 @@ class UploadStore:
    if e['id'] in dated or e.get('deleted') or e.get('datePrecision') or not e['photos']:continue
    visible_photos=[q for q in e['photos'] if q['id'] not in e.get('hiddenPhotos',())]
    lats=[q['lat'] for q in visible_photos if located(q)]
-   g={'target':e['id'],'place':e.get('place',''),'kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photoIds':[],'start':D(e['start']),'end':D(e['end']),'photos':visible_photos,'manualGroup':bool(e.get('manualGroup')),'_min_lat':min(lats) if lats else None,'_max_lat':max(lats) if lats else None}
+   g={'target':e['id'],'place':PLACE_UNSET if e.get('placeFrom') else e.get('place',''),'kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photoIds':[],'start':D(e['start']),'end':D(e['end']),'photos':visible_photos,'manualGroup':bool(e.get('manualGroup')),'_min_lat':min(lats) if lats else None,'_max_lat':max(lats) if lats else None}
    pool.append(g);by_id[e['id']]=g
    # A place name the album already uses within about 20 km names a new event better than the country does.
    # Names the album took from the place list are not the family's: the list names each trip again.
@@ -3126,6 +3126,7 @@ class UploadStore:
       have={p['id'] for p in events[ident]['photos']}
       events[ident]['hiddenPhotos']=list(dict.fromkeys(list(edit['hiddenPhotos'])+[h for h in events[ident].get('hiddenPhotos',[]) if h in have]))
    self.edits_store.apply_holds(events.values(),db)
+  trip_places.from_photos(events.values(),self.trip_settings(db)[0])
   return sorted(events.values(),key=lambda e:(e['start'],e['end']),reverse=True)
  def _events_readonly(self):
   with closing(self.connect()) as con:

@@ -304,7 +304,7 @@ At read time `UploadStore.events` merges the archive events, the `upload_events`
 | `width`, `height` | Pixels of the full image. |
 | `people` | Display names (in the main language) of the family members in the photo. |
 | `selections` | More names from the photo library. Together with `people` they are matched to members through each member's aliases. |
-| `country`, `place` | The country (from the coordinates, or the last part of `place`) and the place. Without a place the text is "No location" or "Location not yet set". |
+| `country`, `place` | The country (from the coordinates, or the last part of `place`) and the place. Without a place the text is "No location" or "Location not yet set". An event without a place shows the one of its visible located photos (`placeFrom` is then `photos`): the place of the home for most of them, else the city, island or region, else the country. This is worked out when the album is read. It is not stored, and photos without coordinates stay without them. |
 | `lat`, `lon` | Coordinates. Left out when unknown. When the event has a `placeAt`, a photo without coordinates gets those, with `locatedBy: "event"`, at read time only. |
 | `pet` | `true` for a photo kept for a pet that shows no person. |
 | `onTrip` | `true` when an administrator or the uploader confirmed a photo the trip rule doubted. |
