@@ -152,7 +152,7 @@ enum TakeoutFolder {
                 }
                 let ext = file.pathExtension.lowercased()
                 guard value.st_mode & S_IFMT == S_IFREG,
-                      (!plain && ext == "json") || TakeoutSource.formats.contains(ext) || (videos && TakeoutSource.videoFormats.contains(ext)) else { continue }
+                      (!plain && ext == "json") || TakeoutSource.formats.contains(ext) || (videos && (TakeoutSource.videoFormats.contains(ext) || TakeoutSource.otherVideoFormats.contains(ext))) else { continue }
                 let path = String(file.path.dropFirst(root.path.count+1))
                 let stamp = Stamp(value, available: local)
                 let item = TakeoutSource.Entry(path: path, stamp: stamp) { buffers, checkCancel, consume in

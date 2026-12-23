@@ -240,6 +240,36 @@ private func checkVideosLeftOut(_ base: URL, _ movie: URL, _ metadata: Data, _ h
     try sampleZip("Takeout/Google Photos/walk.mov",film).write(to:zip)
     let packed = try await FileVideos.scan(.archives([zip]),history:history)
     precondition(packed.clips.isEmpty && packed.withoutDetails == 1)
+    try await checkOtherFormats(base,film,history)
+}
+
+/// Videos in a format that no album takes are counted, never read, and change nothing for the others.
+private func checkOtherFormats(_ base: URL, _ film: Data, _ history: History) async throws {
+    let folder = base.appendingPathComponent("Old films/Google Photos"), album = folder.appendingPathComponent("Seaside")
+    try FileManager.default.createDirectory(at:album,withIntermediateDirectories:true)
+    func put(_ name: String, _ bytes: Data = Data("old film".utf8), _ details: [String:Any]? = nil) throws {
+        try bytes.write(to:folder.appendingPathComponent(name))
+        if let details { try JSONSerialization.data(withJSONObject:details).write(to:folder.appendingPathComponent(name+".json")) }
+    }
+    try put("sample.mov",film,["title":"sample.mov"])
+    let source = TakeoutSource.folder(folder), before = try await FileVideos.scan(source,history:history)
+    precondition(before.clips.count == 1 && before.otherFormats.isEmpty)
+    try put("sample.avi",Data("another".utf8),["title":"sample.avi"])
+    try put("beach.AVI")
+    try put("Seaside/beach.AVI")                            // the same one twice
+    try put("phone.3gp")
+    try put("trash.mkv",Data("no".utf8),["title":"trash.mkv","trashed":true])
+    try put("empty.wmv",Data())
+    let after = try await FileVideos.scan(source,history:history)
+    precondition(after.clips == before.clips && after.withoutDetails == 0 && after.unreadable == 0)
+    precondition(after.otherFormats == ["avi":2,"3gp":1])
+    try put("beach.AVI",Data("changed".utf8))
+    _ = try await FileVideos.scan(source,history:history,verifying:after)       // it is never sent, so it stops nothing
+    // The same name in two parts would stop the import for a video that is sent.
+    let parts = ["films-001.zip","films-002.zip"].map { base.appendingPathComponent($0) }
+    for part in parts { try sampleZip("Takeout/Google Photos/beach.avi",Data("old film".utf8)).write(to:part) }
+    let packed = try await FileVideos.scan(.archives(parts),history:history)
+    precondition(packed.clips.isEmpty && packed.otherFormats == ["avi":1])
 }
 
 private actor QueueAlbum {

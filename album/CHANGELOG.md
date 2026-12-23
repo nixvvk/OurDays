@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The apps say which videos are in a format the album does not take
+
+- **What:** Before sending, both import apps count videos in formats such as AVI, 3GP or MKV and name the formats. They only count them and never open them. The video guide says what to do meanwhile.
+- **Why:** Old family videos are often in such a format, and they stayed behind without a word.
+- **Checked:** The import checks of both apps with a Takeout, its ZIP parts and an ordinary folder. **Not checked:** the new line in the real windows of both apps, and such a video inside Apple Photos.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-23 — No video is left out in silence
 
 - **What:** Both import apps say how many videos they leave out, and why: Google sent no clear details, the file cannot be read, or its length is not known. One unreadable video no longer stops the whole search on a Mac. “Files still waiting” counts videos in preparation, and the Overview shows how many faces in videos wait for a name. The pages say “photos and videos” where both are meant, and the check of a person is now the “accuracy test”.

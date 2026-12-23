@@ -8,6 +8,8 @@ public struct FileVideos: Sendable {
     public let clips: [Clip]
     /// Left out, so that the summary can say it: a Takeout video without clear details from Google, and a video that cannot be read.
     public let withoutDetails, unreadable: Int
+    /// Videos in a format that the album does not take: how many of each, by the ending of the name.
+    public let otherFormats: [String:Int]
     private let files: [String:TakeoutSource.Entry]
     private let secret: Data
     private struct Snapshot: Equatable, Sendable {
@@ -47,6 +49,34 @@ public struct FileVideos: Sendable {
         else { throw ImportProblem.changed }
     }
 
+    private static func keptOut(_ meta: Takeout.Metadata, _ history: History, _ secret: Data) -> Bool {
+        meta.trashed == true || meta.archived == true || meta.people.contains { name in
+            let card = TakeoutLibrary.key(Data(name.precomposedStringWithCanonicalMapping.lowercased().utf8), secret)
+            return history.policy.effectiveRule(card) == .exclude
+        }
+    }
+
+    /// One in the trash, or left out by the rules for another reason, is not missing. A copy counts once.
+    private static func count(_ others: [TakeoutSource.Entry], _ sidecars: [Takeout.Sidecar], _ history: History, _ secret: Data, plain: Bool) -> [String:Int] {
+        struct Same: Hashable { let name: String; let size: Int }
+        guard !others.isEmpty else { return [:] }
+        let labels = plain ? nil : Takeout(paths: others.map(\.path), sidecars: sidecars)
+        var found = Set<Same>(), left = Set<Same>()
+        for item in others where !item.path.split(separator:"/").contains(where: { $0.hasPrefix(".") }) {
+            let size = item.stamp.map { Int($0.size) } ?? item.hint?.size ?? 0
+            guard size > 0 else { continue }
+            let same = Same(name: (item.path as NSString).lastPathComponent.lowercased(), size: size)
+            if let meta = labels?.match(item.path),
+               keptOut(meta, history, secret) || (history.policy.favoritesOnly && meta.favorite != true) ||
+                (meta.taken != nil && !history.policy.includesDate(meta.taken)) {
+                left.insert(same)
+            } else {
+                found.insert(same)
+            }
+        }
+        return Dictionary(grouping: found.subtracting(left)) { ($0.name as NSString).pathExtension }.mapValues(\.count)
+    }
+
     public static func scan(_ source: TakeoutSource, history: History, verifying preview: Self? = nil) async throws -> Self {
         var snapshot = Snapshot()
         guard let secret = history.takeoutKey, history.isPhotoFolder == source.isPhotoFolder else { throw ImportProblem.changed }
@@ -62,8 +92,14 @@ public struct FileVideos: Sendable {
         guard skipped.isEmpty else { throw ImportProblem.unavailable }
         var stills = Set<String>(), movies = [TakeoutSource.Entry](), sidecars = [Takeout.Sidecar]()
         var metadataBytes = 0
+        var others = [TakeoutSource.Entry]()
         for entry in entries {
             try Task.checkCancellation()
+            // Never sent, so a change of such a file does not matter.
+            if TakeoutSource.otherVideoFormats.contains((entry.path as NSString).pathExtension.lowercased()) {
+                others.append(entry)
+                continue
+            }
             snapshot.names.insert(entry.path)
             snapshot.stamps[entry.path] = entry.stamp
             let path = entry.path as NSString
@@ -86,7 +122,8 @@ public struct FileVideos: Sendable {
             guard preview.secret == secret, preview.snapshot == snapshot else { throw ImportProblem.changed }
             return preview
         }
-        let labels = Takeout(paths: entries.map(\.path).filter { !$0.lowercased().hasSuffix(".json") }, sidecars: sidecars)
+        let labels = Takeout(paths: snapshot.names.filter { !$0.lowercased().hasSuffix(".json") }, sidecars: sidecars)
+        let otherFormats = Self.count(others, sidecars, history, secret, plain: source.isPhotoFolder)
         // Google gives the moving part of a Live Photo no details of its own, and a copy in an album folder can lack them too.
         // Neither is a video that is missing. Without its length, the size tells a moving part, as in the Windows app.
         struct Same: Hashable { let name: String; let size: Int }
@@ -115,11 +152,7 @@ public struct FileVideos: Sendable {
             let url = temp.appendingPathComponent(UUID().uuidString + "." + ext)
             defer { try? fm.removeItem(at: url) }
             let id = try copy(item, to: url, secret: secret)
-            let excluded = meta.people.contains { name in
-                let card = TakeoutLibrary.key(Data(name.precomposedStringWithCanonicalMapping.lowercased().utf8), secret)
-                return history.policy.effectiveRule(card) == .exclude
-            }
-            if meta.trashed == true || meta.archived == true || excluded {
+            if keptOut(meta, history, secret) {
                 // Its bytes keep out every other copy. When they cannot be read, no copy is safe to send.
                 guard let id else { throw ImportProblem.unavailable }
                 veto.insert(id)
@@ -146,6 +179,6 @@ public struct FileVideos: Sendable {
         }
         try Task.checkCancellation()
         return Self(clips:clips.filter { !veto.contains($0.sourceID) },withoutDetails:bare.subtracting(detailed).count,
-                    unreadable:unreadable,files:files,secret:secret,snapshot:snapshot)
+                    unreadable:unreadable,otherFormats:otherFormats,files:files,secret:secret,snapshot:snapshot)
     }
 }
