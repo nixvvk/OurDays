@@ -112,6 +112,8 @@ internal static class UiSelfCheck
             var scannedLibrary = window.CurrentLibrary ?? throw new InvalidOperationException("Expected scanned library on Step 1");
             Check(scannedLibrary.Photos.Count > 0, "Expected scanned photos on Step 1");
             Check(!string.IsNullOrWhiteSpace(window.Report.Text), "Expected non-empty scan report on Step 1");
+            Check(window.Report.Text == scannedLibrary.Counts(Strings.Uk) && window.Report.Text.Contains("Знайдено") == Strings.Uk,
+                "Expected the scan report in the language of the window");
             steps.Add($"step-1-scanned-{scannedLibrary.Photos.Count}");
 
             // Step 1 -> Step 2: enter address and connect.

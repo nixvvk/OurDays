@@ -52,6 +52,7 @@ static class DuplicateChecks
         Check(dedupLib.DuplicateConflicts != null && dedupLib.DuplicateConflicts.Length == 2, "expected 2 duplicate conflicts recorded");
         Check(dedupLib.Counts().Contains("Exact duplicates merged   2"), "Counts reports merged duplicates");
         Check(dedupLib.Counts().Contains("Duplicate metadata conflicts"), "Counts reports duplicate conflicts");
+        CheckCounts(dedupLib);
 
         var dedupServer = new ExactUpdateSimulated();
         using var dedupClient = new AlbumClient(dedupServer, retryDelay: TimeSpan.FromMilliseconds(5));
@@ -561,6 +562,7 @@ static class DuplicateChecks
         var otherLib = Library.Scan(otherZipDir, takeout: true);
         Check(otherLib.OtherZipsIgnored == 1 && otherLib.Counts().Contains("Other .zip files were not opened"),
             "non-Takeout .zip files are not opened and Counts() reports it");
+        CheckCounts(otherLib);
 
         using (var zt = ZipFile.Open(Path.Combine(otherZipDir, "takeout-mixed-001.zip"), ZipArchiveMode.Create))
             AddZip(zt, "Takeout/Google Photos/Photos from 2025/a.jpg", "takeout-bytes", t1);
