@@ -10,9 +10,10 @@ on:
 permissions:
   contents: read
 
-# Only successive pushes to main share a group. Keep manual and pull request runs independent.
+# A new push to a pull request or to main ends the run of the one before: the household Mac takes one job at a time.
+# Runs started by hand stay independent.
 concurrency:
-  group: importers-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  group: importers-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
