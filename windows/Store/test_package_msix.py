@@ -1,0 +1,114 @@
+"""Unit tests for windows/Store/package_msix.py and .github/workflows/windows-store.yml safety rules."""
+import importlib.util
+import re
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("package_msix", ROOT / "windows/Store/package_msix.py")
+MOD = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MOD)
+
+
+class PackageMsixTests(unittest.TestCase):
+    def test_version_scheme_is_strictly_growing_with_nonzero_major_and_zero_revision(self):
+        ordered = [
+            "0.1.0-preview.4.4",
+            "0.1.0-preview.5",
+            "0.1.0-preview.5.1",
+            "0.1.0-preview.6",
+            "0.1.0",
+            "0.1.1-preview.1",
+            "0.1.1",
+            "0.2.0-preview.1",
+            "0.2.0",
+            "1.0.0-preview.1",
+            "1.0.0",
+        ]
+        converted = [MOD.to_msix_version(v) for v in ordered]
+        tuples = [tuple(int(x) for x in v.split(".")) for v in converted]
+        for raw, tup in zip(ordered, tuples):
+            self.assertEqual(len(tup), 4, raw)
+            self.assertGreaterEqual(tup[0], 1, f"Major must be >= 1 for Store: {raw} -> {tup}")
+            self.assertEqual(tup[3], 0, f"Revision must be 0 for Store: {raw} -> {tup}")
+            self.assertTrue(all(0 <= part <= 65535 for part in tup), f"Segment overflow: {raw} -> {tup}")
+        self.assertEqual(tuples, sorted(set(tuples)))
+        self.assertEqual(MOD.to_msix_version("0.1.0-preview.5"), "1.1.50.0")
+        self.assertEqual(MOD.to_msix_version("0.1.0"), "1.1.990.0")
+        self.assertEqual(MOD.to_msix_version("1.0.0"), "2.0.990.0")
+
+        with self.assertRaises(ValueError):
+            MOD.to_msix_version("0.1.0-beta.1")
+
+    def test_render_manifest_from_template_is_valid_xml_with_identity_and_languages(self):
+        xml_text = MOD.render_manifest(
+            MOD.TEMPLATE.read_text(encoding="utf-8"),
+            identity_name="OurDays.dev.OurDays.dev",
+            publisher="CN=C5295C2D-644D-4763-A5C0-A1807715647C",
+            msix_version=MOD.to_msix_version("0.1.0-preview.5"),
+            publisher_display_name="OurDays.dev",
+            display_name="OurDays.dev",
+        )
+        root = ET.fromstring(xml_text)
+        ns = {
+            "m": "http://schemas.microsoft.com/appx/manifest/foundation/windows10",
+            "rescap": "http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities",
+        }
+        ident = root.find("m:Identity", ns)
+        self.assertEqual(ident.attrib["Name"], "OurDays.dev.OurDays.dev")
+        self.assertEqual(ident.attrib["Publisher"], "CN=C5295C2D-644D-4763-A5C0-A1807715647C")
+        self.assertEqual(ident.attrib["Version"], "1.1.50.0")
+        self.assertEqual(ident.attrib["ProcessorArchitecture"], "x64")
+        langs = [el.attrib["Language"] for el in root.findall("m:Resources/m:Resource", ns)]
+        self.assertEqual(langs, ["en-US", "uk-UA"])
+        caps = [el.attrib["Name"] for el in root.findall("m:Capabilities/rescap:Capability", ns)]
+        self.assertEqual(caps, ["runFullTrust"])
+
+    def test_stage_layout_renders_valid_manifest_and_generates_png_icons(self):
+        if importlib.util.find_spec("PIL") is None:
+            self.skipTest("Pillow is not installed in this local Python")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            published = root / "published"
+            published.mkdir()
+            (published / "OurDays.exe").write_bytes(b"MZfake-exe")
+            layout = root / "layout"
+            msix_ver = MOD.stage_layout(
+                published=published,
+                layout_dir=layout,
+                app_version="0.1.0-preview.5",
+                identity_name="OurDays.dev.OurDays.dev",
+                publisher="CN=C5295C2D-644D-4763-A5C0-A1807715647C",
+                publisher_display_name="OurDays.dev",
+                display_name="OurDays.dev",
+                skip_notices=True,
+            )
+            self.assertEqual(msix_ver, "1.1.50.0")
+            self.assertTrue((layout / "AppxManifest.xml").is_file())
+            for filename, width, height in MOD.ICON_SPECS:
+                icon_file = layout / "Assets" / filename
+                self.assertTrue(icon_file.is_file(), filename)
+                self.assertTrue(icon_file.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_windows_store_workflow_keeps_artifact_unsigned_and_publishes_nothing(self):
+        raw = (ROOT / ".github/workflows/windows-store.yml").read_text(encoding="utf-8")
+        wf = "\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("#"))
+        self.assertIn("workflow_dispatch:", wf)
+        self.assertIn("pull_request:", wf)
+        self.assertIn("contents: read", wf)
+        self.assertNotIn("packages: write", wf)
+        self.assertIn("OurDays.dev.OurDays.dev", wf)
+        self.assertIn("CN=C5295C2D-644D-4763-A5C0-A1807715647C", wf)
+        self.assertIn("OurDays.dev", wf)
+        # Store artifact must stay unsigned; only a separate test copy is test-signed.
+        self.assertIn("OurDays-Windows-x64-test.msix", wf)
+        self.assertIn("NotSigned", wf)
+        self.assertIn("Remove-AppxPackage", wf)
+        # Never sends anything to Partner Center / Microsoft Store.
+        self.assertNotRegex(wf, r"(?i)msstore\s+publish|storebroker|partnercenter")
+
+
+if __name__ == "__main__":
+    unittest.main()

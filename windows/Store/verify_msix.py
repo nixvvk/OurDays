@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Exercise an installed MSIX Our Days package on Windows against disposable album services.
+
+Run on Windows AFTER installing the test-signed MSIX package:
+    python windows/Store/verify_msix.py --exe "%LOCALAPPDATA%\\Microsoft\\WindowsApps\\OurDays.exe" \\
+        --package-family-name OurDays.dev.OurDays.dev_<id>
+
+Runs without modifying the app or windows/check_ui.py:
+1. Starts the installed packaged app with the existing real WPF window check against a live
+   loopback album service (all 5 steps, mid-import close, resume, repeat run) reading a photo
+   folder outside the package directory.
+2. Copies the saved ZIP-style state files into real %LOCALAPPDATA%\\OurDays, then re-runs the
+   packaged app with --state-dir=%LOCALAPPDATA%\\OurDays to verify whether the MSIX app reads
+   prior ZIP-version import history and sends 0 duplicate photos.
+3. Starts a second fresh disposable album and runs the packaged app against an external Google
+   Takeout .zip archive outside the package directory while writing fresh state into
+   %LOCALAPPDATA%\\OurDays, then reports whether Windows redirected writes into
+   Packages\\<PFN>\\LocalCache\\Local\\OurDays or wrote directly to %LOCALAPPDATA%\\OurDays.
+4. Verifies Ukrainian High Contrast UI inside the installed MSIX package.
+"""
+import argparse
+import datetime
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import zipfile
+from pathlib import Path
+from urllib.request import ProxyHandler, build_opener
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "album"))
+sys.path.insert(0, str(ROOT / "windows"))
+
+from hosting.shared_edits import serve  # noqa: E402
+from check_ui import HoldSecondUploadProxy, run_ui  # noqa: E402
+
+
+def prepare_weekend_and_web(root):
+    folder = root / "weekend"
+    subprocess.run(["node", str(ROOT / "demo/weekend.mjs"), str(folder)], check=True)
+    weekend = json.loads((folder / "weekend.json").read_text(encoding="utf-8"))
+    for i, labels in enumerate([["Iv"], ["Iv", "Kit"], ["Iv"]]):
+        picture = weekend["photos"][i]
+        stamp = datetime.datetime(2026, 9, 5, 10 + i, 0, tzinfo=datetime.timezone.utc)
+        sidecar = {
+            "photoTakenTime": {"timestamp": str(int(stamp.timestamp()))},
+            "geoData": {k: picture[k] for k in ("latitude", "longitude")},
+            "people": [{"name": name} for name in labels],
+        }
+        (folder / (picture["file"] + ".supplemental-metadata.json")).write_text(
+            json.dumps(sidecar), encoding="utf-8"
+        )
+
+    takeout_dir = root / "takeout-zips"
+    takeout_dir.mkdir()
+    zip_path = takeout_dir / "takeout-20260905T120000Z-001.zip"
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in sorted(folder.iterdir()):
+            if f.is_file() and f.name != "weekend.json":
+                zf.write(f, f"Takeout/Google Photos/Weekend/{f.name}")
+
+    web = root / "web"
+    web.mkdir()
+    (web / "index.html").write_text('<html data-album-url="/manifest.json">', encoding="utf-8")
+    (web / "manifest.json").write_text(json.dumps({"schema": 2, "years": []}), encoding="utf-8")
+    config = json.loads((ROOT / "album/config/family.example.json").read_text(encoding="utf-8"))
+    config["site"]["title"] = {"en": "Paper Coast", "uk": "Паперове узбережжя"}
+    config["members"] = [
+        dict(id=m["id"], name={"en": m["name"], "uk": m["name"]}, kind=m["kind"], aliases=[m["name"], *m["aliases"]])
+        for m in weekend["members"]
+    ]
+    (web / "family-settings.json").write_text(json.dumps(config), encoding="utf-8")
+    return folder, takeout_dir, web
+
+
+def start_album(web, db_path):
+    server = serve(web, db_path, 0, hosts={"127.0.0.1"}, uploads=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    proxy = HoldSecondUploadProxy(server.server_address[1])
+    port = server.server_address[1]
+    opener = build_opener(ProxyHandler({}))
+
+    def get(path):
+        with opener.open(f"http://127.0.0.1:{port}/api/{path}", timeout=10) as resp:
+            return json.load(resp)
+
+    for _ in range(200):
+        status = get("uploads/status")
+        if status["enabled"] and status["indexReady"]:
+            break
+        time.sleep(0.05)
+    else:
+        raise RuntimeError("Album upload worker did not become ready in time.")
+    return server, thread, proxy, get
+
+
+def stop_album(server, thread, proxy):
+    proxy.close()
+    server.shutdown()
+    server.server_close()
+    server.uploads.close()
+    thread.join()
+
+
+def list_tree(path):
+    if not path.exists():
+        return []
+    return sorted(p.relative_to(path).as_posix() for p in path.rglob("*") if p.is_file())
+
+
+def verify_installed_msix(exe, package_family_name):
+    if sys.platform != "win32":
+        raise RuntimeError("verify_msix.py must run on Windows.")
+    if not exe.exists():
+        raise FileNotFoundError(f"Installed MSIX executable alias not found: {exe}")
+
+    local_app_data = Path(os.environ["LOCALAPPDATA"])
+    real_ourdays_dir = local_app_data / "OurDays"
+    pkg_local_cache_dir = local_app_data / "Packages" / package_family_name / "LocalCache" / "Local" / "OurDays"
+
+    with tempfile.TemporaryDirectory(prefix="ourdays-msix-check-") as tmp:
+        root = Path(tmp)
+        folder, takeout_dir, web = prepare_weekend_and_web(root)
+
+        # Album 1: full window check (all 5 steps, mid-import close, resume) + ZIP history continuity test.
+        server1, thread1, proxy1, get1 = start_album(web, root / "album-1.sqlite3")
+        try:
+            proxy_url1 = f"http://127.0.0.1:{proxy1.port}/"
+            state_dir = root / "state"
+            run_ui(
+                exe,
+                [
+                    "--url", proxy_url1,
+                    "--folder", str(folder),
+                    "--state-dir", str(state_dir),
+                    "--mode", "interrupt-after-1",
+                    "--keep-out", "Kit",
+                    "--tag-file", "frame-4.png",
+                    "--tag-member", "Pip",
+                    "--tag-date", "2026-09-05",
+                ],
+                root / "res-1.json",
+            )
+            proxy1.hold_second = False
+            run_ui(
+                exe,
+                [
+                    "--url", proxy_url1,
+                    "--folder", str(folder),
+                    "--state-dir", str(state_dir),
+                    "--mode", "resume",
+                ],
+                root / "res-2.json",
+            )
+            with server1.uploads.connect() as db:
+                rows = db.execute("SELECT id, name, status FROM upload_files").fetchall()
+            assert len(rows) == 3 and all(r[2] == "published" for r in rows), f"Unexpected rows: {rows}"
+            photos = [p for e in get1("library/year/2026")["events"] for p in e["photos"]]
+            assert len(photos) == 3 and sorted(p["people"] for p in photos) == [["Ivy"], ["Ivy"], ["Pip"]]
+
+            # Seed real %LOCALAPPDATA%\OurDays with the state files produced above (simulating a prior ZIP user).
+            real_ourdays_dir.mkdir(parents=True, exist_ok=True)
+            for src in state_dir.iterdir():
+                if src.is_file():
+                    (real_ourdays_dir / src.name).write_bytes(src.read_bytes())
+            seeded = set(list_tree(real_ourdays_dir))
+            print(f"[MSIX probe] Seeded ZIP-style state in real LocalAppData\\OurDays: {sorted(seeded)}", flush=True)
+
+            # Re-run second-run pointing at real %LOCALAPPDATA%\OurDays with the SAME folder:
+            # proves whether the MSIX app sees prior ZIP-version history and skips already-sent photos.
+            res3 = run_ui(
+                exe,
+                [
+                    "--url", proxy_url1,
+                    "--folder", str(folder),
+                    "--state-dir", str(real_ourdays_dir),
+                    "--mode", "second-run",
+                ],
+                root / "res-3.json",
+            )
+            with server1.uploads.connect() as db:
+                rows_after = db.execute("SELECT id, name, status FROM upload_files").fetchall()
+            assert len(rows_after) == 3, f"Repeat run via LocalAppData sent extra photos: {rows_after}"
+            print(f"[MSIX probe] ZIP history read via LocalAppData\\OurDays OK (0 extra photos sent): {res3.get('details')}", flush=True)
+
+            # Ukrainian High Contrast check inside the installed MSIX app.
+            run_ui(
+                exe,
+                [
+                    "--url", proxy_url1,
+                    "--folder", str(folder),
+                    "--state-dir", str(state_dir),
+                    "--mode", "high-contrast",
+                    "--uk",
+                ],
+                root / "res-uk.json",
+            )
+        finally:
+            stop_album(server1, thread1, proxy1)
+
+        # Album 2: read an external Google Takeout .zip outside the package folder AND write brand-new
+        # state files to %LOCALAPPDATA%\OurDays so we observe directly where Windows stores new MSIX writes.
+        server2, thread2, proxy2, get2 = start_album(web, root / "album-2.sqlite3")
+        try:
+            proxy_url2 = f"http://127.0.0.1:{proxy2.port}/"
+            run_ui(
+                exe,
+                [
+                    "--url", proxy_url2,
+                    "--folder", str(takeout_dir),
+                    "--state-dir", str(real_ourdays_dir),
+                    "--mode", "interrupt-after-1",
+                    "--keep-out", "Kit",
+                    "--tag-file", "frame-4.png",
+                    "--tag-member", "Pip",
+                    "--tag-date", "2026-09-05",
+                ],
+                root / "res-zip-1.json",
+            )
+            proxy2.hold_second = False
+            run_ui(
+                exe,
+                [
+                    "--url", proxy_url2,
+                    "--folder", str(takeout_dir),
+                    "--state-dir", str(real_ourdays_dir),
+                    "--mode", "resume",
+                ],
+                root / "res-zip-2.json",
+            )
+            with server2.uploads.connect() as db:
+                zip_rows = db.execute("SELECT id, name, status FROM upload_files").fetchall()
+            assert len(zip_rows) == 3 and all(r[2] == "published" for r in zip_rows), f"Unexpected Takeout ZIP rows: {zip_rows}"
+            print("[MSIX probe] External Google Takeout ZIP import + resume succeeded (3/3 photos published).", flush=True)
+        finally:
+            stop_album(server2, thread2, proxy2)
+
+        real_after = set(list_tree(real_ourdays_dir))
+        cache_after = set(list_tree(pkg_local_cache_dir))
+        new_in_real = sorted(real_after - seeded)
+        print(f"[MSIX probe] Real LocalAppData\\OurDays after MSIX writes: {sorted(real_after)} (new={new_in_real})", flush=True)
+        print(f"[MSIX probe] Package LocalCache\\Local\\OurDays after MSIX writes: {sorted(cache_after)}", flush=True)
+        if cache_after:
+            print("[MSIX probe] RESULT: Windows redirected MSIX writes to Packages\\<PFN>\\LocalCache\\Local\\OurDays.", flush=True)
+        else:
+            print("[MSIX probe] RESULT: MSIX writes landed directly in real LocalAppData\\OurDays (not redirected).", flush=True)
+
+        print("Installed MSIX desktop app verified end-to-end.", flush=True)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--exe", type=Path, required=True, help="installed MSIX app execution alias path")
+    parser.add_argument("--package-family-name", required=True, help="installed PackageFamilyName from Get-AppxPackage")
+    args = parser.parse_args(argv)
+    verify_installed_msix(args.exe, args.package_family_name)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Run without Python optimization to keep assertions enabled.")
+    main()

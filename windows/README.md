@@ -20,13 +20,17 @@ Use a non-sensitive test folder and a test album. Try a tagged pair with one per
 
 ## Remove the app
 
-The app has no installer. Close it, then delete:
+The ZIP download has no installer. Close it, then delete:
 
 1. the folder where you extracted the ZIP;
 2. `%LOCALAPPDATA%\OurDays`, with your choices and unfinished imports;
 3. `%TEMP%\.net\OurDays`, where Windows unpacks parts of the program when it runs.
 
 Photos that you already sent stay in your album. A new copy of the app then no longer knows what you chose, but the album still recognizes photos that it has.
+
+### Microsoft Store package (MSIX, planned)
+
+A packaged Store build (`windows/Store/`, built by `.github/workflows/windows-store.yml`) wraps the same `OurDays.exe` as a full-trust desktop MSIX package signed by Microsoft when published. Uninstall it through Windows **Installed apps**; Windows removes the app and its packaged local cache automatically, while photos already sent stay in your album.
 
 ## Limits
 
