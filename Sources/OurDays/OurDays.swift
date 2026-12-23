@@ -117,15 +117,18 @@ struct WizardView: View {
                     switch model.stage {
                     case .start: ScrollView { VStack(alignment: .leading, spacing: 18) { start } }
                     case .people:
-                        if model.issues.isEmpty && (model.plainFolder || (model.source?.takeout != nil && model.library.people.isEmpty)) {
+                        if model.mediaImport { MediaPicker(model: model) }
+                        if model.choosingMedia { Spacer(minLength: 0) }
+                        else if model.issues.isEmpty && (model.plainFolder || (model.source?.takeout != nil && model.library.people.isEmpty)) {
                             ScrollView { VStack(alignment: .leading, spacing: 16) { folderSelection } }
                         } else if model.issues.isEmpty { people }
                         else { CardRepairView(model: model) }
                     case .rules: ScrollViewReader { page in
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
+                                if model.videoOnly { MediaPicker(model: model) }
                                 if model.mediaImport { VideoRules(model: model) }
-                                if !model.choosingMedia && !model.videoOnly { rules }
+                                if !model.videoOnly { rules }
                             }
                         }.onChange(of: model.videoPlace) { _, place in
                             guard let place else { return }
@@ -451,7 +454,8 @@ struct WizardView: View {
                 Text(previewText("\(model.policy.included.count) included", "Додано \(model.policy.included.count)")).foregroundStyle(pine)
                 Text(previewText("·  \(model.policy.blocked.count) kept out", "·  Виключено \(model.policy.blocked.count)")).foregroundStyle(rust)
                 Spacer()
-                Text(previewText("\(model.plan.ready.count) matching photos", "Знайдено фото · \(model.plan.ready.count)")).bold()
+                Text(previewText("\(model.plan.ready.count) matching photos", "Знайдено фото · \(model.plan.ready.count)") + model.chosenDays).bold()
+                    .help(previewText("You can change the dates in Rules.", "Дати можна змінити у «Правилах»."))
             }.monospacedDigit()
         }
     }
@@ -697,7 +701,7 @@ struct WizardView: View {
             }
             Spacer()
             VideoHint(model: model)
-            if model.stage != .start && model.stage != .result && model.stage != .people && !model.choosingMedia && !(model.videoOnly && model.stage == .rules) {
+            if model.stage != .start && model.stage != .result && model.stage != .people && !(model.videoOnly && model.stage == .rules) {
                 Button(previewText("Back", "Назад")) { model.stage = Stage.allCases[model.stage.number - 2] }
             }
             switch model.stage {
@@ -724,7 +728,7 @@ struct WizardView: View {
                         .disabled(model.plan.ready.isEmpty || !model.allowed)
                 }
             default:
-                Button(model.stage == .rules && !model.choosingMedia ? previewText("Preview", "Попередній перегляд") : previewText("Continue", "Далі")) {
+                Button(model.stage == .rules ? previewText("Preview", "Попередній перегляд") : previewText("Continue", "Далі")) {
                     if model.choosingMedia { Task { await model.chooseMedia() }; return }
                     if model.stage == .rules { Task { await model.preview() }; return }
                     model.leavePeople()

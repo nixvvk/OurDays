@@ -551,12 +551,12 @@
 <section class="admin-settings" id="admin-members"><h2>Family</h2><p class="muted">Add the people you want to find in the album. Include the names used in Apple Photos or Google Photos. People already tagged in photos cannot be removed.</p>
 <p class="birth-help">A birth year is enough to skip face suggestions on earlier photos. Add a full date for more precision. Only administrators can see birthdays.</p>
 <details class="family-correction" id="family-correction" hidden>
- <summary>Correct a library name or combine duplicate profiles</summary>
- <p class="muted">Use this only when the same correction fits every photo with that library name. For individual faces, reopen the decision in Reviewed.</p>
+ <summary>A photo library name belongs to somebody else</summary>
+ <p class="muted">Photos bring the names used in Apple Photos or Google Photos, and each name is tied to one person here. If a name is tied to the wrong person, give it to the right one: all photos with that name go along. If one person is here twice, put the two together. For one wrong face, use Reviewed.</p>
  <div class="correction-fields">
-  <label>Current person<select id="correction-from"></select></label>
-  <label>Library names to move<select id="correction-tag"></select></label>
-  <label>Keep these names with<select id="correction-to"></select></label>
+  <label>Take from<select id="correction-from"></select></label>
+  <label>Which name from the photo library<select id="correction-tag"></select></label>
+  <label>Give to<select id="correction-to"></select></label>
  </div>
  <div id="correction-preview" aria-live="polite"></div>
  <div class="correction-actions">

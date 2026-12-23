@@ -67,7 +67,6 @@ extension Wizard {
         wizard.history = history
         wizard.policy = history.policy
         wizard.album = info
-        wizard.videoConsent = true
         wizard.videos = try await VideoPreview.check(clips, history: history, album: info, client: client, network: false)
         wizard.stage = .rules
         wizard.sendVideos(from: "WhatsApp", false)

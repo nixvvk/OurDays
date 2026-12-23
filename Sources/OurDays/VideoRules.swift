@@ -10,26 +10,49 @@ extension Wizard {
             (policy.minimum == 1 || album?.minimumMembers == true)
     }
     var hasTransfer: Bool {
-        (!videoOnly && !toSend.isEmpty) || (videoEnabled && videoConsent && videos?.ready.isEmpty == false)
+        (!videoOnly && !toSend.isEmpty) || (videoEnabled && videos?.ready.isEmpty == false)
     }
 
     func chooseMedia() async {
         guard choosingMedia, mediaImport, !busy else { return }
+        await openMedia()
+    }
+
+    /// People comes right after the library, with the choice of photos and videos on top. Videos only reads no photos and
+    /// has nobody to choose, so there the same choice stands on top of the dates and the album.
+    func openMedia() async {
+        guard mediaImport, !busy else { return }
         choosingMedia = false
-        if videoOnly {
-            reviewed = true
-            stage = .rules
-        } else if let fileSource, let source {
-            await readExport(fileSource, at: source.package)
-            if stage == .rules { choosingMedia = true }
-        } else {
-            await refresh()
-            if stage == .rules { choosingMedia = true }
+        stage = videoOnly ? .rules : .people
+        if videoOnly { reviewed = true; return }
+        let before = libraryRead
+        if let fileSource, let source { await readExport(fileSource, at: source.package) }
+        else { await refresh() }
+        choosingMedia = libraryRead == before
+    }
+
+    /// True when the photos have to be read now.
+    func setMedia(_ choice: MediaChoice) -> Bool {
+        guard !busy, !history.unfinished else { return false }
+        let wasOnly = videoOnly
+        policy.media = choice
+        videos = nil
+        let turned = wasOnly != videoOnly
+        if turned {
+            choosingMedia = false
+            reviewed = videoOnly
+            album = nil
+            issues = []
+            library = Catalog(people: [], shots: [])
+            policy.indexAvailable = true
+            if videoOnly { stage = .rules }
         }
+        proposeDates()
+        return turned && !videoOnly
     }
 
     func previewVideos() async -> Bool {
-        guard let album, let source, !busy, videoConsent else { return false }
+        guard let album, let source, !busy else { return false }
         let saved = history, network = download, input = fileSource, began = Date()
         busy = true
         readingExport = previewText("Checking local videos…", "Перевіряємо локальні відео…")
@@ -60,35 +83,35 @@ extension Wizard {
     }
 }
 
+/// On top of People, before anything that depends on it.
+struct MediaPicker: View {
+    @ObservedObject var model: Wizard
+
+    var body: some View {
+        Picker(previewText("What to import", "Що імпортувати"), selection: Binding(
+            get: { model.policy.media ?? .photos },
+            set: { if model.setMedia($0) { Task { await model.openMedia() } } })) {
+            Text(previewText("Photos only", "Лише фото")).tag(MediaChoice.photos)
+            Text(previewText("Videos only", "Лише відео")).tag(MediaChoice.videos)
+            Text(previewText("Photos and videos", "Фото й відео")).tag(MediaChoice.both)
+        }.pickerStyle(.segmented).disabled(model.history.unfinished)
+        if model.choosingMedia {
+            Text(previewText("The photos were not read. Press Continue to try again, or choose Videos only.",
+                             "Фото не прочитано. Натисніть «Далі», щоб повторити, або виберіть «Лише відео»."))
+        } else if model.videoOnly {
+            Text(previewText("The photos on this Mac are not read, and names do not filter videos.",
+                             "Фото на цьому Mac не читаються, а імена не фільтрують відео."))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 struct VideoRules: View {
     @ObservedObject var model: Wizard
 
     var body: some View {
-        Text(previewText("What to import", "Що імпортувати")).font(.title2.bold())
-        Picker(previewText("What to import", "Що імпортувати"), selection: Binding(
-            get: { model.policy.media ?? .photos },
-            set: { choice in
-                let wasOnly = model.videoOnly
-                model.policy.media = choice
-                model.videoConsent = false
-                model.videos = nil
-                if wasOnly != model.videoOnly && !model.choosingMedia {
-                    model.choosingMedia = true
-                    model.album = nil
-                    model.issues = []
-                    model.library = Catalog(people: [], shots: [])
-                    model.policy.indexAvailable = true
-                }
-                model.proposeDates()
-            })) {
-            Text(previewText("Photos only", "Лише фото")).tag(MediaChoice.photos)
-            Text(previewText("Videos only", "Лише відео")).tag(MediaChoice.videos)
-            Text(previewText("Photos and videos", "Фото й відео")).tag(MediaChoice.both)
-        }.pickerStyle(.segmented).labelsHidden().disabled(model.history.unfinished)
-        if model.choosingMedia {
-            Text(previewText("For a second pass, choose Videos only. This skips the photo scan, including edited photos.",
-                             "Для повторного імпорту виберіть «Лише відео». Фото, зокрема відредаговані, не перевірятимуться."))
-        } else if model.wantsVideos {
+        if model.wantsVideos {
+            if !model.videoOnly { Text(previewText("Videos", "Відео")).font(.title2.bold()) }
             if model.videoOnly {
                 ImportDates(model: model)
                 if model.fileSource == nil {
@@ -106,15 +129,11 @@ struct VideoRules: View {
             if model.videoEnabled && !model.history.unfinished {
                 Toggle(previewText("Include videos longer than 10 minutes", "Додати відео довші за 10 хвилин"),
                        isOn: Binding(get: { model.policy.longVideos == true }, set: { model.policy.longVideos = $0 }))
-                Text(previewText("Photo name rules cannot filter videos on this Mac. The album checks videos privately. Review the date range before sharing.",
-                                 "Правила імен для фото не фільтрують відео на цьому Mac. Альбом перевірить відео приватно. Перегляньте період перед надсиланням."))
                 Text(model.policy.minimum > 1
                      ? previewText("These videos wait in the album until an administrator names two people in them, in People & pets under “Faces in videos”. An administrator can also add them by hand in “Videos to check”: choose “Show them”.",
                                    "Ці відео чекатимуть в альбомі, доки адміністратор не назве на них двох людей: «Люди й тварини», розділ «Обличчя у відео». Адміністратор може й додати їх вручну в розділі «Відео для перевірки»: натисніть «Показати їх».")
                      : previewText("Videos then wait in the album under “Videos to check”. An administrator adds them there.",
                                    "Потім відео чекатимуть в альбомі в розділі «Відео для перевірки». Їх додає там адміністратор."))
-                Toggle(previewText("I’ve checked which videos may be sent", "Я перевірив, які відео можна надсилати"), isOn: $model.videoConsent)
-                    .id("video-consent")
             } else if !model.videoOnly || model.album != nil || model.history.unfinished {
                 Text(model.videoStep.note + (model.videoOnly || model.history.unfinished ? "" : " " + previewText(
                     "Until then, only photos can be sent.", "До того часу можна надіслати лише фото."))).id("video-note")
@@ -151,6 +170,11 @@ struct VideoSummary: View {
                              "Вибрано: \(items.count) · \(minutes) хв · орієнтовно \(size(items))"))
             Text(previewText("Already handled: \(preview.known) · Over 10 minutes: \(preview.long)",
                              "Уже опрацьовано: \(preview.known) · Понад 10 хвилин: \(preview.long)"))
+            if !items.isEmpty {
+                Label(previewText("People rules do not apply to videos: all \(items.count) go to the album. Your family does not see them before an administrator adds them there.",
+                                  "Правила для людей не діють на відео: до альбому потраплять усі \(items.count). Родина не побачить їх, доки адміністратор не додасть їх."),
+                      systemImage: "info.circle").bold().fixedSize(horizontal: false, vertical: true)
+            }
             if let model { VideoAppChoice(model: model, preview: preview) }
             if preview.refused > 0 {
                 Text(previewText("Previously refused: \(preview.refused)", "Раніше відхилено: \(preview.refused)"))
@@ -183,3 +207,37 @@ struct VideoSummary: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+#if WIZARD_CHECKS
+extension WizardChecks {
+    /// One page for the choice of media and the people. Switching never leaves an old list, and a failed reading keeps the choice open.
+    @MainActor static func checkMediaChoice(_ base: URL) async throws {
+        let w = Wizard(), folder = base.appendingPathComponent("Media choice")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        w.source = SourceLibrary(package: base.appendingPathComponent("Missing.photoslibrary"))
+        w.policy.media = .both
+        await w.openMedia()
+        precondition(w.stage == .people && w.choosingMedia && w.message != nil && w.canAdvance, "A failed reading must offer another try")
+        w.message = nil
+        precondition(!w.setMedia(.photos) && w.choosingMedia, "Still nothing was read")
+        precondition(!w.setMedia(.videos) && w.videoOnly && !w.choosingMedia && w.reviewed)
+        precondition(w.stage == .rules && w.videoHint == .address, "No page with nothing to choose")
+        precondition(w.setMedia(.both) && !w.reviewed && !w.canAdvance, "Photos have to be read first")
+        await w.openMedia()
+        precondition(w.choosingMedia && w.stage == .people)
+        // A list that was read stays when only the videos are added or left out.
+        w.acceptScan(Catalog(people: [Person(id: "a", name: "A")], shots: [Shot(id: "one", cards: ["a"])]))
+        w.choosingMedia = false
+        w.policy.rules["a"] = .include
+        precondition(!w.setMedia(.photos) && w.library.people.count == 1 && w.canAdvance)
+        precondition(!w.setMedia(.both) && w.library.people.count == 1)
+        precondition(!w.setMedia(.videos) && w.stage == .rules && w.library.people.isEmpty && w.policy.rules["a"] == .include)
+        // The number on People says which days it counts.
+        w.policy.startDate = nil
+        w.policy.endDate = nil
+        precondition(w.chosenDays.isEmpty)
+        w.policy.startDate = Date(timeIntervalSince1970: 1_700_000_000)
+        precondition(w.chosenDays.contains("2023"))
+    }
+}
+#endif

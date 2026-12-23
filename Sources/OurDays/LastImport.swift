@@ -44,7 +44,7 @@ extension Wizard {
             let photos = videoOnly ? [] : library.shots.compactMap(\.date), clips = fileVideos?.clips.compactMap(\.taken) ?? []
             newest = (photos + clips).filter { $0 <= libraryRead }.max()
         }
-        let media: MediaChoice = videoOnly ? .videos : videoEnabled && videoConsent ? .both : .photos
+        let media: MediaChoice = videoOnly ? .videos : videoEnabled && videos != nil ? .both : .photos
         return ImportRun(read: libraryRead.map { LocalDay.text($0) }, newest: newest.map { LocalDay.text($0) }, export: export,
                          start: policy.startDate.map { LocalDay.text($0) }, end: policy.endDate.map { LocalDay.text($0) },
                          media: media, rules: policy.rules, videosLeftOut: (videos?.unavailable ?? 0) > 0, videosDone: videos?.ready.isEmpty == true)

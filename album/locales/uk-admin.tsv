@@ -81,15 +81,15 @@ Event returned to the album	Подію повернуто до альбому
 Event title	Подія
 Family	Родина
 Family changed	Склад родини змінено
-Correct a library name or combine duplicate profiles	Виправити ім’я з бібліотеки або об’єднати дублікати профілів
-Use this only when the same correction fits every photo with that library name. For individual faces, reopen the decision in Reviewed.	Ця зміна стосується всіх фото з вибраним ім’ям у бібліотеці. Щоб виправити окреме обличчя, відкрийте рішення в розділі «Переглянуті».
-Current person	Поточна людина
-Library names to move	Імена з бібліотеки для перенесення
-Keep these names with	Кому належать імена
-Choose a library name	Виберіть ім’я з бібліотеки
-All names · combine duplicate profiles	Усі імена · об’єднати дублікати профілів
+A photo library name belongs to somebody else	Ім’я з фототеки належить іншій людині
+Photos bring the names used in Apple Photos or Google Photos, and each name is tied to one person here. If a name is tied to the wrong person, give it to the right one: all photos with that name go along. If one person is here twice, put the two together. For one wrong face, use Reviewed.	Фото приходять з іменами з Apple Photos або Google Фото, і кожне ім’я тут прив’язане до однієї людини. Якщо ім’я прив’язане не до тієї людини, передайте його потрібній: разом із ним перейдуть усі фото з цим ім’ям. Якщо людина записана двічі, об’єднайте записи. Для одного неправильного обличчя скористайтеся розділом «Переглянуті».
+Take from	У кого забрати
+Which name from the photo library	Яке ім’я з фототеки
+Give to	Кому передати
+Choose a name	Виберіть ім’я
+All of them: this is one person, listed twice	Усі: це одна людина, записана двічі
 Save your other Family edits before making a correction.	Спочатку збережіть інші зміни в розділі «Родина».
-Choose a library name and another person.	Виберіть ім’я з бібліотеки й іншу людину.
+Choose a name and the person who gets it.	Виберіть ім’я та людину, якій його передати.
 Check the two profiles and their birthdays first.	Спочатку перевірте обидва профілі та дати народження.
 The first profile will be removed. The second keeps its name, code and group.	Перший профіль буде видалено. Другий збереже своє ім’я, код і групу.
 Both profiles will stay in Family.	Обидва профілі залишаться в розділі «Родина».
