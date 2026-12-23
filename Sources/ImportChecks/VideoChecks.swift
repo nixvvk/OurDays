@@ -2,7 +2,7 @@ import AlbumCore
 import Foundation
 import CryptoKit
 
-private actor VideoAlbum {
+actor VideoAlbum {
     let batch = String(repeating: "a", count: 32)
     let video = String(repeating: "b", count: 32)
     var id = ""
@@ -192,7 +192,11 @@ func checkFileVideos() async throws {
     try Data().write(to:camera.appendingPathComponent("IMG_0012.JPG"))
     let numbered = try HistoryFile(package:camera,root:base,photoFolder:true).load()
     let long = try await FileVideos.scan(.photos(camera),history:numbered)
-    precondition(long.clips.count == 1 && long.clips[0].seconds == 11)
+    precondition(long.clips.count == 1 && long.clips[0].seconds == 11 && long.clips[0].app == nil)
+    // The same film a second time, with the name that WhatsApp gave it: one video, and it is from WhatsApp.
+    try fm.copyItem(at:camera.appendingPathComponent("IMG_0012.MOV"),to:camera.appendingPathComponent("VID-20260101-WA0001.MOV"))
+    let chat = try await FileVideos.scan(.photos(camera),history:numbered)
+    precondition(chat.clips.count == 1 && chat.clips[0].app == "WhatsApp")
     let plain = try HistoryFile(package:folder,root:base,photoFolder:true).load()
     let paired = try await FileVideos.scan(.photos(folder),history:plain)
     precondition(paired.clips.isEmpty)

@@ -129,6 +129,7 @@ public struct FileVideos: Sendable {
         struct Same: Hashable { let name: String; let size: Int }
         var detailed = Set<Same>(), bare = Set<Same>(), unreadable = 0
         var veto = Set<String>(), files = [String:TakeoutSource.Entry](), clips = [Clip]()
+        var apps = [String:String]()        // one copy with the name of an app is enough
         let fm = FileManager.default
         let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: temp, withIntermediateDirectories: false, attributes: [.posixPermissions:0o700])
@@ -159,6 +160,7 @@ public struct FileVideos: Sendable {
                 continue
             }
             guard let id else { unreadable += 1; continue }
+            if let app = VideoApp.named(path.lastPathComponent) { apps[id] = app }
             guard files[id] == nil, !history.policy.favoritesOnly || meta.favorite == true else { continue }
             let asset = AVURLAsset(url: url)
             guard let duration = try? await asset.load(.duration).seconds, duration.isFinite, duration > 0,
@@ -178,6 +180,7 @@ public struct FileVideos: Sendable {
             files[id] = item
         }
         try Task.checkCancellation()
+        for index in clips.indices { clips[index].app = apps[clips[index].sourceID] }
         return Self(clips:clips.filter { !veto.contains($0.sourceID) },withoutDetails:bare.subtracting(detailed).count,
                     unreadable:unreadable,otherFormats:otherFormats,files:files,secret:secret,snapshot:snapshot)
     }

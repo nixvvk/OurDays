@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — Leave out the videos from WhatsApp
+
+- The previews of the Mac and the Windows app show **Where they came from**: how many videos have a file name from WhatsApp, and how many come from an app that is not known. Take out a tick, and those videos are not sent.
+- The choice is remembered for each album and can be changed before every import. It stays on your computer: the album never hears of it.
+- Only the name of the file tells the app. A renamed video, and most videos that an iPhone saved from a chat, are under **App not known**.
+
 ## 2026-12-23 — Sort out videos without the family, many at once
 
 - "Videos to check" has two new lists: **No face found** and **Only people outside the family**. They show small pictures, and nothing is ticked at first.

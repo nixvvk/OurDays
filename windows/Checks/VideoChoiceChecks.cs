@@ -68,6 +68,7 @@ static class VideoChoiceChecks
         await CheckOrder(Path.Combine(root, "order-old"), background: false);
         await CheckGoOn(Path.Combine(root, "go-on"));
         await CheckPort(Path.Combine(root, "port"));
+        await VideoAppChecks.Run(Path.Combine(root, "apps"));
     }
 
     private static void Video(string folder, string name, double seconds = 4.5, string? day = null, params string[] people)

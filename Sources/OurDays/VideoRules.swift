@@ -124,6 +124,7 @@ struct VideoRules: View {
 struct VideoSummary: View {
     let preview: VideoPreview
     var files: FileVideos? = nil
+    var model: Wizard? = nil
 
     func size(_ clips: [Clip]) -> String {
         let bytes = clips.compactMap(\.bytes)
@@ -142,6 +143,7 @@ struct VideoSummary: View {
                              "Вибрано: \(items.count) · \(minutes) хв · орієнтовно \(size(items))"))
             Text(previewText("Already handled: \(preview.known) · Over 10 minutes: \(preview.long)",
                              "Уже опрацьовано: \(preview.known) · Понад 10 хвилин: \(preview.long)"))
+            if let model { VideoAppChoice(model: model, preview: preview) }
             if preview.refused > 0 {
                 Text(previewText("Previously refused: \(preview.refused)", "Раніше відхилено: \(preview.refused)"))
             }

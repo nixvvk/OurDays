@@ -136,6 +136,7 @@ struct WizardChecks {
         precondition(wizard.videoHint == .consent)
         wizard.stage = .preview
         precondition(wizard.videoHint == nil)
+        try await Wizard.checkVideoApps(wizard, album: new, at: base)
         wizard.reset()
         precondition(!wizard.videoConsent && !wizard.videoOnly)
         // Somebody who sent photos before has saved rules for people. Videos only reads no people, so those cards are missing
