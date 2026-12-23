@@ -201,10 +201,11 @@ An app sends videos only when `GET /api/import/info` has the field `video`. With
 
 ```json
 "video": {"version": 1, "maxBytes": 4294967296, "maxBatch": 20, "chunkBytes": 8388608,
-          "freeBytes": 812000000000, "formats": ["mov", "mp4", "m4v", "3gp", "3g2", "avi", "divx", "wmv", "asf", "mpg", "mpeg", "mts", "m2ts", "dv", "mkv", "webm"]}
+          "freeBytes": 812000000000, "formats": ["mov", "mp4", "m4v", "3gp", "3g2", "avi", "divx", "wmv", "asf", "mpg", "mpeg", "mts", "m2ts", "dv", "mkv", "webm"],
+          "fileTime": true}
 ```
 
-`formats` has the endings of the files that this album takes. `mov`, `mp4` and `m4v` are always there. The others depend on its FFmpeg, and an older album names none of them. An app offers only files with an ending from this list. The album itself goes by the first bytes of a file and not by its name.
+`formats` has the endings of the files that this album takes. `mov`, `mp4` and `m4v` are always there. The others depend on its FFmpeg, and an older album names none of them. An app offers only files with an ending from this list. The album itself goes by the first bytes of a file and not by its name. `fileTime` says that the album knows the field of that name below. An older album refuses it.
 
 `maxBytes` is the limit for one video, `maxBatch` the number of videos in one batch and `chunkBytes` the largest piece of one call. `freeBytes` estimates the space for new videos after the album's own reserve and the transfers that have already begun. Without a working FFmpeg, or in an album without the local privacy check, the field is absent, and `videoUnavailable` has one sentence for the app to show.
 
@@ -229,6 +230,7 @@ A **video** here is one standalone video. The moving part of a Live Photo is not
 | `client`, `name`, `size`, `sha256` | Required. `client` is the app's own id for the file, by the rule of `X-Upload-Id`. `size` and `sha256` (lower case) describe the exact file the app will send. |
 | `id`, `rev` | The library id and edit time. Sent together, or not at all. |
 | `taken`, `location` | Optional, as `X-Taken-At` and `X-Location`. |
+| `fileTime` | Optional, only when `info` has `"fileTime": true` and the app knows no `taken`: when the file was last changed, with an offset. The album takes it as a guess, because copying a file often changes it. |
 | `seconds` | Optional, the length. The album uses it to estimate the space for the copy for watching. Without it, the estimate is the size of the original. |
 
 The answer is `201` for a new transfer and `200` for one the album already has:
@@ -278,6 +280,8 @@ The code of an `error`:
 - `format`: not a video of at least half a second in one of the `formats`. `unreadable`: the video is damaged. `failed`: three tries to make its copy did not work on this computer, which can be too slow or have too little memory. When FFmpeg fails at once and twice in the same way, there is no third try. The app does not send these files again by itself.
 
 Finish and the background queue take the same request as for photos, and the list keeps the name `photos`. Both answer `400` while a video of the batch is still `receiving`. Finish also waits for the checks. The queue takes the batch as soon as every video has arrived and finishes it after the checks. A batch that was finished or queued takes no more videos.
+
+**Which date a video gets.** In this order: Apple's date in the file, `taken`, the date of recording in the file, `fileTime`. The last one is a guess. In an old format (all `formats` but `mov`, `mp4` and `m4v`) the date of recording is a guess too. A guess never puts a video into an event: the video waits in **Videos to check** with the day filled in, and an administrator keeps or changes it. 1 January 2000, a day before 1990 and a day in the future count as no date in the file and in `fileTime`: that is a camera without a set clock. `taken` is used as it is.
 
 **Where a video goes.** At finish, each `ready` video goes into an event by the rules for photos ("What the album does at finish"). The answer has the same counts and `events`. A video without names (`recognize`) counts as `waiting` and stays out of sight until an administrator adds it in **Videos to check**. With `"minimumMembers": 2` it waits until two members are named in it, or until an administrator adds it by hand after **Show them**. An administrator names people in it under **Faces in videos**. A video that an administrator allows after finish goes into its event by itself, with the people that finish named. Two copies that waited together become one video.
 

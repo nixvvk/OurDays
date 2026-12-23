@@ -65,7 +65,7 @@ REASONS = {'checksum': 'The video that arrived is not the one that was sent. Sen
            'unreadable': 'This video is damaged or cannot be read.',
            'failed': 'The album could not prepare this video on this computer.'}
 AGAIN = ('checksum', 'storage')
-FIELDS = {'client', 'name', 'size', 'sha256', 'id', 'rev', 'taken', 'location', 'seconds'}
+FIELDS = {'client', 'name', 'size', 'sha256', 'id', 'rev', 'taken', 'location', 'seconds', 'fileTime'}
 
 
 class Refusal(ValueError):
@@ -177,7 +177,7 @@ class Videos:
         with closing(self.uploads.connect()) as db:
             free = shutil.disk_usage(self.uploads.root).free - RESERVE - self.promised(db)
             return {'video': {'version': 1, 'maxBytes': self.limit(db), 'maxBatch': MAX_BATCH, 'chunkBytes': CHUNK,
-                              'freeBytes': max(0, free), 'formats': [*FORMATS, *self.tools().get('old', ())]}}
+                              'freeBytes': max(0, free), 'formats': [*FORMATS, *self.tools().get('old', ())], 'fileTime': True}}
 
     def screened(self):
         """Whether this album has the local privacy check. An album from before it takes photos without one, never videos."""
@@ -313,16 +313,17 @@ class Videos:
             raise ValueError('Unknown fields')
         client, name, size, sha = (payload.get(key) for key in ('client', 'name', 'size', 'sha256'))
         said = [payload.get(key) for key in ('id', 'rev', 'taken', 'location')]
-        seconds = payload.get('seconds')
+        seconds, changed = payload.get('seconds'), payload.get('fileTime')
         if (not isinstance(client, str) or not re.fullmatch('[a-zA-Z0-9_-]{1,100}', client)
                 or not isinstance(name, str) or not name.strip() or type(size) is not int or size < 1
                 or not isinstance(sha, str) or not re.fullmatch('[a-f0-9]{64}', sha)
                 or any(value is not None and not isinstance(value, str) for value in said)
-                or seconds is not None and (type(seconds) not in (int, float) or not math.isfinite(seconds) or not 0 <= seconds <= LONGEST)):
+                or seconds is not None and (type(seconds) not in (int, float) or not math.isfinite(seconds) or not 0 <= seconds <= LONGEST)
+                or changed is not None and not (isinstance(changed, str) and getattr(video_copies.moment(changed), 'tzinfo', None))):
             raise ValueError('Check the details of the video')
         hints = clean_hints(*said)
         # The hint keeps the clock time only. The offset is needed to compare two recordings as moments in time.
-        details = {key: payload[key] for key in ('seconds', 'taken') if payload.get(key)}
+        details = {key: payload[key] for key in ('seconds', 'taken', 'fileTime') if payload.get(key)}
         return {'client': client, 'name': Path(name).name[:200], 'size': size, 'sha256': sha, 'details': details}, hints
 
     @staticmethod
@@ -661,13 +662,13 @@ class Videos:
             shutil.rmtree(work, ignore_errors=True)
             work.mkdir(parents=True)
             made = video_copies.make(tools, self.path(ident), lambda label: work / f'done-{label}' if lost else self.target(ident, label),
-                                     work, details, dict(hint) if hint else None, self.uploads.stop)
+                                     work, {**details, 'old': Path(row['name']).suffix.lower() in ('.3gp', '.3g2')}, dict(hint) if hint else None, self.uploads.stop)
             if lost:
                 video_backup.bring_back(self, row, made, work)
                 self.postponed.pop(ident, None)
                 return True
             with closing(self.uploads.connect()) as db, db:
-                db.execute("UPDATE video_files SET status='queued',details=? WHERE id=?", (json.dumps({**details, **made, 'made': 1}), ident))
+                db.execute("UPDATE video_files SET status='queued',details=? WHERE id=?", (json.dumps({**{key: said for key, said in details.items() if key != 'fileTime'}, **made, 'made': 1}), ident))
             self.uploads.processing_rates.record('video-copy', made['seconds'], time.monotonic() - began)
             self.keep_original(ident)       # recover() repeats this when the album stops right here
             self.postponed.pop(ident, None)

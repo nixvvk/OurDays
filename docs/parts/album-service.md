@@ -318,7 +318,9 @@ Not announced to apps yet. A thread of its own (`Videos.worker`) takes one video
 - **One reader for each kind:** `READERS` in `video_copies.py` is a closed list. FFmpeg gets the reader by name and may open local files only. A reader that opens other files or addresses (playlists, `concat`, HLS, DASH, image sequences) must never get on it. The pictures and the faces are read from the album's own MP4 copy.
 - **What this FFmpeg reads:** `ffmpeg_tools.OLD` names the reader and the decoders of each old kind. An album without them does not offer that kind to the apps (`formats`).
 - **Half pictures:** tape and DVD hold two half pictures in one, and what moves gets teeth. The poster and the copy have them joined (`bwdif`, or `yadif`). The original stays as it is.
-- **Date:** Apple's creation date in the file, else the time the app sent, else the creation time of the container. The last one is in UTC: it is shown in the time zone of the album's computer and marked `dateUncertain`.
+- **Date:** Apple's creation date in the file, else the time the app sent, else the creation time of the container. The last one is in UTC: it is shown in the time zone of the album's computer and marked `dateUncertain`. An administrator then reads "Date from the file, may be wrong" in the viewer.
+- **A guess is no date:** the creation time of an old format, and the last change of the file that the app sent (`fileTime`), are kept as `guess`. The video waits, and an administrator confirms the day.
+- **A camera without a set clock:** 1 January 2000, a day before 1990 and a day in the future count as nothing (`video_copies.believable`), except in what the app sent as `taken`.
 - **Place:** the location in the file, else the one the app sent. 0,0 is no place.
 - **Poster:** the first frame of the first 10 seconds that is neither nearly black nor blurred, in the three sizes of a photo.
 - **Copy for watching:** H.264 and AAC in MP4, at most 1080 pixels on the short side, 1920 on the long side and 30 frames a second, about 60 MB a minute at most. It starts before it has loaded in full. It carries no tag, data track, subtitle or chapter of the original.
