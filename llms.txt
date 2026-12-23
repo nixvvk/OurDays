@@ -1,6 +1,6 @@
 # Our Days
 
-> Our Days is a free, open-source family photo album that runs on a computer at home. It gathers photos from several phones and old drives, sorts them into events and trips, and shows them on the living room TV.
+> Our Days is a free, open-source family photo album that runs on a computer at home. It gathers photos and videos from several phones and old drives, sorts them into events and trips, and shows them on the living room TV.
 
 The website has samples and downloads. It does not host albums.
 
@@ -9,12 +9,12 @@ The website has samples and downloads. It does not host albums.
 - **For whom:** families whose photos are spread over several phones, computers and old drives. One person sets the album up and should be comfortable with a terminal, or have an assistant that can use one.
 - **Where the photos are:** on the family's own computer. There is no cloud account and no telemetry. The album stores copies, the original libraries stay where they are.
 - **On TV:** the album has a page for the TV browser that works with a remote. There is a developer preview of a launcher for Samsung TVs.
-- **What goes in:** the Mac app reads Apple Photos, Google Photos Takeout and folders. The Windows app reads Takeout and folders. A browser can add photos too. Each person chooses what to share.
+- **What goes in:** the Mac app reads Apple Photos, Google Photos Takeout and folders. The Windows app reads Takeout and folders. The Mac app sends photos and videos. A browser can add photos too. Each person chooses what to share.
 - **What it does with them:** groups by date and place, suggests who is in a photo, stacks similar shots and holds documents and private pictures for a check. All of this runs at home.
 - **The album runs on:** macOS, Windows and Linux with Python 3.12 or later, or in Docker (tried on Linux; Docker Desktop is untested). There is no ready-made image yet: `docker compose up -d` builds it from the source. Languages: English and Ukrainian.
 - **Price and licence:** free, MIT.
-- **Status:** an early preview. Current release: v0.1.0-preview.4.4.
-- **Not there yet:** videos, phone apps and watching from another home. The Mac and Windows apps are not signed. The album works only on the home network and does not replace a backup.
+- **Status:** an early preview. Current release: v0.1.0-preview.5.
+- **Not there yet:** phone apps and watching from another home. The Mac app is signed and checked by Apple. The Windows app is still the one of Preview 4.4: not signed, photos only. Its next version comes through the Microsoft Store. The album works only on the home network and does not replace a backup.
 - **Who makes it:** people design the album, review the work and check the result. A team of AI agents writes and tests the code.
 
 More: [website](https://ourdays.dev/), [features](https://ourdays.dev/features.html), [release notes](https://ourdays.dev/notes.html), [privacy policy](https://ourdays.dev/privacy.html), [roadmap](https://github.com/nixvvk/OurDays/blob/main/docs/roadmap.md), [source](https://github.com/nixvvk/OurDays), [questions and answers](https://github.com/nixvvk/OurDays/discussions).
@@ -24,7 +24,7 @@ More: [website](https://ourdays.dev/), [features](https://ourdays.dev/features.h
 - [Installation guide for agents](https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/Agent-setup.md)
 - [Repository instructions](https://raw.githubusercontent.com/nixvvk/OurDays/main/AGENTS.md)
 - [Source and current versions](https://github.com/nixvvk/OurDays)
-- [The album in Docker](https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.4.4/docs/guides/docker.md)
+- [The album in Docker](https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/docs/guides/docker.md)
 - [Current home setup](https://github.com/nixvvk/OurDays/blob/main/album/SETUP.md)
 - [Read-only installation check](https://raw.githubusercontent.com/nixvvk/OurDays/main/scripts/check-install.py)
 - [TV setup and Samsung launcher](https://github.com/nixvvk/OurDays/blob/main/tv/README.md)
@@ -33,7 +33,7 @@ More: [website](https://ourdays.dev/), [features](https://ourdays.dev/features.h
 - [Import apps and checksums](https://ourdays.dev/#downloads)
 - [Import options and requirements](https://ourdays.dev/features.html#versions)
 
-The website downloads target v0.1.0-preview.4.4. Use that tag for a matching new album unless the owner chooses a different version. For an existing album, ask for the version and the photo source before choosing an importer. Check the release notes for that exact app and server. In the Mac app, choose Browse in the Apple Photos panel for a System Photo Library. Use the ordinary folder option only for standalone photo files. Keep Takeout ZIP parts and JSON files together. On Mac, Create new member is off by default. Let the owner link, skip or explicitly select new members. Create all as new members only marks undecided names in Preview. Leave review, administrator sign-in and sending to the owner. Never ask for a photo, library screenshot or member list.
+The website downloads target v0.1.0-preview.5. Use that tag for a matching new album unless the owner chooses a different version. For an existing album, ask for the version and the photo source before choosing an importer. Check the release notes for that exact app and server. In the Mac app, choose Browse in the Apple Photos panel for a System Photo Library. Use the ordinary folder option only for standalone photo files. Keep Takeout ZIP parts and JSON files together. On Mac, Create new member is off by default. Let the owner link, skip or explicitly select new members. Create all as new members only marks undecided names in Preview. Leave review, administrator sign-in and sending to the owner. Never ask for a photo, library screenshot or member list.
 
 Read the repository instructions and setup guide on main before starting. Check which version the household is running and use the matching guide and checker from that checkout when available. Inspect the checker before running it. Keep working installations on their current version unless the owner asks for an update.
 
