@@ -1,6 +1,6 @@
 ---
 title: Speed measurements
-summary: Measured timings for a home album at 1,000, 10,000 and 50,000 made-up photos, compared against the 10,000-photo target limits, and the time and memory that a video needs.
+summary: Measured timings for a home album at 1,000, 10,000 and 50,000 made-up photos, compared against the 10,000-photo target limits, the time and memory that a video needs, and the update of an album with 20,000 photos.
 type: reference
 audience: [developer, agent]
 sources: [scripts/measure-speed.py, scripts/check-videos.py, album/home_album.py, album/hosting/uploads.py, album/hosting/people_worker.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/shared_edits.py]
@@ -117,6 +117,60 @@ The pictures repeat every six seconds, so a real video can take longer or shorte
 
 Two limits were too short and are longer now: looking for faces, and text in a photo. The start of the privacy check is longer as a precaution, because its models were already in memory here and an old disk needs time to read them. So is the first question to Tesseract when the album starts (5s before, 30s now), because uploads stay off until the next start when it gets no answer. One more limit was found by reading: when the pictures of a video end long before its sound, the last picture is searched from an earlier point, and that search now gets time for each second that it reads.
 
+## Updating a large album
+
+Measured on 23 December 2026 for the update from Preview 4.4 to the code of Preview 5 at `ef2dc13c`, with an invented album:
+
+- **Computer:** a Linux container (arm64, ext4) with 2 processors and 4 GB of memory, on the Mac named above. Its processor and SSD are fast, so a small home server needs longer.
+- **Album:** 20,000 small drawn photos, sent in 400 imports. After the sorting it had 17,436 photos in 390 events, 603 of them hidden, 1,170 hearts and 3,695 stacks. Another 2,214 photos waited in Sort imports. It took 3.7 GB in about 80,000 files. The local readers were installed and the faces were read.
+- **Videos:** the 600 videos were written into the database and never processed. They only test the lists.
+
+**The update**
+
+| What | Measured |
+| --- | --- |
+| The whole update | 24s |
+| Of it, the album did not answer | 6s |
+| Space that it asked for, and the most it used | 2.7 GB, 2.8 GB |
+| Space that it kept | 99 MB |
+| Memory of the album before | 595 MB |
+| Most memory during the update, with the old and the new version | 1,156 MB |
+| Most memory in the five minutes after | 374 MB |
+
+No background work started by itself after the update.
+
+**On a slow disk** the album is closed longer, because the update waits until its copy is really on the disk. With the disk held to 120 operations and 100 MB a second, like an old hard disk, the pause took about 100 seconds. It grows with the number of photos. The update gives the new version 7 minutes to answer. After that it brings the old version back.
+
+**Backup**
+
+| Backup | Time | Copied |
+| --- | --- | --- |
+| First one in Preview 4.4 | 32s | everything, 3.7 GB |
+| Again in Preview 4.4, nothing new | 9s | nothing |
+| First one after the update | 7s | no photo again, only the database (342 MB written) |
+| Again in Preview 5, nothing new | 7s | nothing |
+
+**Pages.** The requests of each page, six at a time as in a browser, without the time for drawing. The first number is the middle of several runs, the one in brackets is the first run:
+
+| Page | Preview 4.4 | Preview 5 |
+| --- | --- | --- |
+| First page | 0.21s (0.41s) | 0.11s (0.29s) |
+| One year with its events | under 0.01s | under 0.01s |
+| TV | 0.09s | 0.06s |
+| Admin, Overview | 2.07s (2.82s) | 1.23s (1.68s) |
+| Admin, Sort imports | 4.41s | 2.40s, and 0.33s after a correction |
+
+The 600 videos did not change these times, and each of their lists took 0.05s. Sort imports asked the database again for every waiting document. That is corrected in Preview 5. The slowest request that is left is the list of pets on the Overview, with 0.8s.
+
+**While the album works.** 200 new photos were in the album after 55 seconds. The album used at most 1.1 GB meanwhile. The slowest answers took 0.12s for the list of years and 0.37s for one year.
+
+**The way back to Preview 4.4,** from the backup made before the update, as described in [Restore a backup](../Home-service.md#restore-a-backup):
+
+- **Half a minute** until the album answered again: 0.6s for `remove`, 30s for the installation, which copied and checked 3.7 GB in 78,601 files. The readers were installed already. With real photos the copy decides, because the whole backup is read and written once.
+- **All 16,833 visible photos in 390 events were back.** What was added after the backup was missing, as the guide says.
+- **It needs the space of the whole album once more,** 3.9 GB here, because the album of Preview 5 is only set aside.
+- **Then the album checks all photos again in the background,** because the results of the readers are not in a backup. The photos stay visible meanwhile. The text check did about 290 photos a minute, so it needs about an hour for this album. The privacy check and the faces come after it and were not measured. The album used 1.0 GB, and the slowest answer took 0.4s.
+
 ## Comparison with 10,000-photo target limits
 
 | Operation | Proposed 10,000-photo limit | Measured at 10,000, without the text check | Result |
@@ -134,7 +188,7 @@ Two limits were too short and are longer now: looking for faces, and text in a p
 
 ## Limits of this measurement
 
-- Measured on a fast Mac on loopback, not on a slower home server or over Wi-Fi. A small home server takes longer. For videos see [On a slow computer](#on-a-slow-computer); a real small computer is still not measured.
+- Measured on a fast Mac on loopback, not on a slower home server or over Wi-Fi. A small home server takes longer. For videos see [On a slow computer](#on-a-slow-computer); a real small computer is still not measured. The [update of a large album](#updating-a-large-album) ran with 2 processors and 4 GB of memory, but on the same fast processor.
 - TV timings cover server responses and preview image transfer, not JavaScript parsing or image decoding inside a television browser.
 - The admin inbox had zero pending held items during the run.
 
