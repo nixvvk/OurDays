@@ -7,13 +7,13 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import document_scan,downloads,error_log,photo_turns,privacy_scan,space,stills
+ from . import admin_cookies,document_scan,downloads,error_log,photo_turns,privacy_scan,space,stills
  from .database import _readonly_db,_writable_db,now,opened
  from .backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 else:
- import document_scan,downloads,error_log,photo_turns,privacy_scan,space,stills
+ import admin_cookies,document_scan,downloads,error_log,photo_turns,privacy_scan,space,stills
  from database import _readonly_db,_writable_db,now,opened
  from backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
@@ -21,10 +21,7 @@ else:
 PUBLIC_CA=Path('/etc/family-album-public/ca.crt')
 # Admin password hashes, one per line (created by the administrator with `shared_edits.py hash-password`).
 ADMIN_PASSWORD_FILE=Path(os.environ.get('FAMILY_ALBUM_ADMIN_PASSWORD_FILE','/etc/family-album/admin-password'))
-ADMIN_COOKIE='album_admin';ADMIN_SESSION_SECONDS=12*3600;ADMIN_MAX_FAILURES=5;ADMIN_FAILURE_WINDOW=900;PBKDF2_ROUNDS=600000
-def admin_cookie_name(port,album_id=''):
- tag=f'_{album_id[:8]}' if re.fullmatch('[0-9a-f]{8,}',album_id or '') else ''
- return f'{ADMIN_COOKIE}_{port}{tag}'
+ADMIN_COOKIE=admin_cookies.LEGACY;ADMIN_SESSION_SECONDS=12*3600;ADMIN_MAX_FAILURES=5;ADMIN_FAILURE_WINDOW=900;PBKDF2_ROUNDS=600000
 PHOTO_ID=re.compile(r'[A-Za-z0-9_-]{1,160}')
 # What a checker may propose for an administrator's review: photos that look like documents, and intimate photos.
 REVIEW_KINDS=('document','sensitive')
@@ -4605,19 +4602,11 @@ class Handler(BaseHTTPRequestHandler):
   if admin:return self.send_jpeg(image,'private, no-store',headers=[('X-Robots-Tag','noindex, nofollow')])
   return self.send_jpeg(image,'private, no-store',use_etag=True)
  def admin_cookie_name(self):return getattr(self.server,'admin_cookie',ADMIN_COOKIE)
- def admin_token_source(self):
-  cookie=SimpleCookie()
-  try:cookie.load(self.headers.get('Cookie',''))
-  except Exception:return '',''
-  name=self.admin_cookie_name()
-  if name in cookie:return cookie[name].value,name
-  if ADMIN_COOKIE in cookie:return cookie[ADMIN_COOKIE].value,ADMIN_COOKIE
-  return '',''
- def admin_token(self):return self.admin_token_source()[0]
+ def admin_token(self):return admin_cookies.read_token(self.headers.get('Cookie',''),self.admin_cookie_name())
  def admin_request(self,method,path):
   admin=self.server.admin;robots=[('X-Robots-Tag','noindex, nofollow')]
   if not self.from_lan():return self.reply(403,{'error':'This page is available only from the home network'},robots)
-  token,cookie_used=self.admin_token_source();name=admin.who(token);signed_in=name is not None;admin.actor.name=name or ''
+  token=self.admin_token();name=admin.who(token);signed_in=name is not None;admin.actor.name=name or ''
   try:
    name_route=path in ('/api/admin/import/update/preview','/api/admin/import/update/apply',
                        '/api/admin/import/update/undo','/api/admin/import/update/history')
@@ -4642,14 +4631,11 @@ class Handler(BaseHTTPRequestHandler):
     payload=json.loads(self._read_body(size))
     if not isinstance(payload,dict):raise ValueError('Invalid request')
    if method=='POST' and path in ('/api/admin/login','/api/admin/setup'):
-    token=admin.setup.sign_up(self,payload) if path=='/api/admin/setup' else admin.login(payload.get('password'),payload.get('name'));secure='; Secure' if self.secure_request() else ''
-    return self.reply(200,{'ok':True},robots+[('Set-Cookie',f'{self.admin_cookie_name()}={token}; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age={ADMIN_SESSION_SECONDS}{secure}')])
+    token=admin.setup.sign_up(self,payload) if path=='/api/admin/setup' else admin.login(payload.get('password'),payload.get('name'))
+    return self.reply(200,{'ok':True},robots+admin_cookies.login_headers(self.admin_cookie_name(),token,ADMIN_SESSION_SECONDS,self.secure_request()))
    if method=='POST' and path=='/api/admin/logout':
     if signed_in:admin.logout(token)
-    clear=[('Set-Cookie',f'{self.admin_cookie_name()}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0')]
-    if signed_in and cookie_used==ADMIN_COOKIE and self.admin_cookie_name()!=ADMIN_COOKIE:
-     clear.append(('Set-Cookie',f'{ADMIN_COOKIE}=; Path=/api/admin/; HttpOnly; SameSite=Strict; Max-Age=0'))
-    return self.reply(200,{'ok':True},robots+clear)
+    return self.reply(200,{'ok':True},robots+admin_cookies.logout_headers(self.admin_cookie_name(),self.headers.get('Cookie',''),token if signed_in else ''))
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
    if method=='GET' and path=='/api/admin/places':
     # Type a place instead of coordinates: names come from the gazetteer that ships with the album.
@@ -5081,7 +5067,7 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
  # `bind`: 127.0.0.1 when a web server in front hands requests over; home_album.py passes the home network's side.
  check_compatible(db)
  server=AlbumHTTPServer((bind,port),Handler)
- server.admin_cookie=admin_cookie_name(server.server_port)
+ server.admin_cookie=admin_cookies.cookie_name(server.server_port)
  try:server.store=Store(webroot,db)
  except Exception:server.server_close();raise
  server.store.catalog();server.hosts=set(hosts or family_hosts(webroot))
@@ -5098,7 +5084,7 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
   server.uploads.videos.unlink=lambda idents:server.backup.unlink_or_defer(server.uploads,idents)
   try:from .import_update import Checks
   except ImportError:from import_update import Checks
-  server.admin_cookie=admin_cookie_name(server.server_port,server.backup.album_id())
+  server.admin_cookie=admin_cookies.cookie_name(server.server_port,server.backup.album_id())
   if not rehearsal:
    try:from . import processing_backup
    except ImportError:import processing_backup

@@ -3,7 +3,7 @@ title: The album service
 summary: What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
 type: part
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/known.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/video_review.py, album/hosting/video_places.py, album/hosting/video_twins.py, album/hosting/ranges.py, album/hosting/stills.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py, scripts/home_service/native.py]
+sources: [album/hosting/shared_edits.py, album/hosting/admin_cookies.py, album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/known.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/video_review.py, album/hosting/video_places.py, album/hosting/video_twins.py, album/hosting/ranges.py, album/hosting/stills.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py, scripts/home_service/native.py]
 verified: bdb664e
 ---
 
@@ -25,7 +25,7 @@ The service uses `album/hosting/shared_edits.py` (edits, admin, the HTTP handler
 
 Start the album with `--proxy-url https://photos.example.org` (or move an existing loopback service with `python3 scripts/album-service.py update --proxy-url https://photos.example.org`). The backend listens on IPv4 loopback (`127.0.0.1:8770` by default). Forward to `127.0.0.1` explicitly — not `localhost`, which can resolve to `::1` — and restrict clients to your home network at the proxy as well.
 
-`album/home_album.py` (`proxy_request`) requires a single home-network `X-Forwarded-For` value (overwrite, do not append), `X-Forwarded-Proto: https`, matching `Host`, and no `Forwarded` header. Photo uploads accept up to 40 MiB per file (`MAX_FILE` in `album/hosting/uploads.py`; videos are sent in 8 MiB pieces per `CHUNK` in `album/hosting/videos.py`), so allow at least `45m` in nginx.
+`album/home_album.py` (`proxy_request`) requires a single home-network `X-Forwarded-For` value (overwrite, do not append), `X-Forwarded-Proto: https`, matching `Host`, and no `Forwarded` header. Photo uploads accept up to 40 MiB per file (`MAX_FILE` in `album/hosting/uploads.py`; videos are sent in 8 MiB pieces per `CHUNK` in `album/hosting/videos.py`), so allow at least `45m` in nginx. Both examples below were checked against the code in `album/home_album.py` and have not been run against live nginx or Caddy yet.
 
 **nginx** (replace `photos.example.org` and the certificate paths with your own; test with `nginx -t` before reloading):
 
@@ -61,7 +61,7 @@ server {
 }
 ```
 
-**Caddy** (use an existing certificate so port 80 does not need to open to the internet; Caddy overwrites default forwarding headers with `header_up`):
+**Caddy** (use an existing certificate so port 80 does not need to open to the internet; Caddy keeps the incoming `Host` header including any non-443 port by default, and overwrites forwarding headers with `header_up`):
 
 ```caddy
 photos.example.org {
@@ -71,7 +71,6 @@ photos.example.org {
     abort @outside
 
     reverse_proxy 127.0.0.1:8770 {
-        header_up Host {http.request.host}
         header_up X-Forwarded-Proto https
         header_up X-Forwarded-For {remote_host}
         header_up -X-Real-IP
