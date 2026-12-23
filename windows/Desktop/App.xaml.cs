@@ -15,6 +15,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
         Theme.Sync(Resources);
+        Resources["DateHint"] = Strings.T("Select a date", "Виберіть дату");
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
         if (e.Args.Length > 0 && string.Equals(e.Args[0], "--verify-ui", StringComparison.Ordinal))
         {

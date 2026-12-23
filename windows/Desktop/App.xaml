@@ -197,13 +197,20 @@
                     <ControlTemplate TargetType="{x:Type primitives:DatePickerTextBox}">
                         <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
                             <Grid>
-                                <ContentControl x:Name="PART_Watermark" Focusable="False" IsHitTestVisible="False"
-                                                Opacity="0.68" Padding="2,0,0,0" VerticalAlignment="Center"
-                                                Foreground="{TemplateBinding Foreground}"/>
+                                <!-- Not PART_Watermark: WPF fills that with its own words, in English on most PCs,
+                                     and only visual states of the template hide them once there is a date. -->
+                                <TextBlock x:Name="EmptyHint" Text="{DynamicResource DateHint}" IsHitTestVisible="False" Visibility="Collapsed"
+                                           Opacity="0.68" Margin="2,0,0,0" VerticalAlignment="Center" TextWrapping="NoWrap"
+                                           Foreground="{TemplateBinding Foreground}"/>
                                 <ScrollViewer x:Name="PART_ContentHost" Focusable="False"
                                               HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
                             </Grid>
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Text" Value="">
+                                <Setter TargetName="EmptyHint" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
