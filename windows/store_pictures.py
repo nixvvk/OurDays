@@ -1,4 +1,4 @@
-"""Take the pictures of the Windows app for its Microsoft Store page: five screens, in English and in Ukrainian.
+"""Take the pictures of the Windows app for its Microsoft Store page: four screens, in English and in Ukrainian.
 
 Run on Windows (with .NET 10 and album/hosting/requirements.txt installed), or start the workflow
 "Pictures of the Windows app":
@@ -24,7 +24,7 @@ LAST_DAY = datetime.date(2026, 10, 4)
 PHOTOS = ['MA', 'SL', 'MASL', 'LT', 'A', 'AS', 'MJ', 'M', 'MLJ', 'MT', 'MASL', 'RP',
           'L', 'ML', 'ASL', 'S', 'MAT', 'MASL', 'LP', 'M', 'AR', 'AS', 'J', 'SL']
 PORT = 8767  # The usual port of an album: the address is in one picture.
-SCREENS = ['1-start', '2-people', '3-rules', '4-review', '5-finished']
+SCREENS = ['1-start', '2-people', '3-rules', '4-review']
 
 
 def export(folder):
@@ -98,7 +98,7 @@ def run(root, out):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--out', type=Path, required=True, help='a new or empty folder for the ten pictures')
+    parser.add_argument('--out', type=Path, required=True, help='a new or empty folder for the eight pictures')
     chosen = parser.parse_args().out.resolve()
     if chosen.exists() and any(chosen.iterdir()):
         parser.error(f'{chosen} is not empty')

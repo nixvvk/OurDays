@@ -446,6 +446,6 @@ Name and purpose only; the apps have their own pages.
 | `dotnet run --project windows/Checks` | Windows importer engine checks (and on Windows, automated WPF `OurDays.exe` UI self-checks). Set `TMPDIR=/private/tmp` on macOS. |
 | `python3 windows/check_service.py` | Run the .NET import engine against a temporary album on loopback. Needs Node, Tesseract and the album environment. |
 | `python windows/check_ui.py` | On Windows: build and drive the real WPF `OurDays.exe` desktop window end-to-end against a disposable real album service (all 5 steps, mid-import close, Resume import, and repeat run). |
-| `python windows/store_pictures.py --out FOLDER` | On Windows: take the ten pictures for the Microsoft Store page, five screens in English and in Ukrainian, from the demo and a disposable album. FOLDER must be new or empty. The workflow "Pictures of the Windows app" runs it. |
+| `python windows/store_pictures.py --out FOLDER` | On Windows: take the eight pictures for the Microsoft Store page, four screens in English and in Ukrainian, from the demo and a disposable album. FOLDER must be new or empty. The workflow "Pictures of the Windows app" runs it. |
 
 The built app also accepts `--library-check` and `--demo`.

@@ -8,7 +8,7 @@ using System.Windows.Media.Imaging;
 
 namespace OurDays.Desktop;
 
-/// The five pictures for the Microsoft Store page, taken by windows/store_pictures.py: the demo with the real buttons,
+/// The four pictures for the Microsoft Store page, taken by windows/store_pictures.py: the demo with the real buttons,
 /// and the rules page of the real window, because the demo has no last import. A picture holds only what this app
 /// draws: no title bar, no taskbar and no other window.
 internal static partial class UiSelfCheck
@@ -41,12 +41,7 @@ internal static partial class UiSelfCheck
             await WaitUntil(() => Drawn(demo.Cards) >= 6, "drawn photos");
             await TakePicture(demo, folder, "4-review", demo.Tally);
 
-            Click(demo.Next);
-            await WaitUntil(() => demo.CurrentStep == 4 && !demo.IsBusy, "the last page");
-            Click(demo.Next);
-            await WaitUntil(() => demo.IsFinished && !demo.IsBusy, "the end of the simulation");
-            await TakePicture(demo, folder, "5-finished");
-            Click(demo.Next);
+            Click(demo.DemoClose);
             await WaitUntil(() => main.IsVisible, "the real window again");
         }
         finally

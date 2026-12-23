@@ -25,6 +25,8 @@ internal static partial class UiSelfCheck
     {
         var language = new CultureInfo(args.Contains("--uk") ? "uk-UA" : "en-US");
         CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentUICulture = language;
+        // A date is written as the PC writes it. In a picture that is the way of its language, not of GitHub's PC.
+        if (args.Contains("store-pictures")) CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = language;
     }
 
     public static async Task<int> RunAsync(string[] args)

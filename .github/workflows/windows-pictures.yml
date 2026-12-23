@@ -1,6 +1,6 @@
 name: Pictures of the Windows app
 # Opens the real app on GitHub's Windows, goes through the demo with the invented family, and saves
-# five screens in English and in Ukrainian for the Microsoft Store page. Started by hand only.
+# four screens in English and in Ukrainian for the Microsoft Store page. Started by hand only.
 # Holds no secrets and sends nothing to the Microsoft Store.
 on:
   workflow_dispatch:

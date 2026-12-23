@@ -278,7 +278,7 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | `windows/Desktop/UiDemoCheck.cs`, `windows/Checks/DemoUiCheck.cs` | The window check of the demo |
 | `windows/Checks/DesktopUiCheck.cs` | Launches real `OurDays.exe` against a loopback album on Windows: all 5 steps, mid-import close, resume, repeat and Ukrainian UI |
 | `windows/check_ui.py` | Launches real `OurDays.exe` against a disposable real album service on Windows and verifies counts, dates, people and repeat import |
-| `windows/store_pictures.py`, `windows/Desktop/UiStorePictures.cs` | Take the pictures for the Microsoft Store page from the real app: five screens in both languages. Run by hand with the workflow `windows-pictures.yml` |
+| `windows/store_pictures.py`, `windows/Desktop/UiStorePictures.cs` | Take the pictures for the Microsoft Store page from the real app: four screens in both languages. Run by hand with the workflow `windows-pictures.yml` |
 
 ## Tests that cover it
 
