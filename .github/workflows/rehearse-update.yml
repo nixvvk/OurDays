@@ -11,11 +11,6 @@ on:
         required: false
         default: 'v0.1.0-preview.4.4'
         type: string
-  pull_request:
-    paths:
-      - 'scripts/rehearse-update.py'
-      - 'scripts/test_rehearse_update.py'
-      - '.github/workflows/rehearse-update.yml'
 
 permissions:
   contents: read

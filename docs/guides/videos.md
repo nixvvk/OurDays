@@ -36,7 +36,7 @@ Otherwise, install FFmpeg on the album computer with one command:
 - **Linux (Ubuntu/Debian):** `sudo apt install ffmpeg`
 - **Windows:** `winget install Gyan.FFmpeg`, then open a new PowerShell window. If you unpacked a build yourself, add its `bin` folder to `PATH`.
 
-After installing FFmpeg, rerun setup (`album/setup_readers.py` or `python3 scripts/album-service.py update`) and restart the album. Setup tests FFmpeg offline and reports whether it is ready or what is missing. The **Videos** line in **Admin → Is everything ready?** must say **Done** before you send videos. If it says **Off**, it gives the reason.
+After installing FFmpeg, restart the album (`python3 scripts/album-service.py stop` then `python3 scripts/album-service.py start` for the automatic service, or restart `home_album.py`). If you installed without the local privacy check (`--manual-readers`), run `python3 scripts/album-service.py update` without `--manual-readers` (or `album/setup_readers.py` in a foreground setup) so both the privacy check and FFmpeg are active; running `album-service.py update` on the same commit when the readers are already installed does a version-only check without restarting. The **Videos** line in **Admin → Is everything ready?** must say **Done** before you send videos. If it says **Off**, it gives the reason.
 
 ## 3. How to send videos
 

@@ -78,7 +78,7 @@ This is the folder chosen on the admin page, or `album-backup` inside it. The co
 
 **Afterwards** sign in with the old password and look at the album. Then choose the backup folder again on the admin page. It may be the same one.
 
-**If it says that the automatic start is not ready,** the photos are all back, but the service could not be registered or did not start. Find the cause with [the help below](#when-status-cannot-reach-the-album). To begin again, run `remove` if the job is registered. Then rename `~/.ourdays-service` and the album folder, and repeat the command. Do the same to put a backup in the place of an album that is already installed here. Delete the renamed folders only when the new album is right.
+**If it says that the automatic start is not ready,** the photos are all back, but the service could not be registered or did not start. Find the cause with [the help below](#when-status-cannot-reach-the-album). To begin again, run `remove` if the job is registered. Then rename `~/.ourdays-service` and the album folder, and repeat the command. Do the same to put a backup in the place of an album that is already installed here (for example to return to an earlier release after a database upgrade). Restoring an earlier backup loses everything added or changed after that backup; keep the renamed folders separately until the restored album is right, and delete them only afterwards. When going back to Preview 4.4 or earlier, wait about a minute after `remove` before running `install --restore` on the same port.
 
 ## Verify
 
@@ -87,6 +87,13 @@ Run `python3 scripts/album-service.py status`. Open the printed address, sign in
 The [service rehearsal](reference/checks.md) on GitHub checks the per-user job on a disposable Mac and Linux runner. It reloads the job through the operating system. Still verify a real reboot, sign-in or pre-login mode, drive access and device trust on the computer that will host the album.
 
 ## Update
+
+### Before you update
+
+1. **Make a fresh backup first.** Open **Admin → Backup**, press **Back up now**, and wait for it to succeed. A release that changes the database version (such as Preview 4.4 schema 17 to Preview 5 schema 18) is one-way: the older release refuses the newer database unchanged, so going back later requires restoring from that pre-update backup, which loses everything added or changed after it.
+2. **Check free space.** Each staged release uses about **95 MiB** in `~/.ourdays-service`, plus about **1.6 GiB** in `~/.ourdays-readers` if you switch from `--manual-readers` to the local readers needed for videos. The preflight check requires 4,224 MiB free (or 640 MiB with `--manual-readers`) plus room for the temporary rollback copy beside the album.
+3. **Pick a quiet minute.** Pause imports while updating. On a small test album (4 photos) the album did not answer for **3 to 5 seconds** during the switch; a larger album takes longer while the rollback copy is verified. Administrators stay signed in across the update.
+4. **Keep or switch reader mode deliberately.** Use the same `--manual-readers` choice unless you want to change it. To turn on the local privacy and face readers (required for videos in Preview 5) on an album installed with `--manual-readers`, run `python3 scripts/album-service.py update` without `--manual-readers`.
 
 ### What happens during an update
 

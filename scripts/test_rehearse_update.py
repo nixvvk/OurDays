@@ -29,7 +29,7 @@ class RehearseUpdateTests(unittest.TestCase):
         wf = "\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("#"))
         on_section = wf.split("permissions:", 1)[0]
         self.assertIn("workflow_dispatch:", on_section)
-        for forbidden in ("push:", "schedule:", "release:"):
+        for forbidden in ("push:", "pull_request:", "schedule:", "release:"):
             self.assertNotIn(forbidden, on_section)
         self.assertIn("contents: read", wf)
         self.assertNotIn(": write", wf)
