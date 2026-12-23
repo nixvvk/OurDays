@@ -15,7 +15,7 @@ Rules for changing this repository: ../AGENTS.md. Setting up an album for a fami
 - [Easy start plan: a shorter way in, and signed apps](plans/easy-start.md): How a family will start an album without editing a settings file, and how the Mac and Windows apps get signed. What is built already is marked.
 - [Old family videos: AVI, 3GP, MKV and others](plans/old-videos.md): Plan for the release after Preview 5. Which old video formats the album will take, what the import apps send, and how an uncertain date stays visible.
 - [Preview 5 plan: videos, repeat imports and Docker](plans/preview-5-design.md): How Preview 5 will store, check, play and place videos, import a library again without duplicates, and run the album in Docker. Partly in the album.
-- [Roadmap: from a home album to an album for every family](roadmap.md): The next six milestones in order, what each one gives a family, what has to be true before it starts, and what the platforms allow. Plans, not promises.
+- [Roadmap: from a home album to an album for every family](roadmap.md): The next milestones in order, what each one gives a family, what has to be true before it starts, and what the platforms allow. Plans, not promises.
 
 ## Flows
 

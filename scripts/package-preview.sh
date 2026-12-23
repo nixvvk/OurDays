@@ -1,6 +1,7 @@
 #!/bin/bash
 # Prepare local candidates. Only signed builds go to Apple for notarization. Never publish.
 # OURDAYS_WINDOWS_BUILD may name the unpacked artifact of the "Windows package" workflow. Then no .NET SDK is needed.
+# OURDAYS_MAC_ONLY=1 leaves the Windows ZIP out, for a release whose Windows app comes from the Microsoft Store.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $(uname -s) != Darwin || $(uname -m) != arm64 || $# -ne 1 ]]; then
@@ -10,6 +11,11 @@ fi
 source scripts/sign-app.sh
 configure_signing "$1"
 ready="${OURDAYS_WINDOWS_BUILD:-}"
+mac_only="${OURDAYS_MAC_ONLY:-}"
+if [[ -n "$mac_only" && ( "$mac_only" != 1 || -n "$ready" ) ]]; then
+    echo "OURDAYS_MAC_ONLY is 1 or empty, and never together with OURDAYS_WINDOWS_BUILD." >&2
+    exit 2
+fi
 [[ -z "$ready" ]] || ready=$(cd "$ready" && pwd -P)
 rev=$(git rev-parse --verify HEAD)
 if [[ "$1" == --rehearse ]]; then
@@ -48,7 +54,7 @@ if [[ -n "$ready" ]]; then
     (cd "$ready" && tr -d '\r' < SHA256SUMS-Windows.txt | shasum -a 256 -c -)
 fi
 swift run ImportChecks
-[[ -n "$ready" ]] || dotnet run --project windows/Checks
+[[ -n "$ready$mac_only" ]] || dotnet run --project windows/Checks
 bash scripts/build-app.sh
 app="build/Our Days.app"
 binary="$app/Contents/MacOS/OurDays"
@@ -66,7 +72,7 @@ CHECK_PATHS
 package_mac "$app" "$work"
 if [[ -n "$ready" ]]; then
     cp "$ready/OurDays-Windows-x64.zip" "$work/assets/"
-else
+elif [[ -z "$mac_only" ]]; then
     dotnet publish windows/Desktop -c Release -r win-x64 --self-contained true \
         -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
         -p:EnableCompressionInSingleFile=true -p:DebugType=none -o "$work/windows"
@@ -74,7 +80,7 @@ else
     rm "$work/assets/SHA256SUMS-Windows.txt"
 fi
 cd "$work/assets"
-unzip -tq OurDays-Windows-x64.zip
+[[ -n "$mac_only" ]] || unzip -tq OurDays-Windows-x64.zip
 shasum -a 256 ./*.zip > SHA256SUMS.txt
 shasum -a 256 -c SHA256SUMS.txt
 printf '%s %s\n' "$label" "$rev" > ../revision.txt
@@ -84,4 +90,5 @@ if [[ -n "$identity" ]]; then
 else
     echo "Mac ad hoc signature only. No notarization."
 fi
-echo "Windows unsigned. No publishing performed."
+if [[ -n "$mac_only" ]]; then echo "No Windows package made."; else echo "Windows unsigned."; fi
+echo "No publishing performed."
