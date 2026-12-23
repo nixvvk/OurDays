@@ -227,7 +227,11 @@ class WholeWayTests(test_admin.AdminBase):
                              for i, v in enumerate(drawn.get(key, []))]
         reader.save([(key, stamp, VERSION, json.dumps([dict(f, vector=f['vector'].astype('<f4').tobytes().hex()) for f in readings[key]]),
                       480, 320) for key, (_, stamp) in source.files.items()])
-        with patch.multiple(library_exam, WRONG=.7, OTHERS=.7, PEOPLE=1, EACH=1):
+        # Ids are new in every run. With so few occasions chance can put nearly all of one person into one round, and then
+        # nobody is left to learn from. Here the rounds take turns.
+        turns, real = iter(range(10**6)), library_exam.number
+        with patch.multiple(library_exam, WRONG=.7, OTHERS=.7, PEOPLE=1, EACH=1,
+                            number=lambda kind, value: next(turns) if kind == 'exam' else real(kind, value)):
             result = plan(source.data, readings, dict.fromkeys(readings, (480, 320)))
         self.assertTrue(result['people']['anna']['exam']['passed'] and result['people']['ben']['exam']['passed'])
         with opened(admin.store.db) as db:
