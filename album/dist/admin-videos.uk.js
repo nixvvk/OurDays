@@ -67,7 +67,7 @@ const HeldVideos=(()=>{
    ${video.likeHidden?'<strong class="paper-alert">Виглядає так само, як приховане відео</strong>':''}${video.document?'<strong class="paper-alert">Може показувати документ або екран</strong>':''}${video.found.some(tiny)?'<strong class="paper-alert">Зображення дуже мале, тому перевірка на приватність менш надійна. Перегляньте відео повністю.</strong>':''}${video.private&&!(video.found.some(tiny)&&!video.found.some(item=>/private|unavailable/.test(item.why)))?'<strong class="paper-alert">Може бути приватним</strong>':''}
    ${moments(video)}
    ${people(video)}
-   ${video.date?'':'<label>День, коли його знято<input type="date" data-video-date></label>'}
+   ${video.date?'':`${video.guess?'<strong class="paper-alert">Цей день — лише припущення. Перевірте його.</strong>':''}<label>День, коли його знято<input type="date" data-video-date value="${esc(String(video.guess||'').slice(0,10))}"></label>`}
    ${video.private?'<label class="held-video-check"><input type="checkbox" data-video-checked><span>Відео переглянуто. Родина може бачити його повністю.</span></label>':''}
    <button type="button" class="admin-restore" data-video-allow>${held?'Дозволити це відео':'Додати до альбому'}</button><button type="button" class="admin-delete" data-video-dismiss>Відкласти</button></div></article>`;
  }

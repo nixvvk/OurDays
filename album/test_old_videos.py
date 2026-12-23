@@ -3,6 +3,7 @@ computer with the codecs of that time; a codec that it cannot write is left out.
 import re
 import subprocess
 import unittest
+from unittest.mock import patch
 
 from hosting import ffmpeg_tools, video_copies
 from test_video_copies import TOOLS, Clips, generate, picture, sound
@@ -60,6 +61,27 @@ class OldVideoTests(Clips):
         self.assertEqual(self.details(video)['kind'], 'avi')
         self.assertEqual(self.store.videos.original(video).suffix, '.avi')
         self.assertEqual(self.store.videos.original(video).read_bytes(), content)
+
+    def test_a_day_that_is_a_guess_waits_for_a_person(self):
+        for number, (name, more, wanted) in enumerate((('camera.avi', {'fileTime': '2005-07-01T18:30:00+03:00'}, '2005-07-01T18:30:00'), ('camera.avi', {}, None),
+                                                       ('phone.3gp', {'fileTime': '2005-07-01T18:30:00+03:00'}, '2005-07-01T18:30:00'))):
+            film = self.film('mjpeg.avi' if name.endswith('avi') else 'phone.3gp')
+            if not film:
+                continue
+            content = film.read_bytes() + bytes([0] * number)
+            video = self.arrive(content, f'day-{number}', name=name, **more)
+            self.wait_made(video)
+            self.assertEqual((self.details(video).get('date'), self.details(video).get('guess'), self.details(video).get('fileTime')), (None, wanted, None))
+
+    def test_the_date_of_recording_in_an_old_film_is_a_guess(self):
+        for kind, name, known in (('mjpeg.avi', 'camera.avi', False), ('film.mkv', 'film.mkv', False), ('phone.3gp', 'phone.3gp', False), ('phone.3gp', 'phone.mp4', True)):
+            film = self.film(kind)
+            if not film:
+                continue
+            with patch.object(video_copies, 'probe', lambda *asked, real=video_copies.probe: {**real(*asked), 'tags': {'creation_time': '2005-07-01T12:00:00Z'}}):
+                video = self.arrive(film.read_bytes() + (b'\0' if known else b''), 'made-' + str(known) + name[-3:], name=name)
+                self.wait_made(video)
+            self.assertEqual(('date' in self.details(video), 'guess' in self.details(video)), (known, not known), name)
 
     def test_a_list_of_other_files_is_no_film(self):
         whole = self.film('mjpeg.avi')

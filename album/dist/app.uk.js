@@ -558,7 +558,7 @@ window.OnThisDay?.start({visible:e=>AlbumCore.visible(e,state.family,'all',state
 }});
 // A signed-in administrator sees on the admin link how much waits there. Everyone else gets no mark.
 fetch('/api/admin/session',{cache:'no-store',credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(s=>{
- const link=document.querySelector('.private');if(!s||!s.authenticated||!s.waiting||!link)return;
+ AlbumVideo.admin=s?.authenticated===true;const link=document.querySelector('.private');if(!s||!s.authenticated||!s.waiting||!link)return;
  const mark=document.createElement('span');mark.className='waiting';mark.textContent=s.waiting>999?'999+':s.waiting;link.append(mark);link.title=`Сторінка адміністратора. Чекає на вас: ${s.waiting}`;
 }).catch(()=>{});
 let cropTimer=0;addEventListener('resize',()=>{clearTimeout(cropTimer);cropTimer=setTimeout(()=>document.querySelectorAll('img.deferred-image:not([data-src])').forEach(placeCrop),150)});

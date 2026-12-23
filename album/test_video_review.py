@@ -104,6 +104,23 @@ class DecisionTests(Reviewing):
         self.decide('allow', known, date='2020-01-01')
         self.assertEqual(self.state(known)[1]['date'], '2026-07-04T20:30:00', 'the date in the file wins')
 
+    def test_a_guess_is_filled_in_and_a_person_keeps_or_changes_it(self):
+        video = self.held(date='', guess='2005-07-01T18:30:00')
+        card = self.waiting()['videos'][0]
+        self.assertEqual((card['date'], card['guess'], card['unnamed']), ('', '2005-07-01T18:30:00', False))
+        self.assertEqual(self.decide('allow', video)[0], 400, 'nobody has looked at the day')
+        for day, wanted in (('2005-07-01', '2005-07-01T18:30:00'), ('2004-08-02', '2004-08-02T00:00:00')):
+            step = self.decide('allow', video, date=day)[1]['batch']
+            self.assertEqual((self.state(video)[1]['date'], self.state(video)[1]['dateFrom']), (wanted, 'administrator'))
+            self.admin('/api/admin/held/undo', {'batch': step})
+            self.assertEqual((self.state(video)[1].get('date'), self.waiting()['videos'][0]['guess']), (None, '2005-07-01T18:30:00'))
+
+    def test_only_an_administrator_reads_that_a_date_is_not_sure(self):
+        sure, unsure = self.held(status='published'), self.held('v-2', 'published', dateUncertain=True)
+        self.assertEqual([self.admin(f'/api/admin/videos/{video}/date') for video in (sure, unsure, 'a' * 32)],
+                         [(200, {'uncertain': ''}), (200, {'uncertain': '2026-07-04T20:30:00'}), (200, {'uncertain': ''})])
+        self.assertEqual(self.ask(f'/api/admin/videos/{unsure}/date')[0], 401)
+
     def test_each_step_can_be_undone(self):
         first, second = self.held(**PRIVATE), self.held('v-2', 'document')
         before = self.state(first), self.state(second)
