@@ -67,7 +67,7 @@ internal sealed class ZipArchivePool : IDisposable
         if (!Library.SafePath(archiveFile.Directory!) || !archiveFile.Exists || !Library.Visible(archiveFile)
             || archiveFile.Length != zip.ArchiveBytes || archiveFile.LastWriteTimeUtc != zip.ArchiveModified)
             throw Library.Changed();
-        if (expectedBytes <= 0 || (expectedBytes > Library.MaxArchivePhotoBytes && !Library.IsVideoName(zip.EntryName)))
+        if (expectedBytes <= 0 || (expectedBytes > Library.MaxArchivePhotoBytes && !Library.IsMovie(zip.EntryName)))
             throw new UnreadablePhotoException("The archived photo exceeds the safety size limit.");
 
         CachedPart part;

@@ -188,7 +188,7 @@ struct TakeoutZip: Sendable {
     typealias Issue = TakeoutArchiveIssue
     static let max32 = 0xffffffff
 
-    static func entries(_ parts: [URL], pool: ZipHandlePool? = nil, videos: Bool = false) throws -> [TakeoutSource.Entry] {
+    static func entries(_ parts: [URL], pool: ZipHandlePool? = nil, videos: Set<String>? = nil) throws -> [TakeoutSource.Entry] {
         guard !parts.isEmpty, parts.count <= 1000 else { throw Issue.parts }
         let sorted = parts.sorted { $0.lastPathComponent < $1.lastPathComponent }
         let first = sorted[0].deletingPathExtension().lastPathComponent
@@ -219,7 +219,8 @@ struct TakeoutZip: Sendable {
         for entry in photos.isEmpty ? entries : photos {
             try Task.checkCancellation()
             if let prior = unique[entry.path] {
-                if TakeoutSource.otherVideoFormats.contains((entry.path as NSString).pathExtension.lowercased()) { continue }
+                let ext = (entry.path as NSString).pathExtension.lowercased()
+                if TakeoutSource.otherVideoFormats.contains(ext), videos?.contains(ext) != true { continue }
                 // Repeated album metadata is common. Matching paths alone
                 // never prove that the contents or exclusion labels agree.
                 guard entry.path.lowercased().hasSuffix(".json") else { throw Issue.conflict }
@@ -314,7 +315,7 @@ struct TakeoutZip: Sendable {
         throw Issue.damaged
     }
 
-    func scan(videos: Bool, _ add: (String, TakeoutSource.Hint?,
+    func scan(videos: Set<String>?, _ add: (String, TakeoutSource.Hint?,
                       @escaping @Sendable (inout TakeoutSource.StreamBuffers, () throws -> Void, TakeoutSource.ChunkConsumer) throws -> Bool) throws -> Void) throws {
         let (count, length, offset, data) = try pool.withDescriptor(for: self, checkCancel: { try Task.checkCancellation() }) { fd in
             let (count, length, offset) = try directory(fd)
@@ -335,12 +336,12 @@ struct TakeoutZip: Sendable {
             let mode = try data.field(p+40) & 0o170000
             if mode == 0o120000 { continue } // Never interpret link text as a photo or label.
             let ext = (path as NSString).pathExtension.lowercased()
-            if videos, !path.hasSuffix("/"), TakeoutSource.otherVideoFormats.contains(ext) {
+            if let videos, !path.hasSuffix("/"), TakeoutSource.otherVideoFormats.contains(ext), !videos.contains(ext) {
                 // Only counted, so nothing about it can stop the import.
                 try add(path, .init(crc: crc, size: data.field(p+24,4))) { _, _, _ in false }
                 continue
             }
-            if path.hasSuffix("/") || !(TakeoutSource.formats.contains(ext) || ext == "json" || (videos && TakeoutSource.videoFormats.contains(ext))) { continue }
+            if path.hasSuffix("/") || !(TakeoutSource.formats.contains(ext) || ext == "json" || videos?.contains(ext) == true) { continue }
             guard flags & 0x41 == 0, [0,8].contains(method) else { throw Issue.damaged }
             var fields = try [data.field(p+24,4), data.field(p+20,4), data.field(p+42,4)]
             var i = nameEnd
@@ -363,7 +364,7 @@ struct TakeoutZip: Sendable {
             else { throw Issue.damaged }
             if unpacked > TakeoutSource.limit(ext) || packed > TakeoutSource.limit(ext)+65536 {
                 // Keep invalid companions in the index so their photos still require review.
-                try add(path, nil) { _, _, _ in false }
+                try add(path, videos?.contains(ext) == true ? .init(crc: crc, size: unpacked) : nil) { _, _, _ in false }
                 continue
             }
             let nameBytes = Array(path.utf8)

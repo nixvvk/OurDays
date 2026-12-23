@@ -130,8 +130,15 @@ func checkVideos() async throws {
 import AVFoundation
 
 // A solid colour, no Photos permission or external encoder.
-private func sampleMovie(_ url: URL, seconds: Int64 = 1) async throws {
+func sampleMovie(_ url: URL, seconds: Int64 = 1, camera: String? = nil) async throws {
     let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+    if let camera {
+        let item = AVMutableMetadataItem()
+        item.identifier = .quickTimeMetadataCreationDate
+        item.dataType = kCMMetadataBaseDataType_UTF8 as String
+        item.value = camera as NSString
+        writer.metadata = [item]
+    }
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
         AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64
     ])
@@ -249,7 +256,7 @@ private func checkVideosLeftOut(_ base: URL, _ movie: URL, _ metadata: Data, _ h
     try await checkOtherFormats(base,film,history)
 }
 
-/// Videos in a format that no album takes are counted, never read, and change nothing for the others.
+/// Videos in a format that the album does not take are counted, never read, and change nothing for the others.
 private func checkOtherFormats(_ base: URL, _ film: Data, _ history: History) async throws {
     let folder = base.appendingPathComponent("Old films/Google Photos"), album = folder.appendingPathComponent("Seaside")
     try FileManager.default.createDirectory(at:album,withIntermediateDirectories:true)
