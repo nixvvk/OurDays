@@ -138,7 +138,7 @@ public sealed partial class AlbumClient
                 at = at with { Item = n + 1 };
                 if (saved.Delivery?.Sent.Any(s => s.ChoiceSignature == item.Id && s.Revision == item.Choice.Photo.Revision) == true) continue;
                 if (known.Contains(item.Id)) { total = total with { AlreadyInAlbum = total.AlreadyInAlbum + 1 }; continue; }
-                if (refused.Contains(item.Id)) { total = total with { Failed = total.Failed + 1 }; continue; }
+                if (refused.Contains(item.Id)) { total = total with { Failed = total.Failed + 1, Refused = total.Refused + 1 }; continue; }
                 try
                 {
                     if (await Deliver(item).ConfigureAwait(false) is { } result) total = total.Plus(result);
@@ -354,7 +354,7 @@ public sealed partial class AlbumClient
             }
             var result = await Post<Summary>($"api/import/batches/{video.Batch}/finish", new { photos }, HttpStatusCode.OK, mayBeGone: true).ConfigureAwait(false);
             if (new[] { result.Added, result.AlreadyInAlbum, result.Waiting, result.Failed }.Order().ToArray() is not [0, 0, 0, 1]) throw Unexpected();
-            return result;
+            return result with { Refused = 0 };
         }
 
         private async Task<Exception> Refusal(HttpStatusCode status, VideoReply reply)

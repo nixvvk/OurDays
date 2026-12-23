@@ -463,7 +463,7 @@ static class VideoChecks
         var held = Start(Path.Combine(root, "held"), 3);
         held.Server.Results = ["similar", "error", "ready"];
         Check((await held.Send()).Summary == new Summary(1, 0, 1, 1), "held and unusable videos are counted");
-        Check((await held.Send()).Summary == new Summary(0, 2, 0, 1) && held.Server.Batches == 3, "and not sent again");
+        Check((await held.Send()).Summary == new Summary(0, 2, 0, 1, Refused: 1) && held.Server.Batches == 3, "and not sent again");
     }
 
     private static async Task CheckQueue(string root)
