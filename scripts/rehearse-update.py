@@ -450,11 +450,11 @@ def run_service_drill(from_tag):
         ev1 = events[1]
         client.json(f'/api/admin/events/{ev1["id"]}', {'revision': ev1.get('revision', 0), 'title': 'Summer Lighthouse'})
 
-        # 1d. Name a second person ("ren") on the photo in event 2
+        # 1d. Name a second person ("kit") on the photo in event 2
         ev2 = events[2]
         named_photo = ev2['photos'][0]
         raw_upload_id = named_photo['id'].removeprefix('upload-')
-        people_res = client.json('/api/uploads/people', {'photos': [{'id': raw_upload_id, 'members': ['ren']}]})
+        people_res = client.json('/api/uploads/people', {'photos': [{'id': raw_upload_id, 'members': ['kit']}]})
         expect(people_res.get('changed') == 1, f'Naming person failed: {people_res}')
 
         # 1e. Backup to another folder
@@ -479,7 +479,7 @@ def run_service_drill(from_tag):
         expect(hearted_photo['id'] in before_state['favourites']['photos'], 'Heart missing before update')
         expect(any(e['title'] == 'Summer Lighthouse' for e in before_state['events']), 'Title missing before update')
         named_entry = next(p for e in before_state['events'] for p in e['photos'] if p['id'] == named_photo['id'])
-        expect(named_entry['people'] == ['ivy', 'ren'], f'Expected [ivy, ren], got {named_entry}')
+        expect(named_entry['people'] == ['ivy', 'kit'], f'Expected [ivy, kit], got {named_entry}')
         space_before_svc = dir_bytes(service_dir)
         space_before_rdr = dir_bytes(readers_dir)
         space_before_alb = dir_bytes(album_dir)
