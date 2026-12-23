@@ -73,27 +73,35 @@ struct AlbumConnection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Family album · optional").font(.headline)
+            Text(model.videoOnly ? previewText("Family album", "Сімейний альбом")
+                 : previewText("Family album · optional", "Сімейний альбом · за бажанням")).font(.headline)
             HStack {
                 TextField("https://album.local", text: $model.address)
                     .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Home album address")
-                    .help("Paste the address printed by the computer running your album.")
+                    .accessibilityLabel(previewText("Home album address", "Адреса домашнього альбому"))
+                    .help(previewText("Paste the address printed by the computer running your album.",
+                                      "Вставте адресу, яку показав комп’ютер з альбомом."))
                     .onChange(of: model.address) { _, value in
                         if value != model.history.address { model.album = nil }
                     }
-                Button(model.connecting ? "Connecting…" : model.album == nil ? "Connect" : "Refresh") {
+                Button(model.connecting ? previewText("Connecting…", "Під’єднуємося…")
+                       : model.album == nil ? previewText("Connect", "Під’єднатися") : previewText("Refresh", "Оновити")) {
                     Task { await model.connectAlbum() }
                 }
-            }.disabled(model.connecting)
+            }.disabled(model.connecting).id("video-connection")
+            if model.videoOnly && model.videoStep == .connect {
+                Text(model.videoStep.hint).bold().foregroundStyle(wizardWarning)
+            }
             if let album = model.album {
-                Label("Connected to \(album.album)", systemImage: "checkmark.circle.fill").bold()
+                Label(previewText("Connected to \(album.album)", "Під’єднано до «\(album.album)»"), systemImage: "checkmark.circle.fill").bold()
                 if model.address.hasPrefix("http:") {
-                    Label("HTTP sends files and locations unencrypted on your network.", systemImage: "exclamationmark.triangle")
+                    Label(previewText("HTTP sends files and locations unencrypted on your network.",
+                                      "HTTP надсилає файли й місця зйомки мережею без шифрування."), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(wizardWarning)
                 }
                 if album.recordsSenders == true {
-                    Picker(previewText("Who is sending these photos?", "Хто надсилає ці фото?"), selection: Binding(
+                    Picker(model.videoOnly ? previewText("Who is sending these videos?", "Хто надсилає ці відео?")
+                           : previewText("Who is sending these photos?", "Хто надсилає ці фото?"), selection: Binding(
                         get: { model.history.sender(for: album) ?? "" },
                         set: { model.history.chooseSender($0, for: album) })) {
                         Text(previewText("Rather not say", "Не вказувати")).tag("")
@@ -119,7 +127,11 @@ struct AlbumConnection: View {
                     Button(previewText("Fix rules in People", "Змінити правила в розділі «Люди»")) { model.stage = .people }
                 }
             } else {
-                Text("Paste the address printed by the computer running your album. Connect to match names. Allow Local Network access if asked. Leave this blank for local copies.")
+                Text(model.videoOnly
+                     ? previewText("Paste the address printed by the computer running your album. Allow Local Network access if asked. Videos can only go to an album.",
+                                   "Вставте адресу, яку показав комп’ютер з альбомом. Якщо Mac запитає, дозвольте доступ до локальної мережі. Відео можна надіслати лише до альбому.")
+                     : previewText("Paste the address printed by the computer running your album. Connect to match names. Allow Local Network access if asked. Leave this blank for local copies.",
+                                   "Вставте адресу, яку показав комп’ютер з альбомом. Під’єднайтеся, щоб зіставити імена. Якщо Mac запитає, дозвольте доступ до локальної мережі. Для локальних копій залиште поле порожнім."))
             }
         }
     }

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net.Http;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using OurDays.Import;
 
@@ -116,12 +117,13 @@ public partial class MainWindow
         MediaUnfinished.Text = Strings.T("Finish the photo import before adding videos.", "Завершіть імпорт фото перед додаванням відео.");
         MediaUnfinished.Visibility = MediaPicker.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
         if (step == 2) Next.Content = VideosOnly ? Strings.T("Preview videos", "Переглянути відео") : Strings.T("Review photos", "Переглянути фото");
+        SenderLabel.Text = VideosOnly ? Strings.T("Who is sending these videos?", "Хто надсилає ці відео?") : Strings.T("Who is sending these photos?", "Хто надсилає ці фото?");
+        AutomationProperties.SetName(SenderPicker, SenderLabel.Text);
         if (!WantsVideos) return;
         if (!ready)
         {
-            VideoNote.Text = videoOffer is { Limits: null, Unavailable: { } reason } ? reason : Strings.T(
-                "Connect to an album that supports these video rules. Until then, only photos can be sent.",
-                "Під’єднайте альбом із підтримкою цих правил для відео. До того часу можна надіслати лише фото.");
+            VideoNote.Text = WhyNoVideos(videoOffer, selection?.Minimum == 2)
+                + (VideosOnly ? "" : " " + Strings.T("Until then, only photos can be sent.", "До того часу можна надіслати лише фото."));
             return;
         }
         VideoNote.Text = Strings.T($"Videos found: {videoLibrary!.Photos.Count:N0}. ", $"Знайдено відео: {videoLibrary!.Photos.Count:N0}. ") + (videoLibrary.IsTakeout
@@ -140,6 +142,17 @@ public partial class MainWindow
                     "Потім відео чекатимуть в альбомі в розділі «Відео для перевірки». Їх додає там адміністратор."));
     }
 
+    // What stands between this album and videos. An album before Preview 5 says nothing about videos at all.
+    internal static string WhyNoVideos(VideoOffer? offer, bool two) => offer switch
+    {
+        { Limits: null, Unavailable: { } reason } => reason,
+        { Limits: null } => Strings.T("This album does not take videos yet. Update the album to Preview 5, then connect again.",
+            "Цей альбом ще не приймає відео. Оновіть альбом до Preview 5, а потім під’єднайтеся знову."),
+        { } when two => Strings.T("This album cannot apply “At least two” to videos. Choose “At least one”.",
+            "Цей альбом не може застосувати правило «Принаймні дві» до відео. Виберіть «Принаймні одна»."),
+        _ => Strings.T("Connect to an album that supports these video rules.", "Під’єднайте альбом із підтримкою цих правил для відео.")
+    };
+
     // Whether the People step may be left. Without videos an album still gets the photos, as on the Mac.
     private bool VideoChoiceMade()
     {
@@ -147,6 +160,8 @@ public partial class MainWindow
         Feedback.Text = VideosReady
             ? Strings.T("Tick “I’ve checked which videos may be sent” first.", "Спочатку позначте «Я перевірив, які відео можна надсилати».")
             : VideoNote.Text;
+        FrameworkElement missing = VideosReady ? VideoConsentCheck : VideoNote;
+        missing.BringIntoView();        // it may be scrolled out of sight
         return false;
     }
 
