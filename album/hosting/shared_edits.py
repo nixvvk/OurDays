@@ -1931,6 +1931,7 @@ class Admin:
   if uploads.index_skipped:add('archive','needs',count=uploads.index_skipped,**({'waiting':True} if uploads.index_held else {}))
   for key in ('documents','privacy','faces'):
    add(key,training.reader_state(uploads,key))
+  state,facts=uploads.videos.point();add('videos',state,**facts)
   return {'points':rows}
  def backup_status(self):return self.backup().status()
  def backup_set(self,payload):

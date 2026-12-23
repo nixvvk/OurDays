@@ -114,3 +114,13 @@ const HiddenVideo={
  gone:{title:'Видалити відео назавжди?',
   text:'Відео та його копію для перегляду буде видалено з домашнього сервера. Скасувати це неможливо. Оригінал залишиться лише в того, хто його надіслав. Це відео не можна буде надіслати до альбому знову.'}
 };
+// The line about videos in "Is everything ready?". Off is a choice, so it has one next step and is no task.
+const VideoReady={
+ facts:raw=>({...(raw.paleHdr===true?{paleHdr:true}:{}),...(typeof raw.reason==='string'?{reason:raw.reason}:{})}),
+ words:point=>({title:'Відео',href:'#admin-backup',action:'Відкрити «Резервна копія»',
+  done:point.paleHdr?'Активно. Відео HDR матимуть блідіші кольори, бо цей FFmpeg не вміє їх перетворювати.':'Активно. Перевіряє нові відео й створює копію для перегляду.',
+  needs:'Для нових відео немає місця. Звільніть місце на диску альбому.',
+  off:`${point.reason?Locale.error(point.reason):'Зараз альбом не приймає відео.'} На фото це не впливає.`,
+  offHref:'https://github.com/nixvvk/OurDays/blob/main/docs/guides/videos.md#2-what-you-need',offAction:'Відкрити інструкцію про відео',
+  unknown:'Зараз не вдалося перевірити.'})
+};

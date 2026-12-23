@@ -1187,6 +1187,13 @@ Unavailable. Run setup_readers.py to repair the private content reader, then res
 Missing. Run setup_readers.py in the album environment and restart the album.	Не встановлено. Запустіть setup_readers.py у середовищі альбому й перезапустіть альбом.
 Not verified yet. Run setup_readers.py or check uploads yourself until verified.	Ще не перевірено. Запустіть setup_readers.py або перевіряйте завантаження самостійно, доки не перевірите роботу.
 Face recognition	Розпізнавання облич
+Videos	Відео
+Active. Checks new videos and makes a copy for watching.	Активно. Перевіряє нові відео й створює копію для перегляду.
+Active. HDR videos play with paler colours, because this FFmpeg cannot convert them.	Активно. Відео HDR матимуть блідіші кольори, бо цей FFmpeg не вміє їх перетворювати.
+No room for new videos. Free some space on the album disk.	Для нових відео немає місця. Звільніть місце на диску альбому.
+This album does not take videos now.	Зараз альбом не приймає відео.
+Photos are not affected.	На фото це не впливає.
+Open the video guide	Відкрити інструкцію про відео
 Video deleted for good	Відео видалено назавжди
 Video returned to the album	Відео повернуто до альбому
 Active. Reads faces locally and suggests family members.	Активно. Локально розпізнає обличчя й пропонує рідних.

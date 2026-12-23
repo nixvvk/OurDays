@@ -175,7 +175,7 @@ You choose who is in the photos; the album sorts them into trips and weeks at ho
 
 The "Just for us" link in the album's header, signed in as the administrator from step 3. There you:
 
-- check **Is everything ready?** on the overview (sign-in, HTTPS, free space, backup disk, restore check, waiting files, originals, documents, privacy and faces);
+- check **Is everything ready?** on the overview (sign-in, HTTPS, free space, backup disk, restore check, waiting files, originals, documents, privacy, faces and videos);
 - look at photos that wait for a decision, and add them or set them aside;
 - hide photos, return them, or delete them for good;
 - edit private **Homes and trips** rules and **Fix dates** (exact date, year only, or unknown year) with a count preview and Undo;
