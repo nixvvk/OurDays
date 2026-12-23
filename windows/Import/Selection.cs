@@ -357,6 +357,36 @@ public sealed class Selection
         return null;
     }
 
+    public Dictionary<string, string> CurrentPeopleRules()
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rule in Rules.Values)
+        {
+            if (rule.KeepOut) map[rule.Label] = "exclude";
+            else if (rule.Include != null)
+                map[rule.Label] = !rule.Include.IsPet && rule.WithOthers ? "withOthers" : "include";
+        }
+        return map;
+    }
+
+    /// Newest capture day across this export/folder up to `upTo` (ignoring future camera clocks and scans).
+    public DateOnly? NewestCaptureDay(DateOnly upTo, Selection? videoReview = null, bool includePhotos = true, bool includeVideos = false)
+    {
+        if (Scans != null) return null;
+        DateOnly? newest = null;
+        void Scan(Selection source)
+        {
+            foreach (var item in source.Library.Photos)
+            {
+                if (source.EffectiveDate(item) is not { } day || day > upTo) continue;
+                if (newest == null || day > newest.Value) newest = day;
+            }
+        }
+        if (includePhotos) Scan(this);
+        if (includeVideos && videoReview != null) Scan(videoReview);
+        return newest;
+    }
+
     public bool MatchesStartDate(Photo photo) =>
         Scans != null || StartDate == null || (EffectiveDate(photo) is { } day && day >= StartDate.Value);
 
@@ -636,7 +666,11 @@ public sealed class Selection
             existing?.Delivery,
             Minimum,
             existing?.Media,
-            existing?.LeftOutApps);
+            existing?.LeftOutApps,
+            existing?.Imported,
+            existing?.ActiveRun,
+            existing?.OwnStartDate,
+            existing?.HasOwnStartDate ?? false);
     }
 
     public void RestoreFrom(SavedAlbumState saved)

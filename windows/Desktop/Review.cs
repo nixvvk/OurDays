@@ -165,6 +165,7 @@ public partial class MainWindow
                 rule.WithOthers = chosenOption.WithOthers;
                 rulesChanged = true;
                 UpdateRuleConflictNote();
+                UpdateStartDateNotes();
             };
             System.Windows.Automation.AutomationProperties.SetName(box, rule.Label);
             DockPanel.SetDock(box, Dock.Right);
