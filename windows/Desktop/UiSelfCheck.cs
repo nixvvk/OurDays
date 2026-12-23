@@ -117,6 +117,14 @@ internal static partial class UiSelfCheck
                 return 0;
             }
 
+            if (mode == "store-pictures")
+            {
+                await TakeStorePictures(window, url, Require(opts, "pictures"), LastDay(opts), steps);
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], null, null));
+                return 0;
+            }
+
             Check(window.ResumeBanner.Visibility == Visibility.Collapsed,
                 $"Expected ResumeBanner collapsed in mode '{mode}'");
 
