@@ -218,6 +218,30 @@ class AdminAlbumTests(AdminBase):
    self.assertEqual(status,400,r);self.assertIn('approved name',r['error'])
    status,r=self.request('/api/admin/members',{'members':[*[dict(m,aliases=m['aliases'][:1]) if i==0 else m for i,m in enumerate(edited)],{'id':'nora','name':{source:'Grandma'},'aliases':[]}],'revision':snap['revision']})
    self.assertEqual(status,200,r)
+ def test_people_results_stop_while_a_restore_waits_for_its_forgets(self):
+  """The backup still has the names of people whom the family has forgotten since."""
+  import contextlib
+  self.login();store=self.server.admin.store;api='/api/admin/recognition/results'
+  def names():
+   with contextlib.closing(store.connect()) as db:return db.execute('SELECT face,photo,action FROM person_choice UNION SELECT face,photo,member FROM person_system ORDER BY 1').fetchall()
+  with contextlib.closing(store.connect()) as db,db:
+   db.execute("INSERT INTO person_choice VALUES(91,'photo-a','confirm','ben',1,'user','time','')")
+   db.execute("INSERT INTO person_system VALUES(93,'photo-b','ben','test',1,0)")
+   db.execute("INSERT INTO person_audit VALUES('ben','test',0,120,100,'passed',1)")
+  revision=self.request(api)[1]['revision'];wrong=dict(view='confirmed',photo='photo-a',face='91',revision=revision)
+  done=self.request(api+'/ben/not',dict(view='found',photo='photo-b',face='93',revision=revision))[1]
+  store.recognition_block=dict(count=1);before=names()
+  revision=self.request(api)[1]['revision']
+  for path,body in (('/ben?view=confirmed',None),('/ben?view=found',None),('/ben?view=waiting',None),
+                    ('/ben/not',dict(wrong,revision=revision)),('/undo',dict(batch=done['batch']))):
+   with self.subTest(path):
+    status,answer=self.request(api+path,body);self.assertEqual((status,'photos' in answer),(409,False),answer)
+  self.assertEqual(names(),before)
+  # The list of the family and the names from the photo library are no result of the recognition.
+  self.assertEqual((self.request(api)[0],self.request(api+'/ben?view=tagged')[0]),(200,200))
+  store.recognition_block=None
+  self.assertEqual(self.request(api+'/undo',dict(batch=done['batch']))[0],200)
+  self.assertEqual(self.request(api+'/ben?view=confirmed')[1]['total'],1)
  def test_recognition_results_list_people_and_undo_a_not_this_person(self):
   import contextlib
   self.login();d=self.request('/api/admin/members')[1];source=d['sourceLanguage']
