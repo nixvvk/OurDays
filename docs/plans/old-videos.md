@@ -17,51 +17,78 @@ Seventeen invented clips of six seconds, made with FFmpeg with the codecs of tha
 
 - **The album can make the poster and the copy for watching from all of them:** AVI (MJPEG, DivX, MS MPEG-4), 3GP and 3G2 (H.263 with AMR sound, MPEG-4), WMV and ASF, MPG, VOB, MTS and M2TS, DV, FLV, OGV, MKV and WEBM. The album chooses the reader of FFmpeg from the first bytes. The name of the file says nothing.
 - **3GP needs no change in the album.** It is the same container as MP4. Only the apps leave it out.
-- **DVD, tape and older camcorders** hold two half pictures in one. The copy has to join them, or everything that moves has teeth.
+- **DVD, tape and older camcorders** hold two half pictures in one. Shown as they are, everything that moves has teeth. FFmpeg joins them with its filter `bwdif`. In a clip of 500 such pictures in 1080i, its own detector found all 500 before and 4 after, and reading the clip did not take longer.
 - **A cut file** gives a copy of the part that is left, or is refused as damaged. Most spoiled files are refused too. In some the program fails, and then the album tries three times and gives up. None of them stopped the trial.
 - **The album found the length of every whole file.** A Mac cannot open AVI or MKV itself, and the Windows app reads only the length of MOV and MP4.
 - **A date is mostly missing.** Few of these formats have a place for it.
 
-## 2. The import contract
+## 2. Which formats
 
-Nothing in the request changes for a video with a sure date. The version stays `1`.
+| Take | Endings | Why |
+|---|---|---|
+| Yes | `avi`, `divx`, `3gp`, `3g2`, `wmv`, `asf`, `mpg`, `mpeg`, `mts`, `m2ts`, `dv`, `mkv`, `webm` | Cameras, phones and camcorders of a family, and files that somebody converted from them. |
+| No | `vob` | A DVD cuts its film into parts of 1 GB, often in the middle of a scene, without a date. The guide says how to make one file of it. |
+| No | `flv`, `ogv` | From web pages, not from cameras. Each needs a reader of its own, and each reader is one more way in for a harmful file. |
+
+The apps go on counting the three that stay out.
+
+## 3. The import contract
+
+The version stays `1`. Nothing in the request changes for a video with a sure date.
 
 | Field | Change |
 |---|---|
-| `formats` in `info` | Gets the new endings: `3gp`, `3g2`, `avi`, `divx`, `mkv`, `webm`, `wmv`, `asf`, `mpg`, `mpeg`, `vob`, `mts`, `m2ts`, `dv`, `flv`, `ogv`. The album names only those that its FFmpeg can read. |
-| `fileTime` in the start of a transfer | New and optional: the last change of the file, with an offset. Only for a video without any other date. The app sends it only to an album whose `info` has `"fileTime": true` in `video`. |
+| `formats` in `info` | Gets the new endings, but only those that the FFmpeg of this album can read. |
+| `fileTime: true` in `info` | New: the album knows the next field. |
+| `fileTime` at the start of a transfer | New and optional: the last change of the file, with an offset. Only when the app knows no other date. |
 | `seconds` | Stays optional. An app that does not know the length leaves it out. |
 
-- **An older app** sends the three formats it knows. Both apps compare that list with their own.
-- **An older album** has the short list, so a new app does not send it the others. It counts them, as now.
-- **The reason `format`** then means "not a video that this album can read".
+| | Album of Preview 5 | Newer album |
+|---|---|---|
+| **App of Preview 5** | As now. | The album names more formats. The app offers only MOV, MP4 and M4V, and goes on counting the others. |
+| **Newer app** | The album names three formats and no `fileTime`. The app sends only those three, without the new field, and counts the others as now. | Everything on this page. |
 
-## 3. The date
+An album of Preview 5 refuses a request with an unknown field, so the app has to look at `fileTime: true` first.
+
+## 4. The date
 
 In this order:
 
-1. Apple's date in the file, as today.
-2. The date that the app sends: from Google, or from the photo library.
-3. The date of recording in the file. **Uncertain**, as today.
-4. `fileTime`. **Uncertain.** Copying a file often changes it.
+1. Apple's date in the file.
+2. The date that the app sends, from Google or from the photo library.
+3. The date of recording in the file. **A guess.**
+4. `fileTime`. **A guess.** Copying a file often changes it.
+5. Nothing. The video waits in **Videos to check** and asks for the day, as today.
 
-A video whose only date is `fileTime` does not go into an event by itself. It waits in **Videos to check** with the day filled in and the words "This day is a guess from the file. Please check it." An administrator keeps or changes it. After that the date counts as given by an administrator.
+**A camera without a set clock** starts at 1 January of 1970, 1980 or 2000, or at another year. Google and a photo library often repeat that date. So for a video in one of the new formats:
 
-An uncertain date from the file itself (3) places the video as today, for MP4 too. The card and the viewer then say "Date from the file, may be wrong".
+- 1970 and earlier, and a day in the future, count as no date.
+- 1 January of any year up to 2010 counts as a guess, also when the app sent it. It can be right: people film at New Year.
 
-## 4. The length
+**What the family sees.** A guess never puts one of the new videos into an event by itself. The video waits in **Videos to check** with the day filled in and the words "This day is a guess. Please check it." An administrator keeps or changes the day. After that it counts as given by an administrator, and nobody else has to know.
 
-- The apps read the length of AVI from its first bytes, because AVI is the most common of these. 3GP they can read already.
-- For the other formats the length is not known on the computer of the family. Such a video stays out until "Include videos longer than 10 minutes" is ticked, as in the Windows app today. The preview says so.
+MP4 and MOV go into events as in Preview 5, also with a date of kind 3. The album marks these dates today but shows it nowhere. The viewer then says "Date from the file, may be wrong" to administrators.
 
-## 5. What stays
+## 5. The length, before sending
 
-The limits of size (4 GB), length and memory, one video at a time, the private check of the pictures, and the original as it arrived. Tape is large: 4 GB of DV are about 20 minutes.
+- The apps read the length of AVI from its first bytes. 3GP they can read already, once they look at it.
+- For WMV, MPG, MTS, DV and MKV the app does not know it. It says so before sending: "Length not known: N, together 3.2 GB. To send them, include videos longer than 10 minutes." Without that tick they stay out, as in the Windows app today.
+- The album finds the length after the video has arrived. It refuses nothing for being long, as today.
 
-## 6. In this order
+## 6. The picture
 
-1. The album: readers, joined half pictures, `formats`, refusals in plain words.
-2. The date: `fileTime`, the guess in **Videos to check**, the words in the viewer.
+- **Half pictures** are joined in the copy for watching when the file says that it has them. DV always has them. The original stays as it is. The checks and the faces use the copy, so they get whole pictures too.
+- **Very small pictures,** for example 176 × 144 from an old phone, are never enlarged in the copy. The viewer now fills the screen with any video. A small one should be shown at no more than three times its own size, on the album page and on the TV.
+- **Faces and private pictures** are harder to see in so few points. The checks run as for every video. Before part 1 is merged, the private check and the face reader have to be measured on clips made that small. If the private check finds clearly less, small videos always wait for an administrator.
+
+## 7. What stays
+
+The limits of size (4 GB), length and memory, one video at a time, the private check, and the original as it arrived. Tape is large: 4 GB of DV are about 20 minutes. Both previews count a larger file among the videos that are left out.
+
+## 8. In this order
+
+1. The album: readers, joined half pictures, small pictures, `formats`, refusals in plain words.
+2. The date: `fileTime`, guesses in **Videos to check**, the words in the viewer.
 3. The apps: which files they offer, the length of AVI, the preview.
 
 Each part is a pull request of its own. They wait as drafts until Preview 5 is out.
