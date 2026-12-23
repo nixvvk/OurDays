@@ -209,6 +209,7 @@ static class ScreenAndThemeChecks
                     xaml, @"\{DynamicResource\s+([A-Za-z0-9]+)\}"))
                 {
                     string key = dm.Groups[1].Value;
+                    if (key == "DateHint") continue; // Words in the language of the app, not a colour.
                     Check(light.ContainsKey(key) && dark.ContainsKey(key), $"DynamicResource '{key}' missing from Theme.cs");
                 }
             }

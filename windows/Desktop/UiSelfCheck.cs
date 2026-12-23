@@ -138,6 +138,8 @@ internal static partial class UiSelfCheck
             await WaitUntil(() => window.CurrentStep == 2 && !window.IsBusy, "Step 2 album connected");
             var activeSelection = window.CurrentSelection ?? throw new InvalidOperationException("Expected selection after connecting");
             steps.Add("step-2-connected");
+            Check(window.MediaUnfinished.IsVisible == (window.MediaPanel.IsVisible && !window.MediaPicker.IsEnabled),
+                $"'{window.MediaUnfinished.Text}' is {(window.MediaUnfinished.IsVisible ? "shown" : "hidden")}, but the choice is {(window.MediaPicker.IsEnabled ? "open" : "locked")}");
             if (activeSelection.Album.Info.Scans)
             {
                 Check(window.ScansPanel.Visibility == Visibility.Visible, "Expected ScansPanel visible when album advertises scans:true");
