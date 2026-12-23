@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The Docker check keeps sign-ins the way a browser does
+
+- **What:** The check in Docker remembers every cookie of the album, not only the first one. It now also runs before a merge when the sign-in code changes.
+- **Why:** After two albums got their own sign-in, the check moved the album to another port and called itself signed out. A browser sends both cookies there and stays signed in.
+- **Checked:** A test for the moved port. **Not checked:** a real browser at a changed port.
+- **Requested by:** owner. **Done by:** Claude.
+- **Deployed:** checks only.
+
 ## 2026-12-23 — The examples for an own web server run on a clean Linux computer
 
 - **What:** A check on GitHub takes the nginx and Caddy examples out of the docs page and runs them in front of a real album with invented photos. It also follows the steps for a Linux account without a desktop.

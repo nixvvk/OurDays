@@ -29,6 +29,9 @@ class CookieHelperTests(unittest.TestCase):
         self.assertEqual(admin_cookies.read_token(jar, 'album_admin_8770_abcdef12'), 'tokA')
         self.assertEqual(admin_cookies.read_token(jar, 'album_admin_8771_11223344'), 'tokB')
 
+        # The album moved to another port: a browser sends both cookies, and the old name keeps the person signed in.
+        self.assertEqual(admin_cookies.read_token('album_admin_8770_abcdef12=tokA; album_admin=tokA', 'album_admin_8771_abcdef12'), 'tokA')
+
         # Logout clears legacy only when legacy holds this session's token.
         out_a = admin_cookies.logout_headers('album_admin_8770_abcdef12', jar, 'tokA')
         self.assertEqual([v.split('=', 1)[0] for _, v in out_a], ['album_admin_8770_abcdef12'])

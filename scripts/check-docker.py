@@ -149,9 +149,11 @@ class Album:
                                body=None if payload is None else json.dumps(payload).encode())
             answer = connection.getresponse()
             body = answer.read()
-            given = answer.getheader("Set-Cookie")
-            if given and answer.status == 200:
-                self.cookie = given.split(";")[0]
+            given = answer.headers.get_all("Set-Cookie")
+            if given:                                    # keep every cookie by its name, as a browser does
+                jar = dict(part.split("=", 1) for part in (self.cookie or "").split("; ") if part)
+                jar.update(line.split(";")[0].split("=", 1) for line in given)
+                self.cookie = "; ".join(f"{name}={value}" for name, value in jar.items() if value)
             return answer.status, body
 
     def get(self, path, payload=None):
