@@ -79,6 +79,8 @@ def prepare_weekend_and_web(root):
 
 def start_album(web, db_path):
     server = serve(web, db_path, 0, hosts={"127.0.0.1"}, uploads=True)
+    server.uploads.available = True
+    server.uploads.ocr_function = lambda path: {"suspected": False, "reason": ""}
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     proxy = HoldSecondUploadProxy(server.server_address[1])
@@ -89,13 +91,14 @@ def start_album(web, db_path):
         with opener.open(f"http://127.0.0.1:{port}/api/{path}", timeout=10) as resp:
             return json.load(resp)
 
+    last_status = None
     for _ in range(200):
-        status = get("uploads/status")
-        if status["enabled"] and status["indexReady"]:
+        last_status = get("uploads/status")
+        if last_status["enabled"] and last_status["indexReady"]:
             break
         time.sleep(0.05)
     else:
-        raise RuntimeError("Album upload worker did not become ready in time.")
+        raise RuntimeError(f"Album upload worker did not become ready in time: {last_status}")
     return server, thread, proxy, get
 
 
