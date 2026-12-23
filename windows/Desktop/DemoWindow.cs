@@ -50,8 +50,8 @@ public partial class MainWindow
             "Ще немає альбому? Спробуйте демо з вигаданими фото. Нічого не надсилається й не зберігається.");
         if (demo == null) return;
         DemoSign.Visibility = Visibility.Visible;
-        DemoTitle.Text = Strings.T("Demo · invented photos and people · nothing is sent or saved",
-            "Демо · вигадані фото й люди · нічого не надсилається й не зберігається");
+        DemoTitle.Text = Strings.T("Demo · invented family · nothing is sent or saved",
+            "Демо · вигадана родина · нічого не надсилається й не зберігається");
         DemoClose.Content = Strings.T("Close the demo", "Закрити демо");
         DemoFamily.Content = Strings.T("Select sample family", "Вибрати родину з прикладу");
         SidebarTitle.Text = Strings.T("Demo", "Демо");
@@ -81,7 +81,7 @@ public partial class MainWindow
                 : Strings.T("A folder has no names. Go on, and tag the photos on the next page.", "У папці немає імен. Перейдіть далі й позначте фото на наступній сторінці."),
             3 => Strings.T("The letters are the first letters of the names: M is Mia. Change what you like.", "Літери на фото є першими літерами імен: M означає Mia. Змінюйте, що хочете."),
             _ => finished
-                ? Strings.T("At home, the photos would now be in your album.", "Удома ці фото вже були б у вашому альбомі.")
+                ? Strings.T("At home, the added photos would now be in your album.", "Удома додані фото вже були б у вашому альбомі.")
                 : Strings.T("The app only counts what an import would do.", "Програма лише порахує, що зробив би імпорт.")
         };
         switch (step)

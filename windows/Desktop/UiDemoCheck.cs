@@ -112,6 +112,10 @@ internal static partial class UiSelfCheck
             && window.DemoTip.Text.Length > 0 && window.DemoClose.IsVisible, $"Expected the demo sign on page {number}");
         Check(window.Title.Contains(Strings.Uk ? "Демо" : "Demo", StringComparison.Ordinal), "Expected the demo in the title");
         await Photograph(window, pictures, $"{kind}-{number + 1}");
+        if (pictures == null || window.Scroll.ScrollableHeight < 1) return;
+        window.Scroll.ScrollToVerticalOffset(330);
+        await Task.Delay(300);
+        await Photograph(window, pictures, $"{kind}-{number + 1}-below");
     }
 
     private static int Drawn(Panel panel) => Images(panel).Count(image => image.Source is DrawingImage);
