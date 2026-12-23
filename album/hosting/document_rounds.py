@@ -66,7 +66,9 @@ class Documents:
         waiting = self.waiting(db)
         saved = journal.rule(db, self.module)
         rule = scores.compatible(saved[1], self.model) if saved else {}
-        evidence = self.cached(list(waiting), {}) if waiting else {}
+        # `waiting` has just checked the status and the privacy of all of them. Asking again for each file, with a
+        # connection of its own, took two seconds for 2,000 documents each time the page opened.
+        evidence = self.cached(list(waiting), {}, held=True) if waiting else {}
         return {p[7:] for p, values in evidence.items()
                 if not any(values.get(k) for k in ('mrz', 'bank', 'identity'))
                 and (waiting[p][1] == 'ordinary' or
@@ -138,15 +140,17 @@ class Documents:
         if observed == self.observation(path):
             self.cache.write('upload-'+ident, self.module, observed[0], stamp, features)
 
-    def paths(self, photo, entry):
+    def paths(self, photo, entry, held=False):
+        """The files of a photo. `held`: the caller has read from the database that this upload waits as a document."""
         path = (self.admin.file_of(entry, 'full') if entry is not None else
+                self.uploads.media(photo[7:], 'full') if held else
                 self.uploads.upload_media(photo[7:], 'full', admin=True, held=True))
         original = None
         if self.uploads and photo.startswith('upload-'):
             original = self.uploads.scoring_original(photo[7:])
         return path, original
 
-    def cached(self, ids=None, index=None, *, classify=None):
+    def cached(self, ids=None, index=None, *, classify=None, held=False):
         # Share the worker's snapshot within a batch. Learners can run on a
         # different thread and must take their own view of the catalogue.
         def current(photo):
@@ -159,7 +163,7 @@ class Documents:
             if not item and not (self.uploads and photo.startswith('upload-')):
                 return None
             try:
-                return scores.stamp(*self.paths(photo, item[1] if item else None))
+                return scores.stamp(*self.paths(photo, item[1] if item else None, held))
             except (OSError, LookupError):
                 return None
         return self.cache.all(self.module, self.model, ids, current=current, classify=classify)

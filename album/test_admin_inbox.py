@@ -1052,7 +1052,12 @@ class HeldInboxTests(AdminBase):
    for key in ('mrz','identity','bank'):
     with self.subTest(key=key),patch.object(worker,'cached',return_value={'upload-'+ident:{key:1}}):
      self.assertNotIn(ident,worker.ordinary(db))
+   worker.extract=lambda path,original:dict(paper=.3)
+   worker.score('upload-'+ident,None)
+   with patch.object(store,'upload_media',side_effect=AssertionError('one more connection for each file')):
+    self.assertEqual(worker.ordinary(db),{ident})
    db.execute("UPDATE upload_files SET payload=json_set(payload,'$.privacy','hold') WHERE id=?",(ident,))
+   self.assertEqual(worker.ordinary(db),set())
   self.assertRaises(LookupError,store.upload_media,ident,'thumb',batch=batch)
   with self.assertRaisesRegex(ValueError,'private review'):
    store.publish(batch,dict(photos=[dict(id=ident,members=['ben'],differentPhoto=True,notDocument=True)]))

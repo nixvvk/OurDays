@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — Sort imports opens faster when many documents wait
+
+- **Sort imports** no longer asks the database again for each document that waits. With 2,200 of them it opened in 0.33 seconds instead of 2.4 on a fast computer. A document held as private is still never offered.
+
 ## 2026-12-23 — A package of the Windows app for the Microsoft Store
 
 - GitHub builds the Windows app as a package for the Microsoft Store and tries it: install, a whole import, going on after a stop, the demo, and Microsoft's own test. Nothing is sent to the Store by itself.
