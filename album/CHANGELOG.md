@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — Preview 5 for the album and both import apps
+
+- **What:** The album, the Windows app and the Mac build report Preview 5. The README, the list of functions and the known limits describe videos: the rules for people that do not apply to them on a Mac, time, memory and formats. They also say that the database changes and that going back needs a backup.
+- **Why:** The release candidate for the trial on a real family album.
+- **Checked:** All tests on the Mac mini. **Not checked:** real family videos.
+- **Requested by:** owner. **Done by:** od-geminy and Claude, reviewed by Claude.
+- **Deployed:** not yet, the release needs the word of the owner.
+
 ## 2026-12-23 — The apps say which videos are in a format the album does not take
 
 - **What:** Before sending, both import apps count videos in formats such as AVI, 3GP or MKV and name the formats. They only count them and never open them. The video guide says what to do meanwhile.

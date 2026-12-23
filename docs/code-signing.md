@@ -13,7 +13,7 @@ A signature shows who published a program and that nobody changed it afterwards.
 
 ## What is signed today
 
-**Nothing yet.** Preview 4.4 and earlier have no publisher signature on Windows, and a local (ad hoc) signature on the Mac. This page describes how signing will work, and it changes when the first signed release is out.
+**Nothing yet.** Preview 5 and earlier have no publisher signature on Windows, and a local (ad hoc) signature on the Mac. This page describes how signing will work, and it changes when the first signed release is out.
 
 | Download | Who will sign it | State |
 | --- | --- | --- |
