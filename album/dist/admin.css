@@ -304,6 +304,7 @@
 .held-selection>div{margin-top:7px}.held-selection small{color:var(--muted)}
 .held-tools [aria-pressed=mixed]{border-style:dashed;background:var(--surface-muted)}
 .held-tools .held-person{border-radius:20px}
+.held-person.own:before{content:'✦ '}.held-own:before{content:'✦ '}
 .held-tools button:disabled,.held-pages button:disabled{opacity:.5;cursor:default}
 .held-card .admin-pick{padding:9px}
 .held-card{scroll-margin-top:185px}

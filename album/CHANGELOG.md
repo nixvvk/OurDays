@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — Sort imports fills in the names the album is sure about
+
+- **Why:** photos from messengers arrive without names. The album often knew who was in them, but the page did not say so, and every photo had to be named by hand.
+- **What changed:** names the album is sure about are already chosen on the card and marked with ✦. A click takes a name out. Names it is not sure about are only listed, with the number of faces that have no sure name. **Select photos with suggested names** selects all such photos on the page, and **Add selected** adds them. Nothing is sent before that button. The album remembers which names were its own suggestions and does not learn from them.
+- **Not in it:** videos, private photos and documents, and names without a click.
+- **Checked:** 14 new tests, and adding photos in headless Chrome in English and Ukrainian. **Not checked:** Safari, a real phone and real faces.
+
 ## 2026-12-23 — The Windows app asks one question less about videos
 
 - The box "I've checked which videos may be sent" is gone, as on the Mac. The preview says beside the number of videos that people rules do not apply to them.

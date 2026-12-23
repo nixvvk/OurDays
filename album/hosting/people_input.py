@@ -5,8 +5,9 @@ import hashlib
 import json
 
 if __package__:
-    from . import stills
+    from . import held_names, stills
 else:
+    import held_names
     import stills
 
 
@@ -131,6 +132,7 @@ def snapshot(admin, rule=None, *, include_pending=False):
     birthdays = admin.store.birthdays()
     added = {}
     with closing(admin.store.connect()) as db:
+        own = held_names.marked(db)
         for photo, member in admin.store.visible_approved_names(db):
             if member in members:
                 added.setdefault(photo,set()).add(member)
@@ -155,6 +157,10 @@ def snapshot(admin, rule=None, *, include_pending=False):
         blocked = sorted(before_birth(photo, birthdays))
         # Never turn an ambiguous group label into a single-person reference.
         valid = names if None not in names and names.isdisjoint(blocked) else set()
+        # A name that began as a suggestion of the album teaches it nothing, and the other name may be there only
+        # because this one was. A face confirmed in Confirm people still counts (`saved`).
+        if own.get(key, set()) & names:
+            valid = set()
         photos[key] = dict(photo=key, event=event['id'], named=bool(names), names=sorted(valid),
                            year=int(year) if year.isascii() and year.isdigit() else 0, ineligible=blocked)
     with closing(admin.store.connect()) as db:

@@ -317,6 +317,8 @@ At read time `UploadStore.events` merges the archive events, the `upload_events`
 
 After checking, the JSON holds: `date`, `dateFrom`, `lat`, `lon`, `placeFrom`, `people`, `selections`, `width`, `height`, `fingerprint` (`hash`, `rgb`, `ratio`, `pixels`), `src`, `preview`, `thumb`, `document` (`suspected`, `reason`, `screenshot`), `similar` (up to three look-alikes: `id`, `src`, `eventId`, `date`, `batch`), `privacy` (`clear`, `hold`, `unavailable`; only with the privacy check), `seriesHint`, `renditions` (ids of verified re-saves), `original` (the file type kept: `jpg`, `png`, `heic` or `webp`), and for a refused file `reason`, `duplicateOf`, `duplicateBatch`, `removedAs`. Later steps add `members`, `pet`, and `held` (`as` the earlier status, `batch`, `behind`, `manual`).
 
+When an administrator adds a waiting photo, `suggestedNames` lists the member IDs that the page had filled in from the album's own suggestion. Names given by a person are not in it. Recognition takes no examples from such a photo, except faces confirmed in Confirm people. Undo removes the list.
+
 ## Folders on disk
 
 ### Next to the database (`<folder of the database>/`)

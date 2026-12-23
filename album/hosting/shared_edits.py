@@ -7,13 +7,13 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import admin_cookies,document_scan,downloads,error_log,photo_turns,privacy_scan,space,stills
+ from . import admin_cookies,document_scan,downloads,error_log,held_names,photo_turns,privacy_scan,space,stills
  from .database import _readonly_db,_writable_db,now,opened
  from .backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 else:
- import admin_cookies,document_scan,downloads,error_log,photo_turns,privacy_scan,space,stills
+ import admin_cookies,document_scan,downloads,error_log,held_names,photo_turns,privacy_scan,space,stills
  from database import _readonly_db,_writable_db,now,opened
  from backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
@@ -1115,6 +1115,8 @@ class PeopleReview:
    owners={aliases.get(a) for a in tags}
    if len(owners)==1 and None not in owners and owners.isdisjoint(self.ineligible[k]):sole[k]=next(iter(owners))
    self.tagged[k]=owners-{None}
+  # The album must not learn from its own suggestions.
+  with contextlib.closing(self.store.connect()) as db:own=held_names.marked(db)
   with opened(self.path) as db:
    self.second=self.path!=self.original
    reader='review-interface-2' if self.second else 'sface-2021dec-yunet-2023mar-v1'
@@ -1125,7 +1127,7 @@ class PeopleReview:
    indexed={p for p, in db.execute('SELECT photo FROM image')}
    self.waiting_index=sum(p.startswith('upload-') and p not in indexed for p in visible)
    self.frames={i:(p,c) for i,p,c in db.execute('SELECT id,photo,cluster FROM face') if p in visible}
-   self.anchors={i:sole[p] for i,p in db.execute('SELECT id,photo FROM face JOIN image USING(photo) WHERE strong=1 AND detections=1') if p in sole}
+   self.anchors={i:sole[p] for i,p in db.execute('SELECT id,photo FROM face JOIN image USING(photo) WHERE strong=1 AND detections=1') if p in sole and p not in own}
    self.named_boxes={i for i,p in db.execute('SELECT id,photo FROM face JOIN image USING(photo) WHERE detections=1') if p in sole}
    if self.second:
     self.named_boxes.update(i for i, in db.execute('SELECT id FROM face WHERE example IS NOT NULL'))
@@ -3150,6 +3152,9 @@ class Admin:
    exact=con.execute("SELECT COUNT(*) FROM upload_files WHERE status='duplicate'").fetchone()[0]
    pet_labels=self.store.pet_labels(con)
    source={i['id']:con.execute("SELECT json_extract(payload,'$.members'),json_extract(payload,'$.document.screenshot'),json_extract(payload,'$.awaitPeople') FROM upload_files WHERE id=?",(i['id'],)).fetchone() for i in page}
+  # Only these photos were read for faces: see people_input.awaiting.
+  read={i['id']:i['date'] for i in page if source[i['id']] and source[i['id']][2] and i['status']=='similar' and not i.get('private') and not i.get('petFound')}
+  suggested=held_names.suggest(self,read if gated else {},members)
   for i in page:
    card={'id':i['id'],'batch':i['batch'],'sender':labels.get(i['batch']),'date':i['date'],'document':i['status']=='document'}
    if i.get('petFound'):card['petFound']=True
@@ -3166,6 +3171,7 @@ class Admin:
     elif category in ('all','unmatched'):card['archiveProof']=proof
    raw=source[i['id']]
    if raw and raw[2]:card['awaitPeople']=True
+   if i['id'] in suggested:card['names']=suggested[i['id']]
    if raw and raw[1] and not card.get('private'):card['screenshot']=True
    imported=json.loads(raw[0]) if raw and raw[0] else []
    card['suggested']=[m for m in imported if m in names]
@@ -3277,7 +3283,7 @@ class Admin:
    day='' if item['date'] else self.held_day(entry.get('date',''),payload.get('oldPhotos') is True)
    twin=index.get(item['twin']);prefer=''
    if twin and not twin[2] and str(twin[1].get('date',''))[:10]==(item['date'] or day)[:10]:prefer=twin[0]['id']
-   rows.append((photo,entry.get('members'),prefer,day))
+   rows.append((photo,entry.get('members'),prefer,day,held_names.chosen(entry)))
   batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
   check_prints=None
   if payload.get('oldPhotos') is True:
@@ -3314,16 +3320,17 @@ class Admin:
    result=uploads.add_people([dict(id=i[7:],members=[member]) for i in ids])
    self.log('old-photo-name',str(result['changed']),'','')
    return result
- def held_add(self,photo,members,privacy_checked=False,date=''):
+ def held_add(self,photo,members,privacy_checked=False,date='',suggested=None):
   """Add one held upload to the album with the people the administrator named (UploadStore.held_add chooses the event)."""
   uploads=getattr(self.store,'uploads',None)
   if not uploads:raise ValueError('Uploaded photos are unavailable')
   if not isinstance(photo,str) or not re.fullmatch('[a-f0-9]{32}',photo):raise ValueError('Invalid photo list')
+  suggested=held_names.chosen({'members':members,'suggested':suggested}) if suggested is not None else []
   item=next((i for i in self.held_for_review() if i['id']==photo),None);prefer=''
   if item and item['twin']:
    twin=self.album_index().get(item['twin'])
    if twin and str(twin[1].get('date',''))[:10]==item['date'][:10]:prefer=twin[0]['id']
-  done=uploads.held_add(photo,members,prefer,privacy_checked=privacy_checked is True,date=date);self.held_cache=None
+  done=uploads.held_add(photo,members,prefer,privacy_checked=privacy_checked is True,date=date,suggested=suggested);self.held_cache=None
   event=next((e for e in self.store.events() if e['id']==done['eventId']),{})
   self.held_forget({photo})
   self.log('held-add','upload-'+photo,done['eventId'],'unsure')
@@ -4953,7 +4960,7 @@ class Handler(BaseHTTPRequestHandler):
    if method=='POST' and path=='/api/admin/held/name-old':return self.reply(200,admin.name_old_photos(payload),robots)
    if method=='POST' and path=='/api/admin/held/add-many':return self.reply(200,admin.held_add_many(payload,token),robots)
    if method=='POST' and path=='/api/admin/held/decide':return self.reply(200,admin.held_decide(payload.get('action'),payload.get('photos'),payload.get('ticket')),robots)
-   if method=='POST' and path=='/api/admin/held/add':return self.reply(200,admin.held_add(payload.get('photo'),payload.get('members'),payload.get('privacyChecked'),payload.get('date')),robots)
+   if method=='POST' and path=='/api/admin/held/add':return self.reply(200,admin.held_add(payload.get('photo'),payload.get('members'),payload.get('privacyChecked'),payload.get('date'),payload.get('suggested')),robots)
    if method=='POST' and path=='/api/admin/held/undo':return self.reply(200,admin.held_undo(payload.get('batch')),robots)
    if method=='POST' and path=='/api/admin/review/decide':return self.reply(200,admin.review_decide(payload.get('kind'),payload.get('photos'),payload.get('action'),payload.get('scans')),robots)
    event_review = re.fullmatch(r'/api/admin/event-series/([A-Za-z0-9_-]{1,160})(?:/(decide|undo))?', path)

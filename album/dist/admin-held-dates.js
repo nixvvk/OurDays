@@ -41,6 +41,7 @@ function heldToolbar(labels){
  <div class="held-tools">
  <div><strong aria-live="polite">Selected now: <span id="held-count">0</span></strong>
  <button type="button" class="text-button" data-held-select>Select all eligible</button>
+ ${HeldNames.select()}
  <button type="button" class="text-button" data-held-clear>Clear selection</button></div>
  <small id="held-explain" aria-live="polite" ${privateTab(heldKind)?'hidden':''}></small>
  ${privateTab(heldKind)?'<small>To select a photo individually, confirm it is safe to share.</small>':''}
@@ -69,8 +70,8 @@ async function addHeldSelection(){
  const papers=chosen.filter(p=>p.document).length,privateCount=chosen.filter(p=>p.private).length;
  if(!await askAdmin('held',`Add selected photos (${chosen.length})?`,'Add selected',
   `Everyone will see the photos with the names you marked. You can undo this step.\n\nDocuments and screenshots · ${papers}\nConfirm you checked every photo for documents and screenshots.`+
-  (privateCount?'\n\n'+'Private photos you confirmed for everyone'+' · '+privateCount:'')))return;
- const photos=chosen.map(p=>({photo:p.id,members:[...heldPeople.get(p.id)],...(HeldDates.typed(p.id)?{date:HeldDates.typed(p.id)}:{}),notDocument:true,differentPhoto:true,...(p.private?{confirmation:heldChecked.get(p.id)}:{})}));
+  (privateCount?'\n\n'+'Private photos you confirmed for everyone'+' · '+privateCount:'')+HeldNames.asks(chosen)))return;
+ const photos=chosen.map(p=>({photo:p.id,members:[...heldPeople.get(p.id)],...HeldNames.sent(p.id),...(HeldDates.typed(p.id)?{date:HeldDates.typed(p.id)}:{}),notDocument:true,differentPhoto:true,...(p.private?{confirmation:heldChecked.get(p.id)}:{})}));
  return heldRun(async()=>{
   const r=await api('/api/admin/held/add-many',{photos});
   for(const p of chosen)heldPeople.delete(p.id);
