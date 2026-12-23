@@ -62,6 +62,9 @@ def run(root, out):
     album(root / 'web')
     exe = build_desktop_exe()
     server = serve(root / 'web', root / 'album.sqlite3', PORT, hosts={'127.0.0.1'}, uploads=True)
+    # The drawings hold no text, so this album does not need Tesseract to read them.
+    server.uploads.ocr_function = lambda _path: {'suspected': False, 'reason': ''}
+    server.uploads.available = True
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
