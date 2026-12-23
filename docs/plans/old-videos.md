@@ -17,7 +17,7 @@ Seventeen invented clips of six seconds, made with FFmpeg with the codecs of tha
 
 - **The album can make the poster and the copy for watching from all of them:** AVI (MJPEG, DivX, MS MPEG-4), 3GP and 3G2 (H.263 with AMR sound, MPEG-4), WMV and ASF, MPG, VOB, MTS and M2TS, DV, FLV, OGV, MKV and WEBM. The album chooses the reader of FFmpeg from the first bytes. The name of the file says nothing.
 - **3GP needs no change in the album.** It is the same container as MP4. Only the apps leave it out.
-- **DVD, tape and older camcorders** hold two half pictures in one. Shown as they are, everything that moves has teeth. FFmpeg joins them with its filter `bwdif`. In a clip of 500 such pictures in 1080i, its own detector found all 500 before and 4 after, and reading the clip did not take longer.
+- **DVD, tape and older camcorders** hold two half pictures in one. Shown as they are, everything that moves has teeth. FFmpeg joins them with its filter `bwdif`. In a clip of 500 such pictures in 1080i, its own detector found all 500 before and 4 after, and reading the clip did not take longer. On slow cores this still has to be measured, with one minute of DVD and one of DV.
 - **A cut file** gives a copy of the part that is left, or is refused as damaged. Most spoiled files are refused too. In some the program fails, and then the album tries three times and gives up. None of them stopped the trial.
 - **The album found the length of every whole file.** A Mac cannot open AVI or MKV itself, and the Windows app reads only the length of MOV and MP4.
 - **A date is mostly missing.** Few of these formats have a place for it.
@@ -31,6 +31,10 @@ Seventeen invented clips of six seconds, made with FFmpeg with the codecs of tha
 | No | `flv`, `ogv` | From web pages, not from cameras. Each needs a reader of its own, and each reader is one more way in for a harmful file. |
 
 The apps go on counting the three that stay out.
+
+**Only named readers.** The first bytes of the file choose the reader, from a closed list in the code. The same list serves the poster, the copy, the pictures and the faces. A reader that opens other files or addresses never gets on it: playlists, `concat`, HLS, DASH, image sequences. A test sends such a file under the name `film.avi`, and the album refuses it.
+
+**A reader that crashes** gets one more try and not two, when it fails at once and in the same way.
 
 ## 3. The import contract
 
@@ -60,10 +64,13 @@ In this order:
 4. `fileTime`. **A guess.** Copying a file often changes it.
 5. Nothing. The video waits in **Videos to check** and asks for the day, as today.
 
-**A camera without a set clock** starts at 1 January of 1970, 1980 or 2000, or at another year. Google and a photo library often repeat that date. So for a video in one of the new formats:
+**A camera without a set clock** is no source. These count as no date, in the file and in `fileTime`, for MP4 and MOV too:
 
-- 1970 and earlier, and a day in the future, count as no date.
-- 1 January of any year up to 2010 counts as a guess, also when the app sent it. It can be right: people film at New Year.
+- 1 January of 1970, 1980 or 2000;
+- a day in the future;
+- a day before 1990, because no camera wrote such a file then.
+
+A date that the app sends from Google or the photo library stays as it is: a person can have set it there, for a film from 1975 for example.
 
 **What the family sees.** A guess never puts one of the new videos into an event by itself. The video waits in **Videos to check** with the day filled in and the words "This day is a guess. Please check it." An administrator keeps or changes the day. After that it counts as given by an administrator, and nobody else has to know.
 
