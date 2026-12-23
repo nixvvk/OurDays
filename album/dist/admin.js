@@ -216,7 +216,7 @@ function render(){
  events=new Map();for(const y of data?.years||[])for(const e of y.events)events.set(e.id,e);
  // The service returns a shared snapshot. Only build the requested panel.
  if(activeTool==='hidden'){
- $('#admin-summary').textContent=data.total?`Hidden now: ${photoWord(data.total)}. Events with hidden photos: ${events.size}.`:'There are no hidden photos.';
+ $('#admin-summary').textContent=data.total?`Hidden now: ${hiddenWords([...events.values()])}. Events with hidden photos or videos: ${events.size}.`:'There are no hidden photos or videos.';
  $('#admin-pending').hidden=!data.albumDeletionsPending;
  $('#admin-pending').innerHTML=`Hidden for good from the original archive: ${photoWord(data.albumDeletionsPending)}. They are not in the album and cannot be returned, but their files are still on the server: deleting archive files is not set up yet. <a href="/api/admin/album-deletions" download>List of these photo IDs</a>`;
  const {counts,shown}=hiddenView(data.years,hiddenReason);
@@ -226,7 +226,7 @@ function render(){
  const listed=new Set(shown.flatMap(y=>y.events.flatMap(e=>e.photos.map(p=>p.id))));for(const id of [...picked])if(!listed.has(id))picked.delete(id);
  // Keep the years the admin has open, and the place on the page, across the reload that follows every action.
  const seen=$('#admin-years').children.length>0,open=new Set([...document.querySelectorAll('.admin-year[open]')].map(d=>d.dataset.year)),top=scrollY;
- $('#admin-years').innerHTML=shown.map((y,i)=>`<details class="admin-year" data-year="${esc(y.year)}" ${(seen?open.has(String(y.year)):i===0)?'open':''}><summary>${esc(y.year)}<small>${photoWord(y.photos)} · ${eventWord(y.events.length)}</small></summary>${y.events.map(e=>`<section class="admin-event" data-event="${esc(e.id)}"><div class="admin-event-head"><h3>${esc(Locale.content(e.title)||'Untitled')}</h3>${e.photos.length>1?`<button type="button" class="text-button" data-pick-event>Select all photos</button>${hiddenReason==='all'?`<button type="button" class="admin-restore" data-act="restore-event">Return all (${e.photos.length})</button>`:''}`:''}</div><p>${esc(fmt(e.start))}${e.end&&e.end!==e.start?' — '+esc(fmt(e.end)):''}${e.place?' · '+esc(Locale.content(e.place)):''}${e.deleted?' · the whole event was removed':''}</p><div class="admin-grid">${e.photos.map(p=>`<article class="admin-photo${picked.has(p.id)?' picked':''}" data-photo="${esc(p.id)}" data-event="${esc(e.id)}"><label class="admin-pick"><input type="checkbox" data-pick ${picked.has(p.id)?'checked':''} aria-label="Select this photo, ${esc(fmt(p.date))}"></label><img loading="lazy" decoding="async" src="${esc(p.thumb)}" alt="Hidden photo, ${esc(fmt(p.date))}"><div class="admin-photo-body"><small>${esc(fmt(p.date))} · ${p.kind==='upload'?'Uploaded photo':'Archive photo'}</small>${reasonLine(p)}<button type="button" class="admin-restore" data-act="restore">Return to album</button><button type="button" class="admin-delete" data-act="delete">${p.kind==='upload'?'Delete for good':'Hide for good'}</button></div></article>`).join('')}</div></section>`).join('')}</details>`).join('');
+ $('#admin-years').innerHTML=shown.map((y,i)=>`<details class="admin-year" data-year="${esc(y.year)}" ${(seen?open.has(String(y.year)):i===0)?'open':''}><summary>${esc(y.year)}<small>${hiddenWords(y.events)} · ${eventWord(y.events.length)}</small></summary>${y.events.map(e=>`<section class="admin-event" data-event="${esc(e.id)}"><div class="admin-event-head"><h3>${esc(Locale.content(e.title)||'Untitled')}</h3>${e.photos.length>1?`<button type="button" class="text-button" data-pick-event>Select all photos</button>${hiddenReason==='all'?`<button type="button" class="admin-restore" data-act="restore-event">Return all (${e.photos.length})</button>`:''}`:''}</div><p>${esc(fmt(e.start))}${e.end&&e.end!==e.start?' — '+esc(fmt(e.end)):''}${e.place?' · '+esc(Locale.content(e.place)):''}${e.deleted?' · the whole event was removed':''}</p><div class="admin-grid">${e.photos.map(p=>hiddenCard(e,p)).join('')}</div></section>`).join('')}</details>`).join('');
  if(seen)scrollTo(0,top);
  showPicked();
  }else if(activeTool==='removed'){
@@ -319,12 +319,12 @@ async function attachProcessingFailures(target,version,signal){
  return target;
 }
 function importStatus(run){
- const heading={receiving:'Receiving an import',processing:'Checking imported photos',complete:'File checks complete',attention:'Import needs attention'}[run.state];
+ const heading={receiving:'Receiving an import',processing:'Checking imported files',complete:'File checks complete',attention:'Import needs attention'}[run.state];
  if(!heading)return '';
  const counts=run.state==='complete'||run.state==='attention';
  const detail=counts?
   `Added ${Number(run.added)} · Already here ${Number(run.alreadyInAlbum)} · Awaiting review ${Number(run.waiting)} · Failed ${Number(run.failed)}`:
-  `Photos checked ${Number(run.checked)} / ${Number(run.total)}`;
+  `Files checked ${Number(run.checked)} / ${Number(run.total)}`;
  const eta=run.state==='processing'&&Number(run.secondsRemaining)>0?
   ` · Estimated checks remaining (min) ${Math.max(1,Math.ceil(run.secondsRemaining/60))}`:'';
  const warning=run.state==='attention'?` · Unfinished ${Number(run.blocked)}`:'';
@@ -353,13 +353,13 @@ let lastProcessing=null,notifyProcessing=false;
 function processingText(p){
  if(p.state==='attention')return 'Processing needs attention';
  if(p.state==='complete')return 'Album processing complete';
- if(p.receiving)return 'Receiving photos';
- if(p.checking||p.placing)return 'Checking and placing photos';
+ if(p.receiving)return 'Receiving photos and videos';
+ if(p.checking||p.placing)return 'Checking and adding photos and videos';
  return 'Organizing the album';
 }
 function processingNote(p){
  if(p.state==='attention')return 'Check failed jobs in Training or open Activity log.';
- if(p.state==='complete')return p.waitingReview===0?'No photos waiting in Sort imports.':'Photos waiting for a decision stay private. You can review them now.';
+ if(p.state==='complete')return p.waitingReview===0?'Nothing is waiting in Sort imports.':'Photos and videos waiting for a decision stay private. You can review them now.';
  if(p.receiving)return 'Waiting for the sender to finish. Resume any interrupted import.';
  if(p.checking||p.placing)return `Files to check ${Number(p.checking)} · Batches to place ${Number(p.placing)}`;
  return p.secondsRemaining>0?
@@ -2363,7 +2363,9 @@ function selectRecognitionTab(r,results){
  refreshRecognition(r);
 }
 function resultName(m){
- return typeof m.name==='string'?m.name:m.name?.[Locale.lang]||m.name?.en||m.name?.uk||Locale.member(m.id);
+ const own=Locale.member(m.id);
+ if(typeof m.name==='string')return own===m.id?m.name:own;
+ return m.name?.[Locale.lang]||m.name?.en||m.name?.uk||Locale.member(m.id);
 }
 function scanSummary(scan){
  if(!scan)return '';
@@ -4234,7 +4236,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const privacy=inbox?.review, waiting=inbox?.held;
  const uploads=waiting ? waiting.copy+waiting.frame+waiting.unsure+(waiting.video||0) : null;
  const review={key:'review',title:'Check photo privacy',description:'Decide whether flagged photos should be visible in the album.',amount:privacy,action:'Check photos'};
- const heldTask={key:'held',title:'Sort imports',description:'Check names, dates, documents, screenshots and private photos.',amount:uploads,action:'Review uploads'};
+ const heldTask={key:'held',title:'Sort imports',description:'Check names, dates, documents, screenshots, private photos and videos.',amount:uploads,action:'Review uploads'};
  const add={key:'upload',title:'Add your first photos',description:'Start with a few photos from one day or trip.',action:'Add photos'};
  const setup={key:'members',title:'Check your family list',description:'Add the people you want to find in photos. Then try a small upload.',action:'Check names'};
  const grouping={key:'series',label:'Start',title:'Group similar photos',description:'Stack repeated shots together. You can always open a stack to see every photo.',action:'See how it works'};
@@ -4360,7 +4362,7 @@ function drawOverview(library,inbox,groups,copy){
  showAlbumTotals(library);
  $('#care-kicker').textContent=next.key==='album'?'All caught up':empty?'Getting started':'Next step';
  $('#care-action').textContent=next.title;
- $('#care-explain').textContent=next.key==='held'?'These photos are still private. Add the ones you want everyone to see, or set them aside.':next.key==='review'?'Some photos may be private. Check which ones your family can see.':next.description;
+ $('#care-explain').textContent=next.key==='held'?'These photos and videos are still private. Add the ones you want everyone to see, or set them aside.':next.key==='review'?'Some photos may be private. Check which ones your family can see.':next.description;
  if(next.amount>0)$('#care-kicker').textContent+=' · '+n(next.amount);
  if(next.label==='Optional')$('#care-kicker').textContent=next.label;
  const go=$('#care-go');go.href=careLink(next.key);go.querySelector('span').textContent=next.action;
@@ -4376,7 +4378,7 @@ function drawOverview(library,inbox,groups,copy){
   const icon=task.key==='upload'?$('#care-upload-icon').content.firstElementChild:tools.get(task.key).querySelector('svg');
   const done=task.done||(task.amount===0&&task.label!=='Check again');
   let label=task.label;
-  if(task.amount>0)label=task.key==='series'?'Groups · '+n(task.amount):photoWord(task.amount).replace(String(task.amount),n(task.amount));
+  if(task.amount>0)label=task.key==='series'?'Groups · '+n(task.amount):task.key==='held'?'Waiting · '+n(task.amount):photoWord(task.amount).replace(String(task.amount),n(task.amount));
   else if(done&&!label)label=task.key==='series'?'No groups waiting':'Up to date';
   else if('amount' in task&&task.amount==null)label='Not available';
   const urgent=task.amount>0||task===next||task.key==='backup'&&(copy?.stalled||copy?.last?.ok===false);
@@ -4702,7 +4704,7 @@ function drawTrainingSummary(data){
  const btn=$('#training-summary-review');
  if(btn){
   btn.hidden=!waiting&&!optionalPending;
-  btn.textContent=waiting?`Review ${photoWord(waiting)}`:`Open training (${optionalPending})`;
+  btn.textContent=waiting?`Open Sort imports (${waiting})`:`Open training (${optionalPending})`;
   btn.onclick=()=>{
    if(waiting>0){
     if(location.hash==='#admin-held')openTool(true);
@@ -6775,16 +6777,19 @@ async function confirmAction(act,id){
   done=`Photos returned: ${e.photos.length}`;
  }else{
   ({e,p}=photoOf(id));body=act==='delete'?{photo:id,confirm:id}:{photo:id};
-  done=act==='restore'?'Photo returned to the album':p.kind==='upload'?'Photo deleted for good':'Photo hidden for good';
+  done=p.play?HiddenVideo.done(act):act==='restore'?'Photo returned to the album':p.kind==='upload'?'Photo deleted for good':'Photo hidden for good';
  }
  if(act==='restore-event'){
   title=`Return all hidden photos of the event (${e.photos.length})?`;
   text=`These photos (${e.photos.length}) will appear again in the event “${Locale.content(e.title)||'Untitled'}”, and everyone who opens the album will see them. The picture shows the first of them. You can hide photos again in the event editor.`;
   action='Return all';
  }else if(act==='restore'){
-  title='Return the photo to the album?';
-  text=`The photo will appear again in the event “${Locale.content(e.title)||'Untitled'}”, and everyone who opens the album will see it. You can hide it again in the event editor.`;
+  title=p.play?HiddenVideo.back:'Return the photo to the album?';
+  text=`It will appear again in the event “${Locale.content(e.title)||'Untitled'}”, and everyone who opens the album will see it. You can hide it again in the event editor.`;
   action='Return to album';
+ }else if(p.play){
+  ({title,text}=HiddenVideo.gone);
+  action='Delete for good';
  }else if(p.kind==='upload'){
   title='Delete the photo for good?';
   text='The photo file will be deleted from the home server. This cannot be undone. The original stays only in the photo library of the person who uploaded it. This photo cannot be uploaded to the album again.';
