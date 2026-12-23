@@ -15,7 +15,7 @@ using OurDays.Import;
 
 namespace OurDays.Desktop;
 
-internal static class UiSelfCheck
+internal static partial class UiSelfCheck
 {
     private sealed record CheckResult(bool Ok, string Mode, string[] Steps, string? Details, string? Error);
 
@@ -98,6 +98,14 @@ internal static class UiSelfCheck
                 string details = window.Details.Text;
                 window.Close();
                 WriteResult(resultFile, new CheckResult(true, mode, [.. steps], details, null));
+                return 0;
+            }
+
+            if (mode == "demo")
+            {
+                string told = await WalkDemo(window, steps, opts.GetValueOrDefault("pictures"));
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], told, null));
                 return 0;
             }
 

@@ -14,6 +14,16 @@
         </DockPanel>
         <DockPanel Grid.Column="1" Margin="30,22,25,18">
             <StackPanel DockPanel.Dock="Top">
+                <Border x:Name="DemoSign" Background="{DynamicResource WarnBg}" CornerRadius="8" Padding="14,8" Margin="0,0,0,14" Visibility="Collapsed">
+                    <DockPanel>
+                        <Button x:Name="DemoClose" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0" Click="CloseDemoClick"/>
+                        <Button x:Name="DemoFamily" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0" Click="DemoFamilyClick" Visibility="Collapsed"/>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="DemoTitle" FontWeight="SemiBold" Foreground="{DynamicResource WarnFg}"/>
+                            <TextBlock x:Name="DemoTip" FontSize="14" Foreground="{DynamicResource WarnFg}" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
                 <TextBlock x:Name="StepNumber" FontWeight="SemiBold" Foreground="{DynamicResource StepLabelFg}" FontSize="13"/>
                 <TextBlock x:Name="Heading" FontFamily="Cambria" FontWeight="Bold" FontSize="34" Margin="0,9,0,4"/>
                 <TextBlock x:Name="Hint" Foreground="{DynamicResource Muted}" Margin="0,0,0,12"/>
@@ -26,6 +36,8 @@
                         <Button Name="Restart" Content="Start over" Click="RestartClick" DockPanel.Dock="Left"/>
                         <Button Name="Next" Style="{StaticResource Primary}" DockPanel.Dock="Right" Click="NextClick"/>
                         <Button Name="Back" Content="Back" Click="BackClick" DockPanel.Dock="Right"/>
+                        <Button x:Name="TryDemo" Click="TryDemoClick" DockPanel.Dock="Left" IsEnabled="{Binding IsEnabled, ElementName=Next}"/>
+                        <TextBlock x:Name="TryDemoNote" DockPanel.Dock="Left" MaxWidth="360" FontSize="13" VerticalAlignment="Center" Margin="5,0,10,0" Foreground="{DynamicResource Muted}"/>
                         <Button Name="Stop" Content="Stop" Click="StopClick" Visibility="Collapsed" HorizontalAlignment="Right"/>
                     </DockPanel>
                 </Border>
