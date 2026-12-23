@@ -28,36 +28,60 @@ An administrator makes a code for Anna. She enters it once in the import app. Fr
 - **Connection**: one computer that sends for one person.
 - **Library**: the pair `source` and `library` that every batch names today.
 
-## 1. When it is offered
+## 1. The encrypted port
 
-`GET /api/import/info` has `"people": 1` only when the album has an administrator and the key can travel safely:
+Codes and keys never travel over plain HTTP. An album at home gets a second port for them, which only the apps use. Browsers and TVs keep the address they have, and nobody changes the trust settings of a device.
 
-- over HTTPS, or
-- from this same computer: the caller and the address are both loopback, and no proxy is in between. In Docker the album does not see that the caller is on the same computer, so there it needs HTTPS.
+- **It opens with the first code** that an administrator makes, and only then. It opens again at each start while there is a code or a connection. Without them it stays closed.
+- **It stays at home.** It listens on the same address as the album and answers only callers from the home network, with the same checks.
+- **It answers only `/api/import/` and `/api/uploads/`:** no pages, no photos, no `/api/admin/`.
+- **Its certificate is the album's own.** The album makes it once, without `openssl`, for 20 years. It is a file of its own beside the database, readable only for the album. It is not the certificate of `--https`.
+- **The app compares the fingerprint,** SHA-256 of the whole certificate, and nothing else: no name, no date, no trust list. So the connection goes on when the album gets another home address.
 
-The app checks this too. It sends a code or a key only to an `https` address that it trusts or to `127.0.0.1`, and only after `info` showed the `albumId` that the key belongs to. It never falls back to HTTP.
+`GET /api/import/info` says how to reach it, on every port of the album:
 
-How a home album gets HTTPS without work for the family is an open decision in issue 630. This page fits every answer.
+| `info` has | The app uses |
+|---|---|
+| `"people": 1, "secure": {"port": 8780}` | This port, at the IPv4 address where it reached the album |
+| `"people": 1` alone | The same address. Only over `https` with a certificate that the computer trusts already, or on `127.0.0.1` |
+| no `people` | No code and no key |
+
+- `people` is there only when the album has an administrator. `8780` is the first choice. If it is taken, the album keeps another free port.
+- `info` over plain HTTP can be forged, so the app believes nothing from it but where to try. A wrong port only ends in an error.
+- The app never sends a code, a proof or a key over plain HTTP to another computer, and it never falls back to it.
+- In Docker the port needs a line of its own in `compose.yaml`. Until it is there, the page for administrators says so instead of showing a code.
 
 ## 2. Connect a computer
+
+The person types only the code. It is too short to hold a fingerprint, so both sides prove that they know the code and mean the same certificate. A computer in between that shows a certificate of its own gets no code, no key and no right answer.
 
 `POST /api/import/connect`
 
 ```json
-{"albumId": "…", "generation": 3, "code": "123456789012", "key": "<43 characters>", "app": "mac"}
+{"albumId": "…", "generation": 3, "keyHash": "<64 hex digits>", "proof": "<64 hex digits>", "app": "mac"}
 ```
 
-`201 {"connection": "<32 hex digits>", "member": "anna"}`
+`201 {"connection": "<32 hex digits>", "member": "anna", "proof": "<64 hex digits>"}`
 
+| Value | How it is made |
+|---|---|
+| `keyHash` | SHA-256 of the key as it is sent later, in text form. The key itself is not in this request |
+| `secret` | PBKDF2 with HMAC-SHA-256, 600,000 rounds, 32 bytes. Password: the 12 digits. Salt: `ourdays-connect-1`, `albumId` and the fingerprint that the app **saw**, joined by line ends. Without the encrypted port the fingerprint is empty. It is never sent |
+| `proof` of the app | HMAC-SHA-256 with `secret` over `app`, `keyHash` |
+| `proof` of the album | HMAC-SHA-256 with `secret` over `album`, `keyHash`, `connection`, `member` |
+
+- The parts of a proof are joined by line ends, too.
+- **The app keeps the fingerprint only after the album's proof is right.** Otherwise it forgets the key and says that this was not the album, or that the code is wrong.
+- The album keeps `secret` instead of the code, for its own fingerprint. The code itself is shown once and not kept.
 - `app` is `mac`, `windows` or `phone`. The administrator sees it beside the date, so that two computers can be told apart. The app sends no computer name.
-- The app saves its key **before** it sends the request. The same code with the same key gives the same answer again with `200`, so a lost answer does no harm.
-- A code that was used with another key, has expired, was replaced or never existed gets one and the same answer: `403` with `"code": "code"`.
+- The app saves its key **before** it sends the request. The same code with the same `keyHash` gives the same answer again with `200`, so a lost answer does no harm.
+- A code that was used with another key, has expired, was replaced or never existed, and a proof for another certificate, all get one and the same answer: `403` with `"code": "code"`.
 - After five wrong codes the album takes none for 15 minutes: `429`. This counts for the whole album, not for each caller.
 - Another `albumId` or `generation`: `409`. The app reads `info` again.
 
 ## 3. Send with a key
 
-The header `Authorization: Bearer <key>` goes with every call under `/api/import/` and `/api/uploads/`, except `info` and `connect`.
+The header `Authorization: Bearer <key>` goes with every call under `/api/import/` and `/api/uploads/`, except `info` and `connect`, and only over the way of section 1. The app checks the fingerprint on every connection before it sends anything. If it differs, the app stops, keeps the key and asks for a new code: this is another computer, or the album was restored on a new one.
 
 - The album takes the sender from the key. A `sender` in the request is ignored.
 - The batch keeps the connection beside the member. The answer to the app does not contain either, as today.
@@ -103,7 +127,7 @@ After an import, also when there was nothing new to send:
 
 - **`start` and `reach`** are the first and the last day of this import, as in `Fixtures/LastImport.json`. `start: null` means from the beginning. Without a known last day the app leaves out the whole call.
 - **`photos` and `videos`** say which of the two the app looked for and handed over without leaving anything out: nothing stopped, nothing failed to export, nothing only in iCloud.
-- **`run`** is left out when nothing was sent. With a run, the album waits until all its files are checked. If one of them failed, the day does not move. The app can be closed long before that.
+- **`run`** is left out when nothing was sent. With a run, the album waits until all its files are checked. If one of them failed, the day does not move. A file that the album can never use is `refused` at the next import and then holds nothing. The app can be closed long before that.
 - **The album moves the day,** not the app, with the rules of the shared table: never backwards, and never over a gap.
 - **`continues`** is sent when the person said on a new computer that this is the same library. The album copies the days of the old entry to the new one before it applies this import. It works only for a library of the same person and the same source.
 - A `reach` later than tomorrow is refused with `400`: a wrong clock must not hide photos.
@@ -141,13 +165,14 @@ New tables in the album's database, so photos and days go back together in a res
 
 | Table | Holds |
 |---|---|
-| `import_code` | Member, a slow hash of the code (as for passwords), its end, wrong tries |
+| `import_code` | Member, `secret` of section 2, its end, wrong tries |
 | `import_connection` | Id, member, SHA-256 of the key, app, created, last used, state |
 | `import_days` | Member, source, library, the days, `members`, `minimum`, the last import, and the library that took over |
 
 - **After a restore** all codes are gone and all connections wait for an administrator. Otherwise a computer that was disconnected after the backup would be connected again.
-- **A member who is removed** from the album's list loses connections, codes and days. When two members are merged, everything goes to the one who stays.
-- The app keeps the key in the Mac Keychain, or protected for the Windows user. It never writes it into its history file or a log.
+- **A member who is removed** from the album's list loses connections, codes and days. If the person is added again, the next import starts from the beginning. When two members are merged, everything goes to the one who stays.
+- **The certificate and its key are not in a backup.** After a restore on the same computer they are still there. On a new computer the album makes new ones, and each app needs a new code.
+- The app keeps the key and the album's fingerprint in the Mac Keychain, or protected for the Windows user. It never writes it into its history file or a log.
 
 ## 7. Old and new together
 
@@ -156,7 +181,7 @@ New tables in the album's database, so photos and days go back together in a res
 | Preview 4.4 or 5 | Preview 6 | As today. The import counts as "without a connected computer" |
 | Preview 6 | Older | No `people`, so no code is offered and no key is sent |
 | Preview 6 without a code | Preview 6 | As today, with the optional label |
-| Preview 6 with a key | Preview 6 over plain HTTP | The app sends no key and says why. The person can send without a name |
+| Preview 6 with a key | Preview 6 whose encrypted port does not answer | The app sends no key and says why. The person can send without a name |
 | Preview 6 with a key | Another album at the same address | `albumId` differs, so no key is sent |
 
 ## 8. Shared cases for the tests
@@ -174,14 +199,27 @@ New tables in the album's database, so photos and days go back together in a res
 9. A person included now who was not included before: the app suggests **Everything**.
 10. A restore from an older backup: the older day counts again, and the computer waits for an administrator.
 
+A second file, `Fixtures/ImportConnect.json`, holds invented codes, keys and fingerprints with their `secret` and both proofs. The album and both apps read it. One case has a computer in between: the app saw another fingerprint, and neither side accepts the other.
+
 ## 9. Not in this contract
 
 - The invitation page, the QR code and the offer "37 new photos". They need no other routes for the key and the days.
 - A switch "only with an invitation". It has to cover the upload page and the upload helper too.
 - E-mail. The owner decided against it for Preview 6.
 
-## Open points for the review
+## What was tried
 
-1. **The safe way for the key**: a second encrypted port, or only albums that have HTTPS already (issue 630).
-2. **A failed file holds the day.** This follows the rule of the apps. A file that the album can never use is `refused` at the next import and then holds nothing.
-3. **Days of a removed person are deleted.** If the person is added again, the next import starts from the beginning.
+The trial and its limits are in [issue 630](https://github.com/nixvvk/OurDays/issues/630). A Mac app with our `Info.plist` and .NET on Windows both take a pinned certificate at a home address and refuse another one. Both make the same `secret`, in about 0.1 seconds.
+
+- macOS refuses a pinned certificate at a normal domain name. That does not matter here: at home the apps take only an IPv4 address without `https`, and the app uses the same address for the encrypted port.
+- The proofs of section 2 are a design. Only the PBKDF2 step was run.
+
+## What this does not protect
+
+Who can read the home network while an administrator makes a code on a page without HTTPS can read the code, as with the administrator's password today. The code can be made on the album's own computer instead.
+
+## Decided in the review
+
+1. A second encrypted port only for the apps. It opens with the first invitation and stays inside the home network.
+2. A failed file holds the day.
+3. The days of a removed person are deleted.
