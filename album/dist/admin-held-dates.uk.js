@@ -1,0 +1,79 @@
+/* Sort imports: capture dates typed for photos that came without one, and adding the selected photos together.
+   A typed date stays until the page is closed or the administrator signs out, so adding one photo does not lose the
+   dates of the others. Loaded before admin.js and uses its page state when called. */
+const HeldDates=(()=>{
+ 'use strict';
+ const typed=new Map();   // held photo -> YYYY-MM-DD
+ const today=()=>{const d=new Date();return [d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-')};
+ const valid=day=>/^\d{4}-\d\d-\d\d$/.test(day)&&day>='1800-01-01'&&day<=today();
+ const asks=p=>!!p&&!p.date&&!p.printProof;
+ const input=(name,value='')=>`<input type="date" ${name} min="1800-01-01" max="${today()}" value="${value}">`;
+ return {
+  of:p=>p?.date||typed.get(p?.id)||'',
+  typed:id=>typed.get(id),
+  missing:p=>asks(p)&&!typed.has(p.id),
+  field:p=>asks(p)?`<label>Дата знімання${input('data-held-date',typed.get(p.id))}</label>`:'',
+  all:photos=>photos.some(asks)?`<label class="held-date-all">Дата знімання для всіх вибраних фото без дати${input('data-held-date-all')}</label>`:'',
+  /* A changed field on one card, or the one above the list. Returns false for any other control. */
+  change(el){
+   const one=el.matches('[data-held-date]');
+   if(!one&&!el.matches('[data-held-date-all]'))return false;
+   const day=valid(el.value)?el.value:'';
+   // A half-typed year must not clear dates already given to the other photos.
+   if(!one&&!day)return true;
+   const photos=held.unsure.filter(p=>asks(p)&&(one?p.id===el.closest('.held-card').dataset.held:heldSelected.has(p.id)));
+   for(const p of photos){
+    if(day)typed.set(p.id,day);else typed.delete(p.id);
+    if(!one){const field=document.querySelector(`[data-held="${p.id}"] [data-held-date]`);if(field)field.value=day}
+   }
+   return true;
+  },
+  clear:()=>typed.clear()
+ };
+})();
+function heldToolbar(labels){
+ const end=held.offset+held.unsure.length,more=held.filtered>end;
+ return `<div class="held-pages">
+ <button type="button" class="text-button" data-held-page="-1" ${held.offset?'':'disabled'}>Попередня сторінка</button>
+ <b>${held.offset+1}–${end} / ${held.filtered}</b>
+ <button type="button" class="text-button" data-held-page="1" ${more?'':'disabled'}>Наступна сторінка</button>
+ <label>На сторінці <select data-held-limit>${[24,48,96].map(n=>`<option ${n===held.page?'selected':''}>${n}</option>`).join('')}</select></label></div>
+ <div class="held-tools">
+ <div><strong aria-live="polite">Вибрано: <span id="held-count">0</span></strong>
+ <button type="button" class="text-button" data-held-select>Вибрати всі доступні</button>
+ <button type="button" class="text-button" data-held-clear>Зняти вибір</button></div>
+ <small id="held-explain" aria-live="polite" ${privateTab(heldKind)?'hidden':''}></small>
+ ${privateTab(heldKind)?'<small>Щоб вибрати фото окремо, підтвердьте, що його можна показати всім.</small>':''}
+ <div class="held-selection" hidden><div class="held-people"><span>На кожному вибраному фото</span>
+ ${[...labels].map(([id,name])=>`<button type="button" class="held-person" data-held-tag="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
+ ${HeldDates.all(held.unsure)}
+ <div><button type="button" class="admin-restore" data-held-many disabled>${heldKind==='prints'||heldKind==='undated'?'Додати до старих фото':'Додати вибрані'}</button>
+ ${held.unsure.some(archiveChoice)?'<button type="button" class="admin-restore" data-print-documents disabled>Додати до старих фото</button>':''}
+ <button type="button" class="admin-delete" data-held-aside>Відкласти вибрані</button>
+ <small id="held-missing"></small></div></div></div>`;
+}
+/* What still holds the buttons for the selection back. Old photos need neither a date nor names, the album needs both. */
+function heldMissing(chosen,waiting,archive,people){
+ if(waiting)return 'Зачекайте, поки завантажаться вибрані фото.';
+ const dates=chosen.filter(HeldDates.missing).length,needs=[];
+ if(dates)needs.push(`Ще потрібна дата · ${dates}`);
+ if(people)needs.push(`Ще слід позначити людей · ${people}`);
+ if(archive&&(dates||people||chosen.every(p=>p.document)))needs.push('Старі фото можна додати без дати та імен.');
+ else if(!archive&&chosen.some(archiveChoice))needs.push('Для старих фото вибирайте лише знімки з кнопкою «Додати до старих фото».');
+ return needs.join('; ');
+}
+async function addHeldSelection(){
+ const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
+ if(chosen.some(p=>p.printProof))return addOldPhotos(chosen);
+ if(!chosen.length||chosen.some(p=>!heldEligible(p)||!HeldDates.of(p)||!heldPeople.get(p.id)?.size))return;
+ const papers=chosen.filter(p=>p.document).length,privateCount=chosen.filter(p=>p.private).length;
+ if(!await askAdmin('held',`Додати вибрані фото (${chosen.length})?`,'Додати вибрані',
+  `Усі побачать фото з вибраними іменами. Цю дію можна скасувати.\n\nДокументи й знімки екрана · ${papers}\nПідтвердьте, що перевірили всі фото на наявність документів і знімків екрана.`+
+  (privateCount?'\n\n'+'Приватних фото, які ви дозволили показати всім'+' · '+privateCount:'')))return;
+ const photos=chosen.map(p=>({photo:p.id,members:[...heldPeople.get(p.id)],...(HeldDates.typed(p.id)?{date:HeldDates.typed(p.id)}:{}),notDocument:true,differentPhoto:true,...(p.private?{confirmation:heldChecked.get(p.id)}:{})}));
+ return heldRun(async()=>{
+  const r=await api('/api/admin/held/add-many',{photos});
+  for(const p of chosen)heldPeople.delete(p.id);
+  heldSelected.clear();toast(`Додано до альбому: ${r.added}`);await load();
+ });
+}

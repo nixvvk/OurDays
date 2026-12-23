@@ -2537,11 +2537,11 @@ class UploadStore:
    current={e['id']:e for e in self.events(con)}
    if check_prints is not None:check_prints(con)
    results=[]
-   for ident,members,prefer in rows:
+   for ident,members,prefer,*day in rows:   # a fourth value is the date an administrator gave this undated photo
     existing=con.execute("SELECT status FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
     if not existing:raise LookupError('This photo is no longer waiting. Refresh the page.')
     if (privacy_checked or date) and (len(rows)!=1 or batch):raise ValueError('Review this upload individually')
-    result=self._place_held(con,current,ident,members,prefer,privacy_checked is True or ident in reviewed,date,old_print=ident if check_prints is not None else None)
+    result=self._place_held(con,current,ident,members,prefer,privacy_checked is True or ident in reviewed,day[0] if day else date,old_print=ident if check_prints is not None else None)
     if batch:
      mark=json.dumps({'batch':batch,'as':existing['status'],'manual':True})
      con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)) WHERE id=?",(mark,ident))
