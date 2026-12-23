@@ -219,6 +219,7 @@ struct TakeoutZip: Sendable {
         for entry in photos.isEmpty ? entries : photos {
             try Task.checkCancellation()
             if let prior = unique[entry.path] {
+                if TakeoutSource.otherVideoFormats.contains((entry.path as NSString).pathExtension.lowercased()) { continue }
                 // Repeated album metadata is common. Matching paths alone
                 // never prove that the contents or exclusion labels agree.
                 guard entry.path.lowercased().hasSuffix(".json") else { throw Issue.conflict }
@@ -334,6 +335,11 @@ struct TakeoutZip: Sendable {
             let mode = try data.field(p+40) & 0o170000
             if mode == 0o120000 { continue } // Never interpret link text as a photo or label.
             let ext = (path as NSString).pathExtension.lowercased()
+            if videos, !path.hasSuffix("/"), TakeoutSource.otherVideoFormats.contains(ext) {
+                // Only counted, so nothing about it can stop the import.
+                try add(path, .init(crc: crc, size: data.field(p+24,4))) { _, _, _ in false }
+                continue
+            }
             if path.hasSuffix("/") || !(TakeoutSource.formats.contains(ext) || ext == "json" || (videos && TakeoutSource.videoFormats.contains(ext))) { continue }
             guard flags & 0x41 == 0, [0,8].contains(method) else { throw Issue.damaged }
             var fields = try [data.field(p+24,4), data.field(p+20,4), data.field(p+42,4)]

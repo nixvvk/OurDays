@@ -155,6 +155,11 @@ struct VideoSummary: View {
                 Text(previewText("Videos left out, because they cannot be read: \(files.unreadable)",
                                  "Відео, які не додано, бо їх не вдалося прочитати: \(files.unreadable)"))
             }
+            if let formats = files?.otherFormats, !formats.isEmpty {
+                let count = formats.values.reduce(0,+), names = formats.keys.sorted().joined(separator: ", ").uppercased()
+                Text(previewText("Videos left out, because the album does not take this format yet: \(count) (\(names))",
+                                 "Відео, які не додано, бо альбом ще не приймає цього формату: \(count) (\(names))"))
+            }
             Text(previewText("iCloud: \(cloud.count) · \(size(cloud)) · Skipped offline: \(preview.unavailable)",
                              "iCloud: \(cloud.count) · \(size(cloud)) · Пропущено без мережі: \(preview.unavailable)"))
             if preview.unknownAvailability > 0 {

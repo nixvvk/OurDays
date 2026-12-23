@@ -360,6 +360,10 @@ public sealed class Selection
     public bool MatchesStartDate(Photo photo) =>
         Scans != null || StartDate == null || (EffectiveDate(photo) is { } day && day >= StartDate.Value);
 
+    // Known to be from before the start date. A file without a date from Google is not.
+    internal bool TooEarly(Metadata data) => Scans == null && StartDate is { } start && data.TakenAt is { } taken
+        && DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(taken, defaultZone).DateTime) < start;
+
     public static string SanitizeScanFolder(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return "Scans";

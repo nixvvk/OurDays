@@ -3,7 +3,7 @@ title: Windows import app
 summary: What the Windows app "Our Days" reads from a Google Takeout export or a photo folder, what it sends to the album, what it keeps on the PC, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Rules.cs, windows/Desktop/Videos.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Import/ZipArchivePool.cs, windows/Import/Movie.cs, windows/Import/VideoChoice.cs, windows/Import/VideoImport.cs, windows/Import/VideoState.cs, windows/Checks/Program.cs, windows/Checks/VideoChecks.cs, windows/Checks/VideoChoiceChecks.cs, windows/Checks/VideoServiceCheck.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, album/IMPORT.md]
+sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Rules.cs, windows/Desktop/Videos.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Import/ZipArchivePool.cs, windows/Import/Movie.cs, windows/Import/VideoChoice.cs, windows/Import/VideoImport.cs, windows/Import/OtherVideos.cs, windows/Import/VideoState.cs, windows/Checks/Program.cs, windows/Checks/VideoChecks.cs, windows/Checks/VideoChoiceChecks.cs, windows/Checks/VideoServiceCheck.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, album/IMPORT.md]
 verified: bdb664e
 ---
 
@@ -172,7 +172,7 @@ The engine finds and sends videos by the rules of [album/IMPORT.md](../../album/
 
 1. When the choice includes videos, the app asks whether the album takes them, and then searches the same folder or export. An album without videos, or one that cannot count people for "At least two", still gets the photos.
 2. The start date, the archived choice and, in Takeout, the rules for labels also apply to videos. Labels that only videos carry join the list. A video without labels goes without names. In a plain folder all videos do, because tags are only for photos.
-3. Videos over ten minutes, or of unknown length, stay out until "Include videos longer than 10 minutes" is ticked. The preview counts apart the videos of unknown length, those without clear details from Google and those that cannot be read. "I’ve checked which videos may be sent" must be ticked to go on.
+3. Videos over ten minutes, or of unknown length, stay out until "Include videos longer than 10 minutes" is ticked. The preview counts apart the videos of unknown length, those without clear details from Google and those that cannot be read. Videos in other formats (AVI, 3GP, MKV and others) are only counted, by format, in the report after the scan and in the preview (`OtherVideos.cs`). "I’ve checked which videos may be sent" must be ticked to go on.
 4. The last page shows the count, length and size, what the album had before, what was left out and why, and the free space of the album. Nothing has been sent at that point.
 5. Photos go first. When the album finishes them in the background, the videos do not wait for that. The page shows the bytes of the current video. "Safe to close" appears only when everything has arrived.
 6. An unfinished photo import has to be finished before videos can be chosen. An unfinished video goes on when the same folder and videos are chosen again.
@@ -253,6 +253,7 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | `windows/Import/Movie.cs` | `Movie.Read` (length and camera day), `LivePhotos` |
 | `windows/Import/VideoImport.cs` | `AlbumClient.AskVideos`, `ForVideos`, `SendVideos` |
 | `windows/Import/VideoChoice.cs` | `VideoChoice` (which videos), `ImportRun` (photos, then videos, and going on after a stop) |
+| `windows/Import/OtherVideos.cs` | `OtherVideo`, `OtherFormats`: videos in a format that no album takes yet, only counted |
 | `windows/Import/VideoState.cs` | `StateStore.LoadVideos`, `SaveVideos` |
 | `windows/Import/StateStore.cs` | `StateStore` (`Load`, `LoadLatestPending`, `Save`, `ClearPending`), `SavedAlbumState`, `PendingBatch`, `ResumeReport`, `SendOutcome` |
 | `windows/Import/AlbumClient.cs` | `AlbumClient` (`Origin`, `Connect`, `Compare`, `Send`, `SendWithState`, `Upload`), `Summary` |

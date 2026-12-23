@@ -61,6 +61,7 @@ static class VideoChecks
         CheckFolder(Path.Combine(root, "folder"));
         CheckTakeout(Path.Combine(root, "takeout"));
         CheckSameName(Path.Combine(root, "same-name"));
+        CheckOtherFormats(Path.Combine(root, "other-name"));
         await Limited(() => CheckTransfer(Path.Combine(root, "send")), "send");
         await Limited(() => CheckResume(Path.Combine(root, "resume")), "resume");
         await Limited(() => CheckRefusals(Path.Combine(root, "refusals")), "refusals");
@@ -123,6 +124,7 @@ static class VideoChecks
         Check(videos.Photos.Single(p => p.Extension == ".m4v").ExifDay == null, "a video without a sure date says so");
         Check(videos.Photos.Single(p => p.Extension == ".mp4").ExifDay == new DateOnly(2026, 7, 4), "the day of the camera");
         Check(videos.EmptyVideos == 1 && photos.EmptyVideos == 0, "an empty video is counted");
+        Check(new[] { photos, videos }.All(l => l.Counts().Contains("Videos in a format that the album does not take yet   1 (AVI)", StringComparison.Ordinal)), "both reports name the other format");
         Check(videos.Counts().Contains("Videos found   2") && videos.Counts().Contains("Moving parts of Live Photos (not sent)   1"), "counts name videos");
     }
 
@@ -168,6 +170,40 @@ static class VideoChecks
             Check(library.Photos.Single(p => p.Extension == ".mov").Data.TakenAt == null, "no card, no date");
             Check(Library.Scan(source, true).Photos.Count == 1, "the photos of the same export");
         }
+    }
+
+    // Videos that no album takes are counted, never opened, and change nothing for the others.
+    private static void CheckOtherFormats(string folder)
+    {
+        const string year = "Takeout/Google Photos/Photos from 2006/", album = "Takeout/Google Photos/Seaside/";
+        byte[] old = "old film"u8.ToArray();
+        (string Name, byte[] Bytes)[] files =
+        [
+            (year + "clip.mp4", Clip(30)),
+            (year + "beach.AVI", old), (year + "beach.AVI.json", Encoding.UTF8.GetBytes(Card("beach.AVI", "Sky"))),
+            (album + "beach.AVI", old),                        // the same one twice, in a folder without anything else
+            (year + "phone.3gp", old),
+            (year + "trash.mkv", old), (year + "trash.mkv.json", """{"title":"trash.mkv","trashed":true}"""u8.ToArray()),
+            (year + "empty.wmv", [])
+        ];
+        string open = Path.Combine(folder, "open"), zips = Path.Combine(folder, "zips");
+        Directory.CreateDirectory(zips);
+        using (var zip = ZipFile.Open(Path.Combine(zips, "takeout-20260705T100000Z-001.zip"), ZipArchiveMode.Create))
+            foreach (var (name, bytes) in files)
+            {
+                Put(open, name, bytes);
+                using var entry = zip.CreateEntry(name).Open();
+                entry.Write(bytes);
+            }
+        foreach (string source in new[] { open, zips })
+            foreach (bool videos in new[] { false, true })
+            {
+                var library = Library.Scan(source, true, videos: videos);
+                Check(library.Photos.Count == (videos ? 1 : 0) && library.CorruptEntries == 0 && !library.IncompleteTakeout, "the others stay as they are");
+                var other = OtherFormats.Of(library.OtherVideos, data => data.Trashed == true);
+                Check(other is { Count: 2, Names: "3GP, AVI" }, $"other formats in {Path.GetFileName(source)}: {other.Count} ({other.Names})");
+                Check(library.OtherVideos.Any(v => v.Data.People.Contains("Sky")), "the label of such a video");
+            }
     }
 
     // Some cameras number photos and videos together, so a real video can have the name of a photo.

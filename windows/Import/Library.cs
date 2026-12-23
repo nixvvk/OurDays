@@ -99,6 +99,8 @@ public sealed record Library(
     public int VideoFiles { get; init; }
     // In a scan for videos: files without any bytes. They cannot be sent, and the summary says so.
     public int EmptyVideos { get; init; }
+    // Videos that no album takes yet, in both kinds of scan, so that the report and the summary can say it.
+    public IReadOnlyList<OtherVideo> OtherVideos { get; init; } = [];
     private Dictionary<string, string>? Hashes { get; init; }
 
     internal const long MaxArchivePhotoBytes = 100 * 1024 * 1024;
@@ -371,6 +373,8 @@ public sealed record Library(
         var live = new LivePhotos();
         var unreadableParts = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         int skipped = 0, corrupt = 0, otherProducts = 0, videoFiles = 0, emptyVideos = 0;
+        var others = new List<OtherVideo>();
+        var othersByDir = new Dictionary<string, List<(string Name, long Bytes)>>(StringComparer.OrdinalIgnoreCase);
         long totalSidecarBytes = 0;
         // Pass 0: when any part holds a Google Photos folder, other Google products (Drive, Fit, …) are left unread.
         bool photosScope = ArchivesHavePhotosFolder(files, stop);
@@ -428,6 +432,11 @@ public sealed record Library(
                     if (!isPhoto && !isJson && !(videos && IsPhotoName(name)))
                     {
                         if (IsVideoName(name)) videoFiles++;
+                        if (OtherVideo.Is(name) && entry.Length > 0)
+                        {
+                            if (!othersByDir.TryGetValue(dir, out var there)) othersByDir[dir] = there = [];
+                            there.Add((name, entry.Length));
+                        }
                         continue;
                     }
 
@@ -498,12 +507,16 @@ public sealed record Library(
         // Pass 2: match JSON sidecars to photos strictly inside each logical folder (pairing across ZIP parts).
         bool incompleteArchive = missingParts.Length > 0 || corrupt > 0;
         var pool = new ZipArchivePool();
+        bool HiddenDir(string dirKey) => hiddenDirs.Any(d =>
+            dirKey.Equals(d, StringComparison.OrdinalIgnoreCase)
+            || dirKey.StartsWith(d + "/", StringComparison.OrdinalIgnoreCase));
+        foreach (var (dirKey, names) in othersByDir)
+            if (!byDir.ContainsKey(dirKey) && !HiddenDir(dirKey))
+                others.AddRange(names.Select(f => new OtherVideo(f.Name, f.Bytes, Metadata.Empty(Match.Missing))));
         foreach (var (dirKey, items) in byDir.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
         {
             stop.ThrowIfCancellationRequested();
-            if (hiddenDirs.Count > 0 && hiddenDirs.Any(d =>
-                dirKey.Equals(d, StringComparison.OrdinalIgnoreCase)
-                || dirKey.StartsWith(d + "/", StringComparison.OrdinalIgnoreCase)))
+            if (HiddenDir(dirKey))
             {
                 skipped += items.Count;
                 continue;
@@ -515,6 +528,8 @@ public sealed record Library(
                     ? new MemoryStream(bytes, writable: false)
                     : throw new InvalidDataException("Missing cached JSON"))).ToArray();
             var index = new Takeout(sourceItems, stop, incompleteArchive, videos);
+            if (othersByDir.TryGetValue(dirKey, out var beside))
+                others.AddRange(beside.Select(f => new OtherVideo(f.Name, f.Bytes, index.Find(f.Name))));
             live.Folder(videos ? items.Select(it => it.FileName) : []);
             foreach (var it in items)
             {
@@ -550,6 +565,7 @@ public sealed record Library(
             LivePhotoParts = live.Count,
             VideoFiles = videoFiles,
             EmptyVideos = emptyVideos,
+            OtherVideos = others,
             Hashes = hashes
         };
     }
@@ -621,6 +637,7 @@ public sealed record Library(
         var photos = new List<Photo>();
         var live = new LivePhotos();
         int skipped = 0, notRead = 0, videoFiles = 0, emptyVideos = 0;
+        var others = new List<OtherVideo>();
         while (pending.TryPop(out var next))
         {
             stop.ThrowIfCancellationRequested();
@@ -669,6 +686,7 @@ public sealed record Library(
                 stop.ThrowIfCancellationRequested();
                 if (!videos && IsVideoName(file.Name) && file.Length > 0) videoFiles++;
                 if (videos && IsVideoName(file.Name) && file.Length == 0) emptyVideos++;
+                if (OtherVideo.Is(file.Name) && file.Length > 0) others.Add(new(file.Name, file.Length, index?.Find(file.Name) ?? Metadata.Empty(Match.Folder)));
                 if (!Wanted(file.Name, videos) || file.Length == 0) continue;
                 var movie = videos ? Movie.Read(file.OpenRead) : null;
                 if (movie != null && live.Holds(file.Name, file.Length, movie.Seconds)) continue;
@@ -692,9 +710,9 @@ public sealed record Library(
                 RawPhotos: rawCopy,
                 OtherZipsIgnored: otherZipCount,
                 OtherProductsNotRead: otherProducts,
-                CopiesNotRead: notRead + hashFailed) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, Hashes = hashes };
+                CopiesNotRead: notRead + hashFailed) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, OtherVideos = others, Hashes = hashes };
         }
-        return new Library(root.FullName, takeout, photos, skipped) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, Hashes = hashes };
+        return new Library(root.FullName, takeout, photos, skipped) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, OtherVideos = others, Hashes = hashes };
     }
 
     private static bool IsYearFolder(string relative) =>
@@ -821,6 +839,8 @@ public sealed record Library(
         string kind = VideosOnly ? "Videos" : "Photos";
         var output = new StringBuilder().AppendLine($"{kind} found   {Photos.Count}").AppendLine($"Files or folders skipped   {Skipped}");
         if (VideoFiles > 0) output.AppendLine($"Video files (you can choose them after connecting)   {VideoFiles}");
+        if (OtherFormats.Of(OtherVideos, data => data.Trashed == true) is { Count: > 0 } other)
+            output.AppendLine($"Videos in a format that the album does not take yet   {other.Count} ({other.Names})");
         if (LivePhotoParts > 0) output.AppendLine($"Moving parts of Live Photos (not sent)   {LivePhotoParts}");
         if (IsTakeout)
         {
