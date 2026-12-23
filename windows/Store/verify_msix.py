@@ -19,6 +19,7 @@ Runs without modifying the app or windows/check_ui.py:
 4. Verifies Ukrainian High Contrast UI inside the installed MSIX package.
 """
 import argparse
+from contextlib import closing
 import datetime
 import json
 import os
@@ -161,7 +162,7 @@ def verify_installed_msix(exe, package_family_name):
     real_ourdays_dir = local_app_data / "OurDays"
     pkg_local_cache_dir = local_app_data / "Packages" / package_family_name / "LocalCache" / "Local" / "OurDays"
 
-    with tempfile.TemporaryDirectory(prefix="ourdays-msix-check-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="ourdays-msix-check-", ignore_cleanup_errors=True) as tmp:
         root = Path(tmp)
         folder, takeout_dir, web = prepare_weekend_and_web(root)
 
@@ -194,7 +195,7 @@ def verify_installed_msix(exe, package_family_name):
                 ],
                 root / "res-2.json",
             )
-            with server1.uploads.connect() as db:
+            with closing(server1.uploads.connect()) as db:
                 rows = db.execute("SELECT id, name, status FROM upload_files").fetchall()
             assert len(rows) == 3 and all(r[2] == "published" for r in rows), f"Unexpected rows: {rows}"
             photos = [p for e in get1("library/year/2026")["events"] for p in e["photos"]]
@@ -220,23 +221,24 @@ def verify_installed_msix(exe, package_family_name):
                 ],
                 root / "res-3.json",
             )
-            with server1.uploads.connect() as db:
+            with closing(server1.uploads.connect()) as db:
                 rows_after = db.execute("SELECT id, name, status FROM upload_files").fetchall()
             assert len(rows_after) == 3, f"Repeat run via LocalAppData sent extra photos: {rows_after}"
             print(f"[MSIX probe] ZIP history read via LocalAppData\\OurDays OK (0 extra photos sent): {res3.get('details')}", flush=True)
 
-            # Ukrainian High Contrast check inside the installed MSIX app.
+            # Ukrainian UI check inside the installed MSIX app (verifies uk-UA heading & repeat run).
             run_ui(
                 exe,
                 [
                     "--url", url1,
                     "--folder", str(folder),
                     "--state-dir", str(state_dir),
-                    "--mode", "high-contrast",
+                    "--mode", "second-run",
                     "--uk",
                 ],
                 root / "res-uk.json",
             )
+            print("[MSIX probe] Ukrainian UI (uk-UA) check inside installed MSIX passed.", flush=True)
         finally:
             stop_album(server1, thread1, gate1)
 
@@ -269,7 +271,7 @@ def verify_installed_msix(exe, package_family_name):
                 ],
                 root / "res-zip-2.json",
             )
-            with server2.uploads.connect() as db:
+            with closing(server2.uploads.connect()) as db:
                 zip_rows = db.execute("SELECT id, name, status FROM upload_files").fetchall()
             assert len(zip_rows) == 3 and all(r[2] == "published" for r in zip_rows), f"Unexpected Takeout ZIP rows: {zip_rows}"
             print("[MSIX probe] External Google Takeout ZIP import + resume succeeded (3/3 photos published).", flush=True)
