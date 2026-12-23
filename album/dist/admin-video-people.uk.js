@@ -24,7 +24,7 @@ globalThis.VideoPeople=(()=>{
    <div class="admin-photo-body">${picture(f)}
    ${f.automatic?`<strong>Автоматичне ім’я у відео · ${esc(Locale.member(f.automatic))}</strong>`:''}
    ${f.needsTwo?'<strong>Коли ви збережете ім’я другої людини, відео потрапить до альбому.</strong>':''}
-   ${f.suggested&&!f.member?`<p>Це справді ця людина? · ${esc(Locale.member(f.suggested))} <button type="button" data-choice="suggested" data-suggested="${esc(f.suggested)}">Так</button></p>`:''}
+   ${f.suggested&&!f.member?`<p>Це справді ця людина? · ${esc(Locale.member(f.suggested))}</p><button type="button" class="admin-restore" data-choice="suggested" data-suggested="${esc(f.suggested)}">Так</button>`:''}
    <label>Хто це? <select><option value="">${f.member?'Без імені':'Виберіть людину'}</option>${options}</select></label>
    <button type="button" class="admin-restore" data-choice="teach">${f.published?'Зберегти ім’я в альбомі':'Зберегти ім’я у відео'}</button>
    <button type="button" class="text-button" data-choice="${aside?'reopen':'aside'}">${aside?'Перевірити знову':'Не з родини'}</button></div></article>`;
@@ -41,10 +41,7 @@ globalThis.VideoPeople=(()=>{
   const name=esc(Locale.member(row.member));
   const banner=`<strong>${name}</strong> · ${row.taught} навчальних відео`;
   let body='';
-  if(row.state==='passed'){
-   body=`<p>Перевірку відео пройдено · ${row.done} / ${row.planned}</p>
-   <button type="button" data-choice="toggle" data-on="${!row.enabled}">${row.enabled?'Вимкнути імена у відео':'Увімкнути імена у відео'}</button>`;
-  }else if(row.state==='running'){
+  if(row.state==='running'){
    body=`<p>Перевірка відео · ${row.done} / ${row.planned}</p>`+(question?
     `<div class="held-video" data-face="${question.id}">${picture(question)}<p>Це справді ця людина? · ${name}</p>
     <button type="button" data-choice="yes">Так</button>
@@ -52,10 +49,13 @@ globalThis.VideoPeople=(()=>{
     <button type="button" data-choice="unsure">Не знаю</button></div>`:
     '<button type="button" data-choice="resume">Продовжити перевірку відео</button>');
   }else{
-   body=(row.state==='failed'?'<p>Перевірку відео не пройдено.</p>':'')+
-    `<p>Нові відео зі збігами · ${row.available} / ${row.planned}</p>`+
-    (row.available>=row.planned?'<button type="button" data-choice="start">Почати перевірку відео</button>':'');
+   body={passed:`<p>Перевірку відео пройдено · ${row.done} / ${row.planned}</p>`,failed:'<p>Перевірку відео не пройдено.</p>',paused:'<p>Автоматичне додавання імен призупинено</p>'}[row.state]||'';
+   if(row.available||row.state!=='passed')body+=`<p>Нові відео зі збігами · ${row.available} / ${row.needed}</p>`+
+    (row.state==='passed'?'<p>Остання перевірка їх не охоплює. Нова перевірка їх додасть, а вже надані імена залишаться.</p>':'')+
+    (row.available>=row.needed?'<button type="button" data-choice="start">Почати перевірку відео</button>':'');
   }
+  if(row.covered)body+=`<p>Відео, які охоплює перевірка: ${row.covered}</p>
+   <button type="button" data-choice="toggle" data-on="${!row.enabled}">${row.enabled?'Вимкнути імена у відео':'Увімкнути імена у відео'}</button>`;
   return `<article class="admin-photo-body" data-member="${esc(row.member)}">${banner}${body}</article>`;
  }
  function render(box,d,results,member){
@@ -69,7 +69,7 @@ globalThis.VideoPeople=(()=>{
    ${d.unread?`<p>Відео, які альбом ще має переглянути: ${d.unread}</p>`+(d.reader?'':'<p>Налаштуйте розпізнавання облич у налаштуваннях альбому.</p>'):''}
    ${(d.failed||[]).map(id=>`<details class="held-video"><summary>Не вдалося прочитати це відео.</summary>
     <video controls playsinline preload="none" src="/api/admin/upload-media/${esc(id)}/play"></video></details>`).join('')}
-   <p>${view==='ready'?'На цих відео вже когось названо, але їх ще немає в альбомі. За бажання спершу назвіть інші обличчя.':'Коли ім’я збережено, обличчя зникає з цього списку. Зміна навчальних прикладів скидає перевірки відео.'}</p>
+   <p>${view==='ready'?'На цих відео вже когось названо, але їх ще немає в альбомі. За бажання спершу назвіть інші обличчя.':'Коли ім’я збережено, обличчя зникає з цього списку. Якщо забрати ім’я, перевірки відео, які на ньому навчалися, скасуються.'}</p>
    ${cards.length?`<div class="admin-grid held-video-grid">${cards.join('')}</div>`:'<p>Тут нічого немає</p>'}
    ${d.offset?'<button type="button" data-choice="previous">Назад</button>':''}
    ${end<d.total?'<button type="button" data-choice="next">Далі</button>':''}`;
@@ -77,6 +77,8 @@ globalThis.VideoPeople=(()=>{
    '<p>Імена у відео потребують окремої перевірки для кожної людини. Використайте принаймні два навчальні відео на людину.</p>'+
     d.checks.map(row=>check(row,row.member===member?d.question:null)).join(''):teach}`;
  }
+ // Another answer than the automatic name pauses all of that person's, as with photos.
+ const correct=(f,name)=>!f?.automatic||f.automatic===name||confirm(pauseWarning);
  async function open(results,standalone=false){
   clear();
   const box=panel();
@@ -93,7 +95,7 @@ globalThis.VideoPeople=(()=>{
    box.setAttribute('aria-busy','true');
    try{
     const d=await api(path,results?{...body,results:true}:{...body,view},tabSignal());
-    if(current===revision){offset=d.offset;faces=d.faces||[];last=done||null;render(box,d,results,body?.member);
+    if(current===revision){offset=d.offset;faces=d.faces||[];last=done||null;if(d.paused?.length)toast('Ім’я знято. Автоназивання для цієї людини призупинено.');render(box,d,results,body?.member);
      if(standalone&&!box.hidden)box.insertAdjacentHTML('afterbegin','<button type="button" data-choice="switch">'+(results?'Навчити':'Результати')+'</button>')}
    }catch(error){
     if(current===revision&&!isAbortError(error)&&error.status!==404)toast(error.message);
@@ -134,8 +136,10 @@ globalThis.VideoPeople=(()=>{
    if(action==='teach'||action==='suggested'){
     const name=action==='teach'?item.querySelector('select').value:b.dataset.suggested;
     if(!name&&!shown?.member)return toast('Виберіть людину');
+    if(!correct(shown,name))return;
     return load({action:'teach',face,member:name,offset},shown?.needsTwo?null:{...before,add:name&&!shown?.published});
    }
+   if(action==='aside'&&!correct(shown,''))return;
    if(action==='aside')return load({action,face,offset},before);
    if(action==='reopen')return load({action:'teach',face,member:'',offset},before);
    if(action==='undo'){

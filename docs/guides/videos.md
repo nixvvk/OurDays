@@ -4,7 +4,7 @@ summary: Family guide to videos in Our Days (Preview 5): FFmpeg setup, sending v
 type: flow
 audience: [family, developer, agent]
 sources: [docs/parts/admin-page.md, docs/parts/mac-app.md, docs/parts/windows-app.md, docs/reference/speed.md, docs/Home-service.md, docs/flows/backup-and-restore.md, album/SETUP.md]
-verified: cb638e3
+verified: 467a7bc
 ---
 
 # Videos in the album
@@ -66,12 +66,12 @@ Numbers measured in [Speed measurements](../reference/speed.md) on a fast Mac (A
 
 | One minute of video | Original size | Copy for watching | Check of its pictures | Looking for faces |
 | --- | --- | --- | --- | --- |
-| 1080p | 78 MB | 22 s | 20 s | 7 s (two people) or 10 s (nobody) |
-| 4K | 299 MB | 55 s to 63 s | 19 s | 8 s |
+| 1080p | 78 MB | 14 s to 16 s | 14 s to 20 s | 5 s to 10 s |
+| 4K | 299 MB | 23 s to 27 s | 14 s to 19 s | 8 s to 10 s |
 
-Largest memory used (one video at a time): 370 to 385 MB for FFmpeg (with 4K), 360 to 385 MB for the face reader, and about 1,400 MB for the album with every program it starts.
+Largest memory used (one video at a time): 370 to 385 MB for FFmpeg (with 4K), 355 to 415 MB for the face reader, and about 1,400 MB for the album with every program it starts, or 2,100 MB while it also checks photos.
 
-**Nobody has measured a small computer.** A smaller home server has a slower processor and disk and will take longer; how much longer is unknown. A real video can also take longer or shorter, and a crowd takes longer to scan for faces. The album keeps both the original and the copy for watching, so check the free space shown in the import app and under **Admin → Is everything ready?**.
+**On a slow computer, a minute of video can take several minutes, and you can go on using the album meanwhile.** On the slower cores of the same Mac, one minute took 1 to 2.5 minutes in 1080p and up to 3.5 minutes in 4K, and new photos arrived only a little later. An old laptop or a small server can take several times longer than that; nobody has measured one yet. A real video can also take longer or shorter, and a crowd takes longer to scan for faces. The album keeps both the original and the copy for watching, so check the free space shown in the import app and under **Admin → Is everything ready?**.
 
 ## 5. Videos to check
 
@@ -91,6 +91,8 @@ Videos wait here for four reasons: the picture check flagged a moment (these com
 Open **Admin → People & pets** and choose **Faces in videos**. Repeat appearances of one person in the same video share one question.
 
 - **Naming somebody:** press **Play from here** to see the face in context, pick the person (for example Lia or Dad), and save. For a video already in the album, **Save name in album** updates it where it is. **Undo** beside "Saved." takes back the last answer.
+- **"Is this the right person?":** the album compares a face with the confirmed faces of your photos and other videos, and may suggest a name. **Yes** saves it. When it is wrong, pick another person. A suggestion is only a question: until you answer, the face has no name.
+- **Automatic names:** only for a person who is in very many videos. An administrator answers at least 100 questions about that person under **Results**. When every answer is right, **Turn on video names** lets the album name that person in videos. It can be turned off at any time.
 - **Putting a stranger aside:** press **Not a family member**. That face does not teach anything and does not count toward **At least two**. Open the **Not a family member** tab and press **Return to review** if you change your mind.
 - **Four tabs:** **Waiting to be named** (longest-seen faces first), **With a name** (pick another person or **No name** to fix a mistake), **Not a family member**, and **Videos to add**.
 - **Adding named videos:** open **Videos to add** and press **Add this video to the album** to confirm the saved names. A video without a date is not listed there; give it a day in **Videos to check** first, and its saved names carry over.
@@ -110,4 +112,4 @@ Open **Admin → People & pets** and choose **Faces in videos**. Repeat appearan
 - **Mac app:** Apple Photos people labels do not filter videos, **Local copies** and **Library check** cover photos only, and a video edited in Photos after import is not sent again.
 - **Windows app:** manual tagging in a plain folder works for photos only, and an unfinished photo import must finish before you can choose videos.
 - **HDR colours without `zscale`:** if FFmpeg lacks HDR filters, HDR videos play with paler colours.
-- **Small home servers:** video speed has not been measured on a small computer yet.
+- **Small home servers:** video speed has been measured only on the slower cores of a new Mac, not on a real small computer.

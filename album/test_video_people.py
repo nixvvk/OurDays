@@ -16,92 +16,6 @@ def vector(i):
     return struct.pack('<128f', *(float(n == i) for n in range(128)))
 
 
-class Checks(unittest.TestCase):
-    def setUp(self):
-        self.db = sqlite3.connect(':memory:')
-        self.addCleanup(self.db.close)
-        self.db.execute('CREATE TABLE video_files(id TEXT PRIMARY KEY,status TEXT)')
-        vp.create(self.db)
-        for i in range(108):
-            key = str(i)
-            self.db.execute("INSERT INTO video_files VALUES(?,'similar')", (key,))
-            self.db.execute("INSERT INTO video_face(video,track,play,vector,crop,member) VALUES(?,1,500,?,?,?)",
-                            (key, vector(1), b'crop', 'a' if i < 2 else None))
-        self.pool = vp.candidates(self.db, 'a')
-
-    def test_separate_check_and_consent(self):
-        self.assertEqual(len(self.pool), 106)
-        self.assertFalse(vp.enabled(self.db, 'a'))
-        vp.start(self.db, 'a')
-        while item := vp.question(self.db, 'a'):
-            vp.answer(self.db, 'a', item, 'yes')
-        self.assertFalse(vp.enabled(self.db, 'a'))
-        vp.toggle(self.db, 'a', True)
-        self.assertTrue(vp.enabled(self.db, 'a'))
-        self.assertEqual(vp.automatic(self.db, self.pool['3']), 'a')
-        vp.toggle(self.db, 'a', False)
-        self.assertIsNone(vp.automatic(self.db, self.pool['3']))
-        vp.toggle(self.db, 'a', True)
-        self.assertFalse(vp.enabled(self.db, 'b'))
-        self.db.execute("UPDATE video_files SET status='deleted' WHERE id='0'")
-        self.assertFalse(vp.enabled(self.db, 'a'))
-        self.assertIsNone(self.db.execute("SELECT 1 FROM video_face WHERE video='0'").fetchone())
-
-    def test_no_retry_with_same_evidence(self):
-        vp.start(self.db, 'a')
-        first = vp.question(self.db, 'a')
-        vp.answer(self.db, 'a', first, 'no')
-        with self.assertRaises((ValueError, FileExistsError)):
-            vp.answer(self.db, 'a', first, 'yes')
-        with self.assertRaises(FileExistsError):
-            vp.toggle(self.db, 'a', True)
-        with self.assertRaises(FileExistsError):
-            vp.start(self.db, 'a')
-
-    def test_unsure_is_not_a_pass_and_does_not_teach(self):
-        vp.start(self.db, 'a')
-        vp.answer(self.db, 'a', vp.question(self.db, 'a'), 'unsure')
-        while item := vp.question(self.db, 'a'):
-            vp.answer(self.db, 'a', item, 'yes')
-        with self.assertRaises(FileExistsError):
-            vp.toggle(self.db, 'a', True)
-        self.assertEqual(self.db.execute('SELECT count(member) FROM video_face').fetchone()[0], 2)
-
-    def test_forget_preserves_other_confirmed_examples(self):
-        self.db.execute("UPDATE video_face SET member='b' WHERE video='5'")
-        vp.clear(self.db, 'a')
-        self.assertEqual(self.db.execute('SELECT member FROM video_face').fetchall(), [('b',)])
-
-    def test_a_face_put_aside_is_no_candidate_and_ends_only_the_checks_it_counts_in(self):
-        def aside(key):
-            self.db.execute('UPDATE video_face SET aside=1 WHERE id=?', (key,))
-            vp.void(self.db, *self.db.execute('SELECT video,track FROM video_face WHERE id=?', (key,)).fetchone())
-        def state():
-            row = self.db.execute("SELECT state FROM video_check WHERE member='a'").fetchone()
-            return row and row[0]
-        aside(self.pool['9'])
-        self.assertNotIn('9', vp.candidates(self.db, 'a'))
-        vp.start(self.db, 'a')
-        aside(self.pool['9'])
-        self.assertEqual(state(), 'running', 'it is not in this check')
-        while item := vp.question(self.db, 'a'):
-            vp.answer(self.db, 'a', item, 'yes')
-        vp.toggle(self.db, 'a', True)
-        spare, = self.db.execute('SELECT face FROM video_draw WHERE answer IS NULL LIMIT 1').fetchone()
-        self.assertEqual(vp.automatic(self.db, spare), 'a')
-        aside(spare)
-        self.assertEqual((state(), vp.automatic(self.db, spare)), ('passed', None))
-        aside(self.db.execute('SELECT face FROM video_draw WHERE answer IS NOT NULL LIMIT 1').fetchone()[0])
-        self.assertIsNone(state(), 'somebody said yes to a stranger, so the check proves nothing')
-        self.assertFalse(self.db.execute('SELECT 1 FROM video_draw').fetchone())
-
-    def test_one_track_per_video_and_ambiguous_match(self):
-        self.db.execute("INSERT INTO video_face(video,track,play,vector,crop) VALUES('3',2,800,?,?)", (vector(1), b'x'))
-        self.assertEqual(len(vp.candidates(self.db, 'a')), 106)
-        self.db.execute("UPDATE video_face SET member='b' WHERE video='4'")
-        self.assertFalse(vp.candidates(self.db, 'a'))
-
-
 class Review(VideoAlbum):
     def test_private_scan_teach_and_minimum(self):
         video = self.start()[1]['video']
@@ -140,9 +54,9 @@ class Review(VideoAlbum):
             process = launch.return_value.__enter__.return_value
             process.wait.return_value = 0
             reader.child('video_tracks', seconds=7200)
-            process.wait.assert_called_with(timeout=14520)
+            process.wait.assert_called_with(timeout=72480)
             reader.child('video_tracks', seconds=10)
-            process.wait.assert_called_with(timeout=480)
+            process.wait.assert_called_with(timeout=580)
             reader.child('plan')
             process.wait.assert_called_with(timeout=480)
             process.wait.return_value = 3

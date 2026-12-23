@@ -72,8 +72,8 @@ class Reader:
             env.update(OPENCV_FOR_THREADS_NUM='1', OPENCV_FFMPEG_THREADS='1')
         timeout = 95 + 12 * count if module == 'read' else 480
         if module == 'video_tracks':
-            # Allow one second per sampled frame on a small computer, plus startup.
-            timeout = max(timeout, 120 + 2 * seconds)
+            # Two pictures of each second. A slow computer needs about a second for each, and more when many people are in it.
+            timeout += 10 * seconds
         try:
             with subprocess.Popen(command, cwd=script.parent, env=env, stdin=subprocess.PIPE, **flags,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
@@ -88,7 +88,8 @@ class Reader:
                             time.sleep(.2)
                         timeout = 0
                     if child.wait(timeout=timeout) == 0:
-                        self.failed = False
+                        if module != 'video_match':     # it needs no models
+                            self.failed = False
                         return
                 except subprocess.TimeoutExpired:
                     child.kill()
@@ -98,7 +99,7 @@ class Reader:
         except OSError:
             pass
         # One bad video says nothing about the reader. Photos would show that it is broken.
-        if module != 'video_tracks':
+        if module not in ('video_tracks', 'video_match'):
             self.failed = True
         raise RuntimeError('Face worker unavailable')
 

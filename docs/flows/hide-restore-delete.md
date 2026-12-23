@@ -3,7 +3,7 @@ title: Hide, restore and delete
 summary: What happens, and who may do it, when a photo is hidden, an event is removed, either is restored, or a photo is deleted for good, including what it does to files, series, covers, the TV and later imports.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/dist/app.js, album/dist/admin.js, album/dist/tv.js, album/dist/album-core.js, album/test_admin.py, album/test_shared_edits.py, album/test_tv.cjs]
+sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/dist/app.js, album/dist/admin.js, album/dist/tv.js, album/dist/album-core.js, album/test_admin.py, album/test_admin_review.py, album/test_shared_edits.py, album/test_tv.cjs]
 verified: cc7e665
 ---
 

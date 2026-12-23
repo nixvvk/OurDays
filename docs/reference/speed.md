@@ -3,7 +3,7 @@ title: Speed measurements
 summary: Measured timings for a home album at 1,000, 10,000 and 50,000 made-up photos, compared against the 10,000-photo target limits, and the time and memory that a video needs.
 type: reference
 audience: [developer, agent]
-sources: [scripts/measure-speed.py, scripts/check-videos.py, album/home_album.py, album/hosting/uploads.py, album/hosting/shared_edits.py]
+sources: [scripts/measure-speed.py, scripts/check-videos.py, album/home_album.py, album/hosting/uploads.py, album/hosting/people_worker.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/shared_edits.py]
 verified: 68b8a48
 ---
 
@@ -63,26 +63,59 @@ An earlier run at `7925b6e`, on a Mac with 10 CPUs, had Tesseract on. At 1,000 p
 
 | One minute of video | Size | Copy for watching | Check of its pictures |
 | --- | --- | --- | --- |
-| 1080p | 78 MB | 22s | 20s |
-| 4K | 299 MB | 55s to 63s | 19s |
+| 1080p | 78 MB | 14s to 16s | 14s to 20s |
+| 4K | 299 MB | 23s to 27s | 14s to 19s |
+
+Earlier versions of this page gave 22s to 28s and 55s to 69s for the copy. Those times also held the wait for the video before it.
 
 **Looking for faces.** The same command measures the face reader, with its real models (YuNet and SFace), inside the running album. A third film has two drawn people who move for the whole minute. The reader works in the background, one video at a time, with one thread, and gives way to photos. It looks at two pictures of each second:
 
 | One minute of video | Time to look for faces | Faces found |
 | --- | --- | --- |
-| 1080p, two people | 7s | 2 |
-| 1080p, nobody | 10s | 0 |
-| 4K, nobody | 8s | 0 |
+| 1080p, two people | 5s to 7s | 2 |
+| 1080p, nobody | 8s to 10s | 0 |
+| 4K, nobody | 8s to 10s | 0 |
 
 The reader opens the copy for watching, which has at most 1080p, so the size of the original does not matter. The film with people has a calm background and is a third as large, which is probably why it takes less time. A crowd takes longer, because each face is read.
 
 Largest memory use, with one video at a time:
 
 - FFmpeg: 370 to 385 MB, with the 4K video.
-- The face reader: 360 to 385 MB.
+- The face reader: 355 to 415 MB.
 - The album with every program that it starts: about 1,400 MB. That is the album, FFmpeg and the privacy check with its models, each counted in full.
 
-The limit on threads is the only thing here that is like a small computer. Its processor and disk are slower, and nobody has measured how much. The pictures repeat every six seconds, so a real video can take longer or shorter.
+The pictures repeat every six seconds, so a real video can take longer or shorter.
+
+### On a slow computer
+
+`check-videos.py --slow` measures the same while the album and every program that it starts run as background work of macOS, as after `taskpolicy -b`: on the slower cores, at a low clock and with slow access to the disk. **This is not a small computer.** The processor is still a new one, the memory is not short and the disk is an SSD. It is only nearer to one: FFmpeg needs about three to four times as long as above. The films are 20 seconds long, to keep the run short, and the times are for one minute. Two runs:
+
+| One minute of video | Copy for watching | Check of its pictures | Looking for faces | Together |
+| --- | --- | --- | --- | --- |
+| 1080p | 40s to 58s | 33s to 58s | 18s to 32s | 1.5 to 2.5 minutes |
+| 1080p, two people | 29s to 38s | 21s to 33s | 14s to 18s | 1 to 1.5 minutes |
+| 4K | 91s to 115s | 35s to 49s | 25s to 33s | 2.5 to 3.5 minutes |
+
+**Photos at the same time.** Ten photos of 12 MP were in the album after 21 seconds when nothing else ran, and after 27 to 33 seconds while the copy of the 4K video was made. The list of years and one year of the album were asked for again and again meanwhile, and the slowest answer took 0.2 seconds.
+
+**Memory.** FFmpeg and the face reader need as much as above. The album with every program took about 2,100 MB while it checked photos and made the copy together.
+
+**Time limits.** Each program is stopped after a time, so that one that hangs does not block the rest. A computer four times slower than these slower cores must stay below each limit, or a good video would look broken. The longest times of the two runs, and of three pages of small text:
+
+| Step | Longest time | Four times slower | Limit |
+| --- | --- | --- | --- |
+| Copy for watching, 20s of 4K | 28s | 114s | 1,800s |
+| First pictures, for the poster | 9s | 34s | over 900s |
+| Changes of the scene, 20s | 4s | 15s | 800s |
+| One picture of a video | 1.4s | 6s | 300s |
+| Looking for faces, one hour | 33 minutes | 2.2 hours | 10 hours (was 2 hours) |
+| Text in one photo of 12 MP full of small print | 17s | 69s | 300s (was 60s) |
+| Privacy check, first picture with the start of its program | 0.8s | 3s | 120s (was 30s) |
+| Privacy check, one picture | 0.4s | 2s | 30s |
+| Who a face could be: 20,000 faces in videos, 50,000 photos | 10s | 38s | 480s |
+| One short command when FFmpeg is checked | 0.4s | 2s | 10s |
+
+Two limits were too short and are longer now: looking for faces, and text in a photo. The start of the privacy check is longer as a precaution, because its models were already in memory here and an old disk needs time to read them. So is the first question to Tesseract when the album starts (5s before, 30s now), because uploads stay off until the next start when it gets no answer. One more limit was found by reading: when the pictures of a video end long before its sound, the last picture is searched from an earlier point, and that search now gets time for each second that it reads.
 
 ## Comparison with 10,000-photo target limits
 
@@ -101,7 +134,7 @@ The limit on threads is the only thing here that is like a small computer. Its p
 
 ## Limits of this measurement
 
-- Measured on a fast Mac on loopback, not on a slower home server or over Wi-Fi. A small home server takes longer; how much is not measured.
+- Measured on a fast Mac on loopback, not on a slower home server or over Wi-Fi. A small home server takes longer. For videos see [On a slow computer](#on-a-slow-computer); a real small computer is still not measured.
 - TV timings cover server responses and preview image transfer, not JavaScript parsing or image decoding inside a television browser.
 - The admin inbox had zero pending held items during the run.
 
@@ -119,4 +152,5 @@ For the videos, on a Mac with the readers from `album/setup_readers.py`:
 
 ```sh
 album/.venv/bin/python -B scripts/check-videos.py --measure
+album/.venv/bin/python -B scripts/check-videos.py --slow
 ```

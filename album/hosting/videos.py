@@ -157,6 +157,7 @@ class Videos:
         self.uploads = uploads              # the UploadStore: its database and folder
         self.guard = threading.Lock()
         self.face_idle = None
+        self.match_after = [0, 0]           # when the faces may be compared again: usually, and while videos wait to be read
         self.turns = {}                     # video id -> [lock, the request that may write now]
         self.wake = threading.Event()       # a file has arrived in full
         self.postponed = {}                 # video id -> [failed tries, when to try again]

@@ -59,12 +59,12 @@ def picture(ffmpeg, path, at, out, stop):
     """Write the picture that the video shows at `at` seconds as a JPEG."""
     few = video_copies.threads()
 
-    def write(start, *how):
+    def write(start, *how, more=0):
         out.unlink(missing_ok=True)
         try:
             video_copies.run([ffmpeg, '-v', 'error', '-nostdin', '-y', '-filter_threads', few, '-threads', few, '-ss', f'{start:.3f}',
                               *video_copies.INPUT, '-i', path, '-an', '-sn', '-dn', *how, '-q:v', '2', '-map_metadata', '-1',
-                              '-f', 'image2', '-update', '1', out], 300, stop)
+                              '-f', 'image2', '-update', '1', out], 300 + 60 * more, stop)
         except video_copies.Failed as error:
             if str(error) != 'exit':        # newer versions fail when there is no picture after `start`, older ones do not
                 raise
@@ -74,7 +74,7 @@ def picture(ffmpeg, path, at, out, stop):
     if write(at, '-frames:v', '1'):
         return
     for before in (5, 60, at):              # its last picture stays on the screen until the end: take that one
-        if write(max(0, at - before)):
+        if write(max(0, at - before), more=min(at, before)):    # it reads every picture from there on
             return
     raise video_copies.Failed('no picture')
 

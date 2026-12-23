@@ -24,7 +24,7 @@ globalThis.VideoPeople=(()=>{
    <div class="admin-photo-body">${picture(f)}
    ${f.automatic?`<strong>Automatic video name · ${esc(Locale.member(f.automatic))}</strong>`:''}
    ${f.needsTwo?'<strong>Saving a second distinct name adds this video to the album.</strong>':''}
-   ${f.suggested&&!f.member?`<p>Is this the right person? · ${esc(Locale.member(f.suggested))} <button type="button" data-choice="suggested" data-suggested="${esc(f.suggested)}">Yes</button></p>`:''}
+   ${f.suggested&&!f.member?`<p>Is this the right person? · ${esc(Locale.member(f.suggested))}</p><button type="button" class="admin-restore" data-choice="suggested" data-suggested="${esc(f.suggested)}">Yes</button>`:''}
    <label>Who is this? <select><option value="">${f.member?'No name':'Choose a person'}</option>${options}</select></label>
    <button type="button" class="admin-restore" data-choice="teach">${f.published?'Save name in album':'Save video name'}</button>
    <button type="button" class="text-button" data-choice="${aside?'reopen':'aside'}">${aside?'Return to review':'Not a family member'}</button></div></article>`;
@@ -41,10 +41,7 @@ globalThis.VideoPeople=(()=>{
   const name=esc(Locale.member(row.member));
   const banner=`<strong>${name}</strong> · ${row.taught} teaching videos`;
   let body='';
-  if(row.state==='passed'){
-   body=`<p>Video check passed · ${row.done} / ${row.planned}</p>
-   <button type="button" data-choice="toggle" data-on="${!row.enabled}">${row.enabled?'Turn off video names':'Turn on video names'}</button>`;
-  }else if(row.state==='running'){
+  if(row.state==='running'){
    body=`<p>Video check · ${row.done} / ${row.planned}</p>`+(question?
     `<div class="held-video" data-face="${question.id}">${picture(question)}<p>Is this the right person? · ${name}</p>
     <button type="button" data-choice="yes">Yes</button>
@@ -52,10 +49,13 @@ globalThis.VideoPeople=(()=>{
     <button type="button" data-choice="unsure">Not sure</button></div>`:
     '<button type="button" data-choice="resume">Continue video check</button>');
   }else{
-   body=(row.state==='failed'?'<p>Video check did not pass.</p>':'')+
-    `<p>New matching videos · ${row.available} / ${row.planned}</p>`+
-    (row.available>=row.planned?'<button type="button" data-choice="start">Start video check</button>':'');
+   body={passed:`<p>Video check passed · ${row.done} / ${row.planned}</p>`,failed:'<p>Video check did not pass.</p>',paused:'<p>Automatic names paused</p>'}[row.state]||'';
+   if(row.available||row.state!=='passed')body+=`<p>New matching videos · ${row.available} / ${row.needed}</p>`+
+    (row.state==='passed'?'<p>The last check does not cover these. A new check adds them, and the names it gave stay.</p>':'')+
+    (row.available>=row.needed?'<button type="button" data-choice="start">Start video check</button>':'');
   }
+  if(row.covered)body+=`<p>Videos covered by a check: ${row.covered}</p>
+   <button type="button" data-choice="toggle" data-on="${!row.enabled}">${row.enabled?'Turn off video names':'Turn on video names'}</button>`;
   return `<article class="admin-photo-body" data-member="${esc(row.member)}">${banner}${body}</article>`;
  }
  function render(box,d,results,member){
@@ -69,7 +69,7 @@ globalThis.VideoPeople=(()=>{
    ${d.unread?`<p>Videos the album still has to read: ${d.unread}</p>`+(d.reader?'':'<p>Set up face recognition in Album settings.</p>'):''}
    ${(d.failed||[]).map(id=>`<details class="held-video"><summary>This video could not be read.</summary>
     <video controls playsinline preload="none" src="/api/admin/upload-media/${esc(id)}/play"></video></details>`).join('')}
-   <p>${view==='ready'?'These videos have a name and are not in the album yet. Name the other faces first if you want to.':'After a name is saved, the face leaves this list. Changing the teaching examples resets video checks.'}</p>
+   <p>${view==='ready'?'These videos have a name and are not in the album yet. Name the other faces first if you want to.':'After a name is saved, the face leaves this list. Taking back a name ends the video checks that learned from it.'}</p>
    ${cards.length?`<div class="admin-grid held-video-grid">${cards.join('')}</div>`:'<p>Nothing here</p>'}
    ${d.offset?'<button type="button" data-choice="previous">Previous</button>':''}
    ${end<d.total?'<button type="button" data-choice="next">Next</button>':''}`;
@@ -77,6 +77,8 @@ globalThis.VideoPeople=(()=>{
    '<p>Video names need a separate check for each person. Use at least two teaching videos per person.</p>'+
     d.checks.map(row=>check(row,row.member===member?d.question:null)).join(''):teach}`;
  }
+ // Another answer than the automatic name pauses all of that person's, as with photos.
+ const correct=(f,name)=>!f?.automatic||f.automatic===name||confirm(pauseWarning);
  async function open(results,standalone=false){
   clear();
   const box=panel();
@@ -93,7 +95,7 @@ globalThis.VideoPeople=(()=>{
    box.setAttribute('aria-busy','true');
    try{
     const d=await api(path,results?{...body,results:true}:{...body,view},tabSignal());
-    if(current===revision){offset=d.offset;faces=d.faces||[];last=done||null;render(box,d,results,body?.member);
+    if(current===revision){offset=d.offset;faces=d.faces||[];last=done||null;if(d.paused?.length)toast('Name removed. Automatic naming paused for this person.');render(box,d,results,body?.member);
      if(standalone&&!box.hidden)box.insertAdjacentHTML('afterbegin','<button type="button" data-choice="switch">'+(results?'Teach':'Results')+'</button>')}
    }catch(error){
     if(current===revision&&!isAbortError(error)&&error.status!==404)toast(error.message);
@@ -134,8 +136,10 @@ globalThis.VideoPeople=(()=>{
    if(action==='teach'||action==='suggested'){
     const name=action==='teach'?item.querySelector('select').value:b.dataset.suggested;
     if(!name&&!shown?.member)return toast('Choose a person');
+    if(!correct(shown,name))return;
     return load({action:'teach',face,member:name,offset},shown?.needsTwo?null:{...before,add:name&&!shown?.published});
    }
+   if(action==='aside'&&!correct(shown,''))return;
    if(action==='aside')return load({action,face,offset},before);
    if(action==='reopen')return load({action:'teach',face,member:'',offset},before);
    if(action==='undo'){

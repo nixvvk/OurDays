@@ -3,7 +3,7 @@ title: HTTP API of the album service
 summary: Every route the album service answers, who may call it, what it takes and returns, and the rules that apply to all routes.
 type: reference
 audience: [developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/local_album.py, album/home_album.py, album/IMPORT.md, album/hosting/README.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/local_album.py, album/home_album.py, album/IMPORT.md, album/hosting/README.md, album/test_admin.py, album/test_admin_pages.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
 verified: bdb664e
 ---
 
@@ -1123,9 +1123,11 @@ Administrator only. Use `action=list` with `offset` for another page or `results
 - `aside`: faces put aside as no family member.
 - `ready`: no `faces` but `videos`, each `{"id", "names", "left", "preview"}`: cleared videos with a day and a name that are not in the album yet. `left` is how many of their faces still need an answer.
 
-A face has `id`, `video`, `at` (seconds), `crop` (base64 JPEG), `member`, `automatic`, `published` and `needsTwo`. The page also shows a `suggested` member ID. The service does not send it yet.
+With `results=true` each of the `checks` has `member`, `taught` (videos with a confirmed face), `state` (`off`, `running`, `passed`, `failed` or `paused`), `enabled` and `covered` (videos that a passed check allows). A state other than `off` has `planned` and `done`. A state other than `running` has `available` and `needed`: how many more videos match, and how many of them a new check asks about. `paused` in the answer lists the people whose video names this answer has just paused.
 
- With a member ID, Results also returns the next question. Use `teach` with `face` and `member` (empty to clear), `start` with a member, `answer` with member, face and `yes`, `no` or `unsure`, or `toggle` with member and boolean `on`. `aside` with `face` puts a face aside and takes its name away; `teach` takes it back. For a two-person import, `teach` queues placement when two different people have been confirmed. Otherwise the `place` action requires the video ID and the exact sorted list of confirmed `names`, and answers 400 for a video without a day. A stale list returns 409. See [video checks](../parts/recognition.md#video-tracks).
+A face has `id`, `video`, `at` (seconds), `crop` (base64 JPEG), `member`, `automatic`, `published` and `needsTwo`. A face in `todo` also has `suggested`: a member ID to ask about, or null. It is never a name. `teach` with this member confirms it. The matching runs in the background, so a new suggestion can take a minute.
+
+With a member ID, Results also returns the next question. Use `teach` with `face` and `member` (empty to clear), `start` with a member, `answer` with member, face and `yes`, `no` or `unsure`, or `toggle` with member and boolean `on`. `aside` with `face` puts a face aside and takes its name away; `teach` takes it back. For a two-person import, `teach` queues placement when two different people have been confirmed. Otherwise the `place` action requires the video ID and the exact sorted list of confirmed `names`, and answers 400 for a video without a day. A stale list returns 409. See [video checks](../parts/recognition.md#video-tracks).
 
 #### GET /api/admin/people/other-faces
 
@@ -1211,4 +1213,4 @@ On a lasting installation a web server in front of the service hands out the pag
 ## Code and tests
 
 - Routes: `Handler` in `album/hosting/shared_edits.py` (`do_GET`, `do_POST`, `admin_request`, `upload_request`, `allowed`, `from_lan`). Static files: `local_handler` in `album/local_album.py`; address check: `home_handler` in `album/home_album.py`.
-- Tests: `album/test_shared_edits.py` (events, health, certificate), `album/test_admin.py` (admin routes, downloads, favourites), `album/test_backup.py` (backup), `album/test_uploads.py` (`HTTPUploadTests`, `TripRuleHTTPTests`), `album/test_import.py` (`ImportHTTPTests`).
+- Tests: `album/test_shared_edits.py` (events, health, certificate), `album/test_admin.py` and `album/test_admin_pages.py` (admin routes, downloads, favourites), `album/test_backup.py` (backup), `album/test_uploads.py` (`HTTPUploadTests`, `TripRuleHTTPTests`), `album/test_import.py` (`ImportHTTPTests`).

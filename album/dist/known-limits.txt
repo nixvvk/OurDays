@@ -58,16 +58,20 @@ a second computer before importing a large library. Keep your originals.
   To find missed documents, open Documents → Check all photos again.
   Matches stay hidden until you review them.
 
-• Videos. In Google Takeout on Windows, people rules and Keep out also
-  filter videos; on the Mac, people rules do not filter videos. Receiving
-  videos needs FFmpeg on the album computer (Docker includes it). Checks
-  inspect still pictures only, never the sound, so watch held videos in
-  Sort imports → Videos to check. Video speed has not been measured on a
-  small computer, and FFmpeg without HDR filters produces paler HDR
-  colours. Similar-photo stacks, rotation, document and privacy rechecks,
-  and printing leave videos out. On Mac, a video edited after import is
-  not sent again. On Windows, plain-folder tags are for photos only, and
-  an unfinished photo import finishes before videos start.
+• Videos. On Windows, people rules work only on videos that have labels in
+  the Takeout; a video without labels is sent without names and waits in
+  Sort imports → Videos to check. On Mac, people rules do not filter videos.
+  Receiving videos needs FFmpeg on the album computer (Docker includes it).
+  Checks inspect still pictures only, never the sound, so watch held videos
+  in Videos to check. The album can suggest who is in a video (suggestions
+  are questions, not names) and, after a passed check, name people in
+  videos by itself when switched on for a person. On slower cores, one
+  minute of 1080p takes about 1.5 to 2.5 minutes in total (still not
+  measured on a small computer), and FFmpeg without HDR filters produces
+  paler HDR colours. Similar-photo stacks, rotation, document and privacy
+  rechecks, and printing leave videos out. On Mac, a video edited after
+  import is not sent again. On Windows, plain-folder tags are for photos
+  only, and an unfinished photo import finishes before videos start.
 
 • People and Pets. Open Teach to confirm suggestions or Results to
   check which photos carry a name. Turn on automatic naming separately
@@ -159,12 +163,16 @@ Our Days · Обмеження попередньої версії
   «Перевірити всі фото знову».
   Знайдені фото залишаться прихованими до вашого рішення.
 
-• Відео. У Google Takeout на Windows правила для людей (зокрема
-  виключення) фільтрують і відео; на Mac правила для людей відео не
-  фільтрують. Для приймання відео потрібен FFmpeg (у Docker він уже є).
-  Перевірки дивляться лише на кадри, без звуку, тому переглядайте
-  притримані відео в «Розібрати імпорт» → «Відео для перевірки».
-  Швидкість на малому комп’ютері ще не вимірювали, а без фільтрів HDR
+• Відео. На Windows правила для людей працюють лише для відео, які мають
+  позначки в Takeout; відео без позначок надсилається без імен і чекає в
+  «Розібрати імпорт» → «Відео для перевірки». На Mac правила для людей
+  відео не фільтрують. Для приймання відео потрібен FFmpeg (у Docker він
+  уже є). Перевірки дивляться лише на кадри, без звуку, тому переглядайте
+  притримані відео у «Відео для перевірки». Альбом підказує, хто у відео
+  (підказки — це запитання, не імена), а після пройденої перевірки може
+  сам додавати імена й у відео, коли це ввімкнено для людини. На
+  повільніших ядрах хвилина відео 1080p займає загалом близько 1,5–2,5
+  хвилини (на малому комп’ютері ще не вимірювали), а без фільтрів HDR
   кольори HDR-відео блідіші. Стоси схожих фото, поворот, повторні
   перевірки документів і приватності та друк оминають відео. На Mac
   змінене після імпорту відео не надсилається знову. На Windows ручні

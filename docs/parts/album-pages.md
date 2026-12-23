@@ -282,5 +282,5 @@ For the translation rules and the other word lists, see [album/locales/README.md
 - `album/test_family_filter.cjs`: any and all-together matching, aliases, hidden photos and removed events.
 - `album/test_locales.cjs`: Ukrainian plurals, language switch, stored text translation, service messages, generated pages are current.
 - `album/test_theme_tokens.cjs`, `album/test_dark_theme.cjs`, `album/test_christmas_theme.cjs`: no hardcoded colours outside `:root`, every colour variable defined, Dark overrides every admin token without tinting photos, Christmas stays print-safe and pauses when hidden, and text/background pairs meet 4.5:1 WCAG AA contrast.
-- `album/test_shared_edits.py` and `album/test_admin.py`: edit rules, conflicts, favourites, downloads and what public edits may not do.
+- `album/test_shared_edits.py`, `album/test_admin.py`, and `album/test_admin_pages.py`: edit rules, conflicts, favourites, downloads and what public edits may not do.
 - `album/test_local_album.py`: the pages are served by the real service with a made-up family.

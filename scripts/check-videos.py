@@ -1,17 +1,21 @@
 """The whole way of a video, with nothing replaced: the engine of the Mac app, the album, FFmpeg, text recognition, the
 local privacy check, the face reader and a browser. The library is invented and is drawn here.
 
-    album/.venv/bin/python scripts/check-videos.py [--readers MARKER] [--measure]
+    album/.venv/bin/python scripts/check-videos.py [--readers MARKER] [--measure | --slow]
 
 Needs a Mac with Swift, FFmpeg with x264, Tesseract, Google Chrome, Node, and the readers of `album/setup_readers.py`.
 Takes more than two minutes, so no workflow runs it: start it by hand after a change to the way of a video.
 `--measure` sends one minute in 1080p, one in 4K and one with two people instead, and prints the time and the largest memory use.
+`--slow` measures the same with shorter films while everything runs as macOS runs background work: on the slower cores and
+with slow access to the disk. That is nearer to a small computer, but it is not one. It also adds ten photos while the 4K
+video is prepared, and prints how near each step came to its time limit.
 """
 import argparse
 from contextlib import closing
 import json
 import os
 from pathlib import Path
+import random
 import subprocess
 import sys
 import tempfile
@@ -26,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'album'))
 import local_album
 import readers
-from hosting import people_worker, video_copies
+from hosting import people_worker, uploads, video_copies
 from drawn_people import ANNA, BEN, person
 
 SMALL = 2                                               # threads for FFmpeg on a computer with little memory
@@ -54,15 +58,34 @@ def card(path, when, place, people=()):
                                                                'people': [{'name': name} for name in people]}), encoding='utf-8')
 
 
-def still(path, number, *facts):
-    """A drawn landscape, another one for each number."""
+def still(path, number, *facts, face=None):
+    """A drawn landscape, another one for each number, and maybe a drawn person in it."""
     image = Image.new('RGB', (1600, 1200), (120 + 20 * number, 190, 230))
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 700, 1600, 1200), fill=(60, 110 + 25 * number, 90))
     for i in range(number + 2):
         draw.polygon([(150 + i * 300 * number, 760), (320 + i * 300, 300 + 60 * number), (560 + i * 260, 760)], fill=(90 + 30 * i, 80, 120))
+    if face:
+        drawn = person(*face).resize((800, 800))
+        image.paste(drawn, (300 + 60 * number, 380), drawn)
+        # With the grain of a camera, or the album can take a flat drawing for a paper.
+        image = Image.blend(image, Image.effect_noise(image.size, 60).convert('RGB'), .2)
     image.save(path, quality=92)
     card(path, *facts)
+
+
+def scenes(folder, first, count):
+    """Photos that do not look alike: shapes at places of chance, with the grain of a camera."""
+    folder.mkdir(parents=True)
+    for number in range(first, first + count):
+        chance = random.Random(number)
+        image = Image.new('RGB', (4000, 3000), tuple(chance.randrange(60, 220) for _ in range(3)))
+        draw = ImageDraw.Draw(image)
+        for _ in range(14):
+            x, y, wide, high = chance.randrange(3600), chance.randrange(2600), chance.randrange(300, 1500), chance.randrange(300, 1200)
+            draw.ellipse((x, y, x + wide, y + high), fill=tuple(chance.randrange(40, 230) for _ in range(3)))
+        Image.blend(image, Image.effect_noise(image.size, 60).convert('RGB'), .2).save(folder / f'photo-{number}.jpg', quality=88)
+        card(folder / f'photo-{number}.jpg', NOON + number * 3600, BAY, ['Anna'])
 
 
 def people(path, seconds, *faces, size='1280x720', rate='6M'):
@@ -150,7 +173,6 @@ class Journey:
         self.thread.start()
         self.browser = build_opener(ProxyHandler({}), HTTPCookieProcessor())
         self.ask('/api/admin/login', {'name': self.facts['admin'], 'password': self.facts['password']})
-        (root / 'state').mkdir()
 
     def close(self):
         self.server.shutdown()
@@ -163,9 +185,10 @@ class Journey:
         with self.browser.open(Request(self.facts['address'] + path, data, {'Content-Type': 'application/json'}), timeout=60) as answer:
             return json.load(answer)
 
-    def send(self, library, stop_at=0):
+    def send(self, library, stop_at=0, state='state'):
         """One import with the engine of the app. With `stop_at` it leaves at that percentage of a video."""
-        result = subprocess.run([self.client, str(self.server.server_port), library, self.root / 'state', str(stop_at)],
+        (self.root / state).mkdir(exist_ok=True)
+        result = subprocess.run([self.client, str(self.server.server_port), library, self.root / state, str(stop_at)],
                                 stdout=subprocess.PIPE, text=True, timeout=1200, env={**os.environ, 'TZ': 'Europe/London'})
         assert result.returncode == (STOPPED if stop_at else 0), result
         return None if stop_at else json.loads(result.stdout.splitlines()[-1])
@@ -198,6 +221,14 @@ class Journey:
         assert not state['failed'], state
         return state['faces']
 
+    def suggested(self, *members):
+        """Wait until the list asks about these people."""
+        until = time.monotonic() + 300
+        while (faces := self.read()) and sorted(face['suggested'] or '' for face in faces) != sorted(members):
+            assert time.monotonic() < until, [{key: face[key] for key in ('video', 'suggested')} for face in faces]
+            time.sleep(1)
+        return faces
+
     def allow(self, unnamed):
         """What an administrator does under "Videos to check": with `unnamed`, "Add all on this page", and otherwise one
         decision for each video that a check held. Returns their ids."""
@@ -220,6 +251,45 @@ class Reading:
             if module == 'video_tracks':
                 self.times[Path(args[1]).stem] = time.monotonic() - began
         self.patch = patch.object(people_worker.Reader, 'child', timed)
+
+
+class Limits:
+    """How much of its time limit each program and each reader used, at most."""
+
+    def __init__(self):
+        self.used, self.slowest = {}, {}
+        run, exchange, ocr = video_copies.run, uploads.PrivacyGate._exchange, uploads.ocr
+
+        def program(command, seconds, stop):
+            line = ' '.join(map(str, command))
+            name = ('facts of a video' if 'ffprobe' in line else 'first pictures' if 'poster-' in line else 'changes of the scene' if 'gt(scene' in line
+                    else 'one picture' if '-update' in line else 'copy for watching')
+            return self.time(name, seconds, run, command, seconds, stop)
+
+        def private(gate, *args, **more):
+            return self.time('privacy check, first picture' if gate.child is None else 'privacy check, one picture', None, exchange, gate, *args, **more)
+        self.patches = [patch.object(video_copies, 'run', program), patch.object(uploads.PrivacyGate, '_exchange', private),
+                        patch.object(uploads, 'ocr', lambda *args, **more: self.time('text of one picture', None, ocr, *args, **more))]
+
+    def time(self, name, limit, work, *args, **more):
+        began = time.monotonic()
+        try:
+            return work(*args, **more)
+        finally:
+            took = time.monotonic() - began
+            self.slowest[name] = max(self.slowest.get(name, 0), took)
+            if limit:
+                self.used[name] = max(self.used.get(name, 0), took / limit)
+
+    def __enter__(self):
+        for change in self.patches:
+            change.start()
+
+    def __exit__(self, *_):
+        for change in self.patches:
+            change.stop()
+        for name, took in self.slowest.items():
+            print(f"Longest time for {name}: {took:.1f} s" + (f", {self.used[name]:.1%} of its limit." if name in self.used else '.'))
 
 
 def check(journey, root, watch, reading):
@@ -276,10 +346,14 @@ def check(journey, root, watch, reading):
 
 
 def name(journey, root):
-    """The faces of drawn people in a film: the reader finds them, an administrator names them, and the album finds the film by them."""
+    """The faces of drawn people in a film: the reader finds them, the album suggests who they are from photos with one
+    person each, an administrator confirms it, and the album finds the film by them."""
     folder = root / 'three/Google Photos'
     folder.mkdir(parents=True)
     still(folder / 'kitchen.jpg', 5, NOON + 9 * 86400, HOME)
+    for week in range(3):                               # a suggestion needs three events
+        for day, who, face in ((1, 'Ben', BEN), (2, 'Anna', ANNA)):
+            still(folder / f'{who}-{week}.jpg', week, NOON + (7 * week + 9 + day) * 86400, HOME, [who], face=face)
     people(folder / 'hello.mp4', 8, BEN, ANNA)
     card(folder / 'hello.mp4', NOON + 9 * 86400 + 60, HOME)
     before = {video['id'] for video in journey.videos()}
@@ -290,26 +364,68 @@ def name(journey, root):
     video, = {video['id'] for video in journey.videos()} - before
     faces = journey.read()
     assert [face['video'] for face in faces] == [video] * 2, faces
-    for member, face in zip(('ben', 'anna'), faces):
-        journey.ask('/api/admin/people/videos', {'action': 'teach', 'face': face['id'], 'member': member})
+    assert not any(face['member'] or face['automatic'] for face in journey.suggested('ben', 'anna')), 'A suggestion counts as a name'
+    for face in journey.suggested('ben', 'anna'):       # "Is this the right person?" - "Yes"
+        journey.ask('/api/admin/people/videos', {'action': 'teach', 'face': face['id'], 'member': face['suggested']})
     item, = [item for item in journey.shown()['upload-' + video]['photos'] if item['id'] == 'upload-' + video]
     assert len(item['people']) == 2, item
     for member in ('ben', 'anna'):
         results = journey.ask(f'/api/admin/recognition/results/{member}?view=confirmed')['photos']
         assert [(card['photo'], card['fixIn']) for card in results] == [('upload-' + video, 'videos')], results
-    print('Two drawn people in a film are found, named, and lead to the film.')
+    print('Two drawn people in a film are found, suggested from their photos, named, and lead to the film.')
 
 
-def measure(journey, root, watch, reading):
-    folder = root / 'long/Google Photos'
+def crowded(journey, root):
+    """Ten photos on a quiet album, and ten more while the copy of a 4K video is made. How long until the last one is
+    checked, and how quick are the pages meanwhile?"""
+    journey.send(root / 'warm', state='photos')         # the first photo starts the checks: that is not what a family waits for
+    for library, busy in (('quiet', False), ('busy', True)):
+        if busy:
+            sending = threading.Thread(target=journey.send, args=(root / 'large',))     # the app stays until its video is ready
+            sending.start()
+            while sending.is_alive() and not any(video['status'] == 'processing' for video in journey.videos()):
+                time.sleep(.1)
+        answers, over = [], threading.Event()
+
+        def look():
+            while not over.wait(.5):
+                for path in ('/api/library', '/api/library/year/2026'):
+                    began = time.monotonic()
+                    journey.ask(path)
+                    answers.append(time.monotonic() - began)
+        looking = threading.Thread(target=look)
+        looking.start()
+        began = time.monotonic()
+        result = journey.send(root / library, state='photos')
+        took = time.monotonic() - began
+        over.set()
+        looking.join()
+        still_busy = any(video['status'] in WAITS and not video.get('made') for video in journey.videos())
+        print(f"Ten photos {'during the 4K copy' if busy else 'alone'}: {took:.0f} s until the last one is in the album {result['photos']}. "
+              f"The album answered {len(answers)} times, at most {max(answers):.2f} s." + (f" Copy still running at the end: {still_busy}." if busy else ''), flush=True)
+        if busy:
+            sending.join()
+
+
+def measure(journey, root, watch, reading, slow=False):
+    length = 20 if slow else 60
+    folder, large = root / 'long/Google Photos', root / 'large'
     folder.mkdir(parents=True)
+    large.mkdir()
     still(folder / 'bay.jpg', 1, NOON, BAY, ['Anna'])     # the client reads the photos too, and needs one
     for name, size, rate in (('1080p.mp4', '1920x1080', '12M'), ('4K.mov', '3840x2160', '45M')):
         film(root / name, f'mandelbrot=size={size}:start_x=-0.7436:start_y=-0.1318:start_scale=2', 6, rate=rate, grain=12)
-        ffmpeg('-stream_loop', '9', '-i', root / name, '-c', 'copy', '-t', '60', folder / name)
-        card(folder / name, NOON + 86400 * len(size), BAY)
-    people(folder / 'people.mp4', 60, BEN, ANNA, size='1920x1080', rate='12M')
+        target = (large if slow and name == '4K.mov' else folder) / name
+        ffmpeg('-stream_loop', '9', '-i', root / name, '-c', 'copy', '-t', length, target)
+        card(target, NOON + 86400 * len(size), BAY)
+    people(folder / 'people.mp4', length, BEN, ANNA, size='1920x1080', rate='12M')
     card(folder / 'people.mp4', NOON + 7 * 86400, HOME)
+    if slow:
+        still(large / 'bay.jpg', 2, NOON, BAY, ['Anna'])
+        for first, name, count in ((1, 'warm', 1), (11, 'quiet', 10), (31, 'busy', 10)):
+            scenes(root / name, first, count)
+        # From here this program and all that it starts are background work for macOS, as after `taskpolicy -b`.
+        os.setpriority(os.PRIO_DARWIN_PROCESS, 0, os.PRIO_DARWIN_BG)
     watch.start()
     seen, done = {}, threading.Event()
 
@@ -317,7 +433,9 @@ def measure(journey, root, watch, reading):
         while not done.wait(.1):
             for video in journey.videos():
                 if video['status'] in ('queued', 'processing'):
-                    seen.setdefault(video['id'], [time.monotonic(), 0, 0])
+                    seen.setdefault(video['id'], [0, 0, 0])
+                    if video['status'] == 'processing' and not seen[video['id']][0]:
+                        seen[video['id']][0] = time.monotonic()
                     if video.get('made') and not seen[video['id']][1]:
                         seen[video['id']][1] = time.monotonic()
                 elif video['id'] in seen and not seen[video['id']][2]:
@@ -325,6 +443,8 @@ def measure(journey, root, watch, reading):
     timer = threading.Thread(target=clock)
     timer.start()
     try:
+        if slow:
+            crowded(journey, root)
         journey.send(folder)
         journey.settle()
         for unnamed in (False, True):                   # a drawn film can look like a paper, and only a cleared one is read
@@ -344,7 +464,9 @@ def measure(journey, root, watch, reading):
 def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument('--readers', type=Path, default=readers.MARKER, help='the file that setup_readers.py wrote')
-    options.add_argument('--measure', action='store_true', help='three films of one minute, with time and memory')
+    kind = options.add_mutually_exclusive_group()
+    kind.add_argument('--measure', action='store_true', help='three films of one minute, with time and memory')
+    kind.add_argument('--slow', action='store_true', help='three films of 20 seconds on the slower cores, and ten photos at the same time')
     chosen = options.parse_args()
     if not __debug__:
         raise SystemExit('Run without -O, or nothing is checked.')
@@ -357,7 +479,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix='ourdays-videos-') as temp, patch.object(video_copies, 'threads', lambda: SMALL), reading.patch:
         journey = Journey(Path(temp), client)
         try:
-            (measure if chosen.measure else check)(journey, Path(temp), watch, reading)
+            if chosen.slow:
+                with Limits():
+                    measure(journey, Path(temp), watch, reading, slow=True)
+            else:
+                (measure if chosen.measure else check)(journey, Path(temp), watch, reading)
         finally:
             watch.done.set()
             journey.close()

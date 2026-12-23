@@ -2,6 +2,62 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — A slow computer has enough time for videos and for pages of text
+
+- **What:** The album waits longer before it gives up on a check. Looking for faces in a one-hour video may take 10 hours, reading the text of one photo 5 minutes. Three other limits are longer as a precaution. `check-videos.py --slow` measures videos on the slower cores of a Mac.
+- **Why:** On a computer four times slower than those cores, a good video or a photo of small print would have looked broken.
+- **Checked:** The album tests, four of them new, and two whole runs of the measurement with invented films. One minute of 1080p takes 1.5 to 2.5 minutes there, one of 4K 2.5 to 3.5 minutes. **Not checked:** a real small computer, an old disk, little memory, a crowd in a video, Windows.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-23 — One clear way to install the album in the docs
+
+- **What:** One table says what a family needs before the start, and the other pages link to it. A second table says which settings can wait for the Admin page. New: what to do when the computer has only one disk. The advice to write an own startup job is gone, because the installer does it.
+- **Why:** The pages were written at different times and contradicted each other (GitHub issue 300).
+- **Checked:** Each point of the issue against the code, the commands that need no installation, all links. **Not checked:** a whole installation by hand on Linux or Windows, and how long it takes.
+- **Requested by:** owner. **Done by:** od-geminy, reviewed by Claude.
+- **Deployed:** the pages are read on GitHub.
+
+## 2026-12-23 — The tests of the Admin page are in twelve files
+
+- **What:** `album/test_admin.py` had 11,093 lines. Its classes are now in twelve files by subject, without a changed line inside them.
+- **Why:** Whoever changes one page had to open all of it, and two people often changed the same file.
+- **Checked:** The same 454 tests before and after, each class compared line by line, and the whole run. **Not checked:** nothing else, only tests moved.
+- **Requested by:** owner. **Done by:** od-geminy, reviewed by Claude.
+- **Deployed:** not needed, only tests.
+
+## 2026-12-23 — The import of videos on Windows is checked against the real album
+
+- **What:** GitHub runs the import engine of the Windows app against the real album with real FFmpeg, on Windows. An invented Google Takeout has a video to send, one to keep out and one without a label. The import stops in the middle of a video and goes on. A second import sends nothing.
+- **Why:** Until now each side was tested on Windows against a stand-in, and nobody in the team has a Windows computer.
+- **Checked:** The check itself on GitHub, in half a minute. It found no fault in the app. **Not checked:** the window of the app by hand, the real privacy check on Windows, faces, videos from a phone.
+- **Requested by:** owner. **Done by:** od-geminy, reviewed by Claude.
+- **Deployed:** not needed, only a check.
+
+## 2026-12-23 — A guide for families: videos in the album
+
+- **What:** One page says what the album does with a video, what it needs, how to send videos, how long it takes, how to check them and name people, what a backup holds, and what does not work yet.
+- **Why:** No guide explained videos.
+- **Checked:** Every number and the words of the buttons against the docs. **Not checked:** the steps by somebody who has never seen the album.
+- **Requested by:** owner. **Done by:** od-geminy, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-23 — The album suggests who is in a video
+
+- **What:** A face in a video can have the question whether it is the right person, with one button for yes. The album compares it with the confirmed faces of photos and other videos. Two people who look alike give no suggestion, and nobody is suggested before their birth. A suggestion is never a name. It is found in the background, after the photos.
+- **Why:** Naming faces in many videos by hand is slow.
+- **Checked:** The album, recognition and page tests with invented faces. od-dev ran the whole way of a video with the real face reader and drawn people. Comparing 8,000 faces in videos with 10,000 in photos takes about a second on a Mac. **Not checked:** how good the suggestions are on real faces, Windows, a small computer.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
+## 2026-12-23 — Automatic names in videos stay, and new videos get them
+
+- **What:** After an administrator answered at least 100 questions about one person without a mistake, that person can be named in videos by the album. More names no longer end such a check, and new videos are covered while the answers still prove the limit of 1%. The names can be turned off at once. A corrected mistake pauses them for that person.
+- **Why:** Before, one more name for anybody took all automatic names in videos away.
+- **Checked:** The album and page tests with invented faces, and the page in Chrome in both languages. **Not checked:** a passed check with the real face reader, which needs 100 videos of one person; real faces; Safari.
+- **Requested by:** owner. **Done by:** od-dev, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-22 — Names from videos count as confirmed
 
 - **What:** A person named in a video counts as confirmed on the page of that person, not as a library tag. A family member who is named only in a video can no longer be removed by mistake. The apps, the page Videos to check and the guides say how people in videos are named. The check of the whole way of a video now uses the real face reader and two drawn people.

@@ -3,7 +3,7 @@ title: Review the inbox
 summary: How an administrator works through "Sort imports" and the other lists that wait on the admin page, and how to take each step back.
 type: flow
 audience: [family, developer, agent]
-sources: [album/dist/admin.js, album/dist/admin.html, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_admin.py, album/test_uploads.py]
+sources: [album/dist/admin.js, album/dist/admin.html, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_admin.py, album/test_admin_review.py, album/test_admin_inbox.py, album/test_uploads.py]
 verified: a408428
 ---
 

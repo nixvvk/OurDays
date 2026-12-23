@@ -17,6 +17,11 @@ ORIGINAL_FORMATS = {'JPEG':'jpg','MPO':'jpg','PNG':'png','HEIF':'heic','WEBP':'w
 MAX_BATCH = 300
 SAVE_TRIES = 5  # how often the checks of one photo run when their result cannot be saved
 SAVE_WAIT = 5  # seconds before the second try; each further wait is twice as long
+# Seconds before a reader is stopped. A slow computer must stay far below them, or a good picture would look broken. The
+# numbers behind them are in docs/reference/speed.md.
+OCR_SECONDS = 300
+PRIVACY_START = 120  # the first picture: the program starts and loads its models from the disk
+PRIVACY_SECONDS = 30
 REMOVED_REASON = 'This photo was deleted from the album for good and cannot be added again'
 REMOVED_SIMILARITY = 4  # similarity() score below which a new file is the same picture as a removed one (re-saved or resized copies score about 0-3.5; other frames usually 5+)
 # Who is in the family comes from the family settings file, never from this code: see config/README.md.
@@ -628,7 +633,7 @@ def ocr(path,languages,*,features=None):
   try:from . import processing
   except ImportError:import processing
   args,options=processing.worker_command(args)
- result=subprocess.run(args,**options,capture_output=True,timeout=60,check=True,env={**os.environ,'OMP_THREAD_LIMIT':'1'})
+ result=subprocess.run(args,**options,capture_output=True,timeout=OCR_SECONDS,check=True,env={**os.environ,'OMP_THREAD_LIMIT':'1'})
  return read_document(result.stdout.decode('utf-8',errors='replace'),path,features=features)
 
 def capture_date(value):
@@ -919,7 +924,9 @@ class PrivacyGate:
     else:
      with path.open('rb') as f:data=f.read(MAX_FILE+1)
     if not 0<len(data)<=MAX_FILE:return 'unavailable'
+    limit=PRIVACY_SECONDS
     if self.child is None:
+     limit=PRIVACY_START
      script=self.root/'privacy_worker.py'
      self.legacy=protocol.legacy(script)
      args=[str(self.python),'-I','-B',str(script),str(self.root/'clip')]
@@ -936,7 +943,7 @@ class PrivacyGate:
     def expire():
      expired.set()
      proc.kill()
-    timer=threading.Timer(30,expire);timer.daemon=True;timer.start()
+    timer=threading.Timer(limit,expire);timer.daemon=True;timer.start()
     try:
      proc.stdin.write(len(data).to_bytes(4,'big')+request);proc.stdin.write(data);proc.stdin.flush()
      reply=proc.stdout.readline(protocol.LIMIT+1)
@@ -986,9 +993,9 @@ class UploadStore:
   self.ocr_function=ocr_function;self.languages='eng';self.available=ocr_function is not None
   if not self.available:
    try:
-    out=subprocess.check_output([os.environ.get('OURDAYS_TESSERACT','tesseract'),'--list-langs'],stderr=subprocess.STDOUT,timeout=5).decode()
+    out=subprocess.check_output([os.environ.get('OURDAYS_TESSERACT','tesseract'),'--list-langs'],stderr=subprocess.STDOUT,timeout=30).decode()
     langs=[l for l in ['eng','rus','por'] if l in out.split()]
-    version=subprocess.check_output([os.environ.get('OURDAYS_TESSERACT','tesseract'),'--version'],stderr=subprocess.STDOUT,timeout=5)
+    version=subprocess.check_output([os.environ.get('OURDAYS_TESSERACT','tesseract'),'--version'],stderr=subprocess.STDOUT,timeout=30)
     self.reader_version=hashlib.sha256(version).hexdigest()[:16]
     self.available=bool(langs);self.languages='+'.join(langs)
    except (OSError,subprocess.SubprocessError):pass
@@ -1217,11 +1224,11 @@ class UploadStore:
      more=self.index_ready and processing.work(db,self.processing_handlers,self.processing_commit,admission=self.available,model_slot=self.model_slot,rates=self.processing_rates)
      self.processing_error=False
      if more:continue
-    reader=getattr(self.processing_handlers.get('faces'),'reader',None)
+    faces=self.processing_handlers.get('faces');reader=getattr(faces,'reader',None)
     if reader:
      try:from . import video_people
      except ImportError:import video_people
-     if video_people.read_next(self,reader):continue
+     if video_people.read_next(self,reader,getattr(faces,'admin',None)):continue
    except Exception as e:
     # A queue contention or retry is independent of the upload index.
     error_log.report(e)

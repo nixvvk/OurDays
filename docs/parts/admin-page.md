@@ -3,7 +3,7 @@ title: Admin page
 summary: Every section and button of the admin page (admin.html), what each one changes, whether it can be undone, and what needs sign-in.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin-setup.js, album/dist/admin-welcome.js, album/dist/admin-videos.js, album/dist/admin-video-people.js, album/hosting/video_people.py, album/dist/admin-space.js, album/dist/admin-counts.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/video_review.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py]
+sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin-setup.js, album/dist/admin-welcome.js, album/dist/admin-videos.js, album/dist/admin-video-people.js, album/hosting/video_people.py, album/dist/admin-space.js, album/dist/admin-counts.js, album/dist/admin.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/video_review.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_admin_review.py, album/test_admin_training.py, album/test_admin_people.py, album/test_admin_naming.py, album/test_admin_series.py, album/test_admin_stacks.py, album/test_admin_covers.py, album/test_admin_inbox.py, album/test_admin_pages.py, album/test_admin_highlights.py, album/test_admin_db.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py]
 verified: cc7e665
 ---
 
@@ -226,16 +226,18 @@ The list gets shorter as you work. Four tabs show their numbers:
 
 | Tab | What is in it |
 | --- | --- |
-| **Waiting to be named** | The faces that still need an answer. Those seen longest come first, and one crowded video does not fill the first pages. |
+| **Waiting to be named** | The faces that still need an answer. Those seen longest come first, and one crowded video does not fill the first pages. When the album thinks that it knows the person, it asks **Is this the right person?** and **Yes** saves the name. It needs examples of that person from three events or videos. |
 | **With a name** | Saved names, and names from a passed video check. Choose another person or **No name** to correct one. |
 | **Not a family member** | The faces put aside with this button. Such a face teaches nothing, gets no suggestion and is not one of the two people that an import can ask for. **Return to review** takes it back. |
 | **Videos to add** | Videos with a name that are not in the album yet. |
+
+Results has the video check of each person: the answers so far, the videos that a passed check covers, and the switch for the names. When more new videos match than the answers are enough for, **Start video check** begins another one. The names from the last check stay meanwhile. Correcting a name that the album gave asks first, because it pauses all video names of that person until another check. See [how a check goes on](recognition.md#video-tracks).
 
 **Undo** beside "Saved." takes back the last answer. A second name that adds the video to the album has no Undo here.
 
 Keep at least two examples from different videos for each person you want to check. A video without a usable face stays private.
 
-In Results, start a [separate video check](recognition.md#video-tracks) for a person when enough new matches are available. Answer Yes, No or Not sure. A passed photo check never turns on video names. After a successful video check, turn on names for that person if you want to use them on the checked group. You can turn them off again. Changing teaching examples resets video checks.
+In Results, start a [separate video check](recognition.md#video-tracks) for a person when enough new matches are available. Answer Yes, No or Not sure. A passed photo check never turns on video names. After a successful video check, turn on names for that person if you want to use them on the checked group. You can turn them off again. Taking back a name that a check learned from ends that check. A name that is added later does not.
 
 In **Videos to add**, **Add this video to the album** shows all saved names for confirmation. A video without a day is not listed there: **Videos to check** in Sort imports asks for the day. A video that is allowed there also gets its saved names. For an import that requires two people, saving the second distinct name sends the video straight to event placement. Repeated appearances of one person count once. Teaching examples stay with their videos after placement.
 
@@ -523,7 +525,7 @@ Below that sits a table of the last 200 recorded actions: time, administrator, w
 
 ## Tests that cover it
 
-- `album/test_admin.py`: sign-in and limits, hidden list, restore and delete, review, held uploads, series and stacks, covers, family, settings, accounts, and the generated admin pages.
+- `album/test_admin.py` and `album/test_admin_*.py` (`review`, `training`, `people`, `naming`, `series`, `stacks`, `covers`, `inbox`, `pages`, `highlights`, `db`): sign-in and limits, hidden list, restore and delete, review, held uploads, training and people, series and stacks, covers, highlights and music, family, settings, accounts, database locks, and the generated admin pages.
 - `album/test_uploads.py`: held uploads, removal records and later uploads.
 - `album/test_locales.cjs`: the Ukrainian admin page matches its source.
 - `album/test_admin_tokens.cjs`: no hardcoded colours outside the `.admin-page` token block in `admin.css` or inline SVG colours in `admin.html`, every colour variable defined, and default Light text/background pairs meet 4.5:1 contrast.

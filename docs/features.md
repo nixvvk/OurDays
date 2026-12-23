@@ -33,7 +33,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Add missing names or links to already-imported photos | Parent | Both apps, "Check for changes" | [Importing again](flows/import-again.md) | `POST /api/admin/import/update/preview` |
 | Send, stop and resume | Sender | Both apps | [First import](flows/import.md) | `POST /api/import/batches` |
 | Choose photos only, videos only, or photos and videos | Sender | Both apps, "What to import" | [Videos in the album](guides/videos.md), [Mac app](parts/mac-app.md#import-videos), [Windows app](parts/windows-app.md#videos) | none |
-| Send videos (MOV, MP4, M4V), pause and resume one at a time | Sender | Both apps | [Videos in the album](guides/videos.md) | `POST /api/import/batches` |
+| Send videos (MOV, MP4, M4V), pause and resume one at a time (on Windows, people rules apply only to labelled Takeout videos; unlabelled videos wait in "Videos to check") | Sender | Both apps | [Videos in the album](guides/videos.md) | `POST /api/import/batches` |
 | Make private copies instead of sending | Sender | Mac app, "Local copies…" | [Mac app](parts/mac-app.md) | none |
 | Add photos in a browser | Anyone | `/upload.html` | [First import](flows/import.md) | `POST /api/uploads/batches` |
 | Add a folder with an assistant's help | Assistant | `agent_upload.py` | [Commands](reference/commands.md) | `POST /api/uploads/batches` |
@@ -80,7 +80,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Review and return photos held by an automatic filter | Parent | "Training" → "Hidden by filter" | [Training](flows/training.md), [Hide, restore and delete](flows/hide-restore-delete.md) | `GET /api/admin/training/hidden`, `POST /api/admin/training/hidden/return` |
 | Undo an automatic training run or restore an earlier rule version | Parent | "Training" → "Run history" | [Series](flows/series.md), [Training](flows/training.md) | `GET /api/admin/training/<module>/runs`, `POST /api/admin/training/<module>/runs/<id>/undo`, `POST /api/admin/training/<module>/restore` |
 | Review recurring unnamed faces and name only selected examples | Parent | "Training" → "Other faces" | [People](flows/people.md), [Training](flows/training.md) | `GET /api/admin/people/other-faces`, `POST /api/admin/people/other-faces/decide` |
-| Run a 100-photo blind check and opt in to automatic names per person | Parent | "Training" → "Automatic naming" | [People](flows/people.md), [Training](flows/training.md) | `GET /api/admin/people/auto-name`, `POST /api/admin/people/auto-name/audit`, `POST /api/admin/people/auto-name/toggle` |
+| Run a 100-photo blind check and opt in to automatic names per person (photos and, after a passed check, videos) | Parent | "Training" → "Automatic naming" | [People](flows/people.md), [Training](flows/training.md) | `GET /api/admin/people/auto-name`, `POST /api/admin/people/auto-name/audit`, `POST /api/admin/people/auto-name/toggle` |
 | Forget learned faces for a person without changing library labels (and reconcile on restore) | Parent | "Training" → "Automatic naming" | [People](flows/people.md), [Training](flows/training.md) | `GET /api/admin/people/auto-name/forget`, `POST /api/admin/people/auto-name/forget`, `POST /api/admin/people/auto-name/recover` |
 | Teach event cover preferences in short rounds (automatic pass runs when a round closes or on restore) | Parent | "Training" → Event covers | [Training](flows/training.md) | `GET /api/admin/training/covers/round`, `POST /api/admin/training/covers/answer`, `POST /api/admin/training/covers/more` |
 
@@ -90,7 +90,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | --- | --- | --- | --- | --- |
 | Take names from the sender's library | Album | Service | [People](flows/people.md) | on finishing an import |
 | Teach and check video faces separately for each person | Parent | People → Teach and Results | [Video tracks](parts/recognition.md#video-tracks) | `GET` and `POST /api/admin/people/videos` |
-| Name faces in videos, put strangers aside, or add named videos | Parent | "People & pets" → "Faces in videos" | [Videos in the album](guides/videos.md), [Admin page](parts/admin-page.md) | `GET` and `POST /api/admin/people/videos` |
+| Name faces in videos, review video face suggestions (questions, not names), put strangers aside, or add named videos | Parent | "People & pets" → "Faces in videos" | [Videos in the album](guides/videos.md), [Admin page](parts/admin-page.md) | `GET` and `POST /api/admin/people/videos` |
 | Suggest names for faces in groups | Album, optional | Worker | [People recognition](parts/recognition.md) | `GET /api/admin/people` |
 | Confirm, reject or postpone a suggestion | Parent | "Confirm people" | [People](flows/people.md) | `POST /api/admin/people/decide` |
 | Name a recurring unknown face | Parent | "Find a relative" | [People](flows/people.md) | `GET /api/admin/people` |

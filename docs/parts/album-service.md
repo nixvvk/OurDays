@@ -3,7 +3,7 @@ title: The album service
 summary: What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
 type: part
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/known.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/video_review.py, album/hosting/video_places.py, album/hosting/video_twins.py, album/hosting/ranges.py, album/hosting/stills.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
+sources: [album/hosting/shared_edits.py, album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/known.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/video_review.py, album/hosting/video_places.py, album/hosting/video_twins.py, album/hosting/ranges.py, album/hosting/stills.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_admin_pages.py, album/test_admin_highlights.py, album/test_admin_db.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py]
 verified: bdb664e
 ---
 
@@ -118,8 +118,8 @@ A photo deleted for good is listed in `admin_purged` and stays hidden wherever i
 | Fingerprint the archive, check queued uploads | `UploadStore.worker`, one daemon thread | From start. It wakes when a file arrives or the archive changes, and every 3 seconds. A row left `processing` by a stopped service goes back to `queued` at start. |
 | Compare an upload with the others | the worker | Inside `process_one` |
 | Resume face processing after a concurrent publication | `hosting/processing.py` | An album revision change during a face read or index swap discards the stale result and pauses face work for 60 seconds. Other stages can run. |
-| Private content check | child process of `PrivacyGate` | One image at a time, 30 seconds at most, then it is killed and the file is held as "unavailable" |
-| Text recognition | a `tesseract` process | 60 seconds at most per file |
+| Private content check | child process of `PrivacyGate` | One image at a time, 30 seconds at most (120 for the first one, while the models load), then it is killed and the file is held as "unavailable" |
+| Text recognition | a `tesseract` process | 300 seconds at most per file |
 | All-years compaction of similar photos | `Admin.scene_worker`, started by `POST /api/admin/stacks/compact` | One at a time. Progress is read with `GET /api/admin/stacks/compact`. |
 | Backup run | a thread from `Backup.begin` | When an administrator asks. |
 | Daily backup | `Backup.watch`, one daemon thread | Every 5 minutes it asks whether a run is due: 24 hours after the last good run, 1 hour after a failed one. Started by `shared_edits.py` and `home_album.py`. |
@@ -273,7 +273,8 @@ How far the videos are is the stage `video` of the import progress (`Videos.prog
 | One video | 4 GB in pieces of up to 8 MB; at the start its size, room for the copy for watching and 2 GB must be free; deleted after 7 days without a new byte, or 30 days after the last byte of a batch that is never finished |
 | Free disk needed to take a file | the file plus 512 MB |
 | Accepted types | JPEG, PNG, HEIC, HEIF, WebP (MPO read as JPEG); no animated images |
-| Text recognition and privacy check | 60 s and 30 s per file |
+| Text recognition and privacy check | 300 s and 30 s per file; 120 s for the first privacy check, while its models load |
+| Programs for one video | copy for watching: 10 minutes and 60 s for each second of the video; changes of the scene: 10 minutes and 10 s for each second; one picture: 5 minutes, and more when it lies far before the end; looking for faces: 8 minutes and 10 s for each second. A slow computer stays far below them, see [Speed measurements](../reference/speed.md#on-a-slow-computer) |
 | Photos in one download | 2,000 with the videos, and about 3 GiB of photos |
 | A prepared download | valid 10 minutes; 50 at a time |
 | Hidden photos in one event save | 20,000 |
@@ -312,7 +313,7 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Tests that cover it
 
-From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup test_backup_restore test_restore test_uploads test_known test_videos test_video_copies test_video_frames test_video_review test_video_face_list test_video_places test_video_names test_video_twins test_video_progress test_video_backup test_kept_files test_stills test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
+From `album/`: `python3 -m unittest test_shared_edits test_admin test_admin_review test_admin_training test_admin_people test_admin_naming test_admin_series test_admin_stacks test_admin_covers test_admin_inbox test_admin_pages test_admin_highlights test_admin_db test_backup test_backup_restore test_restore test_uploads test_known test_videos test_video_copies test_video_frames test_video_review test_video_people test_video_checks test_video_matching test_video_face_list test_video_places test_video_names test_video_twins test_video_progress test_video_backup test_time_limits test_kept_files test_stills test_import test_local_album test_home_album test_setup_code test_sign_ins test_on_this_day test_https_client test_config test_container`.
 
 - `test_shared_edits.py`: schema steps and refusal of a newer database, event saves and versions, health, the certificate route.
 - `test_admin.py`: sign-in and accounts, hidden and deleted photos, People review, series and stacks, covers, held uploads, favourites, downloads, originals, focus points, archive fold. It shares `test_admin_base.py` with the two backup suites.
@@ -324,6 +325,9 @@ From `album/`: `python3 -m unittest test_shared_edits test_admin test_backup tes
 - `test_video_frames.py`: which frames are checked, that a frame and a photo get the same answer, a check that does not work, stops, and what each answer leads to.
 - `test_video_review.py`: the list of held videos, the picture at a time, each decision and its undo, a discarded import, and who may ask.
 - `test_video_twins.py`: when two videos are likely the same, the stack they make, separating them, a copy of a hidden video, and undo.
+- `test_video_checks.py`: the check of video names, with invented vectors: what it covers, new videos, competing names and corrections.
+- `test_time_limits.py`: a slow computer reaches no time limit, and a reader that hangs is still stopped.
+- `test_video_matching.py`: the suggestions for faces in videos, with an invented worker: what it is given, when it runs, and what is thrown away. `test_video_rule.py` holds the plain rule of a check for the tests.
 - `test_video_face_list.py`: the list "Faces in videos", with invented tracks: its order, a name, a face put aside, Undo, and names that go along with a video.
 - `test_video_places.py`: which event a video joins, a trip that a person named, a stop and a repeat, videos allowed later, undo, and a whole import that is hidden.
 - `test_video_names.py`: a name that comes later or is taken away changes every way from a person to a video.
