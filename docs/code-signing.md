@@ -45,7 +45,7 @@ Everyone who can change the repository or approve a signature must use sign-in w
 
 ## What the app sends
 
-The apps send nothing to another computer unless the person who uses them asks for it. Photos go only to the album address that you enter, after you press the send button. There is no telemetry, and there are no accounts of ours. [What stays private](../PRIVACY.md) has the details.
+The apps send nothing to another computer unless the person who uses them asks for it. Photos go only to the album address that you enter, after you press the send button. There is no telemetry, and there are no accounts of ours. Our [privacy policy](https://ourdays.dev/privacy.html) covers the apps, the album and the website, and [What stays private](../PRIVACY.md) has the technical details.
 
 Windows itself can report a crash of any program to Microsoft. You control that in the Windows settings.
 
