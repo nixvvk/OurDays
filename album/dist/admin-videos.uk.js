@@ -10,7 +10,15 @@ const HeldVideos=(()=>{
  const reasons={private:'Може бути приватним',document:'Схоже на документ',screenshot:'Схоже на знімок екрана',unavailable:'Не вдалося перевірити'};
  const why=item=>item.why.map(key=>reasons[key]||key).join(', ');
  function moments(video){
-  const rows=video.found.map((item,n)=>`<li${n<FIRST?'':' hidden'}><button type="button" class="text-button" data-video-frame="${n}">${clock(item.at)} · ${why(item)}</button></li>`);
+  // The check looks every two seconds, in a long video at 300 times (hosting/video_frames.py). Neighbours with the same
+  // reason are one line, which opens at its first picture.
+  const spans=[],step=Math.max(2,video.seconds/300)+.05;
+  video.found.forEach((item,n)=>{
+   const last=spans.at(-1),reason=why(item);
+   if(last&&last.reason===reason&&item.at-last.to<=step)last.to=item.at;
+   else spans.push({n,at:item.at,to:item.at,reason});
+  });
+  const rows=spans.map((s,i)=>`<li${i<FIRST?'':' hidden'}><button type="button" class="text-button" data-video-frame="${s.n}">${clock(s.at)}${s.to>s.at?`–${clock(s.to)}`:''} · ${s.reason}</button></li>`);
   return rows.length?`<small>Моменти, які варто переглянути. Відкрийте будь-який, щоб побачити кадр і почати відтворення трохи раніше.</small><ul class="held-moments">${rows.join('')}</ul>${
    rows.length>FIRST?`<button type="button" class="text-button" data-video-more>Показати всі моменти (${rows.length})</button>`:''}<img data-video-picture hidden alt="Кадр у цей момент">`:'';
  }

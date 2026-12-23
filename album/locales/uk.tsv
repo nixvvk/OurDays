@@ -21,7 +21,7 @@ All places	Усі місця
 All selected people together, with no other tagged family members. Based on photo library tags.	Усі вибрані разом, без інших позначених членів родини. За позначками з медіатеки.
 All people groups are turned off. Only photos without people tags are shown.	Усі групи людей вимкнено. Показано лише фото без позначок людей.
 All together	Усі разом
-All visible photos in this event are shown here, regardless of filters. Removed photos disappear from the album on all devices; only an administrator can restore them on the Hidden photos page. Originals stay in your photo library.	Тут усі видимі фото події, незалежно від фільтрів. Видалені знімки зникнуть з альбому на всіх пристроях; повернути їх може лише адміністратор на сторінці «Приховані фото». Оригінали залишаються у вашій медіатеці.
+All visible photos in this event are shown here, regardless of filters. Removed photos disappear from the album on all devices; only an administrator can restore them on the page “Hidden photos and videos”. Originals stay in your photo library.	Тут усі видимі фото події, незалежно від фільтрів. Видалені знімки зникнуть з альбому на всіх пристроях; повернути їх може лише адміністратор на сторінці «Приховані фото й відео». Оригінали залишаються у вашій медіатеці.
 By groups	За групами
 Only selected	Лише вибрані
 Only photos with at least one selected person. Other people may be present too.	Лише фото хоча б з однією вибраною людиною. Інші люди теж можуть бути в кадрі.
@@ -61,7 +61,6 @@ Choose an event, upload a few photos, then review them before adding them to the
 City, country or a favourite place	Місто, країна або улюблене місце
 Close editor	Закрити редактор
 Close event	Закрити подію
-Close photo	Закрити фото
 Continue an upload	Продовжити завантаження
 Could not complete the request	Не вдалося виконати запит
 Could not load the album	Не вдалося завантажити альбом
@@ -108,7 +107,7 @@ Find a place or a memory	Знайти місце або спогад
 Finish the current transfer first.	Спочатку завершіть поточне передавання.
 For example, a weekend in Porto	Наприклад, вихідні в Порту
 Gathering memories…	Збираємо спогади…
-Hidden photos (	Приховані фото (
+Hidden (	Приховане (
 Hidden · only an administrator can restore it	Приховано · повернути може адміністратор
 Hidden:	Приховано:
 How was it? What do you want to remember?	Як усе було? Що запам’яталося найбільше?
@@ -133,10 +132,10 @@ Moments	Моменти
 More memories to come.	Далі буде.
 New event	Нова подія
 Newer	Новіші
-Next photo	Наступне фото
+Next photo or video	Наступне фото або відео
 Next year	Наступний рік
 No matching photos yet	Поки немає відповідних знімків
-No photos to display. Hidden photos can be restored by an administrator on the Hidden photos page.	Немає фото для показу. Приховані знімки повертає адміністратор на сторінці «Приховані фото».
+Nothing to display. An administrator can return hidden photos and videos on the page “Hidden photos and videos”.	Тут нічого показати. Приховані фото й відео повертає адміністратор на сторінці «Приховані фото й відео».
 No photos yet	Фото ще немає
 Nobody selected	Нікого не вибрано
 Not found	Не знайдено
@@ -174,7 +173,7 @@ Places	Місця
 Places from photo coordinates	Місця за координатами фотографій
 Document or screenshot	Документ або знімок екрана
 Documents and screenshots:	Документи й знімки екрана:
-Previous photo	Попереднє фото
+Previous photo or video	Попереднє фото або відео
 Unfinished uploads started in this browser	Незавершені завантаження, розпочаті в цьому браузері
 Previous year	Попередній рік
 Processing:	Перевіряються:
@@ -272,9 +271,10 @@ Remove from favourites	Прибрати з улюблених
 In favourites	В улюблених
 No favourites here yet	Тут ще немає улюблених
 Open a photo and press the heart to add it.	Відкрийте фото й натисніть сердечко, щоб додати його.
-Download photos	Завантажити фото
+Download event	Завантажити подію
+Download	Завантажити
 Download this photo	Завантажити це фото
-Download these photos	Завантажити ці фото
+Download favourites	Завантажити улюблене
 Exact duplicates are skipped. Review the photos before adding them. Photos held for privacy need an administrator.	Точні дублікати пропускаються. Перегляньте фото перед додаванням. Фото, відкладені для перевірки приватності, має перевірити адміністратор.
 Private review	Приватна перевірка
 Waiting:	Очікують:

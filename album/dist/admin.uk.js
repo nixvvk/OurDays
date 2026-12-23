@@ -564,7 +564,7 @@ async function hideImport(batch,button){
    toast(shared?`Немає фото для приховування. Фото, які також є в іншому імпорті, залишаться видимими (${shared}).`:'У цьому імпорті не залишилося видимих фото для приховування.');
    return false;
   }
-  const details=[`Буде приховано: ${count}. Цей крок можна скасувати або повернути фото пізніше на сторінці «Приховані фото».`,shared?`Фото, які також надіслані в іншому імпорті, залишаться видимими: ${shared}.`:''].filter(Boolean).join('\n\n');
+  const details=[`Буде приховано: ${count}. Цей крок можна скасувати або повернути фото пізніше на сторінці «Приховані фото й відео».`,shared?`Фото, які також надіслані в іншому імпорті, залишаться видимими: ${shared}.`:''].filter(Boolean).join('\n\n');
   const result=await askAdmin('history',`Приховати цей імпорт (${count})?`,'Приховати все з цього імпорту',details,{danger:true,submit:()=>api('/api/admin/imports/hide',{batch,ticket:preview.ticket})});
   if(result){
    toast(`Приховано фото: ${result.count}`);
@@ -2288,11 +2288,11 @@ $('#admin-held').addEventListener('click',async ev=>{
 async function decideReview(kind,photos,action){
  const back=photos.filter(id=>review.kinds[kind].items.find(p=>p.photo===id)?.hidden).length;
  if(action==='keep'&&back&&!await askAdmin('review',`Залишити за цією перевіркою (${back})?`,'Залишити за цією перевіркою',
-  'Знімає лише цю перевірку. Фото, приховані з іншої причини, залишаться прихованими; щоб повернути їх всюди, відкрийте «Приховані фото».'))return;
+  'Знімає лише цю перевірку. Фото, приховані з іншої причини, залишаться прихованими; щоб повернути їх всюди, відкрийте «Приховані фото й відео».'))return;
  if(action==='hide'&&photos.length>1&&!await askAdmin('review',`Приховати вибрані фото (${photos.length})?`,
-  'Приховати вибрані','Ви зможете повернути їх із розділу «Приховані фото».'))return;
+  'Приховати вибрані','Ви зможете повернути їх із розділу «Приховані фото й відео».'))return;
  const scans=Object.fromEntries(review.kinds[kind].items.filter(p=>p.scan&&photos.includes(p.photo)).map(p=>[p.photo,p.scan]));
- try{const r=await api('/api/admin/review/decide',{kind,photos,action,scans});for(const id of photos)reviewPicked.delete(kind+' '+id);toast(action==='hide'?`Приховано фото: ${r.decided}`:r.stillHidden>0?`Залишено за цією перевіркою: ${r.decided}. Досі приховано з іншої причини: ${r.stillHidden}. Щоб повернути всюди, відкрийте «Приховані фото».`:`Залишено за цією перевіркою: ${r.decided}`);await load()}catch(err){toast(err.message)}
+ try{const r=await api('/api/admin/review/decide',{kind,photos,action,scans});for(const id of photos)reviewPicked.delete(kind+' '+id);toast(action==='hide'?`Приховано фото: ${r.decided}`:r.stillHidden>0?`Залишено за цією перевіркою: ${r.decided}. Досі приховано з іншої причини: ${r.stillHidden}. Щоб повернути всюди, відкрийте «Приховані фото й відео».`:`Залишено за цією перевіркою: ${r.decided}`);await load()}catch(err){toast(err.message)}
 }
 $('#admin-review-list').addEventListener('click',ev=>{
  const block=ev.target.closest('.admin-review-kind');if(!block)return;const kind=block.dataset.kind,cards=[...block.querySelectorAll('.admin-photo')],key=c=>kind+' '+c.dataset.review;
@@ -2311,7 +2311,7 @@ let seriesContinue=0,series=null,seriesShown='';const seriesKeep=new Set();
 // One active admin page. Every async response belongs to a tab, a member
 // and a page. An old response must never repaint a newer selection.
 let recognition=null;
-const pauseWarning='Якщо виправити автоматичну позначку, усі автоматичні позначки цієї людини можуть зникнути до нової перевірки точності. Фото залишаться в альбомі.';
+const pauseWarning='Якщо виправити автоматичну позначку, усі автоматичні позначки цієї людини можуть зникнути до нового тесту точності. Фото залишаться в альбомі.';
 const resultPath='/api/admin/recognition/results';
 const resultLabels={confirmed:'Підтвердили ви',found:'Знайшов альбом',waiting:'На перегляді',tagged:'Позначки медіатеки'};
 function resetRecognition(){
@@ -2385,8 +2385,8 @@ function scanSummary(scan){
 }
 function memberStatus(m,scan){
  const audit=m.audit?.state;
- if(m.audit?.paused==='correction')return 'Після виправлення автоматичне додавання імен призупинено. Перевірте точність ще раз.';
- if(audit==='failed')return 'Перевірку точності не пройдено';
+ if(m.audit?.paused==='correction')return 'Після виправлення автоматичне додавання імен призупинено. Повторіть тест точності.';
+ if(audit==='failed')return 'Тест точності не пройдено';
  if(audit==='paused'||m.paused)return 'Автоматичне додавання імен призупинено';
  if(audit==='running'||(['none','insufficient'].includes(audit)&&m.audit.remaining<m.audit.required))return '';
  if(audit==='needed'||m.waiting>0)return 'Перевірте ці пропозиції';
@@ -2401,7 +2401,7 @@ function accuracyStep(m){
  const target=Math.max(required,Number(a.planned)||0);
  const left=Math.max(0,target-checked);
  const progress=target&&a.state==='running'?
-  `<small class="accuracy-meter">${'Перевірка точності'} · ${checked} / ${target}<progress max="${target}" value="${checked}" aria-label="Перевірка точності"></progress>${'Залишилося перевірити'} ${left}</small>`:'';
+  `<small class="accuracy-meter">${'Тест точності'} · ${checked} / ${target}<progress max="${target}" value="${checked}" aria-label="Тест точності"></progress>${'Залишилося перевірити'} ${left}</small>`:'';
  // The last sample size can be larger than the pool needed for a new check.
  const minimum=Number(a.minimum)||100;
  const missing=['none','insufficient'].includes(a.state)&&a.remaining!=null?
@@ -2411,7 +2411,7 @@ function accuracyStep(m){
  if(missing)return progress+`<small>${'Потрібно ще прикладів'} · ${missing}</small>`;
  const action=m.waiting||m.paused||['needed','paused','running','failed','passed','insufficient'].includes(a.state)||
   (a.state==='none'&&required>0&&a.remaining>=required);
- const title=a.state==='running'?'Продовжити перевірку':'Перевірити точність і автоназивання';
+ const title=a.state==='running'?'Продовжити перевірку':'Check accuracy and automatic naming';
  return progress+fresh+(action?`<button type="button" class="text-button" data-accuracy="${esc(m.id)}">${title}</button>`:'');
 }
 function resultCards(data,kind,pending){
@@ -3019,7 +3019,7 @@ function drawRound(state){
   unknown:'Ці обличчя схожі. Виберіть ім’я, лише якщо впізнаєте людину.'
  };
  $('#round-description').textContent=state.refreshing?updateMessage(state):active?explanations[g.why]:
-  g.ready?(g.more?'Можна зупинитися. Щоб покращити підказки, за бажанням пройдіть ще один короткий раунд.':state.canVerify?'Ваші приклади збережено. Перевірте точність окремо, перш ніж додавати імена в усьому альбомі.':'Відповіді збережено. У розділі «Люди» ви завжди можете переглянути інші обличчя.'):
+  g.ready?(g.more?'Можна зупинитися. Щоб покращити підказки, за бажанням пройдіть ще один короткий раунд.':state.canVerify?'Ваші приклади збережено. Пройдіть тест точності, перш ніж додавати імена в усьому альбомі.':'Відповіді збережено. У розділі «Люди» ви завжди можете переглянути інші обличчя.'):
   'Альбом оновив підказки за вашими відповідями. Почніть наступний раунд, коли будете готові.';
  const facts=['Підтверджено облич · '+count];
  if(g.used)facts.push('Імен за раунд · '+g.newNames,'Приклади з нових подій · '+g.events);
@@ -3460,8 +3460,8 @@ async function decideSeries(how){
   if (!extra) return;
   const title = keep.length ? `Приховати зайві кадри (${extra})?` : `Приховати всі кадри (${s.photos.length})?`;
   const text = keep.length
-   ? 'Непозначені кадри буде приховано з альбому. Пізніше їх можна повернути на сторінці «Приховані фото».'
-   : 'Усі кадри цієї групи буде приховано. Ви зможете повернути їх із розділу «Приховані фото».';
+   ? 'Непозначені кадри буде приховано з альбому. Пізніше їх можна повернути на сторінці «Приховані фото й відео».'
+   : 'Усі кадри цієї групи буде приховано. Ви зможете повернути їх із розділу «Приховані фото й відео».';
   if (!await askAdmin('series', title, keep.length ? 'Приховати зайві кадри' : 'Приховати з альбому', text, {danger:true})) return;
  }
  seriesBusy=true;
@@ -3606,7 +3606,7 @@ function memberBlock(m,isNew){
  const used=Object.values(m.use||{}).reduce((a,b)=>a+b,0),c=m.counts||{tagged:used};
  // Every route that puts this person on a photo counts: library names, confirmed faces and names found by the album.
  const counts=[c.tagged&&'Позначено в медіатеках · '+c.tagged,c.confirmed&&(isPet?'Назвали ви · ':'Підтвердили ви · ')+c.confirmed,
-  c.found&&'Знайшов альбом · '+c.found,c.waiting&&'Чекають перевірки точності · '+c.waiting].filter(Boolean);
+  c.found&&'Знайшов альбом · '+c.found,c.waiting&&'Чекають тесту точності · '+c.waiting].filter(Boolean);
  const onPhotos=counts.length>0,kept=onPhotos||m.linked;
  const names=family.languages.map(l=>`<label>Ім’я · ${esc(languageNames[l]||l)}${l===family.sourceLanguage?' (основна мова)':''}<input name="name.${esc(l)}" maxlength="40" ${l===family.sourceLanguage?'required data-main-name':''} value="${esc(m.name[l]||'')}"></label>`).join('');
  const groupField=isPet
@@ -4245,7 +4245,7 @@ function carePlan(library, inbox, groups, copy, checked=false){
  const people={key:'people',title:'Швидке налаштування',description:'Почніть з імен із фототеки. Для кожної людини можна пройти до п’яти коротких раундів.',action:'Переглянути пропозиції',label:inbox?.peopleReady?'Налаштування завершено':'За бажанням'};
  if(inbox?.peopleChecks)Object.assign(people,{title:'Перевірка облич',description:'Перевіряйте по десять облич за раз. Лише ви можете додати ім’я.',action:'Почати перевірку',amount:inbox.peopleChecks,label:''});
  const covers={key:'covers',title:'Вибрати обкладинки подій',description:'Порівняйте кілька варіантів для кожної події. Ваш вибір допоможе уточнити наступні пропозиції.',label:'По 5 за раз'};
- const discover={key:'discover',title:'Люди',description:'Переглядайте пропозиції, обличчя без імен та відкладені групи.',label:'За бажанням'};
+ const discover={key:'discover',title:'Люди',description:'Переглядайте пропозиції, обличчя без імен та відкладені групи.',label:globalThis.VideoPeople?.waits(inbox)||'За бажанням'};
  const backupTask={key:'backup',title:'Зберегти резервну копію',description:'Зберігайте другу копію альбому на окремому диску.',action:'Перевірити копію'};
  if(!copy)backupTask.label='Недоступно';
  else if(copy.stalled){backupTask.label='Копіювання зупинилося';backupTask.description=stalledBackup(copy)}
@@ -4539,7 +4539,7 @@ function canStartTrainingAudit(audit){
 }
 function trainingAuditLine(audit,module){
  if(!audit||audit.state==='none'){
-  if(module==='faces')return 'Підтверджуйте схожі обличчя. Точність автоматичного призначення імен перевіряється окремо.';
+  if(module==='faces')return 'Підтверджуйте схожі обличчя. Для автоматичних імен є окремий тест точності.';
   if(module==='series')return 'Виберіть, які знімки згрупувати. Стос можна відкрити й побачити всі фото.';
   if(module==='covers')return 'Вибирайте обкладинки подій, щоб поліпшити наступні підказки.';
  }
@@ -5215,7 +5215,7 @@ async function loadTrainingHidden(module='all',offset=0){
 }
 function hiddenReturnToast(returned,stillHidden,filters=1){
  return (stillHidden>0
-  ?`Повернуто з фільтра: ${returned}. Досі приховано з іншої причини: ${stillHidden}. Щоб повернути всюди, відкрийте «Приховані фото».`
+  ?`Повернуто з фільтра: ${returned}. Досі приховано з іншої причини: ${stillHidden}. Щоб повернути всюди, відкрийте «Приховані фото й відео».`
   :`Повернуто з фільтра: ${returned}`)+(filters>1?' Автоприховування для цих фільтрів призупинено, доки їх не перевірять знову.':' Автоприховування для цього фільтра призупинено, доки його не перевірять знову.');
 }
 // Returns {returned, stillHidden}, or null when nothing was returned. With quiet, the caller asks, reloads and reports,
@@ -6761,7 +6761,7 @@ $('#stacks-list').addEventListener('click',async ev=>{
   if(act){
    const hide=act.dataset.stackAct==='hide';
    if(hide&&!await askAdmin('stacks','Приховати решту фото в цьому стосі?','Приховати решту',
-    'Буде видно лише обкладинку. Решту фото можна повернути з розділу «Приховані фото».'))return;
+    'Буде видно лише обкладинку. Решту фото можна повернути з розділу «Приховані фото й відео».'))return;
    await api('/api/admin/stacks/decide',{stack:row.dataset.stack,action:act.dataset.stackAct});row.remove();
    toast(hide?'Решту фото приховано.':'Тепер ці фото показуються окремо.');await loadStacks();
   }else if(frame&&!frame.classList.contains('shown')){
@@ -6853,7 +6853,7 @@ $('#admin-removed-list').addEventListener('click',async ev=>{
  const b=ev.target.closest('[data-restore-removed]');if(!b)return;
  const s=b.closest('[data-removed]'),id=s.dataset.removed;
  if(!await askAdmin('removed',`Повернути «${s.querySelector('h3').textContent}»?`,'Повернути подію',
-  'Усі знову побачать цю подію. Приховані фото в ній залишаться прихованими.'))return;
+  'Усі знову побачать цю подію. Приховані фото й відео в ній залишаться прихованими.'))return;
  b.disabled=true;try{await api('/api/admin/restore-removed-event',{event:id,confirm:id});toast('Подію повернуто до альбому');await load()}catch(err){toast(err.message);b.disabled=false}});
 
 // Full-size view: any admin image with data-full opens here, with the decisions of its card.

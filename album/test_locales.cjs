@@ -200,7 +200,7 @@ for(const lang of ['en','uk']){
   assert.match(r.matches.innerHTML,/Bay/);
   assert.match(reads.at(-1),/m%201\?view=found&offset=0&limit=24/);
   await ctx.correctResult(r,0);
-  assert.match(warning,lang==='uk'?/перевірки/:/accuracy check/);
+  assert.match(warning,lang==='uk'?/тесту/:/accuracy test/);
   assert.equal(writes.length,0);
   allow=true;
   await ctx.correctResult(r,0);
@@ -4656,7 +4656,7 @@ for(const lang of ['en','uk']){
   assert.match(close,/<label class="member-album-field" hidden><input type="checkbox" name="album" checked>/);
   const confirmed=card({tagged:0,confirmed:52,found:340,waiting:12});
   assert.doesNotMatch(confirmed,/data-member-remove/);
-  for(const text of lang==='uk'?['Підтвердили ви · 52','Знайшов альбом · 340','Чекають перевірки точності · 12']:['Confirmed by you · 52','Found by the album · 340','Waiting for an accuracy check · 12'])assert.ok(confirmed.includes(text),text);
+  for(const text of lang==='uk'?['Підтвердили ви · 52','Знайшов альбом · 340','Чекають тесту точності · 12']:['Confirmed by you · 52','Found by the album · 340','Waiting for an accuracy test · 12'])assert.ok(confirmed.includes(text),text);
   assert.doesNotMatch(confirmed,lang==='uk'?/Позначено в медіатеках/:/Tagged in photo libraries/);
   // An older server sends only library names: they still keep the person.
   const old=ctx.memberBlock({id:'grandma',name:{en:'Grandma'},aliases:['Nan'],use:{Nan:3}},false);

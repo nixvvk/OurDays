@@ -113,9 +113,9 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Function | Who | Where | Explained in | Route |
 | --- | --- | --- | --- | --- |
 | Hide a photo, remove an event | Administrator (signed in) | Event window, "Edit" | [Hide, restore and delete](flows/hide-restore-delete.md) | `POST /api/admin/events/<id>` |
-| See and return hidden photos | Parent | "Hidden photos" | [Hide, restore and delete](flows/hide-restore-delete.md) | `GET /api/admin/hidden` |
+| See and return hidden photos | Parent | "Hidden photos and videos" | [Hide, restore and delete](flows/hide-restore-delete.md) | `GET /api/admin/hidden` |
 | Return a removed event | Parent | "Removed events" | [Hide, restore and delete](flows/hide-restore-delete.md) | `POST /api/admin/restore-removed-event` |
-| Delete an uploaded photo for good | Parent | "Hidden photos" | [Hide, restore and delete](flows/hide-restore-delete.md) | `POST /api/admin/delete` |
+| Delete an uploaded photo for good | Parent | "Hidden photos and videos" | [Hide, restore and delete](flows/hide-restore-delete.md) | `POST /api/admin/delete` |
 | Hide or undo an import's own photos | Parent | "Activity log" → Imports | [Admin page](parts/admin-page.md) | `GET /api/admin/imports` |
 | Take back the last step | Parent | Next to the step | [Admin page](parts/admin-page.md) | several |
 

@@ -20,7 +20,7 @@ Anyone who can reach the album can hide a photo or remove an event. Only a signe
 
 - To hide or remove: the album page must have reached the service (the "Edit" button is shown).
 - To restore or delete: sign in on the [admin page](../parts/admin-page.md) from the home network.
-- To delete for good: the photo must be hidden first. "Delete for good" is offered only on photos in "Hidden photos".
+- To delete for good: the photo must be hidden first. "Delete for good" is offered only on photos in "Hidden photos and videos".
 
 ## Who may do what
 
@@ -28,9 +28,9 @@ Anyone who can reach the album can hide a photo or remove an event. Only a signe
 |---|---|---|
 | Hide a photo | Yes, in the event edit window ("Remove from album") | Yes (edit window, "Privacy check", series review) |
 | Remove an event | Yes ("Remove entire event") | Yes |
-| Return a hidden photo | No | Yes ("Hidden photos") |
+| Return a hidden photo | No | Yes ("Hidden photos and videos") |
 | Restore a removed event | No | Yes ("Removed events") |
-| Delete a photo for good | No | Yes ("Hidden photos") |
+| Delete a photo for good | No | Yes ("Hidden photos and videos") |
 | Delete an event for good | No one. There is no such function. | No |
 
 The edit window tells the family: "Hidden · only an administrator can restore it."
@@ -54,15 +54,15 @@ An administrator can also hide photos through "Privacy check" ("Hide selected"),
 
 ### Restore
 
-1. **Administrator:** opens "Hidden photos" and presses "Return to album" on a photo, "Return all (N)" on an event, or ticks photos and presses "Return selected". Each asks first.
+1. **Administrator:** opens "Hidden photos and videos" and presses "Return to album" on a photo, "Return all (N)" on an event, or ticks photos and presses "Return selected". Each asks first.
 2. **System:** clears every active hold reason for the photo (`photo_hold`: `manual`, `documents`, `nudity`, `series`, `import`), takes it out of the hidden list of every event that hid it, and shows it again for everyone.
-3. By contrast, choosing "Keep for this check" on a review check or returning a photo from "Hidden by filter" releases only that check's reason. If another independent reason still holds the photo hidden, it stays hidden and the reply reports `stillHidden`; global Restore lives only in "Hidden photos".
+3. By contrast, choosing "Keep for this check" on a review check or returning a photo from "Hidden by filter" releases only that check's reason. If another independent reason still holds the photo hidden, it stays hidden and the reply reports `stillHidden`; global Restore lives only in "Hidden photos and videos".
 4. For an event: opens "Removed events", "Restore event" (asks first). The event returns for everyone. Photos hidden inside it stay hidden.
 5. A photo deleted for good never returns to the album, even if a late background check arrives afterwards.
 
 ### Delete for good
 
-1. **Administrator:** in "Hidden photos" presses "Delete for good" (uploaded photos) or "Hide for good" (archive photos), alone or on a selection. The dialog shows the picture and asks first.
+1. **Administrator:** in "Hidden photos and videos" presses "Delete for good" (uploaded photos) or "Hide for good" (archive photos), alone or on a selection. The dialog shows the picture and asks first.
 2. **System:** records the decision, erases what is listed below, and writes "Deleted for good" to the Activity log.
 
 ```mermaid
@@ -155,7 +155,7 @@ The page code applies the same rule again, so a photo hidden after the page load
 | The photo was already returned or deleted | "This photo is no longer hidden, or was deleted. Refresh the page." |
 | A selection mixes hidden and deleted photos | The deleted ones are skipped; the message counts the skipped ones. If none is left: "These photos are no longer hidden, or were deleted." |
 | A photo is not hidden | "Delete for good" is not offered. A request for it answers "not found". |
-| Every photo of an event is hidden | The event window reads "No photos to display. Hidden photos can be restored by an administrator on the Hidden photos page." |
+| Every photo of an event is hidden | The event window reads "Nothing to display. An administrator can return hidden photos and videos on the page “Hidden photos and videos”." |
 | Delete confirmation does not match | The service refuses: "Confirm deleting this photo". |
 | Session ended | "Your session has ended. Please sign in again." |
 
@@ -164,7 +164,7 @@ The page code applies the same rule again, so a photo hidden after the page load
 - Hiding a photo: "Return to album", "Return all" or "Return selected" on the admin page.
 - Removing an event: "Restore event" on the admin page.
 - Deleting an uploaded photo for good, or hiding an archive photo for good: no undo. A photo deleted for good cannot be sent again.
-- Hiding a photo by mistake through "Privacy check" or a series decision: "Return to album" in "Hidden photos", or "Undo last decision" in the series review while it is still the last one.
+- Hiding a photo by mistake through "Privacy check" or a series decision: "Return to album" in "Hidden photos and videos", or "Undo last decision" in the series review while it is still the last one.
 
 ## Code and routes involved
 

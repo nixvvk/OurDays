@@ -192,6 +192,17 @@ class PlaceTests(Placing):
         self.assertEqual(self.admin('/api/admin/held/undo', {'batch': step})[0], 200)
         self.assertEqual((self.state(video), self.where(video), self.waiting()['videos'][0]['unnamed']), (before, [], True))
 
+    def test_a_video_that_is_being_prepared_is_a_file_still_waiting(self):
+        def point():
+            return next(row for row in self.admin('/api/admin/ready')[1]['points'] if row['id'] == 'waiting')
+        self.assertEqual((point()['state'], point()['count']), ('done', 0))
+        video = self.ready(where=HOME)
+        for status in ('receiving', 'received', 'queued', 'processing'):
+            self.change('UPDATE video_files SET status=? WHERE id=?', status, video)
+            self.assertEqual((point()['state'], point()['count']), ('needs', 1), status)
+        self.change("UPDATE video_files SET status='similar' WHERE id=?", video)
+        self.assertEqual(point()['state'], 'done', 'it waits for a person now, in Videos to check')
+
     def inbox(self):
         return self.admin('/api/admin/inbox')[1]['held'].get('video', 0)
 
