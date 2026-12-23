@@ -15,6 +15,7 @@ on:
       - 'windows/Store/**'
       - 'windows/Desktop/Desktop.csproj'
       - 'windows/Desktop/OurDays.ico'
+      - 'windows/Desktop/app.manifest'
       - 'windows/Directory.Build.props'
       - '.github/workflows/windows-store.yml'
 

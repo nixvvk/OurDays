@@ -75,6 +75,14 @@ internal static partial class UiSelfCheck
                 return 0;
             }
 
+            if (mode == "dpi")
+            {
+                string dpiDetails = await VerifyDpiAsync(window, steps);
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], dpiDetails, null));
+                return 0;
+            }
+
             if (ukrainian)
                 Check(window.Heading.Text.Contains("Де ваші фото"), $"Expected Ukrainian heading on Step 0, got '{window.Heading.Text}'");
             else

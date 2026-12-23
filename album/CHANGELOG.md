@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — Sharp icons and text in the Windows app
+
+- The Microsoft Store package has its icons in every size that Windows asks for, also for the taskbar in light and dark.
+- The Windows app stays sharp when its window moves between screens with different scaling.
+
 ## 2026-12-23 — Sort imports opens faster when many documents wait
 
 - **Sort imports** no longer asks the database again for each document that waits. With 2,200 of them it opened in 0.33 seconds instead of 2.4 on a fast computer. A document held as private is still never offered.

@@ -176,6 +176,14 @@ internal static partial class DesktopUiCheck
                 new Dictionary<string, string> { ["OURDAYS_WINDOWS_THEME"] = "high-contrast" });
             Assert(r8.Ok && r8.Steps.Contains("hc-startup-verified") && r8.Steps.Contains("hc-runtime-toggle-verified"),
                 $"P4 run 8 (high-contrast startup) failed: {r8.Error}");
+
+            var rDpi = RunDesktop(exePath,
+                ["--verify-ui", "--url", darkServer.Url, "--folder", photoFolder, "--state-dir", Path.Combine(parentRoot, "p4-state-dpi"), "--mode", "dpi"],
+                Path.Combine(parentRoot, "p4-result-dpi.json"));
+            Assert(rDpi.Ok && rDpi.Steps.Contains("dpi-pmv2-verified") && rDpi.Steps.Contains("dpi-100-verified")
+                && rDpi.Steps.Contains("dpi-150-verified") && rDpi.Steps.Contains("dpi-roundtrip-verified"),
+                $"P4 DPI check failed: {rDpi.Error}");
+            Console.WriteLine($"  DPI: {rDpi.Details}");
         }
 
         // 8. "Photos and videos" from a plain folder, in both languages.
