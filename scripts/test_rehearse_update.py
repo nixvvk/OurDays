@@ -1,0 +1,40 @@
+"""Unit tests for scripts/rehearse-update.py and .github/workflows/rehearse-update.yml."""
+import importlib.util
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("rehearse_update", ROOT / "scripts/rehearse-update.py")
+MOD = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MOD)
+
+
+class RehearseUpdateTests(unittest.TestCase):
+    def test_hash_tree_and_dir_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.txt").write_bytes(b"hello")
+            sub = root / "sub"
+            sub.mkdir()
+            (sub / "b.txt").write_bytes(b"world!")
+            self.assertEqual(MOD.dir_bytes(root), 11)
+            self.assertEqual(MOD.dir_bytes(root / "missing"), 0)
+            hashes = MOD.hash_tree(root)
+            self.assertEqual(sorted(hashes.keys()), ["a.txt", "sub/b.txt"])
+
+    def test_workflow_is_manual_only_and_read_only(self):
+        raw = (ROOT / ".github/workflows/rehearse-update.yml").read_text(encoding="utf-8")
+        wf = "\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("#"))
+        on_section = wf.split("permissions:", 1)[0]
+        self.assertIn("workflow_dispatch:", on_section)
+        for forbidden in ("push:", "pull_request:", "schedule:", "release:"):
+            self.assertNotIn(forbidden, on_section)
+        self.assertIn("contents: read", wf)
+        self.assertNotIn(": write", wf)
+        self.assertRegex(wf, r"timeout-minutes:\s*(?:[1-9]|10)\b")
+
+
+if __name__ == "__main__":
+    unittest.main()

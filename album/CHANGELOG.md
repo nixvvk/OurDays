@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-23 — The update from Preview 4.4 is rehearsed, and the way back too
+
+- **What:** A rehearsal on a clean Linux computer installs Preview 4.4 as a service, adds photos and edits, updates to the new version, turns videos on, breaks an update on purpose, and goes back to 4.4 from a backup. The guide has a short list to read before an update.
+- **Why:** Preview 5 changes the database. A family has to know before the update that a backup is the only way back.
+- **Checked:** All five steps passed at GitHub, everything was there afterwards, and 4.4 left the new database untouched. **Not checked:** a large album, a Mac, Windows.
+- **Requested by:** owner. **Done by:** od-geminy, reviewed by Claude.
+- **Deployed:** not yet, no release has it.
+
 ## 2026-12-23 — The installer takes a port that was just left
 
 - **What:** After an album is removed, a new one can be installed on the same port at once. Before, the installer called the port in use for about a minute.
