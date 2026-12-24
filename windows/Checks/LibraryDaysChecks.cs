@@ -207,7 +207,6 @@ static class LibraryDaysChecks
                 (HttpStatusCode.TooManyRequests, new { error = "slow" }, "429"),
                 (HttpStatusCode.Unauthorized, new { error = "auth" }, "plain 401"),
                 (HttpStatusCode.Forbidden, new { error = "denied" }, "plain 403"),
-                (HttpStatusCode.Forbidden, new { code = "waiting" }, "403 waiting"),
             ];
             foreach (var item in keepStatuses)
             {
@@ -216,7 +215,13 @@ static class LibraryDaysChecks
                 await Refused(() => client.DeliverReports(AddressUri, reportsStore), $"{item.Label} must keep reports");
                 Check(reportsStore.Read().Length == 2, $"{item.Label} dropped a queued report");
             }
-            // TryDeliverReports swallows 403 waiting without holding up an import or showing an error.
+            // 403 waiting throws ConnectProblem.Waiting AND keeps queued reports; TryDeliverReports swallows it without error.
+            status = HttpStatusCode.Forbidden;
+            replyObj = new { code = "waiting" };
+            bool sawWaiting = false;
+            try { await client.DeliverReports(AddressUri, reportsStore); }
+            catch (ConnectProblem ex) when (ex.Kind == ConnectProblemKind.Waiting) { sawWaiting = true; }
+            Check(sawWaiting && reportsStore.Read().Length == 2, "403 waiting must throw Waiting and keep queued reports");
             await client.TryDeliverReports(AddressUri, reportsStore);
             Check(reportsStore.Read().Length == 2, "TryDeliverReports on 403 waiting must keep reports and not throw");
 
