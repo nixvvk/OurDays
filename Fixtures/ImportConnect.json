@@ -1,5 +1,5 @@
 {
-  "about": "Invented values for POST /api/import/connect (docs/plans/preview-6-people-contract.md, section 2). The album and both import apps read this table. fingerprint: what the app saw. An empty one: the album itself answers over HTTPS or on this computer.",
+  "about": "Invented values for POST /api/import/connect (docs/plans/preview-6-people-contract.md, section 2). The album and both import apps read this table. fingerprint: what the app saw. An empty one: the album itself answers over HTTPS or on this computer. names: a computer's name and what the app sends for it (code points, not letters as people count them). An album refuses refusedNames.",
   "cases": [
     {
       "id": "encrypted port",
@@ -55,5 +55,57 @@
       "albumFingerprint": "43a6c6a699b894264a75b91482de8f15e180c8308b3a2e0e97c1a0b801f328f3",
       "accepted": false
     }
+  ],
+  "names": [
+    {
+      "computer": "Anna\u2019s Mac",
+      "name": "Anna\u2019s Mac"
+    },
+    {
+      "computer": "",
+      "name": ""
+    },
+    {
+      "computer": "  Family PC \n",
+      "name": "Family PC"
+    },
+    {
+      "computer": "Old\tPC\u0000",
+      "name": "OldPC"
+    },
+    {
+      "computer": "\u041a\u043e\u043c\u043f\u2019\u044e\u0442\u0435\u0440 \u0410\u043d\u043d\u0438",
+      "name": "\u041a\u043e\u043c\u043f\u2019\u044e\u0442\u0435\u0440 \u0410\u043d\u043d\u0438"
+    },
+    {
+      "computer": "\ud83d\udc69\u200d\ud83d\udcbb desk",
+      "name": "\ud83d\udc69\u200d\ud83d\udcbb desk"
+    },
+    {
+      "computer": "\u202egnp.PC\u202c",
+      "name": "gnp.PC"
+    },
+    {
+      "computer": "line\u2028two",
+      "name": "linetwo"
+    },
+    {
+      "computer": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yz",
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "computer": "\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb",
+      "name": "\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb\ud83d\udcbb"
+    }
+  ],
+  "refusedNames": [
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "two\nlines",
+    "tab\t",
+    "\u0000",
+    "\u0085",
+    "\u202eturned",
+    "\u2066turned",
+    "line\u2028two"
   ]
 }

@@ -435,8 +435,8 @@ On HTTPS (including an explicitly trusted local proxy), discovery also returns `
 
 Codes for the import apps, planned for Preview 6 ([contract](../plans/preview-6-people-contract.md)). An administrator makes a code, and one computer connects with it. `GET /api/import/info` does not offer this yet, and the key of a connection has no use yet.
 
-- Response: `{people: [{member, code, connections}]}`, without pets. `code` is `{until}` while a code waits, otherwise `null`.
-- Each of `connections` has `id`, `app` (`mac`, `windows` or `phone`), `created`, `used` (`null` so far) and `state`: `active`, or `waiting` after a restore until an administrator confirms it.
+- Response: `{offered, people: [{member, code, connections}]}`, without pets. `offered` is `false` so far, and the admin page then hides this part. `code` is `{until}` while a code waits, otherwise `null`.
+- Each of `connections` has `id`, `app` (`mac`, `windows` or `phone`), `name` (the computer's name, may be empty), `created`, `used` (`null` so far) and `state`: `active`, `waiting` after a restore until an administrator confirms it, or `renew`: made for another certificate, so this computer cannot reach the album and needs a new code.
 - `problem` and `error` are there when the album cannot offer codes: `compose` (Docker does not publish the port), `port` (no free port) or `certificate`.
 
 ### POST /api/admin/import/people/code
@@ -461,7 +461,7 @@ Codes for the import apps, planned for Preview 6 ([contract](../plans/preview-6-
 
 A computer connects with a code. How the proofs are made is in the [contract](../plans/preview-6-people-contract.md), and `Fixtures/ImportConnect.json` has examples. An album without HTTPS takes this only on its encrypted port.
 
-- Send `{albumId, generation, keyHash, proof, app}`, up to 4,096 bytes. The code and the key are not in it.
+- Send `{albumId, generation, keyHash, proof, app, name}`, up to 4,096 bytes. The code and the key are not in it. `name` is the computer's name, at most 60 characters without control characters. It may be empty, and only administrators see it.
 - 201 with `{connection, member, proof}`. The same request again answers 200 with the same content.
 - 403 with `code: "code"`: the code is wrong, used, replaced or too old, or the app saw another certificate. The answer does not say which.
 - 403 with `code: "encrypted"`: the request came over plain HTTP.

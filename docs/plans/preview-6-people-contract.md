@@ -9,7 +9,7 @@ verified: 5413db4f
 
 # Preview 6 plan: import contract for people of the album
 
-**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2 and the codes and computers of section 5, without `people` in `info`. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
+**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2 and the codes and computers of section 5 with their page, without `people` in `info`. The page stays hidden until `info` has it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
 
 An administrator makes a code for Anna. She enters it once in the import app. From then on this computer sends for Anna, and the album keeps up to which day her library is complete. On a new computer the app goes on from there.
 
@@ -59,7 +59,7 @@ The person types only the code. It is too short to hold a fingerprint, so both s
 `POST /api/import/connect`
 
 ```json
-{"albumId": "…", "generation": 3, "keyHash": "<64 hex digits>", "proof": "<64 hex digits>", "app": "mac"}
+{"albumId": "…", "generation": 3, "keyHash": "<64 hex digits>", "proof": "<64 hex digits>", "app": "mac", "name": "Anna's Mac"}
 ```
 
 `201 {"connection": "<32 hex digits>", "member": "anna", "proof": "<64 hex digits>"}`
@@ -74,13 +74,14 @@ The person types only the code. It is too short to hold a fingerprint, so both s
 - The parts of a proof are joined by line ends, too.
 - **The app keeps the fingerprint only after the album's proof is right.** Otherwise it forgets the key and says that this was not the album, or that the code is wrong.
 - The album keeps `secret` instead of the code, for its own fingerprint. The code itself is shown once and not kept.
-- `app` is `mac`, `windows` or `phone`. The administrator sees it beside the date, so that two computers can be told apart. The app sends no computer name.
+- `app` is `mac`, `windows` or `phone`. The administrator sees it beside the date.
+- `name` is the computer's name, so that two computers of one person can be told apart. It goes only into this request, over the way of section 1. At most 60 characters, counted as Unicode code points, without control characters, line ends and marks that turn the direction of text. It may be empty. The app takes out what is not allowed, and the album refuses it with `400`. Only administrators see the name: it is in no log and in no answer to an app. The app says in one line that it sends the name, and does not ask. The proofs do not cover it, because it gives no right.
 - The app saves its key **before** it sends the request. The same code with the same `keyHash` gives the same answer again with `200`, so a lost answer does no harm.
 - A code that was used with another key, has expired, was replaced or never existed, and a proof for another certificate, all get one and the same answer: `403` with `"code": "code"`.
 - After five wrong codes the album takes none for 15 minutes: `429`. This counts for the whole album, not for each caller.
 - Another `albumId` or `generation`: `409`. The app reads `info` again.
 - Over plain HTTP an album with an encrypted port answers `403` with `"code": "encrypted"`.
-- When a family later gives the album HTTPS of its own, the encrypted port stays closed. The computers connected before cannot reach it then, and each needs a new code. The page for administrators has to say so.
+- When a family later gives the album HTTPS of its own, the encrypted port stays closed. The computers connected before cannot reach it then. The page for administrators shows each as "needs a new code".
 
 ## 3. Send with a key
 
@@ -152,7 +153,7 @@ All of these need a signed-in administrator.
 
 | Route | What it does |
 |---|---|
-| `GET /api/admin/import/people` | For each person: connections (`id`, `app`, `created`, `used`, `state`), whether a code is waiting and until when, and the libraries as in section 4. Also how many finished imports came without a connected computer |
+| `GET /api/admin/import/people` | For each person: connections (`id`, `app`, `name`, `created`, `used`, `state`), whether a code is waiting and until when, and the libraries as in section 4. Also how many finished imports came without a connected computer |
 | `POST /api/admin/import/people/code` `{"member"}` | A new code: `{"code", "until"}`. It is shown this once. It ends an unused code of the same person. Only for a member of kind `person` |
 | `POST /api/admin/import/people/code/cancel` `{"member"}` | Ends the unused code |
 | `POST /api/admin/import/people/disconnect` `{"connection"}` | Ends a key at once. Photos and days stay |
@@ -169,12 +170,12 @@ New tables in the album's database, so photos and days go back together in a res
 | Table | Holds |
 |---|---|
 | `import_code` | Member, `secret` of section 2, its end, wrong tries |
-| `import_connection` | Id, member, SHA-256 of the key, app, created, last used, state |
+| `import_connection` | Id, member, SHA-256 of the key, app, the computer's name, fingerprint, created, last used |
 | `import_days` | Member, source, library, the days, `members`, `minimum`, the last import, and the library that took over |
 
 - **After a restore** all codes are gone and all connections wait for an administrator. Otherwise a computer that was disconnected after the backup would be connected again.
 - **A member who is removed** from the album's list loses connections, codes and days. If the person is added again, the next import starts from the beginning. When two members are merged, everything goes to the one who stays.
-- **The certificate and its key are not in a backup.** A backup is restored only into an empty folder, so a restored album makes new ones, also on the same computer, and each app needs a new code. The connections made for the old certificate are then removed. Only an album with HTTPS of its own keeps them, and they wait for an administrator.
+- **The certificate and its key are not in a backup.** A backup is restored only into an empty folder, so a restored album makes new ones, also on the same computer, and each app needs a new code. The connections made for the old certificate give no right any more. They stay in the administrator's list as "needs a new code". The line goes when the computer with the same name connects again, or when an administrator removes it. In an album with HTTPS of its own the connections wait for an administrator.
 - The app keeps the key and the album's fingerprint in the Mac Keychain, or protected for the Windows user. It never writes it into its history file or a log.
 
 ## 7. Old and new together
@@ -202,7 +203,7 @@ New tables in the album's database, so photos and days go back together in a res
 9. A person included now who was not included before: the app suggests **Everything**.
 10. A restore from an older backup: the older day counts again, and the computer waits for an administrator.
 
-A second file, `Fixtures/ImportConnect.json`, holds invented codes, keys and fingerprints with their `secret` and both proofs. The album and both apps read it. One case has a computer in between: the app saw another fingerprint, and neither side accepts the other.
+A second file, `Fixtures/ImportConnect.json`, holds invented codes, keys and fingerprints with their `secret` and both proofs. The album and both apps read it. One case has a computer in between: the app saw another fingerprint, and neither side accepts the other. `names` shows what an app sends for a computer's name, and `refusedNames` what the album refuses.
 
 ## 9. Not in this contract
 

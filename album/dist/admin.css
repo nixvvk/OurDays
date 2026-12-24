@@ -1342,3 +1342,16 @@ img[data-full]{cursor:zoom-in}
 #welcome-names,#welcome-rows,#welcome-rows fieldset{display:grid;gap:14px;min-width:0}#welcome-rows fieldset{border:1px solid var(--line);border-radius:8px;padding:12px}
 .welcome-actions{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}
 #welcome-places{list-style:none;margin:0;padding:0}#welcome-places button{width:100%;min-height:44px;padding:8px 12px;text-align:left;border:1px solid var(--line);background:var(--surface);color:var(--ink);font-size:16px;overflow-wrap:anywhere}#welcome-error{color:var(--danger-login)}
+#import-people{margin-top:34px;padding-top:24px;border-top:1px solid var(--line)}
+#import-people h4{margin:20px 0 4px}
+#import-people ul{list-style:none;margin:0;padding:0}
+#import-people li{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+#import-people li>span{flex:1 1 220px}
+#import-people li small{display:block}
+.import-new{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:16px 0}
+.import-new label{display:grid;gap:6px;flex:0 1 260px;min-width:0}
+.import-new select{width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-size:1rem}
+.import-new button,#import-people li button{min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:9px;text-decoration:none;background:var(--surface)}
+.import-code{padding:16px 18px;border-radius:12px;background:var(--tint)}
+.import-code p{margin:0 0 10px}.import-code>p:last-child{margin:0}
+.import-digits{margin:10px 0;font-size:clamp(28px,8vw,40px);font-weight:600;letter-spacing:.04em;font-variant-numeric:tabular-nums;user-select:all}

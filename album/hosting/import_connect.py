@@ -11,16 +11,19 @@ import json
 import re
 import secrets
 import time
+import unicodedata
 from contextlib import closing
 
 APPS = {'mac', 'windows', 'phone'}
-FIELDS = {'albumId', 'generation', 'keyHash', 'proof', 'app'}
+FIELDS = {'albumId', 'generation', 'keyHash', 'proof', 'app', 'name'}
+NAME = 60           # characters as Unicode counts them (code points)
 WRONG, PAUSE = 5, 15 * 60
 
 
 def tables(db):
     db.execute("""CREATE TABLE IF NOT EXISTS import_connection(id TEXT PRIMARY KEY,member TEXT NOT NULL,key TEXT NOT NULL UNIQUE,
-                  app TEXT NOT NULL,fingerprint TEXT NOT NULL,generation INTEGER NOT NULL,created REAL NOT NULL,used REAL)""")
+                  app TEXT NOT NULL,name TEXT NOT NULL,fingerprint TEXT NOT NULL,generation INTEGER NOT NULL,
+                  created REAL NOT NULL,used REAL)""")
 
 
 def there(db):
@@ -55,11 +58,18 @@ class Tries:
         self.wrong.append(time.monotonic())
 
 
+def named(text):
+    """True for a computer's name that the page can show in one line: no control characters, no line ends, and nothing that turns
+    the direction of the text around it. An empty name is fine."""
+    return isinstance(text, str) and len(text) <= NAME and not any(
+        unicodedata.category(c) in ('Cc', 'Cs', 'Zl', 'Zp') or '\u202a' <= c <= '\u202e' or '\u2066' <= c <= '\u2069' for c in text)
+
+
 def checked(body):
     digits = lambda name: isinstance(body[name], str) and re.fullmatch('[0-9a-f]{64}', body[name])
     if not (isinstance(body, dict) and set(body) == FIELDS and isinstance(body['albumId'], str)
             and type(body['generation']) is int and digits('keyHash') and digits('proof')
-            and isinstance(body['app'], str) and body['app'] in APPS):
+            and isinstance(body['app'], str) and body['app'] in APPS and named(body['name'])):
         raise ValueError('Invalid request')
     return body
 
@@ -93,8 +103,12 @@ def connect(codes, body):
                 status = 200
             else:
                 status, connection, now = 201, secrets.token_hex(16), time.time()
-                db.execute('INSERT INTO import_connection VALUES(?,?,?,?,?,?,?,NULL)',
-                           (connection, member, body['keyHash'], body['app'], codes.port.fingerprint, body['generation'], now))
+                # The same computer with its new code: its old line in the list has done its work.
+                old = db.execute("SELECT id,fingerprint FROM import_connection WHERE member=? AND app=? AND name=? AND name!=''",
+                                 (member, body['app'], body['name'])).fetchall()
+                db.executemany('DELETE FROM import_connection WHERE id=?', [(i,) for i, mark in old if codes.lost(mark)])
+                db.execute('INSERT INTO import_connection VALUES(?,?,?,?,?,?,?,?,NULL)',
+                           (connection, member, body['keyHash'], body['app'], body['name'], codes.port.fingerprint, body['generation'], now))
                 db.execute('UPDATE import_code SET connection=? WHERE member=?', (connection, member))
     if status == 201:
         codes.admin.log('import-connect', member, kind=body['app'])
@@ -102,24 +116,26 @@ def connect(codes, body):
 
 
 def clean(db, people, lost):
-    """Remove the connections of people who left the album's list, and those made for another certificate: their apps refuse
-    this album. Returns how many are left."""
+    """Remove the connections of people who left the album's list. Returns how many of the others can still reach the album.
+    Those made for another certificate cannot: their apps refuse this album. They stay in the list until their new code."""
     if not there(db):
         return 0
-    gone = [(i,) for i, member, mark in db.execute('SELECT id,member,fingerprint FROM import_connection') if member not in people or lost(mark)]
+    rows = db.execute('SELECT id,member,fingerprint FROM import_connection').fetchall()
+    gone = [(i,) for i, member, _ in rows if member not in people]
     if gone:
         db.executemany('DELETE FROM import_connection WHERE id=?', gone)
-    return db.execute('SELECT count(*) FROM import_connection').fetchone()[0]
+    return sum(member in people and not lost(mark) for _, member, mark in rows)
 
 
-def view(db, generation, moment):
-    """{member: connections}. After a restore they wait: one of them may have been disconnected after the backup."""
+def view(db, generation, lost, moment):
+    """{member: connections}. `renew`: made for another certificate, so it needs a new code. `waiting`: after a restore, because
+    it may have been disconnected after the backup."""
     found = {}
     if there(db):
-        for i, member, app, scope, created, used in db.execute(
-                'SELECT id,member,app,generation,created,used FROM import_connection ORDER BY created,id'):
-            found.setdefault(member, []).append({'id': i, 'app': app, 'created': moment(created), 'used': used and moment(used),
-                                                 'state': 'active' if scope == generation else 'waiting'})
+        for i, member, app, name, mark, scope, created, used in db.execute(
+                'SELECT id,member,app,name,fingerprint,generation,created,used FROM import_connection ORDER BY created,id'):
+            found.setdefault(member, []).append({'id': i, 'app': app, 'name': name, 'created': moment(created), 'used': used and moment(used),
+                                                 'state': 'renew' if lost(mark) else 'active' if scope == generation else 'waiting'})
     return found
 
 

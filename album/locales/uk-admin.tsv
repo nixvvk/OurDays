@@ -1885,3 +1885,28 @@ Faces without a sure name	Обличчя без певного імені
 Select photos with suggested names (	Вибрати фото із запропонованими іменами (
 Photos with names suggested by the album	Фото з іменами, які запропонував альбом
 Check these names before you add the photos.	Перевірте ці імена, перш ніж додавати фото.
+Computers that send photos	Комп’ютери, з яких надсилають фото
+Make a code for a person and type it into the import app on their computer. The album then knows whose photos arrive. Sending without a code still works.	Створіть код для людини й введіть його в застосунку для імпорту на її комп’ютері. Так альбом знатиме, чиї фото надходять. Надсилати без коду теж можна.
+Who uses the computer?	Хто користується комп’ютером?
+Make a code	Створити код
+Code for one computer	Код для одного комп’ютера
+Cancel the code	Скасувати код
+A code waits for a computer	Код чекає на комп’ютер
+Valid until	Діє до
+A computer is connected	Комп’ютер підключено
+Connected on	Підключено
+Windows computer	Комп’ютер з Windows
+Phone	Телефон
+Needs a new code, because the album was restored or now has its own HTTPS	Потрібен новий код, бо альбом відновлено або тепер він має власний HTTPS
+No computer is connected. After the album is restored from a backup, each computer needs a new code.	Жоден комп’ютер не підключено. Після відновлення альбому з резервної копії кожному комп’ютеру потрібен новий код.
+Waits for you, because the album was restored from a backup	Чекає на вас, бо альбом відновлено з резервної копії
+Let it send again	Дозволити надсилати знову
+Disconnect this computer?	Відключити цей комп’ютер?
+It can no longer send photos for this person. Photos that arrived stay in the album. To connect it again, make a new code.	Він більше не зможе надсилати фото від імені цієї людини. Фото, які вже надійшли, залишаться в альбомі. Щоб підключити його знову, створіть новий код.
+Disconnect	Відключити
+Made a code for an import app	Створено код для застосунку імпорту
+Cancelled a code for an import app	Скасовано код для застосунку імпорту
+Connected a computer that sends photos	Підключено комп’ютер, з якого надсилають фото
+Disconnected a computer that sends photos	Відключено комп’ютер, з якого надсилали фото
+Let a computer send again	Комп’ютеру знову дозволено надсилати фото
+Type it into the import app on that computer. It works once. Write it down now: the album shows it only this once.	Введіть його в застосунку для імпорту на тому комп’ютері. Код діє один раз. Запишіть його зараз: альбом показує код лише раз.
