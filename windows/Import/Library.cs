@@ -363,7 +363,7 @@ public sealed record Library(
         var photos = new List<Photo>();
         var live = new LivePhotos();
         var unreadableParts = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        int skipped = 0, corrupt = 0, otherProducts = 0, videoFiles = 0, emptyVideos = 0;
+        int skipped = 0, corrupt = 0, filesNotRead = 0, otherProducts = 0, videoFiles = 0, emptyVideos = 0;
         var others = new List<OtherVideo>();
         var othersByDir = new Dictionary<string, List<(string Name, long Bytes)>>(StringComparer.OrdinalIgnoreCase);
         long totalSidecarBytes = 0;
@@ -447,8 +447,7 @@ public sealed record Library(
                             }
                             catch (Exception ex) when (ex is InvalidDataException or IOException)
                             {
-                                corrupt++;
-                                unreadableParts.Add(zipFile.Name);
+                                filesNotRead++;
                                 movie = new MovieFacts(null, null);
                             }
                             exif = movie.Day;
@@ -462,8 +461,7 @@ public sealed record Library(
                             }
                             catch (Exception ex) when (ex is InvalidDataException or IOException)
                             {
-                                corrupt++;
-                                unreadableParts.Add(zipFile.Name);
+                                filesNotRead++;
                             }
                         }
                         var mod = entry.LastWriteTime.UtcDateTime;
@@ -584,6 +582,7 @@ public sealed record Library(
             LivePhotoParts = live.Count,
             VideoFiles = videoFiles,
             EmptyVideos = emptyVideos,
+            UnreadableFiles = filesNotRead,
             OtherVideos = others,
             Hashes = hashes
         };
