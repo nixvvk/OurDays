@@ -491,7 +491,7 @@ class Store:
     pets=con.execute("SELECT photo,member FROM person_choice WHERE action='pet'").fetchall()
     try:from . import face_audit
     except ImportError:import face_audit
-    rows.extend(face_audit.visible_assignments(con,events,rows))
+    rows.extend(face_audit.visible_assignments(con,events,rows,self.site_settings))
    approved=self.visible_approved_names(con)
    pets.extend(self.pet_labels(con).items())
   if not rows and not pets and not approved:return events
@@ -1977,7 +1977,7 @@ class Admin:
    films=video_people.origins(db,True)
    confirm=db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
    named=confirm+db.execute("SELECT photo,member FROM person_choice WHERE action='pet'").fetchall()+list(self.store.pet_labels(db).items())
-   found=list(face_audit.visible_assignments(db,events,confirm))+list(self.store.visible_approved_names(db))
+   found=list(face_audit.visible_assignments(db,events,confirm,self.store.site_settings))+list(self.store.visible_approved_names(db))
    waiting=db.execute("""SELECT s.photo,s.member FROM person_system s WHERE NOT EXISTS(
     SELECT 1 FROM person_audit a WHERE a.member=s.member AND a.rule=s.rule AND a.state='passed' AND a.enabled=1)
     AND NOT EXISTS(SELECT 1 FROM person_choice c WHERE c.face=s.face OR (c.photo=s.photo AND c.member=s.member))
@@ -4742,7 +4742,7 @@ class Handler(BaseHTTPRequestHandler):
     off=payload.get('offset',0) if method=='POST' else parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
     if not re.fullmatch('[0-9]{1,7}',str(off)):raise ValueError('Invalid request')
     return self.reply(200,admin.cover_review(payload if method=='POST' else None,int(off)),robots)
-   automatic=re.fullmatch(r'/api/admin/people/auto-name(?:/(audit|toggle|check|remove|forget|recover))?',path)
+   automatic=re.fullmatch(r'/api/admin/people/auto-name(?:/(audit|toggle|check|remove|forget|recover|added|back|seen))?',path)
    if path.startswith('/api/admin/people') and getattr(admin.store,'recognition_block',None) and not automatic:
     raise FileExistsError
    if path=='/api/admin/people/videos' and method in ('GET','POST'):
@@ -4753,12 +4753,12 @@ class Handler(BaseHTTPRequestHandler):
     try:from . import auto_name
     except ImportError:import auto_name
     action=automatic[1] or ''
-    if method=='GET' and action in ('','check','forget'):
+    if method=='GET' and action in ('','check','forget','added'):
      query=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
      member=query.get('member',[''])[0]
      offsets=query.get('offset',['0'])
      if (len(offsets)!=1 or not re.fullmatch('[0-9]{1,9}',offsets[0]) or len(query.get('member',[]))>1
-         or ('offset' in query and (action or not member))):
+         or ('offset' in query and action!='added' and (action or not member))):
       raise ValueError('Invalid request')
      return self.reply(200,auto_name.request(admin,action,member,offset=int(offsets[0])),robots)
     if method=='POST' and action:

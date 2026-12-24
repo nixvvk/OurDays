@@ -155,6 +155,7 @@ def build(db, database, readings, source, output, token):
         CREATE INDEX by_reference ON edge(ref);
         CREATE TABLE hint(query,ref,score,gap);
         CREATE TABLE proposal(face INTEGER PRIMARY KEY REFERENCES face(id) ON DELETE CASCADE,member,strength);
+        CREATE TABLE sure(face INTEGER PRIMARY KEY REFERENCES face(id) ON DELETE CASCADE,member);
         CREATE TABLE summary(data);
         CREATE TABLE snapshot(version);
     """)
@@ -180,6 +181,8 @@ def build(db, database, readings, source, output, token):
     claimed = {(r['photo'],r['index']):r for r in output['faces']}
     if len(claimed) != len(output['faces']) or groups.keys()-claimed.keys():
         raise ValueError
+    # The exam gives names only to photos that wait for one. Their event is made in people_input.awaiting.
+    waiting = {p['photo'] for p in source.data['photos'] if p['event'].startswith('pending-')}
     pet_refs = {s['id'] for s in source.data['saved'] if 'pet' in s}
     links = {tuple(key):(ref,score) for key,ref,score in output.get('petLinks',())}
     edges = []
@@ -210,6 +213,8 @@ def build(db, database, readings, source, output, token):
                 db.execute('INSERT INTO face VALUES(?,?,?,?,?,?,?,NULL,?,?,?,?,?)',
                            (ident,p,x-w/2,y-h/2,w,h,int(item['strong']),groups.get(key,-ident),*display.get(key,(-1,0)),
                             targets.get(key),row.get('person')))
+                if row.get('sure') and p in waiting and not row['saved']:
+                    db.execute('INSERT INTO sure VALUES(?,?)',(ident,row['sure']))
                 if key in links:
                     ref, score = links.pop(key)
                     if (ref not in pet_refs or row['saved'] or key in candidates

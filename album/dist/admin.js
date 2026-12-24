@@ -59,7 +59,7 @@ function showLogin(message=''){
  }
  clearTimeout(importPoll);importSession++;processingFailures=[];renderRunProgress([]);renderProcessing(null);
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);clearTimeout(overviewScanTimer);
- savedForm=null;peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();HeldNames.clear();HeldDates.clear();ImportPeople.clear();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
+ savedForm=null;peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();HeldNames.clear();HeldDates.clear();OwnAdds.clear();ImportPeople.clear();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
  resetCoversTraining();
  heldOffset=0;heldKind='all';coverState=null;coverOpen=0;seriesContinue=0;seriesShown='';seriesKeep.clear();held=null;review=null;data=null;
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
@@ -2120,6 +2120,7 @@ async function loadHeld(){
  renderHeld();
  renderHeldDrafts();
  if(held.unsure?.length)updateHeld();
+ await OwnAdds.load().catch(err=>toast(err.message));
  await HeldVideos.load().catch(err=>toast(err.message));
 }
 async function heldRun(fn){
@@ -2207,6 +2208,7 @@ $('#admin-held').addEventListener('click',async ev=>{
   toast('Upload discarded');await load();return;
  }
  if(ev.target.closest('[data-resume-cleared]'))return resumeCleared();
+ if(ev.target.closest('#held-own'))return OwnAdds.click(ev);
  const category=ev.target.closest('[data-import]');
  if(category)return heldPage(0,heldLimit,category.dataset.import);
  const step=ev.target.closest('[data-held-step]');if(step)return heldStep(step.dataset.heldStep);
@@ -2355,6 +2357,8 @@ function scanSummary(scan){
 function memberStatus(m,scan){
  const audit=m.audit?.state;
  if(m.audit?.paused==='correction')return 'Paused after your correction. Repeat the accuracy test.';
+ if(!m.audit?.enabled&&m.audit?.library==='paused')return 'Automatic names paused';
+ if(!m.audit?.enabled&&m.audit?.library==='off')return 'Automatic naming is off';
  if(audit==='failed')return 'Accuracy test failed';
  if(audit==='paused'||m.paused)return 'Automatic names paused';
  if(audit==='running'||(['none','insufficient'].includes(audit)&&m.audit.remaining<m.audit.required))return '';
@@ -2377,9 +2381,10 @@ function accuracyStep(m){
   Math.max(0,(a.state==='none'?required:minimum)-Number(a.remaining)):0;
  const fresh=['paused','failed'].includes(a.state)&&Number.isInteger(a.remaining)&&a.remaining<minimum?
   `<small>${'Independent matches needed for a new check ·'} ${a.remaining} / ${minimum}</small>`:'';
- if(missing)return progress+`<small>${'More examples needed'} · ${missing}</small>`;
+ const learned=['passed','paused','off'].includes(a.library);   // the album knows this person from the photo library
+ if(missing&&!learned&&!a.learning)return progress+`<small>${'More examples needed'} · ${missing}</small>`;
  const action=m.waiting||m.paused||['needed','paused','running','failed','passed','insufficient'].includes(a.state)||
-  (a.state==='none'&&required>0&&a.remaining>=required);
+  (a.state==='none'&&required>0&&a.remaining>=required)||learned||a.learning;
  const title=a.state==='running'?'Continue verification':'Check accuracy and automatic naming';
  return progress+fresh+(action?`<button type="button" class="text-button" data-accuracy="${esc(m.id)}">${title}</button>`:'');
 }
@@ -2507,7 +2512,7 @@ async function correctResult(r,index,undo=false){
   closeViewer();
   const mayPause=r.kind==='people'&&(view==='found'||view==='waiting'||member?.audit?.enabled===true);
   if(!undo){
-   const text=mayPause?pauseWarning:'Only this name will be removed. The photo stays in the album.';
+   const text=(mayPause?pauseWarning:p.own?'Only this name will be removed.':'Only this name will be removed. The photo stays in the album.')+(p.own?' '+'The album added this photo by itself, so it goes back to Sort imports. If somebody has worked on it since, it stays.':'');
    if(!await askAdmin(r.kind,'Remove name'+' · '+resultName(member)+'?','Remove name',text,{preview:p.thumb})||recognition!==r)return;
   }
   r.report.inert=true;
@@ -2515,7 +2520,8 @@ async function correctResult(r,index,undo=false){
   if(r!==recognition)return;
   r.reload=true;
   r.undo=undo||answer.batch==null?null:{id,path,view,offset,batch:answer.batch};
-  r.answer.textContent=undo?'Decision undone':answer.paused?'Name removed. Automatic naming paused for this person.':'Name removed';
+  r.answer.textContent=undo?'Decision undone':OwnAdds.after(answer.paused?'Name removed. Automatic naming paused for this person.':'Name removed',answer);
+  if(!undo)r.answer.insertAdjacentHTML('beforeend',OwnAdds.others(answer,id));
   if(!undo&&answer.batch!=null)r.answer.insertAdjacentHTML('beforeend',' <button type="button" class="text-button" data-undo-name>Undo</button>');
   await refreshRecognition(r);
   if(r===recognition)await loadResultPage(r,id,view,offset);
@@ -5458,12 +5464,12 @@ function drawAutoName(){
  const disAttr=recovering?' disabled':'';
  if(status)status.textContent=recovering
   ?`People forgotten after this backup was made: ${recCount}. Recognition is paused. Choose a recovery action below before using automatic naming.`
-  :(people.length?'A separate random check must pass for each person. One confirmed error pauses automatic naming.':'No people ready for automatic naming yet.');
+  :(people.length?'Each person needs a passed random check, or the test that the album makes on the names in your photo library. One confirmed error pauses automatic naming.':'No people ready for automatic naming yet.');
  const recoveryBanner=recovering
   ?`<div class="training-ocr-note autoname-recovery"><p>${esc(`People forgotten after this backup was made: ${recCount}. Recognition is paused until you either apply those later Forgets again (removing restored prints, examples, confirmations, and automatic names for those people) or clear all recognition data from this backup. Photos themselves stay untouched.`)}</p><div class="training-card-actions"><button type="button" class="primary" data-autoname-recover="reapply">Apply the later Forgets again</button><button type="button" class="text-button" data-autoname-recover="clear">Clear recognition data</button></div></div>`
   :missingNote?`<div class="training-ocr-note autoname-recovery"><p>${esc(missingNote)}</p></div>`:'';
  list.innerHTML=recoveryBanner+people.map(p=>{
-  const canEnable=p.audit?.state==='passed'&&!p.paused;
+  const canEnable=p.canTurnOn??(p.audit?.state==='passed'&&!p.paused);
   const recent=Array.isArray(p.recent)?p.recent:[];
   // Turn on is not shown at all until this person's check has passed.
   const toggleBtn=p.enabled
@@ -5488,6 +5494,8 @@ function drawAutoName(){
   return `<article class="autoname-card" data-autoname-member="${esc(p.member)}">
    <div class="training-card-head"><strong>${esc(p.name||p.member)}</strong><span class="training-badge">${p.enabled?'Automatic naming on':p.paused?'Paused':'Suggestions only'}</span></div>
    <p class="muted">${esc(autoNameAuditText(p))}</p>
+   ${!p.enabled&&!p.paused&&p.library?.state==='off'?`<p>${'Automatic naming is off. Somebody turned it off, or it ended when the album read the faces again.'}</p>`:''}
+   ${OwnAdds.exam(p)}${OwnAdds.button(p)}
    ${consent}
    <div class="training-card-actions">${toggleBtn}${auditBtn}${checkBtn}${forgetBtn}</div>
    ${Number.isInteger(p.total)&&p.total>0?`<p class="muted">${esc(`Names set by the system: ${p.total}. Shown: ${recent.length}.`)}</p>`:''}
@@ -5577,7 +5585,7 @@ async function toggleAutoName(member,enabled){
 async function removeAutoName(face,photo,member){
  if(autoNameState?.recovery?.count>0)return;
  await autoNameWrite(`autoname-remove:${member}:${face}`,'/api/admin/people/auto-name/remove',{face,photo,member,revision:autoNameState?.revision??0},async r=>{
-  toast(r&&r.paused?'Name removed. Automatic naming paused for this person.':'Name removed');
+  toast(OwnAdds.after(r&&r.paused?'Name removed. Automatic naming paused for this person.':'Name removed',r));
   await loadAutoName();
  });
 }
@@ -5640,10 +5648,10 @@ async function submitAutoNameCheck(){
  const member=autoNameCheckState.member,items=autoNameCheckState.items;
  const answers=items.map(it=>({face:it.face,answer:autoNameCheckAnswers.get(String(it.face))}));
  if(answers.some(a=>!['yes','no','unsure'].includes(a.answer)))return;
- await autoNameWrite(`autoname-check:${member}:${autoNameCheckState.revision}`,'/api/admin/people/auto-name/check',{member,revision:autoNameCheckState.revision,answers},async()=>{
+ await autoNameWrite(`autoname-check:${member}:${autoNameCheckState.revision}`,'/api/admin/people/auto-name/check',{member,revision:autoNameCheckState.revision,answers},async r=>{
   closeAutoNameCheck();
   const previous=navigation;
-  toast('Saved');
+  toast('Saved'+(r?.sentBack?' '+'Photos that wait in Sort imports again'+' · '+r.sentBack:''));
   await loadAutoName();
   if(previous===navigation&&autoNameState?.people?.some(p=>p.member===member&&p.audit?.state==='running')){
    await loadAutoNameCheck(member);
@@ -6006,7 +6014,7 @@ async function overviewScans(version){
  if(states.some(s=>['queued','running'].includes(s?.state)))overviewScanTimer=setTimeout(()=>overviewScans(version),5000);
 }
 async function overview(version){
- overviewScans(version);
+ overviewScans(version);OwnAdds.news(version);
  const signal=tabSignal();
  const optional=async path=>{try{return await api(path,undefined,signal)}catch{return null}};
  const [album,inbox,groups,copy,ready,rawTraining]=await Promise.all([
