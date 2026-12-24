@@ -32,8 +32,8 @@ struct FamilySearch: Equatable {
     static let learningText = previewText("Later the album can look for your family in photos without names. It needs more photos with names first.",
                                           "Згодом альбом зможе шукати вашу родину на фото без імен. Спершу йому потрібно більше фото з іменами.")
 
-    static let replacesText = previewText("The album now knows your family. It looks at these photos first and gets only those that show them.",
-                                          "Альбом уже знає вашу родину. Спершу він переглядає ці фото й отримує лише ті, на яких вона є.")
+    static let replacesText = previewText("The album now knows your family. It looks at small copies, keeps none, and gets only the photos that show them.",
+                                          "Альбом уже знає вашу родину. Він переглядає зменшені копії, не зберігає їх і отримує лише фото, на яких вона є.")
 
     /// How far the search is.
     var status: String {
@@ -97,8 +97,7 @@ struct FamilySearchNote<Picture: View>: View {
             } else {
                 Toggle(previewText("Also find my family in photos without names", "Знаходити мою родину також на фото без імен"),
                        isOn: Binding(get: { search.isOn }, set: { turn($0) })).font(.headline)
-                if search.replaces { Text(FamilySearch.replacesText).fixedSize(horizontal: false, vertical: true) }
-                quiet(previewText("The album looks at small copies and keeps none. Only photos that show your family are sent.",
+                quiet(search.replaces ? FamilySearch.replacesText : previewText("The album looks at small copies and keeps none. Only photos that show your family are sent.",
                                   "Альбом переглядає зменшені копії й не зберігає їх. Надсилаються лише фото, на яких є ваша родина."))
                 if search.isOn { found }
             }
