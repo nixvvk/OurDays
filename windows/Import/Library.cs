@@ -99,9 +99,10 @@ public sealed record Library(
     public int VideoFiles { get; init; }
     // In a scan for videos: files without any bytes. They cannot be sent, and the summary says so.
     public int EmptyVideos { get; init; }
-    // Subfolders that threw IOException/UnauthorizedAccessException while scanning a plain folder.
+    // Subfolders or wanted files that could not be opened during scan (locked or access denied).
     public int UnreadableFolders { get; init; }
-    public bool HasUnreadableParts => IncompleteTakeout || UnreadableFolders > 0;
+    public int UnreadableFiles { get; init; }
+    public bool HasUnreadableParts => IncompleteTakeout || UnreadableFolders > 0 || UnreadableFiles > 0;
     // Videos that no album takes yet, in both kinds of scan, so that the report and the summary can say it.
     public IReadOnlyList<OtherVideo> OtherVideos { get; init; } = [];
     private Dictionary<string, string>? Hashes { get; init; }
@@ -307,19 +308,6 @@ public sealed record Library(
         return missing.ToArray();
     }
 
-    private static DateOnly? ReadZipExifDate(ZipArchiveEntry entry)
-    {
-        try
-        {
-            using var stream = entry.Open();
-            return ExifDate.Read(stream, entry.Open);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
     private sealed record ZipEntryRef(
         string ArchivePath,
         long ArchiveBytes,
@@ -448,8 +436,36 @@ public sealed record Library(
                         if (videos && entry.Length <= 0) emptyVideos++;
                         if (entry.Length <= 0 || (!videos && entry.Length > MaxArchivePhotoBytes)) { skipped++; continue; }
                         if (!seenPhotoPaths.Add(normalized)) { skipped++; continue; }
-                        var movie = videos ? Movie.Read(entry.Open) : null;
-                        var exif = videos ? movie?.Day : countOnly ? null : ReadZipExifDate(entry);
+                        MovieFacts? movie = null;
+                        DateOnly? exif = null;
+                        if (videos)
+                        {
+                            try
+                            {
+                                using var es = entry.Open();
+                                movie = Movie.Read(es);
+                            }
+                            catch (Exception ex) when (ex is InvalidDataException or IOException)
+                            {
+                                corrupt++;
+                                unreadableParts.Add(zipFile.Name);
+                                movie = new MovieFacts(null, null);
+                            }
+                            exif = movie.Day;
+                        }
+                        else if (!countOnly)
+                        {
+                            try
+                            {
+                                using var es = entry.Open();
+                                exif = ExifDate.Read(es, entry.Open);
+                            }
+                            catch (Exception ex) when (ex is InvalidDataException or IOException)
+                            {
+                                corrupt++;
+                                unreadableParts.Add(zipFile.Name);
+                            }
+                        }
                         var mod = entry.LastWriteTime.UtcDateTime;
                         var item = new ZipEntryRef(zipFile.FullName, archiveBytes, archiveMod,
                             entry.FullName, normalized, dir, name, entry.Length, mod, entry.Crc32, exif, movie?.Seconds);
@@ -639,7 +655,7 @@ public sealed record Library(
         pending.Push((root, !photosScope));
         var photos = new List<Photo>();
         var live = new LivePhotos();
-        int skipped = 0, notRead = 0, foldersNotRead = 0, videoFiles = 0, emptyVideos = 0;
+        int skipped = 0, notRead = 0, foldersNotRead = 0, filesNotRead = 0, videoFiles = 0, emptyVideos = 0;
         var others = new List<OtherVideo>();
         while (pending.TryPop(out var next))
         {
@@ -687,15 +703,53 @@ public sealed record Library(
             foreach (var file in files)
             {
                 stop.ThrowIfCancellationRequested();
-                if (!videos && IsVideoName(file.Name) && file.Length > 0) videoFiles++;
-                if (videos && IsVideoName(file.Name) && file.Length == 0) emptyVideos++;
-                if (OtherVideo.Is(file.Name) && file.Length > 0) others.Add(new(file.Name, file.Length, index?.Find(file.Name) ?? Metadata.Empty(Match.Folder)));
-                if (!Wanted(file.Name, videos) || file.Length == 0) continue;
-                var movie = videos ? Movie.Read(file.OpenRead) : null;
-                if (movie != null && live.Holds(file.Name, file.Length, movie.Seconds)) continue;
+                long fileLength;
+                DateTime fileModified;
+                try
+                {
+                    fileLength = file.Length;
+                    fileModified = file.LastWriteTimeUtc;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    if (Wanted(file.Name, videos)) filesNotRead++;
+                    continue;
+                }
+                if (!videos && IsVideoName(file.Name) && fileLength > 0) videoFiles++;
+                if (videos && IsVideoName(file.Name) && fileLength == 0) emptyVideos++;
+                if (OtherVideo.Is(file.Name) && fileLength > 0) others.Add(new(file.Name, fileLength, index?.Find(file.Name) ?? Metadata.Empty(Match.Folder)));
+                if (!Wanted(file.Name, videos) || fileLength == 0) continue;
+                MovieFacts? movie = null;
+                DateOnly? exif = null;
+                if (videos)
+                {
+                    try
+                    {
+                        using var s = file.OpenRead();
+                        movie = Movie.Read(s);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        filesNotRead++;
+                        movie = new MovieFacts(null, null);
+                    }
+                }
+                else if (!countOnly)
+                {
+                    try
+                    {
+                        using var s = file.OpenRead();
+                        exif = ExifDate.Read(s);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        filesNotRead++;
+                    }
+                }
+                if (movie != null && live.Holds(file.Name, fileLength, movie.Seconds)) continue;
                 var meta = index?.Find(file.Name) ?? Metadata.Empty(Match.Folder);
                 photos.Add(new Photo(file.FullName, Path.GetRelativePath(root.FullName, file.FullName),
-                    file.Length, file.LastWriteTimeUtc, meta, videos ? movie?.Day : countOnly ? null : ExifDate.Read(file.FullName),
+                    fileLength, fileModified, meta, videos ? movie?.Day : exif,
                     Seconds: movie?.Seconds));
                 if (photos.Count % 100 == 0) progress?.Report(photos.Count);
             }
@@ -713,9 +767,9 @@ public sealed record Library(
                 RawPhotos: rawCopy,
                 OtherZipsIgnored: otherZipCount,
                 OtherProductsNotRead: otherProducts,
-                CopiesNotRead: notRead + hashFailed) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, OtherVideos = others, Hashes = hashes };
+                CopiesNotRead: notRead + hashFailed) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, OtherVideos = others, Hashes = hashes, UnreadableFolders = foldersNotRead, UnreadableFiles = filesNotRead };
         }
-        return new Library(root.FullName, takeout, photos, skipped) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, OtherVideos = others, Hashes = hashes, UnreadableFolders = foldersNotRead };
+        return new Library(root.FullName, takeout, photos, skipped) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, OtherVideos = others, Hashes = hashes, UnreadableFolders = foldersNotRead, UnreadableFiles = filesNotRead };
     }
 
     private static bool IsYearFolder(string relative) =>

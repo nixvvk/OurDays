@@ -68,6 +68,7 @@ public sealed record LastImportRun(
         string media = MediaChoice.Photos,
         IReadOnlyDictionary<string, string>? rules = null,
         string sourceKey = "",
+        bool photosLeftOut = false,
         bool videosLeftOut = false,
         string? member = null,
         string? source = null,
@@ -101,7 +102,7 @@ public sealed record LastImportRun(
             : [.. members.Where(m => !string.IsNullOrWhiteSpace(m)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         return new LastImportRun(
             reach, start, end, media, filtered, sourceKey,
-            PhotosLeftOut: false, VideosLeftOut: videosLeftOut,
+            PhotosLeftOut: photosLeftOut, VideosLeftOut: videosLeftOut,
             Member: string.IsNullOrWhiteSpace(member) ? null : member,
             Source: source, LibraryId: libraryId, Members: chosen,
             Minimum: minimum == 2 ? 2 : 1);

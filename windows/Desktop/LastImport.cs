@@ -217,7 +217,9 @@ public partial class MainWindow
             end: null,
             media: DatedMedia,
             rules: selection.CurrentPeopleRules(),
-            sourceKey: CurrentSourceKey!);
+            sourceKey: CurrentSourceKey!,
+            photosLeftOut: selection.Library.HasUnreadableParts,
+            videosLeftOut: (videosReview?.Library ?? videoLibrary)?.HasUnreadableParts == true);
         try
         {
             store.BeginRun(selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation, run);
