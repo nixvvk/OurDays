@@ -33,10 +33,13 @@ extension Policy {
     }
 
     /// The photos of the chosen days in which nobody has a name, without everything that stays out anyway. `whole`: of all years.
-    public func lookable(_ shots: [Shot], whole: Bool = false) -> [Shot] {
+    /// `since`: an earlier search did not get to all photos from this day on.
+    public func lookable(_ shots: [Shot], whole: Bool = false, since: Date? = nil) -> [Shot] {
         var open = self
         open.includeUnlabelled = true
         open.minimum = 1                // the album counts the people itself
+        open.found = nil
+        open.startDate = min(open.startDate ?? .distantPast, since ?? .distantFuture)
         if whole { (open.startDate, open.endDate) = (.distantPast, nil) }
         return shots.filter { open.recognizeOnAlbum($0) && open.evaluate($0) == .ready }
     }
@@ -146,11 +149,17 @@ public struct FamilyLook: Sendable {
         /// Their ids. `unanswered`: not asked yet, or without an answer.
         public let family, unsure, unanswered: Set<String>
         public let progress: Progress
+        /// Why the pass broke off. What was found before it is in here.
+        public let error: Error?
     }
 
     let client: AlbumClient, generation: Int, people: LookFor, list: LookList
     let read: @Sendable (Shot) async throws -> Picture
     let update: @Sendable (Progress) -> Void
+    /// Answers as they come, those of earlier passes first.
+    public var noted: @Sendable ([String: LookAnswer]) -> Void = { _ in }
+    /// Photos of which this Mac has no picture now.
+    public var missed: @Sendable (String) -> Void = { _ in }
     package var sleep: @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
     package var now: @Sendable () -> Date = { Date() }
 
@@ -161,12 +170,22 @@ public struct FamilyLook: Sendable {
         (self.client, self.generation, self.people, self.list, self.read, self.update) = (client, generation, people, list, read, update)
     }
 
+    /// Whether the album knows anybody of this import well enough to look for them.
+    public func learned() async throws -> Bool { !(try await client.findable().members).isDisjoint(with: people.members) }
+
     public func run(_ shots: [Shot]) async throws -> Result {
+        let result = try await pass(shots)
+        if let error = result.error { throw error }
+        return result
+    }
+
+    /// Like `run`, and a pass that breaks off still says what it found.
+    public func pass(_ shots: [Shot]) async throws -> Result {
         var progress = Progress(), end = End.finished
         progress.all = shots.count
         var (known, left) = try await client.findable()
         guard let albumId = client.albumId, !known.isDisjoint(with: people.members) else {
-            return Result(end: .learning, family: [], unsure: [], unanswered: Set(shots.map(\.id)), progress: progress)
+            return Result(end: .learning, family: [], unsure: [], unanswered: Set(shots.map(\.id)), progress: progress, error: nil)
         }
         let scope = LookScope(album: albumId, people: people, known: known)
         var answers = try list.load(), open = [Shot](), again = [Shot]()
@@ -175,77 +194,84 @@ public struct FamilyLook: Sendable {
             if answer == .family { progress.family += 1 }
             if answer == .unsure { progress.unsure += 1 }
         }
+        var before = [String: LookAnswer]()
         // Newest first: those are the photos that somebody waits for.
         for shot in shots.sorted(by: { ($0.date ?? .distantPast, $0.id) > ($1.date ?? .distantPast, $1.id) }) {
-            if let answer = answers.answer(shot, scope) { count(answer) }
+            if let answer = answers.answer(shot, scope) { count(answer); before[shot.id] = answer }
             else if answers.tries(shot) > 0 { again.append(shot) } else { open.append(shot) }
         }
+        noted(before)
         update(progress)
         func note(_ found: [(Shot, LookAnswer)]) throws {
             try list.add(found, scope, to: &answers)
             for (_, answer) in found { count(answer) }
+            noted(Dictionary(found.map { ($0.0.id, $0.1) }, uniquingKeysWith: { $1 }))
         }
 
         var failures = 0, answered = false, waiting = [(Shot, LookCopy)](), doubtful = [Shot]()
         // A copy that was there when the reader failed goes alone, after the others: only one of the eight may be broken.
         var queue = open.map { ($0, false) } + again.map { ($0, true) }
         queue.reverse()
-        asking: while !queue.isEmpty || !waiting.isEmpty {
-            let asksAgain = !waiting.isEmpty        // the same copies, after the album was busy
-            let alone = queue.last?.1 == true, size = alone ? 1 : max(1, min(AlbumClient.lookCopies, left))
-            while !asksAgain, waiting.count < size, let (shot, single) = queue.last, single == alone {
-                try Task.checkCancellation()
-                queue.removeLast()
-                switch try await read(shot) {
-                case let .copy(jpeg, guess): waiting.append((shot, LookCopy(jpeg: jpeg, date: shot.date, guess: guess)))
-                case .nobody: try note([(shot, .nobody)])
-                case .notHere: progress.notHere += 1
-                case .later: break
-                }
-                update(progress)
-            }
-            guard !waiting.isEmpty else { continue }
-            try Task.checkCancellation()
-            switch try await client.look(at: waiting.map(\.1), for: people, generation: generation) {
-            case let .answers(found, rest):
-                try note(doubtful.map { ($0, .failed) } + Array(zip(waiting.map(\.0), found)))
-                doubtful = []
-                (failures, answered, left, waiting) = (0, true, rest, [])
-            case .reader:
-                // The second time is the last one for a photo, so it counts only when the reader works for others.
-                if alone { doubtful.append(waiting[0].0) } else { try note(waiting.map { ($0.0, .failed) }) }
-                waiting = []
-                failures += 1
-                if failures == 3 { end = .broken; break asking }
-            case let .busy(seconds):
-                progress.waits = true
-                update(progress)
-                try await sleep(seconds)
-                progress.waits = false
-            case let .limit(seconds):
-                // Fewer may still fit into this day.
-                if waiting.count > 1 {
-                    let now = try await client.findable().left
-                    if (1..<waiting.count).contains(now) {
-                        queue += waiting[now...].reversed().map { ($0.0, false) }
-                        waiting = Array(waiting[..<now])
-                        continue
+        var error: Error?
+        do {
+            asking: while !queue.isEmpty || !waiting.isEmpty {
+                let asksAgain = !waiting.isEmpty        // the same copies, after the album was busy
+                let alone = queue.last?.1 == true, size = alone ? 1 : max(1, min(AlbumClient.lookCopies, left))
+                while !asksAgain, waiting.count < size, let (shot, single) = queue.last, single == alone {
+                    try Task.checkCancellation()
+                    queue.removeLast()
+                    switch try await read(shot) {
+                    case let .copy(jpeg, guess): waiting.append((shot, LookCopy(jpeg: jpeg, date: shot.date, guess: guess)))
+                    case .nobody: try note([(shot, .nobody)])
+                    case .notHere: progress.notHere += 1; missed(shot.id)
+                    case .later: missed(shot.id)
                     }
+                    update(progress)
                 }
-                end = .tomorrow(now().addingTimeInterval(seconds))
-                break asking
-            case .learning:
-                end = .learning
-                break asking
+                guard !waiting.isEmpty else { continue }
+                try Task.checkCancellation()
+                switch try await client.look(at: waiting.map(\.1), for: people, generation: generation) {
+                case let .answers(found, rest):
+                    try note(doubtful.map { ($0, .failed) } + Array(zip(waiting.map(\.0), found)))
+                    doubtful = []
+                    (failures, answered, left, waiting) = (0, true, rest, [])
+                case .reader:
+                    // The second time is the last one for a photo, so it counts only when the reader works for others.
+                    if alone { doubtful.append(waiting[0].0) } else { try note(waiting.map { ($0.0, .failed) }) }
+                    waiting = []
+                    failures += 1
+                    if failures == 3 { end = .broken; break asking }
+                case let .busy(seconds):
+                    progress.waits = true
+                    update(progress)
+                    try await sleep(seconds)
+                    progress.waits = false
+                case let .limit(seconds):
+                    // Fewer may still fit into this day.
+                    if waiting.count > 1 {
+                        let now = try await client.findable().left
+                        if (1..<waiting.count).contains(now) {
+                            queue += waiting[now...].reversed().map { ($0.0, false) }
+                            waiting = Array(waiting[..<now])
+                            continue
+                        }
+                    }
+                    end = .tomorrow(now().addingTimeInterval(seconds))
+                    break asking
+                case .learning:
+                    end = .learning
+                    break asking
+                }
+                update(progress)
             }
-            update(progress)
-        }
-        // Without any answer in this pass the reader itself may be broken, also when there were only one or two photos.
-        if end == .finished, answered { try note(doubtful.map { ($0, .failed) }) }
+            // Without any answer in this pass the reader itself may be broken, also when there were only one or two photos.
+            if end == .finished, answered { try note(doubtful.map { ($0, .failed) }) }
+        } catch let problem { error = problem }
+        progress.waits = false
         var found = [LookAnswer: Set<String>](), unanswered = Set<String>()
         for shot in shots {
             if let answer = answers.answer(shot, scope), answer != .failed { found[answer, default: []].insert(shot.id) } else { unanswered.insert(shot.id) }
         }
-        return Result(end: end, family: found[.family] ?? [], unsure: found[.unsure] ?? [], unanswered: unanswered, progress: progress)
+        return Result(end: end, family: found[.family] ?? [], unsure: found[.unsure] ?? [], unanswered: unanswered, progress: progress, error: error)
     }
 }

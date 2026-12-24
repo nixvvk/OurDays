@@ -44,7 +44,7 @@ private final class LookAlbum: @unchecked Sendable {
     }
 
     func pass(_ shots: [Shot], _ list: LookList, people: LookFor = LookFor(members: ["anna", "ben"], keepOut: ["zoe"], minimum: 1),
-              words: [String: String] = [:]) async throws -> FamilyLook.Result {
+              words: [String: String] = [:], notes: Notes = Notes(), whole: Bool = false) async throws -> FamilyLook.Result {
         (questions, reads, sleeps, seen) = ([], [], [], [])
         album.usedBy = nil
         let open = try album.open()
@@ -60,9 +60,14 @@ private final class LookAlbum: @unchecked Sendable {
         }, update: { [self] in seen.append($0) })!
         look.sleep = { [self] in sleeps.append($0) }
         look.now = { Date(timeIntervalSince1970: 1_000_000) }
-        return try await look.run(shots)
+        look.noted = { notes.answers.merge($0) { $1 } }
+        look.missed = { notes.missed.append($0) }
+        return whole ? try await look.pass(shots) : try await look.run(shots)
     }
 }
+
+/// What a window hears while a pass runs.
+private final class Notes: @unchecked Sendable { var answers = [String: LookAnswer](), missed = [String]() }
 
 private func shot(_ number: Int, revision: Double = 5) -> Shot {
     var shot = Shot(id: String(format: "photo/%03d", number), cards: [])
@@ -73,7 +78,32 @@ private func shot(_ number: Int, revision: Double = 5) -> Shot {
 
 private func holds(_ fact: Bool, _ note: String = "", line: UInt = #line) { precondition(fact, "line \(line) \(note)") }
 
+/// Photos that the search found go through the usual rules: nothing else gets in with them.
+private func checkFound() {
+    var policy = Policy()
+    policy.rules = ["a": .include]
+    policy.startDate = LocalDay.date("2024-05-05")
+    var old = shot(0), hidden = shot(1), named = shot(2), other = shot(3)
+    old.nameless = true
+    (hidden.nameless, hidden.hidden) = (true, true)
+    named = Shot(id: named.id, cards: ["b"])
+    other.nameless = true
+    holds(policy.evaluate(old) == .noMatch && !policy.recognizeOnAlbum(old))
+    policy.found = [old.id, hidden.id, named.id]
+    holds(policy.evaluate(old) == .ready && policy.recognizeOnAlbum(old), "older than the chosen days")
+    holds(policy.evaluate(hidden) != .ready && policy.evaluate(named) != .ready && policy.evaluate(other) != .ready)
+    policy.minimum = 2
+    holds(policy.evaluate(old) != .ready, "the album has to know the rule about two people")
+    policy.albumEnforcesMinimum = true
+    holds(policy.evaluate(old) == .ready)
+    let days = policy.lookable([old, hidden, named, other]).map(\.id), since = policy.lookable([old, other], since: old.date).map(\.id)
+    holds(days.isEmpty && since == [old.id, other.id] && policy.lookable([old, hidden, other], whole: true).count == 2)
+    policy.startDate = nil
+    holds(policy.lookable([old, other]).count == 2, "all dates")
+}
+
 func checkFamilyLook() async throws {
+    checkFound()
     let base = FileManager.default.temporaryDirectory.appendingPathComponent("family-look-" + UUID().uuidString)
     try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: base) }
@@ -154,6 +184,16 @@ func checkFamilyLook() async throws {
         holds(album.reads.count == 13 && album.reads.first == twenty[12].id && result.end == .finished && result.unanswered.isEmpty, "\(album.reads)")
         holds(try String(contentsOf: file, encoding: .utf8).split(separator: "\n").count == 21)
         holds(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600)
+    }
+
+    // A pass that breaks off says what it found until then. Stopping is such a case.
+    do {
+        let album = LookAlbum(), twenty = (0..<20).map { shot($0) }, seen = Notes()
+        album.stopsAfter = 1
+        let result = try await album.pass(twenty, try list("part").0, words: [twenty[18].id: "family", twenty[19].id: "cloud"], notes: seen, whole: true)
+        guard case TransferError.connection? = result.error else { preconditionFailure("\(String(describing: result.error))") }
+        holds(result.family == [twenty[18].id] && result.unanswered.count == 12)
+        holds(seen.answers.count == 8 && seen.answers[twenty[18].id] == .family && seen.missed == [twenty[19].id])
     }
 
     // Busy: the same copies once more, after the time the album asked for. They are not read again.
