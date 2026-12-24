@@ -1941,13 +1941,14 @@ about 600 needed	потрібно близько 600
 Other people with at least 20 such events	Інші люди, у яких таких подій щонайменше 20
 3 needed	потрібно 3
 Short home events joining their week ·	Короткі домашні події, що приєднаються до свого тижня ·
-Chosen covers resting ·	Вибрані обкладинки, що зачекають ·
+Short home events that stay as they are ·	Короткі домашні події, що лишаються як є ·
+Chosen covers set aside ·	Відкладені вибрані обкладинки ·
 When more than one chosen cover lands in one week, the newest stays and the others return on Undo.	Коли до одного тижня потрапляє кілька вибраних обкладинок, лишається найновіша, а інші повернуться після скасування.
  — spans two weeks across a stack or similar-photo group, so it stays as it is.	 — охоплює два тижні через стос або групу схожих фото, тому лишається як є.
  — has no location data and has stacks, similar photos or a chosen cover, so it stays as it is.	 — не має даних про місце й містить стоси, схожі фото або вибрану обкладинку, тому лишається як є.
  — was edited by hand, so it stays as it is.	 — змінено вручну, тому лишається як є.
-Short home events can join their week	Короткі домашні події можуть приєднатися до свого тижня
-Automatic everyday home events with stacks, similar photos or a chosen cover can now join their week. Preview the changes in Homes and trips first; nothing moves until you apply them.	Автоматичні буденні домашні події зі стосами, схожими фото або вибраною обкладинкою тепер можуть приєднатися до свого тижня. Спочатку перегляньте зміни в розділі «Доми та поїздки» — нічого не переміститься, доки ви їх не застосуєте.
+Home days can be put together by week	Домашні дні можна зібрати в тижні
+The album can now join short home events into weeks, also those with stacks, similar photos or a chosen cover. Look at the preview first. Nothing moves until you apply it.	Тепер альбом може збирати короткі домашні події в тижні, також ті, де є стоси, схожі фото чи вибрана обкладинка. Спершу перегляньте зміни. Без вашого підтвердження нічого не переміститься.
 Open Homes and trips	Відкрити «Доми та поїздки»
 Dismiss	Приховати
 Dismissed short home events offer	Пропозицію щодо коротких домашніх подій приховано
