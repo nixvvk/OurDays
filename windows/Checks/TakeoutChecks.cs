@@ -320,7 +320,7 @@ static class TakeoutChecks
 
         var vidState = new StateStore(Path.Combine(parentRoot, "w2-bad-video-state"));
         var vidUtc = TimeZoneInfo.Utc;
-        var vidToday = new DateOnly(2025, 2, 10);
+        const string vidToday = "2025-02-10";
         string vidSrcKey = LastImport.SourceKey("google-takeout", badVidLib.Root);
         var priorDays = new Dictionary<string, ImportDays> { [vidSrcKey] = new("2025-01-20", "2025-01-20") };
         vidState.Save(new SavedAlbumState(2, vidAlbum.Address.AbsoluteUri, "google-takeout", badVidLib.Root, vidUtc.Id,
