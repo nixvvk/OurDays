@@ -24,7 +24,7 @@ public partial class MainWindow : Window
     private Selection? selection;
     private SavedAlbumState? pendingResume;
     private int step;
-    private bool finished, rulesChanged, syncingStartDate, syncingSender, syncingScans, syncingArchived, syncingUnlabelled, handedOffDuringSend;
+    private bool finished, rulesChanged, syncingStartDate, syncingSender, syncingScans, syncingArchived, syncingUnlabelled, handedOffDuringSend, anythingArrivedInSend;
     private Uri? activeAlbumAddress;
     private ExactCompareResult? exactCompare;
     private string? exactAdminCookie;
@@ -180,10 +180,16 @@ public partial class MainWindow : Window
                 && (exactCompare.Summary.LinksOnly > 0 || exactCompare.Summary.NamesToAdd > 0);
             ApplyExactButton.Visibility = canApply ? Visibility.Visible : Visibility.Collapsed;
             ApplyExactButton.Content = TextForPreview("Apply links and names", "Застосувати зв’язки й імена");
+            bool plainHttp = review.Album.Address.Scheme == "http";
+            ExactHttpWarning.Text = Strings.T(
+                "This password goes through the home network without encryption.",
+                "Цей пароль передається домашньою мережею без шифрування.");
+            ExactHttpWarning.Visibility = plainHttp ? Visibility.Visible : Visibility.Collapsed;
         }
         else
         {
             ExactPanel.Visibility = Visibility.Collapsed;
+            ExactHttpWarning.Visibility = Visibility.Collapsed;
             ApplyExactButton.Visibility = Visibility.Collapsed;
         }
     }
@@ -391,6 +397,7 @@ public partial class MainWindow : Window
                 break;
         }
         ShowDemo();
+        UpdateSidebarFooter();
     }
 
     private static bool NeedsIncompleteArchiveOptIn(Library? lib) => lib is { IncompleteTakeout: true };
@@ -648,6 +655,7 @@ public partial class MainWindow : Window
             }
             else
             {
+                anythingArrivedInSend = false;
                 var preMatched = exactMatchedIds;
                 var disputed = exactDisputedIds;
                 int disputedCount = disputed?.Count ?? 0;
@@ -709,7 +717,7 @@ public partial class MainWindow : Window
             }
             if (RefusalFromError(ex) is { } refusedKind)
             {
-                ShowNotSent(refusedKind, midSend: step == 4);
+                ShowNotSent(refusedKind, midSend: step == 4 && anythingArrivedInSend);
                 return;
             }
             Feedback.Text = ex switch
@@ -1229,6 +1237,10 @@ public partial class MainWindow : Window
         }
         CreateMemberPanel.Visibility = Visibility.Visible;
         CreateMemberExpander.IsExpanded = selection.Album.Info.Members.Length == 0;
+        CreateMemberHttpWarning.Text = Strings.T(
+            "This password goes through the home network without encryption.",
+            "Цей пароль передається домашньою мережею без шифрування.");
+        CreateMemberHttpWarning.Visibility = selection.Album.Address.Scheme == "http" ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void CreateMemberClick(object sender, RoutedEventArgs e)

@@ -289,7 +289,33 @@ internal static partial class DesktopUiCheck
                     && rConn.Steps.Contains("nameless-dialog-verified")
                     && rConn.Steps.Contains("nameless-opt-out-verified"),
                     $"P4 run 9 (connect-ui {(uk ? "uk" : "en")}) failed: {rConn.Error}");
+
+                // End-to-end mid-send connection ended -> new code -> resume without duplicates + HTTP password warning.
+                string[] midArgs = uk
+                    ? ["--verify-ui", "--url", peopleAlbum.Url, "--folder", photoFolder, "--state-dir", Path.Combine(parentRoot, "p4-state-mid-uk"), "--mode", "connect-mid-send", "--uk"]
+                    : ["--verify-ui", "--url", peopleAlbum.Url, "--folder", photoFolder, "--state-dir", Path.Combine(parentRoot, "p4-state-mid-en"), "--mode", "connect-mid-send"];
+                var rMid = RunDesktop(exePath, midArgs, Path.Combine(parentRoot, $"p4-result-mid-{(uk ? "uk" : "en")}.json"));
+                Assert(rMid.Ok
+                    && rMid.Steps.Contains("http-password-warning-verified")
+                    && rMid.Steps.Contains("before-first-nothing-sent")
+                    && rMid.Steps.Contains("mid-send-stopped")
+                    && rMid.Steps.Contains("mid-send-resumed-no-dups"),
+                    $"P4 run 9b (connect-mid-send {(uk ? "uk" : "en")}) failed: {rMid.Error}");
             }
+
+            // "No, another library" across a real app restart (two OurDays.exe processes sharing one state dir & DPAPI key store).
+            string noLibState = Path.Combine(parentRoot, "p4-state-no-lib");
+            var rNoLib1 = RunDesktop(exePath,
+                ["--verify-ui", "--url", peopleAlbum.Url, "--folder", photoFolder, "--state-dir", noLibState, "--mode", "connect-no-library-1"],
+                Path.Combine(parentRoot, "p4-result-no-lib-1.json"));
+            Assert(rNoLib1.Ok && rNoLib1.Steps.Contains("same-library-no-saved"),
+                $"P4 run 9c (connect-no-library-1) failed: {rNoLib1.Error}");
+
+            var rNoLib2 = RunDesktop(exePath,
+                ["--verify-ui", "--url", peopleAlbum.Url, "--folder", photoFolder, "--state-dir", noLibState, "--mode", "connect-no-library-2"],
+                Path.Combine(parentRoot, "p4-result-no-lib-2.json"));
+            Assert(rNoLib2.Ok && rNoLib2.Steps.Contains("same-library-no-persisted"),
+                $"P4 run 9d (connect-no-library-2 after restart) failed: {rNoLib2.Error}");
         }
     }
 

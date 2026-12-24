@@ -4,13 +4,15 @@
         FontFamily="Segoe UI" FontSize="15" Foreground="{DynamicResource Pine}" UseLayoutRounding="True">
     <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="188"/><ColumnDefinition/></Grid.ColumnDefinitions>
-        <DockPanel Background="{DynamicResource SidebarBg}" TextElement.Foreground="{DynamicResource SidebarFg}">
-            <TextBlock DockPanel.Dock="Top" Margin="24,28,8,44" FontFamily="Cambria" FontSize="30" FontWeight="Bold">Our Days</TextBlock>
-            <StackPanel DockPanel.Dock="Bottom" Margin="22,20">
+        <DockPanel x:Name="Sidebar" Background="{DynamicResource SidebarBg}" TextElement.Foreground="{DynamicResource SidebarFg}" SizeChanged="SidebarSizeChanged">
+            <TextBlock x:Name="SidebarBrand" DockPanel.Dock="Top" Margin="24,28,8,44" FontFamily="Cambria" FontSize="30" FontWeight="Bold">Our Days</TextBlock>
+            <StackPanel x:Name="SidebarFooter" DockPanel.Dock="Bottom" Margin="22,20">
                 <TextBlock x:Name="SidebarTitle" FontWeight="SemiBold">Private review</TextBlock>
                 <TextBlock x:Name="SidebarNote" Foreground="{DynamicResource SidebarNoteFg}" Margin="0,7,0,0" FontSize="14">Photos stay on this PC until you choose Send.</TextBlock>
             </StackPanel>
-            <StackPanel x:Name="Steps"/>
+            <ScrollViewer x:Name="StepsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="Steps" SizeChanged="SidebarSizeChanged"/>
+            </ScrollViewer>
         </DockPanel>
         <DockPanel Grid.Column="1" Margin="30,22,25,18">
             <StackPanel DockPanel.Dock="Top">
@@ -221,6 +223,7 @@
                                         <PasswordBox x:Name="CreateMemberPasswordBox" Width="165" Padding="8,6" Margin="0,0,8,4" AutomationProperties.Name="Administrator password" ToolTip="Administrator password"/>
                                         <Button x:Name="CreateMemberButton" Style="{StaticResource Primary}" Content="Add member" Click="CreateMemberClick" Margin="0,0,0,4"/>
                                     </WrapPanel>
+                                    <TextBlock x:Name="CreateMemberHttpWarning" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource NoticeFg}" Visibility="Collapsed"/>
                                     <TextBlock x:Name="CreateMemberHint" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource Muted}" Text="Uses a one-time administrator sign-in over HTTPS and signs out before any photos are sent."/>
                                 </StackPanel>
                             </Expander>
@@ -318,6 +321,7 @@
                                         <PasswordBox x:Name="AdminPasswordBox" Width="170" Padding="8,6" Margin="0,0,8,4" AutomationProperties.Name="Administrator password"/>
                                         <Button x:Name="CheckExactButton" Click="CheckExactClick"/>
                                     </WrapPanel>
+                                    <TextBlock x:Name="ExactHttpWarning" FontSize="13" Margin="0,2,0,4" Foreground="{DynamicResource NoticeFg}" Visibility="Collapsed"/>
                                     <Button x:Name="ApplyExactButton" Style="{StaticResource Primary}" HorizontalAlignment="Left" Margin="0,4,0,0" Click="ApplyExactClick" Visibility="Collapsed"/>
                                 </StackPanel>
                             </StackPanel>

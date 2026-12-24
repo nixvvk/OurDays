@@ -488,7 +488,9 @@ public partial class MainWindow
             SetActiveClient(opened);
             if (library != null)
             {
-                ApplyConnectedDestination(target, remote, allowAlbumOverlap: !fromNotSent, targetStep: 2);
+                var matched = store.Load(target.Address, target.Info.AlbumId, target.Info.Generation);
+                ApplyConnectedDestination(target, remote, allowAlbumOverlap: !fromNotSent,
+                    targetStep: matched?.HasUnfinishedWork == true ? 4 : 2);
             }
             else
             {
@@ -576,7 +578,11 @@ public partial class MainWindow
             var (opened, target, remote) = await OpenOrConnectAlbumAsync(addressText, null, stop);
             SetActiveClient(opened);
             if (library != null)
-                ApplyConnectedDestination(target, remote, allowAlbumOverlap: false, targetStep: 2);
+            {
+                var matched = store.Load(target.Address, target.Info.AlbumId, target.Info.Generation);
+                ApplyConnectedDestination(target, remote, allowAlbumOverlap: false,
+                    targetStep: matched?.HasUnfinishedWork == true ? 4 : 2);
+            }
             else
                 ShowStep(0);
             Feedback.Text = "";
@@ -738,5 +744,22 @@ public partial class MainWindow
     {
         var dialog = CreateConfirmNamelessDialog(problem, out _, out _);
         return dialog.ShowDialog() == true;
+    }
+
+    private void SidebarSizeChanged(object sender, SizeChangedEventArgs e) => UpdateSidebarFooter();
+
+    internal void UpdateSidebarFooter()
+    {
+        if (Sidebar.ActualHeight <= 0 || Sidebar.ActualWidth <= 0) return;
+        double availW = Math.Max(0, Sidebar.ActualWidth);
+        SidebarBrand.Measure(new Size(availW, double.PositiveInfinity));
+        Steps.Measure(new Size(availW, double.PositiveInfinity));
+        double noteW = Math.Max(0, availW - 44);
+        SidebarTitle.Measure(new Size(noteW, double.PositiveInfinity));
+        SidebarNote.Measure(new Size(noteW, double.PositiveInfinity));
+        double footerH = SidebarTitle.DesiredSize.Height + SidebarNote.DesiredSize.Height + 48;
+        double needed = SidebarBrand.DesiredSize.Height + Steps.DesiredSize.Height + footerH;
+        var want = needed <= Sidebar.ActualHeight ? Visibility.Visible : Visibility.Collapsed;
+        if (SidebarFooter.Visibility != want) SidebarFooter.Visibility = want;
     }
 }
