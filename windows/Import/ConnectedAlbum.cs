@@ -364,18 +364,31 @@ public sealed partial class AlbumClient
         byte[] secret = ConnectCode.Secret(code, info.AlbumId, mark);
         try
         {
-            var kept = keys.Held(info.AlbumId);
+            AlbumKey? kept = null;
+            bool unreadableSelf = false;
+            try
+            {
+                kept = keys.Read(info.AlbumId);
+            }
+            catch (ConnectProblem ex) when (ex.Kind == ConnectProblemKind.KeyStore)
+            {
+                unreadableSelf = true;
+            }
+
             Hidden trialKey = ConnectCode.MakeKey();
-            if (kept.Trial is { } before
+            if (kept?.Trial is { } before
                 && string.Equals(ConnectCode.AppProof(secret, ConnectCode.KeyHash(before.Key.Text)), before.Proof.Text, StringComparison.Ordinal))
             {
                 trialKey = before.Key;
             }
             string hash = ConnectCode.KeyHash(trialKey.Text);
             string appProof = ConnectCode.AppProof(secret, hash);
-            kept = kept with { Trial = new AlbumTrial(trialKey, new Hidden(appProof)) };
-            // Save Trial BEFORE sending so a lost answer, timeout, or transient error retries with the same keyHash.
-            keys.Write(info.AlbumId, kept);
+            if (!unreadableSelf)
+            {
+                kept = (kept ?? new AlbumKey()) with { Trial = new AlbumTrial(trialKey, new Hidden(appProof)) };
+                // Save Trial BEFORE sending so a lost answer, timeout, or transient error retries with the same keyHash.
+                keys.Write(info.AlbumId, kept);
+            }
 
             var trust = way.EncryptedPort ? new CertTrust(TrustKind.Only, mark) : new CertTrust(TrustKind.System);
             var (wire, owned) = ResolveWire(trust, testWire);
@@ -413,9 +426,12 @@ public sealed partial class AlbumClient
             if (reply.Status == HttpStatusCode.TooManyRequests)
                 throw new ConnectProblem(ConnectProblemKind.TooMany);
 
-            // Any final answer retires this trial key.
-            kept = kept with { Trial = null };
-            keys.Write(info.AlbumId, kept.Decides ? kept : null);
+            // Any final answer retires this trial key. Leave an unreadable file untouched until the album proves the code.
+            if (!unreadableSelf && kept != null)
+            {
+                kept = kept with { Trial = null };
+                keys.Write(info.AlbumId, kept.Decides ? kept : null);
+            }
 
             if (reply.Status is not (HttpStatusCode.OK or HttpStatusCode.Created))
             {
@@ -438,9 +454,21 @@ public sealed partial class AlbumClient
                 || !ConnectCode.IsAlbumProof(answer.Proof, secret, hash, answer.Connection, answer.Member))
                 throw new ConnectProblem(ConnectProblemKind.OtherAlbum);
 
+            IReadOnlyList<string> priorPlaces = kept?.Places ?? [];
+            if (unreadableSelf)
+            {
+                try
+                {
+                    if (keys.Addresses().TryGetValue(info.AlbumId, out var existing))
+                        priorPlaces = existing;
+                }
+                catch (ConnectProblem ex) when (ex.Kind == ConnectProblemKind.KeyStore)
+                {
+                }
+            }
             var connection = new AlbumConnection(trialKey, mark, answer.Connection, answer.Member);
             string place = AlbumKeysExtensions.Place(url);
-            string[] places = [.. kept.Places.Where(p => !string.Equals(p, place, StringComparison.Ordinal)).TakeLast(7), place];
+            string[] places = [.. priorPlaces.Where(p => !string.Equals(p, place, StringComparison.Ordinal)).TakeLast(7), place];
             keys.Write(info.AlbumId, new AlbumKey(Connection: connection, Addresses: places));
             keys.Forget(url, exceptAlbumId: info.AlbumId);
 

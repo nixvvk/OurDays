@@ -46,7 +46,7 @@ static class ImportConnectChecks
         CheckCodeParsingAndHidden();
         CheckSafeWay();
         await CheckConnectAndErrors();
-        CheckDpapiStore(parentRoot);
+        await CheckDpapiStore(parentRoot);
     }
 
     private static void CheckFixture()
@@ -293,47 +293,153 @@ static class ImportConnectChecks
         Check(ReferenceEquals(plainAgain, plain) && plainDest.Info.AlbumId == albumId, "plain mode restored after opt-out");
     }
 
-    private static void CheckDpapiStore(string parentRoot)
+    private static async Task CheckDpapiStore(string parentRoot)
     {
         if (!OperatingSystem.IsWindows()) return;
         string dir = Path.Combine(parentRoot, "dpapi-keys");
         var store = new DpapiAlbumKeys(dir);
-        const string albumId = "0123456789abcdef0123456789abcdef";
+        const string albumA = "0123456789abcdef0123456789abcdef";
+        const string albumB = "fedcba9876543210fedcba9876543210";
+        const string albumC = "11223344556677889900aabbccddeeff";
         const string rawSecret = "aW52ZW50ZWQga2V5IG9uZS4uLi4uLi4uLi4uLi4uLi4";
         const string fp = "43a6c6a699b894264a75b91482de8f15e180c8308b3a2e0e97c1a0b801f328f3";
-        var entry = new AlbumKey(
-            Connection: new AlbumConnection(new Hidden(rawSecret), fp, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "anna"),
-            Addresses: [$"http://{LanHost}:8767"]);
+        const string connId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const string code = "123456789012";
+        string placeA = $"http://{LanHost}:8767";
+        string placeB = $"http://{LanHost}:8768";
+        string placeC = $"http://{LanHost}:8769";
+        var entryA = new AlbumKey(
+            Connection: new AlbumConnection(new Hidden(rawSecret), fp, connId, "anna"),
+            Addresses: [placeA]);
+        var entryB = new AlbumKey(
+            Connection: new AlbumConnection(new Hidden("b3RoZXIga2V5IGZvciBhbGJ1bSBCLi4uLi4uLi4uLg"), fp, connId, "anna"),
+            Addresses: [placeB]);
 
-        store.Write(albumId, entry);
-        var loaded = store.Read(albumId);
-        Check(loaded != null && loaded.Connection == entry.Connection && loaded.Places.SequenceEqual(entry.Places),
+        store.Write(albumA, entryA);
+        var loaded = store.Read(albumA);
+        Check(loaded != null && loaded.Connection == entryA.Connection && loaded.Places.SequenceEqual(entryA.Places),
             "DPAPI round-trip mismatch");
 
-        // Verify raw files on disk never contain the plaintext key or fingerprint.
+        // Single file per album, no separate index, and raw file on disk never contains the plaintext key or fingerprint.
         string[] files = Directory.GetFiles(dir);
-        Check(files.Any(f => f.EndsWith(".dpapi", StringComparison.OrdinalIgnoreCase)), "expected .dpapi blob");
-        foreach (string file in files)
+        Check(files.Length == 1 && Path.GetFileName(files[0]).StartsWith("key-", StringComparison.OrdinalIgnoreCase)
+            && files[0].EndsWith(".json", StringComparison.OrdinalIgnoreCase), "expected single key-*.json file");
+        Check(!File.Exists(Path.Combine(dir, "addresses.json")), "no separate addresses.json index");
+        string fileA = files[0];
+        string asText = File.ReadAllText(fileA, Encoding.UTF8);
+        Check(!asText.Contains(rawSecret, StringComparison.Ordinal), "plaintext key found in key file");
+        Check(!asText.Contains(fp, StringComparison.Ordinal), "plaintext fingerprint found in key file");
+        Check(asText.Contains(albumA, StringComparison.Ordinal) && asText.Contains(placeA, StringComparison.Ordinal),
+            "open part must hold albumId and addresses");
+
+        // 1) A write that fails leaves the old file whole and leaves no temporary file behind.
+        var replacementA = entryA with { Addresses = [placeA, $"http://{LanHost}:8770"] };
+        using (new FileStream(fileA, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            string asText = Encoding.Latin1.GetString(File.ReadAllBytes(file));
-            Check(!asText.Contains(rawSecret, StringComparison.Ordinal), $"plaintext key found in {Path.GetFileName(file)}");
-            Check(!asText.Contains(fp, StringComparison.Ordinal), $"plaintext fingerprint found in {Path.GetFileName(file)}");
+            bool writeFailed = false;
+            try { store.Write(albumA, replacementA); }
+            catch (ConnectProblem ex) when (ex.Kind == ConnectProblemKind.KeyStore) { writeFailed = true; }
+            Check(writeFailed, "locked target must fail write with KeyStore");
         }
+        var stillWhole = store.Read(albumA);
+        Check(stillWhole != null && stillWhole.Connection == entryA.Connection && stillWhole.Places.SequenceEqual(entryA.Places),
+            "failed write must leave old file whole");
+        Check(Directory.GetFiles(dir).Length == 1, "failed write must not leave temp files");
 
-        // Damaged DPAPI blob throws KeyStore (never silently returns null / falls back to plain HTTP).
-        string blobFile = files.Single(f => f.EndsWith(".dpapi", StringComparison.OrdinalIgnoreCase));
-        byte[] bytes = File.ReadAllBytes(blobFile);
-        bytes[^1] ^= 0xFF;
-        File.WriteAllBytes(blobFile, bytes);
-
+        // 2) Damaged DPAPI secret inside intact JSON: Read fails, Addresses still works, Held recovers preserving addresses.
+        using (var doc = JsonDocument.Parse(File.ReadAllBytes(fileA)))
+        {
+            string badEnvelope = JsonSerializer.Serialize(new
+            {
+                albumId = doc.RootElement.GetProperty("albumId").GetString(),
+                addresses = new[] { placeA },
+                secret = Convert.ToBase64String(new byte[64])
+            }, Json);
+            File.WriteAllText(fileA, badEnvelope, Encoding.UTF8);
+        }
         bool threwKeyStore = false;
-        try { store.Read(albumId); }
+        try { store.Read(albumA); }
         catch (ConnectProblem ex) when (ex.Kind == ConnectProblemKind.KeyStore) { threwKeyStore = true; }
-        Check(threwKeyStore, "corrupted DPAPI blob must throw ConnectProblem.KeyStore");
+        Check(threwKeyStore, "corrupted DPAPI secret must throw ConnectProblem.KeyStore");
+        Check(store.ConnectedAt(new Uri(placeA + "/")).SequenceEqual([albumA]), "open addresses survived damaged secret");
+        var recovered = store.Held(albumA);
+        Check(recovered.Ended == true && recovered.Places.Contains(placeA), "Held recovered damaged secret");
 
-        // Addresses index still works without opening the damaged blob, and Held() recovers for a new code.
-        Check(store.ConnectedAt(new Uri($"http://{LanHost}:8767/")).SequenceEqual([albumId]), "addresses index survived damaged blob");
-        var recovered = store.Held(albumId);
-        Check(recovered.Ended == true && recovered.Places.Contains($"http://{LanHost}:8767"), "Held recovered damaged blob");
+        // Helper clients for album A (code-capable) and album C (plain).
+        var members = new[] { new Member("anna", "Anna", [], "person") };
+        var infoA = new AlbumInfo(2, "Album A", members, AlbumId: albumA, Generation: 3, People: 1, Secure: new SecurePort(8780));
+        var infoC = new AlbumInfo(2, "Album C", members, AlbumId: albumC, Generation: 1);
+        var limits = new Limits(true, true, true, 50_000_000, 50, ["JPEG"]);
+        byte[] secretA = ConnectCode.Secret(code, albumA, fp);
+
+        using var plainA = new AlbumClient(new PlainStub(req =>
+            req.RequestUri!.AbsolutePath == "/api/import/info" ? JsonHttp(infoA) : JsonHttp(limits)));
+        using var plainC = new AlbumClient(new PlainStub(req =>
+            req.RequestUri!.AbsolutePath == "/api/import/info" ? JsonHttp(infoC) : JsonHttp(limits)));
+
+        Func<CertTrust, AlbumWire> wrongCodeWire = _ => (req, _) =>
+            Task.FromResult(req.RequestUri!.AbsolutePath == "/api/import/info"
+                ? JsonWire(infoA, HttpStatusCode.OK, fp)
+                : JsonWire(new { code = "code", error = "bad" }, HttpStatusCode.Forbidden));
+
+        Func<CertTrust, AlbumWire> provenCodeWire = _ => async (req, _) =>
+        {
+            if (req.RequestUri!.AbsolutePath == "/api/import/info")
+                return JsonWire(infoA, HttpStatusCode.OK, fp);
+            using var body = JsonDocument.Parse(await req.Content!.ReadAsStringAsync());
+            string hash = body.RootElement.GetProperty("keyHash").GetString()!;
+            string albumProof = ConnectCode.Hex(System.Security.Cryptography.HMACSHA256.HashData(
+                secretA, Encoding.UTF8.GetBytes($"album\n{hash}\n{connId}\nanna")));
+            return JsonWire(new { connection = connId, member = "anna", proof = albumProof }, HttpStatusCode.Created);
+        };
+
+        // 3) Damaged file of album B stops plain sending; wrong code for album A does NOT repair it; proven code for album A DOES.
+        store.Write(albumA, null);
+        store.Write(albumB, entryB);
+        string fileB = Directory.GetFiles(dir, "key-*.json").Single();
+        File.WriteAllText(fileB, "{damaged", Encoding.UTF8);
+
+        bool addrFailed = false;
+        try { store.Addresses(); }
+        catch (ConnectProblem ex) when (ex.Kind == ConnectProblemKind.KeyStore) { addrFailed = true; }
+        Check(addrFailed, "damaged file of album B must make Addresses throw KeyStore");
+        Check(await ExpectConnectProblem(() => plainA.OpenConnected(placeA + "/", store), "plain stopped by damaged B")
+            == ConnectProblemKind.KeyStore, "damaged file of album B must stop plain sending");
+
+        // Wrong code for album A fails and leaves album B's damaged file intact.
+        Check(await ExpectConnectProblem(() => plainA.ConnectWithCode(placeA + "/", code, "PC", store, default, wrongCodeWire),
+            "wrong code with damaged B") == ConnectProblemKind.Code, "wrong code returns Code");
+        Check(File.Exists(fileB), "wrong code must not remove unreadable file of album B");
+        Check(await ExpectConnectProblem(() => plainA.OpenConnected(placeA + "/", store), "still stopped after wrong code")
+            == ConnectProblemKind.KeyStore, "plain sending must stay stopped after wrong code");
+
+        // Proven code for album A repairs it by removing the unreadable file of album B.
+        var (connectedA, _) = await plainA.ConnectWithCode(placeA + "/", code, "PC", store, default, provenCodeWire);
+        connectedA.Dispose();
+        Check(!File.Exists(fileB), "proven code for album A must remove unreadable file of album B");
+        Check(store.Addresses().ContainsKey(albumA) && store.Read(albumA)?.Connection != null,
+            "album A saved and Addresses working after proven code");
+
+        // 4) Damaged file of album A itself: wrong code does NOT repair it; proven code DOES.
+        File.WriteAllText(fileA, "{damaged-self", Encoding.UTF8);
+        Check(await ExpectConnectProblem(() => plainA.ConnectWithCode(placeA + "/", code, "PC", store, default, wrongCodeWire),
+            "wrong code with damaged self") == ConnectProblemKind.Code, "wrong code on damaged self returns Code");
+        Check(await ExpectConnectProblem(() => plainC.OpenConnected(placeC + "/", store), "plain still stopped by damaged self")
+            == ConnectProblemKind.KeyStore, "wrong code must not repair album A's own damaged file");
+        var (repairedA, _) = await plainA.ConnectWithCode(placeA + "/", code, "PC", store, default, provenCodeWire);
+        repairedA.Dispose();
+        Check(store.Addresses().ContainsKey(albumA) && store.Read(albumA)?.Connection != null,
+            "proven code must repair album A's own damaged file");
+
+        // 5) "Send without a name" repairs a damaged file of album B too.
+        store.Write(albumB, entryB);
+        File.WriteAllText(fileB, "{damaged-again", Encoding.UTF8);
+        Check(await ExpectConnectProblem(() => plainC.OpenConnected(placeC + "/", store), "plain C stopped by damaged B")
+            == ConnectProblemKind.KeyStore, "damaged file of album B must stop plain C");
+        AlbumClient.SendWithoutName(new Uri(placeC + "/"), infoC, store);
+        Check(!File.Exists(fileB), "SendWithoutName must remove unreadable file of album B");
+        var (plainAgain, plainDest) = await plainC.OpenConnected(placeC + "/", store);
+        Check(ReferenceEquals(plainAgain, plainC) && plainDest.Info.AlbumId == albumC,
+            "plain sending must work again after SendWithoutName");
     }
 }
