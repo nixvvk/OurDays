@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-24 — The proxy check no longer collides with GitHub's own program
+
+- `check-proxy-and-headless.py` lets nginx and Caddy listen only at its own test address. Before, the check failed when GitHub's machine used port 443 at another address. The documented examples have not changed.
+
 ## 2026-12-24 — A computer can be connected to a person of the album (first parts, not visible yet)
 
 - **Why:** in Preview 6 the album will know who sends the photos and up to which day a library is complete. For that a computer needs a code and a key, and they must not travel over plain HTTP.
