@@ -3,7 +3,7 @@ title: Windows import app
 summary: What the Windows app "Our Days" reads from a Google Takeout export or a photo folder, what it sends to the album, what it keeps on the PC, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Rules.cs, windows/Desktop/Videos.cs, windows/Desktop/VideoAppList.cs, windows/Import/VideoApps.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Import/ZipArchivePool.cs, windows/Import/Movie.cs, windows/Import/VideoChoice.cs, windows/Import/VideoImport.cs, windows/Import/OtherVideos.cs, windows/Import/VideoState.cs, windows/Checks/Program.cs, windows/Checks/VideoChecks.cs, windows/Checks/VideoChoiceChecks.cs, windows/Checks/VideoServiceCheck.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, windows/store_pictures.py, album/IMPORT.md]
+sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Rules.cs, windows/Desktop/Videos.cs, windows/Desktop/VideoAppList.cs, windows/Import/VideoApps.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ConnectCode.cs, windows/Import/AlbumKeys.cs, windows/Import/ConnectedAlbum.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Import/ZipArchivePool.cs, windows/Import/Movie.cs, windows/Import/VideoChoice.cs, windows/Import/VideoImport.cs, windows/Import/OtherVideos.cs, windows/Import/VideoState.cs, windows/Checks/Program.cs, windows/Checks/VideoChecks.cs, windows/Checks/VideoChoiceChecks.cs, windows/Checks/VideoServiceCheck.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, windows/store_pictures.py, album/IMPORT.md]
 verified: bdb664e
 ---
 
@@ -165,6 +165,15 @@ Address rules (`AlbumClient.Origin`): `https` with any host, or `http` only for 
 - `%LOCALAPPDATA%\OurDays\import.key`: 32 random bytes created on the first album comparison or send, restricted to the current Windows user. It feeds the library ID and the photo IDs. If the key is lost or the folder path changes, the album sees a different library and the photos are sent again.
 - `%LOCALAPPDATA%\OurDays\album-<hash>.json`: one JSON file per album address (atomic write via temporary file with `WriteThrough` flush + move, restricted to the current Windows user). It holds the saved source type, folder path, label rules, manual photo choices, what to import, previously seen file paths (so newly added files in the same folder still follow your rules while earlier manual choices stay intact), Takeout time zone choices, any unfinished batch checkpoint (saved when a batch begins and cleared when it ends), and earlier per-photo receipts. It holds no photo bytes or passwords.
 
+### Connect with a code (hidden)
+
+The engine can connect this PC to an album with the 12 digits of an administrator, by the same contract as the Mac app ([people of the album](../plans/preview-6-people-contract.md)). The window has no field for it yet, and without a key nothing changes.
+
+- The app looks at the certificate of the album's encrypted port, proves that it knows the code, and keeps the key only after the album has proved the same.
+- From then on everything except `GET /api/import/info` goes over the encrypted port, and only to that certificate. The app never goes back to plain HTTP by itself.
+- `%LOCALAPPDATA%\OurDays\keys\key-<hash>.json`: one file for each album. The album's ID and addresses are readable in it. The key and the certificate's fingerprint are protected by Windows for the current user (DPAPI).
+- If a key file cannot be read, nothing is sent. A new code that the album has proved, or the choice to send without a name, removes that file.
+
 ### Videos
 
 The engine finds and sends videos by the rules of [album/IMPORT.md](../../album/IMPORT.md#videos).
@@ -266,6 +275,7 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | `windows/Import/OtherVideos.cs` | `OtherVideo`, `OtherFormats`: videos in a format that no album takes yet, only counted |
 | `windows/Import/VideoState.cs` | `StateStore.LoadVideos`, `SaveVideos` |
 | `windows/Import/StateStore.cs` | `StateStore` (`Load`, `LoadLatestPending`, `Save`, `ClearPending`), `SavedAlbumState`, `PendingBatch`, `ResumeReport`, `SendOutcome` |
+| `windows/Import/ConnectCode.cs`, `AlbumKeys.cs`, `ConnectedAlbum.cs` | Connect with a code, the protected key, and the encrypted way to the album (Preview 6, no window yet) |
 | `windows/Import/AlbumClient.cs` | `AlbumClient` (`Origin`, `Connect`, `Compare`, `Send`, `SendWithState`, `Upload`), `Summary` |
 | `windows/Desktop/MainWindow.xaml`, `MainWindow.xaml.cs` | The window, steps, `NextClick`, `ProfileKey` |
 | `windows/Desktop/Review.cs` | Label list, review cards, tagging, zones, thumbnails |
@@ -290,6 +300,6 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | `windows/Checks/VideoAppChecks.cs` | runs with `windows/Checks` | Videos by app: the names in `Fixtures/VideoApps.json` (the Mac app has the same table), the counts, the remembered choice, and what is sent |
 | `windows/Checks/VideoChoiceChecks.cs` | runs with `windows/Checks` | "What to import": rules and labels, ten minutes, preview, photos before videos, going on after a stop. `DesktopUiCheck.cs` walks the real window through it on Windows |
 | `windows/Checks/DemoUiCheck.cs` | runs with `windows/Checks`, on Windows only | The demo with both sources in English and Ukrainian, beside a saved import: no request, no connection to the album, no new or changed file in the settings folders |
-| `windows/check_service.py` | `python3 windows/check_service.py` | Both sources against a disposable real album on loopback: photos (originals, dates, tags, repeat) and Google Takeout videos with real FFmpeg (included event placement, kept-out veto, Videos to check, mid-video stop/resume, and repeat sending nothing); runs in the `windows` job of `.github/workflows/importers.yml` |
+| `windows/check_service.py` | `python3 windows/check_service.py` | Both sources against a disposable real album on loopback: photos (originals, dates, tags, repeat) and Google Takeout videos with real FFmpeg (included event placement, kept-out veto, Videos to check, mid-video stop/resume, and repeat sending nothing), and a PC with a code: encrypted port, protected key, closed port, another certificate, a removed PC; runs in the `windows` job of `.github/workflows/importers.yml` |
 | `windows/check_ui.py` | `python windows/check_ui.py` (on Windows) | Real WPF desktop window end-to-end against a disposable real album service: all 5 steps, mid-import window close, Resume import, final counts/people, and repeat run sending nothing again |
 | `album/test_import.py` | `python3 -m unittest test_import` in `album/` | The album side of each request |
