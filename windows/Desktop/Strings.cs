@@ -120,6 +120,14 @@ internal static class Strings
             _ when message.StartsWith("The album needs attention. Check Imports in the admin activity log before sending again.", StringComparison.Ordinal) =>
                 "Потрібна увага адміністратора. Перевірте імпорти в журналі дій перед повторним надсиланням."
                 + message["The album needs attention. Check Imports in the admin activity log before sending again.".Length..],
+            "The album’s HTTPS certificate could not be verified." =>
+                "Не вдалося перевірити HTTPS-сертифікат альбому.",
+            "Connection to the album was lost. Check the network and try the code again." =>
+                "З’єднання з альбомом перервалося. Перевірте мережу й спробуйте ввести код ще раз.",
+            "The album did not finish checking the code. Try the code again." =>
+                "Альбом не встиг перевірити код. Спробуйте ввести код ще раз.",
+            "The album changed while connecting. Try again." =>
+                "Альбом змінився під час під’єднання. Спробуйте ще раз.",
             _ => message
         };
     }
@@ -156,6 +164,14 @@ internal static class Strings
             "Computing local photo checksums…" => "Обчислюємо локальні контрольні суми фото…",
             "Comparing checksums with the album…" => "Порівнюємо контрольні суми з альбомом…",
             "Adding family members to the album…" => "Додаємо членів сім’ї в альбом…",
+            "The album’s HTTPS certificate could not be verified." =>
+                "Не вдалося перевірити HTTPS-сертифікат альбому.",
+            "Connection to the album was lost. Check the network and try the code again." =>
+                "З’єднання з альбомом перервалося. Перевірте мережу й спробуйте ввести код ще раз.",
+            "The album did not finish checking the code. Try the code again." =>
+                "Альбом не встиг перевірити код. Спробуйте ввести код ще раз.",
+            "The album changed while connecting. Try again." =>
+                "Альбом змінився під час під’єднання. Спробуйте ще раз.",
             _ => message
         };
     }
@@ -206,7 +222,7 @@ internal static class Strings
         w.MinimumOneItem.Content = "Принаймні одна";
         w.MinimumTwoItem.Content = "Принаймні дві";
         w.IncludeUnlabelledCheck.Content = "Додати фото без імен";
-        w.UnlabelledHint.Text = "Альбом перевірить ці фото приватно. Підтверджене ім’я або перевірений збіг обличчя додасть їх до альбому; решта чекатимуть у розділі сортування.";
+        w.UnlabelledHint.Text = "Альбом перевірить ці фото приватно. Підтверджене ім’я або перевірений збіг обличчя додасть їх до альбому; решта чекатимуть у розділі «Розібрати імпорт».";
         w.CreateMemberExpander.Header = "Додати члена сім’ї або улюбленця в альбом";
         w.GroupFamilyItem.Content = "Сім’я";
         w.GroupRelativesItem.Content = "Родичі";

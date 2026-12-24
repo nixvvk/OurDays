@@ -59,7 +59,8 @@ public partial class MainWindow
         if (unfinished && WantsVideos) SetMedia(PhotosOnly);
         MediaPicker.IsEnabled = !unfinished;
         UpdateVideoNotes();
-        if (!unfinished && !mediaStarted && library is { VideoFiles: > 0 }) Dispatcher.BeginInvoke(StartMedia);
+        if (!unfinished && !mediaStarted && library is { VideoFiles: > 0 })
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, StartMedia);
     }
 
     // Once after connecting: the remembered choice, or both. A folder without videos needs no question and no second search.
@@ -260,6 +261,7 @@ public partial class MainWindow
             _ => Strings.T("The album is checking the videos…", "Альбом перевіряє відео…")
         };
         bool sending = p.Step is VideoStep.Sending or VideoStep.Waiting && p.Bytes > 0;
+        if (p.Step == VideoStep.Sending && p.Sent > 0) anythingArrivedInSend = true;
         VideoBar.Visibility = sending ? Visibility.Visible : Visibility.Collapsed;
         if (sending) VideoBar.Value = 100.0 * p.Sent / p.Bytes;
     }
@@ -278,7 +280,7 @@ public partial class MainWindow
             importRun = new ImportRun(VideosOnly || (videos && selection!.Count == 0) ? null : selection, videosToSend, ProfileKey(), store);
         }
         var videoProgress = new Progress<VideoProgress>(p => { if (active != null && !finished) ShowVideoProgress(p); });
-        try { return await importRun.Send(client, progress, videoProgress, runProgress, stop, preMatched, disputed); }
+        try { return await importRun.Send(client, progress, videoProgress, runProgress, stop, preMatched, disputed, onBytesUploaded: _ => anythingArrivedInSend = true); }
         catch (OperationCanceledException) when (videos && stop.IsCancellationRequested && !handedOffDuringSend)
         {
             throw new ImportProblem(Strings.T(
@@ -297,7 +299,7 @@ public partial class MainWindow
         };
         if (s.Waiting > 0)
             lines.Add(Strings.T("In the album, photos wait in Sort imports and videos below them, in “Videos to check”.",
-                "В альбомі фото чекають у розділі сортування, а відео нижче, у «Відео для перевірки»."));
+                "В альбомі фото чекають у розділі «Розібрати імпорт», а відео нижче, у «Відео для перевірки»."));
         if (sent.Skipped.Length > 0) lines.Add(SkippedReport.Format(sent.Skipped, IsUkrainian));
         if (sent.Stopped is { } stopped) lines.Add(Strings.TranslateProblem(stopped));
         return string.Join("\n", lines);
@@ -319,6 +321,11 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
+            if (RefusalFromError(ex) is { } refusedKind)
+            {
+                ShowNotSent(refusedKind, midSend: false);
+                return false;
+            }
             Feedback.Text = ex switch
             {
                 ImportProblem problem => Strings.TranslateProblem(problem.Message),

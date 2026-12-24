@@ -85,6 +85,33 @@ internal static partial class UiSelfCheck
                 return 0;
             }
 
+            if (mode == "connect-ui")
+            {
+                string plainUrl = Require(opts, "plain-url");
+                Check(IsLoopbackUrl(plainUrl), "plain-url must be a loopback address");
+                string? shotsDir = opts.GetValueOrDefault("shots-dir");
+                string connectDetails = await VerifyConnectUiAsync(window, url, plainUrl, shotsDir, steps);
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], connectDetails, null));
+                return 0;
+            }
+
+            if (mode == "connect-mid-send")
+            {
+                string midDetails = await VerifyConnectMidSendAsync(window, url, steps);
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], midDetails, null));
+                return 0;
+            }
+
+            if (mode is "connect-no-library-1" or "connect-no-library-2")
+            {
+                string noLibDetails = await VerifyConnectNoLibraryAsync(window, url, firstLaunch: mode == "connect-no-library-1", steps);
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], noLibDetails, null));
+                return 0;
+            }
+
             if (ukrainian)
                 Check(window.Heading.Text.Contains("Де ваші фото"), $"Expected Ukrainian heading on Step 0, got '{window.Heading.Text}'");
             else

@@ -42,7 +42,7 @@ public partial class MainWindow
         MinimumWarning.Text = !unnamed ? "" : selection!.AllowsUnlabelled
             ? Strings.T(
                 "The album applies “At least two” to photos without names after recognition. The rest wait in Sort imports.",
-                "Альбом застосує «Принаймні дві» до фото без імен після розпізнавання. Решта чекатимуть у розділі сортування.")
+                "Альбом застосує «Принаймні дві» до фото без імен після розпізнавання. Решта чекатимуть у розділі «Розібрати імпорт».")
             : Strings.T(
                 "This album can’t apply “At least two” to photos without names yet, so they won’t be sent.",
                 "Цей альбом поки не підтримує правило «Принаймні дві» для фото без імен, тому їх не буде надіслано.");

@@ -14,7 +14,8 @@ namespace OurDays.Desktop;
 
 public partial class MainWindow : Window
 {
-    private readonly AlbumClient client;
+    private readonly AlbumClient plainClient;
+    private AlbumClient client;
     private readonly StateStore store;
     private readonly string? stateDirectory;
     private readonly Func<string?>? pickFolder;
@@ -23,7 +24,7 @@ public partial class MainWindow : Window
     private Selection? selection;
     private SavedAlbumState? pendingResume;
     private int step;
-    private bool finished, rulesChanged, syncingStartDate, syncingSender, syncingScans, syncingArchived, syncingUnlabelled, handedOffDuringSend;
+    private bool finished, rulesChanged, syncingStartDate, syncingSender, syncingScans, syncingArchived, syncingUnlabelled, handedOffDuringSend, anythingArrivedInSend;
     private Uri? activeAlbumAddress;
     private ExactCompareResult? exactCompare;
     private string? exactAdminCookie;
@@ -36,16 +37,18 @@ public partial class MainWindow : Window
     internal MainWindow(string? stateDirectory, Func<string?>? pickFolder, Demo? demo = null)
     {
         this.demo = demo;
-        client = demo == null ? new AlbumClient() : new AlbumClient(demo.Network);
+        plainClient = demo == null ? new AlbumClient() : new AlbumClient(demo.Network);
+        client = plainClient;
         this.stateDirectory = stateDirectory;
         this.pickFolder = pickFolder;
         store = new StateStore(demo?.NoFolder ?? stateDirectory, ProtectUserOnly);
+        InitConnectKeys();
         InitializeComponent();
         Strings.ApplyStaticText(this);
         PrepareDemo();
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
-        Closed += (_, _) => { active?.Cancel(); client.Dispose(); };
+        Closed += (_, _) => { active?.Cancel(); DisposeConnectClient(); plainClient.Dispose(); };
         Filter.SelectionChanged += (_, _) => RefreshPhotos();
         ShowStep(0);
     }
@@ -97,7 +100,7 @@ public partial class MainWindow : Window
         try
         {
             var existing = store.Load(selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation);
-            store.Save(selection.ExportState(existing) with
+            store.Save(selection.ExportState(existing).WithSendsFor(client.ConnectedMember, selection.Album.Info) with
             {
                 Media = wantedMedia,
                 LeftOutApps = SavedApps,
@@ -123,7 +126,7 @@ public partial class MainWindow : Window
         if (exactAdminCookie is { } cookie && selection != null)
         {
             exactAdminCookie = null;
-            _ = client.SignOutAdmin(selection.Album.Address, cookie);
+            _ = plainClient.SignOutAdmin(selection.Album.Address, cookie);
         }
         else
         {
@@ -177,10 +180,16 @@ public partial class MainWindow : Window
                 && (exactCompare.Summary.LinksOnly > 0 || exactCompare.Summary.NamesToAdd > 0);
             ApplyExactButton.Visibility = canApply ? Visibility.Visible : Visibility.Collapsed;
             ApplyExactButton.Content = TextForPreview("Apply links and names", "Застосувати зв’язки й імена");
+            bool plainHttp = review.Album.Address.Scheme == "http";
+            ExactHttpWarning.Text = Strings.T(
+                "This password goes through the home network without encryption.",
+                "Цей пароль передається домашньою мережею без шифрування.");
+            ExactHttpWarning.Visibility = plainHttp ? Visibility.Visible : Visibility.Collapsed;
         }
         else
         {
             ExactPanel.Visibility = Visibility.Collapsed;
+            ExactHttpWarning.Visibility = Visibility.Collapsed;
             ApplyExactButton.Visibility = Visibility.Collapsed;
         }
     }
@@ -219,6 +228,8 @@ public partial class MainWindow : Window
                 stepBorder.Background = Brushes.Transparent;
             Steps.Children.Add(stepBorder);
         }
+        NotSentPage.Visibility = Visibility.Collapsed;
+        Next.Visibility = Visibility.Visible;
         StepNumber.Text = Strings.T($"STEP {number + 1} OF 5", $"КРОК {number + 1} ІЗ 5");
         Back.Visibility = Restart.Visibility = step == 0 || finished ? Visibility.Collapsed : Visibility.Visible;
         Next.IsEnabled = true;
@@ -301,6 +312,7 @@ public partial class MainWindow : Window
                 RenderMemberRules();
                 SyncPetsControl();
                 ShowMedia();
+                RefreshConnectionPanels();
                 Next.IsEnabled = selection.ConflictingRuleMembers().Length == 0;
                 break;
             case 3:
@@ -359,7 +371,7 @@ public partial class MainWindow : Window
                     {
                         breakdownLines.Add(Strings.T(
                             $"Without names (Sort imports)    {s.UnlabelledSelectedCount:N0}",
-                            $"Без імен (сортування)    {s.UnlabelledSelectedCount:N0}"));
+                            $"Без імен (Розібрати імпорт)    {s.UnlabelledSelectedCount:N0}"));
                     }
                     Details.Text = scanLine + Strings.T(
                         $"{items.Sum(p => p.Bytes) / 1048576d:N1} MB before duplicate checks\n",
@@ -368,7 +380,7 @@ public partial class MainWindow : Window
                     AloneStatus.Text = LeftOutReport();
                     AloneBanner.Visibility = AloneStatus.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                     ShowAloneExamples.Visibility = s.SkippedAlone + s.SkippedFew > 0 ? Visibility.Visible : Visibility.Collapsed;
-                    Warning.Text = (s.Album.Address.Scheme == "http"
+                    Warning.Text = (s.Album.Address.Scheme == "http" && connectedPerson == null
                         ? Strings.T("HTTP is unencrypted on your network. ", "HTTP передає дані мережею без шифрування. ")
                         : "") +
                         Strings.T(
@@ -385,6 +397,7 @@ public partial class MainWindow : Window
                 break;
         }
         ShowDemo();
+        UpdateSidebarFooter();
     }
 
     private static bool NeedsIncompleteArchiveOptIn(Library? lib) => lib is { IncompleteTakeout: true };
@@ -420,21 +433,21 @@ public partial class MainWindow : Window
             if (exactAdminCookie is { } priorCookie)
             {
                 exactAdminCookie = null;
-                await client.SignOutAdmin(selection.Album.Address, priorCookie, stop);
+                await plainClient.SignOutAdmin(selection.Album.Address, priorCookie, stop);
             }
             Feedback.Text = Strings.T("Verifying album identity…", "Перевіряємо альбом…");
             await client.VerifyDestination(selection, stop);
             Feedback.Text = Strings.T("Signing in as administrator…", "Входимо як адміністратор…");
-            string cookie = await client.SignInAdmin(selection.Album.Address, AdminNameBox.Text, password, stop);
+            string cookie = await plainClient.SignInAdmin(selection.Album.Address, AdminNameBox.Text, password, stop);
             AdminPasswordBox.Clear();
             ExactCompareResult compared;
             try
             {
-                compared = await client.CompareExactBySha(selection, ProfileKey(), cookie, progress, stop);
+                compared = await plainClient.CompareExactBySha(selection, ProfileKey(), cookie, progress, stop);
             }
             catch
             {
-                await client.SignOutAdmin(selection.Album.Address, cookie, CancellationToken.None);
+                await plainClient.SignOutAdmin(selection.Album.Address, cookie, CancellationToken.None);
                 throw;
             }
             exactAdminCookie = cookie;
@@ -492,7 +505,7 @@ public partial class MainWindow : Window
         try
         {
             var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = Strings.TranslateProgress(text); });
-            var applied = await client.ApplyExactUpdates(selection, ProfileKey(), exactAdminCookie, exactCompare, progress, stop);
+            var applied = await plainClient.ApplyExactUpdates(selection, ProfileKey(), exactAdminCookie, exactCompare, progress, stop);
             exactMatchedIds ??= new HashSet<string>(StringComparer.Ordinal);
             exactMatchedIds.UnionWith(applied.MatchedIds);
             exactDisputedIds ??= new HashSet<string>(StringComparer.Ordinal);
@@ -630,56 +643,7 @@ public partial class MainWindow : Window
             }
             else if (step == 1)
             {
-                if (!CanContinueFromAlbumStep())
-                {
-                    Feedback.Text = Strings.T(
-                        "Part of this export is missing or cannot be read. Restore it, then choose the export again.",
-                        "Частина цього експорту відсутня або не читається. Відновіть її, а потім виберіть експорт знову.");
-                    return;
-                }
-                Feedback.Text = Strings.T("Reading album settings…", "Зчитуємо налаштування альбому…");
-                var target = demo != null ? Demo.Album : await client.Connect(Address.Text, stop);
-                ForgetVideos();
-                selection = new Selection(library!, target);
-                activeAlbumAddress = target.Address;
-                var prior = store.Load(target.Address, target.Info.AlbumId, target.Info.Generation);
-                RememberVideos(prior);
-                ownStartDate = LocalDay.Parse(prior?.OwnStartDate);
-                hasOwnStartDate = prior?.HasOwnStartDate == true;
-                datesChosenByUser = false;
-                proposedLastImportStart = null;
-                albumOverlapHint = null;
-                if (prior != null)
-                {
-                    selection.RestoreFrom(prior);
-                    rulesChanged = false;
-                }
-                else
-                {
-                    rulesChanged = true;
-                }
-                ProposeStartDate(prior, allowAlbumOverlap: true);
-                SyncArchivedControls();
-                SyncUnlabelledControls();
-                SyncCreateMemberControls();
-                SyncSenderControls();
-                SyncScansControls();
-                SaveChoices();
-                Filter.SelectedIndex = 0;
-                Search.Clear();
-                LabelSearch.Clear();
-                labelPage = 0;
-                Date.SelectedDate = null;
-                ZoneTools.IsExpanded = false;
-                bool hasDates = library!.IsTakeout && library.Photos.Any(p => p.Data.TakenAt != null);
-                ZoneTools.Visibility = hasDates ? Visibility.Visible : Visibility.Collapsed;
-                if (hasDates)
-                {
-                    ZonePicker.ItemsSource = TimeZoneInfo.GetSystemTimeZones();
-                    ZonePicker.SelectedValue = selection.DefaultTimeZoneId;
-                }
-                BuildTags();
-                ShowStep(2);
+                await ConnectAndEnterPeopleAsync(stop);
             }
             else if (checkOnly)
             {
@@ -691,6 +655,7 @@ public partial class MainWindow : Window
             }
             else
             {
+                anythingArrivedInSend = false;
                 var preMatched = exactMatchedIds;
                 var disputed = exactDisputedIds;
                 int disputedCount = disputed?.Count ?? 0;
@@ -748,6 +713,11 @@ public partial class MainWindow : Window
             if (ex is OperationCanceledException && stop.IsCancellationRequested && handedOffDuringSend)
             {
                 ShowHandedOffBackgroundCompletion();
+                return;
+            }
+            if (RefusalFromError(ex) is { } refusedKind)
+            {
+                ShowNotSent(refusedKind, midSend: step == 4 && anythingArrivedInSend);
                 return;
             }
             Feedback.Text = ex switch
@@ -877,8 +847,8 @@ public partial class MainWindow : Window
         {
             if (saved.ProcessingOnAlbum)
             {
-                activeAlbumAddress = AlbumClient.Origin(saved.Address);
-                DestinationName.Text = activeAlbumAddress.AbsoluteUri;
+                await OpenSavedForResumeAsync(saved, stop);
+                DestinationName.Text = activeAlbumAddress!.AbsoluteUri;
                 Details.Text = "";
                 finished = false;
                 ShowStep(4);
@@ -895,6 +865,8 @@ public partial class MainWindow : Window
                         videosCompleted: false);
                 }
                 catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException) { }
+                if (client.ConnectedMember != null && saved.AlbumId != null)
+                    _ = DeliverQueuedReportsInBackground(activeAlbumAddress, saved.AlbumId);
                 finished = true;
                 ShowStep(4);
                 Details.Text = FormatSendDetails(outcome.Summary);
@@ -933,37 +905,18 @@ public partial class MainWindow : Window
                 return;
             }
             Feedback.Text = TextForPreview("Connecting to the album…", "Під’єднуємося до альбому…");
-            var target = await client.Connect(saved.Address, stop);
-            selection = new Selection(library, target);
-            activeAlbumAddress = target.Address;
-            var matched = store.Load(target.Address, target.Info.AlbumId, target.Info.Generation);
-            RememberVideos(matched);
-            ownStartDate = LocalDay.Parse(matched?.OwnStartDate);
-            hasOwnStartDate = matched?.HasOwnStartDate == true;
-            datesChosenByUser = false;
-            if (matched != null)
-            {
-                selection.RestoreFrom(matched);
-                rulesChanged = false;
-            }
-            else
-            {
-                rulesChanged = true;
-            }
-            ProposeStartDate(matched, allowAlbumOverlap: false);
-            SyncArchivedControls();
-            SyncUnlabelledControls();
-            SyncCreateMemberControls();
-            SyncSenderControls();
-            SyncScansControls();
-            BuildTags();
-            ShowStep(matched?.HasUnfinishedWork == true ? 4 : 2);
+            await OpenSavedForResumeAsync(saved, stop);
         }
         catch (Exception ex)
         {
             if (ex is OperationCanceledException && stop.IsCancellationRequested && handedOffDuringSend)
             {
                 ShowHandedOffBackgroundCompletion();
+                return;
+            }
+            if (RefusalFromError(ex) is { } refusedKind)
+            {
+                ShowNotSent(refusedKind, midSend: false);
                 return;
             }
             Feedback.Text = ex switch
@@ -1094,7 +1047,7 @@ public partial class MainWindow : Window
         try
         {
             SenderPicker.Items.Clear();
-            if (selection == null || !selection.Album.Info.RecordsSenders)
+            if (selection == null || !selection.Album.Info.RecordsSenders || connectedPerson != null)
             {
                 SenderPanel.Visibility = Visibility.Collapsed;
                 return;
@@ -1254,7 +1207,7 @@ public partial class MainWindow : Window
         {
             UnlabelledFaceWarning.Text = Strings.T(
                 "Automatic face checks are unavailable on this album. Photos without names will wait for review in Sort imports.",
-                "Автоматична перевірка облич у цьому альбомі недоступна. Фото без імен чекатимуть на розгляд у розділі сортування.");
+                "Автоматична перевірка облич у цьому альбомі недоступна. Фото без імен чекатимуть на розгляд у розділі «Розібрати імпорт».");
             UnlabelledFaceWarning.Visibility = Visibility.Visible;
         }
         else
@@ -1284,6 +1237,10 @@ public partial class MainWindow : Window
         }
         CreateMemberPanel.Visibility = Visibility.Visible;
         CreateMemberExpander.IsExpanded = selection.Album.Info.Members.Length == 0;
+        CreateMemberHttpWarning.Text = Strings.T(
+            "This password goes through the home network without encryption.",
+            "Цей пароль передається домашньою мережею без шифрування.");
+        CreateMemberHttpWarning.Visibility = selection.Album.Address.Scheme == "http" ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void CreateMemberClick(object sender, RoutedEventArgs e)
@@ -1318,7 +1275,7 @@ public partial class MainWindow : Window
             var proposal = NewMemberProposal.Create(rawName, kind, group, libScope, rawName.Trim().ToLowerInvariant());
             var progress = new Progress<string>(text => { if (active == operation) Feedback.Text = Strings.TranslateProgress(text); });
             CreateMemberPasswordBox.Clear();
-            var (refreshed, created) = await client.CreateMembersWithSignIn(
+            var (refreshed, created) = await plainClient.CreateMembersWithSignIn(
                 selection.Album, [proposal], CreateMemberAdminNameBox.Text, password, progress, stop);
             var existingSaved = store.Load(refreshed.Address, refreshed.Info.AlbumId, refreshed.Info.Generation);
             selection = selection.WithUpdatedAlbum(refreshed, existingSaved);
@@ -1377,6 +1334,7 @@ public partial class MainWindow : Window
         selection = null;
         ForgetVideos();
         ResetLastImportState();
+        ResetConnectState();
         library?.ReleaseArchives();
         library = null;
         marked.Clear();
