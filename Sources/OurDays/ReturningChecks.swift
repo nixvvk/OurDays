@@ -166,7 +166,41 @@ extension WizardChecks {
         precondition(w.stage == .people && !w.reviewed && w.sendsFor == nil)
 
         try codes(example, album)
+        try await refusals(example, album)
         print("A connected person: one button, People only for somebody new, one sentence when nothing is new")
+    }
+
+    /// Nothing was sent: which page, and that nobody sends without a name by accident.
+    @MainActor private static func refusals(_ example: ConnectedExample, _ album: AlbumInfo) async throws {
+        let mia = example.mia, alex = example.alex, taylor = example.taylor, other = Person(id: "alex-2", name: "Alex")
+        let new = example.shot("new", ["mia"], "2025-12-05")
+        let w = try example.read([mia, alex, taylor, other], [new])
+        precondition(w.refusal(TransferError.connection) == .silent && w.refusal(ConnectProblem.ended) == .ended)
+        precondition(w.refusal(TransferError.certificate) == nil && Wizard().refusal(TransferError.connection) == nil, "Without a code everything is as always")
+        precondition(NotSentPage.needsCode(.ended) && NotSentPage.needsCode(.otherAlbum) && !NotSentPage.needsCode(.silent))
+
+        // No album at this address. The real connection fails, and the page stays until something helps.
+        w.address = "http://127.0.0.1:1/"
+        await w.goOnLooking { await w.connectAlbum() }
+        precondition(w.refused == .silent && w.message == nil && w.album == nil && w.stage == .rules)
+        await w.tryAgain()
+        precondition(w.refused == .silent && w.stage == .rules)
+        // The album is back: the look goes on to the preview by itself.
+        w.refused = nil
+        w.album = album
+        await w.goOnAfterRefusal()
+        precondition(w.stage == .preview && w.newPhotos == [new])
+
+        // Going on without a name asks once more, but only without HTTPS.
+        w.refused = .silent
+        var asked = 0
+        await w.sendWithoutName { asked += 1; return false }
+        precondition(asked == 1 && w.refused == .silent && w.message == nil && w.sendsFor != nil)
+        w.address = "https://127.0.0.1:1/"
+        await w.sendWithoutName { asked += 1; return false }
+        precondition(asked == 1 && w.refused == .silent && w.message != nil, "It was tried without a question, and the album did not answer")
+        w.reset()
+        precondition(w.refused == nil)
     }
 
     /// Without a code the window is the one of always, and one line more when the album takes codes.
