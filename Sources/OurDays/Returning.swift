@@ -1,0 +1,208 @@
+import AlbumCore
+import SwiftUI
+
+/// What Start knows about somebody whose computer is connected, from the history file alone: no Keychain, no network, no photos.
+struct Returning: Equatable, Sendable {
+    let name: String
+    let media: MediaChoice
+    let photos, videos: Date?
+    let unfinished: Bool
+
+    init?(_ history: History?) {
+        guard let history, let person = history.sendsFor else { return nil }
+        name = person.name
+        media = history.policy.media ?? .photos
+        photos = media == .videos ? nil : history.nextStart(for: .photos)
+        videos = media == .photos ? nil : history.nextStart(for: .videos)
+        unfinished = history.unfinished
+    }
+
+    var title: String { previewText("Sending for \(name)", "Від імені: \(name)") }
+
+    var state: String {
+        func day(_ date: Date) -> String { date.formatted(date: .long, time: .omitted) }
+        if unfinished { return previewText("The last import is not finished. It goes on first.", "Останній імпорт не завершено. Спершу продовжимо його.") }
+        let known: String
+        switch (photos, videos) {
+        case let (photos?, videos?) where photos == videos:
+            known = previewText("Your photos and videos are in the album up to \(day(photos)).", "Ваші фото й відео є в альбомі до \(day(photos)) включно.")
+        case let (photos?, videos?):
+            known = previewText("Your photos are in the album up to \(day(photos)), your videos up to \(day(videos)).",
+                                "Ваші фото є в альбомі до \(day(photos)) включно, відео — до \(day(videos)) включно.")
+        case let (photos?, nil): known = previewText("Your photos are in the album up to \(day(photos)).", "Ваші фото є в альбомі до \(day(photos)) включно.")
+        case let (nil, videos?): known = previewText("Your videos are in the album up to \(day(videos)).", "Ваші відео є в альбомі до \(day(videos)) включно.")
+        default: return previewText("This computer is connected. No import has come to its end yet.", "Цей комп’ютер під’єднано. Жоден імпорт ще не завершено.")
+        }
+        return known + " " + previewText("The import goes on from there.", "Імпорт продовжиться звідти.")
+    }
+}
+
+extension Wizard {
+    /// Start asks this for the library that it shows. Everybody else sees the page of always.
+    func greet(_ package: URL, root: URL? = nil) async {
+        let found = await Task.detached(priority: .userInitiated) { Returning(HistoryFile.kept(for: package, root: root)) }.value
+        guard stage == .start, !Task.isCancelled else { return }
+        greeting = found
+    }
+
+    var showsGreeting: Bool { stage == .start && greeting != nil && !otherLibrary }
+
+    /// One button: read the library, open the album and show what is new.
+    func lookForNew() async {
+        guard !busy, !looking else { return }
+        looking = true
+        defer { looking = false }
+        await connect()
+        guard source != nil, videoOnly || (libraryRead != nil && !choosingMedia) else { return }
+        await goOnLooking { await self.connectAlbum() }
+    }
+
+    /// People only when there is a reason: somebody new, a card that changed, rules for another album, or nobody was looked at yet.
+    func goOnLooking(open: () async -> Void) async {
+        returning = true
+        download = history.downloads ?? false
+        guard videoOnly || (issues.isEmpty && !plan.paused) else { return }
+        let before = (history.albumId, history.generation)
+        await open()
+        guard before == (history.albumId, history.generation) else { return }
+        if !videoOnly {
+            newcomers = history.peopleUnseen ? [] : history.newPeople(in: library)
+            guard newcomers.isEmpty, !history.peopleUnseen, canAdvance else { return }
+        }
+        await showNew()
+    }
+
+    /// From People back to the preview, once everybody there was looked at.
+    func continueFromPeople() async {
+        guard returning, stage == .people, canAdvance else { return }
+        if let album {
+            for card in selectedCards where policy.aliases[card.id] == nil { policy.aliases[card.id] = album.match(card, previous: nil) }
+        }
+        await showNew()
+    }
+
+    /// The preview, or Rules when something there needs an answer first.
+    private func showNew() async {
+        reviewed = true
+        if album != nil, code.library == nil, allowed, memberProblem == nil { await preview() }
+        if stage != .preview { stage = .rules }
+    }
+
+    var newPhotos: [Shot] { videoOnly ? [] : history.unsent(plan.ready) }
+    var newVideos: Int { videos?.ready.count ?? 0 }
+    /// Only when this is known for all files that were asked for.
+    var nothingNew: Bool {
+        returning && stage == .preview && !history.unfinished && !scanningPets && newPhotos.isEmpty && newVideos == 0
+    }
+
+    var newTitle: String {
+        let photos = newPhotos.count, clips = newVideos
+        if history.unfinished { return previewText("The last import goes on.", "Останній імпорт триває.") }
+        if photos + clips == 0 { return previewText("Nothing new.", "Нічого нового.") }
+        let photoText = previewText(photos == 1 ? "1 new photo" : "\(photos.formatted()) new photos", "Нові фото: \(photos.formatted())")
+        let videoText = previewText(clips == 1 ? "1 new video" : "\(clips.formatted()) new videos", "Нові відео: \(clips.formatted())")
+        if clips == 0 { return photoText }
+        return photos == 0 ? videoText : photoText + previewText(" and ", " · ") + videoText
+    }
+
+    var newDetail: String {
+        if history.unfinished {
+            return previewText("What was chosen for it is sent first. After that, look for new photos again.",
+                               "Спершу буде надіслано те, що для нього вибрано. Потім знову пошукайте нові фото.")
+        }
+        guard let start = policy.startDate else {
+            return nothingNew ? previewText("This computer has already sent everything that your rules let through.", "Цей комп’ютер уже надіслав усе, що дозволяють ваші правила.")
+                : previewText("From all dates.", "За всі дати.")
+        }
+        let day = start.formatted(date: .long, time: .omitted)
+        let nothing = videoOnly ? previewText("There are no new videos for the album since \(day), the day of your last import.", "Від \(day), дня останнього імпорту, немає нових відео для альбому.")
+            : videos == nil ? previewText("There are no new photos for the album since \(day), the day of your last import.", "Від \(day), дня останнього імпорту, немає нових фото для альбому.")
+            : previewText("There are no new photos or videos for the album since \(day), the day of your last import.", "Від \(day), дня останнього імпорту, немає нових фото чи відео для альбому.")
+        return nothingNew ? nothing
+            : previewText("Since \(day), with the same rules as last time.", "Від \(day), за тими самими правилами, що й минулого разу.")
+    }
+}
+
+/// Start for somebody whose computer is connected.
+struct GreetingPage: View {
+    @ObservedObject var model: Wizard
+    let greeting: Returning
+
+    var body: some View {
+        PageTitle(greeting.title, greeting.state)
+        if let recent = HistoryFile.recent() {
+            Button(previewText("Check last import", "Перевірити останній імпорт")) { model.checkLastImport(recent) }
+        }
+        Button(greeting.unfinished ? previewText("Go on with the import", "Продовжити імпорт")
+               : greeting.media == .videos ? previewText("Look for new videos", "Знайти нові відео") : previewText("Look for new photos", "Знайти нові фото")) {
+            Task { await model.lookForNew() }
+        }.buttonStyle(.borderedProminent).controlSize(.large)
+        QuietLink(previewText("Choose another library", "Вибрати іншу медіатеку")) { model.otherLibrary = true }
+        Text(previewText("Same library and same rules as last time. You see a preview before anything is sent.",
+                         "Та сама медіатека й ті самі правила, що й минулого разу. Перед надсиланням ви побачите перегляд."))
+            .font(.callout).foregroundStyle(.secondary)
+    }
+}
+
+/// The preview for somebody who comes back: how many, from which day, and one button to send in the footer.
+struct NewPreview<Details: View>: View {
+    @ObservedObject var model: Wizard
+    @ViewBuilder let details: () -> Details
+
+    var body: some View {
+        PageTitle(model.newTitle, model.newDetail)
+        HStack(spacing: 18) {
+            if !model.videoOnly { QuietLink(Stage.people.label) { model.stage = .people } }
+            QuietLink(Stage.rules.label) { model.stage = .rules }
+        }.disabled(model.scanningPets || model.comparing)
+        if !model.videoOnly {
+            let photos = model.newPhotos
+            if !photos.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(photos.prefix(7), id: \.id) {
+                            LocalThumbnail(id: $0.id, since: model.policy.startDate, takeout: model.source?.takeout, includingArchived: model.policy.includesArchived)
+                        }
+                    }
+                }
+            }
+        }
+        if model.newVideos > 0 {
+            Text(previewText("Your rules for people do not apply to videos. An administrator adds them to the album.",
+                             "Правила для людей не діють на відео. До альбому їх додає адміністратор."))
+        }
+        if let videos = model.videos {
+            if videos.unavailable > 0 {
+                Text(previewText("Videos that are only in iCloud and stay out: \(videos.unavailable). You can allow the download in Rules.",
+                                 "Відео, які є лише в iCloud і не будуть надіслані: \(videos.unavailable). Завантаження можна дозволити в «Правилах»."))
+            }
+            if videos.estimatedBytes > videos.limits.freeBytes {
+                Text(previewText("Space on the album may run out. Choose a shorter date range in Rules.", "В альбомі може забракнути місця. Скоротіть період у «Правилах».")).foregroundStyle(.orange)
+            }
+        }
+        if let problem = model.memberProblem { Text(problem).foregroundStyle(.orange) }
+        if !model.videoOnly {
+            LatePhotosLine(model: model) {
+                model.includeLatePhotos()
+                model.stage = .rules
+                Task { await model.preview() }
+            }
+            if model.source?.takeout == nil { DatedLeftOutNote(model: model) }
+        }
+        DisclosureGroup(previewText("Details", "Докладніше")) {
+            VStack(alignment: .leading, spacing: 16) { details() }.padding(.top, 8)
+        }
+    }
+}
+
+struct PageTitle: View {
+    let text, detail: String
+    init(_ text: String, _ detail: String) { self.text = text; self.detail = detail }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(text).font(.system(size: 32, weight: .medium, design: .serif))
+            Text(detail).foregroundStyle(wizardMuted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

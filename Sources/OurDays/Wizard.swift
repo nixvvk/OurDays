@@ -1,6 +1,7 @@
 import AlbumCore
 import SwiftUI
 import Photos
+import SystemConfiguration
 import UniformTypeIdentifiers
 
 enum Stage: String, CaseIterable {
@@ -75,7 +76,7 @@ final class Wizard: ObservableObject {
         return plan.ready.lazy.filter { !self.repeatCheck.checked.contains($0.id) }.count
     }
     @Published var address = "" {
-        didSet { if address != oldValue { clearComparison(); repeatCheck = TakeoutRepeat() } }
+        didSet { if address != oldValue { clearComparison(); repeatCheck = TakeoutRepeat(); code = CodeStep() } }
     }
     @Published private(set) var comparison: LibraryComparison?
     @Published private(set) var comparisonFailed = false
@@ -93,12 +94,12 @@ final class Wizard: ObservableObject {
     func compareOnly() {
         guard stage == .preview, !comparing, allowed, reviewed,
               let source, let album, address == history.address, !plan.ready.isEmpty else { return }
-        let shots = plan.ready, people = library.people, saved = history
+        let shots = plan.ready, people = library.people, saved = history, keys = keys
         clearComparison()
         comparing = true
         comparisonTask = Task {
             let work = Task.detached(priority: .userInitiated) {
-                let client = try await AlbumClient.saved(saved, keys: KeychainKeys())
+                let client = try await AlbumClient.saved(saved, keys: keys)
                 guard saved.matches(album), try await client.info().sameDestination(as: album) else { throw TransferError.changed }
                 try Task.checkCancellation()
                 _ = try source.verify(selection: shots, people: people, policy: saved.policy, history: saved)
@@ -115,6 +116,15 @@ final class Wizard: ObservableObject {
         }
     }
     @Published var history = History()
+    // A person whose computer is connected with a code. See ConnectedComputer.swift and Returning.swift.
+    var keys: any AlbumKeys = KeychainKeys()
+    var computerName = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? ""
+    @Published var code = CodeStep()
+    @Published var greeting: Returning?     // what Start knows before anything is read
+    @Published var otherLibrary = false
+    @Published var returning = false        // this import began with "Look for new photos"
+    @Published var looking = false
+    @Published var newcomers = Set<String>()
     var datesChosen = false          // by the person, for this import
     var libraryRead: Date?           // when this library or export was read
     var store: HistoryFile?
@@ -152,7 +162,8 @@ final class Wizard: ObservableObject {
 
     var demo: Bool { source == nil }
     var shown: [Person] {
-        library.people.filter { !$0.unnamed && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
+        let found = library.people.filter { !$0.unnamed && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
+        return newcomers.isEmpty ? found : found.filter { newcomers.contains($0.id) } + found.filter { !newcomers.contains($0.id) }
     }
     var plainFolder: Bool { fileSource?.isPhotoFolder == true || source?.takeout?.source.isPhotoFolder == true }
     var includeUnlabelled: Binding<Bool> {
@@ -210,6 +221,10 @@ final class Wizard: ObservableObject {
         guard !busy && !exporting else { return }
         library = Catalog(people: [], shots: [])
         choosingMedia = false
+        code = CodeStep()
+        returning = false
+        otherLibrary = false
+        newcomers = []
         videos = nil
         fileSource = nil
         fileVideos = nil
@@ -475,6 +490,7 @@ final class Wizard: ObservableObject {
         issues = policy.cardIssues(in: library, previous: expected)
         reviewed = false
         query = ""
+        if returning { newcomers = history.newPeople(in: library) }
         stage = .people
     }
 
@@ -532,9 +548,11 @@ final class Wizard: ObservableObject {
     func preview() async {
         guard allowed, reviewed else { return }
         history.policy = policy
-        if !videoOnly { history.rememberIncluded(in: library) }
+        if !videoOnly { history.rememberIncluded(in: library); history.remember(peopleIn: library) }
+        history.downloads = download
         do { try store?.save(history) }
         catch { message = previewText("Your settings could not be saved. Check Application Support and try again.", "Не вдалося зберегти налаштування. Перевірте папку Application Support і повторіть спробу."); return }
+        newcomers = []
         videos = nil
         if videoEnabled && !history.unfinished {
             guard await previewVideos() else { return }

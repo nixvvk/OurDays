@@ -17,6 +17,9 @@ public struct AlbumLibrary: Codable, Equatable, Sendable {
     let members: [String]
     let minimum: Int
 
+    /// The first day of the photos or videos that the next import looks at, after "Yes".
+    public var goesOnFrom: Date? { latest.flatMap(Self.earlier).flatMap { LocalDay.date($0) } }
+
     /// The library was in use up to this day.
     public var latest: String? { [photos?.to, videos?.to].compactMap { $0 }.max() }
 
@@ -44,10 +47,13 @@ extension Policy {
 extension History {
     /// The libraries of which this one may be the continuation: "Is this the same library?" Nothing when this computer knows itself where it stopped.
     public func offers(_ libraries: [AlbumLibrary]) -> [AlbumLibrary] {
-        guard imported == nil, receipts.isEmpty, videoResults?.isEmpty != false, continued == nil, !unfinished else { return [] }
+        guard libraryAsked != true, imported == nil, receipts.isEmpty, videoResults?.isEmpty != false, continued == nil, !unfinished else { return [] }
         return libraries.filter { $0.source == source && $0.library != library && $0.latest != nil }
             .sorted { ($0.latest!, $1.library) > ($1.latest!, $0.library) }
     }
+
+    /// The person said no: another library. Asked once.
+    public mutating func startNew() { libraryAsked = true }
 
     /// The person said yes. The next import begins shortly before the last day, and its report says which library goes on here.
     public mutating func goOn(from old: AlbumLibrary) {

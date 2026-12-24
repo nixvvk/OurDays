@@ -1,0 +1,221 @@
+#if DEBUG
+import AlbumCore
+import Foundation
+
+/// A made-up person whose computer is connected. No Keychain, no network, no Photos.
+@MainActor
+struct ConnectedExample {
+    let base: URL, package: URL, store: HistoryFile
+    let mia = Person(id: "mia", name: "Mia"), alex = Person(id: "alex", name: "Alex"), taylor = Person(id: "taylor", name: "Taylor")
+
+    init(_ base: URL) throws {
+        self.base = base
+        package = base.appendingPathComponent("Connected.photoslibrary")
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+        store = try HistoryFile(package: package, root: base.appendingPathComponent("connected"))
+    }
+
+    static func album(codes: Bool = true) throws -> AlbumInfo {
+        try JSONDecoder().decode(AlbumInfo.self, from: Data(#"""
+        {"contract":2,"album":"Our Days","albumId":"one","generation":1,"recordsSenders":true\#(codes ? #","people":1"# : ""),"members":[
+        {"id":"mia","kind":"person","name":"Mia","aliases":[]},{"id":"alex","kind":"person","name":"Alex","aliases":[]},
+        {"id":"taylor","kind":"person","name":"Taylor","aliases":[]}]}
+        """#.utf8))
+    }
+
+    static func library(_ text: String) throws -> AlbumLibrary {
+        try JSONDecoder().decode(AlbumLibrary.self, from: Data(#"{"source":"apple-photos","library":"old","photos":{"from":null,"to":"\#(text)"},"videos":null,"members":["mia"],"minimum":1}"#.utf8))
+    }
+
+    func shot(_ id: String, _ cards: Set<String>, _ text: String) -> Shot {
+        var shot = Shot(id: id, cards: cards)
+        shot.date = LocalDay.date(text)!.addingTimeInterval(36_000)
+        shot.revision = shot.date
+        return shot
+    }
+
+    /// As the window is after the first import of Mia and Alex, with its first photo sent.
+    func imported(on text: String) throws {
+        var history = History()
+        history.policy.media = .photos
+        history.policy.rules = ["mia": .include, "alex": .withOthers]
+        history.policy.aliases = ["mia": "mia", "alex": "alex"]
+        let album = try Self.album()
+        // The first connection takes nothing away.
+        try history.connect("http://127.0.0.1:8770/", album: album)
+        history.policy.aliases = ["mia": "mia", "alex": "alex"]
+        history.send(for: "mia", in: album)
+        history.remember(peopleIn: Catalog(people: [mia, alex], shots: []))
+        history.record(shot("sent", ["mia"], text), as: .confirmed)
+        try store.save(history)
+        _ = try store.begin(ImportRun(read: text, media: .photos, rules: history.policy.rules), expected: history)
+        try store.finish(TransferProgress())
+    }
+
+    /// The window after "Look for new photos" has read the library, before the album is asked.
+    func read(_ people: [Person], _ shots: [Shot]) throws -> Wizard {
+        let wizard = Wizard()
+        wizard.store = store
+        wizard.history = try store.load()
+        wizard.address = wizard.history.address
+        wizard.policy = wizard.history.policy
+        wizard.source = SourceLibrary(package: package)
+        wizard.proposeDates()
+        wizard.acceptScan(Catalog(people: people, shots: shots))
+        return wizard
+    }
+}
+
+#if WIZARD_CHECKS
+extension WizardChecks {
+    @MainActor static func checkReturning(_ base: URL) async throws {
+        let example = try ConnectedExample(base), album = try ConnectedExample.album()
+        let mia = example.mia, alex = example.alex, taylor = example.taylor
+        let root = base.appendingPathComponent("connected")
+        precondition(Returning(HistoryFile.kept(for: example.package, root: root)) == nil, "Nobody is known yet")
+        let untouched = base.appendingPathComponent("untouched")
+        precondition(HistoryFile.kept(for: example.package, root: untouched) == nil && !FileManager.default.fileExists(atPath: untouched.path))
+        try example.imported(on: "2025-12-01")
+        let day = LocalDay.date("2025-12-01")!
+        let greeting = Returning(HistoryFile.kept(for: example.package, root: root))
+        precondition(greeting?.name == "Mia" && greeting?.photos == day && greeting?.videos == nil && greeting?.unfinished == false)
+        let start = Wizard()
+        await start.greet(example.package, root: root)
+        precondition(start.showsGreeting)
+        start.otherLibrary = true
+        precondition(!start.showsGreeting)
+        start.reset()
+        await start.greet(base, root: root)
+        precondition(!start.showsGreeting, "Another library has nobody to greet")
+
+        let sent = example.shot("sent", ["mia"], "2025-12-01"), new = example.shot("new", ["mia"], "2025-12-05")
+        func look(_ people: [Person], _ shots: [Shot], _ info: AlbumInfo? = album) async throws -> Wizard {
+            let wizard = try example.read(people, shots)
+            await wizard.goOnLooking { wizard.album = info }
+            return wizard
+        }
+
+        // Nobody new: straight to the preview, with the number of new photos and the day.
+        var w = try await look([mia, alex], [sent, new])
+        precondition(w.stage == .preview && w.reviewed && w.newPhotos == [new] && !w.nothingNew && w.hasTransfer && w.memberProblem == nil)
+        precondition(w.policy.startDate == day && w.newTitle.contains("1") && w.newDetail.contains("2025"))
+        // People and Rules are one click away, and lead back.
+        w.stage = .people
+        await w.continueFromPeople()
+        precondition(w.stage == .preview)
+        w.stage = .rules
+        await w.preview()
+        precondition(w.stage == .preview && w.returning)
+
+        // A photo that was changed since then counts again. One that failed, too.
+        var changed = sent
+        changed.revision = sent.revision!.addingTimeInterval(60)
+        w = try await look([mia, alex], [changed])
+        precondition(w.newPhotos == [changed])
+
+        // Nothing new: one sentence with the day, nothing to send.
+        w = try await look([mia, alex], [sent])
+        precondition(w.stage == .preview && w.nothingNew && w.newPhotos.isEmpty && w.newDetail.contains("2025"))
+
+        // Somebody new with a name stops at People, on top. Nobody is sent unseen.
+        let together = example.shot("both", ["mia", "taylor"], "2025-12-06")
+        w = try await look([mia, alex, taylor], [new, together])
+        precondition(w.stage == .people && !w.reviewed && w.newcomers == ["taylor"] && w.shown.map(\.id) == ["taylor", "mia", "alex"])
+        w.stage = .rules
+        await w.preview()
+        precondition(w.stage == .rules, "Not looked at")
+        w.stage = .people
+        w.role(taylor).wrappedValue = .exclude
+        await w.continueFromPeople()
+        precondition(w.stage == .preview && w.newPhotos == [new] && w.newcomers.isEmpty)
+        w = try await look([mia, alex, taylor], [new, together])
+        precondition(w.stage == .preview && w.newPhotos == [new], "Asked once, and Keep out is kept")
+        // Somebody new who is included finds the member of the same name.
+        let robin = Person(id: "robin", name: "Robin"), other = Person(id: "alex-2", name: "Alex")
+        w = try await look([mia, alex, taylor, other], [new])
+        precondition(w.stage == .people && w.newcomers == ["alex-2"])
+        w.role(other).wrappedValue = .include
+        await w.continueFromPeople()
+        precondition(w.stage == .rules && !w.policy.conflicts.isEmpty, "Two rules for one member are settled first")
+        w.stage = .people
+        w.role(other).wrappedValue = .withOthers
+        await w.continueFromPeople()
+        precondition(w.stage == .preview && w.policy.aliases["alex-2"] == "alex")
+        // Without one, Rules has the question.
+        w = try await look([mia, alex, taylor, other, robin], [new])
+        w.role(robin).wrappedValue = .include
+        await w.continueFromPeople()
+        precondition(w.stage == .rules && w.undecided == [robin])
+        // A pet and a group without a name are nobody new.
+        w = try await look([mia, alex, taylor, other, Person(id: "dog", name: "Cloud", pet: true), Person(id: "group", name: "", unnamed: true)], [new])
+        precondition(w.stage == .preview)
+
+        // A card that is gone has to be settled first. The album is not even asked.
+        w = try example.read([alex, taylor, other], [new])
+        await w.goOnLooking { preconditionFailure("Asked before the cards are settled") }
+        precondition(w.stage == .people && !w.issues.isEmpty)
+        // Without the album nothing goes on by itself.
+        w = try await look([mia, alex, taylor, other], [new], nil)
+        precondition(w.stage == .rules)
+        // An album that was set up anew has rules of its own.
+        w = try example.read([mia, alex, taylor, other], [new])
+        await w.goOnLooking {
+            try! w.history.connect("http://127.0.0.1:8771/", album: JSONDecoder().decode(AlbumInfo.self, from: Data(#"{"contract":2,"members":[],"album":"Other","albumId":"two","generation":1}"#.utf8)))
+            w.reviewDestination()
+        }
+        precondition(w.stage == .people && !w.reviewed && w.sendsFor == nil)
+
+        try codes(example, album)
+        print("A connected person: one button, People only for somebody new, one sentence when nothing is new")
+    }
+
+    /// Without a code the window is the one of always, and one line more when the album takes codes.
+    @MainActor private static func codes(_ example: ConnectedExample, _ album: AlbumInfo) throws {
+        let w = Wizard()
+        w.source = SourceLibrary(package: example.package)
+        w.store = try HistoryFile(package: example.package, root: example.base.appendingPathComponent("new computer"))
+        w.history = try w.store!.load()
+        w.address = "http://127.0.0.1:8770/"
+        try w.history.connect(w.address, album: album)
+        w.policy.media = .photos
+        w.album = album
+        precondition(!w.showsCodeLine && w.connectedPerson == nil, "The album takes no codes")
+        w.code.offered = true
+        precondition(w.showsCodeLine && !w.code.open && w.newcomers.isEmpty && !w.returning && !w.nothingNew)
+        w.acceptScan(Catalog(people: [example.mia, example.taylor], shots: [example.shot("one", ["mia"], "2025-12-05")]))
+        precondition(w.newcomers.isEmpty && w.shown.map(\.id) == ["mia", "taylor"], "Nobody is marked as new")
+        w.role(example.mia).wrappedValue = .include
+        w.leavePeople()
+        precondition(w.stage == .rules)
+        w.album = nil
+        precondition(w.showsCodeLine, "A computer that the album does not know any more needs the line, too")
+        w.address = "http://127.0.0.1:8771/"
+        precondition(!w.showsCodeLine, "Nothing is known about another address")
+
+        // A new computer. After the code the line is gone, and the question is asked once.
+        let old = try ConnectedExample.library("2025-12-01")
+        w.address = "http://127.0.0.1:8770/"
+        w.album = album
+        w.code.offered = true
+        w.history.send(for: "mia", in: album)
+        precondition(!w.showsCodeLine && w.connectedPerson?.name == "Mia")
+        precondition(w.history.offers([old]) == [old])
+        let before = w.history
+        w.code.library = old
+        w.answerLibrary(goOn: false)
+        precondition(w.code.library == nil && w.history.offers([old]).isEmpty && w.policy.startDate == nil)
+        let kept = try w.store!.load()
+        precondition(kept.offers([old]).isEmpty, "Not asked again after the app was closed")
+        w.history = before
+        w.code.library = old
+        w.answerLibrary(goOn: true)
+        precondition(w.policy.startDate == LocalDay.date("2025-11-01") && w.policy.startDate == old.goesOnFrom && w.code.library == nil)
+        w.policy.aliases = ["mia": "mia"]
+        precondition(w.dateNotes.count == 1)
+        w.policy.rules["taylor"] = .include
+        w.policy.aliases["taylor"] = "taylor"
+        precondition(w.dateNotes.count == 2, "The other computer left her out")
+    }
+}
+#endif
+#endif
