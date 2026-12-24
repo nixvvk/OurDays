@@ -138,6 +138,12 @@ extension Transfer {
                 try? store.markRecent()
                 seal = false
             }
+            if history.importRun?.member != nil && history.importRun?.reported != true {
+                // The album knows the whole import now and moves the day itself, also when the app is closed from here on.
+                try store.note(&history, run: delivery.run, result: initial)
+                try store.save(history)
+                try? await client.deliverReports(store)
+            }
             progress.handedOff = true
             progress.phase = transferText("The album is processing your files", "Альбом опрацьовує ваші файли")
             progress.checking = true

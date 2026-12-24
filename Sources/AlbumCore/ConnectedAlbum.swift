@@ -236,6 +236,7 @@ extension AlbumClient {
             return (data, status)
         }
         client.member = connection.member
+        client.albumId = albumId
         return client
     }
 }
