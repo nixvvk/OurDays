@@ -444,7 +444,7 @@ Name and purpose only; the apps have their own pages.
 | Command | Purpose |
 |---|---|
 | `swift run ImportChecks` | Mac importer checks: selection fixtures, SQLite compatibility, synthetic images. |
-| `swift run OurDays --verify-demo` (add `--render-sample`) | Debug-only wizard check without Photos access. |
+| `swift run OurDays --verify-demo` (add `--render-sample`) | Debug-only wizard check without Photos access. With `--render-sample` it also draws pages with invented people into `build/`, among them those of a connected person (`connected-*.png`). |
 | `swift build --product ResumeChecks`, `WeekendChecks`, `VideoJourney`, `ConnectJourney` | Test programs used by `check-resume.py`, `check-weekend.sh`, `check-videos.py` and `check-connect.py`. `ResumeChecks PORT FOLDER interrupt\|resume\|replay`; `WeekendChecks PORT FOLDER initial\|late\|replay`; `VideoJourney PORT LIBRARY STATE STOP_AT` (leaves at that percentage of a video; 0 for never). |
 | `dotnet run --project windows/Checks` | Windows importer engine checks (and on Windows, automated WPF `OurDays.exe` UI self-checks). Set `TMPDIR=/private/tmp` on macOS. |
 | `python3 windows/check_service.py` | Run the .NET import engine against a temporary album on loopback. Needs Node, Tesseract and the album environment. |

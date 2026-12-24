@@ -319,7 +319,20 @@ A photo that has no capture date in its file and none from Photos fails at the a
 
 ## A connected computer
 
-Planned for Preview 6, see the [contract](../plans/preview-6-people-contract.md). The engine is there, the screen for the code is not, so nobody can connect yet and every import goes on as before.
+Planned for Preview 6, see the [contract](../plans/preview-6-people-contract.md). The window can take a code, but no album offers one yet (`OFFERED` in `album/hosting/import_codes.py`), so every import goes on as before.
+
+What the person sees:
+
+- **The code.** Under "Who is sending these photos?" in Rules stands one quiet line, "I have a code from the album". It is there only when the album takes codes. A click opens the field and says that the album also gets the name of this Mac. A wrong code is explained beside the field. After the right one the question about the sender is gone and the page says "Sending for Mia".
+- **A new computer.** When the album knows a library of this person and this computer has no import of its own, the page asks once: "Is this the same photo library?" After "Yes" the import begins 30 days before the last day. "No" is kept in the history file, so the question does not come back.
+- **Start.** For the library that Start shows, the page reads "Sending for Mia", up to which day the photos are in the album, and "Look for new photos". "Choose another library" leads to the page of everybody. This comes from the history file alone, without the Keychain, the network or the library.
+- **Look for new photos** reads the library, opens the album and goes straight to Preview: how many new photos and videos, from which day, one button to send. People, Rules and the details are one click away. When nothing is new, one sentence says so. The number leaves out photos that this computer has handed over in their present version. All chosen photos are still offered to the album, which takes none twice.
+- **Somebody new.** The app stops at People, with the new names on top, when the library has a named person who was not there at the last preview. It also stops there for a card that changed, for another album and before the first preview. Pets and groups without a name do not stop it. When a chosen person has no member in the album, it goes to Rules, where the choice is.
+- iCloud downloads are allowed or not as at the last import. In an import without this button the choice starts as "off", as before.
+
+What the history file keeps for this: the person's name and ID in the album, the IDs of the named cards that were seen (no names), the answer about the older library and the choice for iCloud.
+
+How it works:
 
 - `AlbumClient.connect` takes the 12 digits and the computer's name. It looks at the certificate of the encrypted port, proves that it knows the code, and keeps the key only after the album has proved the same.
 - The key and the certificate's fingerprint are in the login Keychain, one entry for each album ("Our Days", service "OurDays album"). They are not in the history file, in a message or in a log.
@@ -350,6 +363,8 @@ Planned for Preview 6, see the [contract](../plans/preview-6-people-contract.md)
 | `Sources/OurDays/LibraryChoice.swift` | Suggested path, manual picker and drag and drop |
 | `Sources/OurDays/Library.swift` | `SourceLibrary` (`scan`, `image`, `verify`, `prepare`), `Report` |
 | `Sources/OurDays/AlbumConnection.swift` | `Wizard.connectAlbum`, `AlbumConnection` |
+| `Sources/OurDays/ConnectedComputer.swift`, `Sources/AlbumCore/ConnectedPerson.swift` | The line for the code, "Is this the same photo library?", what the history keeps about a connected person |
+| `Sources/OurDays/Returning.swift` | "Sending for …", `Wizard.lookForNew`, the short preview |
 | `Sources/OurDays/Send.swift` | `Wizard.send`, `AlbumResult`, `previewText` |
 | `Sources/OurDays/Availability.swift` | `Wizard.measureAvailability`, `SourceLibrary.availability` |
 | `Sources/OurDays/Animals.swift` | `SourceLibrary.recognizePets` |
@@ -385,6 +400,6 @@ Planned for Preview 6, see the [contract](../plans/preview-6-people-contract.md)
 | `VideoJourney` | `album/.venv/bin/python scripts/check-videos.py` | Photos and videos of an invented Takeout to a real album: stop and resume, repeat, a smaller copy from a second library |
 | `ResumeChecks` | `python3 scripts/check-resume.py` | Interrupting a 1,001 file transfer, resuming, and replaying |
 | `ConnectJourney` | `album/.venv/bin/python -B scripts/check-connect.py` | A computer with a code and a real album: every photo over the encrypted port and for the right person, no way back to plain HTTP, another certificate, a removed computer, the day after the app was closed, a new computer, and the same calls as Preview 5 without a code |
-| Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | New, missing and kept-out people after a refresh, the first day of the next import in Rules, Preview, connecting for videos only with saved people rules, saved archive switch, partial checks, immediate Stop and Resume after a failed drive check with synthetic files |
+| Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | A connected person: nobody new leads to Preview, somebody new to People, nothing new to one sentence, and without a code one line more. New, missing and kept-out people after a refresh, the first day of the next import in Rules, Preview, connecting for videos only with saved people rules, saved archive switch, partial checks, immediate Stop and Resume after a failed drive check with synthetic files |
 | Demo run | `swift run OurDays --verify-demo` (debug build) | Wizard steps in the demo |
 | `album/test_import.py`, `demo/test_reconnect.py` | `python3 -m unittest` in `album/` and `demo/` | The album side of every request above |
