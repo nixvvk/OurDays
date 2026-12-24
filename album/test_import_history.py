@@ -224,6 +224,29 @@ class HistoryTests(test_import_connect.KeyTests):
         self.assertEqual(self.days(server, new, 'three')['photos']['from'], '2026-12-01')
         self.assertEqual(self.days(server, new, 'two')['photos']['to'], '2026-12-20')
 
+    def test_a_new_computer_as_in_the_import_apps(self):
+        """The table says what the app sends and what the album keeps then."""
+        server = self.start(needed=False)
+        member = self.people(server)[0]
+        _, key = self.joined(server, member)
+        # The table has two people of its own.
+        names = dict(zip(('anna', 'leo'), self.people(server)))
+        real = lambda entry: {**entry, 'members': [names[m] for m in entry['members']]}
+        for case in TABLE['computers']['cases']:
+            with self.subTest(case['id']):
+                with contextlib.closing(server.store.connect()) as db, db:
+                    h.tables(db)
+                    db.execute('DELETE FROM import_days')
+                    for entry in map(real, case['kept']):
+                        days = {k: entry[k] for k in ('photos', 'videos', 'members', 'minimum')}
+                        h.save(db, member, entry['source'], entry['library'], {**days, 'last': None})
+                said = real(case['report'])
+                for _ in range(2):      # the answer got lost
+                    self.assertEqual(self.report(server, key, source=case['source'], library='new', **said)[0], 200)
+                found = self.call(server, key, ROUTE, apps=False)[1]['libraries']
+                place = lambda entry: (entry['source'], entry['library'])
+                self.assertEqual([{k: v for k, v in e.items() if k != 'last'} for e in found], sorted(map(real, case['after']), key=place))
+
     def test_a_video_that_a_restore_could_not_bring_is_looked_for_again(self):
         server = self.start(needed=False)
         _, key = self.joined(server)

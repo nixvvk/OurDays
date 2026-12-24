@@ -71,20 +71,34 @@ func run() async throws {
     }
     let person = history.policy.included.first!
     let first = Int(extra)!
+    let client = try await AlbumClient.saved(history, keys: keys)
+    if step == "goon" {
+        // A new computer of the same person: "Is this the same library?" Yes.
+        let known = history.offers(try await client.libraries())
+        guard known.count == 1 else { fatalError("\(known.count) libraries to go on with") }
+        history.goOn(from: known[0])
+        try store.save(history)
+    }
+    let start = history.nextStart(for: .photos).map { LocalDay.text($0) }
+    history = try store.begin(ImportRun(read: "2023-11-\(15 + first / 4)", start: start, media: .photos), expected: history)
     let shots = (first..<first + 4).map { n -> Shot in
         var shot = Shot(id: "sample-\(n)/L0/001", cards: [person])
         shot.date = Date(timeIntervalSince1970: 1_700_000_000 + Double(n * 1800))
         shot.revision = shot.date
         return shot
     }
-    let client = try await AlbumClient.saved(history, keys: keys)
     var transfer = Transfer(client: client, store: store, history: history, read: { shot in
         let name = String(shot.id.prefix(while: { $0 != "/" })) + ".png"
         return try CurrentFile(bytes: try Data(contentsOf: folder.appendingPathComponent(name)), type: "public.png")
-    }, update: { _ in })
+    }, update: { progress in
+        // The person closes the app as soon as it says that this is possible.
+        if step == "leave" && progress.handedOff { _exit(73) }
+    })
     transfer.allowBackground = true
     let result = try await transfer.run(shots, expected: try await client.info())
-    print("sent", result.added)
+    try store.finish(result)
+    await AlbumClient.deliverReports(store, keys: keys)
+    print("sent", result.added, "from", start ?? "the beginning")
 }
 
 do { try await run() } catch let problem as ConnectProblem {

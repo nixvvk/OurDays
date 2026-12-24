@@ -23,7 +23,8 @@ static class LastImportChecks
     private sealed record OlderCase(string Id, string[] Known, string? End = null, bool? Failed = null, bool? Unfinished = null, string Today = "", string? Day = null);
     private sealed record PeopleCase(string Id, Dictionary<string, string>? Then, Dictionary<string, string> Now, bool Older);
     private sealed record Part<T>(T[] Cases, string? Note = null);
-    private sealed record Table(Part<AfterCase> After, Part<ProposalCase> Proposal, Part<OlderCase> OlderHistory, Part<PeopleCase> People, string? Note = null);
+    private sealed record Table(Part<AfterCase> After, Part<ProposalCase> Proposal, Part<OlderCase> OlderHistory, Part<PeopleCase> People, string? Note = null,
+        JsonElement? Computers = null);     // a new computer (Preview 6): the Windows app gets these rules with its connection
 
     // Reject any unknown field in Fixtures/LastImport.json so future shared-table fields are never skipped silently.
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)

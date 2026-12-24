@@ -24,6 +24,8 @@ public struct History: Codable, Sendable {
     // Up to which day this library is in this album, and the import that runs now. See LastImport.swift.
     public internal(set) var imported: ImportDays?
     public internal(set) var importRun: ImportRun?
+    /// The library of an older computer that goes on here, until an import was reported. See LibraryDays.swift.
+    public internal(set) var continued: AlbumLibrary?
     public var pending: PendingBatch?
     var delivery: Delivery?
     var videoQueue: Delivery?
@@ -105,6 +107,7 @@ public struct History: Codable, Sendable {
         if !same {
             videoQueue = nil
             importRun = nil
+            continued = nil
             if let id = albumId, id != album.albumId {
                 if otherAlbums == nil { otherAlbums = [:] }
                 otherAlbums?[id] = Memory(generation: generation, aliases: policy.aliases, receipts: receipts, videos: videoResults,
@@ -147,6 +150,7 @@ public struct History: Codable, Sendable {
             videoQueue = nil
             imported = nil
             importRun = nil
+            continued = nil
             pending = nil
             delivery = nil
             takeoutSelection = nil

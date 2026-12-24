@@ -131,6 +131,7 @@ public struct AlbumClient: Sendable {
     let exchange: Exchange
     /// The person this computer sends for, when it is connected with a code.
     public internal(set) var member: String?
+    var albumId: String?
 
     init(address: AlbumAddress, exchange: @escaping Exchange) {
         self.address = address

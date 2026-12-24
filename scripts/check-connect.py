@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from unittest import mock
 
 from PIL import Image
@@ -140,6 +141,7 @@ def run(root, binary):
     # The first question for the details belongs to this check: the app asks when the person connects.
     expect(album.calls[0]['path'] == INFO and same_as_preview_5(album.calls[1:]), 'Without a code the engine sends something else than Preview 5')
     expect(not any(c['encrypted'] for c in album.calls) and album.arrived()['sample-0'][1] is None, 'A connection without a code')
+    expect(not any(p['libraries'] for p in album.people().values()), 'Days without a code')
     print('Without a code: the same calls as Preview 5', flush=True)
 
     code = album.ask('/code', member=member)['code']
@@ -187,12 +189,29 @@ def run(root, binary):
     only_asked(album, 'ended', step(album, 'mac', 'send', 12, code=3))
     expect('sample-12' not in album.arrived(), 'A removed computer sent a photo')
     step(album, 'mac', 'connect', album.ask('/code', member=member)['code'])
-    step(album, 'mac', 'send', 12)
-    expect(album.arrived()['sample-12'][0] == member and key('mac') not in (None, secret), 'The new code does not work')
-    album.close()
-    print('A removed computer sends nothing until it has a new code', flush=True)
+    step(album, 'mac', 'leave', 12, code=73)
 
-    keys = [secret, key('mac'), key('second')]
+    # The app was closed after the last photo. The album checks them alone and moves the day.
+    libraries = lambda: album.people()[member]['libraries']
+    for _ in range(300):
+        if libraries()[0]['photos'] == {'from': None, 'to': '2023-11-18'}:
+            break
+        time.sleep(.1)
+    expect(album.arrived()['sample-12'][0] == member and key('mac') not in (None, secret), 'The new code does not work')
+    print('A removed computer sends nothing until it has a new code', flush=True)
+    old, = libraries()
+    expect(old['photos'] == {'from': None, 'to': '2023-11-18'} and old['members'], f'The day did not move: {old}')
+    # A new computer of the same person sends the same photos again, from 30 days before that day.
+    step(album, 'laptop', 'connect', album.ask('/code', member=member)['code'])
+    step(album, 'laptop', 'choose')
+    told = step(album, 'laptop', 'goon', 12)
+    new, = libraries()
+    expect(told == 'sent 0 from 2023-10-19' and new['library'] != old['library'] and new['photos'] == old['photos'], f'{told}, {new}')
+    expect(all(not p['libraries'] for m, p in album.people().items() if m != member), 'Somebody else got the days')
+    album.close()
+    print('A closed app does not stop the day, and a new computer goes on from there', flush=True)
+
+    keys = [secret, key('mac'), key('second'), key('laptop')]
     seen = '\n'.join(said) + ''.join(p.read_text(encoding='utf-8', errors='replace') for p in root.glob('*/state/**/*') if p.is_file())
     expect('sample-4' in seen and all(keys) and not any(k in seen for k in keys), 'A key is in the history or in what the app says')
     print('No key in the history files or in any text', flush=True)
@@ -201,7 +220,7 @@ def run(root, binary):
 if __name__ == '__main__':
     subprocess.run(['swift', 'build', '--product', 'ConnectJourney'], cwd=ROOT, check=True)
     binary = Path(subprocess.check_output(['swift', 'build', '--show-bin-path'], cwd=ROOT, text=True).strip()) / 'ConnectJourney'
-    with tempfile.TemporaryDirectory() as temp, mock.patch.object(import_codes, 'OFFERED', True):
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp, mock.patch.object(import_codes, 'OFFERED', True):
         run(Path(temp), binary)
     # Writes one entry into the login keychain and removes it. Elsewhere only when asked: it may be somebody's own Mac.
     if '--keychain' in sys.argv or os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted':
