@@ -7,7 +7,8 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why:** in Preview 6 the album will know who sends the photos and up to which day a library is complete. For that a computer needs a code and a key, and they must not travel over plain HTTP.
 - The album opens a second, encrypted port for the import apps when an administrator makes the first code, and closes it when no code and no computer is left. Its certificate is made by the album itself. Pages, photos and the admin page do not answer there.
 - A computer connects with a code of 12 digits. The app and the album each prove that they know the code and mean the same certificate.
-- No page shows a code yet and no app asks for one, so nothing changes for a family.
+- An administrator's page under Family makes the code and lists the computers of each person, with their names. A computer that can no longer reach the album after a restore, or after the album got HTTPS of its own, is shown as "needs a new code".
+- The page is hidden and no app asks for a code yet, so nothing changes for a family.
 - **Docker:** `compose.yaml` publishes port 8780 as well. If another program uses it, or if the album itself runs on 8780, set `OURDAYS_APPS_PORT` in `.env` before the update. Otherwise the album does not start.
 - Not tried: two separate computers, the firewall question, and Windows by hand.
 - `run-tests.py` now finds a missing encoding on every computer, as CI does.
