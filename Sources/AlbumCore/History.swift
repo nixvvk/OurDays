@@ -29,6 +29,8 @@ public struct History: Codable, Sendable {
     // A computer with a code. See ConnectedPerson.swift.
     public internal(set) var sendsFor: SendsFor?
     var seenPeople: Set<String>?
+    /// Photos without names. See SearchMemory.swift.
+    public var search: SearchMemory?
     var libraryAsked: Bool?
     /// Whether the last import could download from iCloud. Only a connected person's next import asks for this.
     public var downloads: Bool?

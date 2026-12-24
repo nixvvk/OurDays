@@ -10,6 +10,8 @@ public enum LookAnswer: String, Codable, Sendable {
     case nobody
     /// The face reader failed while it had this copy.
     case failed
+    /// No picture on this Mac when an import started. Asked about again every time.
+    case away
 }
 
 /// For whom the album is asked. Codes of people in the album, no pets.
@@ -87,7 +89,7 @@ extension AlbumClient {
         switch (status, answer?.code) {
         case (200, _):
             guard let answers = answer?.answers, answers.count == copies.count, let left = answer?.left,
-                  !answers.contains(.nobody), !answers.contains(.failed) else { throw TransferError.contract }
+                  !answers.contains(where: [.nobody, .failed, .away].contains) else { throw TransferError.contract }
             return .answers(answers, left: left)
         case (409, "learning"): return .learning
         case (409, _): throw TransferError.changed
@@ -158,8 +160,8 @@ public struct FamilyLook: Sendable {
     let update: @Sendable (Progress) -> Void
     /// Answers as they come, those of earlier passes first.
     public var noted: @Sendable ([String: LookAnswer]) -> Void = { _ in }
-    /// Photos of which this Mac has no picture now.
-    public var missed: @Sendable (String) -> Void = { _ in }
+    /// Photos of which this Mac has no picture now, and how many imports missed them before.
+    public var missed: @Sendable (String, Int) -> Void = { _, _ in }
     package var sleep: @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
     package var now: @Sendable () -> Date = { Date() }
 
@@ -223,8 +225,8 @@ public struct FamilyLook: Sendable {
                     switch try await read(shot) {
                     case let .copy(jpeg, guess): waiting.append((shot, LookCopy(jpeg: jpeg, date: shot.date, guess: guess)))
                     case .nobody: try note([(shot, .nobody)])
-                    case .notHere: progress.notHere += 1; missed(shot.id)
-                    case .later: missed(shot.id)
+                    case .notHere: progress.notHere += 1; missed(shot.id, answers.misses(shot))
+                    case .later: missed(shot.id, answers.misses(shot))
                     }
                     update(progress)
                 }

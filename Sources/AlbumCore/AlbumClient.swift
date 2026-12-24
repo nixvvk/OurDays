@@ -142,6 +142,12 @@ public struct AlbumClient: Sendable {
         try self.init(input, privateLogin: false, transport: transport)
     }
 
+    /// An invented album for a check. A real one is only reached through ConnectedAlbum.swift.
+    package init(checking address: String, member: String, albumId: String, transport: @escaping Exchange) throws {
+        try self.init(address, transport: transport)
+        (self.member, self.albumId) = (member, albumId)
+    }
+
     init(_ input: String, privateLogin: Bool, transport: Exchange?) throws {
         address = try AlbumAddress(input)
         if let transport { exchange = transport; return }

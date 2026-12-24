@@ -47,11 +47,15 @@ public struct LookList: Sendable {
         /// How often the face reader failed on this version of the photo.
         func tries(_ shot: Shot) -> Int { line(shot).map { $0.answer == .failed ? $0.tries ?? 1 : 0 } ?? 0 }
 
+        /// How many imports did not find this version on this Mac.
+        func misses(_ shot: Shot) -> Int { line(shot).map { $0.answer == .away ? $0.tries ?? 1 : 0 } ?? 0 }
+
         /// nil: ask.
         func answer(_ shot: Shot, _ now: LookScope) -> LookAnswer? {
             guard let line = line(shot), let answer = line.answer else { return nil }
             switch answer {
             case .nobody, .refused: return answer                   // until the photo changes
+            case .away: return nil
             case .failed: return line.tries ?? 1 >= 2 ? answer : nil
             case .family, .unsure, .no: return scopes[line.scope].map { now.keeps(answer, from: $0) } == true ? answer : nil
             }
@@ -77,17 +81,20 @@ public struct LookList: Sendable {
     }
 
     func add(_ found: [(Shot, LookAnswer)], _ scope: LookScope, to answers: inout Answers) throws {
+        let name = scope.name
+        let first = answers.scopes[name] == nil ? [Line(scope: name, means: scope)] : []
+        try append(first + found.map { shot, answer in
+            Line(id: shot.id, revision: Self.version(shot), answer: answer, tries: answer == .failed ? answers.tries(shot) + 1 : nil, scope: name)
+        }, to: &answers)
+    }
+
+    func append(_ lines: [Line], to answers: inout Answers) throws {
         var text = Data()
-        let name = scope.name, encoder = JSONEncoder()
-        func write(_ line: Line) throws { text += try encoder.encode(line) + [10] }
-        if answers.scopes[name] == nil {
-            try write(Line(scope: name, means: scope))
-            answers.scopes[name] = scope
-        }
-        for (shot, answer) in found {
-            let line = Line(id: shot.id, revision: Self.version(shot), answer: answer, tries: answer == .failed ? answers.tries(shot) + 1 : nil, scope: name)
-            try write(line)
-            answers.lines[shot.id] = line
+        let encoder = JSONEncoder()
+        for line in lines {
+            text += try encoder.encode(line) + [10]
+            if let means = line.means { answers.scopes[line.scope] = means }
+            if let id = line.id { answers.lines[id] = line }
         }
         if !FileManager.default.fileExists(atPath: file.path) {
             guard FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw CocoaError(.fileWriteUnknown) }

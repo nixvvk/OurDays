@@ -61,7 +61,7 @@ private final class LookAlbum: @unchecked Sendable {
         look.sleep = { [self] in sleeps.append($0) }
         look.now = { Date(timeIntervalSince1970: 1_000_000) }
         look.noted = { notes.answers.merge($0) { $1 } }
-        look.missed = { notes.missed.append($0) }
+        look.missed = { id, before in notes.missed.append("\(id) \(before)") }
         return whole ? try await look.pass(shots) : try await look.run(shots)
     }
 }
@@ -193,7 +193,24 @@ func checkFamilyLook() async throws {
         let result = try await album.pass(twenty, try list("part").0, words: [twenty[18].id: "family", twenty[19].id: "cloud"], notes: seen, whole: true)
         guard case TransferError.connection? = result.error else { preconditionFailure("\(String(describing: result.error))") }
         holds(result.family == [twenty[18].id] && result.unanswered.count == 12)
-        holds(seen.answers.count == 8 && seen.answers[twenty[18].id] == .family && seen.missed == [twenty[19].id])
+        holds(seen.answers.count == 8 && seen.answers[twenty[18].id] == .family && seen.missed == [twenty[19].id + " 0"])
+
+        album.stopsAfter = .max
+        // What the history remembers: the oldest photo without an answer. One that three imports did not find on this Mac no longer counts.
+        let (answers, _) = try list("away"), two = [shot(0), shot(1)], away = [two[0].id: "cloud"]
+        var memory = SearchMemory()
+        memory.began(whole: true, open: twenty, missed: [:])
+        holds(memory.since == twenty[0].date && memory.whole)
+        for before in 0..<4 {
+            let notes = Notes()
+            _ = try await album.pass(two, answers, words: away, notes: notes)
+            holds(notes.missed == ["\(two[0].id) \(before)"], "\(notes.missed)")
+            try answers.missed([two[0]])
+            memory.began(whole: true, open: [two[0]], missed: [two[0].id: before])
+            holds((memory.since == two[0].date) == (before < 2) && memory.whole == (before < 2))
+        }
+        // As soon as it is here, it is looked at like any other.
+        holds(try await album.pass(two, answers, words: [two[0].id: "family"]).family == [two[0].id])
     }
 
     // Busy: the same copies once more, after the time the album asked for. They are not read again.
