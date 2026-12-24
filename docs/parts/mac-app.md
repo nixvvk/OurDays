@@ -345,11 +345,24 @@ How it works:
 
 ### Photos without names
 
-Planned for Preview 6 ([issue 629](https://github.com/nixvvk/OurDays/issues/629)). The engine is there, no window uses it yet. A connected computer can ask the album whether a photo without names shows the family (section 10 of the contract).
+Planned for Preview 6 ([issue 629](https://github.com/nixvvk/OurDays/issues/629)). A connected computer can ask the album whether a photo without names shows the family (section 10 of the contract). No album offers codes yet, so nobody sees this.
+
+What the person sees, in the preview of an import from Apple Photos:
+
+- **The box "Also find my family in photos without names"** takes the place of "Also send the photos without a name" when the album knows somebody of this import. It is on for a later import and off for the first one, and stays as the person left it. Before the album knows anybody there is only one sentence. Whoever had the old choice on keeps it until then; after that the new box is on and says so once. Without a code the old choice stays.
+- **"In the chosen days" or "In the whole library"**, each with its number of photos that this computer has not sent yet. The whole library is never chosen by itself, and stays chosen until that search is finished.
+- **The search runs in the preview.** "Send to album" works at any moment and takes what was found so far. The title counts everything that will be sent.
+- **"Perhaps your family"** can be opened. Nothing is chosen there. What the person chooses goes to Sort imports, all others stay on the Mac.
+- One line each for a busy album, the limit of a day, a broken face reader, an album that does not answer and photos that are only in iCloud.
+
+How it works:
+
 
 - **Which photos.** `Policy.lookable` takes the photos of the chosen days in which nobody has a name. Everything that stays out anyway, such as hidden photos and screenshots, is not asked about.
 - **What leaves the Mac.** Apple Vision first drops photos without a face. For the others `SmallCopy` draws a new JPEG: upright, at most 1,600 pixels and 2 MB, without place, date, camera or any other detail of the file. The request adds only the day, and whether that day may be the one of saving.
 - **iCloud.** Nothing is downloaded for a question. When Photos has only a smaller version on this Mac, the app takes it if its longer side has 1,000 pixels or more. Otherwise the photo is counted as not here and tried again at the next pass.
+- **What is sent.** `Policy.found` holds the photos that were found or chosen. They pass the rules of the import like all others, only the day does not matter for them. What an import could not send goes with the next one, as long as the same people are chosen.
+- **Where the next search goes on.** The history file keeps the day of the oldest photo without an answer (`SearchMemory`). Only the search goes back to it, not the import. A photo that three imports did not find on this Mac no longer holds that day back; "In the whole library" still finds it. A new computer begins without this day.
 - **The answers** are in `<hash>.looks.jsonl` beside the history file (mode 0600), one line for each photo, written at once. So a pass can stop at any moment and goes on where it was. The file holds the ids of photos in this library, single words and the album's codes of people, no picture and no face print. A photo is asked about again when it was changed, when the choice of people changes, or when the album has learned somebody new and the answer could differ.
 - **Waiting.** When the album is busy, the app waits as long as the album says. At the limit of a day it stops and names the time when it goes on. After three failures of the face reader in a row it stops until the next pass. A photo that was there at a failure is asked about once more, alone, and then not again until it changes.
 - **Speed**, measured with drawn pictures of 12 megapixels on the development Mac: 20 ms (JPEG) or 42 ms (HEIC) to open a photo, 3 to 5 ms for Vision, 9 ms for the copy and about 85 ms for the album's answer. That is roughly 430 photos a minute when the album is on the same Mac. The drawings show no real faces, so real photos take longer, and a small home server is several times slower.
@@ -398,7 +411,8 @@ Planned for Preview 6 ([issue 629](https://github.com/nixvvk/OurDays/issues/629)
 | `Sources/AlbumCore/AlbumClient.swift` | `AlbumAddress`, `AlbumClient`, `AlbumInfo`, `Member`, `TransferError` |
 | `Sources/AlbumCore/ConnectCode.swift`, `AlbumKeys.swift`, `ConnectedAlbum.swift` | Connect with a code, the key in the Keychain, and the encrypted way to the album (Preview 6, no screen yet) |
 | `Sources/AlbumCore/LibraryDays.swift` | `AlbumLibrary`, reports of finished imports, a new computer (Preview 6, no screen yet) |
-| `Sources/AlbumCore/FamilyLook.swift`, `LookList.swift`, `SmallCopy.swift`, `Sources/OurDays/LookReader.swift` | Photos without names: the question, the kept answers, the small copy and how a photo is read (Preview 6, no screen yet) |
+| `Sources/AlbumCore/FamilyLook.swift`, `LookList.swift`, `SmallCopy.swift`, `Sources/OurDays/LookReader.swift` | Photos without names: the question, the kept answers, the small copy and how a photo is read (Preview 6) |
+| `Sources/OurDays/FamilySearch.swift`, `SearchWork.swift`, `Sources/AlbumCore/SearchMemory.swift` | The box in the preview, the search behind it and what the history keeps (Preview 6) |
 | `Sources/AlbumCore/LocalCopies.swift` | `CurrentFile`, `Entry`, `LocalCopies` |
 | `Sources/AlbumCore/LibraryCheck.swift` | `LibraryCheck` (see [Library check](../LibraryCheck.md)) |
 | `Sources/AlbumCore/LinkedPositions.swift`, `Fingerprint.swift`, `Orientation.swift` | `LinkedPositionReview`, `PictureFingerprint`, `UprightPosition`. Not used by the sending path |
@@ -414,6 +428,6 @@ Planned for Preview 6 ([issue 629](https://github.com/nixvvk/OurDays/issues/629)
 | `VideoJourney` | `album/.venv/bin/python scripts/check-videos.py` | Photos and videos of an invented Takeout to a real album: stop and resume, repeat, a smaller copy from a second library |
 | `ResumeChecks` | `python3 scripts/check-resume.py` | Interrupting a 1,001 file transfer, resuming, and replaying |
 | `ConnectJourney` | `album/.venv/bin/python -B scripts/check-connect.py` | A computer with a code and a real album: every photo over the encrypted port and for the right person, no way back to plain HTTP, another certificate, a removed computer, the day after the app was closed, a new computer, small copies of photos without names, and the same calls as Preview 5 without a code |
-| Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | A connected person: nobody new leads to Preview, somebody new to People, nothing new to one sentence, and without a code one line more. New, missing and kept-out people after a refresh, the first day of the next import in Rules, Preview, connecting for videos only with saved people rules, saved archive switch, partial checks, immediate Stop and Resume after a failed drive check with synthetic files |
+| Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | Photos without names: when the box is there, what it sends, a search that breaks off, the whole library and where the next search goes on. A connected person: nobody new leads to Preview, somebody new to People, nothing new to one sentence, and without a code one line more. New, missing and kept-out people after a refresh, the first day of the next import in Rules, Preview, connecting for videos only with saved people rules, saved archive switch, partial checks, immediate Stop and Resume after a failed drive check with synthetic files |
 | Demo run | `swift run OurDays --verify-demo` (debug build) | Wizard steps in the demo |
 | `album/test_import.py`, `demo/test_reconnect.py` | `python3 -m unittest` in `album/` and `demo/` | The album side of every request above |
