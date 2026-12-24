@@ -220,6 +220,57 @@ A stopped port says nothing about the reason. When an administrator removes the 
 - A switch "only with an invitation". It has to cover the upload page and the upload helper too.
 - E-mail. The owner decided against it for Preview 6.
 
+## 10. Ask about photos without names
+
+A photo without a name is not sent today. With this question the app shows the album a small copy first, and sends only photos that show the family. The reasons are in [issue 629](https://github.com/nixvvk/OurDays/issues/629). The answer is no name: the photo is then sent like every other one, and every check still follows.
+
+**Only with a key,** over the way of section 1. Without one the answer is `401`, `"code": "key"`.
+
+### What the album can do now: `GET /api/import/look`
+
+`{"members": ["anna", "leo"], "left": 9992}`
+
+- `members` are the people the album can find: those with names from at least 10 different occasions. It is empty while there is nobody, without a face reader, and after a restore until the Forgets are applied again.
+- The app offers the question only when somebody this import is for is in the list. Otherwise it says: "Later the album can look for your family in photos without names. It needs more photos with names first."
+- The app keeps the list beside its answers. When somebody new is in it, old answers `unsure` and `no` are worth another question.
+- `left` is the number of copies that this computer may still ask about today.
+
+### Ask: `POST /api/import/look`
+
+The body has the type `application/octet-stream`. It is one line of JSON that ends with a line feed, at most 16 KB, and then the copies one after the other:
+
+```json
+{"albumId": "…", "generation": 3, "members": ["anna", "leo"], "keepOut": ["ben"], "minimum": 1,
+ "pictures": [{"bytes": 312044, "date": "2024-05-03", "guess": false}, {"bytes": 287113, "date": null, "guess": true}]}
+```
+
+`200 {"answers": ["family", "unsure"], "left": 9990}`, one answer for each copy in the same order.
+
+- **A copy** is a JPEG with at most 1600 pixels on the long side and 2 MB, upright, without place, file name and other details. At most eight in one request.
+- `members` are the people this import is for, `keepOut` those marked "Keep out", and `minimum` is 2 for "At least two". Only people, no pets.
+- `date` is the day of the photo, or `null`. `guess` is true when it is only the day of saving.
+
+| Answer | Meaning | What the app does |
+|---|---|---|
+| `family` | Enough people this import is for are on it | Sends the photo |
+| `unsure` | Perhaps | Keeps it, counts it in the preview, and lets the person look |
+| `no` | Nobody of them, or somebody to keep out | Keeps it |
+| `refused` | The album cannot open this copy | Keeps it, and does not ask again before the photo changes |
+
+`Fixtures/FamilyLook.json` has the cases.
+
+| Status | When | What the app does |
+|---|---|---|
+| `409`, `"refresh": true` | Another `albumId` or `generation`, or a person who is no longer in the album's list | Reads `info` again |
+| `409`, `"code": "learning"` | The album does not know anybody of `members` well enough | Stops asking and reads `GET` again at the next import |
+| `503`, `"code": "busy"`, `Retry-After` | New photos are being read, or the reader works on something else | Waits so many seconds and asks the same again |
+| `429`, `"code": "limit"`, `Retry-After` | The limit of this day is reached | Goes on the next day |
+
+- **New photos go first.** The album also breaks off a running question for them and answers `busy`. Such a question does not count.
+- **The limit** is 10,000 copies in 24 hours for each connection. It is counted in memory and begins anew when the album starts.
+- **Nothing is kept:** no copy, no face print, no answer and no line in a log. The copies never touch the disk.
+- **What a connected computer can learn:** with a picture of a face, whether this person belongs to the family. So the answer has no name and no number, the limit makes trying slow, and "Disconnect" ends it at once.
+
 ## What was tried
 
 The trial and its limits are in [issue 630](https://github.com/nixvvk/OurDays/issues/630). A Mac app with our `Info.plist` and .NET on Windows both take a pinned certificate at a home address and refuse another one. Both make the same `secret`, in about 0.1 seconds.
@@ -232,7 +283,7 @@ The trial and its limits are in [issue 630](https://github.com/nixvvk/OurDays/is
 
 Who can read the home network while an administrator makes a code on a page without HTTPS can read the code, as with the administrator's password today. The code can be made on the album's own computer instead.
 
-A computer in between that answers the app gets the app's proof and can try codes against it on its own. The 12 digits and the 600,000 rounds make that slow: by a rough estimate, about a year with one fast graphics card, while a code ends after 7 days or its first use. What a guessed code would give is small, the right to send photos and to read the days of one person, and everybody at home may send without a code anyway. For a right that shows photos this would not be enough.
+A computer in between that answers the app gets the app's proof and can try codes against it on its own. The 12 digits and the 600,000 rounds make that slow: by a rough estimate, about a year with one fast graphics card, while a code ends after 7 days or its first use. What a guessed code would give is small, the right to send photos and to read the days of one person, and everybody at home may send without a code anyway. The question of section 10 is a little more: somebody with a guessed code could find out whether a face belongs to the family. For a right that shows photos this would not be enough.
 
 ## Decided in the review
 
