@@ -1238,7 +1238,7 @@ public sealed partial class AlbumClient : IDisposable
     private async Task<(Summary Summary, string? Warning)> FollowDeliveryCore(
         Uri url, bool includeProcessing, SavedDelivery delivery, Dictionary<string, SavedReceipt> receipts,
         Action<SavedDelivery?> saveDelivery, IProgress<string>? progress, IProgress<BackgroundRunProgress>? runProgress,
-        CancellationToken stop, TimeSpan? pollInterval)
+        CancellationToken stop, TimeSpan? pollInterval, Func<SavedDelivery, Task>? onSealed = null)
     {
         if (string.IsNullOrEmpty(delivery.Run) || !Regex.IsMatch(delivery.Run, @"\A[a-f0-9]{32}\z") || delivery.Sent.Length == 0 || delivery.Batches.Length == 0)
             throw Unexpected();
@@ -1276,6 +1276,7 @@ public sealed partial class AlbumClient : IDisposable
                 saveDelivery(current);
                 needSeal = false;
             }
+            if (onSealed != null) { await onSealed(current).ConfigureAwait(false); onSealed = null; }
 
             bool trackingProc = latestReport.Processing != null;
             var stages = latestReport.Processing?.Stages ?? [];
@@ -1369,7 +1370,7 @@ public sealed partial class AlbumClient : IDisposable
         }
         var (summary, warning) = await FollowDeliveryCore(
             dest.Address, dest.Info.ProcessingProgress, delivery, receipts, SaveDeliveryOnly,
-            progress, runProgress, stop, pollInterval).ConfigureAwait(false);
+            progress, runProgress, stop, pollInterval, d => OnSealed(dest.Address, store, d, x => saved = x, stop)).ConfigureAwait(false);
         return new SendOutcome(summary, ResumeReport.Empty, [], warning);
     }
 
@@ -2033,7 +2034,7 @@ public sealed partial class AlbumClient : IDisposable
             var (finalSummary, finalWarning) = await FollowDeliveryCore(
                 url, verifiedDest.Info.ProcessingProgress, readyDelivery, receipts,
                 d => SaveCheckpoint(null, d, updateDelivery: true),
-                progress, runProgress, stop, pollInterval).ConfigureAwait(false);
+                progress, runProgress, stop, pollInterval, d => OnSealed(url, store, d, x => saved = x, stop)).ConfigureAwait(false);
             return new SendOutcome(finalSummary, resumeReport, [.. skippedFiles], finalWarning ?? earlierWarning, earlierRunSummary);
         }
 

@@ -148,7 +148,8 @@ public sealed partial class AlbumClient
             }
 
             if (saved.Delivery is not { Sent.Length: > 0 }) return new(total, [.. skipped], stopped, warning);
-            var (after, late) = await Follow(stopped == null ? runProgress : null).ConfigureAwait(false);
+            var (after, late) = await Follow(stopped == null ? runProgress : null, reportOnSeal: stopped == null,
+                extraLeftOut: skipped.Count > 0 || total.UnresolvedFailures > 0 || stopped != null).ConfigureAwait(false);
             return new(total.Plus(after), [.. skipped], stopped, late ?? warning);
         }
 
@@ -211,11 +212,13 @@ public sealed partial class AlbumClient
         private void Queued(SavedVideo item) =>
             Forget(item, AppendBatchToDelivery(saved.Delivery!, item.Batch!, [(item.Client, item.Revision, item.Id)]));
 
-        private async Task<(Summary Summary, string? Warning)> Follow(IProgress<BackgroundRunProgress>? runProgress)
+        private async Task<(Summary Summary, string? Warning)> Follow(
+            IProgress<BackgroundRunProgress>? runProgress, bool reportOnSeal = false, bool extraLeftOut = false)
         {
             Report(VideoStep.Finishing);
             return await client.FollowDeliveryCore(url, album.Info.ProcessingProgress, saved.Delivery!, [],
-                next => Save(saved with { Delivery = next }), null, runProgress, stop, pollInterval).ConfigureAwait(false);
+                next => Save(saved with { Delivery = next }), null, runProgress, stop, pollInterval,
+                reportOnSeal ? d => client.OnSealed(url, store, d, null, stop, videos: true, extraLeftOut: extraLeftOut) : null).ConfigureAwait(false);
         }
 
         // The result, or nothing when the album goes on with this video by itself.

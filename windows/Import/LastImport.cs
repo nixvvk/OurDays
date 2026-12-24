@@ -50,7 +50,14 @@ public sealed record LastImportRun(
     Dictionary<string, string> Rules,
     string SourceKey = "",
     bool PhotosLeftOut = false,
-    bool VideosLeftOut = false)
+    bool VideosLeftOut = false,
+    string? Member = null,
+    string? Source = null,
+    string? LibraryId = null,
+    string[]? Members = null,
+    int Minimum = 1,
+    bool Reported = false,
+    bool PhotosReported = false)
 {
     public static LastImportRun Create(
         string? read,
@@ -61,7 +68,12 @@ public sealed record LastImportRun(
         string media = MediaChoice.Photos,
         IReadOnlyDictionary<string, string>? rules = null,
         string sourceKey = "",
-        bool videosLeftOut = false)
+        bool videosLeftOut = false,
+        string? member = null,
+        string? source = null,
+        string? libraryId = null,
+        IEnumerable<string>? members = null,
+        int minimum = 1)
     {
         // A newest capture day later than the day of reading comes from a camera with a wrong clock and says nothing.
         string? known = null;
@@ -84,7 +96,15 @@ public sealed record LastImportRun(
                     filtered[key] = value;
             }
         }
-        return new LastImportRun(reach, start, end, media, filtered, sourceKey, PhotosLeftOut: false, VideosLeftOut: videosLeftOut);
+        string[]? chosen = members == null
+            ? null
+            : [.. members.Where(m => !string.IsNullOrWhiteSpace(m)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        return new LastImportRun(
+            reach, start, end, media, filtered, sourceKey,
+            PhotosLeftOut: false, VideosLeftOut: videosLeftOut,
+            Member: string.IsNullOrWhiteSpace(member) ? null : member,
+            Source: source, LibraryId: libraryId, Members: chosen,
+            Minimum: minimum == 2 ? 2 : 1);
     }
 }
 
@@ -288,16 +308,20 @@ public sealed partial class StateStore
         var current = Load(address, albumId, generation);
         if (current == null || current.HasUnfinishedWork || current.ActiveRun is not { } run) return current;
 
+        bool totalPhotosLeftOut = photosLeftOut || run.PhotosLeftOut;
+        bool totalVideosLeftOut = videosLeftOut || run.VideosLeftOut;
         var imported = current.Imported != null
             ? new Dictionary<string, ImportDays>(current.Imported, StringComparer.Ordinal)
             : new Dictionary<string, ImportDays>(StringComparer.Ordinal);
         var before = imported.TryGetValue(run.SourceKey, out var existing) ? existing : new ImportDays();
         imported[run.SourceKey] = before.Finish(
             run,
-            photosLeftOut: photosLeftOut || run.PhotosLeftOut,
-            videosLeftOut: videosLeftOut || run.VideosLeftOut,
+            photosLeftOut: totalPhotosLeftOut,
+            videosLeftOut: totalVideosLeftOut,
             videosDone: videosCompleted);
         var updated = current with { Imported = imported, ActiveRun = null };
+        if (run.Member != null)
+            updated = NoteFinishedReport(address, current, updated, run, null, totalPhotosLeftOut, totalVideosLeftOut, videosCompleted);
         Save(updated);
         return updated;
     }
