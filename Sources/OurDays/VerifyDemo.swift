@@ -89,6 +89,53 @@ private func renderConnected() {
     look([example.mia, example.alex, example.taylor], shots, .people, "connected-people")
 }
 
+/// The search for the family in photos without names, in every state that a person can meet.
+@MainActor
+private func renderSearch() {
+    var search = FamilySearch()
+    (search.inDays, search.inLibrary) = (1840, 12_640)
+    func progress(_ done: Int, _ family: Int, notHere: Int = 0, of all: Int = 1840) {
+        search.progress = FamilyLook.Progress(all: all, done: done, family: family, unsure: 14, notHere: notHere)
+    }
+    func draw(_ name: String, _ height: CGFloat) {
+        let page = FamilySearchNote(search: .constant(search)) { id in
+            let number = Int(id)!
+            RoundedRectangle(cornerRadius: 8).fill(Color(hue: Double(number * 37 % 100) / 100, saturation: 0.25, brightness: 0.85)).frame(width: 72, height: 72)
+                .overlay { Image(systemName: number.isMultiple(of: 3) ? "figure.2" : number.isMultiple(of: 2) ? "figure.wave" : "figure.and.child.holdinghands").font(.system(size: 30)).foregroundStyle(.white) }
+        }
+        render(page.padding(20).frame(width: 760, height: height, alignment: .topLeading).background(Color(nsColor: .textBackgroundColor)).tint(wizardAccent),
+               NSSize(width: 760, height: height), "search-" + name)
+    }
+    search.state = .learning
+    draw("1-learning", 100)
+    search.state = .off
+    draw("2-off", 120)
+    search.state = .looking
+    progress(312, 41)
+    draw("3-looking", 270)
+    search.state = .waiting
+    draw("4-waiting", 270)
+    search.state = .finished
+    progress(1840, 129)
+    search.unsure = (0..<14).map(String.init)
+    draw("5-finished", 270)
+    search.open = true
+    search.chosen = ["2", "5"]
+    draw("6-choosing", 500)
+    (search.open, search.chosen, search.unsure) = (false, [], [])
+    search.state = .finished
+    progress(1817, 122, notHere: 23)
+    draw("7-icloud", 270)
+    search.whole = true
+    search.state = .tomorrow(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 14, minute: 20))!)
+    progress(10_000, 731, of: 12_640)
+    draw("8-tomorrow", 270)
+    search.whole = false
+    search.state = .broken
+    progress(312, 41)
+    draw("9-broken", 270)
+}
+
 /// Run with swift run OurDays --verify-demo. No Photos authorization requests.
 @MainActor
 func verifyDemo(_ wizard: Wizard) async {
@@ -152,6 +199,7 @@ func verifyDemo(_ wizard: Wizard) async {
     precondition(Set(Stage.allCases.map(\.label)).count == Stage.allCases.count)
     precondition(Set(Rule.allCases.map(\.label)).count == Rule.allCases.count)
     renderConnected()
+    renderSearch()
     wizard.sample()
     wizard.selectExamples()
     let catalog = wizard.library, excluded = catalog.people[5]
