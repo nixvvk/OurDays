@@ -16,6 +16,8 @@ struct FamilySearch: Equatable {
     var whole = false
     /// Photos without names in the chosen days and in the whole library.
     var inDays = 0, inLibrary = 0
+    /// This box has just taken the place of "Also send the photos without a name".
+    var replaces = false
     var progress = FamilyLook.Progress()
     var unsure = [String](), chosen = Set<String>(), open = false
 
@@ -24,27 +26,35 @@ struct FamilySearch: Equatable {
     static let learningText = previewText("Later the album can look for your family in photos without names. It needs more photos with names first.",
                                           "Згодом альбом зможе шукати вашу родину на фото без імен. Спершу йому потрібно більше фото з іменами.")
 
+    static let replacesText = previewText("The album now knows your family. It looks at these photos first and gets only those that show them.",
+                                          "Альбом уже знає вашу родину. Спершу він переглядає ці фото й отримує лише ті, на яких вона є.")
+
     /// How far the search is.
     var status: String {
-        let done = progress.done.formatted(), all = progress.all.formatted(), family = progress.family.formatted()
-        if state == .finished && progress.notHere == 0 {
-            return progress.family == 0
-                ? previewText("Looked at all \(all) photos. None shows your family for certain.", "Переглянуто всі фото: \(all). На жодному немає впевнено впізнаної родини.")
-                : previewText("Looked at all \(all) photos. \(family) show your family and are sent too.", "Переглянуто всі фото: \(all). Із вашою родиною: \(family), їх також буде надіслано.")
+        let done = progress.done.formatted(), all = progress.all.formatted(), count = progress.family, family = count.formatted()
+        let photos = progress.all == 1 ? "photo" : "photos", show = count == 1 ? "shows" : "show"
+        if state == .looking || state == .waiting {
+            return previewText("Looking at \(done) of \(all) \(photos). \(family) \(show) your family.", "Перегляд фото: \(done) із \(all). Із вашою родиною: \(family).")
         }
-        return state == .looking || state == .waiting
-            ? previewText("Looking at \(done) of \(all) photos. \(family) show your family.", "Перегляд фото: \(done) із \(all). Із вашою родиною: \(family).")
-            : previewText("Looked at \(done) of \(all) photos. \(family) show your family and are sent too.",
-                          "Переглянуто фото: \(done) із \(all). Із вашою родиною: \(family), їх також буде надіслано.")
+        let sent = previewText("\(family) \(show) your family and will be sent too.", "Із вашою родиною: \(family), \(count == 1 ? "його" : "їх") також буде надіслано.")
+        guard state == .finished && progress.done == progress.all else {
+            return previewText("Looked at \(done) of \(all) \(photos). ", "Переглянуто фото: \(done) із \(all). ") + sent
+        }
+        if progress.all == 1 {
+            return count == 1 ? previewText("Looked at 1 photo. It shows your family and will be sent too.", "Переглянуто 1 фото. На ньому ваша родина, його також буде надіслано.")
+                : previewText("Looked at 1 photo. It does not show your family for certain.", "Переглянуто 1 фото. Вашу родину на ньому впевнено не впізнано.")
+        }
+        return previewText("Looked at all \(all) photos. ", "Переглянуто всі фото: \(all). ")
+            + (count > 0 ? sent : previewText("None shows your family for certain.", "Вашу родину впевнено не впізнано на жодному."))
     }
 
     /// One quiet line: what the person can do, or when it goes on.
     var next: String? {
         switch state {
         case .learning, .off, .finished: return nil
-        case .looking: return previewText("You can start now. The next import looks at the rest.", "Можна починати вже зараз. Решту перегляне наступний імпорт.")
-        case .waiting: return previewText("The album is busy with new photos. The search goes on by itself. You can also start now.",
-                                          "Альбом обробляє нові фото. Пошук продовжиться сам. Можна також починати вже зараз.")
+        case .looking: return previewText("You can send now. The next import looks at the rest.", "Можна надсилати вже зараз. Решту перегляне наступний імпорт.")
+        case .waiting: return previewText("The album is busy with new photos. The search goes on by itself. You can also send now.",
+                                          "Альбом обробляє нові фото. Пошук продовжиться сам. Можна також надсилати вже зараз.")
         case let .tomorrow(date):
             let day = date.formatted(.dateTime.day().month(.wide)), time = date.formatted(date: .omitted, time: .shortened)
             return previewText("That is enough for one day. An import after \(day), \(time) looks at the rest.",
@@ -57,8 +67,9 @@ struct FamilySearch: Equatable {
 
     var cloud: String? {
         guard isOn, progress.notHere > 0 else { return nil }
-        return previewText("Only in iCloud and not looked at: \(progress.notHere.formatted()). An import looks at them once Photos has them on this Mac.",
-                           "Лише в iCloud, тому не переглянуто: \(progress.notHere.formatted()). Імпорт перегляне їх, коли Фото завантажить їх на цей Mac.")
+        let one = progress.notHere == 1
+        return previewText("Only in iCloud and not looked at: \(progress.notHere.formatted()). An import looks at \(one ? "it" : "them") once Photos has \(one ? "it" : "them") on this Mac.",
+                           "Лише в iCloud, тому не переглянуто: \(progress.notHere.formatted()). Імпорт перегляне \(one ? "це фото" : "їх"), коли програма «Фотографії» завантажить \(one ? "його" : "їх") на цей Mac.")
     }
 }
 
@@ -69,7 +80,7 @@ struct FamilySearchNote<Picture: View>: View {
     @ViewBuilder let picture: (String) -> Picture
 
     private func quiet(_ text: String) -> some View {
-        Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).foregroundStyle(wizardMuted).fixedSize(horizontal: false, vertical: true)
     }
 
     var body: some View {
@@ -79,6 +90,7 @@ struct FamilySearchNote<Picture: View>: View {
             } else {
                 Toggle(previewText("Also find my family in photos without names", "Знаходити мою родину також на фото без імен"),
                        isOn: Binding(get: { search.isOn }, set: { search.state = $0 ? .looking : .off })).font(.headline)
+                if search.replaces { Text(FamilySearch.replacesText).fixedSize(horizontal: false, vertical: true) }
                 quiet(previewText("The album looks at small copies and keeps none. Only photos that show your family are sent.",
                                   "Альбом переглядає зменшені копії й не зберігає їх. Надсилаються лише фото, на яких є ваша родина."))
                 if search.isOn { found }
@@ -119,7 +131,7 @@ struct FamilySearchNote<Picture: View>: View {
         }
         if search.open {
             quiet(previewText("Click the photos that belong in the album. They wait there in Sort imports. All others stay on this Mac.",
-                              "Натисніть фото, які мають бути в альбомі. Там вони чекатимуть у розділі сортування. Решта залишиться на цьому Mac."))
+                              "Натисніть фото, які мають бути в альбомі. Там вони чекатимуть у розділі «Розібрати імпорт». Решта залишиться на цьому Mac."))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), alignment: .leading)], alignment: .leading, spacing: 8) {
                 ForEach(search.unsure, id: \.self) { id in choice(id) }
             }
@@ -138,5 +150,15 @@ struct FamilySearchNote<Picture: View>: View {
         .buttonStyle(.plain)
         .accessibilityLabel(previewText("Photo that perhaps shows your family", "Фото, на якому, можливо, ваша родина"))
         .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+struct FamilySearchBox: View {
+    @ObservedObject var model: Wizard
+
+    var body: some View {
+        FamilySearchNote(search: Binding(get: { model.search ?? FamilySearch() }, set: { model.search = $0 })) { id in
+            LocalThumbnail(id: id, since: nil, takeout: model.source?.takeout, includingArchived: model.policy.includesArchived)
+        }
     }
 }

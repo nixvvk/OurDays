@@ -614,6 +614,7 @@ struct WizardView: View {
                   model.acceptsUnlabelled || model.sendsNameless ? previewText("Photos without names go to the album for private review.", "Фото без імен надійдуть до альбому на приватну перевірку.") :
                   previewText("\(model.plan.unnamed.formatted()) contain unnamed faces detected in the index.", "Фото з обличчями без імен · \(model.plan.unnamed.formatted())"))
             if !model.demo && model.source?.takeout == nil && !model.videoOnly {
+                if model.search != nil && !model.returning { FamilySearchBox(model: model) }
                 DatedLeftOutNote(model: model)
             }
             VStack(spacing: 9) {
@@ -813,10 +814,12 @@ struct LocalThumbnail: View {
     var takeout: TakeoutLibrary?
     var includingArchived = false
     @StateObject private var thumbnail = Thumbnail()
+    /// For pictures of the window with invented photos.
+    @MainActor static var drawn: ((String) -> NSImage?)?
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 8).fill(pine.opacity(0.1))
-            if let image = thumbnail.image { Image(nsImage: image).resizable().scaledToFill() }
+            if let image = thumbnail.image ?? Self.drawn?(id) { Image(nsImage: image).resizable().scaledToFill() }
             else { Image(systemName: "photo").foregroundStyle(.secondary) }
         }
         .frame(width: 72, height: 72).clipShape(RoundedRectangle(cornerRadius: 8))
