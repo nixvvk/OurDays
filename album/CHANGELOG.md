@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-24 — The album knows who sends and up to which day a library is complete (not visible yet)
+
+- **Why:** on a new computer the import app will go on from the last day that arrived, and it does not have to be asked.
+- A connected computer sends with its key. The photos then belong to its person, whatever the app says. An administrator can disconnect it at any moment.
+- The album moves the day itself, and only when all files of the import have arrived and were checked. A broken connection or a damaged photo holds the day. In doubt the next import looks at a few days again.
+- Whoever leaves the family list loses computers, codes and days at once. When two entries of one person are merged, they go to the one who stays.
+- Sending without a code works as before. A test sends what the engine of Preview 5 sends and compares the answers.
+- No app uses this yet. Not tried: a real app with a key, two computers.
+
 ## 2026-12-24 — A computer can be connected to a person of the album (first parts, not visible yet)
 
 - **Why:** in Preview 6 the album will know who sends the photos and up to which day a library is complete. For that a computer needs a code and a key, and they must not travel over plain HTTP.
