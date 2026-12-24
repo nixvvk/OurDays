@@ -56,7 +56,8 @@ def extract_block(doc_path, language):
     return match.group(1)
 
 
-def render_nginx(doc_path, *, host, cert, key, lan_subnet, https_port=443, backend_port=8770):
+def render_nginx(doc_path, *, host, cert, key, lan_subnet, https_port=443, backend_port=8770, only=None):
+    """`only`: listen at this address alone. GitHub's machines sometimes use 443 at another one themselves."""
     block = extract_block(doc_path, "nginx")
     for needle in ("photos.example.org", "/path/to/fullchain.pem", "/path/to/privkey.pem", "<YOUR-LAN-SUBNET>"):
         expect(needle in block, f"nginx block in {doc_path} is missing placeholder {needle}")
@@ -68,12 +69,17 @@ def render_nginx(doc_path, *, host, cert, key, lan_subnet, https_port=443, backe
     if https_port != 443:
         rendered = rendered.replace("listen 443 ssl;", f"listen {https_port} ssl;")
         rendered = rendered.replace("listen [::]:443 ssl;", f"listen [::]:{https_port} ssl;")
+    if only:
+        for line in (f"listen {https_port} ssl;", f"listen [::]:{https_port} ssl;"):
+            expect(line in rendered, f"nginx block in {doc_path} is missing {line}")
+        rendered = rendered.replace(f"listen {https_port} ssl;", f"listen {only}:{https_port} ssl;")
+        rendered = rendered.replace(f"listen [::]:{https_port} ssl;", "")
     if backend_port != 8770:
         rendered = rendered.replace("127.0.0.1:8770", f"127.0.0.1:{backend_port}")
     return rendered
 
 
-def render_caddy(doc_path, *, host, cert, key, https_port=443, backend_port=8770):
+def render_caddy(doc_path, *, host, cert, key, https_port=443, backend_port=8770, only=None):
     block = extract_block(doc_path, "caddy")
     for needle in ("photos.example.org", "/path/to/fullchain.pem", "/path/to/privkey.pem"):
         expect(needle in block, f"Caddy block in {doc_path} is missing placeholder {needle}")
@@ -84,7 +90,8 @@ def render_caddy(doc_path, *, host, cert, key, https_port=443, backend_port=8770
                 .replace("/path/to/privkey.pem", str(key)))
     if backend_port != 8770:
         rendered = rendered.replace("127.0.0.1:8770", f"127.0.0.1:{backend_port}")
-    return "{\n    admin off\n}\n\n" + rendered + "\n"
+    bind = f"    default_bind {only}\n" if only else ""
+    return "{\n    admin off\n" + bind + "}\n\n" + rendered + "\n"
 
 
 def make_test_certs(folder, host):
@@ -167,7 +174,7 @@ def wait_for_port(ip, port, timeout=15):
             if sock.connect_ex((ip, port)) == 0:
                 return
         time.sleep(0.2)
-    # GitHub's machine once had 443 taken already. Say by what, if it happens again.
+    # Something else may use the port. Say what.
     if shutil.which("ss"):
         subprocess.run(["ss", "-ltnp", f"sport = :{port}"], check=False)
     raise Failed(f"{ip}:{port} did not start listening within {timeout}s")
@@ -359,7 +366,7 @@ def run_proxies():
                     d.mkdir()
                     os.chmod(d, 0o777)
                 site_conf = tmp / "ourdays-site.conf"
-                site_conf.write_text(render_nginx(DOC, host=HOST, cert=fullchain, key=privkey, lan_subnet=LAN_SUBNET), encoding="utf-8")
+                site_conf.write_text(render_nginx(DOC, host=HOST, cert=fullchain, key=privkey, lan_subnet=LAN_SUBNET, only=LAN_IP), encoding="utf-8")
                 nginx_conf = tmp / "nginx.conf"
                 nginx_conf.write_text(
                     f"user root;\n"
@@ -386,7 +393,7 @@ def run_proxies():
 
                 # --- Caddy ---
                 caddyfile = tmp / "Caddyfile"
-                caddyfile.write_text(render_caddy(DOC, host=HOST, cert=fullchain, key=privkey), encoding="utf-8")
+                caddyfile.write_text(render_caddy(DOC, host=HOST, cert=fullchain, key=privkey, only=LAN_IP), encoding="utf-8")
                 subprocess.run(["caddy", "validate", "--config", str(caddyfile), "--adapter", "caddyfile"], check=True)
                 proc = subprocess.Popen(["caddy", "run", "--config", str(caddyfile), "--adapter", "caddyfile"])
                 try:
