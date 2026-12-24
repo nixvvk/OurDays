@@ -49,7 +49,9 @@ def run(tests, folder):
     code = 'import json,sys,unittest;sys.path.insert(0,"");unittest.main(module=None,argv=["unittest",*json.load(sys.stdin)])'
     done = subprocess.run([sys.executable, '-B', '-c', code], cwd=folder, input=json.dumps(tests), encoding='utf-8',
                           errors='replace', stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
+                          env={**os.environ, 'PYTHONIOENCODING': 'utf-8',
+                               # As in CI: a file opened without naming its encoding fails here too, not only there.
+                               'PYTHONWARNDEFAULTENCODING': '1', 'PYTHONWARNINGS': 'error::EncodingWarning'})
     ran = re.findall(r'^Ran (\d+) tests? in', done.stdout, re.M)
     skipped = re.findall(r'^OK \(.*?skipped=(\d+)|^FAILED \(.*?skipped=(\d+)', done.stdout, re.M)
     count = int(ran[-1]) if ran else 0
