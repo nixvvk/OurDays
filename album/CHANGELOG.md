@@ -4,7 +4,8 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 
 ## 2026-12-24 — The album can say whether a photo without names shows the family (hidden)
 
-- A connected computer can show the album small copies of photos without names. The album answers "family", "unsure" or "no" for each, never a name. No app asks yet, so nothing changes for a family.
+- A connected computer can show the album small copies of photos without names. The album answers "family", "unsure" or "no" for each, never a name. The Mac app has the engine for this but no window yet, so nothing changes for a family.
+- The Mac drops photos without a face itself. The copy has no place, camera or other detail of the photo, and nothing is downloaded from iCloud for a question. The Mac keeps the answers, so it can stop and go on later.
 - The copies stay in memory. The album keeps no copy, no face print and no answer. New photos go first, and one computer can ask about 10,000 photos a day.
 - An album without the face reader starts as before.
 - Measured on a public set of faces: none of 2,250 strangers was taken for family, 10 were "unsure". Of the family's own faces with at least 10 examples, 85 in 100 were found. Children, relatives and crowds were not measured.
