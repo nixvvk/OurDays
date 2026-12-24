@@ -353,6 +353,11 @@ public struct VideoTransfer {
         else { throw TransferError.changed }
         let matches = try await retry { try await client.knownDetails(saved.library, source: saved.source, clips) }
         let known = matches.all
+        if var run = saved.importRun, run.member != client.member {
+            run.member = client.member
+            saved.importRun = run
+            try store.save(saved)
+        }
         var progress = initial
         progress.sendingAhead = current.backgroundImport == true && expected.backgroundImport == true
         guard saved.videoQueue == nil || progress.sendingAhead else { throw TransferError.changed }

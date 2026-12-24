@@ -3,7 +3,7 @@ import CryptoKit
 import Foundation
 
 /// A Keychain for the checks. The real one is tried by scripts/check-connect.py.
-private final class MemoryKeys: AlbumKeys, @unchecked Sendable {
+final class MemoryKeys: AlbumKeys, @unchecked Sendable {
     private let lock = NSLock()
     private var kept = [String: AlbumKey]()
     var locked = false
@@ -28,7 +28,7 @@ private final class MemoryKeys: AlbumKeys, @unchecked Sendable {
 private let ownMark = String(repeating: "4a", count: 32), otherMark = String(repeating: "b6", count: 32)
 
 /// The album of the shared table, as an app sees it over plain HTTP and over its encrypted port.
-private final class CodeAlbum: @unchecked Sendable {
+final class CodeAlbum: @unchecked Sendable {
     struct Call { let path, scheme: String; let port: Int?; let key: String?; let body: [String: Any] }
     var code = "123456789012", albumId = "0123456789abcdef0123456789abcdef"
     var offers = true, port: Int? = 8780, answers = true, mark = ownMark
@@ -38,6 +38,9 @@ private final class CodeAlbum: @unchecked Sendable {
     var refusal: (Int, String)?
     var usedBy: String?
     var calls = [Call]()
+    /// More of an album, for the checks of the days.
+    var more: ((String, [String: Any]) throws -> (Any, Int)?)?
+    var details = [String: Any]()
     var trusted = [Trust]()
 
     func info() -> (Data, Int) {
@@ -45,6 +48,7 @@ private final class CodeAlbum: @unchecked Sendable {
         if albumId.isEmpty { value["generation"] = nil } else { value["albumId"] = albumId }
         if offers { value["people"] = 1 }
         if offers, let port { value["secure"] = ["port": port] }
+        value.merge(details) { $1 }
         return (try! JSONSerialization.data(withJSONObject: value), 200)
     }
 
@@ -54,6 +58,7 @@ private final class CodeAlbum: @unchecked Sendable {
         if url.path == "/api/import/info" { return info() }
         guard url.path == "/api/import/connect" else {
             if let refusal { return (Data(#"{"code":"\#(refusal.1)","error":"No"}"#.utf8), refusal.0) }
+            if let (value, status) = try more?(url.path, body) { return (try JSONSerialization.data(withJSONObject: value), status) }
             return (Data("{}".utf8), 200)
         }
         let hash = body["keyHash"] as! String

@@ -233,6 +233,11 @@ public struct Transfer {
         if current.petScanReview != true && shots.contains(where: history.policy.needsPetReview) {
             throw TransferError.petReviewUnavailable
         }
+        if var run = history.importRun, run.member != client.member {
+            run.member = client.member
+            history.importRun = run
+            try store.save(history)
+        }
         progress.sendingAhead = allowBackground && current.backgroundImport == true
         guard history.delivery == nil || progress.sendingAhead else { throw TransferError.changed }
         let limits = try await retrying { _ in try await client.limits() }

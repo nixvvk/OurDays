@@ -9,7 +9,7 @@ verified: 5413db4f
 
 # Preview 6 plan: import contract for people of the album
 
-**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2, the key of section 3, the days of section 4 in the album and the codes and computers of section 5 with their page, without `people` in `info`. The engine of the Mac app can connect with a code and send with the key. It has no screen for that yet, and does not report days. The page stays hidden until `info` has it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
+**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2, the key of section 3, the days of section 4 in the album and the codes and computers of section 5 with their page, without `people` in `info`. The engine of the Mac app can connect with a code, send with the key, report an import and go on from the days of an older computer. It has no screen for that yet. The page stays hidden until `info` has it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
 
 An administrator makes a code for Anna. She enters it once in the import app. From then on this computer sends for Anna, and the album keeps up to which day her library is complete. On a new computer the app goes on from there.
 
@@ -195,7 +195,7 @@ New tables in the album's database, so photos and days go back together in a res
 
 ## 8. Shared cases for the tests
 
-`Fixtures/LastImport.json` has the album as its third reader. With the Mac app it gets a new part `computers`. The album has tests of its own for these cases already:
+`Fixtures/LastImport.json` has the album as its third reader. Its part `computers` has the cases 1, 2, 3, 5, 7 and 9 for the apps and the album, and more about two kinds of files and several libraries. The Windows app reads it with its own connection. The album has tests of its own for the others:
 
 1. Yes, the same library: the start is 30 days before `to`, and afterwards the new library has the later day.
 2. No, another library: a first import, and the first library keeps its day.
