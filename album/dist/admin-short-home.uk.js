@@ -8,7 +8,7 @@ const ShortHome=(()=>{
   if(!container||!result)return;
   const extra=[];
   if(result.shortHomeJoined>0)extra.push(`Короткі домашні події, що приєднаються до свого тижня · ${result.shortHomeJoined}`);
-  if(result.restedCovers>0)extra.push(`Вибрані обкладинки, що зачекають · ${result.restedCovers}`);
+  if(result.restedCovers>0)extra.push(`Відкладені вибрані обкладинки · ${result.restedCovers}`);
   if(extra.length){
    const note=document.createElement('p');
    note.textContent=extra.join(' · ');
@@ -22,7 +22,9 @@ const ShortHome=(()=>{
   }
   const kept=Array.isArray(result.shortHomeKept)?result.shortHomeKept:[];
   if(!kept.length)return;
-  const list=container.querySelector('ul')||document.createElement('ul');
+  // An old album can have hundreds of edited events, so the list opens on demand.
+  const more=document.createElement('details'),count=document.createElement('summary'),list=document.createElement('ul');
+  count.textContent=`Короткі домашні події, що лишаються як є · ${kept.length}`;
   for(const g of kept){
    const row=document.createElement('li');
    row.textContent=g.reason==='splitStack'?`${g.title} — охоплює два тижні через стос або групу схожих фото, тому лишається як є.`:
@@ -30,7 +32,8 @@ const ShortHome=(()=>{
     `${g.title} — змінено вручну, тому лишається як є.`;
    list.append(row);
   }
-  if(!list.parentNode)container.append(list);
+  more.append(count,list);
+  container.append(more);
  }
  function offer(inbox){
   const b=box();
@@ -39,8 +42,8 @@ const ShortHome=(()=>{
   b.hidden=count<=0;
   if(b.hidden){b.replaceChildren();return}
   const n=count.toLocaleString(Locale.locale);
-  b.innerHTML=`<p class="training-summary-lead"><strong>${'Короткі домашні події можуть приєднатися до свого тижня'} · ${esc(n)}</strong></p>`+
-   `<p class="muted">${'Автоматичні буденні домашні події зі стосами, схожими фото або вибраною обкладинкою тепер можуть приєднатися до свого тижня. Спочатку перегляньте зміни в розділі «Доми та поїздки» — нічого не переміститься, доки ви їх не застосуєте.'}</p>`+
+  b.innerHTML=`<p class="training-summary-lead"><strong>${'Домашні дні можна зібрати в тижні'} · ${esc(n)}</strong></p>`+
+   `<p class="muted">${'Тепер альбом може збирати короткі домашні події в тижні, також ті, де є стоси, схожі фото чи вибрана обкладинка. Спершу перегляньте зміни. Без вашого підтвердження нічого не переміститься.'}</p>`+
    `<div class="training-summary-actions"><a class="primary" href="#admin-homes">${'Відкрити «Доми та поїздки»'}</a>`+
    `<button type="button" class="text-button" data-dismiss-short-home>${'Приховати'}</button></div>`;
   b.onclick=async ev=>{

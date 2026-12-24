@@ -10,6 +10,9 @@ function el(tag = 'div') {
  };
 }
 
+// Every text inside, also in the list that opens on demand.
+const lines = e => (e.children.length ? e.children.flatMap(lines) : [e.textContent]);
+
 function page({ answers = [], lang = 'en' } = {}) {
  const box = el('div');
  const calls = [], said = [];
@@ -37,9 +40,9 @@ test('overview offer shows when shortHomeEvents > 0, links to Homes and trips, a
  assert.equal(ctx.box.hidden, true);
  ctx.SH.offer({ shortHomeEvents: 4 });
  assert.equal(ctx.box.hidden, false);
- assert.ok(ctx.box.innerHTML.includes('Short home events can join their week · 4'));
+ assert.ok(ctx.box.innerHTML.includes('Home days can be put together by week · 4'));
  assert.ok(ctx.box.innerHTML.includes('href="#admin-homes"'));
- assert.ok(ctx.box.innerHTML.includes('nothing moves until you apply them'));
+ assert.ok(ctx.box.innerHTML.includes('Nothing moves until you apply it'));
  const btn = { disabled: false };
  await ctx.box.onclick({ target: { closest: s => (s === '[data-dismiss-short-home]' ? btn : null) } });
  assert.deepEqual(ctx.calls, [['/api/admin/homes/dismiss-short', {}]]);
@@ -58,10 +61,12 @@ test('preview renders joined count, rested covers explanation and all three kept
    { id: 'e3', title: 'Garden tea', reason: 'edited' },
   ],
  }, container);
- const texts = container.children.flatMap(c => (c.tag === 'ul' ? c.children.map(li => li.textContent) : [c.textContent]));
+ const texts = lines(container);
  assert.ok(texts.some(t => t.includes('Short home events joining their week · 3')));
- assert.ok(texts.some(t => t.includes('Chosen covers resting · 1')));
+ assert.ok(texts.some(t => t.includes('Chosen covers set aside · 1')));
  assert.ok(texts.some(t => t.includes('newest stays and the others return on Undo')));
+ assert.ok(texts.some(t => t.includes('stay as they are · 3')));
+ assert.ok(container.children.some(c => c.tag === 'details'));
  assert.ok(texts.some(t => t.includes('Sunday walk') && t.includes('spans two weeks')));
  assert.ok(texts.some(t => t.includes('Rainy morning') && t.includes('no location data')));
  assert.ok(texts.some(t => t.includes('Garden tea') && t.includes('edited by hand')));
@@ -81,7 +86,7 @@ test('the Ukrainian short-home script has no English left', () => {
   ],
  }, container);
  const offerText = ctx.box.innerHTML.replace(/<[^>]*>/g, ' ');
- const previewText = container.children.flatMap(c => (c.tag === 'ul' ? c.children.map(li => li.textContent) : [c.textContent])).join(' ');
+ const previewText = lines(container).join(' ');
  assert.doesNotMatch(offerText, /[A-Za-z]{3}/);
  assert.doesNotMatch(previewText, /[A-Za-z]{3}/);
 });

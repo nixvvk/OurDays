@@ -8,7 +8,7 @@ const ShortHome=(()=>{
   if(!container||!result)return;
   const extra=[];
   if(result.shortHomeJoined>0)extra.push(`Short home events joining their week · ${result.shortHomeJoined}`);
-  if(result.restedCovers>0)extra.push(`Chosen covers resting · ${result.restedCovers}`);
+  if(result.restedCovers>0)extra.push(`Chosen covers set aside · ${result.restedCovers}`);
   if(extra.length){
    const note=document.createElement('p');
    note.textContent=extra.join(' · ');
@@ -22,7 +22,9 @@ const ShortHome=(()=>{
   }
   const kept=Array.isArray(result.shortHomeKept)?result.shortHomeKept:[];
   if(!kept.length)return;
-  const list=container.querySelector('ul')||document.createElement('ul');
+  // An old album can have hundreds of edited events, so the list opens on demand.
+  const more=document.createElement('details'),count=document.createElement('summary'),list=document.createElement('ul');
+  count.textContent=`Short home events that stay as they are · ${kept.length}`;
   for(const g of kept){
    const row=document.createElement('li');
    row.textContent=g.reason==='splitStack'?`${g.title} — spans two weeks across a stack or similar-photo group, so it stays as it is.`:
@@ -30,7 +32,8 @@ const ShortHome=(()=>{
     `${g.title} — was edited by hand, so it stays as it is.`;
    list.append(row);
   }
-  if(!list.parentNode)container.append(list);
+  more.append(count,list);
+  container.append(more);
  }
  function offer(inbox){
   const b=box();
@@ -39,8 +42,8 @@ const ShortHome=(()=>{
   b.hidden=count<=0;
   if(b.hidden){b.replaceChildren();return}
   const n=count.toLocaleString(Locale.locale);
-  b.innerHTML=`<p class="training-summary-lead"><strong>${'Short home events can join their week'} · ${esc(n)}</strong></p>`+
-   `<p class="muted">${'Automatic everyday home events with stacks, similar photos or a chosen cover can now join their week. Preview the changes in Homes and trips first; nothing moves until you apply them.'}</p>`+
+  b.innerHTML=`<p class="training-summary-lead"><strong>${'Home days can be put together by week'} · ${esc(n)}</strong></p>`+
+   `<p class="muted">${'The album can now join short home events into weeks, also those with stacks, similar photos or a chosen cover. Look at the preview first. Nothing moves until you apply it.'}</p>`+
    `<div class="training-summary-actions"><a class="primary" href="#admin-homes">${'Open Homes and trips'}</a>`+
    `<button type="button" class="text-button" data-dismiss-short-home>${'Dismiss'}</button></div>`;
   b.onclick=async ev=>{

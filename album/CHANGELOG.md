@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-24 — Short home events come together by week
+
+- Short everyday events at home now join their week in "Homes and trips", also when they have stacks, similar photos, a chosen cover or videos. Until now those stayed apart, so a week at home could fall into pieces of two or three days.
+- Nothing moves by itself. Overview offers it once, the preview shows what would change, and one Undo brings everything back, also after the album has made stacks and covers of its own in between.
+- Events that a person changed stay as they are. So does an event across two weeks when a stack or a group of similar photos would be cut in two.
+- When two chosen covers meet in one week, the newest stays. The other one comes back with Undo.
+- A home event that is alone in its week gets the address of that week. An old bookmark to it no longer opens it.
+- Checked with invented photos and videos on a real album database. The line in Overview takes 4 ms with 20,000 photos on a fast computer, 40 ms at worst. Not checked: a real family album.
+
 ## 2026-12-24 — The Mac app finds the family in photos without names (hidden)
 
 - The preview of an import from Apple Photos has a new box, "Also find my family in photos without names". It shows how many photos show the family, and those are sent too. "Send to album" works at any time; the next import looks at the rest.
