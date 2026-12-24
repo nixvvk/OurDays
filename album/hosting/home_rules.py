@@ -5,12 +5,15 @@ import json
 import re
 import secrets
 
-if __package__:
-    from . import home_refs
-else:
-    import home_refs
-
 MAX_AWAY_KM = 2000
+
+
+def _home_refs():
+    if __package__:
+        from . import home_refs
+    else:
+        import home_refs
+    return home_refs
 
 
 def member_group(member, previous=None):
@@ -217,6 +220,7 @@ def regroup(db, uploads, group, homes, hidden, choices=None, *, include_referenc
     else:
         from uploads import whereabouts, NO_LOCATION, trip_evidence, located, home_on, distance, family
     locked, fixed = protected(db), manual(db)
+    home_refs = _home_refs()
     allow_ref_home = bool(include_referenced_home and group['weeklyHomeGroups'] and homes)
     original, photos, owner, taken = {}, {}, {}, set()
     retained, conflicts, kept = {}, [], []
@@ -495,6 +499,7 @@ def change(admin, db, action, body, stamp, *, retry=3, still=None):
     if action=='get':
         return dict(settings(db, uploads),undo=row[0] if row else None)
     if action=='undo':
+        home_refs = _home_refs()
         db.execute('BEGIN IMMEDIATE')
         saved = db.execute('SELECT payload FROM home_undo WHERE token=?',(body.get('undo') if type(body.get('undo')) is str else '',)).fetchone()
         if not saved:
@@ -625,7 +630,7 @@ def change(admin, db, action, body, stamp, *, retry=3, still=None):
         unchanged = {i for i in remove.keys() & write.keys() if only_kind(remove[i], write[i])}
         moved_remove = {i: v for i, v in remove.items() if i not in unchanged}
         moved_write = {i: v for i, v in write.items() if i not in unchanged}
-        refs_undo = (home_refs.move(db, moved_remove, moved_write, stacks_follow_fn=getattr(uploads, 'stacks_follow', None))
+        refs_undo = (_home_refs().move(db, moved_remove, moved_write, stacks_follow_fn=getattr(uploads, 'stacks_follow', None))
                      if action == 'apply' and (moved_remove or moved_write) else None)
         payload = dict(before=remove,after={i:digest(v) for i,v in write.items()},settings=prior)
         if refs_undo is not None:

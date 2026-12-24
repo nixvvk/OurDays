@@ -19,7 +19,7 @@ LINES, KB = 1000, 64
 ROOM_LINES, ROOM_KB = 50, 3
 KINDS = {'.py', '.js', '.mjs', '.cjs', '.swift', '.cs', '.xaml', '.css', '.html', '.sh', '.ps1'}
 # Written by album/build_locales.py from the English pages, which are checked.
-GENERATED = {'album/dist/' + name for name in ('admin-uk.html', 'admin.uk.js', 'admin-held-names.uk.js', 'admin-own-adds.uk.js', 'admin-held-dates.uk.js', 'admin-import-people.uk.js', 'app.uk.js', 'highlight-editor.uk.js',
+GENERATED = {'album/dist/' + name for name in ('admin-uk.html', 'admin.uk.js', 'admin-held-names.uk.js', 'admin-own-adds.uk.js', 'admin-short-home.uk.js', 'admin-held-dates.uk.js', 'admin-import-people.uk.js', 'app.uk.js', 'highlight-editor.uk.js',
                                                'locale-data.js', 'uk.html', 'upload-uk.html', 'upload.uk.js')}
 
 
