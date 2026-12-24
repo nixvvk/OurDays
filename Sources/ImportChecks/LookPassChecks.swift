@@ -199,14 +199,19 @@ func checkFamilyLook() async throws {
         // What the history remembers: the oldest photo without an answer. One that three imports did not find on this Mac no longer counts.
         let (answers, _) = try list("away"), two = [shot(0), shot(1)], away = [two[0].id: "cloud"]
         var memory = SearchMemory()
-        memory.began(whole: true, open: twenty, missed: [:])
-        holds(memory.since == twenty[0].date && memory.whole)
+        memory.began(whole: false, open: twenty, days: Set(twenty.map(\.id)), missed: [:])
+        holds(memory.since == twenty[0].date && !memory.whole)
+        // After the whole library only the chosen days decide about the day.
+        memory.began(whole: true, open: twenty, days: [twenty[18].id, twenty[19].id], missed: [:])
+        holds(memory.since == twenty[18].date && memory.whole)
+        memory.began(whole: true, open: twenty, days: [], missed: [:])
+        holds(memory.since == nil && memory.whole)
         for before in 0..<4 {
             let notes = Notes()
             _ = try await album.pass(two, answers, words: away, notes: notes)
             holds(notes.missed == ["\(two[0].id) \(before)"], "\(notes.missed)")
             try answers.missed([two[0]])
-            memory.began(whole: true, open: [two[0]], missed: [two[0].id: before])
+            memory.began(whole: true, open: [two[0]], days: [two[0].id], missed: [two[0].id: before])
             holds((memory.since == two[0].date) == (before < 2) && memory.whole == (before < 2))
         }
         // As soon as it is here, it is looked at like any other.

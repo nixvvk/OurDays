@@ -56,25 +56,32 @@ extension Wizard {
             (work.client, work.days, work.all) = (client, days, all)
             var next = memory ?? SearchMemory()
             if before { next.on = true }
-            guard keep(next, dropOld: before) else { search = nil; return }
+            var settings = self.policy
+            settings.includeUnlabelled = nil
+            guard keep(next, before ? settings : nil) else { search = nil; return }
             let on = next.on ?? (history.nextStart(for: .photos) != nil)
             search = FamilySearch(state: .off, whole: next.whole, inDays: days.count, inLibrary: all.count, replaces: before)
             if on { startSearch() }
         }
     }
 
-    /// The choice of the person, written down at once.
-    private func keep(_ memory: SearchMemory, dropOld: Bool = false) -> Bool {
+    /// The choice of the person, written down at once. `settings`: when it changes them too. What is saved is what the window then has,
+    /// because Send compares the two.
+    private func keep(_ memory: SearchMemory, _ settings: Policy? = nil) -> Bool {
+        let before = policy
         var next = history
         next.search = memory
-        if dropOld { next.policy.includeUnlabelled = nil }
+        if let settings {
+            policy = settings           // knows whether the album applies the rule about two people
+            next.policy = policy
+        }
         do { try store?.save(next) }
         catch {
+            if settings != nil { policy = before }
             message = previewText("Your settings could not be saved. Check Application Support and try again.", "Не вдалося зберегти налаштування. Перевірте папку Application Support і повторіть спробу.")
             return false
         }
         history = next
-        if dropOld { policy.includeUnlabelled = nil }
         return true
     }
 
@@ -82,12 +89,9 @@ extension Wizard {
         guard search != nil, stage == .preview, !exporting else { return }
         var memory = history.search ?? SearchMemory()
         memory.on = on
-        guard keep(memory) else { return }
-        if !on, policy.found != nil {
-            policy.found = nil
-            history.policy = policy
-            try? store?.save(history)
-        }
+        var settings = policy
+        settings.found = nil
+        guard keep(memory, on || policy.found == nil ? nil : settings) else { return }
         if on { startSearch(); return }
         searching.stop()
         search?.state = .off
@@ -98,6 +102,9 @@ extension Wizard {
 
     func searchWhole(_ whole: Bool) {
         guard search?.isOn == true, search?.whole != whole, stage == .preview, !exporting else { return }
+        var memory = history.search ?? SearchMemory()
+        memory.whole = whole
+        guard keep(memory) else { return }
         search?.whole = whole
         startSearch()
     }
@@ -149,13 +156,23 @@ extension Wizard {
         case let .end(end, broken):
             switch end {
             case _ where broken: shown.state = .silent
-            case .finished: shown.state = .finished
+            case .finished:
+                shown.state = .finished
+                // The whole library is done and nothing waits for Send, so Send does not have to write that down.
+                if shown.whole, shown.unsure.isEmpty, !searching.answers.values.contains(.family) { _ = keep(remembered(shots, whole: true)) }
             case .learning: shown = FamilySearch(state: .learning)
             case let .tomorrow(date): shown.state = .tomorrow(date)
             case .broken: shown.state = .broken
             }
         }
         if shown != search { search = shown }
+    }
+
+    /// Where the next search goes on, after what this one has answered.
+    private func remembered(_ shots: [Shot], whole: Bool) -> SearchMemory {
+        var memory = history.search ?? SearchMemory()
+        memory.began(whole: whole, open: shots.filter { searching.answers[$0.id] == nil }, days: Set(searching.days.map(\.id)), missed: searching.missed)
+        return memory
     }
 
     /// The preview was left, or something else was chosen.
@@ -181,9 +198,8 @@ extension Wizard {
         let work = searching, shots = shown.whole ? work.all : work.days
         work.stop()
         let family = Set(work.answers.filter { $0.value == .family }.keys).union(shown.chosen)
-        let open = shots.filter { work.answers[$0.id] == nil }, missed = open.filter { work.missed[$0.id] != nil }
-        var memory = history.search ?? SearchMemory()
-        memory.began(whole: shown.whole, open: open, missed: work.missed)
+        let missed = shots.filter { work.answers[$0.id] == nil && work.missed[$0.id] != nil }
+        let memory = remembered(shots, whole: shown.whole)
         var settings = policy, next = history
         settings.found = family.isEmpty ? policy.found : family.union(policy.found ?? [])
         policy = settings               // knows whether the album applies the rule about two people
