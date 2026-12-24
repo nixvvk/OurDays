@@ -374,13 +374,16 @@ def run_connect(base):
         def arrived(self):
             found = {}
             with closing(self.server.uploads.connect()) as db:
-                for client, key, spec in db.execute(
-                        'SELECT f.client,f.id,b.payload FROM upload_files f JOIN upload_batches b ON b.id=f.batch'):
+                for key, spec in db.execute(
+                        'SELECT f.id,b.payload FROM upload_files f JOIN upload_batches b ON b.id=f.batch'):
                     said = json.loads(spec)['import']
-                    found[client] = (said.get('sender'), said.get('connection'), self.server.uploads.original(key).read_bytes())
+                    raw = self.server.uploads.original(key).read_bytes()
+                    found[hashlib.sha256(raw).hexdigest()] = (said.get('sender'), said.get('connection'), raw)
             return found
 
         def close(self):
+            with contextlib.suppress(Exception):
+                self.server.apps.stop()
             self.server.shutdown()
             self.server.server_close()
             self.server.uploads.close()
@@ -407,13 +410,14 @@ def run_connect(base):
         album = RealAlbum(base / 'album')
         try:
             member, other = list(album.people())[:2]
+            sha = lambda n: hashlib.sha256(originals[n]).hexdigest()
 
             # 1) Without a code: plain HTTP, no key, no encrypted port.
             out = step(album, keys_nameless, 'send', 0)
             assert out == 'sent 1 0 0 0', out
             assert not any(c['encrypted'] for c in album.calls), album.calls
             assert all('authorization' not in c['headers'] for c in album.calls), album.calls
-            assert album.arrived()['sample-0'][1] is None, 'unexpected connection without code'
+            assert album.arrived()[sha(0)][1] is None, 'unexpected connection without code'
 
             # 2) Connect with a 12-digit code over the pinned encrypted port.
             code = album.ask('/code', member=member)['code']
@@ -435,14 +439,14 @@ def run_connect(base):
             assert len(bearers) == 1 and next(iter(bearers)).startswith('Bearer '), safe_calls
             secret_token = next(iter(bearers)).removeprefix('Bearer ')
             assert all('authorization' not in c['headers'] for c in safe_calls if c['path'] == info_path), safe_calls
-            assert album.arrived()['sample-1'] == (member, listed['id'], originals[1]), 'photo bytes or sender mismatch'
+            assert album.arrived()[sha(1)] == (member, listed['id'], originals[1]), 'photo bytes or sender mismatch'
 
             # 4) Closed encrypted port: refuses with Silent, keeps key, sends nothing over plain HTTP.
             album.server.apps.stop()
             out = step(album, keys_pc, 'send', 2, expected_code=3)
             assert out == 'stopped Silent', out
             assert all(c['path'] == info_path and 'authorization' not in c['headers'] for c in album.calls), album.calls
-            assert 'sample-2' not in album.arrived()
+            assert sha(2) not in album.arrived()
 
             # 5) Different certificate (as after a restore): refuses with OtherAlbum, sends nothing on either port.
             port = album.server.server_port
@@ -464,7 +468,7 @@ def run_connect(base):
             album = RealAlbum(base / 'album', port=port)
             out = step(album, keys_pc, 'send', 2)
             assert out == 'sent 1 0 0 0', out
-            assert album.arrived()['sample-2'][:2] == (member, listed['id'])
+            assert album.arrived()[sha(2)][:2] == (member, listed['id'])
 
             # 6) Admin disconnects computer while another stays connected -> Ended, forgets key, never falls back to plain HTTP.
             step(album, keys_other, 'connect', album.ask('/code', member=other)['code'])
@@ -474,14 +478,14 @@ def run_connect(base):
             out = step(album, keys_pc, 'send', 3, expected_code=3)
             assert out == 'stopped Ended', out
             assert all(c['path'] == info_path and 'authorization' not in c['headers'] for c in album.calls), album.calls
-            assert 'sample-3' not in album.arrived()
+            assert sha(3) not in album.arrived()
 
             # Reconnect with a new code and send sample-3.
             out = step(album, keys_pc, 'connect', album.ask('/code', member=member)['code'])
             assert out == f'connected {member}', out
             out = step(album, keys_pc, 'send', 3)
             assert out == 'sent 1 0 0 0', out
-            assert album.arrived()['sample-3'][0] == member
+            assert album.arrived()[sha(3)][0] == member
 
             # 7) No plaintext key or home address in outputs or DPAPI files on disk.
             all_output = '\n'.join(outputs)
