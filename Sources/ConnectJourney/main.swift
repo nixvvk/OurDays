@@ -72,6 +72,22 @@ func run() async throws {
     let person = history.policy.included.first!
     let first = Int(extra)!
     let client = try await AlbumClient.saved(history, keys: keys)
+    if step == "look" {
+        // Photos without names. The copies are real ones; whether they show a face is not asked here, because these are drawings.
+        let shots = (0..<first).map { n -> Shot in
+            var shot = Shot(id: "sample-\(n)", cards: [])
+            shot.date = Date(timeIntervalSince1970: 1_700_000_000 + Double(n * 1800))
+            return shot
+        }
+        let album = try await client.info(), people = history.policy.lookFor(in: Catalog(people: [], shots: []), album: album)
+        let look = FamilyLook(client: client, album: album, people: people, list: store.looks, read: { shot in
+            let file = try Data(contentsOf: folder.appendingPathComponent(shot.id + ".png"))
+            return .copy(SmallCopy.jpeg(SmallCopy.image(from: file)!)!, guess: !SmallCopy.hasDate(file))
+        }, update: { _ in })!
+        let result = try await look.run(shots)
+        print(result.end, result.family.count, result.unsure.count, result.unanswered.count)
+        return
+    }
     if step == "goon" {
         // A new computer of the same person: "Is this the same library?" Yes.
         let known = history.offers(try await client.libraries())
