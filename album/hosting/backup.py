@@ -403,6 +403,9 @@ class Backup:
     # Only the copy is marked. Its first startup after recovery consumes
     # the marker atomically, even when restoring the same old backup again.
     copy.execute("INSERT OR REPLACE INTO settings VALUES('restore.pending','true',?)",(now(),))
+    try:from . import import_codes
+    except ImportError:import import_codes
+    import_codes.forget_in(copy)
     self._music_removed=set();self._expired=set()
     if copy.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='music_track'").fetchone():
      required['uploads/music']={ident+'.'+ext for ident,ext in copy.execute('SELECT id,format FROM music_track')}

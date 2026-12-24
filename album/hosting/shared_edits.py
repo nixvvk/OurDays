@@ -31,8 +31,8 @@ REVIEW_PAGE=120
 ADMIN_REQUEST_LIMITS['/api/admin/pets']=32768  # Up to 200 photo IDs in one review.
 STACK_CHANCE=.15  # a group is stacked automatically when the chance that the family keeps more than one of its frames is at most this
 STACK_PAGE=24    # automatic stacks sent to the admin page at a time
-HELD_PAGE=24     # held uploads of the unsure kind sent to the admin page at a time
-SERIES_PAGE=6   # series sent to the admin page at a time  # proposals of one kind sent to the admin page at a time
+HELD_PAGE=24     # the same for held uploads of the unsure kind
+SERIES_PAGE=6    # the same for series
 def hash_password(password,salt=None,rounds=PBKDF2_ROUNDS):
  salt=salt or os.urandom(16);digest=hashlib.pbkdf2_hmac('sha256',password.encode(),salt,rounds)
  return f'pbkdf2_sha256${rounds}${salt.hex()}${digest.hex()}'
@@ -4596,16 +4596,15 @@ class Handler(BaseHTTPRequestHandler):
   if path.startswith('/api/events/'):return self.reply(401,{'error':'Sign in on the admin page to edit events.'})
   if path not in ('/api/favourites','/api/download'):return self.reply(404,{'error':'Not found'})
   if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
-  if path in ('/api/favourites','/api/download'):
-   try:
-    size=int(self.headers.get('Content-Length','0'))
-    if not 0<size<=(1024 if path=='/api/favourites' else 131072):raise ValueError('Request too large')
-    payload=json.loads(self._read_body(size))
-    if not isinstance(payload,dict):raise ValueError('Invalid request')
-    return self.reply(200,self.server.admin.favourite(payload) if path=='/api/favourites' else self.server.admin.downloads.prepare(payload))
-   except LookupError as e:return self.reply(404,{'error':str(e)})
-   except (json.JSONDecodeError,UnicodeDecodeError):return self.reply(400,{'error':'Invalid request'})
-   except ValueError as e:return self.reply(400,{'error':str(e)})
+  try:
+   size=int(self.headers.get('Content-Length','0'))
+   if not 0<size<=(1024 if path=='/api/favourites' else 131072):raise ValueError('Request too large')
+   payload=json.loads(self._read_body(size))
+   if not isinstance(payload,dict):raise ValueError('Invalid request')
+   return self.reply(200,self.server.admin.favourite(payload) if path=='/api/favourites' else self.server.admin.downloads.prepare(payload))
+  except LookupError as e:return self.reply(404,{'error':str(e)})
+  except (json.JSONDecodeError,UnicodeDecodeError):return self.reply(400,{'error':'Invalid request'})
+  except ValueError as e:return self.reply(400,{'error':str(e)})
  def from_lan(self):
   """nginx already admits only the home networks; verify both the peer and any local proxy client headers."""
   peer=self.client_address[0] if getattr(self,'client_address',None) else ''
@@ -4663,6 +4662,7 @@ class Handler(BaseHTTPRequestHandler):
     if signed_in:admin.logout(token)
     return self.reply(200,{'ok':True},robots+admin_cookies.logout_headers(self.admin_cookie_name(),self.headers.get('Cookie',''),token if signed_in else ''))
    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
+   if path.startswith('/api/admin/import/people') and hasattr(self.server,'apps'):return self.reply(*self.server.apps.request(method,path,payload),robots)
    if method=='GET' and path=='/api/admin/places':
     # Type a place instead of coordinates: names come from the gazetteer that ships with the album.
     try:from . import trip_places

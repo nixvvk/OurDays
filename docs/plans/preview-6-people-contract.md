@@ -9,7 +9,7 @@ verified: 5413db4f
 
 # Preview 6 plan: import contract for people of the album
 
-**Planned, nothing is built.** [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
+**Planned.** Built so far: the encrypted port of section 1 and the codes of section 5, without `people` in `info`. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
 
 An administrator makes a code for Anna. She enters it once in the import app. From then on this computer sends for Anna, and the album keeps up to which day her library is complete. On a new computer the app goes on from there.
 
@@ -49,7 +49,7 @@ Codes and keys never travel over plain HTTP. An album at home gets a second port
 - `people` is there only when the album has an administrator. `8780` is the first choice. If it is taken, the album keeps another free port.
 - `info` over plain HTTP can be forged, so the app believes nothing from it but where to try. A wrong port only ends in an error.
 - The app never sends a code, a proof or a key over plain HTTP to another computer, and it never falls back to it.
-- In Docker the port needs a line of its own in `compose.yaml`. The file that comes with Preview 6 has it from the start. A family with an older file adds it by hand. Until it is there, the page for administrators says so instead of showing a code.
+- In Docker the port needs a line of its own in `compose.yaml`. The file that comes with Preview 6 has it from the start. An update with `git pull` brings it. Only a family with a file of its own adds it by hand. Until it is there, the page for administrators says so instead of showing a code.
 - A connection that was made with a fingerprint stays with it. If `secure` is missing from `info` later, the app does not try another way.
 
 ## 2. Connect a computer
@@ -67,7 +67,7 @@ The person types only the code. It is too short to hold a fingerprint, so both s
 | Value | How it is made |
 |---|---|
 | `keyHash` | SHA-256 of the key as it is sent later, in text form. The key itself is not in this request |
-| `secret` | PBKDF2 with HMAC-SHA-256, 600,000 rounds, 32 bytes. Password: the 12 digits. Salt: `ourdays-connect-1`, `albumId` and the fingerprint that the app **saw**, joined by line ends. Without the encrypted port the fingerprint is empty. It is never sent |
+| `secret` | PBKDF2 with HMAC-SHA-256, 600,000 rounds, 32 bytes. Password: the 12 digits. Salt: `ourdays-connect-1`, `albumId` and the fingerprint that the app **saw**, in lower-case hex digits, joined by line ends. Without the encrypted port the fingerprint is empty. It is never sent |
 | `proof` of the app | HMAC-SHA-256 with `secret` over `app`, `keyHash` |
 | `proof` of the album | HMAC-SHA-256 with `secret` over `album`, `keyHash`, `connection`, `member` |
 
@@ -172,7 +172,7 @@ New tables in the album's database, so photos and days go back together in a res
 
 - **After a restore** all codes are gone and all connections wait for an administrator. Otherwise a computer that was disconnected after the backup would be connected again.
 - **A member who is removed** from the album's list loses connections, codes and days. If the person is added again, the next import starts from the beginning. When two members are merged, everything goes to the one who stays.
-- **The certificate and its key are not in a backup.** After a restore on the same computer they are still there. On a new computer the album makes new ones, and each app needs a new code.
+- **The certificate and its key are not in a backup.** A backup is restored only into an empty folder, so a restored album makes new ones, also on the same computer, and each app needs a new code.
 - The app keeps the key and the album's fingerprint in the Mac Keychain, or protected for the Windows user. It never writes it into its history file or a log.
 
 ## 7. Old and new together

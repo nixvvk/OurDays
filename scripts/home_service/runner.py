@@ -209,6 +209,7 @@ def run():
         server.RequestHandlerClass = Checked
         server.daemon_threads = False  # let in-flight requests finish before a snapshot
         server.timeout = .25
+        server.apps.start()     # only now: its requests go through Checked too
         watching = False
         ready = None
         while (job := current()).get("release") == RELEASE.name:
