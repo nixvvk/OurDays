@@ -23,7 +23,8 @@ SOON, BROKEN = 10, 60   # seconds until the app may ask again
 
 class Problem(Exception):
     def __init__(self, status, wait=0, **answer):
-        self.status, self.answer, self.headers = status, answer, (('Retry-After', str(wait)),) if wait else ()
+        # The apps read `wait`. The header says the same to a proxy.
+        self.status, self.answer, self.headers = status, {**answer, **({'wait': wait} if wait else {})}, (('Retry-After', str(wait)),) if wait else ()
 
 
 class Looks:
@@ -181,5 +182,6 @@ class Looks:
         except (ValueError, TypeError):
             answer = 400, {'error': 'Invalid request'}, ()
         except sqlite3.Error:
-            answer = 503, {'code': 'busy', 'error': 'The album is busy. Try again'}, (('Retry-After', str(SOON)),)
+            busy = Problem(503, SOON, code='busy', error='The album is busy. Try again')
+            answer = busy.status, busy.answer, busy.headers
         return request.reply(*answer)

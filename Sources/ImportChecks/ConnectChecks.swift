@@ -40,6 +40,8 @@ final class CodeAlbum: @unchecked Sendable {
     var calls = [Call]()
     /// More of an album, for the checks of the days.
     var more: ((String, [String: Any]) throws -> (Any, Int)?)?
+    /// For a call whose body is not JSON.
+    var raw: ((URLRequest) throws -> (Data, Int)?)?
     var details = [String: Any]()
     var trusted = [Trust]()
 
@@ -58,6 +60,7 @@ final class CodeAlbum: @unchecked Sendable {
         if url.path == "/api/import/info" { return info() }
         guard url.path == "/api/import/connect" else {
             if let refusal { return (Data(#"{"code":"\#(refusal.1)","error":"No"}"#.utf8), refusal.0) }
+            if let answer = try raw?(request) { return answer }
             if let (value, status) = try more?(url.path, body) { return (try JSONSerialization.data(withJSONObject: value), status) }
             return (Data("{}".utf8), 200)
         }
