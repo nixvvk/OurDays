@@ -349,13 +349,13 @@ static class ImportConnectChecks
         // 2) Damaged DPAPI secret inside intact JSON: Read fails, Addresses still works, Held recovers preserving addresses.
         using (var doc = JsonDocument.Parse(File.ReadAllBytes(fileA)))
         {
-            string badEnvelope = JsonSerializer.Serialize(new
+            byte[] badEnvelope = JsonSerializer.SerializeToUtf8Bytes(new
             {
                 albumId = doc.RootElement.GetProperty("albumId").GetString(),
                 addresses = new[] { placeA },
                 secret = Convert.ToBase64String(new byte[64])
             }, Json);
-            File.WriteAllText(fileA, badEnvelope, Encoding.UTF8);
+            File.WriteAllBytes(fileA, badEnvelope);
         }
         bool threwKeyStore = false;
         try { store.Read(albumA); }
