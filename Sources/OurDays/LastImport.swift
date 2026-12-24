@@ -54,6 +54,13 @@ extension Wizard {
     var dateNotes: [String] {
         guard let day = proposedStart, policy.startDate == day else { return [] }
         let date = day.formatted(date: .long, time: .omitted)
+        if let old = history.continued {
+            let begins = previewText("The import goes on from your other computer and begins 30 days before its last one. Photos and videos that the album has are not sent twice.",
+                                     "Імпорт продовжує роботу іншого комп’ютера й починається за 30 днів до його останнього імпорту. Те, що вже є в альбомі, не надсилатиметься двічі.")
+            guard datedMedia != .videos, old.leavesOut(policy) else { return [begins] }
+            return [begins, previewText("Now you chose somebody whose photos the other computer left out. To add their older photos too, choose “Everything”.",
+                                        "Тепер ви вибрали людей, чиї фото той комп’ютер не надсилав. Щоб додати і їхні старіші фото, виберіть «Усі дати».")]
+        }
         let first: String
         switch datedMedia {
         case .photos:

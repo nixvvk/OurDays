@@ -26,6 +26,12 @@ public struct History: Codable, Sendable {
     public internal(set) var importRun: ImportRun?
     /// The library of an older computer that goes on here, until an import was reported. See LibraryDays.swift.
     public internal(set) var continued: AlbumLibrary?
+    // A computer with a code. See ConnectedPerson.swift.
+    public internal(set) var sendsFor: SendsFor?
+    var seenPeople: Set<String>?
+    var libraryAsked: Bool?
+    /// Whether the last import could download from iCloud. Only a connected person's next import asks for this.
+    public var downloads: Bool?
     public var pending: PendingBatch?
     var delivery: Delivery?
     var videoQueue: Delivery?
@@ -108,6 +114,8 @@ public struct History: Codable, Sendable {
             videoQueue = nil
             importRun = nil
             continued = nil
+            sendsFor = nil
+            libraryAsked = nil
             if let id = albumId, id != album.albumId {
                 if otherAlbums == nil { otherAlbums = [:] }
                 otherAlbums?[id] = Memory(generation: generation, aliases: policy.aliases, receipts: receipts, videos: videoResults,
@@ -151,6 +159,8 @@ public struct History: Codable, Sendable {
             imported = nil
             importRun = nil
             continued = nil
+            sendsFor = nil
+            libraryAsked = nil
             pending = nil
             delivery = nil
             takeoutSelection = nil

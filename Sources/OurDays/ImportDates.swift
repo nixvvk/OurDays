@@ -49,16 +49,7 @@ struct ImportDates: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(model.dateNotes, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
-            if let late = model.latePhotos {
-                HStack {
-                    Text(late.count == 1
-                         ? datesText("1 photo from the 30 days before also matches and was not sent.", "Ще 1 фото за 30 попередніх днів підходить і не було надіслане.")
-                         : datesText("\(late.count.formatted()) photos from the 30 days before also match and were not sent.",
-                                     "Фото за 30 попередніх днів, які теж підходять і не були надіслані: \(late.count.formatted())."))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(late.count == 1 ? datesText("Include it", "Додати його") : datesText("Include them", "Додати їх")) { model.includeLatePhotos() }
-                }
-            }
+            LatePhotosLine(model: model) { model.includeLatePhotos() }
             Toggle(datesText("End on a date", "До дати включно"), isOn: Binding(
                 get: { model.policy.endDate != nil },
                 set: { model.chooseDates(start: model.policy.startDate, end: $0 ? Date() : nil) }))
@@ -75,6 +66,24 @@ struct ImportDates: View {
             }
         }
         .disabled(model.history.unfinished)
+    }
+}
+
+struct LatePhotosLine: View {
+    @ObservedObject var model: Wizard
+    let include: () -> Void
+
+    var body: some View {
+        if let late = model.latePhotos {
+            HStack {
+                Text(late.count == 1
+                     ? datesText("1 photo from the 30 days before also matches and was not sent.", "Ще 1 фото за 30 попередніх днів підходить і не було надіслане.")
+                     : datesText("\(late.count.formatted()) photos from the 30 days before also match and were not sent.",
+                                 "Фото за 30 попередніх днів, які теж підходять і не були надіслані: \(late.count.formatted())."))
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(late.count == 1 ? datesText("Include it", "Додати його") : datesText("Include them", "Додати їх"), action: include)
+            }
+        }
     }
 }
 

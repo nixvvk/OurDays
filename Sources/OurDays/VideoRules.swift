@@ -53,12 +53,12 @@ extension Wizard {
 
     func previewVideos() async -> Bool {
         guard let album, let source, !busy else { return false }
-        let saved = history, network = download, input = fileSource, began = Date()
+        let saved = history, network = download, input = fileSource, began = Date(), keys = keys
         busy = true
         readingExport = previewText("Checking local videos…", "Перевіряємо локальні відео…")
         defer { busy = false; readingExport = ""; videoScan = nil }
         let task = Task.detached(priority: .utility) {
-            let client = try await AlbumClient.saved(saved, keys: KeychainKeys())
+            let client = try await AlbumClient.saved(saved, keys: keys)
             let files: FileVideos?
             let clips: [Clip]
             if let input {

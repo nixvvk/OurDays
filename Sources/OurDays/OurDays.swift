@@ -42,7 +42,8 @@ private let sidebarFill = Color(red: 0.09, green: 0.23, blue: 0.21)
 private let ink = adaptive((0.09, 0.23, 0.21), (0.90, 0.95, 0.92))
 let wizardAccent = adaptive((0.035, 0.39, 0.31), (0.51, 0.85, 0.73))
 private let pine = wizardAccent
-private let muted = adaptive((0.28, 0.37, 0.35), (0.72, 0.80, 0.77))
+let wizardMuted = adaptive((0.28, 0.37, 0.35), (0.72, 0.80, 0.77))
+private let muted = wizardMuted
 let wizardWarning = adaptive((0.65, 0.24, 0.1), (1.0, 0.66, 0.48))
 private let rust = wizardWarning
 private let paper = adaptive((0.995, 0.99, 0.965), (0.09, 0.12, 0.12))
@@ -87,7 +88,7 @@ struct WizardView: View {
                             .foregroundStyle(muted)
                     }
                 }
-                if !model.busy && !model.exporting && model.history.unfinished {
+                if !model.busy && !model.looking && !model.exporting && model.history.unfinished {
                     HStack {
                         if model.history.processingOnAlbum, let store = model.store {
                             Button(previewText("Check import progress", "Перевірити стан імпорту")) { model.checkLastImport(store) }
@@ -99,12 +100,13 @@ struct WizardView: View {
                         }.disabled(model.connecting || model.comparing)
                     }.foregroundStyle(ink)
                 }
-                if model.busy {
+                if model.busy || model.looking {
                     Spacer()
                     if !model.readingExport.isEmpty {
                         ProgressView(model.readingExport)
                         Button(previewText("Stop", "Зупинити")) { model.exportTask?.cancel(); model.videoScan?.cancel() }
-                    } else { ProgressView(previewText("Reading the local People index…", "Читання локального індексу людей…")).frame(maxWidth: .infinity) }
+                    } else if model.looking { ProgressView(previewText("Looking for new photos…", "Шукаємо нові фото…")).frame(maxWidth: .infinity) }
+                    else { ProgressView(previewText("Reading the local People index…", "Читання локального індексу людей…")).frame(maxWidth: .infinity) }
                     Spacer()
                 } else {
                     if (model.stage == .people || model.stage == .preview), model.library.pendingIndexCount > 0 {
@@ -115,7 +117,11 @@ struct WizardView: View {
                             "Програма «Фотографії» ще обробляє \(count) фото. Спробуйте пізніше."))
                     }
                     switch model.stage {
-                    case .start: ScrollView { VStack(alignment: .leading, spacing: 18) { start } }
+                    case .start: ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            if model.showsGreeting, let greeting = model.greeting { GreetingPage(model: model, greeting: greeting) } else { start }
+                        }
+                    }.task(id: model.chosenLibrary) { await model.greet(model.chosenLibrary ?? LibraryChoice.suggestion()) }
                     case .people:
                         if model.mediaImport { MediaPicker(model: model) }
                         if model.choosingMedia { Spacer(minLength: 0) }
@@ -138,8 +144,7 @@ struct WizardView: View {
                     }
                     case .preview: ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            if let videos = model.videos { VideoSummary(preview: videos, files: model.fileVideos, model: model) }
-                            if !model.videoOnly { preview }
+                            if model.returning { NewPreview(model: model) { allPreview } } else { allPreview }
                         }
                     }
                     case .result:
@@ -226,16 +231,23 @@ struct WizardView: View {
             Text(previewText("Local by design", "Усе на цьому Mac")).fontWeight(.semibold)
             Text(previewText("Rules and import history stay on this Mac. Preview saves your choices.", "Правила й історія імпорту зберігаються на цьому Mac. Перегляд зберігає ваш вибір."))
                 .font(.callout).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
+            if model.sendsFor != nil || model.showsGreeting {
+                Text(previewText("The album also keeps up to which day your photos are in it, and for whom you chose them.",
+                                 "Альбом також зберігає, до якого дня в ньому є ваші фото й для кого ви їх вибрали."))
+                    .font(.callout).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(24).frame(width: 222).frame(maxHeight: .infinity)
         .foregroundStyle(.white).background(sidebarFill)
     }
 
+    @ViewBuilder private var allPreview: some View {
+        if let videos = model.videos { VideoSummary(preview: videos, files: model.fileVideos, model: model) }
+        if !model.videoOnly { preview }
+    }
+
     private func title(_ text: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Text(text).font(.system(size: 32, weight: .medium, design: .serif)).foregroundStyle(ink)
-            Text(detail).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
-        }
+        PageTitle(text, detail)
     }
 
     private func note(_ text: String, warning: Bool = false) -> some View {
@@ -401,6 +413,11 @@ struct WizardView: View {
             if model.participantCount < model.policy.minimum && model.policy.minimum > 1 && !model.wantsUnlabelled {
                 note(cardText("Choose another person or change the minimum in Rules.",
                               "Виберіть ще одну людину або змініть мінімум у правилах."), warning: true)
+            }
+            let new = model.shown.filter { model.newcomers.contains($0.id) }.map(\.name)
+            if !new.isEmpty {
+                note(previewText("New in your library: \(new.joined(separator: ", ")). Choose a rule, then continue.",
+                                 "Нові люди у вашій медіатеці: \(new.joined(separator: ", ")). Виберіть правило й натисніть «Далі»."), warning: true)
             }
             if model.plan.paused {
                 note(previewText("A saved card could not be verified. Refresh or start over before continuing.", "Не вдалося перевірити збережену картку. Оновіть список або почніть спочатку."), warning: true)
@@ -701,10 +718,11 @@ struct WizardView: View {
             }
             Spacer()
             VideoHint(model: model)
-            if model.stage != .start && model.stage != .result && model.stage != .people && !(model.videoOnly && model.stage == .rules) {
+            if model.stage != .start && model.stage != .result && model.stage != .people && !(model.returning && model.stage == .preview) && !(model.videoOnly && model.stage == .rules) {
                 Button(previewText("Back", "Назад")) { model.stage = Stage.allCases[model.stage.number - 2] }
             }
             switch model.stage {
+            case .start where model.showsGreeting: EmptyView()
             case .start:
                 Button(previewText("Library check…", "Перевірити медіатеку…")) { Task { await model.connect(checkOnly: true) } }
                 Button(previewText("Try the demo", "Спробувати демо")) { model.sample() }
@@ -717,13 +735,14 @@ struct WizardView: View {
                 } else if model.sendStopped && !model.history.processingOnAlbum {
                     Button(previewText("Resume", "Продовжити")) { model.send() }.buttonStyle(.borderedProminent)
                 }
+            case .preview where model.nothingNew: EmptyView()
             case .preview:
                 if model.album != nil {
                     Button(!model.history.unfinished ? (model.videos == nil ? previewText("Send to album", "Надіслати до альбому") : previewText("Start", "Почати")) : previewText("Resume import", "Продовжити імпорт")) { model.confirmSend() }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.history.processingOnAlbum || model.comparing || !model.allowed || model.memberProblem != nil || !model.hasTransfer)
                 }
-                if !model.videoOnly {
+                if !model.videoOnly && !model.returning {
                     Button(model.demo ? previewText("Run simulation", "Змоделювати") : previewText("Local copies…", "Локальні копії…")) { model.startExport() }
                         .disabled(model.plan.ready.isEmpty || !model.allowed)
                 }
@@ -731,7 +750,7 @@ struct WizardView: View {
                 Button(model.stage == .rules ? previewText("Preview", "Попередній перегляд") : previewText("Continue", "Далі")) {
                     if model.choosingMedia { Task { await model.chooseMedia() }; return }
                     if model.stage == .rules { Task { await model.preview() }; return }
-                    model.leavePeople()
+                    if model.returning { Task { await model.continueFromPeople() } } else { model.leavePeople() }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!model.canAdvance)

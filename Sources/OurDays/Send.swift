@@ -44,9 +44,9 @@ extension Wizard {
         waiting.handedOff = true
         waiting.phase = previewText("Checking import progress…", "Перевіряємо стан імпорту…")
         sending = waiting
-        let update = progressUpdate(run)
+        let update = progressUpdate(run), keys = keys
         let work = Task.detached(priority: .utility) {
-            let client = try await AlbumClient.saved(saved, keys: KeychainKeys())
+            let client = try await AlbumClient.saved(saved, keys: keys)
             let current = try await client.info()
             guard current.backgroundImport == true, saved.matches(current) else { throw TransferError.changed }
             var watcher = Transfer(client: client, store: file, history: saved,
@@ -119,9 +119,9 @@ extension Wizard {
         stage = .result
         exporting = true
         sendStopped = false
-        let update = progressUpdate(run)
+        let update = progressUpdate(run), keys = keys
         let work = Task.detached(priority: .utility) {
-            let client = try await AlbumClient.saved(reviewed, keys: KeychainKeys())
+            let client = try await AlbumClient.saved(reviewed, keys: keys)
             let saved = try store.load()
             guard saved.library == reviewed.library, saved.address == reviewed.address, saved.matches(album),
                   saved.sender(for: album) == reviewed.sender(for: album),
@@ -176,6 +176,7 @@ extension Wizard {
     }
 
     private func observe(_ work: Task<TransferProgress, Error>, store: HistoryFile, reviewed: History) {
+        let keys = keys
         sender = work
         Task {
             defer {
@@ -189,7 +190,7 @@ extension Wizard {
                 let result = try await work.value
                 sending = result
                 try? store.finish(result)        // without it the next import only begins earlier
-                Task.detached(priority: .utility) { await AlbumClient.deliverReports(store, keys: KeychainKeys()) }
+                Task.detached(priority: .utility) { await AlbumClient.deliverReports(store, keys: keys) }
                 finishedAlert(result)
             }
             catch {

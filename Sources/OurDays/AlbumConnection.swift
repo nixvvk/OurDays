@@ -17,15 +17,20 @@ extension Wizard {
         }
     }
 
-    func connectAlbum() async {
+    /// `code`: the 12 digits that the person typed. Without them the album is opened the way this computer is connected to it.
+    func connectAlbum(code typed: String? = nil) async {
         // Videos only reads no people, so saved rules have no cards here. That pauses photos, and must not stop this.
         guard !demo, !connecting, !busy, videoOnly || (issues.isEmpty && !plan.paused) else { return }
         connecting = true
-        album = nil
+        if typed == nil { album = nil }
         defer { connecting = false }
+        var step = code
         do {
-            let open = try AlbumClient(address)
-            let (client, info) = try await open.opened(try await open.info(), keys: KeychainKeys())
+            let open = try AlbumClient(address), first = try await open.info()
+            step.offered = first.takesCodes
+            code.offered = step.offered
+            let (client, info) = if let typed { try await open.connect(code: typed, computer: computerName, info: first, keys: keys) }
+                else { try await open.opened(first, keys: keys) }
             var next = history
             next.policy = policy
             if !videoOnly { next.rememberIncluded(in: library) }
@@ -37,6 +42,7 @@ extension Wizard {
                     "Цей незавершений імпорт належить іншому альбому або попередній версії. Під’єднайте початковий альбом або відкладіть імпорт у попередньому перегляді.")
                 return
             }
+            next.send(for: client.member, in: info)
             let switched = !history.address.isEmpty && (!history.matches(info)
                 || (info.albumId == nil && history.address != next.address))
             if plainFolder { next.policy.includeUnlabelled = true }
@@ -51,6 +57,10 @@ extension Wizard {
             if mediaImport { policy.media = media }
             address = next.address
             album = info
+            if client.member != nil { step = CodeStep(offered: step.offered) }
+            // The question can wait for the next time, the import begins earlier without an answer.
+            if client.member != nil, let known = try? await client.libraries() { step.library = history.offers(known).first }
+            code = step
             if let store { Task.detached(priority: .utility) { try? await client.deliverReports(store) } }
             if switched { datesChosen = false }
             proposeDates()
@@ -58,7 +68,9 @@ extension Wizard {
                 skippedCards = [:]
                 reviewDestination()
             }
-        } catch { message = error.localizedDescription }
+        } catch {
+            if typed == nil { message = error.localizedDescription } else { code.problem = error.localizedDescription }
+        }
     }
 }
 
@@ -97,12 +109,15 @@ struct AlbumConnection: View {
             }
             if let album = model.album {
                 Label(previewText("Connected to \(album.album)", "Під’єднано до «\(album.album)»"), systemImage: "checkmark.circle.fill").bold()
-                if model.address.hasPrefix("http:") {
+                if let person = model.connectedPerson {
+                    Label(previewText("Sending for \(person.name)", "Від імені: \(person.name)"), systemImage: "checkmark.circle.fill").bold()
+                    SameLibrary(model: model)
+                } else if model.address.hasPrefix("http:") {
                     Label(previewText("HTTP sends files and locations unencrypted on your network.",
                                       "HTTP надсилає файли й місця зйомки мережею без шифрування."), systemImage: "exclamationmark.triangle")
                         .foregroundStyle(wizardWarning)
                 }
-                if album.recordsSenders == true {
+                if album.recordsSenders == true, model.connectedPerson == nil {
                     Picker(model.videoOnly ? previewText("Who is sending these videos?", "Хто надсилає ці відео?")
                            : previewText("Who is sending these photos?", "Хто надсилає ці фото?"), selection: Binding(
                         get: { model.history.sender(for: album) ?? "" },
@@ -116,6 +131,7 @@ struct AlbumConnection: View {
                                      "Відправника бачать лише адміністратори. Вибір діє для нових партій."))
                         .font(.callout).foregroundStyle(.secondary)
                 }
+                CodeLine(model: model)
                 ForEach(model.mappingCards) { card in
                     MemberChoice(model: model, card: card, album: album)
                 }
@@ -135,6 +151,7 @@ struct AlbumConnection: View {
                                    "Вставте адресу, яку показав комп’ютер з альбомом. Якщо Mac запитає, дозвольте доступ до локальної мережі. Відео можна надіслати лише до альбому.")
                      : previewText("Paste the address printed by the computer running your album. Connect to match names. Allow Local Network access if asked. Leave this blank for local copies.",
                                    "Вставте адресу, яку показав комп’ютер з альбомом. Під’єднайтеся, щоб зіставити імена. Якщо Mac запитає, дозвольте доступ до локальної мережі. Для локальних копій залиште поле порожнім."))
+                CodeLine(model: model)
             }
         }
     }

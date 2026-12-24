@@ -6,13 +6,18 @@ import UniformTypeIdentifiers
 /// With --render-sample: the People step as a picture in build/.
 @MainActor
 private func render(_ wizard: Wizard, _ name: String) {
+    render(WizardView(model: wizard).frame(width: 1000, height: 714), NSSize(width: 1000, height: 714), name)
+}
+
+@MainActor
+private func render(_ page: some View, _ size: NSSize, _ name: String) {
     guard CommandLine.arguments.contains("--render-sample") else { return }
-    let view = NSHostingView(rootView: WizardView(model: wizard).frame(width: 1000, height: 714))
+    let view = NSHostingView(rootView: page)
     view.appearance = NSAppearance(named: .aqua)
-    view.frame = NSRect(x: 0, y: 0, width: 1000, height: 714)
+    view.frame = NSRect(origin: .zero, size: size)
     view.layoutSubtreeIfNeeded()
     // Two pixels for each point, also on a Mac without a sharp display.
-    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2000, pixelsHigh: 1428, bitsPerSample: 8, samplesPerPixel: 4,
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2, bitsPerSample: 8, samplesPerPixel: 4,
                                      hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
     else { exit(3) }
     rep.size = view.bounds.size
@@ -20,6 +25,60 @@ private func render(_ wizard: Wizard, _ name: String) {
     let output = URL(fileURLWithPath: "build/\(name).png")
     try! FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
     try! rep.representation(using: .png, properties: [:])!.write(to: output)
+}
+
+/// The window of a made-up person whose computer is connected with a code.
+@MainActor
+private func renderConnected() {
+    guard CommandLine.arguments.contains("--render-sample") else { return }
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: base) }
+    let example = try! ConnectedExample(base), album = try! ConnectedExample.album()
+    try! example.imported(on: "2025-12-01")
+    let history = try! example.store.load()
+
+    let start = Wizard()
+    start.greeting = Returning(history)
+    render(start, "connected-start")
+
+    // Rules without the parts above the album.
+    func page(_ name: String, _ set: (Wizard) -> Void) {
+        let wizard = Wizard()
+        wizard.source = SourceLibrary(package: example.package)
+        wizard.policy.media = .photos
+        wizard.address = "http://127.0.0.1:8770/"
+        try! wizard.history.connect(wizard.address, album: album)
+        wizard.album = album
+        wizard.code.offered = true
+        wizard.computerName = "Mia’s MacBook"
+        set(wizard)
+        render(AlbumConnection(model: wizard).padding(28).frame(width: 760, height: 330, alignment: .topLeading)
+            .background(Color(nsColor: .textBackgroundColor)).tint(wizardAccent), NSSize(width: 760, height: 330), name)
+    }
+    page("connected-line") { _ in }
+    page("connected-code") {
+        $0.code.open = true
+        $0.code.text = "4821 0937 5516"
+        $0.code.problem = ConnectProblem.code.localizedDescription
+    }
+    page("connected-library") {
+        $0.history.send(for: "mia", in: album)
+        $0.code.library = try! ConnectedExample.library("2025-12-01")
+    }
+
+    let shots = (1...12).map { example.shot("new-\($0)", ["mia"], "2025-12-05") }
+    func look(_ people: [Person], _ shots: [Shot], _ stage: Stage, _ name: String) {
+        let wizard = try! example.read(people, shots)
+        wizard.album = album
+        wizard.returning = true
+        wizard.reviewed = true
+        if stage == .people { wizard.newcomers = wizard.history.newPeople(in: wizard.library) }
+        wizard.stage = stage
+        render(wizard, name)
+    }
+    look([example.mia, example.alex], shots, .preview, "connected-new")
+    look([example.mia, example.alex], [], .preview, "connected-nothing")
+    look([example.mia, example.alex, example.taylor], shots, .people, "connected-people")
 }
 
 /// Run with swift run OurDays --verify-demo. No Photos authorization requests.
@@ -84,6 +143,7 @@ func verifyDemo(_ wizard: Wizard) async {
     precondition(Rule.exclude.label == previewText("Keep out", "Виключити"))
     precondition(Set(Stage.allCases.map(\.label)).count == Stage.allCases.count)
     precondition(Set(Rule.allCases.map(\.label)).count == Rule.allCases.count)
+    renderConnected()
     wizard.sample()
     wizard.selectExamples()
     let catalog = wizard.library, excluded = catalog.people[5]
