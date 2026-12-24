@@ -196,6 +196,11 @@ func checkFamilyLook() async throws {
         album.poison = "poison"
         var result = try await album.pass(ten, answers, words: words)
         holds(result.end == .finished && result.unanswered.count == 8 && album.questions.map(\.words.count) == [8, 2])
+        // Alone with a reader that says nothing at all: no second try is counted, however often.
+        for _ in 0..<3 {
+            result = try await album.pass([ten[4]], answers, words: words)
+            holds(album.questions.count == 1 && result.end == .finished && result.unanswered == [id[4]])
+        }
         result = try await album.pass(ten, answers, words: words)
         holds(album.questions.allSatisfy { $0.words.count == 1 } && album.questions.count == 8 && result.unanswered == [id[4]] && result.end == .finished)
         result = try await album.pass(ten, answers, words: words)
