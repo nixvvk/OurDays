@@ -131,12 +131,12 @@ An import app will be able to ask whether a photo without names shows the family
 | Answer | When |
 |---|---|
 | `family` | A sure name for enough people that this import is for: the fixed limits (0.68, and 0.10 before everybody else), a clear face, three occasions that agree, and for a child examples from about the same age. |
-| `unsure` | A face close to somebody (0.40), too small or blurred, a child of another age, one person where two are needed, or perhaps somebody to keep out. |
+| `unsure` | A face close to somebody this import is for (0.40), a child of another age, the largest face too small or blurred to compare, one person where two are needed, or perhaps somebody to keep out. |
 | `no` | No face, only faces far from everybody, or somebody to keep out. For that the similarity is enough, whatever the age or the quality. |
 | `refused` | No JPEG, a broken one, more than 1600 pixels on the long side or more than 2 MB. The size is read from the header before the picture is opened. |
 
 - **Who can be found:** somebody with names from at least 10 occasions. The number is a starting value. The exam on library names does not count here, because `family` gives no name: the photo is only sent, and every check follows.
-- **Dates:** when the date is a guess or missing, all ages of a child count, because a person confirms the date later. Somebody without a birthday could be a child, so a photo with a real date needs examples from within one year of it.
+- **Dates:** when the date is a guess or missing, all ages of a child count, because a person confirms the date later. They also count for somebody without a birthday. The automatic names are stricter there.
 - **Memory:** the detector keeps memory for every picture. So a worker ends after eight, and each picture gets one of six outer sizes. With the real models and drawn pictures without faces a worker took 390 MB on a Mac.
 
 `Fixtures/FamilyLook.json` holds the cases.
