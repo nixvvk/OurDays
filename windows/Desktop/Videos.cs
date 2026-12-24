@@ -59,7 +59,8 @@ public partial class MainWindow
         if (unfinished && WantsVideos) SetMedia(PhotosOnly);
         MediaPicker.IsEnabled = !unfinished;
         UpdateVideoNotes();
-        if (!unfinished && !mediaStarted && library is { VideoFiles: > 0 }) Dispatcher.BeginInvoke(StartMedia);
+        if (!unfinished && !mediaStarted && library is { VideoFiles: > 0 })
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, StartMedia);
     }
 
     // Once after connecting: the remembered choice, or both. A folder without videos needs no question and no second search.
