@@ -237,6 +237,30 @@ def decide(admin, db, action, body, stamp):
     return dict(changed=len(result['placed']), skipped=result['skipped'], undo=result['undo'])
 
 
+def route(handler, admin, method, path, payload, robots, opened, stamp):
+    """Handle /api/admin/homes and its actions, surfacing user-facing UndoBlocked messages as 409."""
+    import contextlib
+    if __package__:
+        from . import home_refs
+    else:
+        import home_refs
+    if not ((method == 'GET' and path == '/api/admin/homes')
+            or (method == 'POST' and path in ('/api/admin/homes/preview', '/api/admin/homes/apply',
+                                              '/api/admin/homes/undo', '/api/admin/homes/place'))):
+        return False
+    # Keep background checkpoints out of the preview-to-write validation window.
+    # Do not block read-only requests, image processing or an unrelated edit.
+    guard = admin.import_review_lock if path.endswith(('/apply', '/place', '/undo')) else contextlib.nullcontext()
+    try:
+        with guard, opened(admin.store.db, timeout=10) as db:
+            result = regroup(admin, db, 'get' if method == 'GET' else path.rsplit('/', 1)[1], payload, stamp)
+    except home_refs.UndoBlocked as e:
+        handler.reply(409, {'error': str(e)}, robots)
+        return True
+    handler.reply(200, result, robots)
+    return True
+
+
 def log(db, admin, stamp, action):
     db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
                (stamp, action, '', '', '', getattr(admin.actor, 'name', '') or ''))

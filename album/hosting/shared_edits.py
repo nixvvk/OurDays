@@ -4912,15 +4912,10 @@ class Handler(BaseHTTPRequestHandler):
     with guard,opened(admin.store.db,timeout=10) as db:
      result=trip_places.rename(admin,db,path.rsplit('/',1)[1],payload,now())
     return self.reply(200,result,robots)
-   if (method=='GET' and path=='/api/admin/homes') or (method=='POST' and path in ('/api/admin/homes/preview','/api/admin/homes/apply','/api/admin/homes/undo','/api/admin/homes/place')):
+   if path=='/api/admin/homes' or path.startswith('/api/admin/homes/'):
     try:from . import trip_questions
     except ImportError:import trip_questions
-    # Keep background checkpoints out of the preview-to-write validation window.
-    # Do not block read-only requests, image processing or an unrelated edit.
-    guard=admin.import_review_lock if path.endswith(('/apply','/place','/undo')) else contextlib.nullcontext()
-    with guard,opened(admin.store.db,timeout=10) as db:
-     result=trip_questions.regroup(admin,db,'get' if method=='GET' else path.rsplit('/',1)[1],payload,now())
-    return self.reply(200,result,robots)
+    if trip_questions.route(self,admin,method,path,payload,robots,opened,now()):return
    if method=='GET' and path=='/api/admin/imports/progress':
     uploads=getattr(self.server,'uploads',None)
     with opened(admin.store.db,timeout=10) as db:

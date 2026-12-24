@@ -18,7 +18,12 @@ CHUNK = 500
 
 
 class UndoBlocked(FileExistsError):
-    """A person changed a stack, series or cover on a regrouped event after Apply."""
+    """A person changed a stack, series, cover or event on a regrouped event after Apply."""
+    user_message = True
+
+
+def event_changed():
+    raise UndoBlocked('An event changed after grouping, for example from a new import or edit, so this change cannot be undone.')
 
 
 def _has_table(db, name):
@@ -61,33 +66,11 @@ def is_auto_stack(row):
 
 
 def _default_stacks_follow(db, source, into, moved):
-    try:
+    if __package__:
         from .uploads import stacks_follow
-        return stacks_follow(db, source, into, moved)
-    except ImportError:
-        try:
-            from uploads import stacks_follow
-            return stacks_follow(db, source, into, moved)
-        except ImportError:
-            pass
-    try:
-        rows = db.execute('SELECT id,cover,alternate,members FROM photo_stacks WHERE event=?', (source,)).fetchall()
-    except sqlite3.OperationalError:
-        return 0
-    moved = set(moved)
-    touched = 0
-    for ident, cover, alternate, members in rows:
-        ids = json.loads(members) if members else [cover, alternate]
-        if not moved.intersection(ids):
-            continue
-        touched += 1
-        others = [i for i in ids if i != cover and (i in moved) == (cover in moved)]
-        if not others:
-            db.execute('DELETE FROM photo_stacks WHERE id=?', (ident,))
-        else:
-            db.execute('UPDATE photo_stacks SET event=?,alternate=?,members=? WHERE id=?',
-                       (into if cover in moved else source, others[0], json.dumps([cover, *others]), ident))
-    return touched
+    else:
+        from uploads import stacks_follow
+    return stacks_follow(db, source, into, moved)
 
 
 def referenced_events(db):
@@ -246,13 +229,20 @@ def restore(db, refs_undo, before_events, after_events):
     cur_series = {r[0]: r for r in cur['series']}
     late_open_series = []
     for sid, row in post_series.items():
-        if cur_series.get(sid) != row:
-            raise UndoBlocked('A similar-photo review changed after grouping, so this change cannot be undone.')
+        cur_row = cur_series.get(sid)
+        if cur_row == row:
+            continue
+        # series_list quietly closes an open series to 'gone' when fewer than two frames remain.
+        if (row[3] == 'open' and cur_row is not None and cur_row[3] == 'gone'
+                and cur_row[:3] == row[:3] and cur_row[4] == row[4] and cur_row[6:] == row[6:]):
+            continue
+        raise UndoBlocked('A similar-photo review changed after grouping, so this change cannot be undone.')
     for sid, row in cur_series.items():
         if sid not in post_series:
-            if row[3] != 'open':
+            if row[3] not in ('open', 'gone'):
                 raise UndoBlocked('A similar-photo review changed after grouping, so this change cannot be undone.')
-            late_open_series.append(row)
+            if row[3] == 'open':
+                late_open_series.append(row)
 
     post_stacks = {r[0]: r for r in post['stacks']}
     cur_stacks = {r[0]: r for r in cur['stacks']}
