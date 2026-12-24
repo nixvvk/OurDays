@@ -183,7 +183,7 @@ public struct FamilyLook: Sendable {
             for (_, answer) in found { count(answer) }
         }
 
-        var failures = 0, waiting = [(Shot, LookCopy)](), doubtful = [Shot]()
+        var failures = 0, answered = false, waiting = [(Shot, LookCopy)](), doubtful = [Shot]()
         // A copy that was there when the reader failed goes alone, after the others: only one of the eight may be broken.
         var queue = open.map { ($0, false) } + again.map { ($0, true) }
         queue.reverse()
@@ -207,7 +207,7 @@ public struct FamilyLook: Sendable {
             case let .answers(found, rest):
                 try note(doubtful.map { ($0, .failed) } + Array(zip(waiting.map(\.0), found)))
                 doubtful = []
-                (failures, left, waiting) = (0, rest, [])
+                (failures, answered, left, waiting) = (0, true, rest, [])
             case .reader:
                 // The second time is the last one for a photo, so it counts only when the reader works for others.
                 if alone { doubtful.append(waiting[0].0) } else { try note(waiting.map { ($0.0, .failed) }) }
@@ -237,7 +237,8 @@ public struct FamilyLook: Sendable {
             }
             update(progress)
         }
-        if end == .finished { try note(doubtful.map { ($0, .failed) }) }
+        // Without any answer in this pass the reader itself may be broken, also when there were only one or two photos.
+        if end == .finished, answered { try note(doubtful.map { ($0, .failed) }) }
         var found = [LookAnswer: Set<String>](), unanswered = Set<String>()
         for shot in shots {
             if let answer = answers.answer(shot, scope), answer != .failed { found[answer, default: []].insert(shot.id) } else { unanswered.insert(shot.id) }
