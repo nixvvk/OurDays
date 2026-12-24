@@ -3,7 +3,7 @@ title: Windows import app
 summary: What the Windows app "Our Days" reads from a Google Takeout export or a photo folder, what it sends to the album, what it keeps on the PC, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Rules.cs, windows/Desktop/Videos.cs, windows/Desktop/VideoAppList.cs, windows/Import/VideoApps.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ConnectCode.cs, windows/Import/AlbumKeys.cs, windows/Import/ConnectedAlbum.cs, windows/Import/LibraryDays.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Import/ZipArchivePool.cs, windows/Import/Movie.cs, windows/Import/VideoChoice.cs, windows/Import/VideoImport.cs, windows/Import/OtherVideos.cs, windows/Import/VideoState.cs, windows/Checks/Program.cs, windows/Checks/VideoChecks.cs, windows/Checks/VideoChoiceChecks.cs, windows/Checks/VideoServiceCheck.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, windows/store_pictures.py, album/IMPORT.md]
+sources: [windows/README.md, windows/Directory.Build.props, windows/Desktop/MainWindow.xaml, windows/Desktop/MainWindow.xaml.cs, windows/Desktop/Review.cs, windows/Desktop/Rules.cs, windows/Desktop/Videos.cs, windows/Desktop/VideoAppList.cs, windows/Desktop/ConnectCode.cs, windows/Import/VideoApps.cs, windows/Desktop/Strings.cs, windows/Desktop/UiSelfCheck.cs, windows/Desktop/App.xaml, windows/Desktop/App.xaml.cs, windows/Desktop/Desktop.csproj, windows/Import/AlbumClient.cs, windows/Import/ConnectCode.cs, windows/Import/AlbumKeys.cs, windows/Import/ConnectedAlbum.cs, windows/Import/LibraryDays.cs, windows/Import/ExifDate.cs, windows/Import/Library.cs, windows/Import/Selection.cs, windows/Import/StateStore.cs, windows/Import/Takeout.cs, windows/Import/ZipArchivePool.cs, windows/Import/Movie.cs, windows/Import/VideoChoice.cs, windows/Import/VideoImport.cs, windows/Import/OtherVideos.cs, windows/Import/VideoState.cs, windows/Checks/Program.cs, windows/Checks/VideoChecks.cs, windows/Checks/VideoChoiceChecks.cs, windows/Checks/VideoServiceCheck.cs, windows/Checks/DesktopUiCheck.cs, windows/check_service.py, windows/check_ui.py, windows/store_pictures.py, album/IMPORT.md]
 verified: bdb664e
 ---
 
@@ -167,7 +167,7 @@ Address rules (`AlbumClient.Origin`): `https` with any host, or `http` only for 
 
 ### Connect with a code (hidden)
 
-The engine can connect this PC to an album with the 12 digits of an administrator, by the same contract as the Mac app ([people of the album](../plans/preview-6-people-contract.md)). The window has no field for it yet, and without a key nothing changes.
+This PC can be connected to an album with the 12 digits of an administrator, by the same contract as the Mac app ([people of the album](../plans/preview-6-people-contract.md)). The People step shows the field only when the album says `people: 1`. No released album does so yet.
 
 - The app looks at the certificate of the album's encrypted port, proves that it knows the code, and keeps the key only after the album has proved the same.
 - From then on everything except `GET /api/import/info` goes over the encrypted port, and only to that certificate. The app never goes back to plain HTTP by itself.
@@ -175,6 +175,7 @@ The engine can connect this PC to an album with the 12 digits of an administrato
 - If a key file cannot be read, nothing is sent. A new code that the album has proved, or the choice to send without a name, removes that file.
 - After an import the PC tells the album up to which day the photos and the videos of this person are complete. A report that does not get through waits in `%LOCALAPPDATA%\OurDays\reports-album-id-<hash>.json` and goes with the next import. It never holds up an import.
 - On a new PC the engine reads those days and can go on from an older computer, 30 days earlier, when the person says that it is the same library. A folder has no name that other computers know, so the app always has to ask.
+- The window then says "Sending for" and the name, and does not ask who sends. When the album refuses this PC, a page of its own says so, with a field for a new code. "Send without a name" is never the first button and asks once more, because the photos then go without encryption.
 
 ### Videos
 
@@ -277,8 +278,9 @@ The result page lists: "added", "already handled by this album", "waiting for re
 | `windows/Import/OtherVideos.cs` | `OtherVideo`, `OtherFormats`: videos in a format that no album takes yet, only counted |
 | `windows/Import/VideoState.cs` | `StateStore.LoadVideos`, `SaveVideos` |
 | `windows/Import/StateStore.cs` | `StateStore` (`Load`, `LoadLatestPending`, `Save`, `ClearPending`), `SavedAlbumState`, `PendingBatch`, `ResumeReport`, `SendOutcome` |
-| `windows/Import/ConnectCode.cs`, `AlbumKeys.cs`, `ConnectedAlbum.cs` | Connect with a code, the protected key, and the encrypted way to the album (Preview 6, no window yet) |
-| `windows/Import/LibraryDays.cs` | The days of a person: reports to the album and going on from an older computer (Preview 6, no window yet) |
+| `windows/Import/ConnectCode.cs`, `AlbumKeys.cs`, `ConnectedAlbum.cs` | Connect with a code, the protected key, and the encrypted way to the album (Preview 6) |
+| `windows/Import/LibraryDays.cs` | The days of a person: reports to the album and going on from an older computer (Preview 6) |
+| `windows/Desktop/ConnectCode.cs` | The field for the code, "Is this the same photo library?" and the page after a refusal (Preview 6) |
 | `windows/Import/AlbumClient.cs` | `AlbumClient` (`Origin`, `Connect`, `Compare`, `Send`, `SendWithState`, `Upload`), `Summary` |
 | `windows/Desktop/MainWindow.xaml`, `MainWindow.xaml.cs` | The window, steps, `NextClick`, `ProfileKey` |
 | `windows/Desktop/Review.cs` | Label list, review cards, tagging, zones, thumbnails |

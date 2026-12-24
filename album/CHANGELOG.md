@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-24 — The Windows app has a field for the code
+
+- Hidden until the album offers codes: on the People page a Windows computer can be connected with the 12 digits of an administrator. The app then says for whom it sends, and asks once whether this is the same photo library as on an older computer.
+- When the album refuses the computer, nothing is sent without encryption by itself. A page says why, and offers a new code.
+- For everybody: with large text, all five steps on the left stay visible. Ukrainian texts now call the page for sorting «Розібрати імпорт», as the album does.
+- This needs a new version of the Windows app. The one in the Microsoft Store does not have it yet.
+- Checked on GitHub's Windows machine through the real window, in English and Ukrainian: an import that the album stops in the middle goes on after a new code and sends nothing twice. Not checked: a Windows PC in a home.
+
 ## 2026-12-24 — The Windows app keeps the days it could not read
 
 - When a folder or a file cannot be opened, the Windows app no longer counts those days as imported. The next import offers them again. Until now it went on after them, and nobody noticed the missing photos. Photos and videos count apart.
