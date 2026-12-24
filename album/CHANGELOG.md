@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-24 — The Mac app can connect with a code (engine only, no screen yet)
+
+- The engine of the Mac app connects with a code of 12 digits, keeps its key in the Mac's Keychain and sends over the encrypted port. It never goes back to plain HTTP by itself. If the album does not answer or another one answers at its address, it sends nothing and says why.
+- It tells the album which days an import covered. On a new computer it can go on 30 days before the last day of the old one.
+- No screen offers this yet, and without a code the app sends what Preview 5 sends.
+- Not tried: the Keychain with two signed versions of the app, two computers, and the window with a key.
+- `check-proxy-and-headless.py` lets nginx and Caddy listen only at its own test address. Before, it failed when GitHub's machine used port 443 at another address.
+
 ## 2026-12-24 — The album knows who sends and up to which day a library is complete (not visible yet)
 
 - **Why:** on a new computer the import app will go on from the last day that arrived, and it does not have to be asked.
