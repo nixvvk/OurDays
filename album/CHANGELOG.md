@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-24 — A computer can be connected to a person of the album (first parts, not visible yet)
+
+- **Why:** in Preview 6 the album will know who sends the photos and up to which day a library is complete. For that a computer needs a code and a key, and they must not travel over plain HTTP.
+- The album opens a second, encrypted port for the import apps when an administrator makes the first code, and closes it when no code and no computer is left. Its certificate is made by the album itself. Pages, photos and the admin page do not answer there.
+- A computer connects with a code of 12 digits. The app and the album each prove that they know the code and mean the same certificate.
+- No page shows a code yet and no app asks for one, so nothing changes for a family.
+- **Docker:** `compose.yaml` publishes port 8780 as well. If another program uses it, or if the album itself runs on 8780, set `OURDAYS_APPS_PORT` in `.env` before the update. Otherwise the album does not start.
+- Not tried: two separate computers, the firewall question, and Windows by hand.
+
 ## 2026-12-24 — People results wait while a restore has Forgets to repeat
 
 - **Why:** a backup can be older than a "Forget this person". The album then stops recognition until an administrator has chosen what to do. **People results** did not stop: they still showed the photos on which the forgotten person had been found or confirmed.
