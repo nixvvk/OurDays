@@ -54,6 +54,7 @@ private final class LookAlbum: @unchecked Sendable {
             switch words[shot.id] ?? "no" {
             case "nobody": return .nobody
             case "cloud": return .notHere
+            case "changed": return .later
             case let word: return .copy(Data(word.utf8), guess: word == "unsure")
             }
         }, update: { [self] in seen.append($0) })!
@@ -88,27 +89,27 @@ func checkFamilyLook() async throws {
     // Newest first, eight at a time. A photo without a face and one that is only in iCloud are not sent.
     do {
         let album = LookAlbum(), (answers, file) = try list("order")
-        let words = [id[9]: "family", id[8]: "nobody", id[7]: "cloud", id[6]: "unsure", id[5]: "refused"]
+        let words = [id[9]: "family", id[8]: "nobody", id[7]: "cloud", id[6]: "unsure", id[5]: "refused", id[0]: "changed"]
         let result = try await album.pass(ten.shuffled(), answers, words: words)
-        holds(album.questions.map(\.words) == [["family", "unsure", "refused", "no", "no", "no", "no", "no"]], "\(album.questions.map(\.words))")
+        holds(album.questions.map(\.words) == [["family", "unsure", "refused", "no", "no", "no", "no"]], "\(album.questions.map(\.words))")
         let head = album.questions[0].head, pictures = head["pictures"] as! [[String: Any]]
         holds(Set(head.keys) == ["albumId", "generation", "members", "keepOut", "minimum", "pictures"] && Set(pictures[0].keys) == ["bytes", "date", "guess"])
         holds(head["members"] as? [String] == ["anna", "ben"] && head["keepOut"] as? [String] == ["zoe"] && head["generation"] as? Int == 3)
         holds(pictures[0]["date"] as? String == "2024-05-10" && pictures[0]["guess"] as? Bool == false && pictures[1]["guess"] as? Bool == true)
-        holds(result.end == .finished && result.family == [id[9]] && result.unsure == [id[6]] && result.unanswered == [id[7]])
+        holds(result.end == .finished && result.family == [id[9]] && result.unsure == [id[6]] && result.unanswered == [id[7], id[0]])
         let last = album.seen.last!
-        holds(last == result.progress && last.all == 10 && last.done == 9 && last.family == 1 && last.unsure == 1 && last.notHere == 1)
+        holds(last == result.progress && last.all == 10 && last.done == 8 && last.family == 1 && last.unsure == 1 && last.notHere == 1)
 
         // The list: only for this user, and with nothing of the picture.
         holds(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600)
-        holds(try String(contentsOf: file, encoding: .utf8).split(separator: "\n").count == 10)
-        // Again: only the one that was not here. After a change, that photo as well.
+        holds(try String(contentsOf: file, encoding: .utf8).split(separator: "\n").count == 9)
+        // Again: only those that could not be read. After a change, that photo as well.
         var again = try await album.pass(ten, answers, words: words)
-        holds(album.reads == [id[7]] && album.questions.isEmpty && again.family == [id[9]] && again.progress.done == 9)
+        holds(album.reads == [id[7], id[0]] && album.questions.isEmpty && again.family == [id[9]] && again.progress.done == 8)
         var changed = ten
         changed[9] = shot(9, revision: 6)
         again = try await album.pass(changed, answers, words: [id[7]: "cloud", id[9]: "no"])
-        holds(album.reads == [id[9], id[7]] && again.family.isEmpty)
+        holds(album.reads == [id[9], id[7], id[0]] && again.family.isEmpty)
     }
 
     // Without a code nobody is asked.

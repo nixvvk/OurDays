@@ -38,6 +38,11 @@ private func colour(_ file: Data, _ x: Double, _ y: Double) -> [UInt8] {
 }
 
 func checkSmallCopy() throws {
+    precondition(SmallCopy.isEnough(1024, of: 4032) && SmallCopy.isEnough(700, of: 700) && !SmallCopy.isEnough(360, of: 4032) && !SmallCopy.isEnough(0, of: 0))
+    // A drawing without a face is not sent, and neither is a file that is no picture.
+    for file in [drawn(900, 700), Data("no picture".utf8)] {
+        guard case .nobody = FamilyLook.Picture(file: file) else { preconditionFailure("It would be sent") }
+    }
     // Stored lying on its side: the camera was turned. In the copy red has to be above blue.
     let original = drawn(4000, 3000, turned: 6)
     let before = details(original)
