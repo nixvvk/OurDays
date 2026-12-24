@@ -1,0 +1,316 @@
+{
+ "note": "What the import engine of v0.1.0-preview.5 sends for four photos, without a code, and the form of the answers of the album of the same version. Recorded once with the real engine. {batch}, {run} and {member} stand for values of the run. test_import_history.py sends it to the album of today.",
+ "calls": [
+  {
+   "method": "GET",
+   "path": "/api/import/info",
+   "headers": {},
+   "body": null,
+   "status": 200,
+   "answer": {
+    "album": true,
+    "albumId": true,
+    "backgroundImport": true,
+    "contract": true,
+    "faceReader": true,
+    "generation": true,
+    "knownDetails": true,
+    "members": [
+     {
+      "aliases": [
+       true
+      ],
+      "group": true,
+      "id": true,
+      "kind": true,
+      "name": true
+     }
+    ],
+    "minimumMembers": true,
+    "petScanReview": true,
+    "photos": true,
+    "processingProgress": true,
+    "recordsSenders": true,
+    "scans": true,
+    "unlabelledImport": true,
+    "videoUnavailable": true
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/uploads/status",
+   "headers": {},
+   "body": null,
+   "status": 200,
+   "answer": {
+    "documentCheck": true,
+    "enabled": true,
+    "error": true,
+    "formats": [
+     true
+    ],
+    "indexReady": true,
+    "keepsOriginals": true,
+    "maxBatch": true,
+    "maxFileBytes": true,
+    "privacyGate": true,
+    "tripRule": true
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/api/import/known",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": {
+    "photos": [
+     {
+      "id": "sample-0/L0/001",
+      "rev": "2023-11-14T22:13:20Z"
+     },
+     {
+      "id": "sample-1/L0/001",
+      "rev": "2023-11-14T22:43:20Z"
+     },
+     {
+      "id": "sample-2/L0/001",
+      "rev": "2023-11-14T23:13:20Z"
+     },
+     {
+      "id": "sample-3/L0/001",
+      "rev": "2023-11-14T23:43:20Z"
+     }
+    ],
+    "library": "LIBRARY-1",
+    "source": "apple-photos"
+   },
+   "status": 200,
+   "answer": {
+    "known": [],
+    "older": [],
+    "refused": []
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/api/import/batches",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": {
+    "source": "apple-photos",
+    "library": "LIBRARY-1",
+    "sender": "{member}"
+   },
+   "status": 201,
+   "answer": {
+    "id": true
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/api/uploads/batches/{batch}/files",
+   "headers": {
+    "X-Source-Rev": "2023-11-14T22:13:20Z",
+    "Content-Type": "application/octet-stream",
+    "X-Upload-Id": "sample-0",
+    "X-Source-Id": "sample-0/L0/001",
+    "X-Taken-At": "2023-11-14T22:13:20Z",
+    "X-File-Name": "sample%2D0%2Epng"
+   },
+   "body": null,
+   "status": 202,
+   "answer": {
+    "id": true
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/api/uploads/batches/{batch}/files",
+   "headers": {
+    "X-Source-Rev": "2023-11-14T22:43:20Z",
+    "Content-Type": "application/octet-stream",
+    "X-Upload-Id": "sample-1",
+    "X-Source-Id": "sample-1/L0/001",
+    "X-Taken-At": "2023-11-14T22:43:20Z",
+    "X-File-Name": "sample%2D1%2Epng"
+   },
+   "body": null,
+   "status": 202,
+   "answer": {
+    "id": true
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/api/uploads/batches/{batch}/files",
+   "headers": {
+    "X-Source-Rev": "2023-11-14T23:13:20Z",
+    "Content-Type": "application/octet-stream",
+    "X-Upload-Id": "sample-2",
+    "X-Source-Id": "sample-2/L0/001",
+    "X-Taken-At": "2023-11-14T23:13:20Z",
+    "X-File-Name": "sample%2D2%2Epng"
+   },
+   "body": null,
+   "status": 202,
+   "answer": {
+    "id": true
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/api/uploads/batches/{batch}/files",
+   "headers": {
+    "X-Source-Rev": "2023-11-14T23:43:20Z",
+    "Content-Type": "application/octet-stream",
+    "X-Upload-Id": "sample-3",
+    "X-Source-Id": "sample-3/L0/001",
+    "X-Taken-At": "2023-11-14T23:43:20Z",
+    "X-File-Name": "sample%2D3%2Epng"
+   },
+   "body": null,
+   "status": 202,
+   "answer": {
+    "id": true
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/api/import/batches/{batch}/queue",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": {
+    "photos": [
+     {
+      "id": "sample-0",
+      "pet": false,
+      "members": [
+       "{member}"
+      ]
+     },
+     {
+      "id": "sample-1",
+      "pet": false,
+      "members": [
+       "{member}"
+      ]
+     },
+     {
+      "id": "sample-2",
+      "pet": false,
+      "members": [
+       "{member}"
+      ]
+     },
+     {
+      "id": "sample-3",
+      "pet": false,
+      "members": [
+       "{member}"
+      ]
+     }
+    ],
+    "run": "{run}"
+   },
+   "status": 202,
+   "answer": {
+    "accepted": true
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/api/import/runs/status",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": {
+    "includeProcessing": true,
+    "seal": 4,
+    "run": "{run}"
+   },
+   "status": 200,
+   "answer": {
+    "added": true,
+    "alreadyInAlbum": true,
+    "blocked": true,
+    "checked": true,
+    "failed": true,
+    "finished": true,
+    "secondsRemaining": true,
+    "started": true,
+    "state": true,
+    "total": true,
+    "waiting": true
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/api/import/runs/status",
+   "headers": {
+    "Content-Type": "application/json"
+   },
+   "body": {
+    "includeProcessing": true,
+    "run": "{run}"
+   },
+   "status": 200,
+   "answer": {
+    "added": true,
+    "alreadyInAlbum": true,
+    "blocked": true,
+    "checked": true,
+    "failed": true,
+    "finished": true,
+    "processing": {
+     "secondsRemaining": true,
+     "stages": [
+      {
+       "active": true,
+       "done": true,
+       "failed": true,
+       "module": true,
+       "total": true
+      }
+     ],
+     "state": true
+    },
+    "secondsRemaining": true,
+    "started": true,
+    "state": true,
+    "total": true,
+    "waiting": true
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/api/uploads/batches/{batch}",
+   "headers": {},
+   "body": null,
+   "status": 200,
+   "answer": {
+    "created": true,
+    "files": [
+     {
+      "file": true,
+      "id": true,
+      "status": true
+     }
+    ],
+    "id": true,
+    "import": {
+     "library": true,
+     "newEvents": [
+      true
+     ],
+     "source": true
+    },
+    "kind": true,
+    "published": true,
+    "target": true
+   }
+  }
+ ]
+}
