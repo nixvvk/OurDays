@@ -10,6 +10,8 @@ photo arrives before the privacy check can look at it.
 compose.yaml passes three settings on, from the file `.env` beside it:
     OURDAYS_HOME_ADDRESS    this computer's address at home, such as 192.168.1.20 (empty: this computer only)
     OURDAYS_PORT            the port, the same inside and outside (empty: 8770)
+    OURDAYS_APPS_PORT       the encrypted port for the import apps, the same inside and outside. Without it the album says
+                            that compose.yaml does not publish one
     OURDAYS_HTTPS           1 for HTTPS with the album's own certificate, which is kept in the `album` volume
 """
 import argparse
@@ -164,6 +166,12 @@ def options(args, env):
                          "compose.yaml alone, with OURDAYS_HOME_ADDRESS. / compose.linux.yaml лише для Docker на комп'ютері "
                          "з Linux. Тут використовуйте тільки compose.yaml і OURDAYS_HOME_ADDRESS.")
     found = ["--container", kind]
+    apps = env.get("OURDAYS_APPS_PORT") or ""
+    if apps:
+        if not apps.isascii() or not apps.isdigit() or not 1024 <= int(apps) <= 65535 or apps == (env.get("OURDAYS_PORT") or str(home_album.PORT)):
+            raise SystemExit("OURDAYS_APPS_PORT: a number from 1024 to 65535, not the album's own port. "
+                             "/ OURDAYS_APPS_PORT: число від 1024 до 65535, не порт самого альбому.")
+        found += ["--apps-port", apps]
     if any(a.split("=")[0] in ("--address", "--proxy-url") for a in args):
         return [*found, *args]
     port, home = env.get("OURDAYS_PORT") or str(home_album.PORT), env.get("OURDAYS_HOME_ADDRESS") or ""

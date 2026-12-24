@@ -31,6 +31,7 @@ import local_album as local
 
 SETTINGS = ROOT / 'config/family.json'
 PORT = 8770
+APPS_PORT = 8780        # hosting/apps_port.py
 FOLDER = Path.home() / 'OurDaysAlbum'
 HOME_NETWORKS = [ipaddress.ip_network(n) for n in ('127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '::1/128', 'fc00::/7', 'fe80::/10')]
 
@@ -233,11 +234,12 @@ def select_catalog(web, db, catalog):
         raise SystemExit('Check the recorded album catalog and year files before starting.') from None
 
 
-def build(folder, family, port=None, address=None, this_computer_only=False, client_check=home_address, document_check=None, https=False, renew_https=False, catalog=None, rehearsal=False, proxy_url=None, cert_file=None, key_file=None, container=None):
+def build(folder, family, port=None, address=None, this_computer_only=False, client_check=home_address, document_check=None, https=False, renew_https=False, catalog=None, rehearsal=False, proxy_url=None, cert_file=None, key_file=None, container=None, apps_port=None):
     """Make or open the album in `folder` for the family in `family` and return (server, facts). The server is ready but
     not yet serving: call serve_forever(). `family` None: see settings_source. `container`: how the album is reached inside
-    Docker, 'published' (through a published port) or 'host' (the network of the computer itself)."""
-    from hosting import shared_edits, uploads
+    Docker, 'published' (through a published port) or 'host' (the network of the computer itself). `apps_port`: see
+    hosting/apps_port.py; the album opens it in serve(), never here."""
+    from hosting import apps_port as apps, shared_edits, uploads
     folder = Path(folder); web = folder / 'web'; db = folder / 'album.sqlite3'
     first_start = not db.exists()
     marker = folder / '.creating-album'
@@ -326,6 +328,9 @@ def build(folder, family, port=None, address=None, this_computer_only=False, cli
         server.home_tls = context
         server.public_ca = public
     server.RequestHandlerClass = home_handler(local.local_handler(shared_edits.Handler, web), client_check)
+    if not rehearsal:
+        server.apps = apps.AppsPort(server, bind, needed=not (https or proxy_url) and (bind != '127.0.0.1' or bool(container)),
+                                    port=apps_port, missing=container == 'published' and apps_port is None)
     store = server.uploads; uploads.save_homes(db, raw, startup=True)
     checks = 'a stand-in' if document_check else 'on' if store.available else 'off'
     if document_check or not store.available:       # Screenshot markers and optional visual checks still apply without OCR.
@@ -353,6 +358,7 @@ def add_admin(db, name):
 
 def serve(server):
     server.backup.watch()
+    server.apps.start()
     try: server.serve_forever()
     except KeyboardInterrupt: print()
 
@@ -374,6 +380,7 @@ def main():
     p.add_argument('--https', action='store_true', help='serve only HTTPS with an album-specific certificate')
     p.add_argument('--renew-https', action='store_true', help='replace the local certificate and CA, requiring new trust on devices')
     p.add_argument('--address', help='the address the family types, such as http://album.local:8770')
+    p.add_argument('--apps-port', type=int, help=f'the encrypted port for the import apps, opened with the first code for a computer (default: the first free one from {APPS_PORT})')
     p.add_argument('--container', choices=['published', 'host'], help=argparse.SUPPRESS)      # container.py says how Docker reaches the album
     a = p.parse_args()
     folder = Path(a.folder).expanduser().resolve(); db = folder / 'album.sqlite3'
@@ -393,11 +400,12 @@ def main():
     if a.address and not re.fullmatch(r'https?://[A-Za-z0-9.\-]+(:\d{1,5})?', a.address): p.error('--address: expected an address without a path, such as http://album.local:8770')
     try: a.port = listener_port(a.port, a.address, a.https)
     except ValueError as exc: p.error(str(exc))
+    if a.apps_port is not None and (not 1024 <= a.apps_port <= 65535 or a.apps_port == a.port): p.error('--apps-port: another port than the album, from 1024 to 65535')
     def stop(*_): raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)
     import readers
     readers.activate()
-    try: server, facts = build(folder, Path(a.family).expanduser() if a.family is not None else None, a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https, catalog=a.catalog, proxy_url=a.proxy_url, cert_file=a.cert_file, key_file=a.key_file, container=a.container)
+    try: server, facts = build(folder, Path(a.family).expanduser() if a.family is not None else None, a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https, catalog=a.catalog, proxy_url=a.proxy_url, cert_file=a.cert_file, key_file=a.key_file, container=a.container, apps_port=a.apps_port)
     except OSError as e:
         if e.errno == 13:
             sys.exit('This account cannot bind the port. Use --proxy-url https://photos.example.org '

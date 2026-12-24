@@ -144,7 +144,7 @@ A change to the file takes effect after the album is stopped and started again.
 | `OURDAYS_FACE_STATE` | `readers.activate()`, `training.py` | `'ready'` or `'failed'`, recorded after `readers.activate()` runs the startup synthetic face self-test (`readers.py --test-faces`). |
 | `OURDAYS_PRIVACY_DIR` | `readers.activate()`, `uploads.py` | Absolute path to the verified screening worker root (`~/.ourdays-readers/<key>-*`, holding `privacy_worker.py`, `venv/` and `clip/`). Overrides `<database dir>/privacy` when set. |
 | `OURDAYS_PRIVACY_STATE` | `readers.activate()`, `uploads.py`, `training.py` | `'ready'` or `'failed'`, recorded after `readers.activate()` runs the startup synthetic privacy self-test (`privacy_worker.py --self-test`). When `'failed'`, activates and enforces `privacy_gate` so new uploads wait for review instead of failing open. |
-| `OURDAYS_HOME_ADDRESS`, `OURDAYS_PORT`, `OURDAYS_HTTPS`, `OURDAYS_NETWORK` | `container.py` | Only in Docker: the address at home, the port, HTTPS, and `host` for the computer's own network. `compose.yaml` and `compose.linux.yaml` pass them on. See [commands](commands.md#docker-on-the-home-network). |
+| `OURDAYS_HOME_ADDRESS`, `OURDAYS_PORT`, `OURDAYS_APPS_PORT`, `OURDAYS_HTTPS`, `OURDAYS_NETWORK` | `container.py` | Only in Docker: the address at home, the port, the port for the import apps, HTTPS, and `host` for the computer's own network. `compose.yaml` and `compose.linux.yaml` pass them on. See [commands](commands.md#docker-on-the-home-network). |
 | `OURDAYS_BACKUP` | `compose.yaml` | Only in Docker: the folder of this computer for the backups, seen in the container as `/data/backup`. Default `./backup`. |
 | `OURDAYS_DRILL_DIR` | `Backup.drill_status` | Absolute private local directory holding the optional restore report. Defaults to the database directory. Choose a directory outside the web root and off the backup share. |
 | `OURDAYS_BACKUP_MEDIA_DIGESTS` | `Backup._locked_run`, `restore_check.py` | Set to `1` to compare each media file against the source and record digests for `--verify-media`. Off by default. |
@@ -177,5 +177,7 @@ These are constants in the code, not settings.
 | Backup database copies kept | 7 | `Backup` |
 | Backup stall warning | 15 minutes without progress | `Backup` |
 | Certificate lifetime (built-in HTTPS) | server certificate 365 days, local authority 366 days | `home_tls.py` |
+| Code for an import app | 12 digits, 7 days | `import_codes.py` |
+| Port for the import apps | 8780 to 8799, open only while a code waits; its certificate has 20 years | `apps_port.py`, `own_certificate.py` |
 
 See [backup and restore](../flows/backup-and-restore.md) for the backup values, [setup](../flows/setup.md) for the first start, and [commands](commands.md) for the programs.

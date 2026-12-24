@@ -60,6 +60,7 @@ Starts the lasting family album on this computer: the service and the pages, kep
 | `--family FILE` | The family settings file. A missing file stops the program. Without the option: `config/family.json`, then the album folder's own `family.json`, then built-in settings for a new album (see [settings](settings.md#which-file-is-used)). |
 | `--folder DIR` | The album folder. Default `OurDaysAlbum` in the home folder. A folder that holds other files and no album is refused. |
 | `--port N` | Listening port. Default 8770. |
+| `--apps-port N` | The encrypted port for the import apps. It opens only while a code for a computer waits. Default: the first free port from 8780 to 8799, kept for later starts. |
 | `--this-computer-only` | Bind 127.0.0.1 only. |
 | `--address URL` | The address the family types, such as `http://album.local:8770`. No path. HTTPS defaults to 443. An explicit listener port must agree with the URL. |
 | `--https` | Serve HTTPS directly. Without your own files it generates a home certificate and prints the public CA fingerprint. |
@@ -115,6 +116,7 @@ Write a file `.env` beside `compose.yaml`; `compose.yaml` itself needs no change
 |---|---|
 | `OURDAYS_HOME_ADDRESS=192.168.1.20` | This computer's address at home. The port opens on this address only, and the family types the same one. Tell the router to keep it. A public address or a name stops the start. |
 | `OURDAYS_PORT=8771` | Another port, from 1024 to 65535, inside and outside. Default 8770. |
+| `OURDAYS_APPS_PORT=8790` | Another encrypted port for the import apps. Default 8780. Docker takes this port at every start, also while the album does not use it: if another program has it, the album does not start until you choose another one here. |
 | `OURDAYS_HTTPS=1` | HTTPS with a certificate that the album makes itself and keeps in the volume `album`. Fetch its public part with `docker compose cp album:/data/album/https/ca.crt .` and trust it on each device ([SETUP.md](../../album/SETUP.md)). It cannot be switched off again. |
 | `OURDAYS_BACKUP=/Volumes/Disk/OurDays` | The folder of this computer that the album sees as `/data/backup`. It must exist. Default: `backup` beside `compose.yaml`. Spaces need no quotes; on Windows write `D:/Backup/OurDays`. |
 | `COMPOSE_FILE=compose.yaml:compose.linux.yaml` | Docker on a Linux computer only: use the computer's own network. Needs Docker Compose 2.24. |

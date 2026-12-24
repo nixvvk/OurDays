@@ -431,6 +431,23 @@ Discovery includes `albumId` and `generation` over both transports. A new album 
 
 On HTTPS (including an explicitly trusted local proxy), discovery also returns `createMembers: true`, `update: 1`, `updateModes` (`["names", "exact"]`), `catalogRevision` and `pageSize`. A client checks for `update: 1` separately before offering to save changes.
 
+### GET /api/admin/import/people
+
+Codes for the import apps, planned for Preview 6 ([contract](../plans/preview-6-people-contract.md)). An administrator can make and end a code. No app can use one yet, and `GET /api/import/info` does not offer it.
+
+- Response: `{people: [{member, code}]}`, without pets. `code` is `{until}` while a code waits, otherwise `null`.
+- `problem` and `error` are there when the album cannot offer codes: `compose` (Docker does not publish the port), `port` (no free port) or `certificate`.
+
+### POST /api/admin/import/people/code
+
+- Send `{member}`. The answer is `{code, until}`. The code is shown this once, and it ends an older code of the same person.
+- 404 for somebody who is not in the album's list. 409 with `problem` and `error` when the port cannot open: then there is no code.
+- The first code opens the encrypted port. Only `/api/import/` and `/api/uploads/` answer there; everything else is 404.
+
+### POST /api/admin/import/people/code/cancel
+
+- Send `{member}`. The answer is `{ok: true}`, also when there was no code. The port closes with the last code.
+
 ### POST /api/admin/import/members
 
 Only when `GET /api/import/info` advertises `createMembers: true`. After the owner confirms the names and presses Send, sign in once over HTTPS. Supply the administrator session cookie and matching HTTPS Origin. Sign out after use. Never persist credentials. A comparison alone cannot add anyone.
