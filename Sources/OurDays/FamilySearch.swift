@@ -4,6 +4,8 @@ import SwiftUI
 /// What the preview says about photos without names when this computer is connected with a code. Only values, no work.
 struct FamilySearch: Equatable {
     enum State: Equatable {
+        /// The album is asked whether it knows the family. Nothing is shown.
+        case checking
         /// The album does not know anybody of this import yet.
         case learning
         case off
@@ -21,7 +23,8 @@ struct FamilySearch: Equatable {
     var progress = FamilyLook.Progress()
     var unsure = [String](), chosen = Set<String>(), open = false
 
-    var isOn: Bool { state != .off && state != .learning }
+    var isOn: Bool { ![.checking, .off, .learning].contains(state) }
+    var isRunning: Bool { state == .looking || state == .waiting }
 
     /// How many photos the button sends besides those with names.
     var sends: Int { isOn ? progress.family + chosen.count : 0 }
@@ -36,7 +39,7 @@ struct FamilySearch: Equatable {
     var status: String {
         let done = progress.done.formatted(), all = progress.all.formatted(), count = progress.family, family = count.formatted()
         let photos = progress.all == 1 ? "photo" : "photos", show = count == 1 ? "shows" : "show"
-        if state == .looking || state == .waiting {
+        if isRunning {
             return previewText("Looking at \(done) of \(all) \(photos). \(family) \(show) your family.", "Перегляд фото: \(done) із \(all). Із вашою родиною: \(family).")
         }
         let sent = previewText("\(family) \(show) your family and will be sent too.", "Із вашою родиною: \(family), \(count == 1 ? "його" : "їх") також буде надіслано.")
@@ -54,7 +57,7 @@ struct FamilySearch: Equatable {
     /// One quiet line: what the person can do, or when it goes on.
     var next: String? {
         switch state {
-        case .learning, .off, .finished: return nil
+        case .checking, .learning, .off, .finished: return nil
         case .looking: return previewText("You can send now. The next import looks at the rest.", "Можна надсилати вже зараз. Решту перегляне наступний імпорт.")
         case .waiting: return previewText("The album is busy with new photos. The search goes on by itself. You can also send now.",
                                           "Альбом обробляє нові фото. Пошук продовжиться сам. Можна також надсилати вже зараз.")
@@ -79,6 +82,7 @@ struct FamilySearch: Equatable {
 /// The box "Also find my family in photos without names" and everything that belongs to it.
 struct FamilySearchNote<Picture: View>: View {
     @Binding var search: FamilySearch
+    let turn: (Bool) -> Void, look: (_ inWholeLibrary: Bool) -> Void
     /// A small picture of a photo on this Mac.
     @ViewBuilder let picture: (String) -> Picture
 
@@ -92,7 +96,7 @@ struct FamilySearchNote<Picture: View>: View {
                 quiet(FamilySearch.learningText)
             } else {
                 Toggle(previewText("Also find my family in photos without names", "Знаходити мою родину також на фото без імен"),
-                       isOn: Binding(get: { search.isOn }, set: { search.state = $0 ? .looking : .off })).font(.headline)
+                       isOn: Binding(get: { search.isOn }, set: { turn($0) })).font(.headline)
                 if search.replaces { Text(FamilySearch.replacesText).fixedSize(horizontal: false, vertical: true) }
                 quiet(previewText("The album looks at small copies and keeps none. Only photos that show your family are sent.",
                                   "Альбом переглядає зменшені копії й не зберігає їх. Надсилаються лише фото, на яких є ваша родина."))
@@ -104,13 +108,13 @@ struct FamilySearchNote<Picture: View>: View {
     }
 
     @ViewBuilder private var found: some View {
-        Picker(previewText("Where to look", "Де шукати"), selection: $search.whole) {
+        Picker(previewText("Where to look", "Де шукати"), selection: Binding(get: { search.whole }, set: { look($0) })) {
             Text(previewText("In the chosen days: \(search.inDays.formatted())", "За вибрані дні: \(search.inDays.formatted())")).tag(false)
             Text(previewText("In the whole library: \(search.inLibrary.formatted())", "В усій медіатеці: \(search.inLibrary.formatted())")).tag(true)
         }.pickerStyle(.radioGroup).labelsHidden()
         if search.whole { quiet(previewText("This can take several imports.", "Це може тривати кілька імпортів.")) }
         Divider()
-        if search.state == .looking || search.state == .waiting {
+        if search.isRunning {
             ProgressView(value: Double(search.progress.done + search.progress.notHere), total: Double(max(1, search.progress.all)))
                 .accessibilityLabel(previewText("Search for your family", "Пошук вашої родини"))
         }
@@ -160,7 +164,12 @@ struct FamilySearchBox: View {
     @ObservedObject var model: Wizard
 
     var body: some View {
-        FamilySearchNote(search: Binding(get: { model.search ?? FamilySearch() }, set: { model.search = $0 })) { id in
+        if let search = model.search, search.state != .checking { note }
+    }
+
+    private var note: some View {
+        FamilySearchNote(search: Binding(get: { model.search ?? FamilySearch() }, set: { if model.search != nil { model.search = $0 } }),
+                         turn: model.searchFamily, look: model.searchWhole) { id in
             LocalThumbnail(id: id, since: nil, takeout: model.source?.takeout, includingArchived: model.policy.includesArchived)
         }
     }

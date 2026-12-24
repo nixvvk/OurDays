@@ -17,6 +17,7 @@ final class Wizard: ObservableObject {
         didSet {
             if stage != .preview {
                 stopPetSearch()
+                endSearch()
                 clearComparison()
             }
             if stage != .preview && stage != .result { repeatCheck = TakeoutRepeat() }
@@ -34,7 +35,7 @@ final class Wizard: ObservableObject {
         set {
             // A saved preview cannot authorize recognition on a different album.
             var next = newValue
-            next.albumEnforcesMinimum = next.minimum == 2 && next.includeUnlabelled == true
+            next.albumEnforcesMinimum = next.minimum == 2 && (next.includeUnlabelled == true || next.found != nil)
                 ? recognitionSupport : nil
             selection = next
             plan = next.plan(library)
@@ -52,7 +53,7 @@ final class Wizard: ObservableObject {
             if album == nil { videos = nil; fileVideos = nil }
             clearComparison()
             repeatCheck = TakeoutRepeat()
-            if policy.minimum == 2 && policy.includeUnlabelled == true &&
+            if policy.minimum == 2 && (policy.includeUnlabelled == true || policy.found != nil) &&
                 policy.albumEnforcesMinimum != recognitionSupport {
                 policy = selection
             }
@@ -126,7 +127,8 @@ final class Wizard: ObservableObject {
     @Published var returning = false        // this import began with "Look for new photos"
     @Published var looking = false
     @Published var newcomers = Set<String>()
-    @Published var search: FamilySearch?    // photos without names, see FamilySearch.swift
+    @Published var search: FamilySearch?    // photos without names, see FamilySearch.swift and SearchWork.swift
+    let searching = SearchWork()
     var datesChosen = false          // by the person, for this import
     var libraryRead: Date?           // when this library or export was read
     var store: HistoryFile?
@@ -550,6 +552,7 @@ final class Wizard: ObservableObject {
 
     func preview() async {
         guard allowed, reviewed else { return }
+        keepFound()
         history.policy = policy
         if !videoOnly { history.rememberIncluded(in: library); history.remember(peopleIn: library) }
         history.downloads = download
@@ -561,6 +564,7 @@ final class Wizard: ObservableObject {
             guard await previewVideos() else { return }
         }
         stage = .preview
+        prepareSearch()
         guard !videoOnly, let source, policy.scansPets, plan.petCandidates > 0 else { return }
         let current = library, settings = policy, network = download
         let run = UUID()

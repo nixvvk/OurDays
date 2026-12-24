@@ -1,0 +1,193 @@
+#if WIZARD_CHECKS
+import AlbumCore
+import Foundation
+
+/// An invented album that looks at copies. A copy is only a word here, and the album answers with it.
+private final class LookingAlbum: @unchecked Sendable {
+    private let lock = NSLock()
+    private var knows = ["mia"], asked = 0, words = [String: String](), stops = Int.max, held = false
+    func set(knows: [String]? = nil, words: [String: String]? = nil, stopsAfter: Int? = nil, holds: Bool? = nil) {
+        lock.withLock {
+            self.knows = knows ?? self.knows
+            self.words = words ?? self.words
+            stops = stopsAfter ?? stops
+            held = holds ?? held
+        }
+    }
+    var questions: Int { lock.withLock { asked } }
+    func word(_ id: String) -> String { lock.withLock { words[id] ?? "no" } }
+
+    func client() throws -> AlbumClient {
+        try AlbumClient(checking: "http://127.0.0.1:8770/", member: "mia", albumId: "one") { [self] request in
+            precondition(request.url!.path == "/api/import/look", request.url!.path)
+            if request.httpMethod != "POST" { return try (JSONSerialization.data(withJSONObject: ["members": lock.withLock { knows }, "left": 10_000]), 200) }
+            let number = lock.withLock { asked += 1; return asked }
+            while lock.withLock({ held }) { try await Task.sleep(for: .milliseconds(5)) }
+            if number > lock.withLock({ stops }) { throw TransferError.connection }
+            let body = request.httpBody!, line = body.firstIndex(of: 10)!
+            let head = try JSONSerialization.jsonObject(with: body[..<line]) as! [String: Any]
+            var at = body.index(after: line), answers = [String]()
+            for picture in head["pictures"] as! [[String: Any]] {
+                let end = at + (picture["bytes"] as! Int)
+                answers.append(String(decoding: body[at..<end], as: UTF8.self))
+                at = end
+            }
+            return try (JSONSerialization.data(withJSONObject: ["answers": answers, "left": 9000]), 200)
+        }
+    }
+}
+
+extension WizardChecks {
+    /// The box "Also find my family in photos without names": when it is there, what it sends, and where the next search goes on.
+    @MainActor static func checkSearch(_ root: URL) async throws {
+        let looking = LookingAlbum(), album = try ConnectedExample.album(nameless: true)
+        func example(_ name: String) throws -> ConnectedExample {
+            let base = root.appendingPathComponent("search-" + name)
+            try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+            return try ConnectedExample(base)
+        }
+        func until(_ note: String, _ done: () -> Bool) async throws {
+            for _ in 0..<1000 { if done() { return }; try await Task.sleep(for: .milliseconds(5)) }
+            preconditionFailure(note)
+        }
+        /// The preview of a later import, as after "Look for new photos".
+        func open(_ example: ConnectedExample, _ shots: [Shot], line: UInt = #line, _ change: (Wizard) -> Void = { _ in }) async throws -> Wizard {
+            let wizard = try example.read([example.mia, example.alex], shots)
+            wizard.searching.open = { _, _ in try looking.client() }
+            wizard.searching.read = { _, shot, _ in
+                let word = looking.word(shot.id)
+                return word == "cloud" ? .notHere : .copy(Data(word.utf8), guess: false)
+            }
+            change(wizard)
+            await wizard.goOnLooking { wizard.album = album }
+            precondition(wizard.stage == .preview, "line \(line): \(wizard.stage) \(wizard.message ?? "-") allowed \(wizard.allowed) \(wizard.memberProblem ?? "-") \(wizard.issues.count)")
+            try await until("The album was not asked") { wizard.search?.state != .checking }
+            return wizard
+        }
+        func nameless(_ example: ConnectedExample, _ id: String, _ day: String) -> Shot {
+            var shot = example.shot(id, [], day)
+            shot.nameless = true
+            return shot
+        }
+
+        // A later import: on by itself. The title counts what is found, and only that is sent.
+        let one = try example("later")
+        try one.imported(on: "2025-12-01")
+        let shots = [one.shot("named", ["mia"], "2025-12-02"), nameless(one, "a", "2025-12-03"), nameless(one, "b", "2025-12-04"), nameless(one, "c", "2025-12-05"),
+                     nameless(one, "far", "2025-12-06"), nameless(one, "old", "2024-05-01"), nameless(one, "stranger", "2025-12-07")]
+        looking.set(words: ["a": "family", "b": "unsure", "c": "unsure", "far": "cloud", "old": "family"])
+        var w = try await open(one, shots)
+        precondition(w.search?.isOn == true && w.search?.inDays == 5 && w.search?.inLibrary == 6 && w.search?.replaces == false)
+        try await until("It does not end") { w.search?.state == .finished }
+        precondition(w.search?.unsure == ["b", "c"] || w.search?.unsure == ["c", "b"], "\(w.search?.unsure ?? [])")
+        precondition(w.search?.sends == 1 && w.search?.progress.notHere == 1 && w.newPhotos.count == 1 && w.newTitle.contains("2") && w.hasTransfer && !w.nothingNew)
+        w.search?.chosen = ["c"]
+        precondition(w.newTitle.contains("3"))
+        // Going to Rules and back takes the choice back, and asks about nothing twice.
+        let asked = looking.questions
+        w.stage = .rules
+        precondition(w.search == nil)
+        await w.preview()
+        try await until("Not again") { w.search?.state == .finished }
+        precondition(looking.questions == asked && w.search?.sends == 1 && w.search?.chosen.isEmpty == true)
+        w.search?.chosen = ["c"]
+        var missed = try w.takeFound()
+        precondition(missed.map(\.id) == ["far"] && w.search == nil && Set(w.plan.ready.map(\.id)) == ["named", "a", "c"] && w.policy == w.history.policy)
+        precondition(Set(w.toSend.filter(w.policy.recognizeOnAlbum).map(\.id)) == ["a", "c"], "Only these go without a name")
+        var kept = try one.store.load()
+        precondition(kept.policy.found == ["a", "c"] && kept.search?.since == LocalDay.date("2025-12-06")!.addingTimeInterval(36_000) && kept.search?.whole == false)
+
+        // "a" was sent, "c" was not. The next import takes "c" without a question, and nothing of the rest.
+        kept.record(shots[0], as: .confirmed)
+        kept.record(shots[1], as: .confirmed)
+        try one.store.save(kept)
+        w = try await open(one, shots)
+        precondition(w.policy.found == ["c"] && w.newPhotos.map(\.id) == ["c"])
+        // Off is off, also for what was left. The choice stays.
+        w.searchFamily(false)
+        precondition(w.search?.state == .off && w.newPhotos.isEmpty && w.nothingNew)
+        w = try await open(one, shots)
+        precondition(w.search?.state == .off && w.search?.sends == 0)
+
+        // The whole library, never by itself. It breaks off, says so, and the next search goes on in the whole library.
+        let two = try example("whole")
+        try two.imported(on: "2025-12-01")
+        let many = (0..<30).map { nameless(two, "p\($0)", String(format: "2024-06-%02d", $0 + 1)) }
+        looking.set(words: ["p29": "family"])
+        w = try await open(two, many)
+        try await until("Nothing to look at") { w.search?.state == .finished }
+        precondition(w.search?.inDays == 0 && w.search?.inLibrary == 30 && w.search?.whole == false && w.nothingNew)
+        looking.set(stopsAfter: looking.questions + 1)
+        w.searchWhole(true)
+        try await until("It does not break off") { w.search?.state == .silent }
+        precondition(w.search?.progress.done == 8 && w.search?.sends == 1 && w.newTitle.contains("1"))
+        missed = try w.takeFound()
+        kept = try two.store.load()
+        precondition(missed.isEmpty && w.plan.ready.map(\.id) == ["p29"] && kept.search?.whole == true && kept.search?.since == many[0].date)
+        kept.record(many[29], as: .confirmed)
+        try two.store.save(kept)
+        looking.set(stopsAfter: .max)
+        w = try await open(two, many)
+        precondition(w.search?.whole == true)
+        try await until("It does not go on") { w.search?.state == .finished }
+        precondition(w.search?.progress.all == 29 && w.search?.sends == 0)
+
+        // Send in the middle of a question: what is known goes, the rest is remembered.
+        let three = try example("middle")
+        try three.imported(on: "2025-12-01")
+        let twelve = (1...12).map { nameless(three, "m\($0)", String(format: "2025-12-%02d", $0 + 1)) } + [three.shot("named", ["mia"], "2025-12-02")]
+        looking.set(holds: true)
+        w = try await open(three, twelve)
+        precondition(w.search?.isRunning == true && w.hasTransfer)
+        _ = try w.takeFound()
+        looking.set(holds: false)
+        kept = try three.store.load()
+        precondition(kept.search?.since == twelve[0].date && w.plan.ready.map(\.id) == ["named"])
+        try await Task.sleep(for: .milliseconds(50))
+        precondition(w.search == nil, "A late answer came through")
+
+        // The album does not know the family yet: one sentence. The choice of before stays until it does, then the box takes its place.
+        let four = try example("learning")
+        try four.imported(on: "2025-12-01")
+        looking.set(knows: ["zoe"], words: ["n": "family"])
+        let some = [nameless(four, "n", "2025-12-03")]
+        w = try await open(four, some)
+        precondition(w.search == FamilySearch(state: .learning) && !w.hasTransfer)
+        w = try await open(four, some) { $0.policy.includeUnlabelled = true }
+        precondition(w.search == nil && w.sendsNameless && w.plan.ready.count == 1)
+        looking.set(knows: ["mia"])
+        w = try await open(four, some)
+        precondition(w.search?.isOn == true && w.search?.replaces == true && !w.sendsNameless && w.policy.includeUnlabelled == nil)
+        try await until("It does not end") { w.search?.state == .finished }
+        precondition(w.search?.sends == 1 && w.newPhotos.isEmpty)
+
+        // A first import: off, because the names come first. Without a code there is no box.
+        let first = try example("first"), wizard = Wizard()
+        var history = History()
+        history.policy.media = .photos
+        history.policy.rules = ["mia": .include]
+        try history.connect("http://127.0.0.1:8770/", album: album)
+        history.policy.aliases = ["mia": "mia"]
+        history.send(for: "mia", in: album)
+        func start(_ history: History) async throws {
+            try first.store.save(history)
+            (wizard.store, wizard.history, wizard.address, wizard.policy) = (first.store, history, history.address, history.policy)
+            wizard.source = SourceLibrary(package: first.package)
+            wizard.searching.open = { _, _ in try looking.client() }
+            wizard.acceptScan(Catalog(people: [first.mia], shots: [first.shot("x", ["mia"], "2025-12-01"), nameless(first, "n", "2025-12-03")]))
+            wizard.album = album
+            wizard.reviewed = true
+            wizard.stage = .rules
+            await wizard.preview()
+            precondition(wizard.stage == .preview)
+            try await until("The album was not asked") { wizard.search?.state != .checking }
+        }
+        try await start(history)
+        precondition(wizard.search?.state == .off && wizard.search?.inLibrary == 1 && wizard.search?.sends == 0)
+        history.send(for: nil, in: album)
+        try await start(history)
+        precondition(wizard.search == nil)
+        print("Photos without names: the box, what it sends, the whole library, and where the next search goes on")
+    }
+}
+#endif

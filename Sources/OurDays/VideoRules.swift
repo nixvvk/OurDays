@@ -10,7 +10,7 @@ extension Wizard {
             (policy.minimum == 1 || album?.minimumMembers == true)
     }
     var hasTransfer: Bool {
-        (!videoOnly && !toSend.isEmpty) || (videoEnabled && videos?.ready.isEmpty == false)
+        (!videoOnly && (!toSend.isEmpty || (search?.sends ?? 0) > 0)) || (videoEnabled && videos?.ready.isEmpty == false)
     }
 
     func chooseMedia() async {
