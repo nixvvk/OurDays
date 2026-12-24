@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 // Does a photo without a name show the family? This computer asks the album with a small copy and sends only those that do
@@ -105,6 +106,20 @@ public struct FamilyLook: Sendable {
         case nobody
         /// Only in iCloud, and Photos has no small version here. Nothing is downloaded for a question.
         case notHere
+        /// Changed since this Mac read the photos, or not readable at this moment. The next pass tries again.
+        case later
+
+        /// `image`: upright. `guess`: its date may only be the day when somebody saved it.
+        public init(_ image: CGImage, guess: Bool) {
+            // When Apple's search for faces fails, the album looks.
+            guard (try? SmallCopy.showsFace(image)) ?? true, let copy = SmallCopy.jpeg(image) else { self = .nobody; return }
+            self = .copy(copy, guess: guess)
+        }
+
+        public init(file: Data) {
+            guard let image = SmallCopy.image(from: file) else { self = .nobody; return }
+            self.init(image, guess: !SmallCopy.hasDate(file))
+        }
     }
 
     public enum End: Equatable, Sendable {
@@ -182,6 +197,7 @@ public struct FamilyLook: Sendable {
                 case let .copy(jpeg, guess): waiting.append((shot, LookCopy(jpeg: jpeg, date: shot.date, guess: guess)))
                 case .nobody: try note([(shot, .nobody)])
                 case .notHere: progress.notHere += 1
+                case .later: break
                 }
                 update(progress)
             }

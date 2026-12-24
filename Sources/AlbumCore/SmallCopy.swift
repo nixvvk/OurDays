@@ -8,6 +8,9 @@ import Vision
 public enum SmallCopy {
     public static let side = 1600, bytes = 2_000_000
 
+    /// Whether a smaller version that is already on this Mac shows faces well enough. Sizes: the longer side in pixels.
+    public static func isEnough(_ side: Int, of original: Int) -> Bool { side >= min(1000, original) && side > 0 }
+
     /// From a file. Reads no more of a large picture than it needs. nil: this is no picture.
     public static func image(from file: Data) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(file as CFData, nil) else { return nil }
