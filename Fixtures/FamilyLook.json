@@ -19,7 +19,10 @@
     {"id": "one person twice", "faces": [{"looks": {"anna": 0.8}, "quality": "clear"}, {"looks": {"anna": 0.8}, "quality": "clear"}], "wanted": ["anna", "leo"], "keepOut": [], "need": 1, "date": "2024-04", "guess": false, "answer": "unsure"},
     {"id": "clear enough to compare, not clear enough to be sure", "faces": [{"looks": {"anna": 0.8}, "quality": "fair"}], "wanted": ["anna", "leo"], "keepOut": [], "need": 1, "date": "2024-04", "guess": false, "answer": "unsure"},
     {"id": "small or blurred, and like Anna", "faces": [{"looks": {"anna": 0.8}, "quality": "poor"}], "wanted": ["anna", "leo"], "keepOut": [], "need": 1, "date": "2024-04", "guess": false, "answer": "unsure"},
-    {"id": "small or blurred, and like nobody", "faces": [{"looks": {"anna": 0.1}, "quality": "poor"}], "wanted": ["anna", "leo"], "keepOut": [], "need": 1, "date": "2024-04", "guess": false, "answer": "unsure"},
+    {"id": "a blurred portrait that is like nobody", "faces": [{"looks": {"anna": 0.1}, "quality": "poor"}], "wanted": ["anna", "leo"], "keepOut": [], "need": 1, "date": "2024-04", "guess": false, "answer": "unsure"},
+    {"id": "strangers, one of them small in the background", "faces": [{"looks": {"anna": 0.2}, "quality": "clear"}, {"looks": {"anna": 0.1}, "quality": "poor"}], "wanted": ["anna", "leo"], "keepOut": [], "need": 1, "date": "2024-04", "guess": false, "answer": "no"},
+    {"id": "strangers, and somebody small in the background who is like Anna", "faces": [{"looks": {"anna": 0.2}, "quality": "clear"}, {"looks": {"anna": 0.6}, "quality": "poor"}], "wanted": ["anna", "leo"], "keepOut": [], "need": 1, "date": "2024-04", "guess": false, "answer": "unsure"},
+    {"id": "strangers, and somebody small who is like a person to keep out", "faces": [{"looks": {"anna": 0.2}, "quality": "clear"}, {"looks": {"ben": 0.55}, "quality": "poor"}], "wanted": ["anna", "leo"], "keepOut": ["ben"], "need": 1, "date": "2024-04", "guess": false, "answer": "unsure"},
     {"id": "something that is hardly a face", "faces": [{"looks": {"anna": 0.1}, "quality": "doubtful"}], "wanted": ["anna", "leo"], "keepOut": [], "need": 1, "date": "2024-04", "guess": false, "answer": "no"},
     {"id": "family, but not in this import", "faces": [{"looks": {"ben": 0.8}, "quality": "clear"}], "wanted": ["anna", "leo"], "keepOut": [], "need": 1, "date": "2024-04", "guess": false, "answer": "no"},
     {"id": "names from too few occasions", "faces": [{"looks": {"zoe": 0.8}, "quality": "clear"}], "wanted": ["anna", "zoe"], "keepOut": [], "need": 1, "date": "2024-04", "guess": false, "answer": "unsure"},
@@ -38,7 +41,7 @@
     {"id": "the same child without any date", "faces": [{"looks": {"leo when small": 0.8}, "quality": "clear"}], "wanted": ["anna", "leo"], "keepOut": [], "need": 1, "date": "", "guess": false, "answer": "family"},
     {"id": "saved before the child was born", "faces": [{"looks": {"leo": 0.8}, "quality": "clear"}], "wanted": ["anna", "leo"], "keepOut": [], "need": 1, "date": "2013-01", "guess": true, "answer": "unsure"},
     {"id": "an adult without any date", "faces": [{"looks": {"anna": 0.8}, "quality": "clear"}], "wanted": ["anna", "leo"], "keepOut": [], "need": 1, "date": "", "guess": false, "answer": "family"},
-    {"id": "nobody knows how old Kim is, and the examples are from other years", "faces": [{"looks": {"kim": 0.8}, "quality": "clear"}], "wanted": ["kim"], "keepOut": [], "need": 1, "date": "2024-04", "guess": false, "answer": "unsure"},
+    {"id": "nobody knows how old Kim is, and the examples are from other years", "faces": [{"looks": {"kim": 0.8}, "quality": "clear"}], "wanted": ["kim"], "keepOut": [], "need": 1, "date": "2024-04", "guess": false, "answer": "family"},
     {"id": "nobody knows how old Kim is, at the time of the examples", "faces": [{"looks": {"kim": 0.8}, "quality": "clear"}], "wanted": ["kim"], "keepOut": [], "need": 1, "date": "2018-07", "guess": false, "answer": "family"}
   ],
   "sizes": {"longSide": 1600, "bytes": 2000000, "pictures": 8}

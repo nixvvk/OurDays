@@ -70,10 +70,11 @@ def judge(faces, known, ask):
 
     def fits(member, used):
         born = known.born.get(known.people[member - 1])
-        if dated:
-            return near(born, dated, [known.months[n - 1] for n in used])
-        # Without a real date all ages count, because a person confirms the date later. Nobody is on a photo before the birth.
-        return born is None or not ask.month or born <= ask.month
+        # All ages count without a birthday: most of them are adults, and `family` only sends the photo. They count without a
+        # real date too, because a person confirms the date later. Nobody is on a photo before the birth.
+        if born is None or not ask.month:
+            return True
+        return near(born, dated, [known.months[n - 1] for n in used]) if dated else born <= ask.month
 
     # To keep somebody out, the similarity alone is enough: neither the age nor the quality of the picture speaks for sending it.
     for ranking in rankings:
@@ -81,6 +82,8 @@ def judge(faces, known, ask):
         if member > 0 and known.people[member - 1] in ask.keep_out:
             return NO
     found, doubt, risk = [], False, False
+    # A blurred portrait is worth a look. Small faces in the background that are like nobody are not.
+    largest = max((face for face in faces if face.confidence >= CLEAR), key=lambda face: face.box[2] * face.box[3], default=None)
     for face, ranking in zip(faces, rankings):
         close = {known.people[e.member - 1] for e in ranking if e.score >= SURE.review}
         member = sure(ranking, SURE, fits) if face.usable(reference=True) else 0
@@ -89,7 +92,7 @@ def judge(faces, known, ask):
             found.append(person)
             continue
         risk = risk or bool(close & ask.keep_out)
-        doubt = doubt or bool(close & ask.wanted) or not face.usable() and face.confidence >= CLEAR
+        doubt = doubt or bool(close & ask.wanted) or face is largest and not face.usable()
     # One person twice on a photo means that at least one of the two names is wrong.
     twice = {person for person in found if found.count(person) > 1}
     named = (set(found) - twice) & ask.wanted
