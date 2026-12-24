@@ -129,7 +129,11 @@ def home_handler(base, client_check=home_address):
             elif any(key in self.headers for key in ('X-Forwarded-For', 'X-Forwarded-Proto', 'X-Real-IP')):
                 self.reply(403, {'error': 'Start with --proxy-url https://photos.example.org for a proxy on this computer, or run album-service.py update --proxy-url with your HTTPS address'})
                 return False
-            return super().allowed()
+            if not super().allowed():
+                return False
+            # Asked with every request: an administrator can disconnect a computer at any moment.
+            self.sending = self.server.apps.sending(self, urlsplit(self.path).path) if hasattr(self.server, 'apps') else None
+            return self.sending is not False
 
         def upload_request(self, path):
             if path == '/api/import/connect' and hasattr(self.server, 'apps'):

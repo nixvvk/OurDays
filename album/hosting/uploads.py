@@ -2618,9 +2618,10 @@ class UploadStore:
    with closing(self.connect()) as con,con:
     con.executemany("""UPDATE upload_files SET payload=json_set(payload,'$.date',?,'$.folder',?,'$.dateFrom','scan')
        WHERE id=? AND status IN ('ready','similar','document')""",changes)
- def create_import(self,payload):
+ def create_import(self,payload,sending=None):
   """Open a batch for an import app. It names where the photos come from: the kind of library and an id the app made
-  for that library. Nobody types a title: finishing the batch places the photos into events."""
+  for that library. Nobody types a title: finishing the batch places the photos into events.
+  `sending`: the connection whose key came with the request. It says who sends, whatever `sender` claims."""
   if not self.available:raise ValueError('Document recognition is not enabled yet')
   if not isinstance(payload,dict) or set(payload)-{'source','library','sender','scans','minimumMembers','media'}:raise ValueError('Invalid batch')
   if 'minimumMembers' in payload and (type(payload['minimumMembers']) is not int or payload['minimumMembers']!=2):raise ValueError('Invalid batch')
@@ -2631,7 +2632,8 @@ class UploadStore:
   if 'scans' in payload:spec['import']['scans']=self.scans(payload['scans'])
   if 'minimumMembers' in payload:spec['import']['minimumMembers']=2
   if self.videos.batch_kind(payload)=='video':spec['import']['media']='video'
-  if store and isinstance(payload.get('sender'),str):
+  if sending:spec['import'].update(sender=sending['member'],connection=sending['id'])
+  elif store and isinstance(payload.get('sender'),str):
    label=self.import_sender(payload,store.site_settings()['members'])
    if label and 'id' in label:spec['import']['sender']=label['id']
   with closing(self.connect()) as con,con:con.execute('INSERT INTO upload_batches(id,created,payload) VALUES(?,?,?)',(ident,dt.datetime.now(dt.timezone.utc).isoformat(),json.dumps(spec)))
@@ -2640,7 +2642,8 @@ class UploadStore:
   """A batch as its sender sees it. In a batch that an import app opened, a file is known by the id the app gave it
   (X-Upload-Id); the album's own id of the file is `file`. Other batches are returned as they are."""
   state=self.sender_batch(ident)
-  if 'import' in state:state['import'].pop('sender',None)
+  if 'import' in state:
+   for field in ('sender','connection'):state['import'].pop(field,None)
   for f in state['files']:
    for field in ('renditions','duplicateBatch','held','suggestedNames','duplicateOf','removedAs'):f.pop(field,None)
    if 'similar' in f:f['similar']=[]

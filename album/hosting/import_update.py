@@ -168,12 +168,13 @@ class Checks:
         self.admin = admin
         self.lock = threading.Lock()
         self.pages = OrderedDict()
+        self.people = dict      # apps_port.py says here whether the apps can use a code
 
     def info(self, secure=True):
         with closing(self.admin.store.connect()) as db:
             if not secure:
-                return scope(db)
-            return dict(scope(db), createMembers=True, update=1, updateModes=['names','exact'], pageSize=LIMIT, catalogRevision=revision(db))
+                return dict(scope(db), **self.people())
+            return dict(scope(db), **self.people(), createMembers=True, update=1, updateModes=['names','exact'], pageSize=LIMIT, catalogRevision=revision(db))
 
     def add_members(self, body):
         """Append once per library card, even if the importer missed the reply."""
