@@ -35,6 +35,14 @@ class ProxyDocExtractionTests(unittest.TestCase):
         self.assertNotIn("header_up Host", rendered)
         self.assertNotIn("photos.example.org", rendered)
 
+    def test_both_can_listen_at_one_address_only(self):
+        only = ".".join(("10", "254", "0", "2"))
+        nginx = MOD.render_nginx(DOC, host="photos.home.test", cert="/tmp/c.pem", key="/tmp/k.pem", lan_subnet=only + "/32", only=only)
+        self.assertIn(f"listen {only}:443 ssl;", nginx)
+        self.assertNotIn("listen 443 ssl;", nginx)
+        self.assertNotIn("listen [::]", nginx)
+        self.assertIn(f"default_bind {only}\n", MOD.render_caddy(DOC, host="photos.home.test", cert="/tmp/c.pem", key="/tmp/k.pem", only=only))
+
     def test_dir_size_bytes_sums_regular_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
