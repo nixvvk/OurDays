@@ -39,10 +39,12 @@ extension Wizard {
         await tryAgain()
     }
 
-    static func confirmNameless() -> Bool {
+    static func confirmNameless(_ problem: ConnectProblem?) -> Bool {
         let question = NSAlert()
         question.messageText = previewText("Send without a name?", "Надсилати без імені?")
-        question.informativeText = previewText(
+        let other = problem == .otherAlbum ? previewText("Another album answers at this address. Go on only if you know why, for example after a new installation. ",
+                                                         "За цією адресою відповідає інший альбом. Продовжуйте, лише якщо знаєте чому, наприклад після нового встановлення. ") : ""
+        question.informativeText = other + previewText(
             "Your photos and videos then go through the home network without encryption, and the album does not know that they are yours. You need a new code to connect this computer again.",
             "Тоді ваші фото й відео передаватимуться домашньою мережею без шифрування, а альбом не знатиме, що вони ваші. Щоб знову під’єднати цей комп’ютер, потрібен буде новий код.")
         question.addButton(withTitle: previewText("Go back", "Назад")).keyEquivalent = "\r"
@@ -74,7 +76,7 @@ struct NotSentPage: View {
                     QuietLink(previewText("I have a new code", "Я маю новий код")) { model.code.open = true }
                 }
                 QuietLink(previewText("Send without a name…", "Надсилати без імені…")) {
-                    Task { await model.sendWithoutName(confirmed: Wizard.confirmNameless) }
+                    Task { await model.sendWithoutName(confirmed: { Wizard.confirmNameless(problem) }) }
                 }
                 if model.connecting { ProgressView().controlSize(.small) }
             }
