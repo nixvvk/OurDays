@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-24 — "Nothing was sent" says why, and what to do (hidden)
+
+- When a connected Mac cannot reach its album the safe way, a page gives the reason and the ways on: try again, enter a new code, or send without a name. A computer that was removed sees the field for the code at once.
+- "Send without a name…" asks once more when the album has no HTTPS. When another album answers at the address, the question says so.
+- When the last connected computer is removed, the app says that the album does not answer, because the encrypted port is closed then.
+
 ## 2026-12-24 — The Mac window takes a code and greets a connected person (hidden)
 
 - One quiet line, "I have a code from the album", opens the field for the 12 digits. It is there only when the album takes codes. No album offers them yet.
