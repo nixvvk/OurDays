@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-24 — The Windows app keeps the days it could not read
+
+- When a folder or a file cannot be opened, the Windows app no longer counts those days as imported. The next import offers them again. Until now it went on after them, and nobody noticed the missing photos. Photos and videos count apart.
+- One damaged video or photo in a Google Takeout is skipped, and the rest is sent, as before.
+- Hidden for now: a Windows computer connected with a code tells the album up to which day its photos and videos are complete, and a new computer can go on from there. A report that does not get through waits for the next import.
+- This needs a new version of the Windows app. The one in the Microsoft Store does not have it yet.
+- Checked on GitHub's Windows machine with locked folders and files, a damaged Takeout and a real album with invented photos. Not checked: a Windows PC in a home.
+
 ## 2026-12-24 — The Windows app can connect with a code (hidden)
 
 - The engine of the Windows app connects a computer with the 12 digits of an administrator, as the Mac app does. The window does not ask for a code yet, so nothing changes for a family.
