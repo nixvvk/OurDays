@@ -74,11 +74,11 @@ class CertificateTests(unittest.TestCase):
     @unittest.skipUnless(os.name == 'posix', 'links need a right of their own on Windows')
     def test_a_link_is_never_followed(self):
         other = Path(self.tmp.name) / 'other'
-        other.write_text('kept')
+        other.write_text('kept', encoding='ascii')
         self.path.symlink_to(other)
         with self.assertRaises(OSError):
             own_certificate.prepare(self.path)
-        self.assertEqual(other.read_text(), 'kept')
+        self.assertEqual(other.read_text(encoding='ascii'), 'kept')
 
     def test_a_failed_check_leaves_nothing(self):
         with mock.patch.object(own_certificate, 'check', side_effect=ssl.SSLError('wrong')), self.assertRaises(ssl.SSLError):
