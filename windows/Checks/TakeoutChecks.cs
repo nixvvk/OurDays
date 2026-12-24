@@ -266,6 +266,89 @@ static class TakeoutChecks
             "second run / resume continues past unreadable ZIP photo cleanly");
         badLib.ReleaseArchives();
 
+        // 3d (videos). One damaged video in a Takeout ZIP counts as UnreadableFiles (not IncompleteTakeout):
+        // two good videos arrive, the damaged one is skipped, the kept video day stays, and the photo day is untouched.
+        var badVidDir = Path.Combine(parentRoot, "w2-corrupt-video");
+        Directory.CreateDirectory(badVidDir);
+        string badVidZip = Path.Combine(badVidDir, "takeout-badvideo-001.zip");
+        using (var zv = ZipFile.Open(badVidZip, ZipArchiveMode.Create))
+        {
+            AddZipEntry(zv, "Takeout/Google Photos/Photos from 2025/good-photo.jpg", "good-photo-bytes-000", fixedTime);
+            AddZipEntry(zv, "Takeout/Google Photos/Photos from 2025/good-photo.jpg.json",
+                """{"people":[{"name":"Sky"}],"photoTakenTime":{"timestamp":"1738756800"}}""");
+            var v1 = zv.CreateEntry("Takeout/Google Photos/Photos from 2025/good1.mp4", CompressionLevel.Fastest);
+            v1.LastWriteTime = fixedTime;
+            using (var s = v1.Open()) s.Write(VideoChecks.Clip(201, noise: 8000, mp4: true, indexFirst: true));
+            AddZipEntry(zv, "Takeout/Google Photos/Photos from 2025/good1.mp4.json",
+                """{"people":[{"name":"Sky"}],"photoTakenTime":{"timestamp":"1738670400"}}""");
+            var badVid = zv.CreateEntry("Takeout/Google Photos/Photos from 2025/corrupt-mid.mp4", CompressionLevel.Optimal);
+            badVid.LastWriteTime = fixedTime;
+            using (var bw = new StreamWriter(badVid.Open(), new UTF8Encoding(false)))
+                bw.Write(string.Concat(Enumerable.Range(0, 150).Select(i => $"vid-chunk-{i:D4}-{(i * 7919) % 997}-")));
+            AddZipEntry(zv, "Takeout/Google Photos/Photos from 2025/corrupt-mid.mp4.json",
+                """{"people":[{"name":"Sky"}],"photoTakenTime":{"timestamp":"1738670400"}}""");
+            var v2 = zv.CreateEntry("Takeout/Google Photos/Photos from 2025/good2.mp4", CompressionLevel.Fastest);
+            v2.LastWriteTime = fixedTime;
+            using (var s = v2.Open()) s.Write(VideoChecks.Clip(202, noise: 9000, mp4: true, indexFirst: true));
+            AddZipEntry(zv, "Takeout/Google Photos/Photos from 2025/good2.mp4.json",
+                """{"people":[{"name":"Sky"}],"photoTakenTime":{"timestamp":"1738756800"}}""");
+        }
+        byte[] rawVidZip = File.ReadAllBytes(badVidZip);
+        byte[] vidNameBytes = Encoding.UTF8.GetBytes("corrupt-mid.mp4");
+        int vidHdrPos = rawVidZip.AsSpan().IndexOf(vidNameBytes);
+        Check(vidHdrPos > 0, "located corrupt-mid.mp4 local header");
+        for (int b = vidHdrPos + vidNameBytes.Length + 4; b < vidHdrPos + vidNameBytes.Length + 60 && b < rawVidZip.Length; b++)
+            rawVidZip[b] ^= 0xFF;
+        File.WriteAllBytes(badVidZip, rawVidZip);
+
+        var badVidLib = Library.Scan(badVidDir, takeout: true, videos: true);
+        var badVidPhotoLib = Library.Scan(badVidDir, takeout: true, videos: false);
+        Check(!badVidLib.IncompleteTakeout, "one damaged video in a ZIP must not stop the whole Takeout");
+        Check(badVidLib.UnreadableFiles == 1 && badVidLib.HasUnreadableParts,
+            $"damaged ZIP video must count as UnreadableFiles (got {badVidLib.UnreadableFiles})");
+        Check(!badVidPhotoLib.IncompleteTakeout && badVidPhotoLib.UnreadableFiles == 0 && !badVidPhotoLib.HasUnreadableParts,
+            "damaged ZIP video must not affect photo scan");
+
+        var vidServer = new VideoAlbum();
+        using var vidClient = new AlbumClient(vidServer, retryDelay: TimeSpan.FromMilliseconds(5));
+        var vidAlbum = await vidClient.Connect("https://w2-bad-video.home.test/");
+        var vidOffer = await vidClient.AskVideos(vidAlbum);
+        var vidSel = new Selection(badVidLib, AlbumClient.ForVideos(vidAlbum, vidOffer.Limits!));
+        vidSel.Rules["Sky"].Include = vidAlbum.Info.Members[0];
+        vidSel.ApplyRules();
+        Check(vidSel.Count == 3, "all 3 ZIP videos initially selected");
+
+        var vidState = new StateStore(Path.Combine(parentRoot, "w2-bad-video-state"));
+        var vidUtc = TimeZoneInfo.Utc;
+        var vidToday = new DateOnly(2025, 2, 10);
+        string vidSrcKey = LastImport.SourceKey("google-takeout", badVidLib.Root);
+        var priorDays = new Dictionary<string, ImportDays> { [vidSrcKey] = new("2025-01-20", "2025-01-20") };
+        vidState.Save(new SavedAlbumState(2, vidAlbum.Address.AbsoluteUri, "google-takeout", badVidLib.Root, vidUtc.Id,
+            [], [], [], null, new(), AlbumId: vidAlbum.Info.AlbumId, Generation: vidAlbum.Info.Generation, Imported: priorDays));
+        string vidMemberId = vidAlbum.Info.Members[0].Id;
+        var vidRun = LastImportRun.Create(vidToday, "2025-02-05", export: true, media: MediaChoice.Both, sourceKey: vidSrcKey,
+            photosLeftOut: badVidPhotoLib.HasUnreadableParts, videosLeftOut: badVidLib.HasUnreadableParts,
+            member: vidMemberId, source: "google-takeout", libraryId: badVidLib.LibraryId("w2-bad-video-key"),
+            members: [vidMemberId], minimum: 1);
+        vidState.BeginRun(vidAlbum.Address, vidAlbum.Info.AlbumId, vidAlbum.Info.Generation, vidRun, vidToday, vidUtc);
+        var vidOut = await vidClient.SendVideos(vidSel, "w2-bad-video-key", vidState, pollInterval: TimeSpan.Zero);
+        Check(vidOut.Summary.Added == 2, $"expected 2 good videos uploaded past 1 damaged ZIP video, got {vidOut.Summary.Added}");
+        Check(vidOut.Skipped.Length == 1 && vidOut.Skipped[0].Reason == SkipReason.Unreadable,
+            "damaged ZIP video skipped with SkipReason.Unreadable instead of stopping import");
+        vidState.FinishRun(vidAlbum.Address, vidAlbum.Info.AlbumId, vidAlbum.Info.Generation,
+            photosLeftOut: false,
+            videosLeftOut: vidOut.Skipped.Length > 0 || vidOut.Summary.UnresolvedFailures > 0 || vidOut.Stopped != null,
+            videosCompleted: vidOut.Stopped == null);
+        var savedAfter = vidState.Load(vidAlbum.Address, vidAlbum.Info.AlbumId, vidAlbum.Info.Generation)!;
+        Check(savedAfter.Imported![vidSrcKey].Videos == "2025-01-20",
+            $"kept day for videos must stay at 2025-01-20, got {savedAfter.Imported[vidSrcKey].Videos}");
+        Check(savedAfter.Imported[vidSrcKey].Photos == "2025-02-05",
+            $"kept day for photos must advance to 2025-02-05 untouched by damaged video, got {savedAfter.Imported[vidSrcKey].Photos}");
+        var vidReport = vidState.ReportsFor(vidAlbum.Address, vidAlbum.Info.AlbumId).Read().Single();
+        Check(vidReport.Photos && !vidReport.Videos, "report after damaged ZIP video must have photos: true, videos: false");
+        badVidLib.ReleaseArchives();
+        badVidPhotoLib.ReleaseArchives();
+
         // 4. Shared 19-row Fixtures/Takeout.json check (reads repo fixture once merged, falls back to agreed contract copy).
         const string fallbackTakeoutFixture = """
         {
