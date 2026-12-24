@@ -178,6 +178,6 @@ These are constants in the code, not settings.
 | Backup stall warning | 15 minutes without progress | `Backup` |
 | Certificate lifetime (built-in HTTPS) | server certificate 365 days, local authority 366 days | `home_tls.py` |
 | Code for an import app | 12 digits, 7 days | `import_codes.py` |
-| Port for the import apps | 8780 to 8799, open only while a code waits; its certificate has 20 years | `apps_port.py`, `own_certificate.py` |
+| Port for the import apps | 8780 to 8799, open only while a code waits or a computer is connected; its certificate has 20 years | `apps_port.py`, `own_certificate.py` |
 
 See [backup and restore](../flows/backup-and-restore.md) for the backup values, [setup](../flows/setup.md) for the first start, and [commands](commands.md) for the programs.

@@ -60,7 +60,7 @@ Starts the lasting family album on this computer: the service and the pages, kep
 | `--family FILE` | The family settings file. A missing file stops the program. Without the option: `config/family.json`, then the album folder's own `family.json`, then built-in settings for a new album (see [settings](settings.md#which-file-is-used)). |
 | `--folder DIR` | The album folder. Default `OurDaysAlbum` in the home folder. A folder that holds other files and no album is refused. |
 | `--port N` | Listening port. Default 8770. |
-| `--apps-port N` | The encrypted port for the import apps. It opens only while a code for a computer waits. Default: the first free port from 8780 to 8799, kept for later starts. |
+| `--apps-port N` | The encrypted port for the import apps. It is open only while a code waits or a computer is connected. Default: the first free port from 8780 to 8799, kept for later starts. |
 | `--this-computer-only` | Bind 127.0.0.1 only. |
 | `--address URL` | The address the family types, such as `http://album.local:8770`. No path. HTTPS defaults to 443. An explicit listener port must agree with the URL. |
 | `--https` | Serve HTTPS directly. Without your own files it generates a home certificate and prints the public CA fingerprint. |
