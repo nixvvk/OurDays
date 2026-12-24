@@ -66,6 +66,14 @@ private func renderConnected() {
         $0.code.library = try! ConnectedExample.library("2025-12-01")
     }
 
+    for (problem, name) in [(ConnectProblem.silent, "connected-silent"), (.ended, "connected-ended")] {
+        let wizard = try! example.read([example.mia, example.alex], [])
+        wizard.computerName = "Mia’s MacBook"
+        wizard.stage = .rules
+        wizard.refused = problem
+        render(wizard, name)
+    }
+
     let shots = (1...12).map { example.shot("new-\($0)", ["mia"], "2025-12-05") }
     func look(_ people: [Person], _ shots: [Shot], _ stage: Stage, _ name: String) {
         let wizard = try! example.read(people, shots)

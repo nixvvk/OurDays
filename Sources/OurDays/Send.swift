@@ -198,7 +198,8 @@ extension Wizard {
                 if error is CancellationError, sending?.handedOff == true {
                     exporting = false
                     reset()
-                } else if !(error is CancellationError) { message = error.localizedDescription }
+                } else if source != nil, let problem = error as? ConnectProblem { refused = problem }
+                else if !(error is CancellationError) { message = error.localizedDescription }
             }
         }
     }

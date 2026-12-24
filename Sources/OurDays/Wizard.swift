@@ -120,6 +120,7 @@ final class Wizard: ObservableObject {
     var keys: any AlbumKeys = KeychainKeys()
     var computerName = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? ""
     @Published var code = CodeStep()
+    @Published var refused: ConnectProblem?     // see NotSent.swift
     @Published var greeting: Returning?     // what Start knows before anything is read
     @Published var otherLibrary = false
     @Published var returning = false        // this import began with "Look for new photos"
@@ -222,6 +223,7 @@ final class Wizard: ObservableObject {
         library = Catalog(people: [], shots: [])
         choosingMedia = false
         code = CodeStep()
+        refused = nil
         returning = false
         otherLibrary = false
         newcomers = []

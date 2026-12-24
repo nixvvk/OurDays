@@ -1,0 +1,92 @@
+import AlbumCore
+import SwiftUI
+
+// A connected computer that cannot reach its album the safe way sends nothing. This page says why, and what the person can do.
+extension Wizard {
+    /// Why opening the album stopped, if that has a page of its own. Without a code everything is as always.
+    func refusal(_ error: Error) -> ConnectProblem? {
+        if let problem = error as? ConnectProblem { return problem }
+        if case TransferError.connection = error, sendsFor != nil { return .silent }
+        return nil
+    }
+
+    func tryAgain() async {
+        await connectAlbum()
+        await goOnAfterRefusal()
+    }
+
+    /// "Look for new photos" goes on where it stopped. In every other case the page below is the right one.
+    func goOnAfterRefusal() async {
+        guard refused == nil, album != nil, returning, stage != .result else { return }
+        await goOnLooking {}
+    }
+
+    /// Without HTTPS the photos would go through the home network for everybody to read. That is worth one question.
+    var namelessNeedsQuestion: Bool { !address.lowercased().hasPrefix("https://") }
+
+    func sendWithoutName(confirmed: () -> Bool) async {
+        guard refused != nil, !connecting, !namelessNeedsQuestion || confirmed() else { return }
+        connecting = true
+        do {
+            let open = try AlbumClient(address)
+            try open.sendWithoutName(try await open.info(), keys: keys)
+            connecting = false
+        } catch {
+            connecting = false
+            message = error.localizedDescription
+            return
+        }
+        await tryAgain()
+    }
+
+    static func confirmNameless() -> Bool {
+        let question = NSAlert()
+        question.messageText = previewText("Send without a name?", "Надсилати без імені?")
+        question.informativeText = previewText(
+            "Your photos and videos then go through the home network without encryption, and the album does not know that they are yours. You need a new code to connect this computer again.",
+            "Тоді ваші фото й відео передаватимуться домашньою мережею без шифрування, а альбом не знатиме, що вони ваші. Щоб знову під’єднати цей комп’ютер, потрібен буде новий код.")
+        question.addButton(withTitle: previewText("Go back", "Назад")).keyEquivalent = "\r"
+        question.addButton(withTitle: previewText("Send without a name", "Надсилати без імені"))
+        return question.runModal() == .alertSecondButtonReturn
+    }
+}
+
+struct NotSentPage: View {
+    @ObservedObject var model: Wizard
+    let problem: ConnectProblem
+
+    /// Only a new code helps, so its field is there at once.
+    static func needsCode(_ problem: ConnectProblem) -> Bool { problem == .ended || problem == .otherAlbum }
+
+    var body: some View {
+        let sent = model.stage == .result && (model.sending?.received ?? 0) > 0
+        Group {
+            PageTitle(sent ? previewText("The import stopped", "Імпорт зупинено") : previewText("Nothing was sent", "Нічого не надіслано"),
+                      problem.localizedDescription)
+            if Self.needsCode(problem) || model.code.open {
+                CodeField(model: model, cancel: !Self.needsCode(problem))
+            }
+            HStack(spacing: 18) {
+                if problem != .ended {
+                    Button(previewText("Try again", "Спробувати ще раз")) { Task { await model.tryAgain() } }.controlSize(.large)
+                }
+                if !Self.needsCode(problem) && !model.code.open {
+                    QuietLink(previewText("I have a new code", "Я маю новий код")) { model.code.open = true }
+                }
+                QuietLink(previewText("Send without a name…", "Надсилати без імені…")) {
+                    Task { await model.sendWithoutName(confirmed: Wizard.confirmNameless) }
+                }
+                if model.connecting { ProgressView().controlSize(.small) }
+            }
+            if problem == .silent, model.stage != .result {
+                HStack(spacing: 6) {
+                    Text(previewText("Does the album have a new address?", "Альбом має нову адресу?")).foregroundStyle(wizardMuted)
+                    QuietLink(previewText("Change it in Rules", "Змінити її в «Правилах»")) {
+                        model.stage = .rules
+                        model.refused = nil
+                    }
+                }
+            }
+        }.disabled(model.connecting)
+    }
+}
