@@ -364,7 +364,7 @@ struct WizardView: View {
     @ViewBuilder private var recognitionOption: some View {
         Toggle(previewText("Include photos without names", "Додати фото без імен"), isOn: model.includeUnlabelled)
         Text(previewText("The album checks these photos privately. Photos that meet your minimum after recognition can join the family album. The rest wait in Sort imports.",
-                         "Альбом перевірить ці фото приватно. До родинного альбому можуть потрапити фото, на яких розпізнано потрібну кількість людей. Решта чекатимуть у розділі сортування."))
+                         "Альбом перевірить ці фото приватно. До родинного альбому можуть потрапити фото, на яких розпізнано потрібну кількість людей. Решта чекатимуть у розділі «Розібрати імпорт»."))
             .foregroundStyle(muted)
     }
 
@@ -533,7 +533,7 @@ struct WizardView: View {
             if !model.demo { Divider(); AlbumConnection(model: model) }
             if model.acceptsUnlabelled || model.sendsNameless, let album = model.album, album.unlabelledImport == true, album.faceReader != true {
                 note(previewText("Automatic face checks are unavailable. Photos without names will wait for you in Sort imports.",
-                                 "Автоматична перевірка облич недоступна. Фото без імен чекатимуть на вас у розділі сортування."), warning: true)
+                                 "Автоматична перевірка облич недоступна. Фото без імен чекатимуть на вас у розділі «Розібрати імпорт»."), warning: true)
             }
             note(model.demo ? previewText("The demo simulates private review and duplicate detection. No images will be written.", "Демоверсія імітує приватну перевірку й пошук дублікатів. Фото не записуються.") :
                  previewText("This Mac does not screen documents or sensitive content. Review your selection before sharing.", "Цей Mac не перевіряє наявність документів і приватних матеріалів. Перегляньте вибрані фото, перш ніж ділитися ними."), warning: !model.demo)
