@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-24 — The Mac app finds the family in photos without names (hidden)
+
+- The preview of an import from Apple Photos has a new box, "Also find my family in photos without names". It shows how many photos show the family, and those are sent too. "Send to album" works at any time; the next import looks at the rest.
+- The box is on for a later import and off for the first one, where the names come first. The person can also search the whole library, which may take several imports.
+- Photos on which the album is not sure wait under "Perhaps your family". Nothing is chosen there. What the person chooses goes to Sort imports, and all others stay on the Mac.
+- Only a computer connected with a code has this box, and no album offers codes yet. Everybody else keeps "Also send the photos without a name".
+- In Ukrainian the app now calls Sort imports by the name that the album shows.
+- Checked with invented photos and an invented album. Not checked: a real photo library, and how quick the window stays with 20,000 real photos.
+
 ## 2026-12-24 — The album can say whether a photo without names shows the family (hidden)
 
 - A connected computer can show the album small copies of photos without names. The album answers "family", "unsure" or "no" for each, never a name. The Mac app has the engine for this but no window yet, so nothing changes for a family.
