@@ -15,9 +15,9 @@ struct ConnectedExample {
         store = try HistoryFile(package: package, root: base.appendingPathComponent("connected"))
     }
 
-    static func album(codes: Bool = true) throws -> AlbumInfo {
+    static func album(codes: Bool = true, nameless: Bool = false) throws -> AlbumInfo {
         try JSONDecoder().decode(AlbumInfo.self, from: Data(#"""
-        {"contract":2,"album":"Our Days","albumId":"one","generation":1,"recordsSenders":true\#(codes ? #","people":1"# : ""),"members":[
+        {"contract":2,"album":"Our Days","albumId":"one","generation":1,"recordsSenders":true\#(codes ? #","people":1"# : "")\#(nameless ? #","unlabelledImport":true,"minimumMembers":true"# : ""),"members":[
         {"id":"mia","kind":"person","name":"Mia","aliases":[]},{"id":"alex","kind":"person","name":"Alex","aliases":[]},
         {"id":"taylor","kind":"person","name":"Taylor","aliases":[]}]}
         """#.utf8))
@@ -55,6 +55,7 @@ struct ConnectedExample {
     /// The window after "Look for new photos" has read the library, before the album is asked.
     func read(_ people: [Person], _ shots: [Shot]) throws -> Wizard {
         let wizard = Wizard()
+        wizard.searching.open = nil
         wizard.store = store
         wizard.history = try store.load()
         wizard.address = wizard.history.address

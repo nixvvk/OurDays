@@ -118,6 +118,8 @@ public struct History: Codable, Sendable {
             continued = nil
             sendsFor = nil
             libraryAsked = nil
+            search = nil
+            policy.found = nil
             if let id = albumId, id != album.albumId {
                 if otherAlbums == nil { otherAlbums = [:] }
                 otherAlbums?[id] = Memory(generation: generation, aliases: policy.aliases, receipts: receipts, videos: videoResults,
@@ -129,6 +131,7 @@ public struct History: Codable, Sendable {
                 if let saved = memory.selection {
                     let vetoes = policy.blocked
                     policy = saved
+                    policy.found = nil
                     for card in vetoes { policy.rules[card] = .exclude }
                     includedCards = memory.labels?.filter { policy.included.contains($0.key) }
                 }
@@ -163,6 +166,8 @@ public struct History: Codable, Sendable {
             continued = nil
             sendsFor = nil
             libraryAsked = nil
+            search = nil
+            policy.found = nil
             pending = nil
             delivery = nil
             takeoutSelection = nil

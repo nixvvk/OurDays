@@ -31,7 +31,7 @@ struct DatedLeftOutNote: View {
 
     @ViewBuilder private var choice: some View {
         let count = model.plan.nameless.count
-        if count > 0, !model.history.unfinished {
+        if count > 0, !model.history.unfinished, model.search == nil {
             Divider()
             Toggle(previewText("Also send the photos without a name: \(count.formatted())", "Надіслати також фото без імен: \(count.formatted())"),
                    isOn: Binding(get: { model.sendsNameless }, set: { model.includeNameless($0) }))

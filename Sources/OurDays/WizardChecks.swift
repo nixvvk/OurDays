@@ -18,6 +18,7 @@ struct WizardChecks {
         try await checkNamelessChoice(base)
         await checkPeopleReview(base)
         try await checkReturning(base)
+        try await checkSearch(base)
         let store = try HistoryFile(package: input, root: base, takeout: true)
         let history = try store.load()
         let wizard = Wizard()

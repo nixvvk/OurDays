@@ -100,9 +100,11 @@ extension Wizard {
         guard !busy, !exporting, allowed, mapped, reviewed, let source, let store,
               let album, hasTransfer, history.address == address else { return }
         guard !comparing, allowUnchecked || uncheckedFiles == 0 else { return }
+        guard policy == history.policy else { message = TransferError.changed.localizedDescription; return }
+        let missed: [Shot], looks = store.looks
+        do { missed = try takeFound() } catch { message = error.localizedDescription; return }
         let approved = plan.ready, transferSelection = videoOnly ? [] : toSend
         let clips = videoEnabled ? (videos?.ready ?? []) : []
-        guard policy == history.policy else { message = TransferError.changed.localizedDescription; return }
         let people = library.people, settings = policy, network = download
         let videoFiles = fileVideos, input = fileSource
         do {
@@ -121,6 +123,7 @@ extension Wizard {
         sendStopped = false
         let update = progressUpdate(run), keys = keys
         let work = Task.detached(priority: .utility) {
+            try? looks.missed(missed)
             let client = try await AlbumClient.saved(reviewed, keys: keys)
             let saved = try store.load()
             guard saved.library == reviewed.library, saved.address == reviewed.address, saved.matches(album),
