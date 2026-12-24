@@ -1,6 +1,6 @@
 """Ask the face reader whether photos without names show the family. The pictures only pass through memory: see recognition/look.py.
 
-Nothing here is offered to an app yet. Who may ask, how often, and when the reader is busy comes with the route (#629)."""
+Who may ask, how often, and when the reader is busy is in import_look.py."""
 import contextlib
 from contextlib import closing
 import json
@@ -81,13 +81,13 @@ def examples(path, found):
     return rows
 
 
-def ask(admin, reader, pictures, *, wanted, keep_out=(), need=1, stopped=lambda: False):
+def ask(admin, reader, pictures, *, wanted, keep_out=(), need=1, stopped=lambda: False, found=None):
     """One word for each of `pictures`: (JPEG bytes, date or '', whether the date is only a guess).
 
-    Raises LookupError when the album knows none of `wanted` well enough, InterruptedError after `stopped`."""
+    `found`: what `faces` returned, when the caller has it already. Raises LookupError when the album knows none of `wanted` well enough, InterruptedError after `stopped`."""
     if not 0 < len(pictures) <= PICTURES or need not in (1, 2) or any(len(data) > BYTES for data, *_ in pictures):
         raise ValueError
-    found = faces(admin)
+    found = faces(admin) if found is None else found
     if not learned(found) & set(wanted):
         raise LookupError
     known = examples(reader.path, found)
@@ -117,7 +117,7 @@ def ask(admin, reader, pictures, *, wanted, keep_out=(), need=1, stopped=lambda:
                 raise InterruptedError
             if time.monotonic() > deadline:
                 raise RuntimeError('Face worker unavailable')
-            time.sleep(.05)
+            time.sleep(.1)
     finally:
         if child.poll() is None:
             child.kill()
