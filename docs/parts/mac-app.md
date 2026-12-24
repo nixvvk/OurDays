@@ -3,7 +3,7 @@ title: Mac import app
 summary: What the Mac app "Our Days" reads from a local folder, Apple Photos or a Google Photos Takeout export, what it sends to the album, what it keeps on the Mac, and how selection, pause and resume work.
 type: part
 audience: [family, developer, agent]
-sources: [Package.swift, Sources/AlbumCore/VideoImport.swift, Sources/AlbumCore/FileVideos.swift, Sources/OurDays/VideoRules.swift, Sources/OurDays/VideoStep.swift, Sources/OurDays/VideoAppChoice.swift, Sources/AlbumCore/VideoApps.swift, Sources/OurDays/AppleVideos.swift, Sources/AlbumCore/BackgroundImport.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/AlbumCore/LastImport.swift, Sources/OurDays/LastImport.swift, Sources/ImportChecks/LastImportChecks.swift, Sources/ImportChecks/LastImportRestart.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/Takeout.swift, Sources/AlbumCore/TakeoutLibrary.swift, Sources/AlbumCore/TakeoutFolder.swift, Sources/AlbumCore/TakeoutZip.swift, Sources/ImportChecks/TakeoutZipChecks.swift, Sources/ImportChecks/TakeoutRepeatChecks.swift, Sources/ImportChecks/TakeoutChecks.swift, Sources/ImportChecks/TakeoutBoundaryChecks.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
+sources: [Package.swift, Sources/AlbumCore/VideoImport.swift, Sources/AlbumCore/FileVideos.swift, Sources/OurDays/VideoRules.swift, Sources/OurDays/VideoStep.swift, Sources/OurDays/VideoAppChoice.swift, Sources/AlbumCore/VideoApps.swift, Sources/OurDays/AppleVideos.swift, Sources/AlbumCore/BackgroundImport.swift, Sources/OurDays/OurDays.swift, Sources/OurDays/Wizard.swift, Sources/OurDays/Library.swift, Sources/OurDays/LibraryChoice.swift, Sources/OurDays/ImportDates.swift, Sources/AlbumCore/ImportDates.swift, Sources/ImportChecks/ImportDates.swift, Sources/AlbumCore/LastImport.swift, Sources/OurDays/LastImport.swift, Sources/ImportChecks/LastImportChecks.swift, Sources/ImportChecks/LastImportRestart.swift, Sources/OurDays/CardRepairView.swift, Sources/AlbumCore/CardRepair.swift, Sources/OurDays/AlbumConnection.swift, Sources/AlbumCore/ConnectCode.swift, Sources/AlbumCore/AlbumKeys.swift, Sources/AlbumCore/ConnectedAlbum.swift, Sources/ImportChecks/ConnectChecks.swift, Sources/ConnectJourney/main.swift, Sources/OurDays/Send.swift, Sources/OurDays/Availability.swift, Sources/OurDays/Animals.swift, Sources/OurDays/VerifyDemo.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/Takeout.swift, Sources/AlbumCore/TakeoutLibrary.swift, Sources/AlbumCore/TakeoutFolder.swift, Sources/AlbumCore/TakeoutZip.swift, Sources/ImportChecks/TakeoutZipChecks.swift, Sources/ImportChecks/TakeoutRepeatChecks.swift, Sources/ImportChecks/TakeoutChecks.swift, Sources/ImportChecks/TakeoutBoundaryChecks.swift, Sources/AlbumCore/PeopleIndex.swift, Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/AlbumClient.swift, Sources/AlbumCore/LocalCopies.swift, Sources/AlbumCore/LibraryCheck.swift, Sources/AlbumCore/LinkedPositions.swift, Sources/AlbumCore/Fingerprint.swift, Sources/AlbumCore/Orientation.swift, Sources/ImportChecks/main.swift, Sources/ResumeChecks/main.swift, Sources/WeekendChecks/main.swift, album/IMPORT.md, docs/Import.md, docs/LibraryCheck.md]
 verified: bdb664e
 ---
 
@@ -63,7 +63,7 @@ At Start, the app checks file stamps and reads Takeout metadata again. It checks
 
 ## How it works
 
-The app has two Swift targets. `OurDays` is the window. `AlbumCore` is the logic: selection rules, People index reader, album client, transfer and history. Four more executables (`ImportChecks`, `ResumeChecks`, `WeekendChecks`) only run checks.
+The app has two Swift targets. `OurDays` is the window. `AlbumCore` is the logic: selection rules, People index reader, album client, transfer and history. The other executables (`ImportChecks`, `ResumeChecks`, `WeekendChecks`, `VideoJourney`, `ConnectJourney`) only run checks.
 
 A run goes through these steps. The sidebar names them: Library, People, Rules, Preview. A fifth state, "Local copies" or "Album import", shows the result.
 
@@ -315,7 +315,17 @@ A photo that has no capture date in its file and none from Photos fails at the a
 - The [album service](album-service.md) answers `/api/import/*` and `/api/uploads/*` and does the checks and event placement. See [http-api](../reference/http-api.md).
 - The [admin page](admin-page.md) is where held photos are settled.
 - The [Windows app](windows-app.md) speaks the same contract. Its source types differ.
-- `scripts/check-weekend.sh`, `scripts/check-resume.py` and `scripts/check-videos.py` build the Swift code and run it against a disposable album (see [scripts and demo](scripts-and-demo.md)).
+- `scripts/check-weekend.sh`, `scripts/check-resume.py`, `scripts/check-connect.py` and `scripts/check-videos.py` build the Swift code and run it against a disposable album (see [scripts and demo](scripts-and-demo.md)).
+
+## A connected computer
+
+Planned for Preview 6, see the [contract](../plans/preview-6-people-contract.md). The engine is there, the screen for the code is not, so nobody can connect yet and every import goes on as before.
+
+- `AlbumClient.connect` takes the 12 digits and the computer's name. It looks at the certificate of the encrypted port, proves that it knows the code, and keeps the key only after the album has proved the same.
+- The key and the certificate's fingerprint are in the login Keychain, one entry for each album ("Our Days", service "OurDays album"). They are not in the history file, in a message or in a log.
+- `AlbumClient.opened` and `saved` choose the way of an import. Without an entry in the Keychain nothing changes. With one, only the question for the album's details goes over the address that the person typed. All else goes over the encrypted port, or over HTTPS that the Mac trusts.
+- The app remembers where it reached the album. Another album at such an address gets nothing until the person enters its code or decides to send without a name (`sendWithoutName`).
+- The app never goes back to plain HTTP by itself. If the port does not answer, the certificate is another one, the key was taken back or the Keychain stays closed, it sends nothing and says why. After a taken key it waits for a new code or for the person's decision to send without a name.
 
 ## Limits
 
@@ -356,6 +366,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 | `Sources/AlbumCore/Known.swift` | `AlbumClient.known`, `LibraryComparison` |
 | `Sources/AlbumCore/History.swift` | `History`, `HistoryFile` |
 | `Sources/AlbumCore/AlbumClient.swift` | `AlbumAddress`, `AlbumClient`, `AlbumInfo`, `Member`, `TransferError` |
+| `Sources/AlbumCore/ConnectCode.swift`, `AlbumKeys.swift`, `ConnectedAlbum.swift` | Connect with a code, the key in the Keychain, and the encrypted way to the album (Preview 6, no screen yet) |
 | `Sources/AlbumCore/LocalCopies.swift` | `CurrentFile`, `Entry`, `LocalCopies` |
 | `Sources/AlbumCore/LibraryCheck.swift` | `LibraryCheck` (see [Library check](../LibraryCheck.md)) |
 | `Sources/AlbumCore/LinkedPositions.swift`, `Fingerprint.swift`, `Orientation.swift` | `LinkedPositionReview`, `PictureFingerprint`, `UprightPosition`. Not used by the sending path |
@@ -370,6 +381,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 | `WeekendChecks` | `bash scripts/check-weekend.sh`, with `--service` for the real album | Sending a fictional weekend: library IDs, exclusions, pets, members, dates, locations, batch limit, repeat run |
 | `VideoJourney` | `album/.venv/bin/python scripts/check-videos.py` | Photos and videos of an invented Takeout to a real album: stop and resume, repeat, a smaller copy from a second library |
 | `ResumeChecks` | `python3 scripts/check-resume.py` | Interrupting a 1,001 file transfer, resuming, and replaying |
+| `ConnectJourney` | `album/.venv/bin/python -B scripts/check-connect.py` | A computer with a code and a real album: every photo over the encrypted port and for the right person, no way back to plain HTTP, another certificate, a removed computer, and the same calls as Preview 5 without a code |
 | Wizard checks | `swift run -Xswiftc -DWIZARD_CHECKS OurDays` | New, missing and kept-out people after a refresh, the first day of the next import in Rules, Preview, connecting for videos only with saved people rules, saved archive switch, partial checks, immediate Stop and Resume after a failed drive check with synthetic files |
 | Demo run | `swift run OurDays --verify-demo` (debug build) | Wizard steps in the demo |
 | `album/test_import.py`, `demo/test_reconnect.py` | `python3 -m unittest` in `album/` and `demo/` | The album side of every request above |
