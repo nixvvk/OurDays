@@ -318,7 +318,7 @@ static class LibraryDaysChecks
 
         var keys = new MemoryAlbumKeys();
         byte[] secret = ConnectCode.Secret(Code, AlbumId, CertMark);
-        var serverInfo = new AlbumInfo(2, "Our Days", [new("m1", "Maya", [], "person")],
+        var serverInfo = new AlbumInfo(2, "Our Days", [.. server.Members],
             AlbumId: AlbumId, Generation: 3, BackgroundImport: true, ProcessingProgress: true, People: 1, Secure: new SecurePort(8780));
         using var plain = new AlbumClient(new PlainStub(req =>
             req.RequestUri!.AbsolutePath == "/api/import/info" ? JsonHttp(serverInfo) : JsonHttp(Limits)));
@@ -328,8 +328,8 @@ static class LibraryDaysChecks
             if (req.RequestUri!.AbsolutePath == "/api/import/info") return JsonWire(serverInfo);
             using var doc = JsonDocument.Parse(await req.Content!.ReadAsStringAsync());
             string hash = doc.RootElement.GetProperty("keyHash").GetString()!;
-            string proof = ConnectCode.Hex(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes($"album\n{hash}\n{ConnId}\nm1")));
-            return JsonWire(new { connection = ConnId, member = "m1", proof }, HttpStatusCode.Created);
+            string proof = ConnectCode.Hex(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes($"album\n{hash}\n{ConnId}\nivy")));
+            return JsonWire(new { connection = ConnId, member = "ivy", proof }, HttpStatusCode.Created);
         });
         connected.Dispose();
 
@@ -365,7 +365,7 @@ static class LibraryDaysChecks
             string libId = lib.LibraryId("key-sealed");
             store.Save(sel.ExportState());
             var run = LastImportRun.Create("2026-12-15", "2026-12-10", export: true, media: MediaChoice.Photos,
-                sourceKey: srcKey, member: "m1", source: lib.Source, libraryId: libId, members: ["m1"], minimum: 1);
+                sourceKey: srcKey, member: "ivy", source: lib.Source, libraryId: libId, members: ["ivy"], minimum: 1);
             store.BeginRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation, run, "2026-12-15", TimeZoneInfo.Utc);
 
             using var handoffCts = new CancellationTokenSource();
