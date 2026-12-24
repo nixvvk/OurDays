@@ -4,15 +4,15 @@
 const ImportPeople=(()=>{
  'use strict';
  const url='/api/admin/import/people',every=5000;
- let answer=null,shown=null,chosen='',timer=0,run=0;   // shown: the code just made. The album never says it a second time.
+ let answer=null,fresh=false,shown=null,chosen='',timer=0,run=0;   // shown: the code just made. The album never says it a second time.
  const box=()=>$('#import-people');
  const name=id=>esc(Locale.member(id));
  const day=at=>esc(new Date(at).toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}));
  const kinds={mac:'Mac',windows:'Windows computer',phone:'Phone'};
  function computer(c){
-  const waits=c.state==='waiting';
-  return `<li data-computer="${esc(c.id)}"><span><strong>${esc(kinds[c.app]||c.app)}</strong><small>${'Connected on'} ${day(c.created)}</small>${waits?'<small>Waits for you, because the album was restored from a backup</small>':''}</span>
-   ${waits?'<button type="button" class="text-button" data-computer-confirm>Let it send again</button>':''}<button type="button" class="text-button" data-computer-end>Disconnect</button></li>`;
+  const waits=c.state==='waiting',renew=c.state==='renew',kind=esc(kinds[c.app]||c.app);
+  return `<li data-computer="${esc(c.id)}"${renew?' data-renew':''}><span><strong>${c.name?esc(c.name):kind}</strong><small>${c.name?kind+' · ':''}${'Connected on'} ${day(c.created)}</small>${renew?'<small>Needs a new code, because the album was restored or now has its own HTTPS</small>':''}${waits?'<small>Waits for you, because the album was restored from a backup</small>':''}</span>
+   ${waits?'<button type="button" class="text-button" data-computer-confirm>Let it send again</button>':''}<button type="button" class="text-button" data-computer-end>${renew?'Remove':'Disconnect'}</button></li>`;
  }
  function person(p){
   const waits=p.code&&shown?.member!==p.member;   // the code just made stands above, with its digits
@@ -36,7 +36,8 @@ const ImportPeople=(()=>{
   b.innerHTML=`<h3>Computers that send photos</h3><p class="muted">Make a code for a person and type it into the import app on their computer. The album then knows whose photos arrive. Sending without a code still works.</p>
    ${answer.problem?`<p role="alert">${esc(Locale.error(answer.error))}</p>`:''}
    <div class="import-new"><label>Who uses the computer?<select>${people.map(p=>`<option value="${esc(p.member)}" ${p.member===chosen?'selected':''}>${name(p.member)}</option>`).join('')}</select></label><button type="button" class="text-button" data-code-new>Make a code</button></div>
-   <div aria-live="polite">${code()}</div>${people.map(person).join('')}`;
+   <div aria-live="polite">${code()}</div>${people.map(person).join('')}
+   ${shown||people.some(p=>p.connections.length)?'':'<p class="muted">No computer is connected. After the album is restored from a backup, each computer needs a new code.</p>'}`;
  }
  function watch(){
   clearTimeout(timer);
@@ -52,16 +53,20 @@ const ImportPeople=(()=>{
   }
   answer=next;
   // Drawing again would take the focus from a control for nothing.
-  if(!same||!box().innerHTML)draw();
+  if(!same||fresh||!box().innerHTML)draw();
+  fresh=false;
   watch();
  }
  async function make(){
   const before=answer.people.find(p=>p.member===chosen)?.connections.map(c=>c.id)||[];
   try{shown={member:chosen,before,...await api(url+'/code',{member:chosen})}}
-  catch(err){shown=null;if(err.status!==409)throw err}   // the list then says why the album cannot offer codes
-  answer=null;await read();
+  catch(err){shown=null;if(err.status!==409){draw();throw err}}   // the list then says why the album cannot offer codes
+  fresh=true;
+  // The album says a code only once, so it is on the page before anything else can fail.
+  if(shown){draw();watch()}
+  await read();
  }
- async function change(what,body){await api(`${url}/${what}`,body);answer=null;await read()}
+ async function change(what,body){await api(`${url}/${what}`,body);fresh=true;await read()}
  async function click(ev){
   const button=ev.target.closest('button');
   if(!button)return;
@@ -71,7 +76,7 @@ const ImportPeople=(()=>{
    if(button.matches('[data-code-new]'))await make();
    else if(button.matches('[data-code-end]')){if(shown?.member===member)shown=null;await change('code/cancel',{member})}
    else if(button.matches('[data-computer-confirm]'))await change('confirm',{connections:[ident]});
-   else if(await askAdmin('members','Disconnect this computer?','Disconnect','It can no longer send photos for this person. Photos that arrived stay in the album. To connect it again, make a new code.',{danger:true}))await change('disconnect',{connection:ident});
+   else if(button.closest('[data-renew]')||await askAdmin('members','Disconnect this computer?','Disconnect','It can no longer send photos for this person. Photos that arrived stay in the album. To connect it again, make a new code.',{danger:true}))await change('disconnect',{connection:ident});
   }catch(err){toast(err.message)}
   finally{button.disabled=false}
  }
@@ -79,7 +84,7 @@ const ImportPeople=(()=>{
   async load(){
    const b=box();
    b.onclick=click;b.onchange=ev=>{if(ev.target.matches('select'))chosen=ev.target.value};
-   answer=null;
+   fresh=true;
    try{await read()}catch(err){if(err.status!==404)throw err;b.hidden=true}   // 404: an album that is not at home
   },
   clear(){answer=shown=null;chosen='';clearTimeout(timer)}

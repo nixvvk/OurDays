@@ -1897,6 +1897,8 @@ A computer is connected	Комп’ютер підключено
 Connected on	Підключено
 Windows computer	Комп’ютер з Windows
 Phone	Телефон
+Needs a new code, because the album was restored or now has its own HTTPS	Потрібен новий код, бо альбом відновлено або тепер він має власний HTTPS
+No computer is connected. After the album is restored from a backup, each computer needs a new code.	Жоден комп’ютер не підключено. Після відновлення альбому з резервної копії кожному комп’ютеру потрібен новий код.
 Waits for you, because the album was restored from a backup	Чекає на вас, бо альбом відновлено з резервної копії
 Let it send again	Дозволити надсилати знову
 Disconnect this computer?	Відключити цей комп’ютер?

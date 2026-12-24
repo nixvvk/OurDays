@@ -1,16 +1,16 @@
 // Family: codes for import apps and the computers that send photos.
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict'),test=require('node:test');
 const person=(member,code=null,connections=[])=>({member,code,connections});
-const mac=(id,state='active')=>({id,app:'mac',created:'2026-12-24T10:00:00Z',used:null,state});
+const mac=(id,state='active',name='')=>({id,app:'mac',name,created:'2026-12-24T10:00:00Z',used:null,state});
 function page(answers,lang='en'){
  const box={hidden:true,innerHTML:'',replaceChildren(){this.innerHTML=''},closest:()=>({hidden:false})};
  const ctx={navigation:1,calls:[],timers:[],toasts:[],agree:true,document:{hidden:false},$:()=>box,esc:v=>String(v).replace(/</g,'&lt;'),toast:text=>ctx.toasts.push(text),
   askAdmin:async()=>ctx.agree,Locale:{locale:lang==='uk'?'uk':'en-GB',member:id=>({anna:'Anna',ben:'Ben'})[id]||id,error:text=>text},
-  setTimeout:work=>{ctx.timers.push(work);return ctx.timers.length},clearTimeout(){}};
+  setTimeout:work=>{ctx.timers.push(work);return ctx.timers.length},clearTimeout(){ctx.timers.length=0}};
  ctx.api=async(path,payload)=>{ctx.calls.push([path.replace('/api/admin/import/people',''),payload&&JSON.parse(JSON.stringify(payload))]);const next=answers.shift();if(next instanceof Error)throw next;return next};
  vm.runInNewContext(fs.readFileSync(`dist/admin-import-people${lang==='uk'?'.uk':''}.js`,'utf8')+';this.People=ImportPeople',ctx);
- const press=async(what,{computer,member}={})=>{
-  const button={disabled:false,matches:key=>key===`[data-${what}]`,closest:key=>key==='button'?button:key==='[data-computer]'?computer&&{dataset:{computer}}:member&&{dataset:{importPerson:member}}};
+ const press=async(what,{computer,member,renew}={})=>{
+  const button={disabled:false,matches:key=>key===`[data-${what}]`,closest:key=>key==='button'?button:key==='[data-renew]'?renew&&{}:key==='[data-computer]'?computer&&{dataset:{computer}}:member&&{dataset:{importPerson:member}}};
   await box.onclick({target:button});assert.equal(button.disabled,false);
  };
  return {ctx,box,press,load:()=>ctx.People.load()};
@@ -58,6 +58,20 @@ test('a computer is disconnected only after a question, and waits after a restor
  ctx.agree=false;await press('computer-end',{computer:'a1',member:'anna'});assert.equal(ctx.calls.length,3);
  ctx.agree=true;await press('computer-end',{computer:'a1',member:'anna'});
  assert.deepEqual(ctx.calls[3],['/disconnect',{connection:'a1'}]);assert.doesNotMatch(box.innerHTML,/data-computer=/);
+});
+test('a computer that cannot reach the album any more needs a new code and is removed without a question',async()=>{
+ const {ctx,box,press,load}=page([list(person('anna',null,[mac('a1','renew','Anna<s Mac')])),{ok:true},list(person('anna'))]);
+ await load();assert.match(box.innerHTML,/<strong>Anna&lt;s Mac<\/strong><small>Mac · Connected on/);assert.match(box.innerHTML,/Needs a new code/);assert.match(box.innerHTML,/>Remove</);
+ assert.doesNotMatch(box.innerHTML,/After the album is restored/);
+ ctx.agree=false;await press('computer-end',{computer:'a1',member:'anna',renew:true});
+ assert.deepEqual(ctx.calls[1],['/disconnect',{connection:'a1'}]);assert.match(box.innerHTML,/No computer is connected\. After the album is restored/);
+});
+test('a code is on the page even when the list cannot be read after it',async()=>{
+ const until='2026-12-31T10:00:00Z',{ctx,box,press,load}=page([list(person('anna')),{code:'123456789012',until},Error('No connection'),Error('No connection'),list(person('anna',null,[mac('new')]))]);
+ await load();await press('code-new');
+ assert.match(box.innerHTML,/1234 5678 9012/);assert.deepEqual(ctx.toasts,['No connection']);
+ ctx.timers.pop()();await new Promise(setImmediate);assert.match(box.innerHTML,/1234 5678 9012/);
+ ctx.timers.pop()();await new Promise(setImmediate);assert.match(box.innerHTML,/A computer is connected · Anna/);
 });
 test('the page says why the album cannot offer a code',async()=>{
  const {ctx,box,press,load}=page([list(person('anna')),Object.assign(Error('no port'),{status:409}),{...list(person('anna')),problem:'port',error:'The album cannot open its port'}]);

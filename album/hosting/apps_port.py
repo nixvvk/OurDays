@@ -113,8 +113,12 @@ class AppsPort:
         """Called when the album begins to answer. A problem here never stops the album."""
         with self.lock:
             try:
+                if self.needed and not self.fingerprint:
+                    # Known before anything opens. Without a certificate all that was made for one is lost, as after a restore.
+                    with contextlib.suppress(OSError):
+                        self.fingerprint = (own_certificate.load(self.path) or (None, 'none'))[1]
                 if self.needed and self.codes.needed() and self.open():
-                    self.settle()       # a new certificate ends what was made for the old one
+                    self.settle()
             except sqlite3.Error:
                 self.problem = 'certificate'
 

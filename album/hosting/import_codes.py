@@ -103,7 +103,7 @@ class Codes:
         with self.store.lock, closing(self.store.connect()) as db, db:
             codes, listed = self.running(db), self.people(db)
             import_connect.clean(db, listed, self.lost)
-            computers = import_connect.view(db, self.scope(db)[1], moment)
+            computers = import_connect.view(db, self.scope(db)[1], self.lost, moment)
             people = [{'member': m, 'code': {'until': moment(codes[m])} if m in codes else None, 'connections': computers.get(m, [])}
                       for m in listed]
         problem = 'compose' if self.port.needed and self.port.missing else self.port.problem
