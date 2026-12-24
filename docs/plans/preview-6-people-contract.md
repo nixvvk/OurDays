@@ -9,7 +9,7 @@ verified: 5413db4f
 
 # Preview 6 plan: import contract for people of the album
 
-**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2, the key of section 3 and the codes and computers of section 5 with their page, without `people` in `info`. The page stays hidden until `info` has it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
+**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2, the key of section 3, the days of section 4 in the album and the codes and computers of section 5 with their page, without `people` in `info`. The page stays hidden until `info` has it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
 
 An administrator makes a code for Anna. She enters it once in the import app. From then on this computer sends for Anna, and the album keeps up to which day her library is complete. On a new computer the app goes on from there.
 
@@ -114,7 +114,8 @@ Only with a key, only for its own person:
 
 - `to` is the last day that arrived completely. `from` is the first day without a gap before it; `null` means from the beginning. `photos` or `videos` is `null` when nothing is known.
 - `members` and `minimum` say for whom the photos were chosen. If the person now includes somebody who is not in the list, older photos of that person are missing, and the app suggests **Everything**.
-- A library that another one has taken over (see `continues`) is left out.
+- A library that another one has taken over (see `continues`) is left out, until the old computer sends from it again.
+- After a restore that came without some videos, `videos` is `null` until they are back. Otherwise nobody would look for them again.
 
 ### Write: `POST /api/import/history`
 
@@ -131,11 +132,14 @@ After an import, also when there was nothing new to send:
 
 - **`start` and `reach`** are the first and the last day of this import, as in `Fixtures/LastImport.json`. `start: null` means from the beginning. Without a known last day the app leaves out the whole call.
 - **`photos` and `videos`** say which of the two the app looked for and handed over without leaving anything out: nothing stopped, nothing failed to export, nothing only in iCloud.
-- **`run`** is left out when nothing was sent. With a run, the album waits until all its files are checked. If one of them failed, the day does not move. A file that the album can never use is `refused` at the next import and then holds nothing. The app can be closed long before that.
+- **`run`** is left out when nothing was sent. With a run, the album waits until the app has said how many files belong to it (`seal`) and all of them are checked. If a photo failed, the day of the photos does not move, and the same for the videos. Every batch of the run must have come with a key of this person and from this library, otherwise `400`. A file that the album can never use is `refused` at the next import and then holds nothing. The app can be closed long before that.
 - **The album moves the day,** not the app, with the rules of the shared table: never backwards, and never over a gap.
-- **`continues`** is sent when the person said on a new computer that this is the same library. The album copies the days of the old entry to the new one before it applies this import. It works only for a library of the same person and the same source.
+- **`continues`** is sent when the person said on a new computer that this is the same library. The album copies the days of the old entry to the new one before it applies this import. It works only for a library of the same person and the same source, otherwise `404`. The old days go over at once, also when the run is still being checked. When both entries have days with a gap between them, the earlier ones count.
 - A `reach` later than tomorrow is refused with `400`: a wrong clock must not hide photos.
 - The same run sent again changes nothing.
+- When a later import is checked before an earlier one of the same library and only the earlier one can close a gap, it waits for it.
+- `members` in the kept entry are those for whom the whole range is complete. An import of the last days cannot add a person to the years before.
+- When a `start` lies after `reach`, or after the kept day, the day stays.
 
 ### A new computer
 
@@ -174,7 +178,7 @@ New tables in the album's database, so photos and days go back together in a res
 | `import_days` | Member, source, library, the days, `members`, `minimum`, the last import, and the library that took over |
 
 - **After a restore** all codes are gone and all connections wait for an administrator. Otherwise a computer that was disconnected after the backup would be connected again.
-- **A member who is removed** from the album's list loses connections, codes and days. If the person is added again, the next import starts from the beginning. When two members are merged, everything goes to the one who stays.
+- **A member who is removed** from the album's list loses connections, codes and days. If the person is added again, the next import starts from the beginning. When two members are merged, computers and days go to the one who stays, and an unused code ends. The album knows it by the names: all names of the removed person went to one other person.
 - **The certificate and its key are not in a backup.** A backup is restored only into an empty folder, so a restored album makes new ones, also on the same computer, and each app needs a new code. The connections made for the old certificate give no right any more. They stay in the administrator's list as "needs a new code". The line goes when the computer with the same name connects again, or when an administrator removes it. In an album with HTTPS of its own the connections wait for an administrator.
 - The app keeps the key and the album's fingerprint in the Mac Keychain, or protected for the Windows user. It never writes it into its history file or a log.
 
@@ -190,7 +194,7 @@ New tables in the album's database, so photos and days go back together in a res
 
 ## 8. Shared cases for the tests
 
-`Fixtures/LastImport.json` gets a third reader, the album, and a new part `computers`:
+`Fixtures/LastImport.json` has the album as its third reader. With the Mac app it gets a new part `computers`. The album has tests of its own for these cases already:
 
 1. Yes, the same library: the start is 30 days before `to`, and afterwards the new library has the later day.
 2. No, another library: a first import, and the first library keeps its day.
@@ -204,6 +208,8 @@ New tables in the album's database, so photos and days go back together in a res
 10. A restore from an older backup: the older day counts again, and the computer waits for an administrator.
 
 A second file, `Fixtures/ImportConnect.json`, holds invented codes, keys and fingerprints with their `secret` and both proofs. The album and both apps read it. One case has a computer in between: the app saw another fingerprint, and neither side accepts the other. `names` shows what an app sends for a computer's name, and `refusedNames` what the album refuses.
+
+`Fixtures/ImportPreview5.json` holds what the real engine of Preview 5 sends without a code, and the form of the answers it got. The album of today has to answer the same.
 
 ## 9. Not in this contract
 

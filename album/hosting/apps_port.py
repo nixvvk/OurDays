@@ -16,10 +16,10 @@ from contextlib import closing
 from urllib.parse import urlsplit
 
 if __package__:
-    from . import import_codes, import_connect, own_certificate
+    from . import import_codes, import_connect, import_history, own_certificate
     from .shared_edits import AlbumHTTPServer, now
 else:
-    import import_codes, import_connect, own_certificate
+    import import_codes, import_connect, import_history, own_certificate
     from shared_edits import AlbumHTTPServer, now
 
 FIRST, LAST = 8780, 8799
@@ -104,6 +104,15 @@ class AppsPort:
         self.codes = import_codes.Codes(server.admin, self)
         self.request = self.codes.request
         server.name_checks.people = self.info
+        save = server.admin._save_members
+
+        def saved(*args):
+            before = self.store.site_settings()['members']
+            answer = save(*args)
+            with contextlib.suppress(sqlite3.Error):        # the list is saved; the next look at the list cleans up
+                self.codes.family(before)
+            return answer
+        server.admin._save_members = saved
         close = server.server_close
         server.server_close = lambda: (self.close(), close())
 
@@ -185,13 +194,26 @@ class AppsPort:
         """POST /api/import/connect. `request`: the handler, after the checks of the album."""
         if self.needed and request.server is not self.listener:
             return request.reply(403, {'code': 'encrypted', 'error': 'Use the encrypted port of the album'})
-        if request.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+        return self.answer(request, lambda body: import_connect.connect(self.codes, body))
+
+    def history(self, request):
+        """GET and POST /api/import/history: only with a key, and only the days of its own person."""
+        if not request.sending:
+            return request.reply(401, {'code': 'key', 'error': 'Only a connected computer can ask this'})
+        work = lambda *body: import_history.request(self.codes, request.sending['member'], *body)
+        return self.answer(request, work, request.command == 'POST')
+
+    def answer(self, request, work, body=True):
+        """`work`: called with the JSON of the request, or without it."""
+        if body and request.headers.get('Content-Type', '').split(';')[0] != 'application/json':
             return request.reply(415, {'error': 'JSON required'})
         try:
-            size = int(request.headers.get('Content-Length', '0'))
-            if not 0 < size <= 4096:
+            size = int(request.headers.get('Content-Length', '0')) if body else 0
+            if body and not 0 < size <= 4096:
                 raise ValueError('Invalid request size')
-            answer = import_connect.connect(self.codes, json.loads(request._read_body(size)))
+            answer = work(json.loads(request._read_body(size))) if body else work()
+        except LookupError as error:
+            answer = 404, {'error': str(error)}
         except (ValueError, TypeError):
             answer = 400, {'error': 'Invalid request'}
         except sqlite3.Error:

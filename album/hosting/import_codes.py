@@ -13,9 +13,11 @@ import time
 from contextlib import closing
 
 if __package__:
-    from . import import_connect
+    from . import import_connect, import_history
+    from .shared_edits import person_key
 else:
-    import import_connect
+    import import_connect, import_history
+    from shared_edits import person_key
 
 LIFE = 7 * 24 * 3600
 ROUNDS = 600_000
@@ -54,6 +56,9 @@ def moment(seconds):
 class Codes:
     def __init__(self, admin, port):
         self.admin, self.store, self.port, self.tries = admin, admin.store, port, import_connect.Tries()
+
+    def videos(self):
+        return getattr(getattr(self.port.album, 'uploads', None), 'videos', None)
 
     @staticmethod
     def there(db):
@@ -97,6 +102,7 @@ class Codes:
         """True while the encrypted port has a purpose: a code waits, or a computer is connected."""
         with self.store.lock, closing(self.store.connect()) as db, db:
             codes = self.running(db)
+            import_history.clean(db, self.people(db))
             return import_connect.clean(db, self.people(db), self.lost) > 0 or bool(codes)
 
     def view(self):
@@ -104,10 +110,28 @@ class Codes:
             codes, listed = self.running(db), self.people(db)
             import_connect.clean(db, listed, self.lost)
             computers = import_connect.view(db, self.scope(db)[1], self.lost, moment)
-            people = [{'member': m, 'code': {'until': moment(codes[m])} if m in codes else None, 'connections': computers.get(m, [])}
-                      for m in listed]
+            people = [{'member': m, 'code': {'until': moment(codes[m])} if m in codes else None, 'connections': computers.get(m, []),
+                       'libraries': import_history.read(self, m, db)} for m in listed]
+            unnamed = import_history.unnamed(db)
         problem = 'compose' if self.port.needed and self.port.missing else self.port.problem
-        return {'offered': OFFERED, 'people': people, **({'problem': problem, 'error': REASONS[problem]} if problem else {})}
+        return {'offered': OFFERED, 'people': people, 'unnamed': unnamed, **({'problem': problem, 'error': REASONS[problem]} if problem else {})}
+
+    def family(self, before):
+        """The album's list was saved. Whoever left it loses computers, codes and days at once, so that nothing comes back
+        with a person of the same code. When the names of somebody who left all went to one other person, the two were one."""
+        with self.store.lock, closing(self.store.connect()) as db, db:
+            now = [m for m in self.store.site_settings(db)['members'] if m.get('kind') != 'pet']
+            names = {m['id']: {person_key(a) for a in m['aliases']} for m in now}
+            for old in before:
+                if old.get('kind') != 'pet' and old['id'] not in names:
+                    given = {person_key(a) for a in old['aliases']}
+                    into = [i for i, has in names.items() if given and given <= has]
+                    if len(into) == 1:
+                        import_connect.merge(db, old['id'], into[0])
+                        import_history.merge(db, old['id'], into[0])
+        self.waiting()
+        self.port.settle()
+        self.needed()
 
     def make(self, member):
         with self.port.lock:        # the port must not close between its opening and the new code
