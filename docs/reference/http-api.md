@@ -435,7 +435,7 @@ On HTTPS (including an explicitly trusted local proxy), discovery also returns `
 
 Codes for the import apps, planned for Preview 6 ([contract](../plans/preview-6-people-contract.md)). An administrator makes a code, and one computer connects with it. `GET /api/import/info` does not offer this yet.
 
-- Response: `{offered, people: [{member, code, connections}]}`, without pets. `offered` is `false` so far, and the admin page then hides this part. `code` is `{until}` while a code waits, otherwise `null`.
+- Response: `{offered, unnamed, people: [{member, code, connections, libraries}]}`, without pets. `libraries` are as in `GET /api/import/history`, and `unnamed` is the number of imports that came without a connected computer. `offered` is `false` so far, and the admin page then hides this part. `code` is `{until}` while a code waits, otherwise `null`.
 - Each of `connections` has `id`, `app` (`mac`, `windows` or `phone`), `name` (the computer's name, may be empty), `created`, `used` (`null` so far) and `state`: `active`, `waiting` after a restore until an administrator confirms it, or `renew`: made for another certificate, so this computer cannot reach the album and needs a new code.
 - `problem` and `error` are there when the album cannot offer codes: `compose` (Docker does not publish the port), `port` (no free port) or `certificate`.
 
@@ -474,6 +474,20 @@ A connected computer sends `Authorization: Bearer <key>` with every call under `
 - 401 with `code: "key"`: nobody may send with this key any more. The request is not carried out without a name instead.
 - 403 with `code: "waiting"`: the album was restored, and an administrator has to confirm this computer.
 - 403 with `code: "encrypted"`: the key came over plain HTTP.
+
+### GET /api/import/history
+
+Up to which day the photos and videos of a person's libraries are in the album. Only with the key of a connected computer, and only for its own person. The fields and all rules are in the [contract](../plans/preview-6-people-contract.md), section 4.
+
+- Response: `{member, libraries: [{source, library, photos, videos, members, minimum, last}]}`. `photos` and `videos` are `{from, to}` or `null`. `last` is `{at, added, already, waiting, failed}`.
+
+### POST /api/import/history
+
+After an import, up to 4,096 bytes: `{albumId, generation, source, library, start, reach, photos, videos, members, minimum}`, with `run` when files were sent and `continues` for the same library on a new computer.
+
+- 200 with the entry of the library. 202 while files of the run are missing or being checked: the album moves the day later by itself.
+- The day never moves past a file that did not arrive, never backwards and never over a gap.
+- 400 for a `reach` after tomorrow or a run of somebody else, 404 for an unknown library in `continues`, 409 for another album or a restored one.
 
 ### POST /api/admin/import/members
 

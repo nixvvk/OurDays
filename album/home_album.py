@@ -135,9 +135,16 @@ def home_handler(base, client_check=home_address):
             self.sending = self.server.apps.sending(self, urlsplit(self.path).path) if hasattr(self.server, 'apps') else None
             return self.sending is not False
 
+        def do_GET(self):
+            if urlsplit(self.path).path == '/api/import/history' and hasattr(self.server, 'apps'):
+                return self.server.apps.history(self) if self.allowed() else None
+            return super().do_GET()
+
         def upload_request(self, path):
             if path == '/api/import/connect' and hasattr(self.server, 'apps'):
                 return self.server.apps.connect(self)
+            if path == '/api/import/history' and hasattr(self.server, 'apps'):
+                return self.server.apps.history(self)
             return super().upload_request(path)
     return Home
 

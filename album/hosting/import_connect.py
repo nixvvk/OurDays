@@ -144,6 +144,12 @@ def clean(db, people, lost):
     return sum(member in people and not lost(mark) for _, member, mark in rows)
 
 
+def merge(db, old, new):
+    """Two people of the list were one: the computers go to the one who stays. An unused code ends."""
+    if there(db):
+        db.execute('UPDATE import_connection SET member=? WHERE member=?', (new, old))
+
+
 def view(db, generation, lost, moment):
     """{member: connections}. `renew`: made for another certificate, so it needs a new code. `waiting`: after a restore, because
     it may have been disconnected after the backup."""
