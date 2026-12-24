@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-24 — The Mac window takes a code and greets a connected person (hidden)
+
+- One quiet line, "I have a code from the album", opens the field for the 12 digits. It is there only when the album takes codes. No album offers them yet.
+- A connected person sees at the start for whom this Mac sends, up to which day the photos are in the album, and one button. The button reads the library and goes straight to the preview with the number of new photos and videos. People opens first only when somebody new has a name, or when nobody has looked at the people of this library yet.
+- On a new computer the app asks once whether this is the same photo library.
+- Not tried: a real code between two computers, and a signed app after an update.
+
 ## 2026-12-24 — The Mac app can connect with a code (engine only, no screen yet)
 
 - The engine of the Mac app connects with a code of 12 digits, keeps its key in the Mac's Keychain and sends over the encrypted port. It never goes back to plain HTTP by itself. If the album does not answer or another one answers at its address, it sends nothing and says why.
