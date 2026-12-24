@@ -328,6 +328,7 @@ What the person sees:
 - **Start.** For the library that Start shows, the page reads "Sending for Mia", up to which day the photos are in the album, and "Look for new photos". "Choose another library" leads to the page of everybody. This comes from the history file alone, without the Keychain, the network or the library.
 - **Look for new photos** reads the library, opens the album and goes straight to Preview: how many new photos and videos, from which day, one button to send. People, Rules and the details are one click away. When nothing is new, one sentence says so. The number leaves out photos that this computer has handed over in their present version. All chosen photos are still offered to the album, which takes none twice.
 - **Somebody new.** The app stops at People, with the new names on top, when the library has a named person who was not there at the last preview. It also stops there for a card that changed, for another album and before the first preview. Pets and groups without a name do not stop it. When a chosen person has no member in the album, it goes to Rules, where the choice is.
+- **Nothing was sent.** When a connected computer cannot reach its album the safe way, a page says why. If the album does not answer: "Try again", "I have a new code", "Send without a name…" and a way to the address in Rules. If the computer was removed, or another album answers at the address, the field for a code is there at once. "Send without a name…" asks once more when the album's address has no HTTPS, because the photos then go through the home network without encryption. It never sends by itself: the preview comes first. After a way that worked, "Look for new photos" goes on where it stopped.
 - iCloud downloads are allowed or not as at the last import. In an import without this button the choice starts as "off", as before.
 
 What the history file keeps for this: the person's name and ID in the album, the IDs of the named cards that were seen (no names), the answer about the older library and the choice for iCloud.
@@ -364,6 +365,7 @@ How it works:
 | `Sources/OurDays/Library.swift` | `SourceLibrary` (`scan`, `image`, `verify`, `prepare`), `Report` |
 | `Sources/OurDays/AlbumConnection.swift` | `Wizard.connectAlbum`, `AlbumConnection` |
 | `Sources/OurDays/ConnectedComputer.swift`, `Sources/AlbumCore/ConnectedPerson.swift` | The line for the code, "Is this the same photo library?", what the history keeps about a connected person |
+| `Sources/OurDays/NotSent.swift` | "Nothing was sent" and its ways on |
 | `Sources/OurDays/Returning.swift` | "Sending for …", `Wizard.lookForNew`, the short preview |
 | `Sources/OurDays/Send.swift` | `Wizard.send`, `AlbumResult`, `previewText` |
 | `Sources/OurDays/Availability.swift` | `Wizard.measureAvailability`, `SourceLibrary.availability` |

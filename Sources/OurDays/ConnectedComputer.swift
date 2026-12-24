@@ -25,6 +25,7 @@ extension Wizard {
     func useCode() async {
         code.problem = nil
         await connectAlbum(code: code.text)
+        await goOnAfterRefusal()
     }
 
     func answerLibrary(goOn: Bool) {
@@ -58,28 +59,39 @@ struct CodeLine: View {
     var body: some View {
         if model.showsCodeLine {
             if model.code.open {
-                HStack {
-                    TextField(previewText("12 digits", "12 цифр"), text: $model.code.text)
-                        .textFieldStyle(.roundedBorder).monospacedDigit().frame(width: 190)
-                        .accessibilityLabel(previewText("Code from the album", "Код від альбому"))
-                        .onSubmit { if !model.connecting { Task { await model.useCode() } } }
-                    Button(previewText("Use code", "Застосувати код")) { Task { await model.useCode() } }
-                        .disabled(model.code.text.trimmingCharacters(in: .whitespaces).isEmpty)
-                    QuietLink(previewText("Cancel", "Скасувати")) {
-                        model.code.open = false
-                        model.code.text = ""
-                        model.code.problem = nil
-                    }
-                }.disabled(model.connecting)
-                if let problem = model.code.problem {
-                    Text(problem).foregroundStyle(wizardWarning).fixedSize(horizontal: false, vertical: true)
-                }
-                Text(Self.nameNote(model.computerName)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                CodeField(model: model)
             } else {
                 QuietLink(previewText("I have a code from the album", "Я маю код від альбому")) { model.code.open = true }
                     .disabled(model.connecting)
             }
         }
+    }
+}
+
+struct CodeField: View {
+    @ObservedObject var model: Wizard
+    var cancel = true
+
+    var body: some View {
+        HStack {
+            TextField(previewText("12 digits", "12 цифр"), text: $model.code.text)
+                .textFieldStyle(.roundedBorder).monospacedDigit().frame(width: 190)
+                .accessibilityLabel(previewText("Code from the album", "Код від альбому"))
+                .onSubmit { if !model.connecting { Task { await model.useCode() } } }
+            Button(previewText("Use code", "Застосувати код")) { Task { await model.useCode() } }
+                .disabled(model.code.text.trimmingCharacters(in: .whitespaces).isEmpty)
+            if cancel {
+                QuietLink(previewText("Cancel", "Скасувати")) {
+                    model.code.open = false
+                    model.code.text = ""
+                    model.code.problem = nil
+                }
+            }
+        }.disabled(model.connecting)
+        if let problem = model.code.problem {
+            Text(problem).foregroundStyle(wizardWarning).fixedSize(horizontal: false, vertical: true)
+        }
+        Text(Self.nameNote(model.computerName)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     static func nameNote(_ name: String) -> String {

@@ -108,6 +108,10 @@ struct WizardView: View {
                     } else if model.looking { ProgressView(previewText("Looking for new photos…", "Шукаємо нові фото…")).frame(maxWidth: .infinity) }
                     else { ProgressView(previewText("Reading the local People index…", "Читання локального індексу людей…")).frame(maxWidth: .infinity) }
                     Spacer()
+                } else if let problem = model.refused {
+                    ScrollView { VStack(alignment: .leading, spacing: 18) { NotSentPage(model: model, problem: problem) }.frame(maxWidth: .infinity, alignment: .leading) }
+                    Divider()
+                    Button(previewText("Start over", "Почати спочатку")) { model.reset() }.buttonStyle(.plain).controlSize(.large).disabled(model.connecting)
                 } else {
                     if (model.stage == .people || model.stage == .preview), model.library.pendingIndexCount > 0 {
                         let count = model.library.pendingIndexCount
