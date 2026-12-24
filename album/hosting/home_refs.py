@@ -3,6 +3,7 @@
 Handles photo_stacks (including video twin stacks), series, event_series_choices,
 event_cover_vote, cover_examples and automatic_cover inside the caller's SQLite transaction.
 """
+import datetime as dt
 import json
 import sqlite3
 
@@ -308,3 +309,82 @@ def restore(db, refs_undo, before_events, after_events):
         if len(dests) == 1:
             updated = [row[0], next(iter(dests)), *row[2:]]
             db.execute(f'INSERT OR IGNORE INTO series({SERIES_COLS}) VALUES(?,?,?,?,?,?,?,?,?)', updated)
+
+
+def _iso_monday(date_text):
+    d = dt.date.fromisoformat(date_text[:10])
+    return (d - dt.timedelta(days=d.weekday())).isoformat()
+
+
+def short_home_offer(db, uploads, hidden=()):
+    """Fast count of short everyday home events that can join their week, without running a full regroup.
+
+    Returns 0 once the one-time offer was dismissed or applied, when weekly home grouping is off,
+    or when no home is configured.
+    """
+    if db.execute("SELECT 1 FROM settings WHERE key='overview.shortHomeOfferDone' AND value='true'").fetchone():
+        return 0
+    if __package__:
+        from . import home_rules
+        from .uploads import clean_homes, home_on, located, whereabouts
+    else:
+        import home_rules
+        from uploads import clean_homes, home_on, located, whereabouts
+    cfg = home_rules.settings(db, uploads)
+    group = cfg.get('grouping') or {}
+    raw_homes = cfg.get('homes') or []
+    if not group.get('weeklyHomeGroups') or not raw_homes:
+        return 0
+    homes = clean_homes(raw_homes)
+    away_km = group['awayKm']
+    manual_ids = home_rules.manual(db)
+    ref_ids = referenced_events(db)
+    hidden = set(hidden)
+    count = 0
+    for key, raw in db.execute(
+            "SELECT id,payload FROM upload_events WHERE id LIKE 'uploaded-event-%' AND id NOT LIKE 'uploaded-event-week-%'"):
+        if key in manual_ids:
+            continue
+        e = json.loads(raw)
+        if (e.get('deleted') or e.get('kind') != 'day' or e.get('titleSource') != 'auto'
+                or any(e.get(k) for k in ('notes', 'absorbed', 'manualGroup', 'hiddenPhotos', 'datePrecision'))):
+            continue
+        photos = e.get('photos') or ()
+        if not photos or any(not p['id'].startswith('upload-') or p.get('onTrip')
+                             or p.get('groupChoice') is True or p['id'] in hidden for p in photos):
+            continue
+        has_home = False
+        has_away = False
+        has_located = False
+        for p in photos:
+            if located(p):
+                has_located = True
+                w = whereabouts(p, homes, away_km)
+                if w == 'away':
+                    has_away = True
+                    break
+                if w == 'home':
+                    has_home = True
+        if has_away:
+            continue
+        if key in ref_ids:
+            if not has_home:
+                continue
+            start, end = e.get('start', ''), e.get('end', '')
+            if start and end and _iso_monday(start) != _iso_monday(end):
+                week_map = {p['id']: _iso_monday(p['date']) for p in photos if p.get('date')}
+                if would_cut(db, key, week_map):
+                    continue
+            count += 1
+        elif has_home or (not has_located and any(home_on(p['date'], homes) for p in photos if p.get('date'))):
+            count += 1
+    return count
+
+
+def dismiss_short_home_offer(db, admin, stamp):
+    """Record that the administrator dismissed the one-time Overview offer. Moves nothing."""
+    db.execute('BEGIN IMMEDIATE')
+    db.execute("INSERT OR REPLACE INTO settings VALUES('overview.shortHomeOfferDone','true',?)", (stamp,))
+    db.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,'homes-dismiss-short','','','',?)",
+               (stamp, getattr(admin.actor, 'name', '') or ''))
+    return {'ok': True}

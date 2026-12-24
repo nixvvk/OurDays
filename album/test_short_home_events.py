@@ -311,6 +311,49 @@ class ShortHomeEventsTests(AdminBase):
         self.assertEqual(code, 409, refused)
         self.assertIn('import', refused['error'].lower())
 
+    def test_overview_short_home_offer_dismiss_and_apply_clear(self):
+        from hosting.uploads import save_homes
+        from test_uploads import photo_at
+
+        u = self.server.uploads
+        home = (10.0, 10.0)
+        rule = {'homes': [{'id': 'nest', 'name': 'Hillview', 'place': 'Hillview, Homeland', 'lat': 10.0, 'lon': 10.0}],
+                'grouping': {'weeklyHomeGroups': True, 'awayKm': 60, 'bridgeKm': 300}}
+        save_homes(u.db, {'homes': []})
+        _, ids = self._import_shots([photo_at(14, '2025-04-08T10:00:00', home), photo_at(16, '2025-04-08T10:05:00', home)])
+        ev_id = next(k for k, raw in self._snap_events().items() if any(p['id'] == ids[0] for p in json.loads(raw)['photos']))
+        with opened(u.db) as db:
+            db.execute("INSERT INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)",
+                       ('st-offer', ev_id, ids[0], ids[1], 'auto-1', json.dumps(ids), 0.1, 't', ids[0]))
+            db.execute("INSERT OR REPLACE INTO settings VALUES('grouping.custom',?,'t0')", (json.dumps(rule),))
+
+        # Overview inbox sees the offer, while session badge does NOT count it as waiting.
+        code, inbox = self.request('/api/admin/inbox')
+        self.assertEqual(code, 200, inbox)
+        self.assertEqual(inbox.get('shortHomeEvents'), 1)
+        code, sess = self.request('/api/admin/session')
+        self.assertEqual(code, 200, sess)
+        self.assertEqual(sess.get('waiting'), 0)
+
+        # Dismissing records the flag and moves nothing.
+        before = self._snap_events()
+        code, dismissed = self.request('/api/admin/homes/dismiss-short', {})
+        self.assertEqual(code, 200, dismissed)
+        self.assertEqual(self._snap_events(), before)
+        code, inbox2 = self.request('/api/admin/inbox')
+        self.assertEqual(code, 200, inbox2)
+        self.assertNotIn('shortHomeEvents', inbox2)
+
+        # Clear the flag and verify Apply also clears the offer (and Undo restores it).
+        with opened(u.db) as db:
+            db.execute("DELETE FROM settings WHERE key='overview.shortHomeOfferDone'")
+        self.assertEqual(self.request('/api/admin/inbox')[1].get('shortHomeEvents'), 1)
+        p = self.request('/api/admin/homes/preview', rule)[1]
+        applied = self.request('/api/admin/homes/apply', dict(rule, ticket=p['ticket']))[1]
+        self.assertNotIn('shortHomeEvents', self.request('/api/admin/inbox')[1])
+        self.assertEqual(self.request('/api/admin/homes/undo', {'undo': applied['undo']})[0], 200)
+        self.assertEqual(self.request('/api/admin/inbox')[1].get('shortHomeEvents'), 1)
+
 
 if __name__ == '__main__':
     unittest.main()

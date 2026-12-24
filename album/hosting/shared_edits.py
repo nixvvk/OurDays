@@ -2807,7 +2807,9 @@ class Admin:
    try:
     with opened(self.store.db,timeout=10) as db:
      trips=trip_questions.cached_count(db) if session else trip_questions.questions(self,db,count=True)['total']
+     short=0 if session else trip_questions.short_home_offer(self,db)
     if trips:result['tripQuestions']=trips;result['total']+=trips
+    if short:result['shortHomeEvents']=short
    except (FileExistsError,ValueError,sqlite3.OperationalError):
     # A busy or changing album must not prevent signing in.
     result['tripQuestionsUnavailable']=True
