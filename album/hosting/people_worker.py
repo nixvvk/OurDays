@@ -62,12 +62,18 @@ class Reader:
         self.path = Path(str(database)+'.readings-v2.sqlite3').absolute()
         self.python, self.models = Path(python).absolute(), Path(models).absolute()
 
-    def child(self, module, *args, count=1, stopped=None, seconds=0):
+    def command(self, module, *args):
+        """(command, options for Popen). The worker gets no variable of the album."""
         script = Path(__file__).resolve().parents[1]/'recognition'/'service_child.py'
         command, flags = processing.worker_command([self.python, '-I', '-B', script, module, *args])
         env = dict(PATH=os.defpath, OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1', MKL_NUM_THREADS='1')
         if os.name == 'nt':
             env['SYSTEMROOT'] = os.environ['SYSTEMROOT']
+        return command, dict(flags, cwd=script.parent, env=env)
+
+    def child(self, module, *args, count=1, stopped=None, seconds=0):
+        command, options = self.command(module, *args)
+        env = options['env']
         if module == 'video_tracks':
             env.update(OPENCV_FOR_THREADS_NUM='1', OPENCV_FFMPEG_THREADS='1')
         timeout = 95 + 12 * count if module == 'read' else 480
@@ -75,7 +81,7 @@ class Reader:
             # Two pictures of each second. A slow computer needs about a second for each, and more when many people are in it.
             timeout += 10 * seconds
         try:
-            with subprocess.Popen(command, cwd=script.parent, env=env, stdin=subprocess.PIPE, **flags,
+            with subprocess.Popen(command, stdin=subprocess.PIPE, **options,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
                 try:
                     if stopped:
