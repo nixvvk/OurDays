@@ -54,6 +54,8 @@ def library(photos, readings, family, hints, assigned, blocked):
         photo, member = hint["photo"], hint["person"]
         if photo not in photos or member not in family or member not in photos[photo]["names"]:
             continue
+        if photos[photo].get("suggested"):
+            continue
         i = locate(readings[photo], hint)
         if i is not None:
             claims[photo, i].add(member)
@@ -77,6 +79,8 @@ def library(photos, readings, family, hints, assigned, blocked):
         blocked.add(key)
     for p, photo in photos.items():
         names = photo["names"]
+        if photo.get("suggested"):
+            continue  # the album proposed a name here: it must not learn from its own guess
         key = (p, 0)
         if (key not in assigned and key not in blocked and len(names) == 1 and
                 names[0] in family and len(readings[p]) == 1 and readings[p][0]["usable"]):

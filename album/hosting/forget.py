@@ -150,6 +150,8 @@ def erase(people, db, member, rows, schemas):
                 db.execute(f'DELETE FROM {schema}.face WHERE id=?',(i,))
         if current:
             db.execute(f"DELETE FROM {schema}.proposal WHERE member=?",(member,))
+            if db.execute(f"SELECT 1 FROM {schema}.sqlite_master WHERE type='table' AND name='sure'").fetchone():
+                db.execute(f"DELETE FROM {schema}.sure WHERE member=?",(member,))
             db.execute(f"UPDATE {schema}.summary SET data=json_remove(data,?)",('$.'+json.dumps(member),))
             db.execute(f"UPDATE {schema}.snapshot SET version=''")
     if 'prints' in schemas:

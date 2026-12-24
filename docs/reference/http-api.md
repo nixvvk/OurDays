@@ -702,20 +702,20 @@ Download a matching MP4. Administrators retain access to a finished video when w
 #### GET /api/admin/recognition/results
 Query `kind` (`people` or `pets`, default `people`). Response `{"revision", "scan", "members", "folds"}`.
 - `scan` is `{"state", "done", "total", "finished", "job"}`. `state` is `queued`, `running`, `paused`, `failed` or `done`. For people, `finished` is true only when face work is idle and the people index in use (`job`) is the one the last pass produced. For pets, it is true when the check of existing photos is not running and no photo is left to check. That check starts only by hand, so photos left after it stopped show `paused`; a failed check, or one waiting for a reader update, shows `failed`.
-- `members` lists people or pets in family order: `{"id", "name", "group", "confirmed", "found", "waiting", "tagged", "audit", "checked"}`. The counts are distinct visible photos: hidden photos and photos waiting in the privacy check are left out here, while the Family page still counts them for its removal rule. For people, `audit` is `{"state", "required", "checked", "planned", "remaining", "paused", "enabled"}`, or null while no index is ready. `paused` is `"correction"` after a "Not X". `checked` is true when the scan is finished and the person's accuracy test is neither running nor paused.
+- `members` lists people or pets in family order: `{"id", "name", "group", "confirmed", "found", "waiting", "tagged", "audit", "checked"}`. The counts are distinct visible photos: hidden photos and photos waiting in the privacy check are left out here, while the Family page still counts them for its removal rule. For people, `audit` is `{"state", "required", "checked", "planned", "remaining", "paused", "enabled", "library", "learning"}`, or null while no index is ready. `library` is the state of the exam on library names, see `auto-name`, and `learning` is true once that exam recognised the person at least once. `paused` is `"correction"` after a "Not X". `checked` is true when the scan is finished and the person's accuracy test is neither running nor paused.
 - `folds`: for people `{"notFamily", "later"}`, each `{"groups", "faces"}`; for pets `{"notOurs", "later"}`, each `{"photos"}`. Pet `later` counts the unnamed suggestions Pets shows as set aside.
 - `revision` changes with any decision, the family list or the photos, never with recognition progress alone.
 
 #### GET /api/admin/recognition/results/{member}
-Query `view` (`confirmed`, `found`, `waiting` or `tagged`), `offset`, `limit` (24, 48 or 96). Response `{"revision", "member", "view", "total", "offset", "limit", "photos"}`, newest first. Hidden and privacy-held photos are filtered out before paging. Each photo is `{"photo", "face", "canRemove", "fixIn", "thumb", "full", "crop", "date", "datePrecision", "dateFrom", "place", "event"}`. A video also has `media: "video"`, `seconds` and `play`, the address of the copy for watching. A name without a face has `canRemove: false` and `fixIn` naming where to change it: `library` (a photo-library tag), `pets` (a pet label), `names` (an approved name update), `videos` (a face in a video) or `card` (a name that an administrator chose by hand, see `videos/names`). `404` for an unknown member.
+Query `view` (`confirmed`, `found`, `waiting` or `tagged`), `offset`, `limit` (24, 48 or 96). Response `{"revision", "member", "view", "total", "offset", "limit", "photos"}`, newest first. Hidden and privacy-held photos are filtered out before paging. Each photo is `{"photo", "face", "canRemove", "fixIn", "thumb", "full", "crop", "date", "datePrecision", "dateFrom", "place", "event"}`. A video also has `media: "video"`, `seconds` and `play`, the address of the copy for watching. A name without a face has `canRemove: false` and `fixIn` naming where to change it: `library` (a photo-library tag), `pets` (a pet label), `names` (an approved name update), `videos` (a face in a video) or `card` (a name that an administrator chose by hand, see `videos/names`). `own: true` marks a photo that the album added by itself. `404` for an unknown member.
 
 #### POST /api/admin/recognition/results/{member}/not
-Request `{"view", "photo", "face", "revision"}` with `view` `confirmed`, `found` or `waiting`. Removes this member's name from one photo. A confirmed face goes back to "Later" and the album keeps the refusal. A name the album found is removed and that person's automatic names pause until a new accuracy test. `tagged` returns `400`: change a library name in the library. A different `revision` returns `409`. Response `{"removed": 1, "batch", "paused", "audit"}`.
+Request `{"view", "photo", "face", "revision"}` with `view` `confirmed`, `found` or `waiting`. Removes this member's name from one photo. A confirmed face goes back to "Later" and the album keeps the refusal. A name the album found is removed and that person's automatic names pause until a new accuracy test. `tagged` returns `400`: change a library name in the library. A photo that the album added by itself goes back to Sort imports in the same step, unless somebody has worked on it since. A different `revision` returns `409`. Response `{"removed": 1, "batch", "paused", "audit", "sentBack", "stayed", "others"}`: how many photos went back (0 or 1), how many had to stay (0 or 1), and how many other photos the album added with this member's name.
 
 #### POST /api/admin/recognition/results/undo
 While a restored album still has to repeat a later Forget, this route, "Not X" and every view except `tagged` answer `409`.
 
-Request `{"batch"}`. Restores exactly what that "Not X" changed. Returns `409` if any of those decisions changed since, or if the batch was already undone. Response `{"ok": true}`.
+Request `{"batch"}`. Restores the decisions that "Not X" changed. A photo that went back to Sort imports stays there, and the name is suggested again on its card. Returns `409` if any of those decisions changed since, or if the batch was already undone. Response `{"ok": true}`.
 
 #### POST /api/admin/people/relative
 Request `{"name", "group"?}`. The group defaults to `relatives`. Adds a person with a new id to the end of the list. Response `{"id", "name"}`.
@@ -1167,7 +1167,9 @@ Without the new index the overview returns an empty list and an empty revision. 
 
 The `audit` object has `state` (none, running, insufficient, passed or paused), `checked`, `candidates`, `planned`, `remaining`, `errors`, `bound`, `applyAfter` and `target`. Errors and the upper bound remain null until all answers are definite. The target and bound are fractions. Entries in `recent` and check `items` have `face`, `photo`, `date`, `source`, `crop`, `private` and `eventTitle`. The source is system even for a question and does not indicate the correct answer.
 
-An administrator gets `revision` and `people`. Each member has `member`, `name`, `controls`, `audit`, `enabled`, `paused`, `total`, `recent` and `nextOffset`. The first 50 visible system names appear newest first. For later pages, send `member` and `offset` set to the returned `nextOffset` together. The same envelope then contains only that member. Stop at `nextOffset: null` and refresh after edits. Keep face ids as strings.
+An administrator gets `revision` and `people`. Each member has `member`, `name`, `controls`, `audit`, `enabled`, `paused`, `total`, `recent`, `nextOffset`, `birthday` (true when one is saved) and `added` (photos that the album added by itself with this name). The first 50 visible system names appear newest first. For later pages, send `member` and `offset` set to the returned `nextOffset` together. The same envelope then contains only that member. Stop at `nextOffset: null` and refresh after edits. Keep face ids as strings.
+
+`enabled` is true when the blind check or the exam on library names allows this person's names. `paused` is true when either of them stopped after a wrong name. `canTurnOn` says whether the toggle accepts `enabled: true`. `library` has `state` (none, insufficient, passed, paused or off), `allowed` (the last exam that counted allows new names) and `exam` with the counts of the current index, or null: `checked`, `wrong`, `upper`, `others` (occasions of other family members), `otherPeople` (how many of them have enough occasions), `mistaken`, `othersUpper`, `enough` and `passed`.
 
 #### POST /api/admin/people/auto-name/audit
 
@@ -1183,11 +1185,25 @@ Add `answers` in page order with one string `face` and one `answer` per item. An
 
 #### POST /api/admin/people/auto-name/toggle
 
-Add the boolean `enabled`. Enabling requires a passed check for the current rule and person. Family views include automatic names only while this exact person and rule have an enabled, passed check. Switching off, pausing or losing permission retains the assignments for administrator review and removes them from subsequent family responses.
+Add the boolean `enabled`. It covers the blind check and the exam on library names together. Enabling requires a passed check for the current rule and person, or a passed exam. Family views include automatic names only while this exact person and rule have an enabled, passed check. Switching off, pausing or losing permission retains the assignments for administrator review and removes them from subsequent family responses.
 
 #### POST /api/admin/people/auto-name/remove
 
-Add the string `face` and its `photo` id from any page. Removing a system name prevents it from returning automatically. A mismatched face and photo returns 409. This check also applies to a refusal during repeat verification.
+Add the string `face` and its `photo` id from any page. Removing a system name prevents it from returning automatically. A mismatched face and photo returns 409. This check also applies to a refusal during repeat verification. Here and in `check`, a refused name on a photo that the album added by itself sends the photo back to Sort imports. The answer then has `sentBack`, `stayed` and `others`, as for "Not X".
+
+#### GET /api/admin/people/auto-name/added
+
+Photos that the album added by itself, newest first, 50 at a time. Query `member` (optional) and `offset`. Response `{"total", "offset", "limit", "member", "photos", "news", "started"}`. `news` lists members whom the album names after its own test and whom no administrator has read about yet; it is empty with `member` or `offset`. `started` is false until `seen` was sent once: until then the album adds no photo because of its own test. Each photo is `{"photo", "added", "date", "event", "eventTitle", "names", "canReturn", "thumb", "full"}`. Hidden photos are left out. `canReturn` is false when somebody has worked on the photo since. `404` for an unknown member, `400` in an album without uploads.
+
+#### POST /api/admin/people/auto-name/back
+
+Request `{"photo"}`. Sends one such photo back to Sort imports. Response `{"ok", "sentBack", "stayed"}`. `404` when the photo is not in the list.
+
+#### POST /api/admin/people/auto-name/seen
+
+Request `{"members"}`, a list of member ids from `news`. They are not listed there again. The first call for an album also allows it to add waiting photos by itself. Response `{"ok"}`. `400` for an empty list or an unknown member.
+
+While a restored album still has to repeat a later Forget, `added`, `back` and `seen` answer `409`, like the other actions here.
 
 #### GET /api/admin/people/videos
 

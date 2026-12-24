@@ -28,6 +28,15 @@ def stamp(path):
     return f'{stat.st_size}-{stat.st_mtime_ns}'
 
 
+def month(value, unknown=1):
+    """Months since year 0 of a date or a birthday. `unknown` stands for the month that a year alone leaves open."""
+    try:
+        year, number = int(value[:4]), int(value[5:7] or unknown)
+    except (TypeError, ValueError):
+        return None
+    return year*12+number-1 if 1 <= number <= 12 else None
+
+
 def answers(db, photos, members, files, pets):
     positions = {}
     blocked, conflicts = set(), set()
@@ -157,12 +166,15 @@ def snapshot(admin, rule=None, *, include_pending=False):
         blocked = sorted(before_birth(photo, birthdays))
         # Never turn an ambiguous group label into a single-person reference.
         valid = names if None not in names and names.isdisjoint(blocked) else set()
+        photos[key] = dict(photo=key, event=event['id'], named=bool(names), names=sorted(valid),
+                           year=int(year) if year.isascii() and year.isdigit() else 0, ineligible=blocked)
         # A name that began as a suggestion of the album teaches it nothing, and the other name may be there only
         # because this one was. A face confirmed in Confirm people still counts (`saved`).
         if own.get(key, set()) & names:
-            valid = set()
-        photos[key] = dict(photo=key, event=event['id'], named=bool(names), names=sorted(valid),
-                           year=int(year) if year.isascii() and year.isdigit() else 0, ineligible=blocked)
+            photos[key]['suggested'] = True
+        # Only a day that the camera recorded can show how old a child is.
+        if len(str(photo.get('date') or '')) >= 10 and photo.get('dateFrom') not in ('estimated', 'unknown', 'event'):
+            photos[key]['month'] = month(photo['date']) or 0
     with closing(admin.store.connect()) as db:
         links = {}
         for ident, cover, other, raw in db.execute('SELECT id,cover,alternate,members FROM photo_stacks ORDER BY id'):
@@ -188,7 +200,8 @@ def snapshot(admin, rule=None, *, include_pending=False):
                 missing.add(p)
     for p in missing | conflicts:
         del photos[p], files[p], calendar[p]
-    data = dict(interface=2, photos=list(photos.values()), people=[dict(id=k, kind='member') for k in sorted(members)],
+    data = dict(interface=2, photos=list(photos.values()), people=[dict(id=k, kind='member', born=month(birthdays.get(k), 12))
+                                                                         for k in sorted(members)],
                 rule=rule or dict(version='review-2', score=.68, margin=.10, line=.40,
                                   wideReview=[.52, .20], calibrate=True), saved=saved, hints=[])
     payload = (data, birthdays, blocked, calendar, [(p, s) for p, (_, s) in files.items()])

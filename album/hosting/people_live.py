@@ -191,8 +191,9 @@ def reconcile_erased_faces(people):
                         if 'proposal' in tables:
                             idx.execute('DELETE FROM proposal WHERE face NOT IN (SELECT id FROM face)')
                     for m in stale_members:
-                        if 'proposal' in tables:
-                            idx.execute('DELETE FROM proposal WHERE member=?', (m,))
+                        for tbl in ('proposal', 'sure'):
+                            if tbl in tables:
+                                idx.execute(f'DELETE FROM {tbl} WHERE member=?', (m,))
                         if 'summary' in tables:
                             idx.execute('UPDATE summary SET data=json_remove(data,?)', ('$.' + json.dumps(m),))
                     if is_modern and (stale_faces or stale_members) and 'snapshot' in tables:
@@ -297,11 +298,14 @@ class Live:
             self.checked_imports = mark
             return False
         if __package__:
-            from . import face_audit, auto_name
+            from . import face_audit, auto_name, library_names, own_adds
             from .shared_edits import before_birth
         else:
-            import face_audit, auto_name
+            import face_audit, auto_name, library_names, own_adds
             from shared_edits import before_birth
+        # A photo that was sent back waits for a person, also when one of its faces is confirmed.
+        for photo in own_adds.sent_back(db) & pending.keys():
+            del pending[photo]
         family = self.admin.store.site_settings()['members']
         members = {m['id'] for m in family if m.get('kind') != 'pet'}
         pets = {m['id'] for m in family if m.get('kind') == 'pet'}
@@ -322,7 +326,7 @@ class Live:
                      AND NOT EXISTS(SELECT 1 FROM person_choice WHERE photo=s.photo)
                      AND NOT EXISTS(SELECT 1 FROM person_exclusion WHERE photo=s.photo)
                      AND NOT EXISTS(SELECT 1 FROM person_rejected WHERE photo=s.photo)""")
-            choices, audited, named = {}, {}, {}
+            choices, audited, named, own = {}, {}, {}, set()
             for photo,member,face,rule,action in chain(manual,automatic):
                 # An undated import needs a separate album placement decision.
                 # A name alone cannot authorize adding it to Old photos.
@@ -345,11 +349,16 @@ class Live:
                 # The sender may ask for at least two family members. Count each person once, however many faces.
                 # Pets do not count towards it.
                 named.setdefault(photo,set()).add(member)
+                if rule is not None:
+                    own.add(photo)
                 if len(named[photo]-pets) < item.get('needPeople',0):
                     continue
                 choices[photo] = row[0]
                 if len(choices)>=12:
                     break
+            learned = {p:v for p,v in library_names.choose(db,index,pending,self.admin.store,birthdays,rules,
+                                                           12-len(choices)).items() if p not in choices}
+            choices.update((p,stamp) for p,(stamp,_) in learned.items())
         if not choices:
             self.checked_imports = mark
             return False
@@ -371,6 +380,10 @@ class Live:
                 # Keep the name as a reversible overlay. Do not copy it to
                 # library tags where rejecting or forgetting it would fail.
                 uploads._place_held(con,events,ident,[],'',False,'',recognized=ident)
+                if key in learned:
+                    library_names.give(con,key,learned[key][1])
+                if key in learned or key in own:
+                    own_adds.mark(con,ident)
                 count += 1
         if count:
             self.admin.held_cache = None

@@ -116,6 +116,8 @@ def clear(people, db, schemas):
         db.execute(f'DELETE FROM {schema}.hint')
         if current:
             db.execute(f'DELETE FROM {schema}.proposal')
+            if db.execute(f"SELECT 1 FROM {schema}.sqlite_master WHERE type='table' AND name='sure'").fetchone():
+                db.execute(f'DELETE FROM {schema}.sure')
             db.execute(f"UPDATE {schema}.snapshot SET version=''")
         db.execute(f'DELETE FROM {schema}.face')
         db.execute(f'DELETE FROM {schema}.image')

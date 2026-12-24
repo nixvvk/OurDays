@@ -3,7 +3,7 @@ title: People flow
 summary: How a name in a photo library becomes a confirmed name in the album, through import tags, suggestions, confirm, reject, "Find a relative" and undo, and which source of a name wins.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/people_input.py, album/hosting/people_worker.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/recognition/README.md, album/recognition/indexer.py, album/IMPORT.md, album/dist/admin.html, album/dist/admin.js, album/dist/family-filter.js, album/test_admin_people.py, album/test_admin_naming.py]
+sources: [album/hosting/library_names.py, album/hosting/own_adds.py, album/hosting/people_input.py, album/hosting/people_worker.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/recognition/README.md, album/recognition/indexer.py, album/IMPORT.md, album/dist/admin.html, album/dist/admin.js, album/dist/family-filter.js, album/test_admin_people.py, album/test_admin_naming.py]
 verified: f4e97d8
 ---
 
@@ -69,6 +69,39 @@ The check skips scenes used for learning. It takes at most one face per person a
 An administrator opens **Check accuracy and automatic naming** in personal rounds or **Automatic naming** in Training. Answer up to ten at a time. You can come back later. If you opted in, a pass applies this name automatically. Otherwise you can enable it yourself. You can turn the switch off again. When you switch it off, a check pauses or the rule loses permission, its automatic names disappear from family views on refresh. Administrators can still review them. Enabling the same qualified rule again restores eligible names. Library tags and names you confirmed stay visible. The administrator list distinguishes names added by the system. Removing one preserves the original library tags and records the refusal at the same face position. Losing the checked rule turns the switch off.
 
 Check up to five randomly selected additions after a pass. One confirmed mistake pauses automatic naming for this person. An unavailable item during qualification cannot be replaced with an easier case.
+
+### Names the album has learned from the photo library
+
+An import from Apple Photos or Google Photos brings names. The album tests itself on them each time it builds the index: it hides each name, guesses it from other occasions and counts the errors. It also asks whether it gives this person's name to other family members. The test itself says nothing about strangers. They were measured once, on a public set of about 5,700 people: none of them got a family name. Children outside the family, and relatives who are not in the album, were not measured. A person who passes needs no blind check. The album then names this person on **new photos that wait in Sort imports**. It never adds such names to photos that are in the album already.
+
+A waiting photo goes into the album without a question only when all of this is true:
+
+- it has a full capture date;
+- every face found on it has a sure name, from this test, a blind check or your confirmation. A face too small or blurred to compare keeps the photo waiting;
+- each person was born by then, and a child has a dated library photo or a confirmed one within two years;
+- for a child under 16, the photos that decided on the name are from about the same age: at most half the child's age away, and never more than two years. Without a birthday the limit is one year;
+- nobody answered "No" or "Not sure" for it in a blind check, and it is not an open question in one;
+- nobody rejected a name on it, and it does not look like a photo the album has.
+
+All other photos keep waiting. A face without a name can be a person you want to keep out.
+
+One wrong name pauses the person, and so does a "No" in a blind check. If automatic naming was off for a person before this test existed, it stays off. New names start again only when an administrator turns automatic naming on. If a later test fails, new names stop at once and the names on photos stay. They start again when a test with a quarter more occasions passes. A new index can also end the permission of a passed blind check. The page then says that automatic naming is off, and an administrator turns it on again. A name that you accepted from a suggestion of the album is not used as an example or in the test.
+
+**How many photos the test needs.** Even without a single mistake a person needs about 150 events in which the album recognised them, and about 600 events with other people, among them at least three people with 20 events each. Many photos of one event count once. A small library therefore does not pass although every name in it is right: a trial with 2,000 invented photos did not pass. That does not mean that something is wrong. More photos help, and **Automatic naming** shows how far each person is. A family of three never passes for now.
+
+**Birthdays help.** Without a birthday the album cannot know whether a person is a child, so it only compares photos taken within one year of each other. An adult with a birthday has no such limit. The page says so for each person without one, with a link to **Family**.
+
+**The first time,** the overview says whom the album has learned, and no photo moves before an administrator has pressed **Got it**. This is asked once for the whole album. A person whom the album learns later is only announced there, with a link to the photos it added by itself. Each person is announced once. Photos that a blind check or your confirmation allows do not wait for this.
+
+**After a restore** that still has to repeat a later Forget, the album shows none of these names and moves no photo until an administrator has chosen what to do.
+
+### Photos the album added by itself
+
+**Sort imports** lists them under **Photos the album added by itself**, newest first, with date, event and names. **Back to Sort imports** takes a photo out of the album again. It leaves its event, loses the names the album gave it and waits. The album never adds it by itself a second time, not even after you confirm a face on it. Only an administrator can add it.
+
+When you say "This isn't Ben" on such a photo, it also goes back, even if another name on it is right. A person then looks at the whole photo. Automatic naming pauses for Ben, and the answer leads to the other photos the album added because of his name. They stay until you send them back. **Undo** gives the permission back, but the photo keeps waiting with the name filled in.
+
+A photo that somebody has worked on since stays in the album: it was edited, dated, hidden, put into a series or got a confirmed face. The page says so.
 
 ### Forget a person
 
