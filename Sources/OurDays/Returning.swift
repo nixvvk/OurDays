@@ -114,6 +114,9 @@ extension Wizard {
             return nothingNew ? previewText("This computer has already sent everything that your rules let through.", "Цей комп’ютер уже надіслав усе, що дозволяють ваші правила.")
                 : previewText("From all dates.", "За всі дати.")
         }
+        if let search, search.whole, search.sends > 0 {
+            return previewText("With the same rules as last time. Photos without names are from the whole library.", "За тими самими правилами, що й минулого разу. Фото без імен — з усієї медіатеки.")
+        }
         let day = start.formatted(date: .long, time: .omitted)
         let nothing = videoOnly ? previewText("There are no new videos for the album since \(day), the day of your last import.", "Від \(day), дня останнього імпорту, немає нових відео для альбому.")
             : videos == nil ? previewText("There are no new photos for the album since \(day), the day of your last import.", "Від \(day), дня останнього імпорту, немає нових фото для альбому.")
