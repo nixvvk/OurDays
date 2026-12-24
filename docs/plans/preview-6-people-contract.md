@@ -268,7 +268,7 @@ The body has the type `application/octet-stream`. It is one line of JSON that en
 | `429`, `"code": "limit"`, `Retry-After` | The limit of this day is reached | Goes on the next day |
 
 - **`wait`** in the answers `busy`, `reader` and `limit` is the number of seconds until the app may ask again. `Retry-After` says the same.
-- **After `reader`** the app asks about these copies once more at the next import, one by one, because only one of them may be broken. Then they stay without an answer until the photo changes.
+- **After `reader`** the app asks about these copies once more at the next import, one by one, because only one of them may be broken. Then they stay without an answer until the photo changes. When the reader fails three times in a row, this second try does not count, because the fault is not in the picture.
 - **New photos go first.** The album also breaks off a running question for them and answers `busy`. Such a question does not count.
 - **The limit** is 10,000 copies in 24 hours for each connection. It is counted in memory and begins anew when the album starts.
 - **Nothing is kept:** no copy, no face print, no answer and no line in a log. The copies never touch the disk.
