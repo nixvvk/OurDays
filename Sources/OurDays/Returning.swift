@@ -92,11 +92,11 @@ extension Wizard {
     var newVideos: Int { videos?.ready.count ?? 0 }
     /// Only when this is known for all files that were asked for.
     var nothingNew: Bool {
-        returning && stage == .preview && !history.unfinished && !scanningPets && newPhotos.isEmpty && newVideos == 0
+        returning && stage == .preview && !history.unfinished && !scanningPets && newPhotos.isEmpty && newVideos == 0 && (search?.sends ?? 0) == 0
     }
 
     var newTitle: String {
-        let photos = newPhotos.count, clips = newVideos
+        let photos = newPhotos.count + (search?.sends ?? 0), clips = newVideos
         if history.unfinished { return previewText("The last import goes on.", "Останній імпорт триває.") }
         if photos + clips == 0 { return previewText("Nothing new.", "Нічого нового.") }
         let photoText = previewText(photos == 1 ? "1 new photo" : "\(photos.formatted()) new photos", "Нові фото: \(photos.formatted())")

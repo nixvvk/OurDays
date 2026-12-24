@@ -23,6 +23,9 @@ struct FamilySearch: Equatable {
 
     var isOn: Bool { state != .off && state != .learning }
 
+    /// How many photos the button sends besides those with names.
+    var sends: Int { isOn ? progress.family + chosen.count : 0 }
+
     static let learningText = previewText("Later the album can look for your family in photos without names. It needs more photos with names first.",
                                           "Згодом альбом зможе шукати вашу родину на фото без імен. Спершу йому потрібно більше фото з іменами.")
 
