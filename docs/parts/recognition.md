@@ -3,7 +3,7 @@ title: People recognition worker
 summary: What the optional face-recognition worker reads, stores and never sends out, which commands and models it needs, how its suggestions reach the admin page, and how it is evaluated.
 type: part
 audience: [family, developer, agent]
-sources: [album/recognition/README.md, album/setup_readers.py, album/readers.py, album/hosting/people_live.py, album/hosting/people_worker.py, album/hosting/people_generation.py, album/hosting/people_input.py, album/hosting/auto_name.py, album/hosting/face_audit.py, album/hosting/library_names.py, album/recognition/library_exam.py, album/hosting/other_faces.py, album/hosting/forget.py, album/hosting/forget_history.py, album/recognition/opencv.py, album/recognition/video_tracks.py, album/recognition/video_match.py, album/recognition/service_child.py, album/hosting/video_people.py, album/hosting/video_checks.py, album/hosting/video_matching.py, album/test_video_people.py, album/recognition/test_video_tracks.py, album/recognition/models.py, album/recognition/build_index.py, album/recognition/indexer.py, album/recognition/matcher.py, album/recognition/incremental.py, album/recognition/sources.py, album/recognition/named.py, album/recognition/questions.py, album/recognition/guided.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/checks.py, album/recognition/prepare_checks.py, album/recognition/nearcopy.py, album/recognition/evaluation.py, album/recognition/benchmark.py, album/recognition/trial.py, album/recognition/parity.py, album/recognition/standin.py, album/recognition/rebuild_check.py, album/hosting/shared_edits.py, album/hosting/recognition_results.py, album/recognition/calibration.py, album/recognition/pins.py, album/recognition/recurring.py, album/recognition/turns.py]
+sources: [album/recognition/README.md, album/setup_readers.py, album/readers.py, album/hosting/people_live.py, album/hosting/people_worker.py, album/hosting/people_generation.py, album/hosting/people_input.py, album/hosting/auto_name.py, album/hosting/face_audit.py, album/hosting/library_names.py, album/recognition/library_exam.py, album/hosting/other_faces.py, album/hosting/forget.py, album/hosting/forget_history.py, album/recognition/opencv.py, album/recognition/video_tracks.py, album/recognition/video_match.py, album/recognition/service_child.py, album/hosting/video_people.py, album/hosting/video_checks.py, album/hosting/video_matching.py, album/test_video_people.py, album/recognition/test_video_tracks.py, album/recognition/models.py, album/recognition/build_index.py, album/recognition/indexer.py, album/recognition/matcher.py, album/recognition/incremental.py, album/recognition/sources.py, album/recognition/named.py, album/recognition/questions.py, album/recognition/guided.py, album/recognition/plan.py, album/recognition/read.py, album/recognition/checks.py, album/recognition/prepare_checks.py, album/recognition/nearcopy.py, album/recognition/evaluation.py, album/recognition/benchmark.py, album/recognition/trial.py, album/recognition/parity.py, album/recognition/standin.py, album/recognition/rebuild_check.py, album/hosting/shared_edits.py, album/hosting/recognition_results.py, album/recognition/calibration.py, album/recognition/pins.py, album/recognition/recurring.py, album/recognition/turns.py, album/recognition/look.py, album/hosting/people_look.py]
 verified: bdb664e
 ---
 
@@ -86,6 +86,7 @@ Run from the `album/` folder in the worker's Python environment.
 | `python -m recognition.plan --faces F --input IN.json --output OUT.json` | Development tool. Plans cards offline from readings. Writes a file atomically. |
 | `python -m recognition.standin figures.json result.json` | Runs the planner on drawn demo figures with made-up vectors. Needs no photos and no models. |
 | `python -m recognition.rebuild_check` | Self-check of the storage path of the two worker commands, with made-up data. |
+| `python -m recognition.look --models DIR --examples FOLDER [--wanted NAME] [--keep-out NAME] [--need 2] [--month 2024-05 [--guess]] PICTURE…` | For a measurement. Prints `family`, `unsure`, `no` or `refused` for each picture. `FOLDER` holds one folder for each person with one JPEG for each occasion. Without a picture it reads one path from each line of the input. |
 
 To reuse unchanged rankings, add `--links CACHE` to the planner command. Use a separate private file, for example `python -m recognition.plan --faces F --input IN.json --output OUT.json --links CACHE`.
 
@@ -121,6 +122,25 @@ A face that an administrator put aside as no family member is never a candidate.
 
 Forgetting a person clears their tracks and unlabelled tracks that could belong to them, retains other confirmed examples and blocks a late worker result. Forgetting one person preserves read receipts so the same copy cannot immediately teach that face again. Forgetting everyone clears those receipts and lets the worker read eligible videos again.
 
+### Photos without names
+
+An import app will be able to ask whether a photo without names shows the family, before it sends the photo (issue #629). So far there is only the reader. No route and no app uses it.
+
+`hosting/people_look.py` starts `recognition.look` and gives it the examples and up to eight JPEG copies through a pipe. The worker answers one word for each and ends. The copies stay in memory: no file, no face print and no log line about them.
+
+| Answer | When |
+|---|---|
+| `family` | A sure name for enough people that this import is for: the fixed limits (0.68, and 0.10 before everybody else), a clear face, three occasions that agree, and for a child examples from about the same age. |
+| `unsure` | A face close to somebody (0.40), too small or blurred, a child of another age, one person where two are needed, or perhaps somebody to keep out. |
+| `no` | No face, only faces far from everybody, or somebody to keep out. For that the similarity is enough, whatever the age or the quality. |
+| `refused` | No JPEG, a broken one, more than 1600 pixels on the long side or more than 2 MB. The size is read from the header before the picture is opened. |
+
+- **Who can be found:** somebody with names from at least 10 occasions. The number is a starting value. The exam on library names does not count here, because `family` gives no name: the photo is only sent, and every check follows.
+- **Dates:** when the date is a guess or missing, all ages of a child count, because a person confirms the date later. Somebody without a birthday could be a child, so a photo with a real date needs examples from within one year of it.
+- **Memory:** the detector keeps memory for every picture. So a worker ends after eight, and each picture gets one of six outer sizes. With the real models and drawn pictures without faces a worker took 390 MB on a Mac.
+
+`Fixtures/FamilyLook.json` holds the cases.
+
 ### Modules
 
 | Module | Purpose |
@@ -134,6 +154,7 @@ Forgetting a person clears their tracks and unlabelled tracks that could belong 
 | `guided` | `guided_round`, `setup_round`: the short rounds of Quick setup. |
 | `plan` | `plan`, `execute`, `groups`: deterministic planner. |
 | `video_match` | `suggest`: who a face in a video could be, from confirmed faces of photos and videos together, by the numbers of the rule for photos. `candidates`: the videos for the check of one person, by the rule of `hosting/video_checks.py`, where photos do not count. |
+| `look` | `judge`: one word for a photo without names. `picture`: opens a copy from memory, after a look at its size. |
 | `incremental` | `Links` caches rankings by model, rule version, face features, event and year. |
 | `checks` | `screen`, `draw`: the blinded verification sample. |
 | `nearcopy`, `evaluation`, `benchmark`, `trial`, `parity` | Offline measurement. See "How it is evaluated". |
@@ -204,5 +225,6 @@ Nothing here proves the service is accurate. Counts measure workload. The tools 
 
 - `album/recognition/test_*.py`: `test_matcher`, `test_indexer`, `test_opencv`, `test_models`, `test_sources`, `test_named`, `test_plan`, `test_checks`, `test_nearcopy`, `test_evaluation`, `test_parity`, `test_trial`, `test_read`, `test_standin`, `test_interface2`, `test_old_index`. They use made-up vectors and need no model files.
 - `album/test_admin_people.py`, class `PeopleReviewTests` (and `album/test_admin_naming.py` for `FaceAuditTests`, `PersonalNamingTests`, `RecurringFacesTests`): confirm, undo, reject, rounds, checks, birth dates, saved face positions.
+- `album/recognition/test_look.py` and `album/test_people_look.py`: photos without names. The shared cases, the limits for a picture, and that the worker writes no file.
 
 Run: `python -B -m unittest discover -s recognition -t .` from `album/` (see the [recognition guide](../../album/recognition/README.md)).

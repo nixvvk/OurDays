@@ -27,10 +27,11 @@ def watch_parent():
 
 
 if __name__ == '__main__':
-    watch_parent()
     task = sys.argv.pop(1)
-    if task not in ('read', 'plan', 'video_tracks', 'video_match'):
+    if task not in ('read', 'plan', 'video_tracks', 'video_match', 'look'):
         raise SystemExit(2)
+    if task != 'look':  # it reads its pictures from stdin, and ends when they do
+        watch_parent()
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     if task == 'read':
         sys.argv.append('--partial')
