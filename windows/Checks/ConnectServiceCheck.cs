@@ -63,16 +63,22 @@ static class ConnectServiceCheck
                 return 0;
             }
 
-            if (command is "send" or "leave" or "goon")
+            if (command is "send" or "send-locked" or "leave" or "goon")
             {
                 var (client, dest) = await plain.OpenConnected(address, keys);
                 bool owns = !ReferenceEquals(client, plain);
+                FileStream? lockedOther = null;
                 try
                 {
+                    int pick = int.Parse(extra);
+                    if (command == "send-locked" && OperatingSystem.IsWindows())
+                    {
+                        string otherFile = Path.Combine(picturesDir, pick == 0 ? "sample-1.png" : "sample-0.png");
+                        lockedOther = new FileStream(otherFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                    }
                     var library = Library.Scan(picturesDir, false);
                     var review = new Selection(library, dest);
                     var member = dest.Info.Members.First(m => !m.IsPet);
-                    int pick = int.Parse(extra);
                     var day = new DateOnly(2025, 2, 1 + pick);
                     string dayText = LocalDay.Format(day);
                     var target = library.Photos.Single(p => p.Relative == $"sample-{pick}.png");
@@ -101,6 +107,7 @@ static class ConnectServiceCheck
                         start: startText,
                         media: MediaChoice.Photos,
                         sourceKey: srcKey,
+                        photosLeftOut: library.HasUnreadableParts,
                         member: client.ConnectedMember,
                         source: library.Source,
                         libraryId: libId,
@@ -135,6 +142,7 @@ static class ConnectServiceCheck
                 }
                 finally
                 {
+                    lockedOther?.Dispose();
                     if (owns) client.Dispose();
                 }
                 return 0;

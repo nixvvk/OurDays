@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -66,7 +67,8 @@ static class LibraryDaysChecks
         await CheckFetchLibrariesValidation();
         await CheckReportDeliveryAndRetention(parentRoot);
         await CheckSealedRunHandoffReport(parentRoot);
-        Console.WriteLine("Windows library days: GET/POST /api/import/history validation, 401/403 retention, drop rules, sidecar isolation and sealed handoff passed.");
+        CheckUnreadableScanHoldsDay(parentRoot);
+        Console.WriteLine("Windows library days: GET/POST /api/import/history validation, 401/403 retention, drop rules, sidecar isolation, sealed handoff and unreadable-scan holds passed.");
     }
 
     private static async Task CheckFetchLibrariesValidation()
@@ -396,6 +398,172 @@ static class LibraryDaysChecks
             store.FinishRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation, photosLeftOut: false, videosLeftOut: false);
             await client.DeliverReports(dest.Address, store.ReportsFor(dest.Address, AlbumId));
             Check(historyPosts.Count == 1, $"FinishRun after sealed report must not duplicate, got {historyPosts.Count}");
+        }
+    }
+
+    private static void RunIcacls(string arguments)
+    {
+        using var proc = Process.Start(new ProcessStartInfo("icacls.exe", arguments)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        }) ?? throw new InvalidOperationException("Failed to start icacls.exe");
+        proc.WaitForExit(15_000);
+        Check(proc.ExitCode == 0, $"icacls {arguments} failed with {proc.ExitCode}");
+    }
+
+    private static void CheckUnreadableScanHoldsDay(string parentRoot)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xD9];
+        const string today = "2026-12-15";
+        const string newest = "2026-12-10";
+        var utc = TimeZoneInfo.Utc;
+
+        // 1) Locked single photo file vs locked single video file: holds ONLY that kind's day and report flag;
+        //    intentionally skipped files (hidden, screenshot, no-EXIF photo) never hold the day.
+        {
+            string folder = Path.Combine(parentRoot, "unreadable-single-file");
+            Directory.CreateDirectory(folder);
+            string goodPhoto = Path.Combine(folder, "good.jpg");
+            string lockedPhoto = Path.Combine(folder, "locked.jpg");
+            string noDatePhoto = Path.Combine(folder, "nodate.png");
+            string screenshot = Path.Combine(folder, "Screenshot_2026.png");
+            string hiddenPhoto = Path.Combine(folder, "hidden.jpg");
+            string clipVideo = Path.Combine(folder, "clip.mov");
+            File.WriteAllBytes(goodPhoto, [.. jpeg, 1]);
+            File.WriteAllBytes(lockedPhoto, [.. jpeg, 2]);
+            File.WriteAllBytes(noDatePhoto, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+            File.WriteAllBytes(screenshot, [.. jpeg, 3]);
+            File.WriteAllBytes(hiddenPhoto, [.. jpeg, 4]);
+            File.SetAttributes(hiddenPhoto, FileAttributes.Hidden);
+            File.WriteAllBytes(clipVideo, VideoChecks.Clip(301, 20_000, 4.0, newest));
+
+            var store = new StateStore(Path.Combine(parentRoot, "unreadable-single-state"));
+            var reportsStore = store.ReportsFor(AddressUri, AlbumId);
+            string srcKey = LastImport.SourceKey("windows-folder", folder);
+            store.Save(new SavedAlbumState(2, Address, "windows-folder", folder, utc.Id,
+                [], [], [], null, new(), AlbumId: AlbumId, Generation: 3));
+
+            // Lock single photo: photo scan sees UnreadableFiles == 1, video scan sees 0.
+            using (new FileStream(lockedPhoto, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var pLib = Library.Scan(folder, takeout: false, videos: false);
+                var vLib = Library.Scan(folder, takeout: false, videos: true);
+                Check(pLib.UnreadableFiles == 1 && pLib.HasUnreadableParts, "locked photo must set HasUnreadableParts on photo scan");
+                Check(vLib.UnreadableFiles == 0 && !vLib.HasUnreadableParts, "locked photo must not affect video scan");
+
+                store.BeginRun(AddressUri, AlbumId, 3, LastImportRun.Create(
+                    today, newest, export: true, media: MediaChoice.Both, sourceKey: srcKey,
+                    photosLeftOut: pLib.HasUnreadableParts, videosLeftOut: vLib.HasUnreadableParts,
+                    member: "anna", source: "windows-folder", libraryId: "lib-single", members: ["anna"], minimum: 1), today, utc);
+                store.FinishRun(AddressUri, AlbumId, 3, photosLeftOut: false, videosLeftOut: false, videosCompleted: true);
+
+                var state = store.Load(AddressUri, AlbumId, 3)!;
+                Check(state.NextStart(srcKey, MediaChoice.Photos, today, utc) == null, "locked photo must hold local photo day");
+                Check(state.NextStart(srcKey, MediaChoice.Videos, today, utc) == new DateOnly(2026, 12, 10), "locked photo must not hold video day");
+                var report = reportsStore.Read().Single();
+                Check(!report.Photos && report.Videos, "locked photo report must have photos: false, videos: true");
+                reportsStore.Save([]);
+            }
+
+            // Lock single video: video scan sees UnreadableFiles == 1, photo scan sees 0 -> photo moves, video stays!
+            string folderV = Path.Combine(parentRoot, "unreadable-single-video");
+            Directory.CreateDirectory(folderV);
+            File.WriteAllBytes(Path.Combine(folderV, "good.jpg"), [.. jpeg, 5]);
+            string lockedVideo = Path.Combine(folderV, "locked.mov");
+            File.WriteAllBytes(lockedVideo, VideoChecks.Clip(302, 20_000, 4.0, newest));
+            var storeV = new StateStore(Path.Combine(parentRoot, "unreadable-video-state"));
+            var reportsV = storeV.ReportsFor(AddressUri, AlbumId);
+            string srcKeyV = LastImport.SourceKey("windows-folder", folderV);
+            storeV.Save(new SavedAlbumState(2, Address, "windows-folder", folderV, utc.Id,
+                [], [], [], null, new(), AlbumId: AlbumId, Generation: 3));
+
+            using (new FileStream(lockedVideo, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var pLib = Library.Scan(folderV, takeout: false, videos: false);
+                var vLib = Library.Scan(folderV, takeout: false, videos: true);
+                Check(!pLib.HasUnreadableParts && vLib.UnreadableFiles == 1 && vLib.HasUnreadableParts,
+                    "locked video must set HasUnreadableParts on video scan only");
+
+                storeV.BeginRun(AddressUri, AlbumId, 3, LastImportRun.Create(
+                    today, newest, export: true, media: MediaChoice.Both, sourceKey: srcKeyV,
+                    photosLeftOut: pLib.HasUnreadableParts, videosLeftOut: vLib.HasUnreadableParts,
+                    member: "anna", source: "windows-folder", libraryId: "lib-v", members: ["anna"], minimum: 1), today, utc);
+                storeV.FinishRun(AddressUri, AlbumId, 3, photosLeftOut: false, videosLeftOut: false, videosCompleted: true);
+
+                var state = storeV.Load(AddressUri, AlbumId, 3)!;
+                Check(state.NextStart(srcKeyV, MediaChoice.Photos, today, utc) == new DateOnly(2026, 12, 10), "locked video must not hold photo day");
+                Check(state.NextStart(srcKeyV, MediaChoice.Videos, today, utc) == null, "locked video must hold local video day");
+                var report = reportsV.Read().Single();
+                Check(report.Photos && !report.Videos, "locked video report must have photos: true, videos: false");
+                reportsV.Save([]);
+            }
+
+            // Unlocked complete scan on folder (still containing hidden file, screenshot, and no-date photo): moves photo day!
+            var completeP = Library.Scan(folder, takeout: false, videos: false);
+            var completeV = Library.Scan(folder, takeout: false, videos: true);
+            Check(!completeP.HasUnreadableParts && !completeV.HasUnreadableParts,
+                "hidden file, screenshot and no-date photo must not count as unreadable");
+            store.BeginRun(AddressUri, AlbumId, 3, LastImportRun.Create(
+                today, newest, export: true, media: MediaChoice.Both, sourceKey: srcKey,
+                photosLeftOut: completeP.HasUnreadableParts, videosLeftOut: completeV.HasUnreadableParts,
+                member: "anna", source: "windows-folder", libraryId: "lib-single", members: ["anna"], minimum: 1), today, utc);
+            store.FinishRun(AddressUri, AlbumId, 3, photosLeftOut: false, videosLeftOut: false, videosCompleted: true);
+            Check(store.Load(AddressUri, AlbumId, 3)!.NextStart(srcKey, MediaChoice.Photos, today, utc) == new DateOnly(2026, 12, 10),
+                "complete scan after unlock must move photo day");
+            Check(reportsStore.Read().Single() is { Photos: true, Videos: true },
+                "complete scan report must have photos: true, videos: true");
+        }
+
+        // 2) Locked subfolder (ACL deny list-directory): holds local day & report; restoring ACL moves it on next scan.
+        {
+            string folder = Path.Combine(parentRoot, "unreadable-subfolder");
+            string lockedSub = Path.Combine(folder, "private-sub");
+            Directory.CreateDirectory(lockedSub);
+            File.WriteAllBytes(Path.Combine(folder, "top.jpg"), [.. jpeg, 9]);
+            File.WriteAllBytes(Path.Combine(lockedSub, "inside.jpg"), [.. jpeg, 10]);
+
+            var store = new StateStore(Path.Combine(parentRoot, "unreadable-sub-state"));
+            var reportsStore = store.ReportsFor(AddressUri, AlbumId);
+            string srcKey = LastImport.SourceKey("windows-folder", folder);
+            store.Save(new SavedAlbumState(2, Address, "windows-folder", folder, utc.Id,
+                [], [], [], null, new(), AlbumId: AlbumId, Generation: 3));
+
+            RunIcacls($"\"{lockedSub}\" /deny *S-1-1-0:(RD) /Q");
+            try
+            {
+                var pLib = Library.Scan(folder, takeout: false, videos: false);
+                Check(pLib.UnreadableFolders == 1 && pLib.HasUnreadableParts,
+                    $"locked subfolder must set UnreadableFolders=1, got {pLib.UnreadableFolders}");
+                store.BeginRun(AddressUri, AlbumId, 3, LastImportRun.Create(
+                    today, newest, export: true, media: MediaChoice.Photos, sourceKey: srcKey,
+                    photosLeftOut: pLib.HasUnreadableParts,
+                    member: "anna", source: "windows-folder", libraryId: "lib-sub", members: ["anna"], minimum: 1), today, utc);
+                store.FinishRun(AddressUri, AlbumId, 3, photosLeftOut: false, videosLeftOut: false);
+
+                Check(store.Load(AddressUri, AlbumId, 3)!.NextStart(srcKey, MediaChoice.Photos, today, utc) == null,
+                    "locked subfolder must hold local photo day");
+                Check(!reportsStore.Read().Single().Photos, "locked subfolder report must have photos: false");
+                reportsStore.Save([]);
+            }
+            finally
+            {
+                RunIcacls($"\"{lockedSub}\" /remove:d *S-1-1-0 /Q");
+            }
+
+            var complete = Library.Scan(folder, takeout: false, videos: false);
+            Check(!complete.HasUnreadableParts && complete.Photos.Count == 2, "restored subfolder scan must be complete");
+            store.BeginRun(AddressUri, AlbumId, 3, LastImportRun.Create(
+                today, newest, export: true, media: MediaChoice.Photos, sourceKey: srcKey,
+                photosLeftOut: complete.HasUnreadableParts,
+                member: "anna", source: "windows-folder", libraryId: "lib-sub", members: ["anna"], minimum: 1), today, utc);
+            store.FinishRun(AddressUri, AlbumId, 3, photosLeftOut: false, videosLeftOut: false);
+            Check(store.Load(AddressUri, AlbumId, 3)!.NextStart(srcKey, MediaChoice.Photos, today, utc) == new DateOnly(2026, 12, 10),
+                "complete scan after subfolder unlock must move photo day");
+            Check(reportsStore.Read().Single().Photos, "complete scan after subfolder unlock must report photos: true");
         }
     }
 }

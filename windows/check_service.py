@@ -512,6 +512,16 @@ def run_connect(base):
             out = step(album, keys_pc2, 'send', 3)
             assert out == 'sent 0 1 0 0', out
             assert any(c['encrypted'] and c['method'] == 'POST' and c['path'] == '/api/import/history' and c['status'] == 200 for c in album.calls), album.calls
+
+            # Locked file during scan holds the album day at 2025-02-04 even though sample-4 (2025-02-05) arrives cleanly;
+            # a later complete scan moves the album day to 2025-02-05.
+            out = step(album, keys_pc2, 'send-locked', 4)
+            assert out == 'sent 1 0 0 0', out
+            assert libraries()[0]['photos'] == {'from': None, 'to': '2025-02-04'}, f'locked scan moved album day: {libraries()}'
+            out = step(album, keys_pc2, 'send', 4)
+            assert out == 'sent 0 1 0 0', out
+            assert libraries()[0]['photos'] == {'from': None, 'to': '2025-02-05'}, f'complete scan did not move album day: {libraries()}'
+
             assert all(not p['libraries'] for m, p in album.people().items() if m != member), 'other person got days'
             assert step(album, keys_other, 'libraries') == 'libraries 0'
 
