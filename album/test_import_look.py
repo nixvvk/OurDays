@@ -58,7 +58,9 @@ class LookTests(test_import_connect.KeyTests):
         with contextlib.closing(connection):
             connection.request('POST', ROUTE, data, headers)
             answer = connection.getresponse()
-            return answer.status, json.loads(answer.read()), answer.headers['Retry-After']
+            body, wait = json.loads(answer.read()), answer.headers['Retry-After']
+            self.assertEqual(str(body.get('wait')), str(wait))
+            return answer.status, body, wait
 
     def test_a_question_and_what_it_leaves_behind(self):
         server, key = self.ready()
