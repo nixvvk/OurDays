@@ -119,7 +119,7 @@ struct SourceLibrary: Sendable {
     func verify(selection: [Shot], people: [Person], policy: Policy, history: History,
                 positionsFor album: AlbumInfo? = nil, linked: LinkedPositionReview? = nil)
         throws -> [String: [String: PeopleIndex.Region]] {
-        guard selection.allSatisfy({ policy.permitsSource($0) && policy.includesDate($0.date) }) else { throw ImportProblem.changed }
+        guard selection.allSatisfy({ policy.permitsSource($0) && (policy.includesDate($0.date) || policy.isFound($0)) }) else { throw ImportProblem.changed }
         var requests = [String: Set<String>]()
         if let album {
             let included = policy.included

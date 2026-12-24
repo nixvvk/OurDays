@@ -187,12 +187,20 @@ public struct Policy: Codable, Sendable, Equatable {
     public var minimum = 1
     // Empty Include in a normal library still means nothing was selected.
     public var includeUnlabelled: Bool?
+    /// Photos without names that go to the album in this import: it found the family on them, or the person chose them (FamilyLook.swift).
+    /// They may be older than the chosen days.
+    public var found: Set<String>?
     // Snapshot for rechecking a preview. Transfer also verifies the live album.
     public var albumEnforcesMinimum: Bool?
     public var allowsRecognition: Bool {
         includeUnlabelled == true && (minimum == 1 || (minimum == 2 && albumEnforcesMinimum == true))
     }
+    public func isFound(_ shot: Shot) -> Bool {
+        found?.contains(shot.id) == true && shot.nameless && selectedCards(in: shot).isEmpty && !hasPet(shot)
+            && (minimum == 1 || minimum == 2 && albumEnforcesMinimum == true)
+    }
     public func recognizeOnAlbum(_ shot: Shot) -> Bool {
+        if isFound(shot) { return true }
         guard allowsRecognition else { return false }
         return namelessInDays(shot) || shot.fileSource && shot.cards.isEmpty && shot.petCards.isEmpty && !hasPet(shot)
     }
@@ -273,7 +281,7 @@ public struct Policy: Codable, Sendable, Equatable {
         let count = matches.count + (hasPet(shot) ? 1 : 0)
         let alone = restricted && count == 1
         guard alone || count >= max(1, minimum) || recognizeOnAlbum(shot) else { return .noMatch }
-        if !includesDate(shot.date) { return .skip }
+        if !includesDate(shot.date) && !isFound(shot) { return .skip }
         if shot.rejected || shot.skippedAlbum || shot.screenshot || !permitsSource(shot)
             || (favoritesOnly && !shot.favorite) { return .skip }
         if shot.needsReview { return .hold }
