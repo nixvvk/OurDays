@@ -292,3 +292,8 @@ Docker does not open the port for the apps. Add its line to compose.yaml and sta
 The album cannot open its port for the apps. Another program may use it	Альбом не може відкрити порт для застосунків. Можливо, його займає інша програма
 The album cannot make or read its certificate for the apps. Check the free space and the album folder	Альбом не може створити або прочитати свій сертифікат для застосунків. Перевірте вільне місце й теку альбому
 This person is not in the album’s list	Цієї людини немає у списку альбому
+Grouping would split a series across events	Перегрупування розділило б серію між подіями
+A cover choice changed after grouping, so this change cannot be undone.	Після групування змінився вибір обкладинки, тому цю зміну не можна скасувати.
+A series choice changed after grouping, so this change cannot be undone.	Після групування змінилося рішення щодо серії, тому цю зміну не можна скасувати.
+A similar-photo review changed after grouping, so this change cannot be undone.	Після групування змінився розбір схожих фото, тому цю зміну не можна скасувати.
+A photo stack changed after grouping, so this change cannot be undone.	Після групування змінилася стопка фото, тому цю зміну не можна скасувати.
