@@ -5,6 +5,11 @@ import json
 import re
 import secrets
 
+if __package__:
+    from . import home_refs
+else:
+    import home_refs
+
 MAX_AWAY_KM = 2000
 
 
@@ -206,15 +211,17 @@ def _offer_kept_trips(review, groups, photos, standing, group, hidden, located, 
     return offers
 
 
-def regroup(db, uploads, group, homes, hidden, choices=None):
+def regroup(db, uploads, group, homes, hidden, choices=None, *, include_referenced_home=False):
     if __package__:
         from .uploads import whereabouts, NO_LOCATION, trip_evidence, located, home_on, distance, family
     else:
         from uploads import whereabouts, NO_LOCATION, trip_evidence, located, home_on, distance, family
     locked, fixed = protected(db), manual(db)
+    allow_ref_home = bool(include_referenced_home and group['weeklyHomeGroups'] and homes)
     original, photos, owner, taken = {}, {}, {}, set()
     retained, conflicts, kept = {}, [], []
     reserved, fixed_short, confirmed = set(), [], set()
+    ref_eligible, short_kept = set(), []
     standing = {}
     # Saved edits overlay the stored events: a removed event is gone, and a new title is only for display.
     overlay = {i:json.loads(raw) for i,raw in db.execute('SELECT id,payload FROM edits')}
@@ -282,22 +289,78 @@ def regroup(db, uploads, group, homes, hidden, choices=None):
                 or any(not p['id'].startswith('upload-') for p in e['photos'])):
             reserve(e,key,raw)
             continue
-        if (key in locked or key in fixed or e.get('titleSource')!='auto'
-                or any(e.get(k) for k in ('notes','absorbed','manualGroup','hiddenPhotos','datePrecision'))
-                or any(p.get('onTrip') or p.get('groupChoice') is True or p['id'] in hidden for p in e['photos'])):
-            # Never move the frames of an edited or referenced event. Only its kind may follow its locations.
-            type_only(key,e,raw)
-            reserve(e,key,raw)
-            standing[key] = (raw,e)
+        person_edited = (key in fixed or e.get('titleSource') != 'auto'
+                         or any(e.get(k) for k in ('notes', 'absorbed', 'manualGroup', 'hiddenPhotos', 'datePrecision'))
+                         or any(p.get('onTrip') or p.get('groupChoice') is True or p['id'] in hidden for p in e['photos']))
+        ref_only = (key in locked) and not person_edited
+        if person_edited or (ref_only and not (allow_ref_home and e.get('kind') == 'day')):
+            # Never move the frames of an edited or ineligible referenced event. Only its kind may follow its locations.
+            type_only(key, e, raw)
+            reserve(e, key, raw)
+            standing[key] = (raw, e)
+            if allow_ref_home and person_edited and e.get('kind') == 'day' and not key.startswith('uploaded-event-week-'):
+                shown = [p for p in e['photos'] if p['id'] not in hidden and p['id'] not in e.get('hiddenPhotos', ())]
+                sure = [w for w in (whereabouts(p, homes, group['awayKm']) for p in shown) if w]
+                if sure and all(w == 'home' for w in sure):
+                    short_kept.append(dict(id=key, title=overlay.get(key, {}).get('title') or e.get('title', ''),
+                                           start=e.get('start', ''), end=e.get('end', ''), reason='edited'))
             continue
+        if ref_only:
+            shown = [p for p in e['photos'] if p['id'] not in hidden and p['id'] not in e.get('hiddenPhotos', ())]
+            places = [whereabouts(p, homes, group['awayKm']) for p in shown]
+            sure = [w for w in places if w]
+            if sure and all(w == 'home' for w in sure):
+                ref_eligible.add(key)
+            else:
+                type_only(key, e, raw)
+                reserve(e, key, raw)
+                standing[key] = (raw, e)
+                if (not sure and not any(located(p) for p in shown) and not key.startswith('uploaded-event-week-')
+                        and any(home_on(p['date'], homes) for p in shown if p.get('date'))):
+                    short_kept.append(dict(id=key, title=overlay.get(key, {}).get('title') or e.get('title', ''),
+                                           start=e.get('start', ''), end=e.get('end', ''), reason='noLocation'))
+                continue
         original[key] = raw
         for p in e['photos']:
             photos[p['id']] = p
             owner[p['id']] = key
-    rules = (homes,group['awayKm'],group['bridgeKm'],group['weeklyHomeGroups'])
-    review,inferred = {},set()
-    groups = uploads.auto_groups(list(photos.values()),digest(sorted(photos)),rules=rules,
-        data=observations,review=review,choices=choices,inferred=inferred,reserved=reserved)
+    rules = (homes, group['awayKm'], group['bridgeKm'], group['weeklyHomeGroups'])
+    while True:
+        review, inferred = {}, set()
+        groups = uploads.auto_groups(list(photos.values()), digest(sorted(photos)), rules=rules,
+            data=observations, review=review, choices=choices, inferred=inferred, reserved=reserved)
+        if not ref_eligible:
+            break
+        pending_ids = {r['photo'] for r in review.get('pending', ())} | {r['photo'] for r in review.get('short', ())}
+        photo_to_dest, photo_kind = {}, {}
+        for idx, g in enumerate(groups):
+            for short_id in g['photoIds']:
+                pid = 'upload-' + short_id
+                photo_to_dest[pid] = idx
+                photo_kind[pid] = g.get('kind')
+        rejected = []
+        for key in sorted(ref_eligible):
+            e = json.loads(original[key])
+            pids = [p['id'] for p in e['photos']]
+            if home_refs.would_cut(db, key, photo_to_dest):
+                rejected.append((key, 'splitStack'))
+            elif any(pid in pending_ids or photo_kind.get(pid) != 'day' for pid in pids):
+                rejected.append((key, ''))
+        if not rejected:
+            break
+        for key, why in rejected:
+            ref_eligible.remove(key)
+            raw = original.pop(key)
+            e = json.loads(raw)
+            for p in e['photos']:
+                photos.pop(p['id'], None)
+                owner.pop(p['id'], None)
+            type_only(key, e, raw)
+            reserve(e, key, raw)
+            standing[key] = (raw, e)
+            if why and not key.startswith('uploaded-event-week-'):
+                short_kept.append(dict(id=key, title=overlay.get(key, {}).get('title') or e.get('title', ''),
+                                       start=e.get('start', ''), end=e.get('end', ''), reason=why))
     used = review.pop('used') | confirmed
     if set(choices) - used:
         raise Stale(set(choices) - used, 'a chosen photo is no longer an open trip question')
@@ -335,30 +398,40 @@ def regroup(db, uploads, group, homes, hidden, choices=None):
     review['short'].extend(fixed_short)
     result = {}
     moved = len(joined)
+    week_sources = set()
     for g in groups:
-        rows = sorted([photos['upload-'+i] for i in g['photoIds']],key=lambda p:(p['date'],p['id']))
+        rows = sorted([photos['upload-'+i] for i in g['photoIds']], key=lambda p: (p['date'], p['id']))
         origin = owner[rows[0]['id']]
         old = json.loads(original[origin])
-        same = len(rows)==len(old['photos']) and all(owner[p['id']]==origin for p in rows)
-        key = origin if same else g['id']
-        if not same and (not key or key in taken):
-            key = 'uploaded-event-'+digest(sorted(p['id'] for p in rows))[:32]
-        if key in result or (key in taken and key not in original) or key in locked:
+        same = len(rows) == len(old['photos']) and all(owner[p['id']] == origin for p in rows)
+        is_week = bool(g.get('id', '').startswith('uploaded-event-week-'))
+        promote_week = (allow_ref_home and same and is_week and not origin.startswith('uploaded-event-week-')
+                        and not (g['id'] in taken and g['id'] not in original))
+        key = g['id'] if promote_week else (origin if same else g['id'])
+        if not same and (not key or (key in taken and key not in original)):
+            key = 'uploaded-event-' + digest(sorted(p['id'] for p in rows))[:32]
+        if key in result or (key in taken and key not in original) or (key in locked and key not in original):
             raise FileExistsError('a regrouped event would replace a protected or existing event')
-        moved += sum(owner[p['id']]!=key and p['id'] not in hidden for p in rows)
-        short = g['kind']=='trip' and len(rows)==1 and not rows[0].get('onTrip')
-        same_payload = same and rows==sorted(old['photos'],key=lambda p:(p['date'],p['id']))
+        if is_week:
+            for p in rows:
+                src = owner[p['id']]
+                if not src.startswith('uploaded-event-week-') and json.loads(original[src]).get('kind') == 'day':
+                    week_sources.add(src)
+        moved += sum(owner[p['id']] != key and p['id'] not in hidden for p in rows)
+        short = g['kind'] == 'trip' and len(rows) == 1 and not rows[0].get('onTrip')
+        same_payload = same and key == origin and rows == sorted(old['photos'], key=lambda p: (p['date'], p['id']))
         named = {k: g[k] for k in ('titleUk', 'placeSource') if g.get(k)}
-        if (same_payload and bool(old.get('shortTrip'))==short and old.get('kind')==g['kind'] and old.get('title')==g['title']
-                and old.get('place')==g['place'] and all(old.get(k)==named.get(k) for k in ('titleUk','placeSource'))):
+        if (same_payload and bool(old.get('shortTrip')) == short and old.get('kind') == g['kind'] and old.get('title') == g['title']
+                and old.get('place') == g['place'] and all(old.get(k) == named.get(k) for k in ('titleUk', 'placeSource'))):
             result[key] = original[key]
             continue
         for p in rows:
             p['place'] = g['place']
             p['country'] = uploads.country(p) or uploads.country_from_place(g['place']) or NO_LOCATION
+        default_cover = next((p['id'] for p in rows if p.get('media') != 'video'), rows[0]['id'])
         result[key] = json.dumps(dict(id=key, title=g['title'], titleSource='auto', kind=g['kind'], place=g['place'],
             notes='', start=rows[0]['date'][:10], end=rows[-1]['date'][:10], photos=rows,
-            cover=old['cover'] if same else rows[0]['id'], hiddenPhotos=[],**({'shortTrip':True} if short else {}), **named))
+            cover=old['cover'] if same else default_cover, hiddenPhotos=[], **({'shortTrip': True} if short else {}), **named))
     if sorted('upload-'+i for g in groups for i in g['photoIds'])!=sorted(photos):
         raise FileExistsError('the regrouped events do not hold every photo exactly once')
     for key,(old,new) in retained.items():
@@ -383,9 +456,12 @@ def regroup(db, uploads, group, homes, hidden, choices=None):
     counts['kept'] = kept
     counts.update(review)
     for key in list(original):
-        if original[key]==result.get(key):
-            del original[key],result[key]
-    return counts,original,result
+        if original[key] == result.get(key):
+            del original[key], result[key]
+    counts['shortHomeJoined'] = sum(1 for src in week_sources if src in original) if allow_ref_home else 0
+    counts['shortHomeKept'] = short_kept
+    counts['restedCovers'] = home_refs.rested_covers(db, original, result) if allow_ref_home else 0
+    return counts, original, result
 
 
 class NotOpen(ValueError):
@@ -431,17 +507,26 @@ def change(admin, db, action, body, stamp, *, retry=3, still=None):
         # A short-trip confirmation leaves all manual edits and references untouched.
         markers = {i for i in safe if json.loads(before[i]).get('shortTrip') and
                    dict(json.loads(current[i]),shortTrip=True)==json.loads(before[i])}
-        added = set().union(*(joined_photos(before[i],current[i]) for i in safe)) if safe else set()
-        referenced = {i for raw, in db.execute('SELECT photos FROM series') for i in json.loads(raw)}
-        referenced |= {i for i, in db.execute('SELECT photo FROM event_cover_vote')}
-        for cover, alternate, members in db.execute('SELECT cover,alternate,members FROM photo_stacks'):
-            referenced |= {cover, alternate, *json.loads(members or '[]')}
-        if ({i:digest(raw) for i,raw in current.items()}!=after or (changed & manual(db))-markers-safe
-                or (changed & protected(db))-safe or added & {r if r.startswith('upload-') else 'upload-'+r for r in referenced}):
-            raise FileExistsError
+        if snapshot.get('refs') is not None:
+            if {i: digest(raw) for i, raw in current.items()} != after or (changed & manual(db)) - markers - safe:
+                home_refs.event_changed()
+            home_refs.restore(db, snapshot['refs'], before, after)
+        else:
+            added = set().union(*(joined_photos(before[i], current[i]) for i in safe)) if safe else set()
+            referenced = {i for raw, in db.execute('SELECT photos FROM series') for i in json.loads(raw)}
+            referenced |= {i for i, in db.execute('SELECT photo FROM event_cover_vote')}
+            for cover, alternate, members in db.execute('SELECT cover,alternate,members FROM photo_stacks'):
+                referenced |= {cover, alternate, *json.loads(members or '[]')}
+            if ({i: digest(raw) for i, raw in current.items()} != after or (changed & manual(db)) - markers - safe
+                    or (changed & protected(db)) - safe or added & {r if r.startswith('upload-') else 'upload-' + r for r in referenced}):
+                raise FileExistsError
         db.execute("DELETE FROM settings WHERE key LIKE 'grouping.%'")
-        db.executemany('INSERT INTO settings VALUES(?,?,?)',snapshot['settings'])
-        response = {'ok':True}
+        db.executemany('INSERT INTO settings VALUES(?,?,?)', snapshot['settings'])
+        if 'offerDone' in snapshot:
+            db.execute("DELETE FROM settings WHERE key='overview.shortHomeOfferDone'")
+            if snapshot['offerDone']:
+                db.execute('INSERT INTO settings VALUES(?,?,?)', snapshot['offerDone'])
+        response = {'ok': True}
         remove, write = after, before
         db.execute('DELETE FROM home_undo')
     else:
@@ -468,7 +553,8 @@ def change(admin, db, action, body, stamp, *, retry=3, still=None):
             skipped = set()
             while True:
                 try:
-                    counts, remove, write = regroup(db,uploads,new['grouping'],clean,admin.hidden_ids(),choices)
+                    counts, remove, write = regroup(db, uploads, new['grouping'], clean, admin.hidden_ids(), choices,
+                                                    include_referenced_home=(action in ('preview', 'apply')))
                     break
                 except Stale as e:
                     gone = e.ids & choices.keys()
@@ -534,13 +620,20 @@ def change(admin, db, action, body, stamp, *, retry=3, still=None):
         if action!='place' and ticket!=body.get('ticket'):
             raise FileExistsError
         token = secrets.token_urlsafe(24)
+        refs_undo = home_refs.move(db, remove, write, stacks_follow_fn=getattr(uploads, 'stacks_follow', None)) if action == 'apply' else None
+        payload = dict(before=remove, after={i: digest(v) for i, v in write.items()}, settings=prior)
+        if refs_undo is not None:
+            payload['refs'] = refs_undo
+        rows_to_save = [('grouping.' + key, json.dumps(value), stamp) for key, value in
+                        dict(new['grouping'], homes=clean, custom=new).items()]
+        if action == 'apply' and counts.get('shortHomeJoined', 0) > 0:
+            prior_offer = db.execute("SELECT * FROM settings WHERE key='overview.shortHomeOfferDone'").fetchone()
+            payload['offerDone'] = list(prior_offer) if prior_offer else None
+            rows_to_save.append(('overview.shortHomeOfferDone', 'true', stamp))
         db.execute('DELETE FROM home_undo')
-        db.execute('INSERT INTO home_undo VALUES(?,?)',(token,json.dumps(dict(before=remove,
-            after={i:digest(v) for i,v in write.items()},settings=prior))))
-        db.executemany('INSERT OR REPLACE INTO settings VALUES(?,?,?)',
-            [('grouping.'+key,json.dumps(value),stamp) for key,value in
-             dict(new['grouping'],homes=clean,custom=new).items()])
-        response = dict(counts,undo=token)
+        db.execute('INSERT INTO home_undo VALUES(?,?)', (token, json.dumps(payload)))
+        db.executemany('INSERT OR REPLACE INTO settings VALUES(?,?,?)', rows_to_save)
+        response = dict(counts, undo=token)
     db.executemany('DELETE FROM upload_events WHERE id=?',[(key,) for key in remove])
     db.executemany('INSERT INTO upload_events VALUES(?,?)',write.items())
     db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
