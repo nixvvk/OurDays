@@ -9,7 +9,7 @@ verified: 5413db4f
 
 # Preview 6 plan: import contract for people of the album
 
-**Planned.** Built so far: the encrypted port of section 1 and the codes of section 5, without `people` in `info`. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
+**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2 and the codes and computers of section 5, without `people` in `info`. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
 
 An administrator makes a code for Anna. She enters it once in the import app. From then on this computer sends for Anna, and the album keeps up to which day her library is complete. On a new computer the app goes on from there.
 
@@ -79,6 +79,7 @@ The person types only the code. It is too short to hold a fingerprint, so both s
 - A code that was used with another key, has expired, was replaced or never existed, and a proof for another certificate, all get one and the same answer: `403` with `"code": "code"`.
 - After five wrong codes the album takes none for 15 minutes: `429`. This counts for the whole album, not for each caller.
 - Another `albumId` or `generation`: `409`. The app reads `info` again.
+- Over plain HTTP an album with an encrypted port answers `403` with `"code": "encrypted"`.
 
 ## 3. Send with a key
 
@@ -172,7 +173,7 @@ New tables in the album's database, so photos and days go back together in a res
 
 - **After a restore** all codes are gone and all connections wait for an administrator. Otherwise a computer that was disconnected after the backup would be connected again.
 - **A member who is removed** from the album's list loses connections, codes and days. If the person is added again, the next import starts from the beginning. When two members are merged, everything goes to the one who stays.
-- **The certificate and its key are not in a backup.** A backup is restored only into an empty folder, so a restored album makes new ones, also on the same computer, and each app needs a new code.
+- **The certificate and its key are not in a backup.** A backup is restored only into an empty folder, so a restored album makes new ones, also on the same computer, and each app needs a new code. The connections made for the old certificate are then removed. Only an album with HTTPS of its own keeps them, and they wait for an administrator.
 - The app keeps the key and the album's fingerprint in the Mac Keychain, or protected for the Windows user. It never writes it into its history file or a log.
 
 ## 7. Old and new together
@@ -213,7 +214,7 @@ A second file, `Fixtures/ImportConnect.json`, holds invented codes, keys and fin
 The trial and its limits are in [issue 630](https://github.com/nixvvk/OurDays/issues/630). A Mac app with our `Info.plist` and .NET on Windows both take a pinned certificate at a home address and refuse another one. Both make the same `secret`, in about 0.1 seconds.
 
 - macOS refuses a pinned certificate at a normal domain name. That does not matter here: at home the apps take only an IPv4 address without `https`, and the app uses the same address for the encrypted port.
-- The proofs of section 2 are a design. Only the PBKDF2 step was run.
+- The album makes the proofs of section 2, and OpenSSL gives the same values for the shared table. No app has made them yet.
 
 ## What this does not protect
 

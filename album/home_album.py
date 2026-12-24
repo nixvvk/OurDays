@@ -130,6 +130,11 @@ def home_handler(base, client_check=home_address):
                 self.reply(403, {'error': 'Start with --proxy-url https://photos.example.org for a proxy on this computer, or run album-service.py update --proxy-url with your HTTPS address'})
                 return False
             return super().allowed()
+
+        def upload_request(self, path):
+            if path == '/api/import/connect' and hasattr(self.server, 'apps'):
+                return self.server.apps.connect(self)
+            return super().upload_request(path)
     return Home
 
 

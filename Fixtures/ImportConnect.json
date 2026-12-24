@@ -1,0 +1,59 @@
+{
+  "about": "Invented values for POST /api/import/connect (docs/plans/preview-6-people-contract.md, section 2). The album and both import apps read this table. fingerprint: what the app saw. An empty one: the album itself answers over HTTPS or on this computer.",
+  "cases": [
+    {
+      "id": "encrypted port",
+      "code": "123456789012",
+      "albumId": "0123456789abcdef0123456789abcdef",
+      "fingerprint": "43a6c6a699b894264a75b91482de8f15e180c8308b3a2e0e97c1a0b801f328f3",
+      "key": "aW52ZW50ZWQga2V5IG9uZS4uLi4uLi4uLi4uLi4uLi4",
+      "keyHash": "4cbbd898341ae9498a0650b94594188d3f64ca395053ab78a1f26c8dee3172f4",
+      "secret": "287fe47956268a5120db4b478653a9a387bea250dadf8e7f4ba3aa4f94bce084",
+      "appProof": "43cd80836b20613d382c75f9a0011fcc55b77d6686c816f1f522b74a4edf92b6",
+      "connection": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "member": "anna",
+      "albumProof": "6f91bf51a46d41c00d393f6d16bae8236378dce217f4cfc42f4d66e5a3e8f81a"
+    },
+    {
+      "id": "leading zeros in the code",
+      "code": "000000000007",
+      "albumId": "0123456789abcdef0123456789abcdef",
+      "fingerprint": "43a6c6a699b894264a75b91482de8f15e180c8308b3a2e0e97c1a0b801f328f3",
+      "key": "aW52ZW50ZWQga2V5IHR3by4uLi4uLi4uLi4uLi4uLi4",
+      "keyHash": "125fcbbe0bab20c80c69655b26dce6156cf0bc5c47cbb4820d8c137d2299c416",
+      "secret": "56559783974cc30ed0f11e265bf2a48f382a2fc42ed44e506f42d6845e4dfb91",
+      "appProof": "df09028eb25c75e56c2dfd9456fa05012b462a4788ad708660018496eabf6ae7",
+      "connection": "00000000000000000000000000000001",
+      "member": "ben",
+      "albumProof": "f8b02ff51e9c0b22b725b95dd7af6092ea7c49af762b7bccb175c811defbac7b"
+    },
+    {
+      "id": "no encrypted port",
+      "code": "987654321098",
+      "albumId": "fedcba9876543210fedcba9876543210",
+      "fingerprint": "",
+      "key": "aW52ZW50ZWQga2V5IHRocmVlLi4uLi4uLi4uLi4uLi4",
+      "keyHash": "a4a923eb55656672933fd71f3f06aa1c8e28e2cef3a4b0794ee4996d339294e4",
+      "secret": "5ece8a2f5520279377be434d1a71345cea1ab41ad51554962ba31dd331ae2379",
+      "appProof": "5f38408c2adfff6129406cc8881213119bf45ab3a98abcc884418d7c9bf89e11",
+      "connection": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "member": "person-2",
+      "albumProof": "5897ca2c2021a802a6234707a1a391f506f0b5b5129be53f555e14064ee3a4f2"
+    },
+    {
+      "id": "a computer in between",
+      "code": "123456789012",
+      "albumId": "0123456789abcdef0123456789abcdef",
+      "fingerprint": "b6601db23fea2d74a81f1ca8d0412b4c37fec8faa8269de8e077e1184d6457a8",
+      "key": "aW52ZW50ZWQga2V5IG9uZS4uLi4uLi4uLi4uLi4uLi4",
+      "keyHash": "4cbbd898341ae9498a0650b94594188d3f64ca395053ab78a1f26c8dee3172f4",
+      "secret": "05c0ccba422c7f3ae56851f36f28031524ed5538c6f60deffffd9aa1cf555005",
+      "appProof": "8822bd582d19df77ca342dcdd2a4f66a57f7ac43f3724682a3ab8ddb32e7a12c",
+      "connection": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "member": "anna",
+      "albumProof": "fc9ab789dbd81c56678242f02d5f243102b6f0448a5d684ea330a7c5a6004f53",
+      "albumFingerprint": "43a6c6a699b894264a75b91482de8f15e180c8308b3a2e0e97c1a0b801f328f3",
+      "accepted": false
+    }
+  ]
+}
