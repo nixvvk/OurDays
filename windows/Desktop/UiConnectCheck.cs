@@ -116,11 +116,11 @@ internal static partial class UiSelfCheck
 
         // 1) Open code field, verify PC-name notice, test wrong code -> inline error shown.
         Click(window.OpenCodeLink);
+        await WaitUntil(() => window.CodeEntryPanel.Visibility == Visibility.Visible, "Code field opened");
         await FlushRenderAsync(window);
-        Check(window.CodeEntryPanel.Visibility == Visibility.Visible
-            && window.CodeNameNote.Text.Contains("FamilyPC", StringComparison.Ordinal)
+        Check(window.CodeNameNote.Text.Contains("FamilyPC", StringComparison.Ordinal)
             && !window.UseCodeButton.IsEnabled,
-            "Code field should open with PC-name note and disabled Use code button");
+            $"Code field should open with PC-name note and disabled Use code button (note='{window.CodeNameNote.Text}', enabled={window.UseCodeButton.IsEnabled})");
         window.CodeInput.Text = "0000 0000 0000";
         await FlushRenderAsync(window);
         Check(window.UseCodeButton.IsEnabled, "Use code button should enable once digits are typed");
@@ -160,6 +160,7 @@ internal static partial class UiSelfCheck
 
         // 4) Click "Yes, go on from there" -> card hides and StartDate becomes 2025-11-01 (30 days before 2025-12-01).
         Click(window.SameLibraryYesButton);
+        await WaitUntil(() => window.SameLibraryCard.Visibility == Visibility.Collapsed, "SameLibrary card answered Yes");
         await FlushRenderAsync(window);
         Check(window.SameLibraryCard.Visibility == Visibility.Collapsed
             && window.CurrentSelection?.StartDate == new DateOnly(2025, 11, 1),
@@ -245,6 +246,7 @@ internal static partial class UiSelfCheck
         int asked = 0;
         window.ConfirmNamelessOverride = _ => { asked++; return false; };
         Click(window.NotSentNamelessLink);
+        await WaitUntil(() => asked == 1, "Declined Send without a name dialog");
         await FlushRenderAsync(window);
         Check(asked == 1 && window.NotSentPage.Visibility == Visibility.Visible && window.AlbumKeysStore.Read(albumId) != null,
             "Declining Send without a name must keep key and stay on NotSentPage");
