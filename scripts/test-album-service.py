@@ -719,7 +719,7 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
             db.execute('CREATE TABLE sign_in(digest,account,proof,started,ends)')
         self.assertIn(kept, inventory(service, None)[0])
         port = self.folder / "album.sqlite3.apps-port.pem"
-        port.write_text("invented")
+        port.write_text("invented", encoding="ascii")
         self.assertIn(port, inventory(service, None)[0])
         copy = self.base / "scores"
         cache.rename(copy)
