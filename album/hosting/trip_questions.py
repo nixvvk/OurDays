@@ -237,6 +237,17 @@ def decide(admin, db, action, body, stamp):
     return dict(changed=len(result['placed']), skipped=result['skipped'], undo=result['undo'])
 
 
+def short_home_offer(admin, db):
+    """Cheap count for Overview's one-time offer. Never runs a full regroup."""
+    if not getattr(admin.store, 'uploads', None):
+        return 0
+    if __package__:
+        from . import home_refs
+    else:
+        import home_refs
+    return home_refs.short_home_offer(db, admin.store.uploads, admin.hidden_ids())
+
+
 def route(handler, admin, method, path, payload, robots, opened, stamp):
     """Handle /api/admin/homes and its actions, surfacing user-facing UndoBlocked messages as 409."""
     import contextlib
@@ -244,6 +255,11 @@ def route(handler, admin, method, path, payload, robots, opened, stamp):
         from . import home_refs
     else:
         import home_refs
+    if method == 'POST' and path == '/api/admin/homes/dismiss-short':
+        with opened(admin.store.db, timeout=10) as db:
+            result = home_refs.dismiss_short_home_offer(db, admin, stamp)
+        handler.reply(200, result, robots)
+        return True
     if not ((method == 'GET' and path == '/api/admin/homes')
             or (method == 'POST' and path in ('/api/admin/homes/preview', '/api/admin/homes/apply',
                                               '/api/admin/homes/undo', '/api/admin/homes/place'))):

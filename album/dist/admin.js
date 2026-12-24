@@ -3,7 +3,7 @@
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const fmt=d=>d?new Date(d.slice(0,10)+'T12:00:00').toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}):'';
 const actions={'highlight-unpublish':'Hid a highlight from the family','highlight-undo':'Undid a highlight change',
- 'highlight-approve':'Approved a highlight for the family','homes-place':'Placed trip photos','import-code':'Made a code for an import app','import-code-cancel':'Cancelled a code for an import app','import-connect':'Connected a computer that sends photos','import-disconnect':'Disconnected a computer that sends photos','import-confirm':'Let a computer send again','trip-later':'Deferred a trip photo','trip-later-undo':'Undid a trip choice','hide-import':'Hid photos from an import','undo-import':'Returned photos from a hidden import','import-retry':'Retried blocked import placement','import-dismiss':'Dismissed blocked import','homes-apply':'Updated homes and grouping rules','homes-undo':'Undid grouping change','dates-apply':'Changed photo dates','dates-undo':'Undid photo date change','event-cover':'Chose an event cover','event-cover-undo':'Undid an event cover choice','scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-advance':'Started the next round of face review','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','video-allow':'Allowed a held video','video-dismiss':'Set a held video aside','video-names':'Corrected video names','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
+ 'highlight-approve':'Approved a highlight for the family','homes-place':'Placed trip photos','import-code':'Made a code for an import app','import-code-cancel':'Cancelled a code for an import app','import-connect':'Connected a computer that sends photos','import-disconnect':'Disconnected a computer that sends photos','import-confirm':'Let a computer send again','trip-later':'Deferred a trip photo','trip-later-undo':'Undid a trip choice','hide-import':'Hid photos from an import','undo-import':'Returned photos from a hidden import','import-retry':'Retried blocked import placement','import-dismiss':'Dismissed blocked import','homes-apply':'Updated homes and grouping rules','homes-undo':'Undid grouping change','homes-dismiss-short':'Dismissed short home events offer','dates-apply':'Changed photo dates','dates-undo':'Undid photo date change','event-cover':'Chose an event cover','event-cover-undo':'Undid an event cover choice','scene-auto':'Automatic scene grouping','scene-undo':'Undid scene grouping','held-many':'Held photos added to the album','person-advance':'Started the next round of face review','person-reject':'Ruled out a suggested name','person-confirm':'Confirmed selected faces','person-dismiss':'Set aside selected faces','person-later':'Postponed a group of faces','person-reopen':'Reopened selected faces','person-undo':'Undid a people decision','stack-auto':'Stacked similar photos automatically','stack-relink':'Put stacks back with their moved photos','backup-folder':'Backup folder changed','backup-run':'Backup started by hand','held-dismiss':'Held uploads set aside','video-allow':'Allowed a held video','video-dismiss':'Set a held video aside','video-names':'Corrected video names','held-stack':'Held frames added behind their photos','held-add':'Held photo added to the album','held-undo':'Undid a step on held uploads','stack-cover':'Chose the photo a stack shows','stack-undo':'Undid an automatic stacking run','series-undo':'Undid series decision','series-different':'Different moments',login:'Signed in',logout:'Signed out','login-failed':'Wrong password',restore:'Returned to the album',delete:'Deleted for good','restore-removed-event':'Event restored',settings:'Settings changed',members:'Family changed','admin-added':'Administrator added','admin-removed':'Administrator removed','password-changed':'Password changed','settings-reset':'Settings reset to the original','review-hide':'Reviewed: hidden','review-keep':'Reviewed: kept in the album','series-scan':'Looked for series, new found','series-hide':'Series: frame hidden','series-return':'Series: frame returned','series-keep':'Series: all frames kept','series-skip':'Series skipped'};
 const settingNames={title:'Album name',caption:'Caption under the name',uploadNote:'Upload page note',festive:'Festive decoration',design:'Album design'},languageNames={ru:'Russian',en:'English',uk:'Українська'};
 const actionName=l=>l.action==='delete'&&l.kind==='album'?'Hidden for good (archive)':actions[l.action]||l.action;
 // How the service's log wording for family changes is shown (the Ukrainian copy translates these).
@@ -79,7 +79,7 @@ function showLogin(message=''){
  const readySection=$('#care-ready');if(readySection)readySection.hidden=true;
  const importsSection=$('#admin-imports');if(importsSection)importsSection.hidden=true;
  importsData=null;importsShown=IMPORTS_PAGE_SIZE;importsMoreBusy=false;
- resetTripQueue();homesState=null;clearHomesPreview();$('#homes-undo').hidden=true;resetTripNames();tripNamesUndo=null;$('#trip-names-undo').hidden=true;
+ resetTripQueue();homesState=null;clearHomesPreview();$('#homes-undo').hidden=true;resetTripNames();tripNamesUndo=null;$('#trip-names-undo').hidden=true;if(typeof ShortHome!=='undefined')ShortHome.clear();
  datesState=null;datesPreview=null;datesPicked.clear();$('#dates-preview').hidden=true;$('#dates-undo').hidden=true;$('#dates-error').textContent='';
  restoreSavedDesign();
  for(const f of document.querySelectorAll('#admin-workspace form'))f.reset();
@@ -1079,6 +1079,7 @@ async function previewHomes(choices={},page=0){
    }
    $('#homes-preview-detail').append(list);
   }
+  if(typeof ShortHome!=='undefined')ShortHome.preview(result,$('#homes-preview-detail'));
   btn.hidden=true;
   $('#homes-preview').hidden=false;
   $('#homes-preview').focus();
@@ -1099,6 +1100,7 @@ async function applyHomes(){
   homesState={...homesState,homes:preview.homes,grouping:preview.grouping,undo:result.undo||null};
   clearHomesPreview();
   $('#homes-undo').hidden=!homesState.undo;
+  if(typeof ShortHome!=='undefined')ShortHome.clear();
   rememberForm('homes');
   toast(`Grouping updated. Events now: ${result.after}.`);
   await loadTripQueue();
@@ -4333,6 +4335,7 @@ function drawOverview(library,inbox,groups,copy){
  summaryPrivacy=inbox?.review??null;
  if(!indexReadyForReview && inbox)inbox={...inbox,people:null,peopleChecks:0};
  const {next,rows,empty}=carePlan(library,inbox,groups,copy,familyChecked);
+ if(typeof ShortHome!=='undefined')ShortHome.offer(inbox);
  const n=value=>value.toLocaleString(Locale.locale);
  showAlbumTotals(library);
  $('#care-kicker').textContent=next.key==='album'?'All caught up':empty?'Getting started':'Next step';
