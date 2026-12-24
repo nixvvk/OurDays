@@ -433,9 +433,10 @@ On HTTPS (including an explicitly trusted local proxy), discovery also returns `
 
 ### GET /api/admin/import/people
 
-Codes for the import apps, planned for Preview 6 ([contract](../plans/preview-6-people-contract.md)). An administrator can make and end a code. No app can use one yet, and `GET /api/import/info` does not offer it.
+Codes for the import apps, planned for Preview 6 ([contract](../plans/preview-6-people-contract.md)). An administrator makes a code, and one computer connects with it. `GET /api/import/info` does not offer this yet, and the key of a connection has no use yet.
 
-- Response: `{people: [{member, code}]}`, without pets. `code` is `{until}` while a code waits, otherwise `null`.
+- Response: `{people: [{member, code, connections}]}`, without pets. `code` is `{until}` while a code waits, otherwise `null`.
+- Each of `connections` has `id`, `app` (`mac`, `windows` or `phone`), `created`, `used` (`null` so far) and `state`: `active`, or `waiting` after a restore until an administrator confirms it.
 - `problem` and `error` are there when the album cannot offer codes: `compose` (Docker does not publish the port), `port` (no free port) or `certificate`.
 
 ### POST /api/admin/import/people/code
@@ -446,7 +447,25 @@ Codes for the import apps, planned for Preview 6 ([contract](../plans/preview-6-
 
 ### POST /api/admin/import/people/code/cancel
 
-- Send `{member}`. The answer is `{ok: true}`, also when there was no code. The port closes with the last code.
+- Send `{member}`. The answer is `{ok: true}`, also when there was no code. The port closes when no code waits and no computer is connected.
+
+### POST /api/admin/import/people/disconnect
+
+- Send `{connection}`. The answer is `{ok: true}`, also for an unknown one. The computer cannot come back with its old code.
+
+### POST /api/admin/import/people/confirm
+
+- Send `{connections: [id]}`, up to 200. After a restore these computers may go on. Unknown ones are left out.
+
+### POST /api/import/connect
+
+A computer connects with a code. How the proofs are made is in the [contract](../plans/preview-6-people-contract.md), and `Fixtures/ImportConnect.json` has examples. An album without HTTPS takes this only on its encrypted port.
+
+- Send `{albumId, generation, keyHash, proof, app}`, up to 4,096 bytes. The code and the key are not in it.
+- 201 with `{connection, member, proof}`. The same request again answers 200 with the same content.
+- 403 with `code: "code"`: the code is wrong, used, replaced or too old, or the app saw another certificate. The answer does not say which.
+- 403 with `code: "encrypted"`: the request came over plain HTTP.
+- 409: another album or a restored one, read `info` again. 429: five wrong codes in 15 minutes, for everybody. A restart of the album ends the pause.
 
 ### POST /api/admin/import/members
 

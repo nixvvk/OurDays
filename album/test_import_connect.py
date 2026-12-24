@@ -1,0 +1,189 @@
+"""A computer connects with a code (hosting/import_connect.py): both proofs, a lost answer, wrong codes, and what ends a
+connection. The table Fixtures/ImportConnect.json is shared with the import apps."""
+import contextlib, hashlib, json, secrets, unittest
+from pathlib import Path
+from unittest import mock
+
+import test_apps_port
+from hosting import apps_port, import_codes, import_connect
+
+TABLE = json.loads((Path(__file__).resolve().parent.parent / 'Fixtures/ImportConnect.json').read_text(encoding='utf-8'))
+CODE = '/api/admin/import/people/code'
+
+
+class TableTests(unittest.TestCase):
+    def test_the_shared_table(self):
+        for case in TABLE['cases']:
+            with self.subTest(case['id']):
+                self.assertEqual(hashlib.sha256(case['key'].encode()).hexdigest(), case['keyHash'])
+                secret = import_codes.secret(case['code'], case['albumId'], case['fingerprint'])
+                self.assertEqual(secret, case['secret'])
+                self.assertEqual(import_connect.app_proof(secret, case['keyHash']), case['appProof'])
+                self.assertEqual(import_connect.album_proof(secret, case['keyHash'], case['connection'], case['member']), case['albumProof'])
+
+    def test_a_computer_in_between_proves_nothing(self):
+        between, = [case for case in TABLE['cases'] if case.get('accepted') is False]
+        own = import_codes.secret(between['code'], between['albumId'], between['albumFingerprint'])
+        self.assertNotEqual(import_connect.app_proof(own, between['keyHash']), between['appProof'])
+        self.assertNotEqual(import_connect.album_proof(own, between['keyHash'], between['connection'], between['member']), between['albumProof'])
+
+
+class ConnectTests(test_apps_port.PortTests):
+    """The helpers of PortTests, without its tests."""
+
+    def request(self, server, code, *, key=None, mark=None, app='mac', **changes):
+        """What an app sends. `mark`: the fingerprint that it saw."""
+        scope = self.ask(server, '/api/import/info', admin=False)[1]
+        key = key or hashlib.sha256(secrets.token_urlsafe(32).encode()).hexdigest()
+        secret = import_codes.secret(code, scope['albumId'], server.apps.fingerprint if mark is None else mark)
+        return {'albumId': scope['albumId'], 'generation': scope['generation'], 'keyHash': key, 'proof': import_connect.app_proof(secret, key),
+                'app': app, **changes}, secret
+
+    def send(self, server, body, apps=True):
+        return self.ask(server, '/api/import/connect', body, apps=apps, admin=False)
+
+    def connected(self, server, member=None, **options):
+        body, _ = self.request(server, self.code(server, member)[1]['code'], **options)
+        status, answer = self.send(server, body, server.apps.needed)
+        self.assertEqual(status, 201)
+        return answer['connection'], body
+
+    def computers(self, server):
+        return [c for p in self.ask(server, '/api/admin/import/people')[1]['people'] for c in p['connections']]
+
+    def test_a_code_connects_one_computer_and_both_sides_prove_it(self):
+        server = self.start()
+        member = self.people(server)[1]
+        code = self.code(server, member)[1]['code']
+        body, secret = self.request(server, code)
+        status, answer = self.send(server, body)
+        self.assertEqual((status, set(answer), answer['member']), (201, {'connection', 'member', 'proof'}, member))
+        self.assertEqual(answer['proof'], import_connect.album_proof(secret, body['keyHash'], answer['connection'], member))
+        self.assertEqual(self.send(server, body), (200, answer))        # the first answer was lost
+        self.assertEqual(self.send(server, self.request(server, code)[0])[0], 403)      # a second computer
+        listed = {p['member']: p for p in self.ask(server, '/api/admin/import/people')[1]['people']}
+        self.assertIsNone(listed[member]['code'])
+        computer, = listed[member]['connections']
+        self.assertEqual((computer['id'], computer['app'], computer['used'], computer['state']), (answer['connection'], 'mac', None, 'active'))
+        self.assertEqual(self.rows(server, "SELECT photo,kind,admin FROM admin_log WHERE action='import-connect'"), [(member, 'mac', '')])
+        with contextlib.closing(server.store.connect()) as db:
+            self.assertNotIn(code, '\n'.join(db.iterdump()))
+
+    def test_the_port_stays_open_for_a_connected_computer(self):
+        server = self.start()
+        ident, _ = self.connected(server)
+        server.apps.settle()
+        self.assertTrue(server.apps.port)
+        self.stop(server)
+        server = self.start()
+        self.assertTrue(server.apps.port)
+        self.assertEqual(self.ask(server, '/api/admin/import/people/disconnect', {'connection': ident}), (200, {'ok': True}))
+        self.assertIsNone(server.apps.port)
+        self.assertEqual(self.computers(server), [])
+
+    def test_a_disconnected_computer_does_not_come_back_with_its_old_code(self):
+        server = self.start()
+        self.code(server, self.people(server)[1])       # keeps the port open
+        ident, body = self.connected(server, self.people(server)[0])
+        self.ask(server, '/api/admin/import/people/disconnect', {'connection': ident})
+        self.assertEqual(self.send(server, body)[0], 403)
+
+    def test_everything_wrong_with_a_code_gets_one_answer(self):
+        server = self.start()
+        first, second = self.people(server)[:2]
+        old = self.code(server, first)[1]['code']
+        code = self.code(server, first)[1]['code']
+        self.code(server, second)
+        answers = []
+        for wrong in (self.request(server, old)[0],                             # replaced
+                      self.request(server, code, mark='0' * 64)[0],             # another certificate
+                      self.request(server, code, mark='')[0],                   # no certificate
+                      self.request(server, code, keyHash='1' * 64)[0]):         # a proof for another key
+            answers.append(self.send(server, wrong))
+        self.assertEqual([a[0] for a in answers], [403] * 4)
+        self.assertEqual(len({json.dumps(a) for a in answers}), 1)
+        self.assertEqual(answers[0][1]['code'], 'code')
+        self.assertEqual(self.computers(server), [])
+
+    def test_five_wrong_codes_stop_all_for_a_while(self):
+        server = self.start()
+        good, _ = self.request(server, self.code(server)[1]['code'])
+        for _ in range(5):
+            self.assertEqual(self.send(server, self.request(server, '000000000000')[0])[0], 403)
+        self.assertEqual(self.send(server, good)[0], 429)
+        with mock.patch.object(import_connect, 'PAUSE', 0):
+            self.assertEqual(self.send(server, good)[0], 201)
+
+    def test_a_request_with_a_mistake_is_no_wrong_code(self):
+        server = self.start()
+        good, _ = self.request(server, self.code(server)[1]['code'])
+        for change in ({'app': 'tv'}, {'app': ['mac']}, {'keyHash': 'A' * 64}, {'proof': None}, {'generation': '1'}, {'more': 1}, {'albumId': 7}):
+            self.assertEqual(self.send(server, {**good, **change})[0], 400, change)
+        self.assertEqual(self.send(server, [1])[0], 400)
+        for change in ({'albumId': '0' * 32}, {'generation': good['generation'] - 1}):
+            self.assertEqual(self.send(server, {**good, **change})[0], 409, change)
+        self.assertEqual(self.send(server, good)[0], 201)
+
+    def test_never_over_plain_http(self):
+        server = self.start()
+        good, _ = self.request(server, self.code(server)[1]['code'])
+        status, answer = self.send(server, good, apps=False)
+        self.assertEqual((status, answer['code']), (403, 'encrypted'))
+        self.assertEqual(self.send(server, good)[0], 201)
+
+    def test_an_album_that_needs_no_port_takes_the_code_itself(self):
+        server = self.start(needed=False)
+        ident, _ = self.connected(server, mark='')
+        self.assertEqual([c['id'] for c in self.computers(server)], [ident])
+        self.assertIsNone(server.apps.port)
+
+    def test_one_key_is_for_one_connection(self):
+        server = self.start()
+        first, second = self.people(server)[:2]
+        _, body = self.connected(server, first)
+        again, _ = self.request(server, self.code(server, second)[1]['code'], key=body['keyHash'])
+        self.assertEqual(self.send(server, again)[0], 403)
+        self.assertEqual(len(self.computers(server)), 1)
+
+    def test_after_a_restore_the_computers_wait_for_an_administrator(self):
+        server = self.start(needed=False)
+        ident, body = self.connected(server, mark='')
+        with contextlib.closing(server.store.connect()) as db, db:
+            db.execute("UPDATE settings SET value=value+1 WHERE key='generation'")
+        self.assertEqual([c['state'] for c in self.computers(server)], ['waiting'])
+        self.assertEqual(self.send(server, {**body, 'generation': body['generation'] + 1}, apps=False)[0], 403)      # the code is gone
+        for wrong in ([], 'x', [1], None):
+            self.assertEqual(self.ask(server, '/api/admin/import/people/confirm', {'connections': wrong})[0], 400, wrong)
+        self.assertEqual(self.ask(server, '/api/admin/import/people/confirm', {'connections': [ident, 'unknown']}), (200, {'ok': True}))
+        self.assertEqual([c['state'] for c in self.computers(server)], ['active'])
+        self.assertEqual(len(self.rows(server, "SELECT 1 FROM admin_log WHERE action='import-confirm'")), 1)
+
+    def test_a_new_certificate_or_a_removed_person_ends_the_connection(self):
+        server = self.start()
+        self.connected(server)
+        self.stop(server)
+        Path(server.apps.path).unlink()         # as after a restore into a new folder
+        server = self.start()
+        self.assertEqual(self.computers(server), [])
+        self.assertIsNone(server.apps.port)
+        self.connected(server)
+        with contextlib.closing(server.store.connect()) as db, db:
+            db.execute("UPDATE import_connection SET member='nobody'")
+        self.assertEqual(self.computers(server), [])
+
+    def test_only_an_administrator_ends_or_confirms(self):
+        server = self.start()
+        ident, _ = self.connected(server)
+        for path, payload in (('disconnect', {'connection': ident}), ('confirm', {'connections': [ident]})):
+            self.assertEqual(self.ask(server, '/api/admin/import/people/' + path, payload, admin=False)[0], 401)
+            self.assertEqual(self.ask(server, '/api/admin/import/people/' + path, payload, apps=True)[0], 404)
+        self.assertEqual(len(self.computers(server)), 1)
+
+
+for name in dir(test_apps_port.PortTests):
+    if name.startswith('test_') and name not in vars(ConnectTests):
+        setattr(ConnectTests, name, None)       # they run in test_apps_port.py
+
+
+if __name__ == '__main__':
+    unittest.main()

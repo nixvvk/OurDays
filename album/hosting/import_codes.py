@@ -1,6 +1,6 @@
 """Codes for the import apps: an administrator makes one for a person, and one computer then sends for this person
-(docs/plans/preview-6-people-contract.md, sections 2 and 5). So far the album only makes and ends codes. No app can use
-one yet, and GET /api/import/info does not offer it.
+(docs/plans/preview-6-people-contract.md, sections 2 and 5; import_connect.py takes the code). GET /api/import/info does not
+offer it to the apps yet.
 
 The code itself is shown once and not kept. The album keeps the secret that both sides make from it. It holds the
 fingerprint of the encrypted port, so it is worth nothing for another certificate.
@@ -11,6 +11,11 @@ import json
 import secrets
 import time
 from contextlib import closing
+
+if __package__:
+    from . import import_connect
+else:
+    import import_connect
 
 LIFE = 7 * 24 * 3600
 ROUNDS = 600_000
@@ -31,7 +36,8 @@ def secret(code, album, fingerprint):
 
 def tables(db):
     db.execute("""CREATE TABLE IF NOT EXISTS import_code(member TEXT PRIMARY KEY,secret TEXT NOT NULL,
-                  fingerprint TEXT NOT NULL,generation INTEGER NOT NULL,created REAL NOT NULL,ends REAL NOT NULL)""")
+                  fingerprint TEXT NOT NULL,generation INTEGER NOT NULL,created REAL NOT NULL,ends REAL NOT NULL,
+                  connection TEXT)""")
 
 
 def forget_in(copy):
@@ -46,7 +52,15 @@ def moment(seconds):
 
 class Codes:
     def __init__(self, admin, port):
-        self.admin, self.store, self.port = admin, admin.store, port
+        self.admin, self.store, self.port, self.tries = admin, admin.store, port, import_connect.Tries()
+
+    @staticmethod
+    def there(db):
+        return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='import_code'").fetchone()
+
+    def lost(self, mark):
+        """True for something made for another certificate than the album has now."""
+        return mark != self.port.fingerprint if self.port.fingerprint or not self.port.needed else False
 
     def people(self, db):
         return [m['id'] for m in self.store.site_settings(db)['members'] if m.get('kind') != 'pet']
@@ -56,17 +70,18 @@ class Codes:
         return json.loads(found['albumId']), json.loads(found.get('generation', '0'))
 
     def running(self, db):
-        """{member: end} of the codes that still count. The others are removed: too old, from before a restore, for
+        """{member: end} of the codes that still wait for a computer. Those that no longer count are removed: too old, from before a restore, for
         somebody who is no longer in the album's list, or made for another certificate."""
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='import_code'").fetchone():
+        if not self.there(db):
             return {}
         now, people, (_, generation) = time.time(), self.people(db), self.scope(db)
-        port, found, gone = self.port, {}, []
-        for member, mark, scope, created, ends in db.execute('SELECT member,fingerprint,generation,created,ends FROM import_code'):
-            lost = mark != port.fingerprint if port.fingerprint or not port.needed else False
+        found, gone = {}, []
+        for member, mark, scope, created, ends, connection in db.execute(
+                'SELECT member,fingerprint,generation,created,ends,connection FROM import_code'):
             # A clock that was set back must not make a code longer.
-            if not lost and member in people and scope == generation and created - 300 <= now < ends <= created + LIFE + 1:
-                found[member] = ends
+            if not self.lost(mark) and member in people and scope == generation and created - 300 <= now < ends <= created + LIFE + 1:
+                if not connection:      # a used one stays for an app that missed the answer
+                    found[member] = ends
             else:
                 gone.append((member,))
         if gone:
@@ -77,10 +92,19 @@ class Codes:
         with self.store.lock, closing(self.store.connect()) as db, db:
             return self.running(db)
 
-    def view(self):
+    def needed(self):
+        """True while the encrypted port has a purpose: a code waits, or a computer is connected."""
         with self.store.lock, closing(self.store.connect()) as db, db:
             codes = self.running(db)
-            people = [{'member': m, 'code': {'until': moment(codes[m])} if m in codes else None} for m in self.people(db)]
+            return import_connect.clean(db, self.people(db), self.lost) > 0 or bool(codes)
+
+    def view(self):
+        with self.store.lock, closing(self.store.connect()) as db, db:
+            codes, listed = self.running(db), self.people(db)
+            import_connect.clean(db, listed, self.lost)
+            computers = import_connect.view(db, self.scope(db)[1], moment)
+            people = [{'member': m, 'code': {'until': moment(codes[m])} if m in codes else None, 'connections': computers.get(m, [])}
+                      for m in listed]
         problem = 'compose' if self.port.needed and self.port.missing else self.port.problem
         return {'people': people, **({'problem': problem, 'error': REASONS[problem]} if problem else {})}
 
@@ -99,7 +123,7 @@ class Codes:
                 db.execute('BEGIN IMMEDIATE')
                 tables(db)
                 generation, start = self.scope(db)[1], time.time()
-                db.execute('INSERT OR REPLACE INTO import_code VALUES(?,?,?,?,?,?)',
+                db.execute('INSERT OR REPLACE INTO import_code VALUES(?,?,?,?,?,?,NULL)',
                            (member, value, fingerprint, generation, start, start + LIFE))
             self.admin.log('import-code', member)
             return {'code': code, 'until': moment(start + LIFE)}
@@ -128,4 +152,9 @@ class Codes:
             if made:
                 return 200, made
             return 409, {'problem': self.port.problem, 'error': REASONS[self.port.problem]}
+        for name, field, action in (('/disconnect', 'connection', import_connect.disconnect), ('/confirm', 'connections', import_connect.confirm)):
+            if method == 'POST' and what == name:
+                if set(payload) != {field}:
+                    raise ValueError('Invalid request')
+                return 200, action(self, payload[field])
         return 404, {'error': 'Not found'}

@@ -1,7 +1,7 @@
 """The encrypted port for the import apps (docs/plans/preview-6-people-contract.md, section 1).
 
 A code or a key never travels over plain HTTP. An album at home that has no HTTPS gets a second port for them. It opens
-with the first code an administrator makes, and at each start while a code is still valid. It is a second listener of
+with the first code an administrator makes, and at each start while a code waits or a computer is connected. It is a second listener of
 the same album: each request goes through the album's own checks, and only two groups of routes answer here.
 """
 import contextlib
@@ -16,10 +16,10 @@ from contextlib import closing
 from urllib.parse import urlsplit
 
 if __package__:
-    from . import import_codes, own_certificate
+    from . import import_codes, import_connect, own_certificate
     from .shared_edits import AlbumHTTPServer, now
 else:
-    import import_codes, own_certificate
+    import import_codes, import_connect, own_certificate
     from shared_edits import AlbumHTTPServer, now
 
 FIRST, LAST = 8780, 8799
@@ -113,8 +113,8 @@ class AppsPort:
         """Called when the album begins to answer. A problem here never stops the album."""
         with self.lock:
             try:
-                if self.needed and self.codes.waiting() and self.open():
-                    self.settle()       # a new certificate ends the codes made for the old one
+                if self.needed and self.codes.needed() and self.open():
+                    self.settle()       # a new certificate ends what was made for the old one
             except sqlite3.Error:
                 self.problem = 'certificate'
 
@@ -165,15 +165,32 @@ class AppsPort:
                 db.execute("INSERT OR REPLACE INTO settings VALUES('import.port',?,?)", (json.dumps(port), now()))
 
     def settle(self):
-        """Close when no code is left."""
+        """Close when no code and no computer is left."""
         with self.lock:
             if self.listener:
                 try:
-                    waiting = self.codes.waiting()
+                    needed = self.codes.needed()
                 except sqlite3.Error:
                     return
-                if not waiting:
+                if not needed:
                     self.stop()
+
+    def connect(self, request):
+        """POST /api/import/connect. `request`: the handler, after the checks of the album."""
+        if self.needed and request.server is not self.listener:
+            return request.reply(403, {'code': 'encrypted', 'error': 'Use the encrypted port of the album'})
+        if request.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+            return request.reply(415, {'error': 'JSON required'})
+        try:
+            size = int(request.headers.get('Content-Length', '0'))
+            if not 0 < size <= 4096:
+                raise ValueError('Invalid request size')
+            answer = import_connect.connect(self.codes, json.loads(request._read_body(size)))
+        except (ValueError, TypeError):
+            answer = 400, {'error': 'Invalid request'}
+        except sqlite3.Error:
+            answer = 503, {'error': 'The album is busy. Try again'}
+        return request.reply(*answer)
 
     def stop(self):
         listener, self.listener = self.listener, None
