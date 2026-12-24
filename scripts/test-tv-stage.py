@@ -22,7 +22,7 @@ class WidgetChecks(unittest.TestCase):
             self.assertEqual(widget.find('{*}access').attrib,
                              {'origin': origin, 'subdomains': 'false'})
             self.assertEqual(widget.find('{*}allow-navigation').text, '192.168.10.8')
-            html = (folder / 'index.html').read_text()
+            html = (folder / 'index.html').read_text(encoding='utf-8')
             self.assertIn(f'connect-src {origin};', html)
             self.assertIn(f'data-album="{origin}/tv.html"', html)
             self.assertNotIn('album.local', html)
@@ -70,14 +70,14 @@ class WidgetChecks(unittest.TestCase):
             self.assertEqual(widget.find('{*}access').attrib,
                              {'origin': 'https://paper.local', 'subdomains': 'false'})
             self.assertEqual(widget.find('{*}allow-navigation').text, 'paper.local')
-            self.assertIn('connect-src https://paper.local;', (folder / 'index.html').read_text())
-            self.assertNotIn('album.local', (folder / 'index.html').read_text())
-            html = (folder / 'index.html').read_text()
+            self.assertIn('connect-src https://paper.local;', (folder / 'index.html').read_text(encoding='utf-8'))
+            self.assertNotIn('album.local', (folder / 'index.html').read_text(encoding='utf-8'))
+            html = (folder / 'index.html').read_text(encoding='utf-8')
             self.assertIn('data-album="https://paper.local/tv.html"', html)
             self.assertIn('href="launch.css"', html)
             self.assertIn('src="launch.js"', html)
             self.assertNotRegex(html, r'<style| style=|<script>')
-            self.assertIn('color:', (folder / 'launch.css').read_text())
+            self.assertIn('color:', (folder / 'launch.css').read_text(encoding='utf-8'))
             self.assertTrue((folder / 'icon.png').read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
 
 
