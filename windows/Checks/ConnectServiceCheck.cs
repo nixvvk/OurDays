@@ -2,20 +2,36 @@ using OurDays.Import;
 using static CheckHelpers;
 
 /// Real-album end-to-end driver for windows/check_service.py (--connect-service).
-/// Mirrors scripts/check-connect.py for Step 1 using real Windows DPAPI key storage and pinned TLS.
+/// Mirrors scripts/check-connect.py for Step 1 + Step 2 using real Windows DPAPI key storage, pinned TLS,
+/// GET/POST /api/import/history, sealed background handoff, and continuing on a second PC.
 static class ConnectServiceCheck
 {
+    private sealed class ExitOnHandoff : IProgress<BackgroundRunProgress>
+    {
+        public void Report(BackgroundRunProgress value)
+        {
+            if (value.HandedOff) Environment.Exit(73);
+        }
+    }
+
     internal static async Task<int> Run(string[] args)
     {
-        // args: --connect-service <port> <picturesDir> <keysDir> <command> [extra]
+        // args: --connect-service <port> <picturesDir> <keysDir> <command> [extra] [stateDir] [localKey]
         int port = int.Parse(args[1]);
         string picturesDir = args[2];
         string keysDir = args[3];
         string command = args[4];
         string extra = args.Length > 5 ? args[5] : "";
+        string stateDir = args.Length > 6 && !string.IsNullOrWhiteSpace(args[6])
+            ? args[6]
+            : Path.Combine(Path.GetDirectoryName(keysDir)!, "state-" + Path.GetFileName(keysDir));
+        string localKey = args.Length > 7 && !string.IsNullOrWhiteSpace(args[7])
+            ? args[7]
+            : "win-connect-" + Path.GetFileName(keysDir);
 
         string address = $"http://127.0.0.1:{port}/";
         IAlbumKeys keys = OperatingSystem.IsWindows() ? new DpapiAlbumKeys(keysDir) : new MemoryAlbumKeys();
+        var store = new StateStore(stateDir);
 
         try
         {
@@ -34,7 +50,20 @@ static class ConnectServiceCheck
                 return 0;
             }
 
-            if (command == "send")
+            if (command == "libraries")
+            {
+                var (client, dest) = await plain.OpenConnected(address, keys);
+                bool owns = !ReferenceEquals(client, plain);
+                try
+                {
+                    var libs = await client.FetchLibraries(dest.Address);
+                    Console.WriteLine($"libraries {libs.Length}");
+                }
+                finally { if (owns) client.Dispose(); }
+                return 0;
+            }
+
+            if (command is "send" or "leave" or "goon")
             {
                 var (client, dest) = await plain.OpenConnected(address, keys);
                 bool owns = !ReferenceEquals(client, plain);
@@ -42,13 +71,67 @@ static class ConnectServiceCheck
                 {
                     var library = Library.Scan(picturesDir, false);
                     var review = new Selection(library, dest);
-                    var member = dest.Info.Members[0];
+                    var member = dest.Info.Members.First(m => !m.IsPet);
                     int pick = int.Parse(extra);
+                    var day = new DateOnly(2025, 2, 1 + pick);
+                    string dayText = LocalDay.Format(day);
                     var target = library.Photos.Single(p => p.Relative == $"sample-{pick}.png");
-                    review.Assign(target, [member], new DateOnly(2025, 2, 5));
-                    await client.Compare(review, "win-connect");
-                    var summary = await client.Send(review, "win-connect", null, default);
-                    Console.WriteLine($"sent {summary.Added} {summary.AlreadyInAlbum} {summary.Waiting} {summary.Failed}");
+                    review.Assign(target, [member], day);
+
+                    string srcKey = LastImport.SourceKey(library.Source, library.Root);
+                    string libId = library.LibraryId(localKey);
+                    var existing = store.Load(dest.Address, dest.Info.AlbumId, dest.Info.Generation);
+                    var state = review.ExportState(existing);
+
+                    string? startText = null;
+                    if (command == "goon")
+                    {
+                        var remote = await client.FetchLibraries(dest.Address);
+                        var offers = state.Offers(remote, library.Source, libId, srcKey);
+                        Check(offers.Length == 1, $"expected 1 library to continue, got {offers.Length}");
+                        state = state.GoOnFrom(offers[0], library.Source, libId, srcKey);
+                        startText = LocalDay.Format(state.NextStart(srcKey, MediaChoice.Photos, dayText, TimeZoneInfo.Utc));
+                    }
+
+                    store.Save(state);
+                    var run = LastImportRun.Create(
+                        read: dayText,
+                        newest: dayText,
+                        export: true,
+                        start: startText,
+                        media: MediaChoice.Photos,
+                        sourceKey: srcKey,
+                        member: client.ConnectedMember,
+                        source: library.Source,
+                        libraryId: libId,
+                        members: [member.Id],
+                        minimum: review.Minimum);
+                    store.BeginRun(dest.Address, dest.Info.AlbumId, dest.Info.Generation, run, dayText, TimeZoneInfo.Utc);
+
+                    await client.Compare(review, localKey);
+                    var outcome = await client.SendWithState(
+                        review,
+                        localKey,
+                        store,
+                        progress: null,
+                        stop: default,
+                        runProgress: command == "leave" ? new ExitOnHandoff() : null,
+                        pollInterval: TimeSpan.FromMilliseconds(50));
+
+                    store.FinishRun(
+                        dest.Address,
+                        dest.Info.AlbumId,
+                        dest.Info.Generation,
+                        photosLeftOut: outcome.Summary.UnresolvedFailures > 0 || outcome.Skipped.Length > 0,
+                        videosLeftOut: false);
+
+                    if (client.ConnectedMember != null && dest.Info.AlbumId != null)
+                        await client.DeliverReports(dest.Address, store.ReportsFor(dest.Address, dest.Info.AlbumId));
+
+                    if (command == "goon")
+                        Console.WriteLine($"sent {outcome.Summary.Added} from {startText ?? "the beginning"}");
+                    else
+                        Console.WriteLine($"sent {outcome.Summary.Added} {outcome.Summary.AlreadyInAlbum} {outcome.Summary.Waiting} {outcome.Summary.Failed}");
                 }
                 finally
                 {

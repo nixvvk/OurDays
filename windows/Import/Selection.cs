@@ -674,7 +674,10 @@ public sealed class Selection
             existing.FixedImported(),
             existing?.ActiveRun,
             existing?.OwnStartDate,
-            existing?.HasOwnStartDate ?? false);
+            existing?.HasOwnStartDate ?? false,
+            existing?.Continued,
+            existing?.LibraryAsked,
+            existing?.SendsFor);
     }
 
     public void RestoreFrom(SavedAlbumState saved)

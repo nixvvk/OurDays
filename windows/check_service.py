@@ -391,6 +391,7 @@ def run_connect(base):
 
     outputs = []
     keys_pc = base / 'keys-pc'
+    keys_pc2 = base / 'keys-pc2'
     keys_nameless = base / 'keys-nameless'
     keys_other = base / 'keys-other'
 
@@ -412,12 +413,15 @@ def run_connect(base):
             member, other = list(album.people())[:2]
             sha = lambda n: hashlib.sha256(originals[n]).hexdigest()
 
-            # 1) Without a code: plain HTTP, no key, no encrypted port.
+            # 1) Without a code: plain HTTP, no key, no encrypted port, no history call or days.
             out = step(album, keys_nameless, 'send', 0)
             assert out == 'sent 1 0 0 0', out
             assert not any(c['encrypted'] for c in album.calls), album.calls
+            assert not any(c['path'] == '/api/import/history' for c in album.calls), album.calls
             assert all('authorization' not in c['headers'] for c in album.calls), album.calls
             assert album.arrived()[sha(0)][1] is None, 'unexpected connection without code'
+            assert not any(p['libraries'] for p in album.people().values()), 'days recorded without a code'
+            assert not list((base / 'state-keys-nameless').glob('reports-*.json')), 'reports file created without a code'
 
             # 2) Connect with a 12-digit code over the pinned encrypted port.
             code = album.ask('/code', member=member)['code']
@@ -480,22 +484,46 @@ def run_connect(base):
             assert all(c['path'] == info_path and 'authorization' not in c['headers'] for c in album.calls), album.calls
             assert sha(3) not in album.arrived()
 
-            # Reconnect with a new code and send sample-3.
+            # Reconnect with a new code and leave right after sealing sample-3 (2025-02-04).
+            # The album finishes checking on its own and moves the day without the Windows process waiting.
             out = step(album, keys_pc, 'connect', album.ask('/code', member=member)['code'])
             assert out == f'connected {member}', out
-            out = step(album, keys_pc, 'send', 3)
-            assert out == 'sent 1 0 0 0', out
-            assert album.arrived()[sha(3)][0] == member
+            step(album, keys_pc, 'leave', 3, expected_code=73)
 
-            # 7) No plaintext key or home address in outputs or DPAPI files on disk.
+            libraries = lambda: album.people()[member]['libraries']
+            for _ in range(300):
+                libs = libraries()
+                if libs and libs[0]['photos'] == {'from': None, 'to': '2025-02-04'}:
+                    break
+                time.sleep(0.1)
+            assert album.arrived()[sha(3)][0] == member
+            old, = libraries()
+            assert old['photos'] == {'from': None, 'to': '2025-02-04'} and old['members'], old
+
+            # 7) Second Windows PC for the same person: reads history, confirms "Yes", starts 30 days earlier,
+            #    sends 0 new photos, reports `continues`, album moves day to PC 2 and hides PC 1; other person sees nothing.
+            out = step(album, keys_pc2, 'connect', album.ask('/code', member=member)['code'])
+            assert out == f'connected {member}', out
+            out = step(album, keys_pc2, 'goon', 3)
+            assert out == 'sent 0 from 2025-01-05', out
+            new, = libraries()
+            assert new['library'] != old['library'] and new['photos'] == old['photos'], (old, new)
+            # Repeat on PC 2 with nothing new to send: posts /api/import/history without a run token (200).
+            out = step(album, keys_pc2, 'send', 3)
+            assert out == 'sent 0 1 0 0', out
+            assert any(c['encrypted'] and c['method'] == 'POST' and c['path'] == '/api/import/history' and c['status'] == 200 for c in album.calls), album.calls
+            assert all(not p['libraries'] for m, p in album.people().items() if m != member), 'other person got days'
+            assert step(album, keys_other, 'libraries') == 'libraries 0'
+
+            # 8) No plaintext key or home address in outputs, state files, report files, or DPAPI files on disk.
             all_output = '\n'.join(outputs)
             assert secret_token not in all_output, 'Bearer token leaked to process output'
             assert f'127.0.0.1:{port}' not in all_output, 'home address leaked to process output'
-            for stored in keys_pc.rglob('*'):
-                if stored.is_file():
+            for stored in base.rglob('*'):
+                if stored.is_file() and stored.parent.name.startswith(('keys-', 'state-')):
                     raw_text = stored.read_bytes().decode('latin1')
                     assert secret_token not in raw_text, f'plaintext token found in {stored.name}'
-            print(f'Windows code-to-key, pinned TLS, DPAPI, cert swap and disconnect verified in {time.monotonic() - t0:.1f}s.')
+            print(f'Windows code-to-key, pinned TLS, DPAPI, history reporting and second-PC continuation verified in {time.monotonic() - t0:.1f}s.')
         finally:
             album.close()
 
