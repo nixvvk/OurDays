@@ -31,6 +31,10 @@ extension Wizard {
             code.offered = step.offered
             let (client, info) = if let typed { try await open.connect(code: typed, computer: computerName, info: first, keys: keys) }
                 else { try await open.opened(first, keys: keys) }
+            // The first question with the key: a computer that was removed hears it here and not in the middle of an import.
+            // Otherwise it can wait for the next time, without an answer the import only begins earlier.
+            var known = [AlbumLibrary]()
+            do { known = try await client.libraries() } catch let problem as ConnectProblem { throw problem } catch {}
             var next = history
             next.policy = policy
             if !videoOnly { next.rememberIncluded(in: library) }
@@ -58,8 +62,7 @@ extension Wizard {
             address = next.address
             album = info
             if client.member != nil { step = CodeStep(offered: step.offered) }
-            // The question can wait for the next time, the import begins earlier without an answer.
-            if client.member != nil, let known = try? await client.libraries() { step.library = history.offers(known).first }
+            step.library = history.offers(known).first
             code = step
             if let store { Task.detached(priority: .utility) { try? await client.deliverReports(store) } }
             if switched { datesChosen = false }
