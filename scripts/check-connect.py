@@ -5,6 +5,7 @@ question for the album's details may use plain HTTP, whatever goes wrong with th
 """
 from pathlib import Path
 import contextlib
+import io
 import json
 import os
 import random
@@ -22,7 +23,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'album'))
 import home_album
-from hosting import import_codes
+from hosting import import_codes, people_look
 
 FAMILY = home_album.ROOT / 'fixtures/lantern-bay-family.json'
 PREVIEW_5 = json.loads((ROOT / 'Fixtures/ImportPreview5.json').read_text(encoding='utf-8'))['calls']
@@ -104,6 +105,29 @@ def same_as_preview_5(calls):
     progress = lambda call: call['path'] == '/api/import/runs/status' and 'seal' not in call['body']
     new, old = ([c for c in calls if not progress(c)] for calls in (json.loads(text), old))
     return new == old
+
+
+def look(album, member, ask):
+    """Photos without names. Only the face reader is played here: it finds the family on every third copy."""
+    got, wait = [], float(os.environ.get('LOOK_SECONDS', 0))
+
+    def answer(admin, reader, pictures, **options):
+        expect(options['wanted'] == [member], str(options))
+        if not got:
+            time.sleep(wait)                    # a slow computer: LOOK_SECONDS=75 is longer than the app waits for anything else
+        for data, date, guess in pictures:
+            with Image.open(io.BytesIO(data)) as copy:
+                expect(copy.format == 'JPEG' and copy.size == (480, 320) and not copy.info.get('exif') and guess and date[:7] == '2023-11', str(copy.info))
+        got.append(len(pictures))
+        return [('family', 'unsure', 'no')[n % 3] for n in range(len(pictures))]
+
+    with mock.patch.object(album.server.apps.looks, 'reader', lambda: True), mock.patch.object(people_look, 'ask', answer), \
+            mock.patch.object(people_look, 'learned', lambda found: {member}):
+        expect(ask(8) == 'finished 3 3 0' and got == [8], str(got))
+        expect(ask(12) == 'finished 5 4 0' and got == [8, 4], str(got))
+        expect(ask(12) == 'finished 5 4 0' and got == [8, 4], 'It asked about the same photo twice')
+    expect(all(c['encrypted'] or c['path'] == INFO for c in album.calls), 'A copy went over plain HTTP')
+    print('Photos without names: small copies over the encrypted port, each one asked once', flush=True)
 
 
 def run(root, binary):
@@ -208,8 +232,10 @@ def run(root, binary):
     new, = libraries()
     expect(told == 'sent 0 from 2023-10-19' and new['library'] != old['library'] and new['photos'] == old['photos'], f'{told}, {new}')
     expect(all(not p['libraries'] for m, p in album.people().items() if m != member), 'Somebody else got the days')
-    album.close()
     print('A closed app does not stop the day, and a new computer goes on from there', flush=True)
+
+    look(album, member, lambda number: step(album, 'laptop', 'look', number))
+    album.close()
 
     keys = [secret, key('mac'), key('second'), key('laptop')]
     seen = '\n'.join(said) + ''.join(p.read_text(encoding='utf-8', errors='replace') for p in root.glob('*/state/**/*') if p.is_file())
