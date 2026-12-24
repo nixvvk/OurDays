@@ -2,10 +2,10 @@ name: Import apps
 on:
   pull_request:
     # Test native app changes here. Changes to this workflow itself run on main and by hand.
-    paths: ['Sources/**', 'Resources/**', 'Package.swift', 'windows/**', 'scripts/*app*', 'scripts/check-resume.py', 'scripts/package-preview.sh', '!**/*.md']
+    paths: ['Sources/**', 'Resources/**', 'Package.swift', 'windows/**', 'scripts/*app*', 'scripts/check-resume.py', 'scripts/check-connect.py', 'scripts/package-preview.sh', '!**/*.md']
   push:
     branches: [main]
-    paths: ['Sources/**', 'Resources/**', 'Package.swift', 'windows/**', 'scripts/*app*', 'scripts/check-resume.py', 'scripts/package-preview.sh', '.github/workflows/importers.yml']
+    paths: ['Sources/**', 'Resources/**', 'Package.swift', 'windows/**', 'scripts/*app*', 'scripts/check-resume.py', 'scripts/check-connect.py', 'scripts/package-preview.sh', '.github/workflows/importers.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,6 +44,7 @@ jobs:
       - run: bash scripts/build-app.sh
       - run: bash scripts/test-app-signing.sh
       - run: python3 scripts/check-resume.py
+      - run: python3 -B scripts/check-connect.py
   windows:
     runs-on: windows-latest
     timeout-minutes: 20

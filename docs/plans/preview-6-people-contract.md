@@ -9,7 +9,7 @@ verified: 5413db4f
 
 # Preview 6 plan: import contract for people of the album
 
-**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2, the key of section 3, the days of section 4 in the album and the codes and computers of section 5 with their page, without `people` in `info`. The page stays hidden until `info` has it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
+**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2, the key of section 3, the days of section 4 in the album and the codes and computers of section 5 with their page, without `people` in `info`. The engine of the Mac app can connect with a code and send with the key. It has no screen for that yet, and does not report days. The page stays hidden until `info` has it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
 
 An administrator makes a code for Anna. She enters it once in the import app. From then on this computer sends for Anna, and the album keeps up to which day her library is complete. On a new computer the app goes on from there.
 
@@ -48,6 +48,7 @@ Codes and keys never travel over plain HTTP. An album at home gets a second port
 
 - `people` is there only when the album has an administrator, and with an encrypted port only while this port is open. Before the first code there is nothing to connect with. `8780` is the first choice. If it is taken, the album keeps another free port.
 - `info` over plain HTTP can be forged, so the app believes nothing from it but where to try. A wrong port only ends in an error.
+- The app remembers the addresses where it reached the album of a connection. If the answer there has another `albumId`, or none, it sends nothing at all, also not without a key. Otherwise somebody in the home network could ask for the photos in plain HTTP under another name. For a real new album at the old address, the person enters a new code or decides to send without a name.
 - The app never sends a code, a proof or a key over plain HTTP to another computer, and it never falls back to it.
 - In Docker the port needs a line of its own in `compose.yaml`. The file that comes with Preview 6 has it from the start. An update with `git pull` brings it. Only a family with a file of its own adds it by hand. Until it is there, the page for administrators says so instead of showing a code.
 - A connection that was made with a fingerprint stays with it. If `secure` is missing from `info` later, the app does not try another way.
@@ -190,7 +191,7 @@ New tables in the album's database, so photos and days go back together in a res
 | Preview 6 | Older | No `people`, so no code is offered and no key is sent |
 | Preview 6 without a code | Preview 6 | As today, with the optional label |
 | Preview 6 with a key | Preview 6 whose encrypted port does not answer | The app sends no key and says why. The person can send without a name |
-| Preview 6 with a key | Another album at the same address | `albumId` differs, so no key is sent |
+| Preview 6 with a key | Another album at the same address | `albumId` differs, so nothing is sent until the person enters a new code or decides to send without a name |
 
 ## 8. Shared cases for the tests
 
@@ -211,6 +212,8 @@ A second file, `Fixtures/ImportConnect.json`, holds invented codes, keys and fin
 
 `Fixtures/ImportPreview5.json` holds what the real engine of Preview 5 sends without a code, and the form of the answers it got. The album of today has to answer the same.
 
+A stopped port says nothing about the reason. When an administrator removes the last computer, the port closes, so its app cannot learn that its key was taken back. It says that the album does not answer over the encrypted connection, and that a new code may be needed.
+
 ## 9. Not in this contract
 
 - The invitation page, the QR code and the offer "37 new photos". They need no other routes for the key and the days.
@@ -222,7 +225,8 @@ A second file, `Fixtures/ImportConnect.json`, holds invented codes, keys and fin
 The trial and its limits are in [issue 630](https://github.com/nixvvk/OurDays/issues/630). A Mac app with our `Info.plist` and .NET on Windows both take a pinned certificate at a home address and refuse another one. Both make the same `secret`, in about 0.1 seconds.
 
 - macOS refuses a pinned certificate at a normal domain name. That does not matter here: at home the apps take only an IPv4 address without `https`, and the app uses the same address for the encrypted port.
-- The album makes the proofs of section 2, and OpenSSL gives the same values for the shared table. No app has made them yet.
+- The album and the engine of the Mac app make the same proofs of section 2 for the shared table, and OpenSSL gives the same values. `scripts/check-connect.py` lets both work together with real certificates. The Windows app has not made them yet.
+- **The Keychain and a Mac app that somebody built without our Developer ID.** macOS ties an entry of such an app to the very build that wrote it. After an update it asks for the password of the Mac before the new build can read the key. If that is refused, the app stops and says so, and a new code replaces the entry. The released app is signed with a Developer ID, and macOS should let its updates read the entry without a question. That is not tried yet with two signed builds.
 
 ## What this does not protect
 

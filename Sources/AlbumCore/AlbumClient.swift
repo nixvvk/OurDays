@@ -53,6 +53,11 @@ public struct AlbumInfo: Codable, Equatable, Sendable {
     public let updateModes: [String]?
     public let albumId: String?
     public let generation: Int?
+    /// The album takes codes, and how a connected computer reaches it (ConnectedAlbum.swift).
+    let people: Int?
+    let secure: EncryptedPort?
+    struct EncryptedPort: Codable, Equatable, Sendable { let port: Int }
+    public var takesCodes: Bool { people == 1 }
     public var senderOptions: [Member] {
         recordsSenders == true ? members.filter { $0.kind == "person" } : []
     }
@@ -124,6 +129,13 @@ public struct AlbumClient: Sendable {
     public typealias Exchange = @Sendable (URLRequest) async throws -> (Data, Int)
     public let address: AlbumAddress
     let exchange: Exchange
+    /// The person this computer sends for, when it is connected with a code.
+    public internal(set) var member: String?
+
+    init(address: AlbumAddress, exchange: @escaping Exchange) {
+        self.address = address
+        self.exchange = exchange
+    }
 
     public init(_ input: String, transport: Exchange? = nil) throws {
         try self.init(input, privateLogin: false, transport: transport)
@@ -152,7 +164,7 @@ public struct AlbumClient: Sendable {
         }
     }
 
-    func request(_ path: String, body: Data? = nil, headers: [String: String] = [:],
+    package func request(_ path: String, body: Data? = nil, headers: [String: String] = [:],
                  expected: Int = 200) async throws -> Data {
         try Task.checkCancellation()
         var request = URLRequest(url: address.url.appendingPathComponent("api/" + path))
