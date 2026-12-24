@@ -85,6 +85,17 @@ internal static partial class UiSelfCheck
                 return 0;
             }
 
+            if (mode == "connect-ui")
+            {
+                string plainUrl = Require(opts, "plain-url");
+                Check(IsLoopbackUrl(plainUrl), "plain-url must be a loopback address");
+                string? shotsDir = opts.GetValueOrDefault("shots-dir");
+                string connectDetails = await VerifyConnectUiAsync(window, url, plainUrl, shotsDir, steps);
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], connectDetails, null));
+                return 0;
+            }
+
             if (ukrainian)
                 Check(window.Heading.Text.Contains("Де ваші фото"), $"Expected Ukrainian heading on Step 0, got '{window.Heading.Text}'");
             else

@@ -257,6 +257,40 @@ internal static partial class DesktopUiCheck
                 Assert(again.Ok && again.Details == expected, $"Expected to start with choice {expected}, got: {again.Details} {again.Error}");
             }
         }
+
+        // 9. Connect-by-code, same-library prompt, "Nothing was sent" refusals, and confirmation dialog (EN + UK + 150% text size).
+        string? shotsDir = Environment.GetEnvironmentVariable("OURDAYS_UI_SHOTS");
+        await using (var plainAlbum = new LoopbackAlbumServer { RecordsSenders = true })
+        await using (var peopleAlbum = new LoopbackAlbumServer { RecordsSenders = true, People = 1, SecurePort = 8780 })
+        {
+            foreach (bool uk in new[] { false, true })
+            {
+                var args = new List<string>
+                {
+                    "--verify-ui", "--url", peopleAlbum.Url, "--plain-url", plainAlbum.Url,
+                    "--folder", photoFolder, "--state-dir", Path.Combine(parentRoot, "p4-state-connect-" + (uk ? "uk" : "en")),
+                    "--mode", "connect-ui"
+                };
+                if (!string.IsNullOrWhiteSpace(shotsDir))
+                {
+                    args.Add("--shots-dir");
+                    args.Add(shotsDir);
+                }
+                if (uk) args.Add("--uk");
+                var rConn = RunDesktop(exePath, [.. args], Path.Combine(parentRoot, $"p4-result-connect-{(uk ? "uk" : "en")}.json"));
+                Assert(rConn.Ok
+                    && rConn.Steps.Contains("plain-album-unchanged")
+                    && rConn.Steps.Contains("code-link-shown")
+                    && rConn.Steps.Contains("wrong-code-error")
+                    && rConn.Steps.Contains("connected-same-library")
+                    && rConn.Steps.Contains("connected-150-verified")
+                    && rConn.Steps.Contains("same-library-yes")
+                    && rConn.Steps.Contains("all-refusals-verified")
+                    && rConn.Steps.Contains("nameless-dialog-verified")
+                    && rConn.Steps.Contains("nameless-opt-out-verified"),
+                    $"P4 run 9 (connect-ui {(uk ? "uk" : "en")}) failed: {rConn.Error}");
+            }
+        }
     }
 
     private static string FindDesktopProject()
@@ -368,6 +402,8 @@ internal static partial class DesktopUiCheck
         public bool BackgroundImport { get; set; }
         public bool ProcessingProgress { get; set; }
         public bool UnlabelledImport { get; set; }
+        public int? People { get; set; }
+        public int? SecurePort { get; set; }
         public int QueuedBatches { get; private set; }
         public int QueuedRecognizeCount { get; private set; }
         private readonly Dictionary<string, (int Total, bool Sealed, int Polls)> runs = new(StringComparer.Ordinal);
@@ -454,6 +490,8 @@ internal static partial class DesktopUiCheck
                 if (BackgroundImport) info["backgroundImport"] = true;
                 if (ProcessingProgress) info["processingProgress"] = true;
                 if (UnlabelledImport) info["unlabelledImport"] = true;
+                if (People != null) info["people"] = People.Value;
+                if (SecurePort != null) info["secure"] = new { port = SecurePort.Value };
                 return (200, "OK", info);
             }
             if (method == "GET" && path == "/api/uploads/status")

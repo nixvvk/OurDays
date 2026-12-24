@@ -297,7 +297,7 @@ public partial class MainWindow
         };
         if (s.Waiting > 0)
             lines.Add(Strings.T("In the album, photos wait in Sort imports and videos below them, in “Videos to check”.",
-                "В альбомі фото чекають у розділі сортування, а відео нижче, у «Відео для перевірки»."));
+                "В альбомі фото чекають у розділі «Розібрати імпорт», а відео нижче, у «Відео для перевірки»."));
         if (sent.Skipped.Length > 0) lines.Add(SkippedReport.Format(sent.Skipped, IsUkrainian));
         if (sent.Stopped is { } stopped) lines.Add(Strings.TranslateProblem(stopped));
         return string.Join("\n", lines);
@@ -319,6 +319,11 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
+            if (RefusalFromError(ex) is { } refusedKind)
+            {
+                ShowNotSent(refusedKind, midSend: false);
+                return false;
+            }
             Feedback.Text = ex switch
             {
                 ImportProblem problem => Strings.TranslateProblem(problem.Message),

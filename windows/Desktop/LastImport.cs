@@ -165,7 +165,8 @@ public partial class MainWindow
             bool morePeople = DatedMedia != MediaChoice.Videos
                 && saved != null
                 && CurrentSourceKey is { } key
-                && saved.ImportedDaysFor(key).AllowsMore(selection.CurrentPeopleRules());
+                && (saved.ImportedDaysFor(key).AllowsMore(selection.CurrentPeopleRules())
+                    || (saved.Continued != null && saved.Continued.TryGetValue(key, out var cont) && cont.LeavesOut(selection)));
             StartDateHint.Text = morePeople
                 ? first + "\n" + Strings.T(
                     "Since then you allowed photos of more people. To add their older photos too, untick the start date to include everything.",
@@ -219,7 +220,12 @@ public partial class MainWindow
             rules: selection.CurrentPeopleRules(),
             sourceKey: CurrentSourceKey!,
             photosLeftOut: selection.Library.HasUnreadableParts,
-            videosLeftOut: (videosReview?.Library ?? videoLibrary)?.HasUnreadableParts == true);
+            videosLeftOut: (videosReview?.Library ?? videoLibrary)?.HasUnreadableParts == true,
+            member: client.ConnectedMember,
+            source: selection.Library.Source,
+            libraryId: selection.Library.LibraryId(ProfileKey()),
+            members: AlbumLibrary.ChosenMembersOf(selection),
+            minimum: selection.Minimum);
         try
         {
             store.BeginRun(selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation, run);
@@ -244,6 +250,8 @@ public partial class MainWindow
             store.FinishRun(
                 selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation,
                 photosLeftOut, videosLeftOut, videosCompleted);
+            if (client.ConnectedMember != null && selection.Album.Info.AlbumId != null)
+                _ = DeliverQueuedReportsInBackground(selection.Album.Address, selection.Album.Info.AlbumId);
         }
         catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException)
         {

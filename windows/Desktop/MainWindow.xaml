@@ -97,6 +97,35 @@
                         <WrapPanel Name="Samples"/>
                     </StackPanel>
                     <StackPanel Name="PeoplePage" Visibility="Collapsed">
+                        <Border x:Name="ConnectionBanner" Background="{DynamicResource CardPanelBg}" CornerRadius="8" Padding="14,10" Margin="0,0,0,10" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock x:Name="ConnectedPersonText" FontWeight="SemiBold" Visibility="Collapsed"/>
+                                <StackPanel x:Name="CodeLinkPanel" Visibility="Collapsed">
+                                    <Button x:Name="OpenCodeLink" Style="{StaticResource QuietLink}" HorizontalAlignment="Left" Click="OpenCodeFieldClick"/>
+                                </StackPanel>
+                                <StackPanel x:Name="CodeEntryPanel" Visibility="Collapsed">
+                                    <TextBlock x:Name="CodeInputLabel" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <WrapPanel VerticalAlignment="Center">
+                                        <TextBox x:Name="CodeInput" Width="200" MaxLength="24" MinHeight="36" VerticalContentAlignment="Center" Margin="0,0,8,0" TextChanged="CodeInputChanged" KeyDown="CodeInputKeyDown" AutomationProperties.Name="Code from the album"/>
+                                        <Button x:Name="UseCodeButton" Style="{StaticResource Primary}" Click="UseCodeClick" IsEnabled="False"/>
+                                        <Button x:Name="CancelCodeButton" Style="{StaticResource QuietLink}" Click="CancelCodeFieldClick"/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="CodeErrorText" Foreground="{DynamicResource FeedbackFg}" Margin="0,6,0,0" Visibility="Collapsed"/>
+                                    <TextBlock x:Name="CodeNameNote" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
+                                </StackPanel>
+                                <Border x:Name="SameLibraryCard" Background="{DynamicResource PageBg}" BorderBrush="{DynamicResource Teal}" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,10,0,0" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock x:Name="SameLibraryHeading" FontWeight="SemiBold" FontSize="16"/>
+                                        <TextBlock x:Name="SameLibraryBody" Margin="0,4,0,8"/>
+                                        <WrapPanel>
+                                            <Button x:Name="SameLibraryYesButton" Style="{StaticResource Primary}" Click="AnswerSameLibraryYesClick"/>
+                                            <Button x:Name="SameLibraryNoButton" Click="AnswerSameLibraryNoClick"/>
+                                        </WrapPanel>
+                                        <TextBlock x:Name="SameLibraryNote" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,6,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
                         <Border x:Name="MediaPanel" Background="{DynamicResource CardPanelBg}" CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
                             <StackPanel>
                                 <WrapPanel VerticalAlignment="Center">
@@ -297,6 +326,30 @@
                             <TextBlock Name="Warning" Foreground="{DynamicResource NoticeFg}"/>
                         </Border>
                         <Button Name="OpenAlbum" Content="Open album" HorizontalAlignment="Left" Margin="0,16,0,0" Click="OpenClick" Visibility="Collapsed"/>
+                    </StackPanel>
+                    <StackPanel Name="NotSentPage" Visibility="Collapsed">
+                        <Border Background="{DynamicResource WarnBg}" Padding="18,14" CornerRadius="10" Margin="0,4,0,16">
+                            <TextBlock x:Name="NotSentBody" Foreground="{DynamicResource WarnFg}" LineHeight="24"/>
+                        </Border>
+                        <StackPanel x:Name="NotSentCodePanel" Visibility="Collapsed" Margin="0,0,0,14">
+                            <TextBlock x:Name="NotSentCodeInputLabel" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <WrapPanel VerticalAlignment="Center">
+                                <TextBox x:Name="NotSentCodeInput" Width="200" MaxLength="24" MinHeight="36" VerticalContentAlignment="Center" Margin="0,0,8,0" TextChanged="NotSentCodeInputChanged" KeyDown="NotSentCodeInputKeyDown" AutomationProperties.Name="Code from the album"/>
+                                <Button x:Name="NotSentUseCodeButton" Style="{StaticResource Primary}" Click="NotSentUseCodeClick" IsEnabled="False"/>
+                                <Button x:Name="NotSentCodeCancelButton" Style="{StaticResource QuietLink}" Click="NotSentCancelCodeClick"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="NotSentCodeError" Foreground="{DynamicResource FeedbackFg}" Margin="0,6,0,0" Visibility="Collapsed"/>
+                            <TextBlock x:Name="NotSentCodeNameNote" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
+                        </StackPanel>
+                        <WrapPanel VerticalAlignment="Center" Margin="0,2,0,10">
+                            <Button x:Name="NotSentTryAgainButton" Style="{StaticResource Primary}" Click="NotSentTryAgainClick"/>
+                            <Button x:Name="NotSentNewCodeLink" Style="{StaticResource QuietLink}" Click="NotSentOpenCodeClick"/>
+                            <Button x:Name="NotSentNamelessLink" Style="{StaticResource QuietLink}" Click="NotSentSendWithoutNameClick"/>
+                        </WrapPanel>
+                        <WrapPanel x:Name="NotSentAddressRow" VerticalAlignment="Center" Margin="0,6,0,0" Visibility="Collapsed">
+                            <TextBlock x:Name="NotSentAddressPrompt" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <Button x:Name="NotSentChangeAddressLink" Style="{StaticResource QuietLink}" Click="NotSentChangeAddressClick"/>
+                        </WrapPanel>
                     </StackPanel>
                 </Grid>
             </ScrollViewer>
