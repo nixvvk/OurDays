@@ -10,6 +10,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - No page shows a code yet and no app asks for one, so nothing changes for a family.
 - **Docker:** `compose.yaml` publishes port 8780 as well. If another program uses it, or if the album itself runs on 8780, set `OURDAYS_APPS_PORT` in `.env` before the update. Otherwise the album does not start.
 - Not tried: two separate computers, the firewall question, and Windows by hand.
+- `run-tests.py` now finds a missing encoding on every computer, as CI does.
 
 ## 2026-12-24 — People results wait while a restore has Forgets to repeat
 
