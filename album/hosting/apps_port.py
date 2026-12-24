@@ -212,7 +212,7 @@ class AppsPort:
             if body and not 0 < size <= 4096:
                 raise ValueError('Invalid request size')
             answer = work(json.loads(request._read_body(size))) if body else work()
-        except LookupError as error:
+        except import_history.Unknown as error:
             answer = 404, {'error': str(error)}
         except (ValueError, TypeError):
             answer = 400, {'error': 'Invalid request'}

@@ -22,6 +22,10 @@ KINDS = 'photos', 'videos'
 KEPT = 500          # reports of one person: one that comes twice must change nothing
 
 
+class Unknown(LookupError):
+    """The app named a photo library that this person does not have."""
+
+
 def tables(db):
     db.execute("""CREATE TABLE IF NOT EXISTS import_days(member TEXT NOT NULL,source TEXT NOT NULL,library TEXT NOT NULL,
                   days TEXT NOT NULL,taken TEXT,PRIMARY KEY(member,source,library))""")
@@ -251,7 +255,7 @@ def take(db, member, source, old, new):
     if taken == new:
         return              # said before, and the answer was lost
     if not days or taken:
-        raise LookupError('This photo library is not known')
+        raise Unknown('This photo library is not known')
     save(db, member, source, new, joined(days, load(db, member, source, new)[0] or empty()))
     db.execute('UPDATE import_days SET taken=? WHERE member=? AND source=? AND library=?', (new, member, source, old))
 
