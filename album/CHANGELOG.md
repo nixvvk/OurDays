@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-24 — The album names people it knows well on new photos
+
+- The album learns people from the names in the photo library and tests itself on them. It names a person by itself only after about 150 different events with this person and 600 with others, without too many mistakes.
+- A waiting photo then goes into the album by itself when the album is sure of every face on it. "Photos the album added by itself" lists them, and each one can go back to Sort imports.
+- Nothing moves before an administrator has read the first announcement and pressed "Got it".
+- Measured on a public set of faces: none of about 5,700 strangers got a family name. Children and relatives who are not in the album were not measured.
+
 ## 2026-12-24 — "Nothing was sent" says why, and what to do (hidden)
 
 - When a connected Mac cannot reach its album the safe way, a page gives the reason and the ways on: try again, enter a new code, or send without a name. A computer that was removed sees the field for the code at once.
