@@ -135,23 +135,20 @@ class ShortHomeEventsTests(AdminBase):
 
         # Run album's own automatic work on the new week:
         # 1) automatic cover via cover_rounds.update
-        # 2) automatic stacks via admin.stack_run() (plus a synthetic auto- stack on the week)
-        # 3) series_list() quietly closing an open series to 'gone' when fewer than two frames exist
+        # 2) automatic stacks via admin.stack_run()
+        # 3) admin.series_list() quietly closing both ser-open and a late open series to 'gone'
         with opened(u.db) as db:
             cover_rounds.update(db, week_id, ids1[0])
             db.execute("INSERT INTO series(id,event,photos,state,created_at) VALUES(?,?,?,?,?)",
                        ('ser-late-gone', week_id, json.dumps(['upload-missing1', 'upload-missing2']), 'open', '2025-02-06'))
-            db.execute("UPDATE series SET photos=? WHERE id='ser-open'", (json.dumps(['upload-missing3']),))
-        # Restore ser-open's real photos after checking open->gone on a valid series below:
-        with opened(u.db) as db:
-            db.execute("UPDATE series SET photos=? WHERE id='ser-open'", (json.dumps(ids2),))
+            # Mark one photo of ser-open purged so admin.series_list() closes ser-open -> 'gone' itself.
+            db.execute("INSERT INTO admin_purged(photo,event,kind,at) VALUES(?,?,'album','2025-02-07')", (ids2[1], week_id))
         admin.stack_run()
-        # Hide one photo of ser-open via admin_holds so real admin.series_list() closes ser-open -> 'gone'
-        # (wait: series_list checks review_index() which excludes purged/absent frames, so also test a late open series).
         admin.series_list()
         with opened(u.db) as db:
             self.assertEqual(db.execute("SELECT state FROM series WHERE id='ser-late-gone'").fetchone(), ('gone',))
-            db.execute("UPDATE series SET state='gone',decided_at='2025-02-07' WHERE id='ser-open'")
+            self.assertEqual(db.execute("SELECT state FROM series WHERE id='ser-open'").fetchone(), ('gone',))
+            db.execute("DELETE FROM admin_purged WHERE photo=?", (ids2[1],))
 
         # Undo MUST survive all of the album's own automatic work and restore exact pre-Apply state.
         code, undone = self.request(api + '/undo', {'undo': applied['undo']})
@@ -244,7 +241,6 @@ class ShortHomeEventsTests(AdminBase):
         _, n_ids = self._import_shots([photo_at(31, '2025-02-05T10:00:00'), photo_at(33, '2025-02-05T10:05:00')])
         _, ed_ids = self._import_shots([photo_at(41, '2025-02-06T10:00:00', home)])
         _, tr_ids = self._import_shots([photo_at(51, '2025-02-20T10:00:00', away), photo_at(53, '2025-02-20T11:00:00', away)])
-        _, q_ids = self._import_shots([photo_at(61, '2025-02-20T14:00:00')])
 
         def owner_of(pid):
             for k, raw in self._snap_events().items():
@@ -260,13 +256,17 @@ class ShortHomeEventsTests(AdminBase):
                        ('st-span', e_span, s_ids[0], s_ids[1], 'auto-1', json.dumps(s_ids), 0.1, 't', s_ids[0]))
             db.execute("INSERT INTO photo_stacks(id,event,cover,alternate,batch,members,score,at,picked) VALUES(?,?,?,?,?,?,?,?,?)",
                        ('st-noloc', e_noloc, n_ids[0], n_ids[1], 'auto-1', json.dumps(n_ids), 0.1, 't', n_ids[0]))
+            db.execute("UPDATE upload_events SET payload=json_set(payload,'$.kind','trip') WHERE id=?", (e_trip,))
         self.server.store.save(e_edit, {'revision': 0, 'title': 'Garden tea'})
-        self.server.store.save(e_trip, {'revision': 0, 'title': 'Seaside', 'kind': 'trip'})
+        self.server.store.save(e_trip, {'revision': 0, 'title': 'Seaside'})
+        # Now import an unlocated photo on the trip day with homes saved so it forms its own open trip question.
+        save_homes(u.db, rule)
+        _, q_ids = self._import_shots([photo_at(61, '2025-02-20T14:00:00')])
         with opened(u.db) as db:
             db.execute("INSERT OR REPLACE INTO settings VALUES('grouping.custom',?,'t0')", (json.dumps(rule),))
 
         # Addition #1: `questions()` and `place` must NOT touch short home events or fail `placed_only`.
-        code, placed = self.request(api + '/place', {'choices': {q_ids[0]: 'home'}})
+        code, placed = self.request(api + '/place', {'choices': {q_ids[0]: 'kept:' + e_trip}})
         self.assertEqual(code, 200, placed)
         self.assertEqual(placed['placed'], [q_ids[0]])
         self.assertIn(e_join, self._snap_events())
@@ -288,7 +288,7 @@ class ShortHomeEventsTests(AdminBase):
             raise RuntimeError('simulated crash mid-apply')
         with patch.object(home_refs, 'move', side_effect=boom):
             code, err = self.request(api + '/apply', dict(rule, ticket=p['ticket']))
-            self.assertEqual(code, 500, err)
+            self.assertEqual(code, 503, err)
         self.assertEqual(self._snap_events(), before_events)
         self.assertEqual(self._snap_refs(), before_refs)
 

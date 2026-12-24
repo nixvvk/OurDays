@@ -1743,8 +1743,8 @@ class HeldInboxTests(AdminBase):
   store=self.server.store
   def preview(page,body,target,method):
    original=getattr(target,method)
-   def score_during_read(*args):
-    result=original(*args)
+   def score_during_read(*args,**kwargs):
+    result=original(*args,**kwargs)
     # Independent commits during every calculation, even if it is retried.
     for score in (0.25,0.75):
      with opened(store.db) as db:db.execute('INSERT OR REPLACE INTO photo_quality VALUES(?,?)',(ids[0],score))
@@ -1768,8 +1768,8 @@ class HeldInboxTests(AdminBase):
   preview=self.request(api+'preview',body)[1]
   original=home_rules.regroup
   pending=[True,True]
-  def regroup(*args):
-   result=original(*args)
+  def regroup(*args,**kwargs):
+   result=original(*args,**kwargs)
    if pending:
     pending.pop()
     with opened(self.server.store.db) as db:db.execute("INSERT OR REPLACE INTO photo_quality VALUES('photo-c',0.5)")
@@ -1796,8 +1796,8 @@ class HeldInboxTests(AdminBase):
      with opened(self.server.store.db) as db:
       db.execute("INSERT OR REPLACE INTO photo_quality VALUES('other',?)",(len(attempts)/10,))
     finally:guard.release()
-  def regroup(*args):
-   result=original(*args)
+  def regroup(*args,**kwargs):
+   result=original(*args,**kwargs)
    worker=threading.Thread(target=checkpoint)
    worker.start();worker.join(3)
    return result
@@ -2311,6 +2311,9 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(snapshot(),{i:(e if i==key else dict(e,kind='trip')) for i,e in before.items()})
   again=self.request(api+'/preview',rule)[1]
   self.assertEqual((again['typeOnly'],again['moved']),(0,0))
+  # A cover choice on an event that only changed kind must not block Undo.
+  with opened(u.db) as db:
+   db.execute("INSERT INTO event_cover_vote(event,photo,delta,actor) VALUES(?,?,?,?)",(groups[1]['id'],groups[1]['photos'][0]['id'],'{}','demo'))
   self.assertEqual(self.request(api+'/undo',{'undo':r['undo']})[0],200)
   self.assertEqual(snapshot(),before)
 
