@@ -126,6 +126,7 @@ final class Wizard: ObservableObject {
     @Published var returning = false        // this import began with "Look for new photos"
     @Published var looking = false
     @Published var newcomers = Set<String>()
+    @Published var search: FamilySearch?    // photos without names, see FamilySearch.swift
     var datesChosen = false          // by the person, for this import
     var libraryRead: Date?           // when this library or export was read
     var store: HistoryFile?

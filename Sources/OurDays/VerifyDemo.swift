@@ -89,51 +89,54 @@ private func renderConnected() {
     look([example.mia, example.alex, example.taylor], shots, .people, "connected-people")
 }
 
-/// The search for the family in photos without names, in every state that a person can meet.
+/// An invented photo: two or three plain figures.
+@MainActor
+private func drawnPhoto(_ id: String) -> NSImage? {
+    let number = id.utf8.reduce(7) { ($0 * 31 + Int($1)) % 9973 }
+    let picture = RoundedRectangle(cornerRadius: 0).fill(Color(hue: Double(number % 100) / 100, saturation: 0.25, brightness: 0.82)).frame(width: 72, height: 72)
+        .overlay { Image(systemName: ["figure.2", "figure.wave", "figure.and.child.holdinghands"][number % 3]).font(.system(size: 30)).foregroundStyle(.white) }
+    let renderer = ImageRenderer(content: picture)
+    renderer.scale = 2
+    return renderer.nsImage
+}
+
+/// The search for the family in photos without names: the window in every state that a person can meet.
 @MainActor
 private func renderSearch() {
-    var search = FamilySearch()
-    (search.inDays, search.inLibrary) = (1840, 12_640)
-    func progress(_ done: Int, _ family: Int, notHere: Int = 0, of all: Int = 1840) {
-        search.progress = FamilyLook.Progress(all: all, done: done, family: family, unsure: 14, notHere: notHere)
+    guard CommandLine.arguments.contains("--render-sample") else { return }
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: base); LocalThumbnail.drawn = nil }
+    LocalThumbnail.drawn = drawnPhoto
+    let example = try! ConnectedExample(base), album = try! ConnectedExample.album()
+    try! example.imported(on: "2025-12-01")
+    let shots = (1...12).map { example.shot("new-\($0)", ["mia"], "2025-12-05") }
+    let perhaps = (1...14).map { "perhaps-\($0)" }
+    func draw(_ name: String, small: Bool = false, _ state: FamilySearch.State, _ progress: FamilyLook.Progress = .init(), _ set: (inout FamilySearch) -> Void = { _ in }) {
+        let wizard = try! example.read([example.mia, example.alex], shots)
+        wizard.album = album
+        (wizard.returning, wizard.reviewed, wizard.stage) = (true, true, .preview)
+        var search = FamilySearch(state: state, inDays: 1840, inLibrary: 12_640, progress: progress)
+        set(&search)
+        wizard.search = search
+        let size = small ? NSSize(width: 928, height: 678) : NSSize(width: 1000, height: 714)
+        render(WizardView(model: wizard).frame(width: size.width, height: size.height), size, "search-" + name)
     }
-    func draw(_ name: String, _ height: CGFloat) {
-        let page = FamilySearchNote(search: .constant(search)) { id in
-            let number = Int(id)!
-            RoundedRectangle(cornerRadius: 8).fill(Color(hue: Double(number * 37 % 100) / 100, saturation: 0.25, brightness: 0.85)).frame(width: 72, height: 72)
-                .overlay { Image(systemName: number.isMultiple(of: 3) ? "figure.2" : number.isMultiple(of: 2) ? "figure.wave" : "figure.and.child.holdinghands").font(.system(size: 30)).foregroundStyle(.white) }
-        }
-        render(page.padding(20).frame(width: 760, height: height, alignment: .topLeading).background(Color(nsColor: .textBackgroundColor)).tint(wizardAccent),
-               NSSize(width: 760, height: height), "search-" + name)
+    let part = FamilyLook.Progress(all: 1840, done: 312, family: 41), whole = FamilyLook.Progress(all: 1840, done: 1840, family: 129, unsure: 14)
+    draw("01-learning", .learning)
+    draw("02-off", .off)
+    for small in [false, true] {
+        draw("03-looking" + (small ? "-small" : ""), small: small, .looking, part)
+        draw("06-perhaps" + (small ? "-small" : ""), small: small, .finished, whole) { $0.unsure = perhaps }
     }
-    search.state = .learning
-    draw("1-learning", 100)
-    search.state = .off
-    draw("2-off", 120)
-    search.state = .looking
-    progress(312, 41)
-    draw("3-looking", 270)
-    search.state = .waiting
-    draw("4-waiting", 270)
-    search.state = .finished
-    progress(1840, 129)
-    search.unsure = (0..<14).map(String.init)
-    draw("5-finished", 270)
-    search.open = true
-    search.chosen = ["2", "5"]
-    draw("6-choosing", 500)
-    (search.open, search.chosen, search.unsure) = (false, [], [])
-    search.state = .finished
-    progress(1817, 122, notHere: 23)
-    draw("7-icloud", 270)
-    search.whole = true
-    search.state = .tomorrow(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 14, minute: 20))!)
-    progress(10_000, 731, of: 12_640)
-    draw("8-tomorrow", 270)
-    search.whole = false
-    search.state = .broken
-    progress(312, 41)
-    draw("9-broken", 270)
+    draw("04-busy", .waiting, part)
+    draw("05-nobody", .finished, .init(all: 1840, done: 1840))
+    draw("07-opened", .finished, whole) { ($0.unsure, $0.open, $0.chosen) = (perhaps, true, [perhaps[1], perhaps[4]]) }
+    draw("08-icloud", .finished, .init(all: 1840, done: 1817, family: 122, notHere: 23))
+    draw("09-limit", .tomorrow(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 14, minute: 20))!),
+         .init(all: 12_640, done: 10_000, family: 731)) { $0.whole = true }
+    draw("10-reader", .broken, part)
+    draw("11-silent", .silent, part)
+    draw("12-replaces", .looking, part) { $0.replaces = true }
 }
 
 /// Run with swift run OurDays --verify-demo. No Photos authorization requests.

@@ -187,7 +187,7 @@ struct NewPreview<Details: View>: View {
                 model.stage = .rules
                 Task { await model.preview() }
             }
-            if model.source?.takeout == nil { DatedLeftOutNote(model: model) }
+            if model.search != nil { FamilySearchBox(model: model) } else if model.source?.takeout == nil { DatedLeftOutNote(model: model) }
         }
         DisclosureGroup(previewText("Details", "Докладніше")) {
             VStack(alignment: .leading, spacing: 16) { details() }.padding(.top, 8)
