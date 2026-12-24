@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-24 — The Windows app can connect with a code (hidden)
+
+- The engine of the Windows app connects a computer with the 12 digits of an administrator, as the Mac app does. The window does not ask for a code yet, so nothing changes for a family.
+- A connected computer sends its photos and videos over the encrypted port, and only to the album that proved it knows the code. It never goes back to the open way by itself, also when the port is closed, the certificate is another one or the computer was removed.
+- Windows protects the key for the person who is signed in. The key and the addresses of an album stand in one file, so one cannot get lost without the other. If that file cannot be read, nothing is sent until there is a new code or the person chooses to send without a name.
+- Checked on GitHub's Windows machine, also against a real album with invented photos. Not checked: a Windows PC in a home, two computers with a firewall between them, and the key after an update of the app from the Microsoft Store.
+
 ## 2026-12-24 — Short home events come together by week
 
 - Short everyday events at home now join their week in "Homes and trips", also when they have stacks, similar photos, a chosen cover or videos. Until now those stayed apart, so a week at home could fall into pieces of two or three days.
