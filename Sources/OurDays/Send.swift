@@ -46,7 +46,7 @@ extension Wizard {
         sending = waiting
         let update = progressUpdate(run)
         let work = Task.detached(priority: .utility) {
-            let client = try AlbumClient(saved.address)
+            let client = try await AlbumClient.saved(saved, keys: KeychainKeys())
             let current = try await client.info()
             guard current.backgroundImport == true, saved.matches(current) else { throw TransferError.changed }
             var watcher = Transfer(client: client, store: file, history: saved,
@@ -121,7 +121,7 @@ extension Wizard {
         sendStopped = false
         let update = progressUpdate(run)
         let work = Task.detached(priority: .utility) {
-            let client = try AlbumClient(reviewed.address)
+            let client = try await AlbumClient.saved(reviewed, keys: KeychainKeys())
             let saved = try store.load()
             guard saved.library == reviewed.library, saved.address == reviewed.address, saved.matches(album),
                   saved.sender(for: album) == reviewed.sender(for: album),

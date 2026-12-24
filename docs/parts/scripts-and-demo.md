@@ -18,7 +18,7 @@ The `scripts/` folder holds helper programs: they start a disposable demo, check
 - Rehearses a fresh install and an upgrade with generated data (`rehearse-install.py`, `rehearse-update.py`).
 - Prepares the Samsung launcher with the family's own address (`stage-tv.py`).
 - Builds the Mac app and the release candidates (`build-app.sh`, `package-preview.sh`, `package-windows.py`, `icon.swift`).
-- Runs the end-to-end journeys of the Mac importer against the album (`check-resume.py`, `check-weekend.sh`, `check-weekend.mjs`, `check-weekend-service.py`, `check-journey.sh`, `check-videos.py`).
+- Runs the end-to-end journeys of the Mac importer against the album (`check-resume.py`, `check-connect.py`, `check-weekend.sh`, `check-weekend.mjs`, `check-weekend-service.py`, `check-journey.sh`, `check-videos.py`).
 - Prints a privacy-safe report for a bug report (`support-report.py`).
 - Tests the TV launcher and the helpers themselves.
 
@@ -89,6 +89,7 @@ The demo households:
 | File | What it gives |
 |---|---|
 | `scripts/check-resume.py` | An interrupted and resumed transfer of 1,001 files. |
+| `scripts/check-connect.py` | A Mac that connects with a code and sends over the album's encrypted port, and one without a code. |
 | `scripts/check-videos.py` | The whole way of a video with the real parts, from the Mac engine to the player in the browser and the suggested names of drawn people. `--measure` gives time and memory. |
 | `scripts/drawn_people.py` | Invented people, drawn so that the real face reader takes them for faces. For `check-videos.py`. |
 | `scripts/play-videos.mjs` | Plays every video of an album in headless Chrome, for `check-videos.py`. |

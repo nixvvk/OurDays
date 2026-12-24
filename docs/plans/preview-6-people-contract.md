@@ -9,7 +9,7 @@ verified: 5413db4f
 
 # Preview 6 plan: import contract for people of the album
 
-**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2, the key of section 3, the days of section 4 in the album and the codes and computers of section 5 with their page, without `people` in `info`. The page stays hidden until `info` has it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
+**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2, the key of section 3, the days of section 4 in the album and the codes and computers of section 5 with their page, without `people` in `info`. The engine of the Mac app can connect with a code and send with the key. It has no screen for that yet, and does not report days. The page stays hidden until `info` has it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
 
 An administrator makes a code for Anna. She enters it once in the import app. From then on this computer sends for Anna, and the album keeps up to which day her library is complete. On a new computer the app goes on from there.
 
@@ -211,6 +211,8 @@ A second file, `Fixtures/ImportConnect.json`, holds invented codes, keys and fin
 
 `Fixtures/ImportPreview5.json` holds what the real engine of Preview 5 sends without a code, and the form of the answers it got. The album of today has to answer the same.
 
+A stopped port says nothing about the reason. When an administrator removes the last computer, the port closes, so its app cannot learn that its key was taken back. It says that the album does not answer over the encrypted connection, and that a new code may be needed.
+
 ## 9. Not in this contract
 
 - The invitation page, the QR code and the offer "37 new photos". They need no other routes for the key and the days.
@@ -222,7 +224,8 @@ A second file, `Fixtures/ImportConnect.json`, holds invented codes, keys and fin
 The trial and its limits are in [issue 630](https://github.com/nixvvk/OurDays/issues/630). A Mac app with our `Info.plist` and .NET on Windows both take a pinned certificate at a home address and refuse another one. Both make the same `secret`, in about 0.1 seconds.
 
 - macOS refuses a pinned certificate at a normal domain name. That does not matter here: at home the apps take only an IPv4 address without `https`, and the app uses the same address for the encrypted port.
-- The album makes the proofs of section 2, and OpenSSL gives the same values for the shared table. No app has made them yet.
+- The album and the engine of the Mac app make the same proofs of section 2 for the shared table, and OpenSSL gives the same values. `scripts/check-connect.py` lets both work together with real certificates. The Windows app has not made them yet.
+- **Open: the Keychain and an app without a Developer ID.** macOS ties an entry to the very build that wrote it. After an update of such an app, macOS asks once for the password of the Mac before the new build can read the key. If it is refused, the app stops and says so. With a Developer ID signature the question does not come.
 
 ## What this does not protect
 

@@ -11,6 +11,7 @@ let package = Package(
         .executableTarget(name: "WeekendChecks", dependencies: ["AlbumCore"]),
         .executableTarget(name: "ResumeChecks", dependencies: ["AlbumCore"]),
         .executableTarget(name: "VideoJourney", dependencies: ["AlbumCore"]),
+        .executableTarget(name: "ConnectJourney", dependencies: ["AlbumCore"]),
         .executableTarget(name: "ImportChecks", dependencies: ["AlbumCore"])
     ]
 )

@@ -58,7 +58,7 @@ extension Wizard {
         readingExport = previewText("Checking local videos…", "Перевіряємо локальні відео…")
         defer { busy = false; readingExport = ""; videoScan = nil }
         let task = Task.detached(priority: .utility) {
-            let client = try AlbumClient(saved.address)
+            let client = try await AlbumClient.saved(saved, keys: KeychainKeys())
             let files: FileVideos?
             let clips: [Clip]
             if let input {

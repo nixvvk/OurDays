@@ -24,8 +24,8 @@ extension Wizard {
         album = nil
         defer { connecting = false }
         do {
-            let client = try AlbumClient(address)
-            let info = try await client.info()
+            let open = try AlbumClient(address)
+            let (client, info) = try await open.opened(try await open.info(), keys: KeychainKeys())
             var next = history
             next.policy = policy
             if !videoOnly { next.rememberIncluded(in: library) }
