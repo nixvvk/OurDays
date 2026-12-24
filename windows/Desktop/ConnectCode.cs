@@ -390,6 +390,7 @@ public partial class MainWindow
         // Safe button FIRST; "Send without a name…" is NEVER the default button.
         NotSentTryAgainButton.Content = Strings.T("Try again", "Спробувати ще раз");
         NotSentTryAgainButton.Visibility = problem == ConnectProblemKind.Ended ? Visibility.Collapsed : Visibility.Visible;
+        NotSentTryAgainButton.Style = (Style)FindResource(showCode ? (object)typeof(Button) : "Primary");
         NotSentTryAgainButton.IsDefault = !showCode && problem != ConnectProblemKind.Ended;
         NotSentUseCodeButton.IsDefault = showCode;
         NotSentNewCodeLink.Content = Strings.T("I have a new code", "Я маю новий код");
@@ -670,7 +671,7 @@ public partial class MainWindow
         var dialog = new Window
         {
             Title = "Our Days",
-            Width = 500,
+            Width = 520,
             SizeToContent = SizeToContent.Height,
             ResizeMode = ResizeMode.NoResize,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -708,6 +709,7 @@ public partial class MainWindow
         var namelessBtn = new Button
         {
             Content = Strings.T("Send without a name", "Надсилати без імені"),
+            Margin = new Thickness(0, 3, 0, 3),
             IsDefault = false
         };
         backBtn.Click += (_, _) => dialog.DialogResult = false;
@@ -717,11 +719,15 @@ public partial class MainWindow
         buttons.Children.Add(backBtn);
         buttons.Children.Add(namelessBtn);
 
-        var root = new StackPanel { Margin = new Thickness(24, 20, 24, 20) };
+        var root = new StackPanel();
         root.Children.Add(heading);
         root.Children.Add(body);
         root.Children.Add(buttons);
-        dialog.Content = root;
+        dialog.Content = new Border
+        {
+            Padding = new Thickness(24, 20, 24, 20),
+            Child = root
+        };
 
         goBackButton = backBtn;
         confirmButton = namelessBtn;
