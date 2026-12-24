@@ -9,7 +9,7 @@ verified: 5413db4f
 
 # Preview 6 plan: import contract for people of the album
 
-**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2 and the codes and computers of section 5, without `people` in `info`. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
+**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2 and the codes and computers of section 5 with their page, without `people` in `info`. The page stays hidden until `info` has it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
 
 An administrator makes a code for Anna. She enters it once in the import app. From then on this computer sends for Anna, and the album keeps up to which day her library is complete. On a new computer the app goes on from there.
 

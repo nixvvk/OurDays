@@ -1,0 +1,71 @@
+// Family: codes for import apps and the computers that send photos.
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict'),test=require('node:test');
+const person=(member,code=null,connections=[])=>({member,code,connections});
+const mac=(id,state='active')=>({id,app:'mac',created:'2026-12-24T10:00:00Z',used:null,state});
+function page(answers,lang='en'){
+ const box={hidden:true,innerHTML:'',replaceChildren(){this.innerHTML=''},closest:()=>({hidden:false})};
+ const ctx={navigation:1,calls:[],timers:[],toasts:[],agree:true,document:{hidden:false},$:()=>box,esc:v=>String(v).replace(/</g,'&lt;'),toast:text=>ctx.toasts.push(text),
+  askAdmin:async()=>ctx.agree,Locale:{locale:lang==='uk'?'uk':'en-GB',member:id=>({anna:'Anna',ben:'Ben'})[id]||id,error:text=>text},
+  setTimeout:work=>{ctx.timers.push(work);return ctx.timers.length},clearTimeout(){}};
+ ctx.api=async(path,payload)=>{ctx.calls.push([path.replace('/api/admin/import/people',''),payload&&JSON.parse(JSON.stringify(payload))]);const next=answers.shift();if(next instanceof Error)throw next;return next};
+ vm.runInNewContext(fs.readFileSync(`dist/admin-import-people${lang==='uk'?'.uk':''}.js`,'utf8')+';this.People=ImportPeople',ctx);
+ const press=async(what,{computer,member}={})=>{
+  const button={disabled:false,matches:key=>key===`[data-${what}]`,closest:key=>key==='button'?button:key==='[data-computer]'?computer&&{dataset:{computer}}:member&&{dataset:{importPerson:member}}};
+  await box.onclick({target:button});assert.equal(button.disabled,false);
+ };
+ return {ctx,box,press,load:()=>ctx.People.load()};
+}
+const list=(...people)=>({offered:true,people});
+test('it stays hidden while the album does not offer codes',async()=>{
+ const {box,load}=page([{offered:false,people:[person('anna')]}]);
+ await load();assert.equal(box.hidden,true);assert.equal(box.innerHTML,'');
+ const old=page([Object.assign(Error('Not found'),{status:404})]);
+ await old.load();assert.equal(old.box.hidden,true);
+});
+test('a new code is shown once, and the page notices the computer',async()=>{
+ const waiting={until:'2026-12-31T10:00:00Z'};
+ const {ctx,box,press,load}=page([list(person('anna',null,[mac('old')]),person('ben')),{code:'123456789012',until:waiting.until},
+  list(person('anna',waiting,[mac('old')]),person('ben')),list(person('anna',waiting,[mac('old')]),person('ben')),list(person('anna',null,[mac('old'),mac('new')]),person('ben')),list(person('anna'))]);
+ await load();assert.equal(box.hidden,false);assert.doesNotMatch(box.innerHTML,/import-digits/);
+ await press('code-new');
+ assert.deepEqual(ctx.calls[1],['/code',{member:'anna'}]);
+ assert.match(box.innerHTML,/1234 5678 9012/);assert.match(box.innerHTML,/31 December 2026/);
+ assert.doesNotMatch(box.innerHTML,/A code waits for a computer/);
+ const drawn=box.innerHTML;box.innerHTML+='<!-- same -->';
+ ctx.timers.pop()();await new Promise(setImmediate);
+ assert.match(box.innerHTML,/same/,'nothing changed, so the page is not drawn again');assert.ok(drawn);
+ ctx.timers.pop()();await new Promise(setImmediate);
+ assert.doesNotMatch(box.innerHTML,/1234/);assert.match(box.innerHTML,/A computer is connected · Anna/);
+ assert.equal(ctx.timers.length,0,'nothing left to wait for');
+ ctx.People.clear();await load();assert.doesNotMatch(box.innerHTML,/A computer is connected|1234/);
+});
+test('the first code of a person stands alone, without an empty list below',async()=>{
+ const until='2026-12-31T10:00:00Z',{box,press,load}=page([list(person('anna')),{code:'123456789012',until},list(person('anna',{until}))]);
+ await load();await press('code-new');
+ assert.match(box.innerHTML,/1234 5678 9012/);assert.doesNotMatch(box.innerHTML,/data-import-person/);
+});
+test('a code from before can be cancelled but not read',async()=>{
+ const {ctx,box,press,load}=page([list(person('anna'),person('ben',{until:'2026-12-31T10:00:00Z'})),{ok:true},list(person('anna'),person('ben'))]);
+ await load();assert.match(box.innerHTML,/A code waits for a computer/);
+ await press('code-end',{member:'ben'});
+ assert.deepEqual(ctx.calls[1],['/code/cancel',{member:'ben'}]);assert.doesNotMatch(box.innerHTML,/A code waits/);
+});
+test('a computer is disconnected only after a question, and waits after a restore',async()=>{
+ const {ctx,box,press,load}=page([list(person('anna',null,[mac('a1','waiting')])),{ok:true},list(person('anna',null,[mac('a1')])),{ok:true},list(person('anna'))]);
+ await load();assert.match(box.innerHTML,/restored from a backup/);
+ await press('computer-confirm',{computer:'a1',member:'anna'});
+ assert.deepEqual(ctx.calls[1],['/confirm',{connections:['a1']}]);assert.doesNotMatch(box.innerHTML,/restored from a backup/);
+ ctx.agree=false;await press('computer-end',{computer:'a1',member:'anna'});assert.equal(ctx.calls.length,3);
+ ctx.agree=true;await press('computer-end',{computer:'a1',member:'anna'});
+ assert.deepEqual(ctx.calls[3],['/disconnect',{connection:'a1'}]);assert.doesNotMatch(box.innerHTML,/data-computer=/);
+});
+test('the page says why the album cannot offer a code',async()=>{
+ const {ctx,box,press,load}=page([list(person('anna')),Object.assign(Error('no port'),{status:409}),{...list(person('anna')),problem:'port',error:'The album cannot open its port'}]);
+ await load();await press('code-new');
+ assert.match(box.innerHTML,/role="alert">The album cannot open its port/);assert.doesNotMatch(box.innerHTML,/import-digits/);assert.deepEqual(ctx.toasts,[]);
+});
+test('Ukrainian texts',async()=>{
+ const {box,load}=page([list(person('anna',{until:'2026-12-31T10:00:00Z'},[mac('a1','waiting')]))],'uk');
+ await load();assert.match(box.innerHTML,/Комп’ютери, з яких надсилають фото/);
+ assert.doesNotMatch(box.innerHTML.replace(/<[^>]*>/g,' ').replace(/Anna|Mac/g,''),/[A-Za-z]{2,}/);
+});

@@ -435,7 +435,7 @@ On HTTPS (including an explicitly trusted local proxy), discovery also returns `
 
 Codes for the import apps, planned for Preview 6 ([contract](../plans/preview-6-people-contract.md)). An administrator makes a code, and one computer connects with it. `GET /api/import/info` does not offer this yet, and the key of a connection has no use yet.
 
-- Response: `{people: [{member, code, connections}]}`, without pets. `code` is `{until}` while a code waits, otherwise `null`.
+- Response: `{offered, people: [{member, code, connections}]}`, without pets. `offered` is `false` so far, and the admin page then hides this part. `code` is `{until}` while a code waits, otherwise `null`.
 - Each of `connections` has `id`, `app` (`mac`, `windows` or `phone`), `created`, `used` (`null` so far) and `state`: `active`, or `waiting` after a restore until an administrator confirms it.
 - `problem` and `error` are there when the album cannot offer codes: `compose` (Docker does not publish the port), `port` (no free port) or `certificate`.
 

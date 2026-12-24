@@ -20,6 +20,7 @@ else:
 LIFE = 7 * 24 * 3600
 ROUNDS = 600_000
 ROUTE = '/api/admin/import/people'
+OFFERED = False     # True when the key of a connection opens the import routes, and `info` says `people` to the apps
 REASONS = {
     'compose': 'Docker does not open the port for the apps. Add its line to compose.yaml and start the album again',
     'port': 'The album cannot open its port for the apps. Another program may use it',
@@ -106,7 +107,7 @@ class Codes:
             people = [{'member': m, 'code': {'until': moment(codes[m])} if m in codes else None, 'connections': computers.get(m, [])}
                       for m in listed]
         problem = 'compose' if self.port.needed and self.port.missing else self.port.problem
-        return {'people': people, **({'problem': problem, 'error': REASONS[problem]} if problem else {})}
+        return {'offered': OFFERED, 'people': people, **({'problem': problem, 'error': REASONS[problem]} if problem else {})}
 
     def make(self, member):
         with self.port.lock:        # the port must not close between its opening and the new code
