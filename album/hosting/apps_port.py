@@ -25,6 +25,7 @@ else:
 FIRST, LAST = 8780, 8799
 ROUTES = '/api/import/', '/api/uploads/'
 TAKEN = {errno.EADDRINUSE, errno.EACCES, 10048, 10013}
+OPEN = '/api/import/info', '/api/import/connect'       # no key belongs to these
 LOOK_AGAIN = 60
 UNREAD = 1 << 20
 
@@ -102,6 +103,7 @@ class AppsPort:
         self.closed = False
         self.codes = import_codes.Codes(server.admin, self)
         self.request = self.codes.request
+        server.name_checks.people = self.info
         close = server.server_close
         server.server_close = lambda: (self.close(), close())
 
@@ -195,6 +197,40 @@ class AppsPort:
         except sqlite3.Error:
             answer = 503, {'error': 'The album is busy. Try again'}
         return request.reply(*answer)
+
+    def sending(self, request, path):
+        """The connection whose key came with this request, or None without a key. False: refused, and the answer is sent."""
+        if not path.startswith(ROUTES) or path in OPEN:
+            return None
+        # A proxy can have a password of its own: only `Bearer` is ours.
+        keys = [value.split(None, 1) for value in request.headers.get_all('Authorization', [])]
+        keys = [value[1].strip() if len(value) > 1 else '' for value in keys if value and value[0].lower() == 'bearer']
+        if not keys:
+            return None
+        if self.needed and request.server is not self.listener:
+            request.reply(403, {'code': 'encrypted', 'error': 'Use the encrypted port of the album'})
+            return False
+        try:
+            found, problem = import_connect.sender(self.codes, keys[0]) if len(keys) == 1 else (None, 'key')
+        except sqlite3.Error:
+            request.reply(503, {'error': 'The album is busy. Try again'})
+            return False
+        if found:
+            return found
+        if problem == 'waiting':
+            request.reply(403, {'code': problem, 'error': 'The album was restored. An administrator has to let this computer send again'})
+        else:
+            request.reply(401, {'code': problem, 'error': 'This computer is no longer connected to the album. Ask for a new code'})
+        return False
+
+    def info(self):
+        """What `GET /api/import/info` says about codes. Nothing while an app could not use one."""
+        if not import_codes.OFFERED or not self.album.admin.configured():
+            return {}
+        port = self.port
+        if self.needed:
+            return {'people': 1, 'secure': {'port': port}} if port else {}
+        return {'people': 1}
 
     def stop(self):
         listener, self.listener = self.listener, None

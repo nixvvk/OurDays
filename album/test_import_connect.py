@@ -216,9 +216,107 @@ class ConnectTests(test_apps_port.PortTests):
         self.assertEqual(len(self.computers(server)), 1)
 
 
+class KeyTests(ConnectTests):
+    """A call with the key of a connection (section 3)."""
+
+    def joined(self, server, member=None):
+        key = secrets.token_urlsafe(32)
+        ident, _ = self.connected(server, member, key=hashlib.sha256(key.encode()).hexdigest(), **({} if server.apps.needed else {'mark': ''}))
+        return ident, key
+
+    def call(self, server, key, path='/api/import/known', payload=None, *, apps=True, kind='Bearer'):
+        payload = {'source': 'apple-photos', 'library': 'one', 'photos': [{'id': 'a', 'rev': '2026-01-01T10:00:00Z'}]} if payload is None and path.endswith('known') else payload
+        return self.ask(server, path, payload, apps=apps, admin=False, more={'Authorization': f'{kind} {key}'})
+
+    def test_the_album_takes_the_sender_from_the_key(self):
+        server = self.start()
+        first, second = self.people(server)[:2]
+        ident, key = self.joined(server, second)
+        self.assertIsNone(self.computers(server)[0]['used'])
+        batch = {'source': 'apple-photos', 'library': 'one', 'sender': first}
+        status, made = self.call(server, key, '/api/import/batches', batch)
+        self.assertEqual(status, 201)
+        kept = json.loads(self.rows(server, 'SELECT payload FROM upload_batches')[0][0])['import']
+        self.assertEqual((kept['sender'], kept['connection']), (second, ident))
+        status, seen = self.call(server, key, '/api/uploads/batches/' + made['id'])
+        self.assertEqual((status, set(seen['import'])), (200, {'source', 'library'}))
+        self.assertTrue(self.computers(server)[0]['used'])
+        # Without a key everything stays as it was.
+        status, made = self.ask(server, '/api/import/batches', batch, admin=False)
+        self.assertEqual(status, 201)
+        kept = json.loads(self.rows(server, f"SELECT payload FROM upload_batches WHERE id='{made['id']}'")[0][0])['import']
+        self.assertEqual((kept['sender'], 'connection' in kept), (first, False))
+
+    def test_a_key_that_ended_never_sends_without_a_name(self):
+        server = self.start()
+        self.code(server, self.people(server)[1])       # keeps the port open
+        ident, key = self.joined(server)
+        self.assertEqual(self.call(server, key)[0], 200)
+        for wrong in ('x', '', secrets.token_urlsafe(32), key + 'A', key[:-1]):
+            status, answer = self.call(server, wrong)
+            self.assertEqual((status, answer['code']), (401, 'key'), wrong)
+        self.assertEqual(self.call(server, 'x', '/api/import/info')[0], 200)
+        self.ask(server, '/api/admin/import/people/disconnect', {'connection': ident})
+        for path, payload in (('/api/import/known', None), ('/api/import/batches', {'source': 'apple-photos', 'library': 'one'}), ('/api/uploads/status', None)):
+            self.assertEqual(self.call(server, key, path, payload)[1].get('code'), 'key', path)
+        self.assertEqual(self.rows(server, 'SELECT 1 FROM upload_batches'), [])
+
+    def test_a_key_travels_only_over_the_encrypted_port(self):
+        server = self.start()
+        _, key = self.joined(server)
+        status, answer = self.call(server, key, apps=False)
+        self.assertEqual((status, answer['code']), (403, 'encrypted'))
+
+    def test_another_kind_of_password_is_not_ours(self):
+        server = self.start(needed=False)
+        _, key = self.joined(server)
+        self.assertEqual(self.call(server, 'dTpw', apps=False, kind='Basic')[0], 200)
+        self.assertEqual(self.call(server, key, apps=False, kind='bearer')[0], 200)
+        self.assertEqual(self.call(server, 'x', apps=False, kind='bearer')[0], 401)
+
+    def test_a_key_gives_no_other_right(self):
+        server = self.start(needed=False)
+        _, key = self.joined(server)
+        for path in ('/api/admin/import/people', '/api/admin/members', '/api/uploads/batches'):
+            self.assertEqual(self.call(server, key, path, apps=False)[0], 401, path)
+
+    def test_after_a_restore_it_waits_and_after_a_change_of_the_certificate_it_ends(self):
+        server = self.start(needed=False)
+        ident, key = self.joined(server)
+        with contextlib.closing(server.store.connect()) as db, db:
+            db.execute("UPDATE settings SET value=value+1 WHERE key='generation'")
+        status, answer = self.call(server, key, apps=False)
+        self.assertEqual((status, answer['code']), (403, 'waiting'))
+        self.ask(server, '/api/admin/import/people/confirm', {'connections': [ident]})
+        self.assertEqual(self.call(server, key, apps=False)[0], 200)
+        with contextlib.closing(server.store.connect()) as db, db:
+            db.execute("UPDATE import_connection SET fingerprint='00'")
+        self.assertEqual(self.call(server, key, apps=False)[1]['code'], 'key')
+        with contextlib.closing(server.store.connect()) as db, db:
+            db.execute("UPDATE import_connection SET fingerprint='',member='nobody'")
+        self.assertEqual(self.call(server, key, apps=False)[1]['code'], 'key')
+
+    def test_info_offers_codes_only_when_an_app_can_use_one(self):
+        server = self.start()
+        told = lambda: {k: v for k, v in self.ask(server, '/api/import/info', admin=False)[1].items() if k in ('people', 'secure')}
+        self.code(server)
+        self.assertEqual(told(), {})
+        with mock.patch.object(import_codes, 'OFFERED', True):
+            self.assertEqual(told(), {})        # no administrator
+            server.admin.configured = lambda: True
+            self.assertEqual(told(), {'people': 1, 'secure': {'port': server.apps.port}})
+            self.ask(server, '/api/admin/import/people/code/cancel', {'member': self.people(server)[0]})
+            self.assertEqual(told(), {})
+            server.apps.needed = False
+            self.assertEqual(told(), {'people': 1})
+
+
 for name in dir(test_apps_port.PortTests):
     if name.startswith('test_') and name not in vars(ConnectTests):
         setattr(ConnectTests, name, None)       # they run in test_apps_port.py
+for name in dir(ConnectTests):
+    if name.startswith('test_') and name not in vars(KeyTests):
+        setattr(KeyTests, name, None)
 
 
 if __name__ == '__main__':

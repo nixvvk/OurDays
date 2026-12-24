@@ -9,7 +9,7 @@ verified: 5413db4f
 
 # Preview 6 plan: import contract for people of the album
 
-**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2 and the codes and computers of section 5 with their page, without `people` in `info`. The page stays hidden until `info` has it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
+**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2, the key of section 3 and the codes and computers of section 5 with their page, without `people` in `info`. The page stays hidden until `info` has it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
 
 An administrator makes a code for Anna. She enters it once in the import app. From then on this computer sends for Anna, and the album keeps up to which day her library is complete. On a new computer the app goes on from there.
 
@@ -46,7 +46,7 @@ Codes and keys never travel over plain HTTP. An album at home gets a second port
 | `"people": 1` alone | The same address. Only over `https` with a certificate that the computer trusts already, or on `127.0.0.1` |
 | no `people` | No code and no key |
 
-- `people` is there only when the album has an administrator. `8780` is the first choice. If it is taken, the album keeps another free port.
+- `people` is there only when the album has an administrator, and with an encrypted port only while this port is open. Before the first code there is nothing to connect with. `8780` is the first choice. If it is taken, the album keeps another free port.
 - `info` over plain HTTP can be forged, so the app believes nothing from it but where to try. A wrong port only ends in an error.
 - The app never sends a code, a proof or a key over plain HTTP to another computer, and it never falls back to it.
 - In Docker the port needs a line of its own in `compose.yaml`. The file that comes with Preview 6 has it from the start. An update with `git pull` brings it. Only a family with a file of its own adds it by hand. Until it is there, the page for administrators says so instead of showing a code.

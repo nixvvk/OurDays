@@ -114,13 +114,13 @@ class PortTests(unittest.TestCase):
         server.uploads.close()
         thread.join()
 
-    def ask(self, server, path, payload=None, *, apps=False, admin=True, method=None):
+    def ask(self, server, path, payload=None, *, apps=False, admin=True, method=None, more=None):
         if apps:
             context = ssl._create_unverified_context()
             connection = http.client.HTTPSConnection('127.0.0.1', server.apps.port, timeout=20, context=context)
         else:
             connection = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=20)
-        headers = {'Content-Type': 'application/json'}
+        headers = {'Content-Type': 'application/json', **(more or {})}
         if admin:
             headers['Cookie'] = admin_cookie(server).replace('album_admin', server.admin_cookie, 1)
         with contextlib.closing(connection):
