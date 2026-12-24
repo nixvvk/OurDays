@@ -2611,7 +2611,7 @@ class HeldInboxTests(AdminBase):
   for bad in [dict(rule,grouping={'awayKm':2001}),dict(rule,homes=[{'lat':91,'lon':-60}]),dict(rule,homes=rule['homes']*2)]:
    self.assertEqual(self.request(api+'/preview',bad)[0],400)
   code,p=self.request(api+'/preview',rule);self.assertEqual(code,200,p)
-  self.assertEqual(set(p),{'before','after','moved','tripsBefore','tripsAfter','typeOnly','mixed','kept','short','pending','ticket'})
+  self.assertEqual(set(p),{'before','after','moved','tripsBefore','tripsAfter','typeOnly','mixed','kept','short','pending','shortHomeJoined','shortHomeKept','restedCovers','ticket'})
   self.assertEqual(p['before']-p['after'],1);self.assertEqual(p['moved'],2)
   self.assertEqual(events(),original)
   apply=lambda:self.request(api+'/apply',dict(rule,ticket=p['ticket']))
