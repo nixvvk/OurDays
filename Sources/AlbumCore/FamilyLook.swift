@@ -136,6 +136,9 @@ public struct FamilyLook: Sendable {
         public internal(set) var all = 0, done = 0, family = 0, unsure = 0, notHere = 0
         /// The album reads new photos first.
         public internal(set) var waits = false
+        public init(all: Int = 0, done: Int = 0, family: Int = 0, unsure: Int = 0, notHere: Int = 0) {
+            (self.all, self.done, self.family, self.unsure, self.notHere) = (all, done, family, unsure, notHere)
+        }
     }
 
     public struct Result: Sendable {
