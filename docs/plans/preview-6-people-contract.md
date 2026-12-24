@@ -80,6 +80,7 @@ The person types only the code. It is too short to hold a fingerprint, so both s
 - After five wrong codes the album takes none for 15 minutes: `429`. This counts for the whole album, not for each caller.
 - Another `albumId` or `generation`: `409`. The app reads `info` again.
 - Over plain HTTP an album with an encrypted port answers `403` with `"code": "encrypted"`.
+- When a family later gives the album HTTPS of its own, the encrypted port stays closed. The computers connected before cannot reach it then, and each needs a new code. The page for administrators has to say so.
 
 ## 3. Send with a key
 
