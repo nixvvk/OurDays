@@ -21,7 +21,7 @@ if args.count == 3, args[1] == "keychain" {
     do { try keys.write(AlbumKey.sample, for: id) } catch ConnectProblem.keychain { print("locked"); exit(0) }
     guard try keys.read(id) == AlbumKey.sample, try keys.read(id + "0") == nil else { fatalError("Not kept") }
     try keys.write(AlbumKey.other, for: id)
-    guard try keys.read(id) == AlbumKey.other else { fatalError("Not replaced") }
+    guard try keys.read(id) == AlbumKey.other, try keys.addresses()[id] == AlbumKey.other.places else { fatalError("Not replaced") }
     try keys.write(nil, for: id)
     try keys.write(nil, for: id)
     guard try keys.read(id) == nil else { fatalError("Not removed") }
@@ -41,6 +41,7 @@ struct FileKeys: AlbumKeys {
         kept[albumId] = value
         try JSONEncoder().encode(kept).write(to: file, options: .atomic)
     }
+    func addresses() -> [String: [String]] { all().mapValues(\.places) }
 }
 
 guard args.count == 7, let port = UInt16(args[1]), port > 1024 else { fatalError("Run python3 scripts/check-connect.py") }

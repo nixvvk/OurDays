@@ -92,7 +92,12 @@ extension AlbumClient {
     }
 
     package func opened(_ info: AlbumInfo, keys: AlbumKeys, wire: (Trust) -> Wire) async throws -> (client: AlbumClient, info: AlbumInfo) {
-        guard let albumId = info.albumId, let kept = try keys.read(albumId), kept.decides else { return (self, info) }
+        guard let albumId = info.albumId, var kept = try keys.read(albumId), kept.decides else {
+            // The open answer names an album that this computer does not know, at the address of one that it does. That may be somebody
+            // in between who wants the photos in plain HTTP. For a real new album there is a new code, or `sendWithoutName`.
+            guard try keys.connected(at: address).isEmpty else { throw ConnectProblem.otherAlbum }
+            return (self, info)
+        }
         guard let connection = kept.connection, kept.ended != true else { throw ConnectProblem.ended }
         // The open answer can be forged. It only says where to try.
         guard let way = SafeWay(info, at: address) else { throw ConnectProblem.silent }
@@ -103,6 +108,10 @@ extension AlbumClient {
         let real: AlbumInfo
         do { real = try await safe.info() } catch TransferError.connection { throw ConnectProblem.silent }
         guard real.albumId == albumId else { throw ConnectProblem.otherAlbum }
+        if !kept.addresses.contains(address.place) {        // the home gave the album another address, and it has proved who it is
+            kept.addresses = kept.addresses.suffix(7) + [address.place]
+            try keys.write(kept, for: albumId)
+        }
         return (safe, real)
     }
 
@@ -113,14 +122,18 @@ extension AlbumClient {
 
     package static func saved(_ history: History, keys: AlbumKeys, transport: Exchange?, wire: (Trust) -> Wire) async throws -> AlbumClient {
         let client = try AlbumClient(history.address, transport: transport)
-        guard let albumId = history.albumId, try keys.read(albumId)?.decides == true else { return client }
+        let known = try history.albumId.map { try keys.read($0)?.decides == true } ?? false
+        guard try known || !keys.connected(at: client.address).isEmpty else { return client }
         let info = try await client.info()
-        guard info.albumId == albumId else { throw ConnectProblem.otherAlbum }
+        guard info.albumId == history.albumId else { throw ConnectProblem.otherAlbum }
         return try await client.opened(info, keys: keys, wire: wire).client
     }
 
-    /// The person's own decision: from now on this computer sends to the album without a key again.
-    public static func disconnect(_ albumId: String, keys: AlbumKeys) throws { try keys.write(nil, for: albumId) }
+    /// The person's own decision: from now on this computer sends to the album at this address without a key again.
+    public func sendWithoutName(_ info: AlbumInfo, keys: AlbumKeys) throws {
+        if let albumId = info.albumId { try keys.write(nil, for: albumId) }
+        try keys.forget(address, except: info.albumId)
+    }
 
     /// Connect this computer with a code. `computer`: its name, which only administrators see.
     public func connect(code: String, computer: String, info: AlbumInfo, keys: AlbumKeys) async throws -> (client: AlbumClient, info: AlbumInfo) {
@@ -137,7 +150,7 @@ extension AlbumClient {
         guard real.albumId == albumId, let generation = real.generation else { throw ConnectProblem.otherAlbum }
 
         let secret = try ConnectCode.secret(code: code, albumId: albumId, fingerprint: mark)
-        var kept = try keys.read(albumId) ?? AlbumKey()
+        var kept = try keys.held(albumId)
         // The answer to this very code may have been lost. Then the album knows the key of that time and no other.
         var trial = AlbumKey.Trial(key: ConnectCode.makeKey(), proof: Hidden(""))
         if let before = kept.trial, ConnectCode.appProof(secret, keyHash: ConnectCode.keyHash(before.key.text)) == before.proof.text { trial = before }
@@ -172,7 +185,8 @@ extension AlbumClient {
               ConnectCode.isAlbum(answer.proof, secret, keyHash: hash, connection: answer.connection, member: answer.member)
         else { throw ConnectProblem.otherAlbum }
         let connection = AlbumKey.Connection(key: trial.key, fingerprint: mark, id: answer.connection, member: answer.member)
-        try keys.write(AlbumKey(connection: connection), for: albumId)
+        try keys.write(AlbumKey(connection: connection, addresses: kept.addresses.filter { $0 != address.place }.suffix(7) + [address.place]), for: albumId)
+        try keys.forget(address, except: albumId)
         return (connected(connection, albumId: albumId, way: way, keys: keys, wire: wire), real)
     }
 
@@ -210,7 +224,9 @@ extension AlbumClient {
                 switch (status, (try? JSONDecoder().decode(Refusal.self, from: data))?.code) {
                 case (401, "key"):
                     // Another code may have given this computer a new key in the meantime.
-                    if try keys.read(albumId)?.connection == connection { try keys.write(AlbumKey(ended: true), for: albumId) }
+                    if let kept = try keys.read(albumId), kept.connection == connection {
+                        try keys.write(AlbumKey(ended: true, addresses: kept.addresses), for: albumId)
+                    }
                     throw ConnectProblem.ended
                 case (403, "waiting"): throw ConnectProblem.waiting
                 case (403, "encrypted"): throw ConnectProblem.silent

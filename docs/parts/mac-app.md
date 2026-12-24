@@ -324,6 +324,7 @@ Planned for Preview 6, see the [contract](../plans/preview-6-people-contract.md)
 - `AlbumClient.connect` takes the 12 digits and the computer's name. It looks at the certificate of the encrypted port, proves that it knows the code, and keeps the key only after the album has proved the same.
 - The key and the certificate's fingerprint are in the login Keychain, one entry for each album ("Our Days", service "OurDays album"). They are not in the history file, in a message or in a log.
 - `AlbumClient.opened` and `saved` choose the way of an import. Without an entry in the Keychain nothing changes. With one, only the question for the album's details goes over the address that the person typed. All else goes over the encrypted port, or over HTTPS that the Mac trusts.
+- The app remembers where it reached the album. Another album at such an address gets nothing until the person enters its code or decides to send without a name (`sendWithoutName`).
 - The app never goes back to plain HTTP by itself. If the port does not answer, the certificate is another one, the key was taken back or the Keychain stays closed, it sends nothing and says why. After a taken key it waits for a new code or for the person's decision to send without a name.
 
 ## Limits

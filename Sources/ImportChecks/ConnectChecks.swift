@@ -7,11 +7,20 @@ private final class MemoryKeys: AlbumKeys, @unchecked Sendable {
     private let lock = NSLock()
     private var kept = [String: AlbumKey]()
     var locked = false
+    /// Entries of another build of the app: they can be replaced and not read.
+    var foreign = Set<String>()
     func read(_ albumId: String) throws -> AlbumKey? {
-        try lock.withLock { if locked { throw ConnectProblem.keychain }; return kept[albumId] }
+        try lock.withLock { if locked || foreign.contains(albumId) { throw ConnectProblem.keychain }; return kept[albumId] }
     }
     func write(_ value: AlbumKey?, for albumId: String) throws {
-        try lock.withLock { if locked { throw ConnectProblem.keychain }; kept[albumId] = value }
+        try lock.withLock {
+            if locked { throw ConnectProblem.keychain }
+            if value == nil { foreign.remove(albumId) }     // a changed entry still belongs to the build that made it
+            kept[albumId] = value
+        }
+    }
+    func addresses() throws -> [String: [String]] {
+        try lock.withLock { if locked { throw ConnectProblem.keychain }; return kept.mapValues(\.places) }
     }
     var text: String { lock.withLock { String(decoding: (try? JSONEncoder().encode(kept)) ?? Data(), as: UTF8.self) } }
 }
@@ -32,7 +41,8 @@ private final class CodeAlbum: @unchecked Sendable {
     var trusted = [Trust]()
 
     func info() -> (Data, Int) {
-        var value: [String: Any] = ["contract": 2, "album": "Example", "albumId": albumId, "generation": 3, "members": [[String: Any]]()]
+        var value: [String: Any] = ["contract": 2, "album": "Example", "generation": 3, "members": [[String: Any]]()]
+        if albumId.isEmpty { value["generation"] = nil } else { value["albumId"] = albumId }
         if offers { value["people"] = 1 }
         if offers, let port { value["secure"] = ["port": port] }
         return (try! JSONSerialization.data(withJSONObject: value), 200)
@@ -176,7 +186,7 @@ func checkConnect() async throws {
     await expect(.ended) { _ = try await AlbumClient.saved(history, keys: keys, transport: { try album.answer($0) }, wire: album.wire) }
     await expect(.ended) { _ = try await open.opened(info, keys: keys, wire: album.wire) }
     precondition(album.calls.allSatisfy { $0.path == "/api/import/info" })
-    try AlbumClient.disconnect(album.albumId, keys: keys)
+    try open.sendWithoutName(info, keys: keys)
     let nameless = try await AlbumClient.saved(history, keys: keys, transport: { try album.answer($0) }, wire: { _ in preconditionFailure("no key") })
     album.refusal = nil
     album.calls = []
@@ -195,6 +205,7 @@ func checkConnect() async throws {
 
     try await checkCodes()
     try await checkOtherWays()
+    try await checkStandIn()
     print("Codes, proofs, the safe way, a computer in between and sending without a code passed")
 }
 
@@ -254,6 +265,72 @@ private func checkOtherWays() async throws {
             await expect(.silent) { _ = try await client.connect(code: home.code, computer: "", info: details, keys: empty, wire: home.wire) }
         }
     }
+}
+
+/// Somebody in the home network answers at the album's address with another name, to get the photos in plain HTTP.
+private func checkStandIn() async throws {
+    let album = CodeAlbum(), keys = MemoryKeys()
+    let open = try album.open()
+    _ = try await open.connect(code: album.code, computer: "", info: try await open.info(), keys: keys, wire: album.wire)
+    let kept = try keys.read(album.albumId)
+    func standIn(_ id: String?, offers: Bool = false) -> CodeAlbum {
+        let other = CodeAlbum()
+        other.albumId = id ?? ""
+        other.offers = offers
+        other.mark = otherMark
+        return other
+    }
+    for other in [standIn("another"), standIn("another", offers: true), standIn(nil)] {
+        for address in ["http://10.0.0.1:8080", "http://10.0.0.1:8080/"] {
+            let client = try other.open(address), said = try await client.info()
+            await expect(.otherAlbum) { _ = try await client.opened(said, keys: keys, wire: other.wire) }
+        }
+        // A history of another library that knows no album, or this other one, is no way around it.
+        let history = try await other.history()
+        await expect(.otherAlbum) {
+            let client = try await AlbumClient.saved(history, keys: keys, transport: { try other.answer($0) }, wire: other.wire)
+            try await sendSomething(client)
+        }
+        precondition(other.calls.allSatisfy { $0.path == "/api/import/info" && $0.key == nil })
+        try holds(keys.read(album.albumId) == kept)
+    }
+    // Another album elsewhere has nothing to do with it.
+    let elsewhere = standIn("another"), there = try elsewhere.open("http://10.0.0.2:8080")
+    let plain = try await there.opened(try await there.info(), keys: keys, wire: { _ in preconditionFailure("no key") })
+    precondition(plain.client.member == nil)
+
+    // The album moved to another address: it proves who it is, and from then on both addresses count.
+    let moved = try album.open("http://10.0.0.2:8080")
+    _ = try await moved.opened(try await moved.info(), keys: keys, wire: album.wire)
+    await expect(.otherAlbum) { _ = try await there.opened(try await there.info(), keys: keys, wire: elsewhere.wire) }
+
+    // A real new album at the old address: the person decides to send without a name, and the first album keeps its key.
+    try there.sendWithoutName(try await there.info(), keys: keys)
+    _ = try await there.opened(try await there.info(), keys: keys, wire: { _ in preconditionFailure("no key") })
+    let still = try await open.opened(try await open.info(), keys: keys, wire: album.wire)
+    precondition(still.client.member == "anna")
+
+    // Or it gives a code. A wrong one changes nothing.
+    let new = CodeAlbum()
+    new.albumId = "another"
+    let client = try new.open(), said = try await client.info()
+    await expect(.code) { _ = try await client.connect(code: "000000000000", computer: "", info: said, keys: keys, wire: new.wire) }
+    await expect(.otherAlbum) { _ = try await client.opened(said, keys: keys, wire: new.wire) }
+    _ = try await client.connect(code: new.code, computer: "", info: said, keys: keys, wire: new.wire)
+    let joined = try await client.opened(said, keys: keys, wire: new.wire)
+    precondition(joined.client.member == "anna")
+
+    // The person refused the question of the Keychain, or another app wrote the entry. Nothing is sent, and a new code always helps.
+    keys.foreign = ["another"]
+    await expect(.keychain) { _ = try await client.opened(said, keys: keys, wire: new.wire) }
+    new.code = "222222222222"
+    await expect(.code) { _ = try await client.connect(code: "222222222223", computer: "", info: said, keys: keys, wire: new.wire) }
+    await expect(.ended) { _ = try await client.opened(said, keys: keys, wire: new.wire) }
+    new.usedBy = nil
+    keys.foreign = ["another"]
+    _ = try await client.connect(code: new.code, computer: "", info: said, keys: keys, wire: new.wire)
+    let again = try await client.opened(said, keys: keys, wire: new.wire)
+    precondition(again.client.member == "anna" && keys.foreign.isEmpty)
 }
 
 /// Two calls of an import: one that the engine sends and one that the video import builds itself.
