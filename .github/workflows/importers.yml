@@ -79,5 +79,13 @@ jobs:
           }
           $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - run: dotnet run --project windows/Checks
+        env:
+          OURDAYS_UI_SHOTS: ${{ runner.temp }}/windows-connect-screenshots
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-connect-screenshots
+          path: ${{ runner.temp }}/windows-connect-screenshots/*.png
+          if-no-files-found: ignore
       - run: python windows/check_service.py
       - run: dotnet build windows/Desktop -c Release -r win-x64

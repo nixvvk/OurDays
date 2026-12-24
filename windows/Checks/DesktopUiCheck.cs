@@ -257,6 +257,66 @@ internal static partial class DesktopUiCheck
                 Assert(again.Ok && again.Details == expected, $"Expected to start with choice {expected}, got: {again.Details} {again.Error}");
             }
         }
+
+        // 9. Connect-by-code, same-library prompt, "Nothing was sent" refusals, and confirmation dialog (EN + UK + 150% text size).
+        string? shotsDir = Environment.GetEnvironmentVariable("OURDAYS_UI_SHOTS");
+        await using (var plainAlbum = new LoopbackAlbumServer { RecordsSenders = true })
+        await using (var peopleAlbum = new LoopbackAlbumServer { RecordsSenders = true, People = 1, SecurePort = 8780 })
+        {
+            foreach (bool uk in new[] { false, true })
+            {
+                var args = new List<string>
+                {
+                    "--verify-ui", "--url", peopleAlbum.Url, "--plain-url", plainAlbum.Url,
+                    "--folder", photoFolder, "--state-dir", Path.Combine(parentRoot, "p4-state-connect-" + (uk ? "uk" : "en")),
+                    "--mode", "connect-ui"
+                };
+                if (!string.IsNullOrWhiteSpace(shotsDir))
+                {
+                    args.Add("--shots-dir");
+                    args.Add(shotsDir);
+                }
+                if (uk) args.Add("--uk");
+                var rConn = RunDesktop(exePath, [.. args], Path.Combine(parentRoot, $"p4-result-connect-{(uk ? "uk" : "en")}.json"));
+                Assert(rConn.Ok
+                    && rConn.Steps.Contains("plain-album-unchanged")
+                    && rConn.Steps.Contains("code-link-shown")
+                    && rConn.Steps.Contains("wrong-code-error")
+                    && rConn.Steps.Contains("connected-same-library")
+                    && rConn.Steps.Contains("connected-150-verified")
+                    && rConn.Steps.Contains("same-library-yes")
+                    && rConn.Steps.Contains("all-refusals-verified")
+                    && rConn.Steps.Contains("nameless-dialog-verified")
+                    && rConn.Steps.Contains("nameless-opt-out-verified"),
+                    $"P4 run 9 (connect-ui {(uk ? "uk" : "en")}) failed: {rConn.Error}");
+
+                // End-to-end mid-send connection ended -> new code -> resume without duplicates + HTTP password warning.
+                string[] midArgs = uk
+                    ? ["--verify-ui", "--url", peopleAlbum.Url, "--folder", photoFolder, "--state-dir", Path.Combine(parentRoot, "p4-state-mid-uk"), "--mode", "connect-mid-send", "--uk"]
+                    : ["--verify-ui", "--url", peopleAlbum.Url, "--folder", photoFolder, "--state-dir", Path.Combine(parentRoot, "p4-state-mid-en"), "--mode", "connect-mid-send"];
+                var rMid = RunDesktop(exePath, midArgs, Path.Combine(parentRoot, $"p4-result-mid-{(uk ? "uk" : "en")}.json"));
+                Assert(rMid.Ok
+                    && rMid.Steps.Contains("http-password-warning-verified")
+                    && rMid.Steps.Contains("before-first-nothing-sent")
+                    && rMid.Steps.Contains("mid-send-stopped")
+                    && rMid.Steps.Contains("mid-send-resumed-no-dups"),
+                    $"P4 run 9b (connect-mid-send {(uk ? "uk" : "en")}) failed: {rMid.Error}");
+            }
+
+            // "No, another library" across a real app restart (two OurDays.exe processes sharing one state dir & DPAPI key store).
+            string noLibState = Path.Combine(parentRoot, "p4-state-no-lib");
+            var rNoLib1 = RunDesktop(exePath,
+                ["--verify-ui", "--url", peopleAlbum.Url, "--folder", photoFolder, "--state-dir", noLibState, "--mode", "connect-no-library-1"],
+                Path.Combine(parentRoot, "p4-result-no-lib-1.json"));
+            Assert(rNoLib1.Ok && rNoLib1.Steps.Contains("same-library-no-saved"),
+                $"P4 run 9c (connect-no-library-1) failed: {rNoLib1.Error}");
+
+            var rNoLib2 = RunDesktop(exePath,
+                ["--verify-ui", "--url", peopleAlbum.Url, "--folder", photoFolder, "--state-dir", noLibState, "--mode", "connect-no-library-2"],
+                Path.Combine(parentRoot, "p4-result-no-lib-2.json"));
+            Assert(rNoLib2.Ok && rNoLib2.Steps.Contains("same-library-no-persisted"),
+                $"P4 run 9d (connect-no-library-2 after restart) failed: {rNoLib2.Error}");
+        }
     }
 
     private static string FindDesktopProject()
@@ -368,6 +428,8 @@ internal static partial class DesktopUiCheck
         public bool BackgroundImport { get; set; }
         public bool ProcessingProgress { get; set; }
         public bool UnlabelledImport { get; set; }
+        public int? People { get; set; }
+        public int? SecurePort { get; set; }
         public int QueuedBatches { get; private set; }
         public int QueuedRecognizeCount { get; private set; }
         private readonly Dictionary<string, (int Total, bool Sealed, int Polls)> runs = new(StringComparer.Ordinal);
@@ -454,6 +516,8 @@ internal static partial class DesktopUiCheck
                 if (BackgroundImport) info["backgroundImport"] = true;
                 if (ProcessingProgress) info["processingProgress"] = true;
                 if (UnlabelledImport) info["unlabelledImport"] = true;
+                if (People != null) info["people"] = People.Value;
+                if (SecurePort != null) info["secure"] = new { port = SecurePort.Value };
                 return (200, "OK", info);
             }
             if (method == "GET" && path == "/api/uploads/status")

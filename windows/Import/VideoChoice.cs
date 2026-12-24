@@ -65,12 +65,14 @@ public sealed class ImportRun(Selection? photos, Selection? videos, string local
 
     public async Task<ImportOutcome> Send(
         AlbumClient client, IProgress<string>? progress, IProgress<VideoProgress>? videoProgress, IProgress<BackgroundRunProgress>? runProgress,
-        CancellationToken stop, IReadOnlySet<string>? preMatched = null, IReadOnlySet<string>? disputed = null, TimeSpan? pollInterval = null)
+        CancellationToken stop, IReadOnlySet<string>? preMatched = null, IReadOnlySet<string>? disputed = null, TimeSpan? pollInterval = null,
+        Action<long>? onBytesUploaded = null)
     {
         if (photos != null && photosDone == null && !handed)
         {
             if (videos == null)
-                photosDone = await client.SendWithState(photos, localKey, store, progress, stop, preMatched, disputed, runProgress: runProgress, pollInterval: pollInterval);
+                photosDone = await client.SendWithState(photos, localKey, store, progress, stop, preMatched, disputed,
+                    onBytesUploaded: onBytesUploaded, runProgress: runProgress, pollInterval: pollInterval);
             else
             {
                 // An earlier run is followed to its end before new photos go, so only a run of its own may be left to the album.
@@ -79,6 +81,7 @@ public sealed class ImportRun(Selection? photos, Selection? videos, string local
                 try
                 {
                     photosDone = await client.SendWithState(photos, localKey, store, progress, leave.Token, preMatched, disputed,
+                        onBytesUploaded: onBytesUploaded,
                         runProgress: own ? new Handoff(() => { handed = true; leave.Cancel(); }) : null, pollInterval: pollInterval);
                 }
                 catch (OperationCanceledException) when (handed && !stop.IsCancellationRequested) { }
