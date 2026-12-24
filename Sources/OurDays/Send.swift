@@ -189,6 +189,7 @@ extension Wizard {
                 let result = try await work.value
                 sending = result
                 try? store.finish(result)        // without it the next import only begins earlier
+                Task.detached(priority: .utility) { await AlbumClient.deliverReports(store, keys: KeychainKeys()) }
                 finishedAlert(result)
             }
             catch {

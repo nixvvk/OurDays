@@ -29,6 +29,9 @@ public struct ImportRun: Codable, Equatable, Sendable {
     var videosLeftOut: Bool
     /// Every chosen video was handed over, or there was none. An import that goes on after a restart sends only its photos.
     public internal(set) var videosDone: Bool
+    /// The person this import is sent for, when the computer is connected with a code. See LibraryDays.swift.
+    var member: String?
+    var reported: Bool?
 
     public init(read: String?, newest: String? = nil, export: Bool = false, start: String? = nil, end: String? = nil,
                 media: MediaChoice, rules: [String: Rule] = [:], videosLeftOut: Bool = false, videosDone: Bool = true) {
@@ -218,6 +221,7 @@ extension HistoryFile {
     public func finish(_ result: TransferProgress) throws {
         var current = try load()
         guard !current.unfinished, let run = current.importRun else { return }
+        try note(&current, run: nil, result: result)
         let all = result.leftOut, photos = run.photosLeftOut ?? all
         var days = current.importedDays()
         days.finish(run, photosLeftOut: photos > 0, videosLeftOut: run.videosLeftOut || all > photos)

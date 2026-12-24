@@ -51,6 +51,7 @@ extension Wizard {
             if mediaImport { policy.media = media }
             address = next.address
             album = info
+            if let store { Task.detached(priority: .utility) { try? await client.deliverReports(store) } }
             if switched { datesChosen = false }
             proposeDates()
             if switched && !videoOnly {
