@@ -145,10 +145,15 @@ class ContainerTests(unittest.TestCase):
         self.assertEqual(container.options(["--renew-https"], {"OURDAYS_HTTPS": "1"})[-2:], ["--https", "--renew-https"])
         own = ["--address", "http://album.local:8770"]
         self.assertEqual(container.options(own, {"OURDAYS_PORT": "9000"}), base + own, "options written by hand win")
+        apps = {"OURDAYS_APPS_PORT": "8780"}
+        self.assertEqual(container.options([], apps), base + ["--apps-port", "8780", "--address", "http://localhost:8770", "--port", "8770"])
+        self.assertEqual(container.options(own, apps), base + ["--apps-port", "8780"] + own)
+        self.assertEqual(container.page_port(container.options([], apps)), 8770)
 
     def test_wrong_settings_stop_the_start_and_name_themselves(self):
         for name, values in {"OURDAYS_HOME_ADDRESS": ("8.8.8.8", "0.0.0.0", "album.local", "192.168.1", "192.168.1.20:8770"),
-                             "OURDAYS_PORT": ("80", "0", "70000", "x", "-1"), "OURDAYS_HTTPS": ("yes", "2")}.items():
+                             "OURDAYS_PORT": ("80", "0", "70000", "x", "-1"), "OURDAYS_HTTPS": ("yes", "2"),
+                             "OURDAYS_APPS_PORT": ("80", "70000", "x", "8770")}.items():
             for value in values:
                 with self.subTest(name=name, value=value), self.assertRaisesRegex(SystemExit, name):
                     container.options([], {name: value})
@@ -291,7 +296,11 @@ class ImageTests(unittest.TestCase):
         lines = self.lines("compose.yaml")
         port = "${OURDAYS_PORT:-8770}"
         self.assertEqual(lines[lines.index("ports:") + 1], '- "${OURDAYS_HOME_ADDRESS:-127.0.0.1}:' + f'{port}:{port}"')
-        self.assertEqual(lines[lines.index("ports:") + 2], "volumes:", "one port only")
+        apps = "${OURDAYS_APPS_PORT:-8780}"
+        ports = lines[lines.index("ports:") + 1:lines.index("volumes:")]
+        self.assertEqual([line for line in ports if not line.startswith("#")][1:],
+                         ['- "${OURDAYS_HOME_ADDRESS:-127.0.0.1}:' + f'{apps}:{apps}"'], "the album and the port of the apps")
+        self.assertIn('OURDAYS_APPS_PORT: "' + apps + '"', lines)
         text = "\n".join(lines)
         for promise in ("read_only: true", "init: true", "cap_drop:\n- ALL", "- no-new-privileges:true",
                         "create_host_path: false"):

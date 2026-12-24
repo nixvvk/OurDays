@@ -22,7 +22,7 @@ RUN python -m compileall -q /opt/ourdays/album \
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /opt/ourdays/album
 USER ourdays
-EXPOSE 8770
+EXPOSE 8770 8780
 
 # "starting" while the readers download, "healthy" as soon as the album answers.
 HEALTHCHECK --interval=60s --timeout=10s --retries=3 --start-period=60m --start-interval=10s \

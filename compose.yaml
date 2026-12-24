@@ -6,13 +6,14 @@
 #
 # Then open http://localhost:8770/admin.html on this computer and enter the code.
 #
-# NEVER FORWARD THIS PORT ON YOUR ROUTER: the album is for your home only.
+# NEVER FORWARD THESE PORTS ON YOUR ROUTER: the album is for your home only.
 #
 # For the other devices at home, make a file named .env beside this one, and start again:
 #
 #   OURDAYS_HOME_ADDRESS=192.168.1.20      this computer's address at home. Let the router keep it the same.
 #   OURDAYS_HTTPS=1                        optional: encrypted, with a certificate that the album makes itself
 #   OURDAYS_PORT=8771                      optional: when another program already uses 8770
+#   OURDAYS_APPS_PORT=8790                 optional: when another program already uses 8780
 #   OURDAYS_BACKUP=/Volumes/Disk/OurDays   the folder for the backups, better on another disk. It must exist.
 #
 # Docker on a Linux computer: add this line to .env. The album then sees who calls it, and answers only your home.
@@ -29,9 +30,12 @@ services:
     environment:
       OURDAYS_HOME_ADDRESS: "${OURDAYS_HOME_ADDRESS:-}"
       OURDAYS_PORT: "${OURDAYS_PORT:-8770}"
+      OURDAYS_APPS_PORT: "${OURDAYS_APPS_PORT:-8780}"
       OURDAYS_HTTPS: "${OURDAYS_HTTPS:-0}"
     ports:
       - "${OURDAYS_HOME_ADDRESS:-127.0.0.1}:${OURDAYS_PORT:-8770}:${OURDAYS_PORT:-8770}"
+      # Encrypted, for the import apps only. Nothing answers there before an administrator makes the first code.
+      - "${OURDAYS_HOME_ADDRESS:-127.0.0.1}:${OURDAYS_APPS_PORT:-8780}:${OURDAYS_APPS_PORT:-8780}"
     volumes:
       - album:/data/album
       - readers:/data/readers

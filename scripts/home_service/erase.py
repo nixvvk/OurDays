@@ -126,6 +126,8 @@ def inventory(service, backup):
                 screening_cache(path,"readings",["photo","stamp","model","faces","width","height"])
             elif path.name == "album.sqlite3.readings-v2.links.sqlite3":
                 screening_cache(path,"ranking",["member","query","revision","score","examples"])
+            elif path.name == "album.sqlite3.apps-port.pem":
+                require(stat.S_ISREG(checked(path)[2]))
             elif path.name == "album.sqlite3.sign-ins.sqlite3":
                 screening_cache(path,"sign_in",["digest","account","proof","started","ends"])
             elif match := re.fullmatch(r"album[.]sqlite3[.]people-v2-([0-9a-f]{32})[.]sqlite3", path.name):

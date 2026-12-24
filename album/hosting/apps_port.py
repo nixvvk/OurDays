@@ -1,0 +1,188 @@
+"""The encrypted port for the import apps (docs/plans/preview-6-people-contract.md, section 1).
+
+A code or a key never travels over plain HTTP. An album at home that has no HTTPS gets a second port for them. It opens
+with the first code an administrator makes, and at each start while a code is still valid. It is a second listener of
+the same album: each request goes through the album's own checks, and only two groups of routes answer here.
+"""
+import contextlib
+import errno
+import json
+import os
+import socket
+import sqlite3
+import threading
+import time
+from contextlib import closing
+from urllib.parse import urlsplit
+
+if __package__:
+    from . import import_codes, own_certificate
+    from .shared_edits import AlbumHTTPServer, now
+else:
+    import import_codes, own_certificate
+    from shared_edits import AlbumHTTPServer, now
+
+FIRST, LAST = 8780, 8799
+ROUTES = '/api/import/', '/api/uploads/'
+TAKEN = {errno.EADDRINUSE, errno.EACCES, 10048, 10013}
+LOOK_AGAIN = 60
+UNREAD = 1 << 20
+
+
+class AppsServer(AlbumHTTPServer):
+    """Everything but the socket belongs to the album's own server."""
+    allow_reuse_address = os.name != 'nt'
+
+    def __init__(self, album, address, context, tick):
+        self.album, self.home_tls, self.tick, self.handlers = album, context, tick, {}
+        self.looked = time.monotonic()
+        super().__init__(address, None)
+
+    def __getattr__(self, name):
+        if name == 'album':         # not there yet
+            raise AttributeError(name)
+        return getattr(self.album, name)
+
+    @property
+    def daemon_threads(self):       # the service waits for running uploads before it copies the album
+        return self.album.daemon_threads
+
+    def server_bind(self):
+        if os.name == 'nt':         # elsewhere a second program cannot take a port in use; Windows has to be asked
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+    def finish_request(self, request, client_address):
+        # The handler of the album as it is now: the service puts its own in front, which refuses during an update.
+        base = self.album.RequestHandlerClass
+        if base not in self.handlers:
+            self.handlers[base] = handler(base)
+        self.handlers[base](request, client_address, self)
+
+    def service_actions(self):
+        if time.monotonic() - self.looked >= LOOK_AGAIN:
+            self.looked = time.monotonic()
+            threading.Thread(target=self.tick, daemon=True).start()     # it may close this server and wait for this loop
+
+
+def handler(base):
+    class Apps(base):
+        def allowed(self):
+            if not urlsplit(self.path).path.startswith(ROUTES):
+                self.reply(404, {'error': 'Not found'})
+                return False
+            return super().allowed()
+
+        def admin_request(self, method, path):
+            return self.reply(404, {'error': 'Not found'})
+
+        def finish(self):
+            # A connection that closes with an unread body can take the answer with it. The app has to see a refusal.
+            left = min(max(getattr(self, '_body_left', 0), 0), UNREAD)
+            with contextlib.suppress(OSError):
+                self.connection.settimeout(2)
+                while left and (part := self.rfile.read1(min(left, 65536))):
+                    left -= len(part)
+            super().finish()
+    return Apps
+
+
+class AppsPort:
+    """`needed`: codes travel over this port, because the album itself answers over plain HTTP. `port`: the one that must be
+    used, None for the first free one. `missing`: Docker does not publish a port for the apps."""
+
+    def __init__(self, server, bind, *, needed, port=None, missing=False):
+        self.album, self.bind, self.needed, self.fixed, self.missing = server, bind, needed, port, missing
+        self.store = server.store
+        self.path = str(server.store.db) + '.apps-port.pem'
+        self.lock = threading.RLock()
+        self.listener = self.thread = None
+        self.fingerprint = ''
+        self.problem = ''           # why it could not open: 'compose', 'port' or 'certificate'
+        self.closed = False
+        self.codes = import_codes.Codes(server.admin, self)
+        self.request = self.codes.request
+        close = server.server_close
+        server.server_close = lambda: (self.close(), close())
+
+    @property
+    def port(self):
+        return self.listener.server_port if self.listener else None
+
+    def start(self):
+        """Called when the album begins to answer. A problem here never stops the album."""
+        with self.lock:
+            try:
+                if self.needed and self.codes.waiting() and self.open():
+                    self.settle()       # a new certificate ends the codes made for the old one
+            except sqlite3.Error:
+                self.problem = 'certificate'
+
+    def open(self):
+        """True when codes can travel safely now. Otherwise `problem` says why not."""
+        with self.lock:
+            self.problem = ''
+            if not self.needed or self.listener:
+                return True
+            if self.missing or self.closed:
+                self.problem = 'compose' if self.missing else 'port'
+                return False
+            try:
+                context, self.fingerprint, _ = own_certificate.prepare(self.path)
+            except (OSError, ValueError):       # ssl.SSLError is an OSError
+                self.problem = 'certificate'
+                return False
+            for port in self.choices():
+                try:
+                    self.listener = AppsServer(self.album, (self.bind, port), context, self.settle)
+                    break
+                except OSError as error:
+                    if error.errno not in TAKEN and getattr(error, 'winerror', None) not in TAKEN:
+                        break
+            if not self.listener:
+                self.problem = 'port'
+                return False
+            self.thread = threading.Thread(target=self.listener.serve_forever, daemon=True)
+            self.thread.start()
+            self.keep(self.port)
+            return True
+
+    def choices(self):
+        if self.fixed is not None:
+            return [self.fixed]
+        with closing(self.store.connect()) as db:
+            row = db.execute("SELECT value FROM settings WHERE key='import.port'").fetchone()
+        try:
+            last = json.loads(row[0]) if row else None
+        except ValueError:
+            last = None
+        ports = [last] if type(last) is int and 1024 <= last <= 65535 else []
+        return [port for port in dict.fromkeys([*ports, *range(FIRST, LAST + 1)]) if port != self.album.server_port]
+
+    def keep(self, port):
+        if self.fixed is None:
+            with self.store.lock, closing(self.store.connect()) as db, db:
+                db.execute("INSERT OR REPLACE INTO settings VALUES('import.port',?,?)", (json.dumps(port), now()))
+
+    def settle(self):
+        """Close when no code is left."""
+        with self.lock:
+            if self.listener:
+                try:
+                    waiting = self.codes.waiting()
+                except sqlite3.Error:
+                    return
+                if not waiting:
+                    self.stop()
+
+    def stop(self):
+        listener, self.listener = self.listener, None
+        if listener:
+            listener.shutdown()
+            listener.server_close()
+            self.thread.join()
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            self.stop()
