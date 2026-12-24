@@ -77,7 +77,8 @@ extension Wizard {
             if videoOnly { libraryRead = began }
             return true
         } catch {
-            if !(error is CancellationError) { message = error.localizedDescription }
+            if let problem = error as? ConnectProblem { refused = problem }
+            else if !(error is CancellationError) { message = error.localizedDescription }
             return false
         }
     }

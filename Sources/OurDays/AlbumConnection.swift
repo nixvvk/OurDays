@@ -61,6 +61,7 @@ extension Wizard {
             if mediaImport { policy.media = media }
             address = next.address
             album = info
+            refused = nil
             if client.member != nil { step = CodeStep(offered: step.offered) }
             step.library = history.offers(known).first
             code = step
@@ -72,7 +73,10 @@ extension Wizard {
                 reviewDestination()
             }
         } catch {
-            if typed == nil { message = error.localizedDescription } else { code.problem = error.localizedDescription }
+            if typed == nil {
+                refused = refusal(error)
+                if refused == nil { message = error.localizedDescription }
+            } else { code.problem = error.localizedDescription }
         }
     }
 }

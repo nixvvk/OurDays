@@ -97,16 +97,16 @@ public enum ConnectProblem: LocalizedError, Equatable, Sendable {
         case .tooMany: transferText("Too many wrong codes. Try again in 15 minutes.", "Забагато неправильних кодів. Спробуйте за 15 хвилин.")
         case .notOffered: transferText("This album does not take a code yet. An administrator makes it on the album’s page.",
                                        "Цей альбом ще не приймає кодів. Код створює адміністратор на сторінці альбому.")
-        case .silent: transferText("The album does not answer over the encrypted connection of this computer. Nothing was sent. Try again later, or ask an administrator for a new code.",
-                                   "Альбом не відповідає через зашифроване з’єднання цього комп’ютера. Нічого не надіслано. Спробуйте пізніше або попросіть в адміністратора новий код.")
-        case .otherAlbum: transferText("This is not the album that this computer was connected to, or the album was restored. Nothing was sent. Ask an administrator for a new code.",
-                                       "Це не той альбом, до якого під’єднано цей комп’ютер, або альбом відновили з копії. Нічого не надіслано. Попросіть в адміністратора новий код.")
+        case .silent: transferText("The album does not answer this computer. Try again later, or ask an administrator for a new code.",
+                                   "Альбом не відповідає цьому комп’ютеру. Спробуйте пізніше або попросіть в адміністратора новий код.")
+        case .otherAlbum: transferText("This is not the album that this computer was connected to, or the album was restored. Ask an administrator for a new code.",
+                                       "Це не той альбом, до якого під’єднано цей комп’ютер, або альбом відновили з копії. Попросіть в адміністратора новий код.")
         case .ended: transferText("This computer is no longer connected to the album. Ask an administrator for a new code.",
                                   "Цей комп’ютер більше не під’єднано до альбому. Попросіть в адміністратора новий код.")
         case .waiting: transferText("The album was restored. An administrator has to let this computer send again.",
                                     "Альбом відновили з копії. Адміністратор має знову дозволити цьому комп’ютеру надсилати.")
-        case .keychain: transferText("The Mac did not open its Keychain, where the key for the album is kept. Nothing was sent. Try again and allow the access.",
-                                     "Mac не відкрив «В’язку ключів», де зберігається ключ до альбому. Нічого не надіслано. Спробуйте ще раз і дозвольте доступ.")
+        case .keychain: transferText("The Mac did not open its Keychain, where the key for the album is kept. Try again and allow the access.",
+                                     "Mac не відкрив «В’язку ключів», де зберігається ключ до альбому. Спробуйте ще раз і дозвольте доступ.")
         }
     }
 }
