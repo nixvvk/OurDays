@@ -99,6 +99,9 @@ public sealed record Library(
     public int VideoFiles { get; init; }
     // In a scan for videos: files without any bytes. They cannot be sent, and the summary says so.
     public int EmptyVideos { get; init; }
+    // Subfolders that threw IOException/UnauthorizedAccessException while scanning a plain folder.
+    public int UnreadableFolders { get; init; }
+    public bool HasUnreadableParts => IncompleteTakeout || UnreadableFolders > 0;
     // Videos that no album takes yet, in both kinds of scan, so that the report and the summary can say it.
     public IReadOnlyList<OtherVideo> OtherVideos { get; init; } = [];
     private Dictionary<string, string>? Hashes { get; init; }
@@ -636,7 +639,7 @@ public sealed record Library(
         pending.Push((root, !photosScope));
         var photos = new List<Photo>();
         var live = new LivePhotos();
-        int skipped = 0, notRead = 0, videoFiles = 0, emptyVideos = 0;
+        int skipped = 0, notRead = 0, foldersNotRead = 0, videoFiles = 0, emptyVideos = 0;
         var others = new List<OtherVideo>();
         while (pending.TryPop(out var next))
         {
@@ -670,7 +673,7 @@ public sealed record Library(
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 if (dir == root) throw new ImportProblem("This folder is unavailable. Check access and try again.");
-                if (inScope) { skipped++; notRead++; }
+                if (inScope) { skipped++; notRead++; foldersNotRead++; }
                 continue;
             }
             if (!inScope)
@@ -712,7 +715,7 @@ public sealed record Library(
                 OtherProductsNotRead: otherProducts,
                 CopiesNotRead: notRead + hashFailed) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, OtherVideos = others, Hashes = hashes };
         }
-        return new Library(root.FullName, takeout, photos, skipped) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, OtherVideos = others, Hashes = hashes };
+        return new Library(root.FullName, takeout, photos, skipped) { VideosOnly = videos, LivePhotoParts = live.Count, VideoFiles = videoFiles, EmptyVideos = emptyVideos, OtherVideos = others, Hashes = hashes, UnreadableFolders = foldersNotRead };
     }
 
     private static bool IsYearFolder(string relative) =>

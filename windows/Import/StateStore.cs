@@ -76,7 +76,10 @@ public sealed record SavedAlbumState(
     Dictionary<string, ImportDays>? Imported = null,
     LastImportRun? ActiveRun = null,
     string? OwnStartDate = null,
-    bool HasOwnStartDate = false)
+    bool HasOwnStartDate = false,
+    Dictionary<string, AlbumLibrary>? Continued = null,
+    string[]? LibraryAsked = null,
+    SendsForPerson? SendsFor = null)
 {
     public const int CurrentVersion = 2;
     // An app from before "At least two" would not see the rule and would send photos of one person. It refuses version 3.
@@ -221,7 +224,9 @@ public sealed partial class StateStore
                         Delivery = null,
                         Receipts = new Dictionary<string, SavedReceipt>(StringComparer.Ordinal),
                         Imported = null,
-                        ActiveRun = null
+                        ActiveRun = null,
+                        Continued = null,
+                        LibraryAsked = null
                     }
                     : parsed with { Address = normalized };
             }
@@ -242,7 +247,9 @@ public sealed partial class StateStore
                         Delivery = null,
                         Receipts = new Dictionary<string, SavedReceipt>(StringComparer.Ordinal),
                         Imported = null,
-                        ActiveRun = null
+                        ActiveRun = null,
+                        Continued = null,
+                        LibraryAsked = null
                     };
                 }
             }

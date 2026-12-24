@@ -22,9 +22,31 @@ static class LastImportChecks
     private sealed record ProposalCase(string Id, TableDays Days, string Media, string Today, string? Start = null);
     private sealed record OlderCase(string Id, string[] Known, string? End = null, bool? Failed = null, bool? Unfinished = null, string Today = "", string? Day = null);
     private sealed record PeopleCase(string Id, Dictionary<string, string>? Then, Dictionary<string, string> Now, bool Older);
+    private sealed record TableReport(
+        string? Start,
+        string Reach,
+        bool Photos,
+        bool Videos,
+        string[] Members,
+        int Minimum,
+        LibraryReportBefore? Continues = null);
+    private sealed record ComputerCase(
+        string Id,
+        AlbumLibrary[] Kept,
+        bool Own,
+        string Source,
+        string Media,
+        string[] Include,
+        int Minimum,
+        string[] Offers,
+        string? Answer,
+        string? Start,
+        bool Everything,
+        string[] LeftOut,
+        TableReport Report,
+        AlbumLibrary[] After);
     private sealed record Part<T>(T[] Cases, string? Note = null);
-    private sealed record Table(Part<AfterCase> After, Part<ProposalCase> Proposal, Part<OlderCase> OlderHistory, Part<PeopleCase> People, string? Note = null,
-        JsonElement? Computers = null);     // a new computer (Preview 6): the Windows app gets these rules with its connection
+    private sealed record Table(Part<AfterCase> After, Part<ProposalCase> Proposal, Part<OlderCase> OlderHistory, Part<PeopleCase> People, Part<ComputerCase> Computers, string? Note = null);
 
     // Reject any unknown field in Fixtures/LastImport.json so future shared-table fields are never skipped silently.
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -82,6 +104,7 @@ static class LastImportChecks
                 $"Fixtures/LastImport.json people/{item.Id}: expected {item.Older}, got {actual}");
         }
 
+        CheckComputersTable(parentRoot, table.Computers.Cases);
         CheckHistoryPersistence(parentRoot);
         CheckFolderSwitchState(parentRoot);
         CheckOtherTakeoutOffer(parentRoot);
@@ -90,8 +113,127 @@ static class LastImportChecks
         CheckExportCaptureDay(parentRoot);
 
         int total = table.After.Cases.Length + table.Proposal.Cases.Length
-            + table.OlderHistory.Cases.Length + table.People.Cases.Length;
-        Console.WriteLine($"Windows last-import passed: {total} shared cases, older history, stopped/resumed/sealed runs, other-export offer, per-source/per-album days, restore and export clock.");
+            + table.OlderHistory.Cases.Length + table.People.Cases.Length + table.Computers.Cases.Length;
+        Console.WriteLine($"Windows last-import passed: {total} shared cases (including {table.Computers.Cases.Length} new-computer cases), older history, stopped/resumed/sealed runs, other-export offer, per-source/per-album days, restore and export clock.");
+    }
+
+    private static void CheckComputersTable(string parentRoot, ComputerCase[] cases)
+    {
+        Check(cases.Length >= 15, $"expected all 15 shared computers cases, got {cases.Length}");
+        var utc = TimeZoneInfo.Utc;
+        const string today = "2026-12-23";
+        const string albumId = "0123456789abcdef0123456789abcdef";
+        const string newLibrary = "new";
+        var url = new Uri("http://127.0.0.1:8765/");
+
+        foreach (var item in cases)
+        {
+            string dir = Path.Combine(parentRoot, "computers-" + item.Id);
+            var store = new StateStore(dir);
+            string rootPath = Path.Combine(dir, "library");
+            string srcKey = LastImport.SourceKey(item.Source, rootPath);
+
+            var receipts = new Dictionary<string, SavedReceipt>(StringComparer.Ordinal);
+            if (item.Own)
+                receipts["own-1"] = new("2026-12-23T01:00:00.000000Z", "confirmed");
+            var state = new SavedAlbumState(
+                Version: SavedAlbumState.VersionFor(item.Minimum),
+                Address: url.AbsoluteUri,
+                Source: item.Source,
+                Root: rootPath,
+                DefaultZoneId: utc.Id,
+                Rules: [],
+                Choices: [],
+                TripZones: [],
+                Pending: null,
+                Receipts: receipts,
+                AlbumId: albumId,
+                Generation: 3,
+                Minimum: item.Minimum,
+                Media: item.Media);
+
+            // Reverse the input order to verify Offers always sorts latest-first, then library id ascending.
+            var offers = state.Offers(item.Kept.Reverse(), item.Source, newLibrary, srcKey);
+            Check(offers.Select(o => o.Library).SequenceEqual(item.Offers),
+                $"computers/{item.Id} offers: expected [{string.Join(",", item.Offers)}], got [{string.Join(",", offers.Select(o => o.Library))}]");
+
+            if (item.Answer != null)
+            {
+                var chosen = item.Kept.Single(k => k.Library == item.Answer);
+                Check(chosen.LeavesOut(item.Include, item.Minimum) == item.Everything,
+                    $"computers/{item.Id} everything: expected {item.Everything}");
+                state = state.GoOnFrom(chosen, item.Source, newLibrary, srcKey);
+                Check(state.Offers(item.Kept, item.Source, newLibrary, srcKey).Length == 0,
+                    $"computers/{item.Id} offers must be empty after GoOnFrom");
+            }
+            else
+            {
+                Check(!item.Everything, $"computers/{item.Id} unexpected everything without answer");
+                if (!item.Own && offers.Length > 0)
+                {
+                    state = state.StartNew(srcKey);
+                    Check(state.Offers(item.Kept, item.Source, newLibrary, srcKey).Length == 0,
+                        $"computers/{item.Id} offers must be empty after StartNew");
+                }
+            }
+
+            if (!item.Own)
+            {
+                string? actualStart = LocalDay.Format(state.NextStart(srcKey, item.Media, today, utc));
+                Check(actualStart == item.Start,
+                    $"computers/{item.Id} start: expected {item.Start ?? "null"}, got {actualStart ?? "null"}");
+            }
+
+            store.Save(state);
+            var run = LastImportRun.Create(
+                read: today,
+                export: false,
+                start: item.Start,
+                media: item.Media,
+                sourceKey: srcKey,
+                member: "anna",
+                source: item.Source,
+                libraryId: newLibrary,
+                members: item.Include,
+                minimum: item.Minimum);
+            store.BeginRun(url, albumId, 3, run, today, utc);
+            store.FinishRun(url, albumId, 3,
+                photosLeftOut: item.LeftOut.Contains("photos"),
+                videosLeftOut: item.LeftOut.Contains("videos"),
+                videosCompleted: true);
+
+            var reports = store.ReportsFor(url, albumId).Read();
+            Check(reports.Length == 1, $"computers/{item.Id} expected 1 queued report, got {reports.Length}");
+            using var doc = JsonDocument.Parse(reports[0].ToRequestBody());
+            var root = doc.RootElement;
+            Check(!root.TryGetProperty("member", out _), $"computers/{item.Id} member must not be in request JSON");
+            Check(!root.TryGetProperty("run", out _), $"computers/{item.Id} run must be omitted when nothing sent");
+            Check(root.GetProperty("albumId").GetString() == albumId, $"computers/{item.Id} albumId");
+            Check(root.GetProperty("generation").GetInt64() == 3, $"computers/{item.Id} generation");
+            Check(root.GetProperty("source").GetString() == item.Source, $"computers/{item.Id} source");
+            Check(root.GetProperty("library").GetString() == newLibrary, $"computers/{item.Id} library");
+            Check(root.TryGetProperty("start", out var startProp), $"computers/{item.Id} start property must always be present");
+            string? sentStart = startProp.ValueKind == JsonValueKind.Null ? null : startProp.GetString();
+            Check(sentStart == item.Report.Start, $"computers/{item.Id} report.start");
+            Check(root.GetProperty("reach").GetString() == item.Report.Reach, $"computers/{item.Id} report.reach");
+            Check(root.GetProperty("photos").GetBoolean() == item.Report.Photos, $"computers/{item.Id} report.photos");
+            Check(root.GetProperty("videos").GetBoolean() == item.Report.Videos, $"computers/{item.Id} report.videos");
+            string[] sentMembers = root.GetProperty("members").EnumerateArray().Select(e => e.GetString()!).ToArray();
+            Check(sentMembers.SequenceEqual(item.Report.Members), $"computers/{item.Id} report.members");
+            Check(root.GetProperty("minimum").GetInt32() == item.Report.Minimum, $"computers/{item.Id} report.minimum");
+            bool hasContinues = root.TryGetProperty("continues", out var contProp);
+            Check(hasContinues == (item.Report.Continues != null), $"computers/{item.Id} report.continues presence");
+            if (item.Report.Continues != null)
+            {
+                Check(contProp.GetProperty("source").GetString() == item.Report.Continues.Source
+                    && contProp.GetProperty("library").GetString() == item.Report.Continues.Library,
+                    $"computers/{item.Id} report.continues value");
+            }
+
+            var after = store.Load(url, albumId, 3)!;
+            Check(after.Continued == null && after.ActiveRun == null,
+                $"computers/{item.Id} Continued and ActiveRun must be cleared after FinishRun");
+        }
     }
 
     private static void CheckHistoryPersistence(string parentRoot)
