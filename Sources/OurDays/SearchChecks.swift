@@ -46,8 +46,19 @@ extension WizardChecks {
             try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
             return try ConnectedExample(base)
         }
-        func until(_ note: String, _ done: () -> Bool) async throws {
-            for _ in 0..<1000 { if done() { return }; try await Task.sleep(for: .milliseconds(5)) }
+        // Send refuses when the settings of the window are not the saved ones, so this holds in every state.
+        var shown: Wizard?
+        func saved(line: UInt = #line) throws {
+            guard let shown else { return }
+            let file = try shown.store!.load()
+            precondition(shown.policy == shown.history.policy && shown.policy == file.policy, "Send would refuse, line \(line)")
+        }
+        func until(_ note: String, line: UInt = #line, _ done: () -> Bool) async throws {
+            for _ in 0..<1000 {
+                try saved(line: line)
+                if done() { return }
+                try await Task.sleep(for: .milliseconds(5))
+            }
             preconditionFailure(note)
         }
         /// The preview of a later import, as after "Look for new photos".
@@ -59,7 +70,9 @@ extension WizardChecks {
                 return word == "cloud" ? .notHere : .copy(Data(word.utf8), guess: false)
             }
             change(wizard)
+            shown = nil
             await wizard.goOnLooking { wizard.album = album }
+            shown = wizard
             precondition(wizard.stage == .preview, "line \(line): \(wizard.stage) \(wizard.message ?? "-") allowed \(wizard.allowed) \(wizard.memberProblem ?? "-") \(wizard.issues.count)")
             try await until("The album was not asked") { wizard.search?.state != .checking }
             return wizard
@@ -106,13 +119,14 @@ extension WizardChecks {
         // Off is off, also for what was left. The choice stays.
         w.searchFamily(false)
         precondition(w.search?.state == .off && w.newPhotos.isEmpty && w.nothingNew)
+        try saved()
         w = try await open(one, shots)
         precondition(w.search?.state == .off && w.search?.sends == 0)
 
         // The whole library, never by itself. It breaks off, says so, and the next search goes on in the whole library.
         let two = try example("whole")
         try two.imported(on: "2025-12-01")
-        let many = (0..<30).map { nameless(two, "p\($0)", String(format: "2024-06-%02d", $0 + 1)) }
+        var many = (0..<30).map { nameless(two, "p\($0)", String(format: "2024-06-%02d", $0 + 1)) }
         looking.set(words: ["p29": "family"])
         w = try await open(two, many)
         try await until("Nothing to look at") { w.search?.state == .finished }
@@ -122,15 +136,40 @@ extension WizardChecks {
         try await until("It does not break off") { w.search?.state == .silent }
         precondition(w.search?.progress.done == 8 && w.search?.sends == 1 && w.newTitle.contains("1"))
         missed = try w.takeFound()
+        try saved()
         kept = try two.store.load()
-        precondition(missed.isEmpty && w.plan.ready.map(\.id) == ["p29"] && kept.search?.whole == true && kept.search?.since == many[0].date)
+        precondition(missed.isEmpty && w.plan.ready.map(\.id) == ["p29"] && kept.search?.whole == true && kept.search?.since == nil)
         kept.record(many[29], as: .confirmed)
         try two.store.save(kept)
         looking.set(stopsAfter: .max)
+        // A new photo came. The chosen days are still only the chosen days.
+        many.append(nameless(two, "new", "2025-12-05"))
         w = try await open(two, many)
-        precondition(w.search?.whole == true)
+        precondition(w.search?.whole == true && w.search?.inDays == 1 && w.search?.inLibrary == 30)
         try await until("It does not go on") { w.search?.state == .finished }
-        precondition(w.search?.progress.all == 29 && w.search?.sends == 0)
+        precondition(w.search?.progress.all == 30 && w.search?.sends == 0 && w.nothingNew)
+        // Finished with nothing to send: the next time begins with the chosen days again.
+        w = try await open(two, many)
+        precondition(w.search?.whole == false && w.search?.inDays == 1)
+        try await until("It does not end") { w.search?.state == .finished }
+
+        // The whole library breaks off with nothing to send. The choice is written down without Send, and so is the way back.
+        let five = try example("nothing")
+        try five.imported(on: "2025-12-01")
+        let none = (0..<20).map { nameless(five, "q\($0)", String(format: "2024-07-%02d", $0 + 1)) } + [nameless(five, "today", "2025-12-05")]
+        w = try await open(five, none)
+        try await until("It does not end") { w.search?.state == .finished }
+        looking.set(stopsAfter: looking.questions + 1)
+        w.searchWhole(true)
+        try await until("It does not break off") { w.search?.state == .silent }
+        precondition(w.search?.sends == 0 && w.nothingNew)
+        w = try await open(five, none)
+        precondition(w.search?.whole == true && w.search?.inDays == 1 && w.search?.inLibrary == 21)
+        w.searchWhole(false)
+        try await until("It does not end") { w.search?.state == .finished }
+        looking.set(stopsAfter: .max)
+        w = try await open(five, none)
+        precondition(w.search?.whole == false && w.search?.inDays == 1)
 
         // Send in the middle of a question: what is known goes, the rest is remembered.
         let three = try example("middle")
@@ -161,6 +200,19 @@ extension WizardChecks {
         try await until("It does not end") { w.search?.state == .finished }
         precondition(w.search?.sends == 1 && w.newPhotos.isEmpty)
 
+        // The same with "At least two", where the settings also know whether the album applies that rule.
+        let six = try example("two")
+        try six.imported(on: "2025-12-01")
+        w = try await open(six, [nameless(six, "n", "2025-12-03")]) {
+            $0.policy.minimum = 2
+            $0.policy.includeUnlabelled = true
+        }
+        precondition(w.search?.isOn == true && w.search?.replaces == true && !w.sendsNameless && w.policy.albumEnforcesMinimum == nil)
+        try await until("It does not end") { w.search?.state == .finished }
+        _ = try w.takeFound()
+        try saved()
+        precondition(w.policy.found == ["n"] && w.policy.albumEnforcesMinimum == true && w.plan.ready.map(\.id) == ["n"])
+
         // A first import: off, because the names come first. Without a code there is no box.
         let first = try example("first"), wizard = Wizard()
         var history = History()
@@ -178,7 +230,9 @@ extension WizardChecks {
             wizard.album = album
             wizard.reviewed = true
             wizard.stage = .rules
+            shown = nil
             await wizard.preview()
+            shown = wizard
             precondition(wizard.stage == .preview)
             try await until("The album was not asked") { wizard.search?.state != .checking }
         }
