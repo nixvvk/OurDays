@@ -143,14 +143,19 @@ internal static partial class UiSelfCheck
         steps.Add("connected-same-library");
 
         // 3) 150% text size on Connected + SameLibraryCard: verify layout and capture screenshot.
-        double origFont = window.FontSize;
-        window.FontSize = origFont * 1.5;
-        await FlushRenderAsync(window);
-        Check(window.SameLibraryYesButton.ActualWidth > 0 && window.SameLibraryNoButton.ActualWidth > 0,
-            "SameLibrary buttons must render cleanly at 150% text size");
-        await TakeConnectShot(window, shotsDir, "04-connected-150");
-        window.FontSize = origFont;
-        await FlushRenderAsync(window);
+        var restoreConnectedScale = ApplyTextScale(window, 1.5);
+        try
+        {
+            await FlushRenderAsync(window);
+            Check(window.SameLibraryYesButton.ActualWidth > 0 && window.SameLibraryNoButton.ActualWidth > 0,
+                "SameLibrary buttons must render cleanly at 150% text size");
+            await TakeConnectShot(window, shotsDir, "04-connected-150");
+        }
+        finally
+        {
+            restoreConnectedScale();
+            await FlushRenderAsync(window);
+        }
         steps.Add("connected-150-verified");
 
         // 4) Click "Yes, go on from there" -> card hides and StartDate becomes 2025-11-01 (30 days before 2025-12-01).
@@ -183,13 +188,19 @@ internal static partial class UiSelfCheck
         await TakeConnectShot(window, shotsDir, "06-refused-ended");
 
         // 150% text size on Ended refusal.
-        window.FontSize = origFont * 1.5;
-        await FlushRenderAsync(window);
-        Check(window.NotSentUseCodeButton.ActualWidth > 0 && window.NotSentNamelessLink.ActualWidth > 0,
-            "Refusal controls must render cleanly at 150% text size");
-        await TakeConnectShot(window, shotsDir, "07-refused-ended-150");
-        window.FontSize = origFont;
-        await FlushRenderAsync(window);
+        var restoreEndedScale = ApplyTextScale(window, 1.5);
+        try
+        {
+            await FlushRenderAsync(window);
+            Check(window.NotSentUseCodeButton.ActualWidth > 0 && window.NotSentNamelessLink.ActualWidth > 0,
+                "Refusal controls must render cleanly at 150% text size");
+            await TakeConnectShot(window, shotsDir, "07-refused-ended-150");
+        }
+        finally
+        {
+            restoreEndedScale();
+            await FlushRenderAsync(window);
+        }
 
         window.ShowNotSent(ConnectProblemKind.Waiting);
         await FlushRenderAsync(window);
@@ -247,6 +258,29 @@ internal static partial class UiSelfCheck
         steps.Add("nameless-opt-out-verified");
 
         return $"connect-ui ok ({(Strings.Uk ? "uk" : "en")})";
+    }
+
+    private static Action ApplyTextScale(Window window, double factor)
+    {
+        var saved = new List<(DependencyObject Element, object Original)>();
+        void Walk(DependencyObject node)
+        {
+            object local = node.ReadLocalValue(System.Windows.Documents.TextElement.FontSizeProperty);
+            if (local != DependencyProperty.UnsetValue && local is double size)
+            {
+                saved.Add((node, local));
+                node.SetValue(System.Windows.Documents.TextElement.FontSizeProperty, size * factor);
+            }
+            int count = VisualTreeHelper.GetChildrenCount(node);
+            for (int i = 0; i < count; i++)
+                Walk(VisualTreeHelper.GetChild(node, i));
+        }
+        Walk(window);
+        return () =>
+        {
+            for (int i = saved.Count - 1; i >= 0; i--)
+                saved[i].Element.SetValue(System.Windows.Documents.TextElement.FontSizeProperty, saved[i].Original);
+        };
     }
 
     private static async Task TakeConnectShot(Window window, string? shotsDir, string name)

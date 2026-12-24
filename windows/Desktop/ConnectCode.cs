@@ -230,12 +230,17 @@ public partial class MainWindow
             NotSentCodeError.Visibility = Visibility.Collapsed;
         }
 
-        var stateForOffer = (prior ?? selection.ExportState()).WithSendsFor(member, target.Info);
-        string srcKey = LastImport.SourceKey(library!.Source, library.Root);
-        string libId = library.LibraryId(ProfileKey());
-        offeredLibrary = connectedPerson != null && demo == null
-            ? stateForOffer.Offers(remote, library.Source, libId, srcKey).FirstOrDefault()
-            : null;
+        if (connectedPerson != null && demo == null)
+        {
+            var stateForOffer = (prior ?? selection.ExportState()).WithSendsFor(member, target.Info);
+            string srcKey = LastImport.SourceKey(library!.Source, library.Root);
+            string libId = library.LibraryId(ProfileKey());
+            offeredLibrary = stateForOffer.Offers(remote, library.Source, libId, srcKey).FirstOrDefault();
+        }
+        else
+        {
+            offeredLibrary = null;
+        }
 
         ProposeStartDate(prior, allowAlbumOverlap: allowAlbumOverlap);
         SyncArchivedControls();
@@ -523,7 +528,7 @@ public partial class MainWindow
 
     private void AnswerSameLibrary(bool goOn)
     {
-        if (selection == null || library == null || offeredLibrary is not { } old) return;
+        if (demo != null || selection == null || library == null || offeredLibrary is not { } old) return;
         var current = LoadCurrentState() ?? selection.ExportState();
         if (current.HasUnfinishedWork) return;
         string srcKey = LastImport.SourceKey(library.Source, library.Root);
