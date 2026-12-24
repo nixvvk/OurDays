@@ -138,6 +138,8 @@ def home_handler(base, client_check=home_address):
         def do_GET(self):
             if urlsplit(self.path).path == '/api/import/history' and hasattr(self.server, 'apps'):
                 return self.server.apps.history(self) if self.allowed() else None
+            if urlsplit(self.path).path == '/api/import/look' and hasattr(self.server, 'apps'):
+                return self.server.apps.looks.request(self) if self.allowed() else None
             return super().do_GET()
 
         def upload_request(self, path):
@@ -145,6 +147,8 @@ def home_handler(base, client_check=home_address):
                 return self.server.apps.connect(self)
             if path == '/api/import/history' and hasattr(self.server, 'apps'):
                 return self.server.apps.history(self)
+            if path == '/api/import/look' and hasattr(self.server, 'apps'):
+                return self.server.apps.looks.request(self)
             return super().upload_request(path)
     return Home
 

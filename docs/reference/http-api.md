@@ -489,6 +489,18 @@ After an import, up to 4,096 bytes: `{albumId, generation, source, library, star
 - The day never moves past a file that did not arrive, never backwards and never over a gap.
 - 400 for a `reach` after tomorrow or a run of somebody else, 404 for an unknown library in `continues`, 409 for another album or a restored one.
 
+### GET /api/import/look
+
+Only with the key of a connected computer. `{members, left}`: the people the album can find on photos without names, and how many copies this computer may still ask about today. No app uses it yet. The [contract](../plans/preview-6-people-contract.md), section 10, has the fields and rules.
+
+### POST /api/import/look
+
+Do up to eight photos without names show the family? `application/octet-stream`: a line of JSON `{albumId, generation, members, keepOut, minimum, pictures: [{bytes, date, guess}]}`, then the JPEG copies one after the other, each up to 1600 pixels and 2 MB.
+
+- 200 with `{answers, left}`. Each answer is `family`, `unsure`, `no` or `refused`. The album keeps neither the copies nor the answers.
+- 409 with `refresh` for another album or an unknown person, or with `code: "learning"` when the album does not know these people well enough.
+- 503 with `Retry-After` and `code: "busy"` while new photos are read, or `code: "reader"` when the face reader failed. 429 with `code: "limit"` after 10,000 copies in 24 hours.
+
 ### POST /api/admin/import/members
 
 Only when `GET /api/import/info` advertises `createMembers: true`. After the owner confirms the names and presses Send, sign in once over HTTPS. Supply the administrator session cookie and matching HTTPS Origin. Sign out after use. Never persist credentials. A comparison alone cannot add anyone.

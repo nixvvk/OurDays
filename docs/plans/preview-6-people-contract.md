@@ -9,7 +9,7 @@ verified: 5413db4f
 
 # Preview 6 plan: import contract for people of the album
 
-**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2, the key of section 3, the days of section 4 in the album and the codes and computers of section 5 with their page, without `people` in `info`. The engine of the Mac app can connect with a code, send with the key, report an import and go on from the days of an older computer. It has no screen for that yet. The page stays hidden until `info` has it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
+**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2, the key of section 3, the days of section 4 in the album and the codes and computers of section 5 with their page, without `people` in `info`, and the question of section 10 in the album. The engine of the Mac app can connect with a code, send with the key, report an import and go on from the days of an older computer. It has no screen for that yet. The page stays hidden until `info` has it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
 
 An administrator makes a code for Anna. She enters it once in the import app. From then on this computer sends for Anna, and the album keeps up to which day her library is complete. On a new computer the app goes on from there.
 
@@ -264,6 +264,7 @@ The body has the type `application/octet-stream`. It is one line of JSON that en
 | `409`, `"refresh": true` | Another `albumId` or `generation`, or a person who is no longer in the album's list | Reads `info` again |
 | `409`, `"code": "learning"` | The album does not know anybody of `members` well enough | Stops asking and reads `GET` again at the next import |
 | `503`, `"code": "busy"`, `Retry-After` | New photos are being read, or the reader works on something else | Waits so many seconds and asks the same again |
+| `503`, `"code": "reader"`, `Retry-After` | The reader failed on these copies | Leaves them without an answer and goes on with the next. After three times in a row it stops until the next import |
 | `429`, `"code": "limit"`, `Retry-After` | The limit of this day is reached | Goes on the next day |
 
 - **New photos go first.** The album also breaks off a running question for them and answers `busy`. Such a question does not count.

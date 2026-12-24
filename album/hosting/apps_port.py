@@ -16,10 +16,10 @@ from contextlib import closing
 from urllib.parse import urlsplit
 
 if __package__:
-    from . import import_codes, import_connect, import_history, own_certificate
+    from . import import_codes, import_connect, import_history, import_look, own_certificate
     from .shared_edits import AlbumHTTPServer, now
 else:
-    import import_codes, import_connect, import_history, own_certificate
+    import import_codes, import_connect, import_history, import_look, own_certificate
     from shared_edits import AlbumHTTPServer, now
 
 FIRST, LAST = 8780, 8799
@@ -103,6 +103,7 @@ class AppsPort:
         self.closed = False
         self.codes = import_codes.Codes(server.admin, self)
         self.request = self.codes.request
+        self.looks = import_look.Looks(self.codes)
         server.name_checks.people = self.info
         save = server.admin._save_members
 
