@@ -13,11 +13,9 @@ import time
 if __package__:
     from . import people_generation, people_input
     from .library_names import GUESSED
-    from .people_worker import VERSION
 else:
     import people_generation, people_input
     from library_names import GUESSED
-    from people_worker import VERSION
 
 WORDS = ('family', 'unsure', 'no', 'refused')
 OCCASIONS = 10                                          # a starting value, the same as in recognition/look.py
@@ -64,6 +62,11 @@ def learned(found):
 
 def examples(path, found):
     """The face prints that belong to `faces`, as the worker takes them."""
+    # Only here: an album without the face reader has no recognition folder, and it must start all the same.
+    if __package__:
+        from .people_worker import VERSION
+    else:
+        from people_worker import VERSION
     wanted, rows = {}, []
     for member, items in found.items():
         for event, month, photo, x, y in items:

@@ -2,7 +2,10 @@
 import contextlib
 import http.client
 import json
+from pathlib import Path
 import ssl
+import subprocess
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -193,6 +196,14 @@ class LookTests(test_import_connect.KeyTests):
                 db.execute("INSERT INTO person_birthday(member,born) VALUES(?,'1985-03-01')", (self.first,))
             self.look(server, key)
             self.assertEqual(read.call_count, 2)
+
+    def test_an_album_without_the_face_reader_starts(self):
+        """The reader is an extra: without it there is no recognition folder, neither for the package nor for the single files."""
+        album = Path(__file__).resolve().parent
+        hide = f"import sys; sys.path[:0] = [{str(album)!r}, {str(album / 'hosting')!r}]; sys.modules['recognition'] = None; "
+        for start in ('from hosting import apps_port', "import runpy; runpy.run_path = None; import apps_port"):
+            done = subprocess.run([sys.executable, '-B', '-c', hide + start], capture_output=True, text=True, encoding='utf-8', timeout=60)
+            self.assertEqual((done.returncode, done.stderr), (0, ''), start)
 
 
 for name in dir(test_import_connect.KeyTests):
