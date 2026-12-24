@@ -27,8 +27,10 @@ public interface IAlbumKeys
     AlbumKey? Read(string albumId);
     /// Null forgets everything about this album.
     void Write(string albumId, AlbumKey? value);
-    /// Known addresses per albumId. Works even when an individual key blob cannot be decrypted.
+    /// Known addresses per albumId. Throws KeyStore if any stored file cannot be read.
     IReadOnlyDictionary<string, string[]> Addresses();
+    /// Removes stored files whose outer record cannot be read. Called only after a proven code or explicit opt-out.
+    void RemoveUnreadable() { }
 }
 
 public static class AlbumKeysExtensions
@@ -53,6 +55,7 @@ public static class AlbumKeysExtensions
     /// The person or a proven code confirmed that another album is at this address now.
     public static void Forget(this IAlbumKeys keys, Uri address, string? exceptAlbumId)
     {
+        keys.RemoveUnreadable();
         string place = Place(address);
         foreach (string old in keys.ConnectedAt(address))
         {
@@ -63,8 +66,8 @@ public static class AlbumKeysExtensions
         }
     }
 
-    /// An entry whose protected blob cannot be opened (another user or damaged file) counts as a key
-    /// that can no longer be used; replacing it lets a new code recover cleanly.
+    /// An entry whose protected blob cannot be opened (another user or damaged secret) counts as a key
+    /// that can no longer be used; replacing it atomically preserves its open addresses.
     public static AlbumKey Held(this IAlbumKeys keys, string albumId)
     {
         try
@@ -75,7 +78,6 @@ public static class AlbumKeysExtensions
         {
             keys.Addresses().TryGetValue(albumId, out var places);
             var replacement = new AlbumKey(Ended: true, Addresses: places ?? []);
-            keys.Write(albumId, null);
             keys.Write(albumId, replacement);
             return replacement;
         }
@@ -194,10 +196,12 @@ internal static class WindowsDpapi
     }
 }
 
-/// Per-user Windows DPAPI key store. Each album's secret blob is DPAPI-encrypted on disk;
-/// a separate address-only index lets address checks run without decrypting other albums.
+/// Per-user Windows DPAPI key store. Each album has one file containing its open id and addresses
+/// beside its DPAPI-protected secret, written in a single atomic move.
 public sealed class DpapiAlbumKeys : IAlbumKeys
 {
+    private sealed record StoredAlbumKey(string AlbumId, string[] Addresses, string Secret);
+
     private readonly string directory;
     private readonly Action<string>? protectFile;
     private readonly object gate = new();
@@ -211,9 +215,40 @@ public sealed class DpapiAlbumKeys : IAlbumKeys
     }
 
     private string KeyPath(string albumId) =>
-        Path.Combine(directory, $"key-{Library.Digest("key:" + albumId.Trim())[..24].ToLowerInvariant()}.dpapi");
+        Path.Combine(directory, $"key-{Library.Digest("key:" + albumId.Trim())[..24].ToLowerInvariant()}.json");
 
-    private string IndexPath => Path.Combine(directory, "addresses.json");
+    private string[] KeyFiles()
+    {
+        if (!Directory.Exists(directory)) return [];
+        try { return Directory.GetFiles(directory, "key-*.json"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ConnectProblem(ConnectProblemKind.KeyStore);
+        }
+    }
+
+    private StoredAlbumKey ReadEnvelope(string path)
+    {
+        byte[] raw;
+        try { raw = File.ReadAllBytes(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ConnectProblem(ConnectProblemKind.KeyStore);
+        }
+        if (raw.Length == 0)
+            throw new ConnectProblem(ConnectProblemKind.KeyStore);
+        StoredAlbumKey? env;
+        try { env = JsonSerializer.Deserialize<StoredAlbumKey>(raw, Json); }
+        catch (JsonException) { throw new ConnectProblem(ConnectProblemKind.KeyStore); }
+        if (env == null
+            || string.IsNullOrWhiteSpace(env.AlbumId)
+            || env.Addresses == null
+            || env.Addresses.Any(string.IsNullOrWhiteSpace)
+            || string.IsNullOrWhiteSpace(env.Secret)
+            || !string.Equals(Path.GetFileName(path), Path.GetFileName(KeyPath(env.AlbumId)), StringComparison.OrdinalIgnoreCase))
+            throw new ConnectProblem(ConnectProblemKind.KeyStore);
+        return env;
+    }
 
     public AlbumKey? Read(string albumId)
     {
@@ -221,12 +256,12 @@ public sealed class DpapiAlbumKeys : IAlbumKeys
         {
             string path = KeyPath(albumId);
             if (!File.Exists(path)) return null;
-            byte[] cipher;
-            try { cipher = File.ReadAllBytes(path); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
+            var env = ReadEnvelope(path);
+            if (!string.Equals(env.AlbumId, albumId, StringComparison.Ordinal))
                 throw new ConnectProblem(ConnectProblemKind.KeyStore);
-            }
+            byte[] cipher;
+            try { cipher = Convert.FromBase64String(env.Secret); }
+            catch (FormatException) { throw new ConnectProblem(ConnectProblemKind.KeyStore); }
             if (cipher.Length == 0)
                 throw new ConnectProblem(ConnectProblemKind.KeyStore);
             byte[] plain = WindowsDpapi.Unprotect(cipher);
@@ -251,9 +286,6 @@ public sealed class DpapiAlbumKeys : IAlbumKeys
         lock (gate)
         {
             string path = KeyPath(albumId);
-            Dictionary<string, string[]> index;
-            try { index = ReadIndex(); }
-            catch (ConnectProblem ex) when (ex.Kind == ConnectProblemKind.KeyStore) { index = new(StringComparer.Ordinal); }
             if (value == null)
             {
                 if (File.Exists(path))
@@ -264,7 +296,6 @@ public sealed class DpapiAlbumKeys : IAlbumKeys
                         throw new ConnectProblem(ConnectProblemKind.KeyStore);
                     }
                 }
-                if (index.Remove(albumId)) WriteIndex(index);
                 return;
             }
 
@@ -278,9 +309,8 @@ public sealed class DpapiAlbumKeys : IAlbumKeys
             {
                 CryptographicOperations.ZeroMemory(plain);
             }
-            WriteAtomic(path, cipher);
-            index[albumId] = [.. value.Places];
-            WriteIndex(index);
+            var envelope = new StoredAlbumKey(albumId, [.. value.Places], Convert.ToBase64String(cipher));
+            WriteAtomic(path, JsonSerializer.SerializeToUtf8Bytes(envelope, Json));
         }
     }
 
@@ -288,28 +318,37 @@ public sealed class DpapiAlbumKeys : IAlbumKeys
     {
         lock (gate)
         {
-            return ReadIndex().ToDictionary(kv => kv.Key, kv => kv.Value.ToArray(), StringComparer.Ordinal);
+            var result = new Dictionary<string, string[]>(StringComparer.Ordinal);
+            foreach (string file in KeyFiles())
+            {
+                var env = ReadEnvelope(file);
+                result[env.AlbumId] = [.. env.Addresses];
+            }
+            return result;
         }
     }
 
-    private Dictionary<string, string[]> ReadIndex()
+    public void RemoveUnreadable()
     {
-        if (!File.Exists(IndexPath)) return new(StringComparer.Ordinal);
-        try
+        lock (gate)
         {
-            var raw = JsonSerializer.Deserialize<Dictionary<string, string[]>>(File.ReadAllBytes(IndexPath), Json);
-            return raw != null
-                ? new Dictionary<string, string[]>(raw, StringComparer.Ordinal)
-                : new(StringComparer.Ordinal);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            throw new ConnectProblem(ConnectProblemKind.KeyStore);
+            foreach (string file in KeyFiles())
+            {
+                try
+                {
+                    ReadEnvelope(file);
+                }
+                catch (ConnectProblem ex) when (ex.Kind == ConnectProblemKind.KeyStore)
+                {
+                    try { File.Delete(file); }
+                    catch (Exception delEx) when (delEx is IOException or UnauthorizedAccessException)
+                    {
+                        throw new ConnectProblem(ConnectProblemKind.KeyStore);
+                    }
+                }
+            }
         }
     }
-
-    private void WriteIndex(Dictionary<string, string[]> index) =>
-        WriteAtomic(IndexPath, JsonSerializer.SerializeToUtf8Bytes(index, Json));
 
     private void WriteAtomic(string target, byte[] payload)
     {
