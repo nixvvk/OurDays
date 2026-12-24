@@ -41,7 +41,7 @@ struct DatedLeftOutNote: View {
                  : model.album?.unlabelledImport != true
                  ? previewText("Update the album first. This version cannot take them.", "Спершу оновіть альбом. Ця версія їх не приймає.")
                  : previewText("The album looks for your family in them, privately. Photos that meet your minimum after recognition can join the family album. The rest wait in Sort imports. Keep out cannot find anybody without a name, so look at the photos first.",
-                               "Альбом приватно пошукає на них вашу родину. До родинного альбому можуть потрапити фото, на яких розпізнано потрібну кількість людей. Решта чекатимуть у розділі сортування. «Виключити» не знаходить людей без імені, тому спершу перегляньте фото."))
+                               "Альбом приватно пошукає на них вашу родину. До родинного альбому можуть потрапити фото, на яких розпізнано потрібну кількість людей. Решта чекатимуть у розділі «Розібрати імпорт». «Виключити» не знаходить людей без імені, тому спершу перегляньте фото."))
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
