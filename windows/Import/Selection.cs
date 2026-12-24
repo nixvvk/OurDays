@@ -23,6 +23,8 @@ public sealed record ExactMatchSummary(
     int UnresolvedOrHidden,
     bool Available);
 
+public sealed record SecurePort(int Port);
+
 public sealed record AlbumInfo(
     int Contract,
     string Album,
@@ -42,7 +44,9 @@ public sealed record AlbumInfo(
     bool UnlabelledImport = false,
     bool FaceReader = false,
     bool CreateMembers = false,
-    bool MinimumMembers = false)
+    bool MinimumMembers = false,
+    int? People = null,
+    SecurePort? Secure = null)
 {
     public bool SupportsExactComparison =>
         Update == 1

@@ -1,9 +1,11 @@
 """Exercise the actual .NET import engine and the public v2 service on loopback (photos and videos)."""
 from contextlib import closing
+import contextlib
 import datetime
 import hashlib
 import json
 from pathlib import Path
+import random
 import subprocess
 import sys
 import tempfile
@@ -16,7 +18,8 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'album'))
-from hosting import ffmpeg_tools, screening, video_review, videos
+import home_album
+from hosting import ffmpeg_tools, import_codes, screening, video_review, videos
 from hosting.shared_edits import serve
 
 NOT_A_DOCUMENT = lambda path: {'suspected': False, 'reason': ''}
@@ -318,6 +321,181 @@ def run_videos(root):
             thread.join(timeout=10)
 
 
+def run_connect(base):
+    """Exercise real Windows code-to-key, pinned encrypted port, DPAPI storage, cert swap and disconnect."""
+    t0 = time.monotonic()
+    family = home_album.ROOT / 'fixtures/lantern-bay-family.json'
+    pictures = base / 'pictures'
+    pictures.mkdir(parents=True)
+    rng = random.Random(7)
+    originals = {}
+    for n in range(5):
+        p = pictures / f'sample-{n}.png'
+        Image.frombytes('RGB', (32, 24), rng.randbytes(2304)).resize((160, 120)).save(p)
+        originals[n] = p.read_bytes()
+
+    info_path = '/api/import/info'
+    watched_headers = {'authorization'}
+
+    class RealAlbum:
+        def __init__(self, folder, port=0):
+            self.server, _ = home_album.build(
+                folder, None if folder.exists() else family, port=port, this_computer_only=True,
+                document_check=NOT_A_DOCUMENT, apps_port=0)
+            self.server.apps.needed = True
+            self.server.admin.configured = lambda: True
+            self.calls = calls = []
+            apps = self.server.apps
+
+            class Handler(self.server.RequestHandlerClass):
+                def reply(self, status, data, headers=()):
+                    calls.append({
+                        'encrypted': self.server is apps.listener,
+                        'method': self.command,
+                        'path': self.path,
+                        'status': status,
+                        'headers': {k.lower(): v for k, v in self.headers.items() if k.lower() in watched_headers},
+                    })
+                    return super().reply(status, data, headers)
+
+            self.server.RequestHandlerClass = Handler
+            apps.start()
+            self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+            self.thread.start()
+
+        def ask(self, what='', **payload):
+            status, answer = self.server.apps.request('POST' if payload else 'GET', import_codes.ROUTE + what, payload)
+            assert status == 200, (what, status, answer)
+            return answer
+
+        def people(self):
+            return {p['member']: p for p in self.ask()['people']}
+
+        def arrived(self):
+            found = {}
+            with closing(self.server.uploads.connect()) as db:
+                for client, key, spec in db.execute(
+                        'SELECT f.client,f.id,b.payload FROM upload_files f JOIN upload_batches b ON b.id=f.batch'):
+                    said = json.loads(spec)['import']
+                    found[client] = (said.get('sender'), said.get('connection'), self.server.uploads.original(key).read_bytes())
+            return found
+
+        def close(self):
+            self.server.shutdown()
+            self.server.server_close()
+            self.server.uploads.close()
+            self.thread.join(timeout=10)
+
+    outputs = []
+    keys_pc = base / 'keys-pc'
+    keys_nameless = base / 'keys-nameless'
+    keys_other = base / 'keys-other'
+
+    def step(album, keys_dir, command, extra='', expected_code=0):
+        keys_dir.mkdir(parents=True, exist_ok=True)
+        album.calls.clear()
+        cmd = ['dotnet', 'run', '--no-build', '--project', str(ROOT / 'windows/Checks'),
+               '--', '--connect-service', str(album.server.server_port), str(pictures), str(keys_dir), command]
+        if extra != '':
+            cmd.append(str(extra))
+        done = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', timeout=180)
+        outputs.append(done.stdout + '\n' + done.stderr)
+        assert done.returncode == expected_code, f'{command} ({extra}): rc={done.returncode} != {expected_code}\n{outputs[-1]}'
+        return done.stdout.strip()
+
+    with patch.object(import_codes, 'OFFERED', True):
+        album = RealAlbum(base / 'album')
+        try:
+            member, other = list(album.people())[:2]
+
+            # 1) Without a code: plain HTTP, no key, no encrypted port.
+            out = step(album, keys_nameless, 'send', 0)
+            assert out == 'sent 1 0 0 0', out
+            assert not any(c['encrypted'] for c in album.calls), album.calls
+            assert all('authorization' not in c['headers'] for c in album.calls), album.calls
+            assert album.arrived()['sample-0'][1] is None, 'unexpected connection without code'
+
+            # 2) Connect with a 12-digit code over the pinned encrypted port.
+            code = album.ask('/code', member=member)['code']
+            out = step(album, keys_pc, 'connect', f'{code[:4]} {code[4:8]} {code[8:]}')
+            assert out == f'connected {member}', out
+            assert [(c['encrypted'], c['path']) for c in album.calls] == [
+                (False, info_path), (True, info_path), (True, '/api/import/connect')
+            ], album.calls
+            listed, = album.people()[member]['connections']
+            assert (listed['name'], listed['app'], listed['state']) == ('FamilyPC', 'windows', 'active'), listed
+
+            # 3) Send a photo: ONLY GET /api/import/info touches plain HTTP; everything else uses encrypted port + Bearer key.
+            out = step(album, keys_pc, 'send', 1)
+            assert out == 'sent 1 0 0 0', out
+            plain_calls = [c for c in album.calls if not c['encrypted']]
+            safe_calls = [c for c in album.calls if c['encrypted']]
+            assert [c['path'] for c in plain_calls] == [info_path], plain_calls
+            bearers = {c['headers'].get('authorization') for c in safe_calls if c['path'] != info_path}
+            assert len(bearers) == 1 and next(iter(bearers)).startswith('Bearer '), safe_calls
+            secret_token = next(iter(bearers)).removeprefix('Bearer ')
+            assert all('authorization' not in c['headers'] for c in safe_calls if c['path'] == info_path), safe_calls
+            assert album.arrived()['sample-1'] == (member, listed['id'], originals[1]), 'photo bytes or sender mismatch'
+
+            # 4) Closed encrypted port: refuses with Silent, keeps key, sends nothing over plain HTTP.
+            album.server.apps.stop()
+            out = step(album, keys_pc, 'send', 2, expected_code=3)
+            assert out == 'stopped Silent', out
+            assert all(c['path'] == info_path and 'authorization' not in c['headers'] for c in album.calls), album.calls
+            assert 'sample-2' not in album.arrived()
+
+            # 5) Different certificate (as after a restore): refuses with OtherAlbum, sends nothing on either port.
+            port = album.server.server_port
+            cert_path = Path(album.server.apps.path)
+            saved_cert = cert_path.read_bytes()
+            album.close()
+            cert_path.unlink()
+            album = RealAlbum(base / 'album', port=port)
+            album.ask('/code', member=other)
+            out = step(album, keys_pc, 'send', 2, expected_code=3)
+            assert out == 'stopped OtherAlbum', out
+            assert all(not c['encrypted'] and c['path'] == info_path and 'authorization' not in c['headers'] for c in album.calls), album.calls
+
+            # Restore certificate -> existing DPAPI key keeps working.
+            album.close()
+            cert_path.write_bytes(saved_cert)
+            with contextlib.suppress(OSError):
+                cert_path.chmod(0o600)
+            album = RealAlbum(base / 'album', port=port)
+            out = step(album, keys_pc, 'send', 2)
+            assert out == 'sent 1 0 0 0', out
+            assert album.arrived()['sample-2'][:2] == (member, listed['id'])
+
+            # 6) Admin disconnects computer while another stays connected -> Ended, forgets key, never falls back to plain HTTP.
+            step(album, keys_other, 'connect', album.ask('/code', member=other)['code'])
+            album.ask('/disconnect', connection=listed['id'])
+            out = step(album, keys_pc, 'send', 3, expected_code=3)
+            assert out == 'stopped Ended', out
+            out = step(album, keys_pc, 'send', 3, expected_code=3)
+            assert out == 'stopped Ended', out
+            assert all(c['path'] == info_path and 'authorization' not in c['headers'] for c in album.calls), album.calls
+            assert 'sample-3' not in album.arrived()
+
+            # Reconnect with a new code and send sample-3.
+            out = step(album, keys_pc, 'connect', album.ask('/code', member=member)['code'])
+            assert out == f'connected {member}', out
+            out = step(album, keys_pc, 'send', 3)
+            assert out == 'sent 1 0 0 0', out
+            assert album.arrived()['sample-3'][0] == member
+
+            # 7) No plaintext key or home address in outputs or DPAPI files on disk.
+            all_output = '\n'.join(outputs)
+            assert secret_token not in all_output, 'Bearer token leaked to process output'
+            assert f'127.0.0.1:{port}' not in all_output, 'home address leaked to process output'
+            for stored in keys_pc.rglob('*'):
+                if stored.is_file():
+                    raw_text = stored.read_bytes().decode('latin1')
+                    assert secret_token not in raw_text, f'plaintext token found in {stored.name}'
+            print(f'Windows code-to-key, pinned TLS, DPAPI, cert swap and disconnect verified in {time.monotonic() - t0:.1f}s.')
+        finally:
+            album.close()
+
+
 if __name__ == '__main__':
     if not __debug__:
         raise RuntimeError('Run without Python optimization to keep assertions enabled.')
@@ -325,3 +503,4 @@ if __name__ == '__main__':
         base = Path(tmp)
         run_photos(base / 'photos')
         run_videos(base / 'videos')
+        run_connect(base / 'connect')

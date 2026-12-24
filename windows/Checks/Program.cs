@@ -34,6 +34,12 @@ if (args.Length == 5 && args[0] == "--video-service")
     return;
 }
 
+if (args.Length is 5 or 6 && args[0] == "--connect-service")
+{
+    Environment.ExitCode = await ConnectServiceCheck.Run(args);
+    return;
+}
+
 foreach (var url in new[] { "https://album.test", "http://10.2.3.4:8000", "http://172.31.0.1", "http://127.0.0.1:8080/" })
     Check(AlbumClient.Origin(url).Port > 0, "valid origin");
 foreach (var url in new[] { "http://album.test", "http://172.32.0.1", "http://8.8.8.8", "http://127.1", "http://2130706433",
@@ -123,6 +129,8 @@ try
     await VideoChoiceChecks.Run(root.FullName);
     Console.WriteLine("Windows “What to import” (photos, videos or both, rules, preview, order) passed.");
     await LastImportChecks.Run(root.FullName);
+    await ImportConnectChecks.Run(root.FullName);
+    Console.WriteLine("Windows connect-by-code, certificate pinning, DPAPI key store and revocation checks passed.");
 
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())
