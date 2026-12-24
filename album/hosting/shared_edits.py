@@ -5032,7 +5032,7 @@ class Handler(BaseHTTPRequestHandler):
    if not 0<size<=(1048576 if path=='/api/import/known' else 262144):raise ValueError('Invalid request size')
    payload=json.loads(self._read_body(size))
    if path=='/api/import/known':return self.reply(200,uploads.known(payload))
-   if path=='/api/import/batches':return self.reply(201,uploads.create_import(payload))
+   if path=='/api/import/batches':return self.reply(201,uploads.create_import(payload,getattr(self,'sending',None)))
    if uploads.finish_in_background:
     if path=='/api/import/runs/status':return self.reply(200,uploads.dispatch.status(uploads,payload))
     match=re.fullmatch('/api/import/batches/([a-f0-9]{32})/queue',path)

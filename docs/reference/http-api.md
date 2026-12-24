@@ -433,7 +433,7 @@ On HTTPS (including an explicitly trusted local proxy), discovery also returns `
 
 ### GET /api/admin/import/people
 
-Codes for the import apps, planned for Preview 6 ([contract](../plans/preview-6-people-contract.md)). An administrator makes a code, and one computer connects with it. `GET /api/import/info` does not offer this yet, and the key of a connection has no use yet.
+Codes for the import apps, planned for Preview 6 ([contract](../plans/preview-6-people-contract.md)). An administrator makes a code, and one computer connects with it. `GET /api/import/info` does not offer this yet.
 
 - Response: `{offered, people: [{member, code, connections}]}`, without pets. `offered` is `false` so far, and the admin page then hides this part. `code` is `{until}` while a code waits, otherwise `null`.
 - Each of `connections` has `id`, `app` (`mac`, `windows` or `phone`), `name` (the computer's name, may be empty), `created`, `used` (`null` so far) and `state`: `active`, `waiting` after a restore until an administrator confirms it, or `renew`: made for another certificate, so this computer cannot reach the album and needs a new code.
@@ -466,6 +466,14 @@ A computer connects with a code. How the proofs are made is in the [contract](..
 - 403 with `code: "code"`: the code is wrong, used, replaced or too old, or the app saw another certificate. The answer does not say which.
 - 403 with `code: "encrypted"`: the request came over plain HTTP.
 - 409: another album or a restored one, read `info` again. 429: five wrong codes in 15 minutes, for everybody. A restart of the album ends the pause.
+
+#### A call with the key
+
+A connected computer sends `Authorization: Bearer <key>` with every call under `/api/import/` and `/api/uploads/`, except `info` and `connect`. In an album without HTTPS it does so only on the encrypted port. The batch then belongs to the person of this connection, and a `sender` in the request is ignored. The key gives no other right. Without the header, or with another kind of `Authorization`, everything works as before.
+
+- 401 with `code: "key"`: nobody may send with this key any more. The request is not carried out without a name instead.
+- 403 with `code: "waiting"`: the album was restored, and an administrator has to confirm this computer.
+- 403 with `code: "encrypted"`: the key came over plain HTTP.
 
 ### POST /api/admin/import/members
 

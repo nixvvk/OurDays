@@ -3,7 +3,7 @@
 A code of 12 digits cannot hold the fingerprint of the album's certificate. So the app and the album each prove that they
 know the code and mean the same certificate. A computer in between learns neither the code nor the key.
 
-The key of a connection has no use yet: no other route asks for it.
+Afterwards the key goes with every call of the app (section 3). It says for whom the photos are, and gives no other right.
 """
 import hashlib
 import hmac
@@ -18,6 +18,7 @@ APPS = {'mac', 'windows', 'phone'}
 FIELDS = {'albumId', 'generation', 'keyHash', 'proof', 'app', 'name'}
 NAME = 60           # characters as Unicode counts them (code points)
 WRONG, PAUSE = 5, 15 * 60
+USED = 600         # seconds: `used` is for people, so it is not written with every photo
 
 
 def tables(db):
@@ -113,6 +114,22 @@ def connect(codes, body):
     if status == 201:
         codes.admin.log('import-connect', member, kind=body['app'])
     return status, {'connection': connection, 'member': member, 'proof': album_proof(secret, body['keyHash'], connection, member)}
+
+
+def sender(codes, key):
+    """(connection, None), or (None, why not): `key` when nobody may send with it any more, `waiting` after a restore."""
+    digest = hashlib.sha256(key.encode()).hexdigest()
+    with closing(codes.store.connect()) as db:
+        row = there(db) and db.execute('SELECT id,member,fingerprint,generation,used FROM import_connection WHERE key=?', (digest,)).fetchone()
+        if not row or codes.lost(row[2]) or row[1] not in codes.people(db):
+            return None, 'key'
+        if row[3] != codes.scope(db)[1]:
+            return None, 'waiting'
+    now = time.time()
+    if not row[4] or abs(now - row[4]) >= USED:
+        with codes.store.lock, closing(codes.store.connect()) as db, db:
+            db.execute('UPDATE import_connection SET used=? WHERE id=?', (now, row[0]))
+    return {'id': row[0], 'member': row[1]}, None
 
 
 def clean(db, people, lost):
