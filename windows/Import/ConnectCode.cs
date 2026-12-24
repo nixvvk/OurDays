@@ -49,7 +49,7 @@ public enum ConnectProblemKind
 
 /// Why a connected computer sends nothing. None of these messages holds a code, a key or an address.
 public sealed class ConnectProblem(ConnectProblemKind kind, bool ukrainian = false)
-    : ImportProblem(MessageFor(kind, ukrainian))
+    : Exception(MessageFor(kind, ukrainian))
 {
     public ConnectProblemKind Kind { get; } = kind;
 
