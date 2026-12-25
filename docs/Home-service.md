@@ -17,8 +17,6 @@ Preview for a **new album on one computer**, starting at sign-in or boot. One in
 2. Before downloading, note that first setup fetches about 660 MB of local reader models, including NudeNet 3.4.2 whose upstream licence is unclear (MIT on PyPI, AGPL-3 in its repository; see [the component notices](../THIRD-PARTY-NOTICES.md#screening-detector)) — pass `--manual-readers` to skip model downloads.
 3. Run **one** command below (with the computer owner's permission, as this registers a startup job). It checks disk space (4,224 MiB, or 640 MiB with `--manual-readers`), port `8770`, and service permissions before downloading, asks for an administrator name and password in the terminal, and opens only on this computer at `http://127.0.0.1:8770`:
 
-   One installation per operating-system account.
-
 | System | Install | Update from the reviewed checkout |
 | --- | --- | --- |
 | macOS | `python3 scripts/album-service.py install` | `python3 scripts/album-service.py update` |
@@ -36,7 +34,7 @@ If a check fails, nothing was written: correct it and repeat the same command. O
   ```
 
   Match the port to `--port`. There is no fallback to plain HTTP on Wi-Fi, and never forward this port. If an administrator already runs the album behind a custom web server or reverse proxy (see [`album/hosting/README.md`](../album/hosting/README.md)), keep that setup instead.
-- **Album folder and earlier manual runs:** The album is created in `OurDaysAlbum` under your home folder (change it with `--folder DIR`; keep it out of synced folders and readable only by your account). `install` refuses an existing non-empty folder (such as `~/OurDaysAlbum` from a manual `home_album.py` run) and does not convert a manual installation — choose a new `--folder DIR`, or back up the manual album and use `install --restore`.
+- **Album folder and earlier manual runs:** The album is created in `OurDaysAlbum` under your home folder (change it with `--folder DIR`; keep it out of synced folders and readable only by your account). `install` refuses a folder that already exists (such as `~/OurDaysAlbum` from a manual `home_album.py` run). To go on with that album, back it up in **Admin → Backup**, stop it and run `install --restore BACKUP --folder NEW-FOLDER`; for a new, empty album `--folder NEW-FOLDER` is enough.
 - **Family settings (`family.json`):** Optional. Without `album/config/family.json` (or `--family FILE`), the album starts as "Our Days" and the welcome page asks for the album name, family members and home town ([what can be set later in Admin](../album/SETUP.md#2-describe-your-family)).
 - **Unattended install:** Add `--admin NAME --password-stdin` and pipe the password as one line from a secret manager. Never put a password in a command, a chat, a log or shell history.
 - **Backup folder at install time:** Optional — you can set this later in **Admin → Backup**, or pass `--backup-folder DIR` with an existing writable folder on another disk (for a single-disk computer, see [single-disk backup advice](flows/backup-and-restore.md#if-the-album-computer-has-only-one-disk)). It must not be a link or hold another album's backup; on the album's own disk it only warns. If the disk is unplugged by the time setup finishes, the install still completes and tells you to pick the folder in **Admin → Backup**. Check the first backup there and [rehearse a restore](flows/backup-and-restore.md).

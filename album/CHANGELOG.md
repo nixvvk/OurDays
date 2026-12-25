@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-25 — An easier first start
+
+- The README recommends one way to start for each kind of computer. Warnings that matter only later stand where they matter.
+- Setup checks the free space before it downloads anything, and counts only what is still missing.
+- With the wrong Python, setup on Linux names the command that installs the right one, or says plainly to use the system's package manager. The guides and hints have the commands for Fedora.
+- If the service installer finds an album that was started by hand, it says how to go on with it. If Our Days is already installed for the account, it names the update command.
+- Checked: installed as a stranger in clean Linux systems and with Docker before the change; all tests after it. Not checked: a full installation with the changed files on Fedora, and Windows by hand.
+
 ## 2026-12-25 — A photo without a date of its own waits for its day
 
 - Pictures from WhatsApp or Telegram often have no date inside. Until now such a photo went to the day it was saved, as if it had been taken then.

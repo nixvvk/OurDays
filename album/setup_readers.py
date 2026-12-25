@@ -67,12 +67,13 @@ def linux_python_package(versions):
     """Distro install command for a matching Python, only when the system's own packages actually offer it."""
     if not sys.platform.startswith("linux"):
         return None
+    english = {**os.environ, "LC_ALL": "C"}     # apt-cache translates the word "Candidate"
     if shutil.which("apt-cache"):
         for _, minor in reversed(versions):
             pkg, venv_pkg = f"python3.{minor}", f"python3.{minor}-venv"
             try:
                 out = subprocess.run(["apt-cache", "policy", pkg, venv_pkg], capture_output=True, text=True,
-                                     encoding="utf-8", errors="replace", timeout=8).stdout
+                                     encoding="utf-8", errors="replace", timeout=8, env=english).stdout
             except (OSError, subprocess.SubprocessError):
                 return None
             candidates = [line.split(":", 1)[1].strip() for line in out.splitlines() if line.strip().startswith("Candidate:")]
@@ -84,7 +85,7 @@ def linux_python_package(versions):
             pkg = f"python3.{minor}"
             try:
                 res = subprocess.run(["dnf", "-q", "-C", "list", "--available", pkg], capture_output=True, text=True,
-                                     encoding="utf-8", errors="replace", timeout=8)
+                                     encoding="utf-8", errors="replace", timeout=8, env=english)
             except (OSError, subprocess.SubprocessError):
                 return None
             if res.returncode == 0 and any(line.startswith(pkg + ".") or line.startswith(pkg + " ") for line in res.stdout.splitlines()):
