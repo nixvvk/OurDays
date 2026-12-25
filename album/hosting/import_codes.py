@@ -22,7 +22,7 @@ else:
 LIFE = 7 * 24 * 3600
 ROUNDS = 600_000
 ROUTE = '/api/admin/import/people'
-OFFERED = False     # True when the key of a connection opens the import routes, and `info` says `people` to the apps
+OFFERED = True      # True when the key of a connection opens the import routes, and `info` says `people` to the apps
 REASONS = {
     'compose': 'Docker does not open the port for the apps. Add its line to compose.yaml and start the album again',
     'port': 'The album cannot open its port for the apps. Another program may use it',
