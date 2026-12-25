@@ -128,7 +128,7 @@ enum AppleVideos {
         }
     }
 
-    static func scan(_ policy: Policy, package: URL) async throws -> [Clip] {
+    static func scan(_ policy: Policy, package: URL) async throws -> (clips: [Clip], appsFromPhotos: Bool) {
         guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { throw ImportProblem.access }
         let options = PHFetchOptions()
         options.includeHiddenAssets = false
@@ -152,8 +152,17 @@ enum AppleVideos {
                               format: format(currentResource(asset, resources)), app: app))
         }
         try Task.checkCancellation()
-        try checkLibrary(clips.map(\.sourceID), package: package)
-        return clips
+        let ids = clips.map(\.sourceID)
+        try checkLibrary(ids, package: package)
+        let info: PhotosVideoInfo
+        do {
+            info = try PhotosVideoInfo.read(database: package.appendingPathComponent("database/Photos.sqlite"), ids: ids)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            info = .empty
+        }
+        return (clips.map { $0.applying(info) }, info.hasAppColumns)
     }
 
     static func export(_ clip: Clip, to file: URL, network: Bool,

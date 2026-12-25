@@ -61,14 +61,19 @@ extension Wizard {
             let client = try await AlbumClient.saved(saved, keys: keys)
             let files: FileVideos?
             let clips: [Clip]
+            let appsFromPhotos: Bool
             if let input {
                 files = try await FileVideos.scan(input, history: saved, album: album.video)
                 clips = files?.clips ?? []
+                appsFromPhotos = false
             } else {
                 files = nil
-                clips = try await AppleVideos.scan(saved.policy, package: source.package)
+                let scanned = try await AppleVideos.scan(saved.policy, package: source.package)
+                clips = scanned.clips
+                appsFromPhotos = scanned.appsFromPhotos
             }
-            let result = try await VideoPreview.check(clips, history: saved, album: album, client: client, network: network)
+            let result = try await VideoPreview.check(clips, history: saved, album: album, client: client,
+                                                      network: network, appsFromPhotos: appsFromPhotos)
             return (result, files)
         }
         videoScan = task
