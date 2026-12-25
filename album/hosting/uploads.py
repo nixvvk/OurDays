@@ -2332,9 +2332,9 @@ class UploadStore:
   return best[1]
  def country_names(self):
   self.load_world();return self.world_names
- def country_from_place(self,place):
+ def country_from_place(self,place,names=None):
   last=(place or '').rsplit(',',1)[-1].strip()
-  return last if last in self.country_names() else ''
+  return last if last in (self.country_names() if names is None else names) else ''
  @staticmethod
  def near_events(p,events):
   """Events that already hold photos of this photo's day within 35 km of it, and the event with the closest located photo."""
@@ -3119,7 +3119,7 @@ class UploadStore:
   for row in db.execute('SELECT payload FROM upload_timeline ORDER BY id'):
    e=json.loads(row[0])
    for p in e['photos']:
-    if p.get('country') not in names and p.get('country')!=NO_LOCATION:p['country']=self.country_from_place(p.get('place')) or p.get('country')
+    if p.get('country') not in names and p.get('country')!=NO_LOCATION:p['country']=self.country_from_place(p.get('place'),names) or p.get('country')
    if e['id'] in events:
     target=events[e['id']];target['photos']+=e['photos'];target['photos'].sort(key=lambda p:p['date'])
     target['hiddenPhotos']=list(dict.fromkeys(list(target.get('hiddenPhotos',[]))+e.get('hiddenPhotos',[])))

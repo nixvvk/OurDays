@@ -124,6 +124,15 @@ class HeldNames(Base):
         self.assertEqual(self.request('/api/admin/held/add', dict(photo=photo, members=['ben'], suggested=['ben']))[0], 200)
         self.assertEqual(json.loads(self.mark(photo)), ['ben'])
 
+    def test_sure_table_joins_per_face_and_works_when_absent(self):
+        photo = self.ready()[0]
+        second = self.more_faces(('anna', 'ask'))[1]
+        self.index(('CREATE TABLE IF NOT EXISTS sure(face INTEGER PRIMARY KEY, member)',),
+                   ('INSERT OR REPLACE INTO sure VALUES(?,?)', second, 'anna'))
+        self.assertEqual(self.cards()[photo]['names'], dict(confirmed=[], sure=['anna', 'ben'], maybe=[], others=0))
+        self.index(('DROP TABLE sure',))
+        self.assertEqual(self.cards()[photo]['names'], dict(confirmed=[], sure=['ben'], maybe=['anna'], others=1))
+
 
 def load_tests(loader, tests, pattern):
     # The base class brings its own tests, which test_admin_inbox.py already runs.
