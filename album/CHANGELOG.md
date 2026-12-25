@@ -2,6 +2,19 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-25 — Preview 5 starts again after going back
+
+- **The problem:** a person without a name in the main language stopped Preview 5 from starting, on the same album folder and with a restored backup of Preview 6.
+- **Now** a missing name in the main language is filled with the first name there is. The page shows it once. An album saved earlier is completed at the next start, with one line in the activity log.
+- Tried with an invented album that used every new thing once: Preview 5 to Preview 6 and back, on the same folder and from a backup.
+- [Going back to Preview 5](../docs/Home-service.md#going-back-to-preview-5) says what behaves differently there: photo shoots, home weeks, files marked "Done", computers connected with a code.
+
+## 2026-12-25 — The pages are checked in a real browser
+
+- CI opens the album, one event, the upload page and every tool of the admin page in Chrome, in English and Ukrainian, at desktop and phone width. It opens the question of every tool, and edits, cancels and saves on the Family page.
+- It fails on any JavaScript error, an empty page, sideways scrolling or an English sentence on a Ukrainian page. It takes about half a minute.
+- **Why:** a name used in the code but declared nowhere kept questions from opening, and no other test saw it.
+
 ## 2026-12-25 — The admin page in the order a family thinks
 
 - **A new menu:** Overview, New photos, Family, Recognition, Events & trips, Photo tools, Highlights, Settings. Old addresses still open the right page. "New photos" shows how many wait for a decision.
@@ -21,7 +34,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - On a phone the name of the album has more room, and the buttons of an event are shorter in Ukrainian. The footer shows the album's own name.
 - The red number beside "Just for us" counts only what needs a decision. Optional rounds stay on the admin page.
 - The Ukrainian TV page translates the country. With photos of one year there is no "All years".
-- **Going back to Preview 5:** give every person an English name first. Preview 5 does not start with a person who has only a Ukrainian name.
+- **Going back to Preview 5:** see the entry "Preview 5 starts again after going back". The album fills in a missing name by itself.
 - Checked with an invented family of three and 30 photos, in a real browser at phone and desktop width. Not checked: a real phone.
 
 ## 2026-12-25 — An easier first start
