@@ -1,4 +1,5 @@
 """Private home rules and a reversible regroup of untouched automatic events."""
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -33,6 +34,30 @@ def primary_name(names, source, lang=None):
     if names.get(source):
         return names[source]
     return next((v for v in names.values() if v), '')
+
+
+def repair_member_names(store):
+    """Fill missing main-language names once at startup so Preview 5 can still open this album."""
+    stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    with store.lock, contextlib.closing(store.connect()) as db, db:
+        live = store.site_settings(db)
+        source = live['site']['sourceLanguage']
+        fixed, members = [], []
+        for m in live['members']:
+            name = dict(m.get('name') or {})
+            if not (name.get(source) or '').strip():
+                fallback = primary_name(name, source)
+                if fallback:
+                    name[source] = fallback
+                    fixed.append(m['id'])
+            members.append({**m, 'name': name})
+        if not fixed:
+            return []
+        db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",
+                   (json.dumps(members, ensure_ascii=False), stamp))
+        db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
+                   (stamp, 'members-main-name', '; '.join('changed: ' + i for i in fixed), '', '', ''))
+        return fixed
 
 
 def member_group(member, previous=None):

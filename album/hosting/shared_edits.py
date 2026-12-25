@@ -2038,6 +2038,7 @@ class Admin:
    if not isinstance(name,dict) or set(name)-set(languages):raise ValueError('Invalid name')
    name={l:clean(t,40) for l,t in name.items() if not isinstance(t,str) or t.strip()}
    if None in name.values() or not name:raise ValueError('Enter a name in at least one language (up to 40 characters, no commas or < >)')
+   if source not in name:name[source]=home_rules.primary_name(name,source)
    aliases=m.get('aliases',[])
    if not isinstance(aliases,list) or len(aliases)>30:raise ValueError('Invalid list of photo-library names')
    aliases=[clean(a,60) for a in aliases if not isinstance(a,str) or a.strip()]
@@ -5095,6 +5096,7 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
  server.admin_cookie=admin_cookies.cookie_name(server.server_port)
  try:server.store=Store(webroot,db)
  except Exception:server.server_close();raise
+ if _writable_db(db):home_rules.repair_member_names(server.store)
  server.store.catalog();server.hosts=set(hosts or family_hosts(webroot))
  if uploads:
   try:from .uploads import UploadStore

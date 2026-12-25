@@ -94,6 +94,7 @@ class Config:
             _need(isinstance(m, dict) and isinstance(m.get('id'), str) and ID.fullmatch(m['id']), f'{where}.id: expected a short id of small latin letters, such as "anna"')
             _need(m['id'] not in seen, f'{where}.id: "{m["id"]}" is used twice'); seen.add(m['id'])
             name = _labels(m.get('name'), f'{where}.name', langs, source, require_source=False)
+            if source not in name: name[source] = primary_name(name, source)
             names = m.get('aliases'); _need(isinstance(names, list) and names, f'{where}.aliases: list the names this person has in the photo libraries')
             for a in names:
                 key = normalize(_text(a, f'{where}.aliases'))

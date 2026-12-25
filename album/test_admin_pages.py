@@ -253,4 +253,36 @@ class FocusTests(AdminBase):
   active('ready')
   self.assertNotIn('photo-a',self.year())
 
+ def test_missing_main_language_name_repaired_once_at_startup_with_activity_log(self):
+  import json
+  from hosting import home_rules, shared_edits
+  db_path=self.root/'edits.sqlite3'
+  members=self.server.store.site_settings()['members']
+  # Simulate an album saved by an earlier Preview 6 build with a Ukrainian-only member name.
+  legacy=[*members,{'id':'oksana','name':{'uk':'Оксана'},'aliases':['Оксана'],'group':'family'}]
+  with opened(db_path) as db:
+   db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",(json.dumps(legacy,ensure_ascii=False),'2026-12-25T00:00:00Z'))
+  # First startup completes the missing main-language name and records one activity-log entry (codes only, never names).
+  repaired=shared_edits.serve(self.root,db_path,0)
+  try:
+   live={m['id']:m for m in repaired.store.site_settings()['members']}
+   self.assertEqual(live['oksana']['name'],{'en':'Оксана','uk':'Оксана'})
+   with opened(db_path) as db:
+    rows=db.execute("SELECT action,photo FROM admin_log WHERE action='members-main-name'").fetchall()
+   self.assertEqual(rows,[('members-main-name','changed: oksana')])
+   self.assertNotIn('Оксана',rows[0][1])
+  finally:
+   repaired.server_close()
+  # Second startup is a no-op and adds no duplicate activity-log entry.
+  again=shared_edits.serve(self.root,db_path,0)
+  try:
+   with opened(db_path) as db:
+    rows=db.execute("SELECT action,photo FROM admin_log WHERE action='members-main-name'").fetchall()
+   self.assertEqual(len(rows),1)
+  finally:
+   again.server_close()
+  # Direct helper check: validate_members fills the main language for any write path (welcome, pet_review, other_faces, import_update).
+  validated=self.server.admin.validate_members([*members,{'id':'taras','name':{'uk':'Тарас'},'aliases':[],'group':'family'}])[-1]
+  self.assertEqual({m['id']:m['name'] for m in validated}['taras'],{'en':'Тарас','uk':'Тарас'})
+
 if __name__=='__main__':unittest.main()

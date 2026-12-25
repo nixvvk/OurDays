@@ -147,6 +147,17 @@ Arrange an idle period. Verify a separate restorable backup. Check out the revie
 
 If the service answers but a background job failed, `status` and `check-install.py` warn and exit 2. Open **Admin → Training → Retry failed jobs** to retry all failed work when ready. Check again afterwards. A failure does not trigger an automatic retry or a rollback. Older servers may omit this signal.
 
+### Going back to Preview 5
+
+Preview 6 uses the same database version as Preview 5, so you can return to Preview 5 on the same album folder without losing photos added since the update (check out `v0.1.0-preview.5` and run `update`, or restore a Preview 6 backup into Preview 5). Four things behave differently after going back:
+
+- **Photo shoots.** Existing photo shoots and their pictures stay in the album, and their separate mark stays saved in the database, but Preview 5 shows them as everyday moments instead of photo shoots. New photos imported in Preview 5 on the same day can merge into that event. **What to do:** avoid importing photos from the same day while on Preview 5, or split them back out after returning to Preview 6.
+- **Home weeks.** Merged home weeks stay readable with all their photos, and the grouping switch stays on, but **Undo last grouping change** stops working in Preview 5 (it reports that an event has changed). **What to do:** leave the grouped weeks as they are until you return to Preview 6, or change the rules in **Admin → Events & trips** and preview again.
+- **Unreadable files marked Done.** Preview 5 does not read the Done list, so files you dismissed in Preview 6 appear again under unreadable-file errors on the overview. **What to do:** ignore them while on Preview 5; your Done marks stay saved and hide those files again when you return to Preview 6.
+- **Computers connected with a 12-digit code.** Preview 5 has no encrypted port for paired import apps, so those computers stop reaching the album. **What to do:** pause imports from paired apps while on Preview 5, or reconnect when you return to Preview 6 — your paired computer list stays saved in the database.
+
+If you want the exact album from before the update instead, [restore the backup you made before updating](#restore-a-backup) (everything added or changed after that backup is then missing).
+
 ## When something goes wrong
 
 **The album does not open after a power cut during an update,** or after the window of an update was closed on Windows. The browser then cannot reach the album or shows `Album maintenance`. Run this in the folder from which you updated:

@@ -115,7 +115,7 @@ class AdminAlbumTests(AdminBase):
   status,r=self.request('/api/admin/members',{'members':[*members,{'id':'maya','name':{'uk':'Майя'},'aliases':[],'group':'family'}]})
   self.assertEqual(status,200,r)
   saved={m['id']:m for m in r['members']}
-  self.assertEqual(saved['maya']['name'],{'uk':'Майя'});self.assertIn('Майя',saved['maya']['aliases'])
+  self.assertEqual(saved['maya']['name'],{'en':'Майя','uk':'Майя'});self.assertIn('Майя',saved['maya']['aliases'])
   # Empty name in every language is still rejected.
   self.assertEqual(self.request('/api/admin/members',{'members':[*members,{'id':'empty','name':{'en':'','uk':' '},'aliases':[]}]})[0],400)
   # Bilingual members stay unchanged.
