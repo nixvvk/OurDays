@@ -7,12 +7,12 @@ const ImportPeople=(()=>{
  let answer=null,fresh=false,shown=null,chosen='',timer=0,run=0;   // shown: the code just made. The album never says it a second time.
  const box=()=>$('#import-people');
  const name=id=>esc(Locale.member(id));
- const day=at=>esc(new Date(at).toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}));
+ const day=at=>esc(new Date(at).toLocaleDateString(Locale.locale,{day:'numeric',month:'long',year:'numeric'}).replace(/\s*р\.$/,''));
  const kinds={mac:'Mac',windows:'Комп’ютер з Windows',phone:'Телефон'};
  function computer(c){
-  const waits=c.state==='waiting',renew=c.state==='renew',kind=esc(kinds[c.app]||c.app);
-  return `<li data-computer="${esc(c.id)}"${renew?' data-renew':''}><span><strong>${c.name?esc(c.name):kind}</strong><small>${c.name?kind+' · ':''}${'Підключено'} ${day(c.created)}</small>${renew?'<small>Потрібен новий код, бо альбом відновлено або тепер він має власний HTTPS</small>':''}${waits?'<small>Чекає на вас, бо альбом відновлено з резервної копії</small>':''}</span>
-   ${waits?'<button type="button" class="text-button" data-computer-confirm>Дозволити надсилати знову</button>':''}<button type="button" class="text-button" data-computer-end>${renew?'Вилучити':'Відключити'}</button></li>`;
+  const waits=c.state==='waiting',renew=c.state==='renew',kind=esc(kinds[c.app]||c.app),cid=`import-computer-${esc(c.id)}`;
+  return `<li data-computer="${esc(c.id)}"${renew?' data-renew':''}><span><strong id="${cid}">${c.name?esc(c.name):kind}</strong><small>${c.name?kind+' · ':''}${'Підключено'} ${day(c.created)}</small>${renew?'<small>Потрібен новий код, бо альбом відновлено або тепер він має власний HTTPS</small>':''}${waits?'<small>Чекає на вас, бо альбом відновлено з резервної копії</small>':''}</span>
+   ${waits?`<button type="button" class="text-button" data-computer-confirm aria-describedby="${cid}">Дозволити надсилати знову</button>`:''}<button type="button" class="text-button" data-computer-end aria-describedby="${cid}">${renew?'Вилучити':'Відключити'}</button></li>`;
  }
  function person(p){
   const waits=p.code&&shown?.member!==p.member;   // the code just made stands above, with its digits
@@ -72,13 +72,17 @@ const ImportPeople=(()=>{
   if(!button)return;
   const ident=button.closest('[data-computer]')?.dataset.computer,member=button.closest('[data-import-person]')?.dataset.importPerson||shown?.member;
   button.disabled=true;
+  let focusAfter=null;
   try{
-   if(button.matches('[data-code-new]'))await make();
-   else if(button.matches('[data-code-end]')){if(shown?.member===member)shown=null;await change('code/cancel',{member})}
-   else if(button.matches('[data-computer-confirm]'))await change('confirm',{connections:[ident]});
-   else if(button.closest('[data-renew]')||await askAdmin('members','Відключити цей комп’ютер?','Відключити','Він більше не зможе надсилати фото від імені цієї людини. Фото, які вже надійшли, залишаться в альбомі. Щоб підключити його знову, створіть новий код.',{danger:true}))await change('disconnect',{connection:ident});
+   if(button.matches('[data-code-new]')){await make();focusAfter='[data-code-new]'}
+   else if(button.matches('[data-code-end]')){if(shown?.member===member)shown=null;await change('code/cancel',{member});focusAfter='[data-code-new]'}
+   else if(button.matches('[data-computer-confirm]')){await change('confirm',{connections:[ident]});focusAfter='[data-code-new]'}
+   else if(button.closest('[data-renew]')||await askAdmin('members','Відключити цей комп’ютер?','Відключити','Він більше не зможе надсилати фото від імені цієї людини. Фото, які вже надійшли, залишаться в альбомі. Щоб підключити його знову, створіть новий код.',{danger:true})){await change('disconnect',{connection:ident});focusAfter='[data-code-new]'}
   }catch(err){toast(err.message)}
-  finally{button.disabled=false}
+  finally{
+   button.disabled=false;
+   if(focusAfter)box().querySelector?.(focusAfter)?.focus?.();
+  }
  }
  return {
   async load(){
