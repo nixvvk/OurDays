@@ -4,7 +4,7 @@ summary: The next milestones in order, what each one gives a family, what has to
 type: overview
 audience: [viewer, administrator, developer, agent]
 sources: [album/IMPORT.md, album/home_album.py, album/hosting/uploads.py, Sources/AlbumCore/Transfer.swift, album/dist/tv.html]
-verified: 68b8a48
+verified: a12f1f11
 ---
 
 # Roadmap: from a home album to an album for every family
@@ -17,7 +17,7 @@ verified: 68b8a48
 | --- | --- | --- | --- |
 | 1 | [Easy start](#1-easy-start) | An album that starts without editing a file, "On this day", signed apps | released as Preview 4.4. Since Preview 5 the Mac app is signed |
 | 2 | [Preview 5: videos and Docker](#2-preview-5-videos-and-docker) | Videos next to photos, and an album in one container | released on 23 December 2026. The Windows app follows through the Microsoft Store |
-| 2b | [Preview 6: people of the album](#preview-6-people-of-the-album) | An album that knows the family by itself, and knows who sends the photos | now |
+| 2b | [Preview 6: people of the album](#preview-6-people-of-the-album) | Automatic names, 12-digit computer codes, search in photos without names (Apple Photos), old videos, photo shoots, guessed dates, weeks at home | now |
 | 3 | [First families](#3-first-families) | An album improved by people who use it | milestone 1 is released |
 | 4 | [Phone apps](#4-phone-apps) | New photos that arrive at home by themselves | the design after the video upload is agreed, the apps after Preview 5 |
 | 5 | [TVs and other homes](#5-tvs-and-other-homes) | Grandparents who watch the album at their own home | milestone 2, the first part can run beside milestone 4 |
@@ -48,10 +48,10 @@ See the [design](plans/preview-5-design.md) and the [import contract](plans/prev
 
 The tasks are in the [milestone on GitHub](https://github.com/nixvvk/OurDays/milestone/7), in this order.
 
-1. **It learns from names that are there.** Apple and Google already named most faces. The album tests itself on these names, then names the people it knows well on new photos and in videos. It asks only when it is not sure.
-2. **People of the album.** Each person gets an invitation by link or code, signs in with the import app, and the album remembers what they sent last. E-mail stays optional.
-3. **Photos without names.** Before sending, the import app can ask the album whether the family is in a photo, and leave the others on the computer.
-4. **Weeks at home,** photo shoots as events of their own, and old family videos in formats that phones no longer use.
+1. **It learns from names that are there.** Apple and Google already named most faces. The album tests itself on those library names and adds people it knows well by itself on new photos, after an administrator confirms the first announcement. **Photos the album added by itself** lists them and lets any wrong one go back to **Sort imports**. Videos keep their own accuracy test and opt-in switch.
+2. **People of the album.** An administrator makes a one-time 12-digit code under **Family → Computers that send photos**. Mac and Windows apps connect over an encrypted port (`8780` by default) and the album remembers what each person sent last so a new computer can continue. The updated Windows app follows through the Microsoft Store.
+3. **Photos without names.** On a connected Mac with Apple Photos, **Also find my family in photos without names** shows the album small local copies (kept only in memory, never stored) and sends the ones that show the family while leaving strangers on the Mac; unsure ones wait in **Perhaps your family**. This search is for Apple Photos on Mac only, and nobody has tried it on a real weak home server yet.
+4. **Weeks at home, photo shoots, old videos and guessed dates.** Short everyday events at home can join their week in **Homes and trips** with a preview and Undo; **Photo shoot** keeps a shoot as one separate event with optional names; old family videos (3GP, AVI, WMV, MPEG, MTS, DV, MKV, WebM) convert with deinterlacing and guessed days; and dateless photos (such as from WhatsApp or Telegram) wait in **Sort imports** with a guessed saved day and one-click **Accept guessed dates** (with Undo).
 
 ## 3. First families
 

@@ -4,7 +4,7 @@ summary: The index of all product documentation, by question and by role.
 type: index
 audience: [family, developer, agent]
 sources: [README.md, AGENTS.md]
-verified: 8aacec4d
+verified: a12f1f11
 ---
 
 # Our Days documentation
@@ -76,11 +76,6 @@ Exact facts, complete by rule: `scripts/check-docs.py` fails when a route, table
 Not in the album yet. Each page says so at the top, and shrinks as its parts are built.
 
 - [Roadmap: from a home album to an album for every family](roadmap.md)
-- [Easy start: a shorter way in, and signed apps](plans/easy-start.md)
-- [Preview 5: videos, repeat imports and Docker](plans/preview-5-design.md)
-- [Preview 5: import contract v2.2](plans/preview-5-contract.md)
-- [Preview 6: import contract for people of the album](plans/preview-6-people-contract.md)
-- [Old family videos: AVI, 3GP, MKV and others](plans/old-videos.md)
 - [Ready Docker image: licences and source code](plans/docker-image-licences.md)
 
 ## Guides and plans written earlier
@@ -94,6 +89,11 @@ These stay where they are. Where one describes a plan, the page itself says so.
 | [Update drill](Update-drill.md) | Rehearsing an upgrade |
 | [Package preview](Package-preview.md) | Preparing the app downloads |
 | [Preview 3](Preview-3.md) | Release checklist |
+| [Easy start: a shorter way in, and signed apps](plans/easy-start.md) | Plan for easy start and signed apps (released from Preview 4.4 / Preview 5) |
+| [Preview 5: videos, repeat imports and Docker](plans/preview-5-design.md) | Design for videos, repeat imports and Docker (built in Preview 5) |
+| [Preview 5: import contract v2.2](plans/preview-5-contract.md) | Import contract notes for Preview 5 |
+| [Preview 6: import contract for people of the album](plans/preview-6-people-contract.md) | Contract notes for 12-digit codes and photo search (built in Preview 6) |
+| [Old family videos: AVI, 3GP, MKV and others](plans/old-videos.md) | Design notes for old family video formats (built in Preview 6) |
 | [Library check](LibraryCheck.md) | Counting a Mac library without exporting |
 | [Selective import](Import.md) | Import and privacy design, with planned work |
 | [Series](Series.md) | Design for learning from series decisions, with planned work |

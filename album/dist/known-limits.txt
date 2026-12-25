@@ -31,7 +31,20 @@ a second computer before importing a large library. Keep your originals.
 • Docker. The album can also run in Docker. On a Mac or Windows computer
   it then cannot check that a visitor is at home, and Admin says so.
   Docker Desktop has not been tried yet. The usual setup is the safer
-  choice there.
+  choice there. Computers connected with a 12-digit code also need the
+  encrypted app port (OURDAYS_APPS_PORT, 8780 by default) in compose.yaml.
+
+• Connecting a computer and photos without names. An administrator can
+  make a one-time 12-digit code under Family → Computers that send photos.
+  A connected computer talks to the album on a second encrypted port (8780
+  by default) and never falls back to unencrypted HTTP. Searching photos
+  without names ("Also find my family in photos without names") works only
+  for Apple Photos on a connected Mac, uses small local copies in memory
+  (never downloads from iCloud and never keeps copies on the server), and
+  is capped at 10,000 photos a day per computer. Unsure photos wait in
+  "Perhaps your family". Nobody has tried this search on a real weak home
+  server yet (measured only in containers and on slower Mac cores with
+  invented photos).
 
 • Mac. Preview 5 targets Apple Silicon and macOS 14+. The app on the
   release page is signed and was checked by Apple. One you build yourself
@@ -44,7 +57,7 @@ a second computer before importing a large library. Keep your originals.
 
 • Windows. The app of Preview 5 for x64 comes from the Microsoft Store
   after Microsoft's review. Until then the app of Preview 4.4 sends
-  photos to this album, but no videos. Use one folder with all the
+  photos to this album, without videos, 12-digit codes or guessed dates. Use one folder with all the
   Takeout ZIP parts, an extracted export or an ordinary photo folder.
   Keep JSON files with the images. Review people and dates before sending.
   Sending unlabelled photos requires a compatible album. Check the
@@ -52,27 +65,37 @@ a second computer before importing a large library. Keep your originals.
   Full desktop testing on a physical PC and checks with different
   real Takeout exports are still pending.
 
-• Checks. Sending can publish directly. Standard setup downloads and
-  tests local readers for faces, sensitive images, documents and
-  screenshots. They work offline after setup. Reading text needs a
+• Checks and guessed dates. Sending can publish directly. Standard setup
+  downloads and tests local readers for faces, sensitive images, documents
+  and screenshots. They work offline after setup. Reading text needs a
   separate Tesseract installation.
   Checks can miss photos or flag harmless ones. Review before sending.
   To find missed documents, open Documents → Check all photos again.
   Matches stay hidden until you review them.
+  Photos without a capture date (such as from WhatsApp or Telegram) wait
+  in Sort imports with a guessed saved day ("Date is a guess") until you
+  confirm or change it; "Accept guessed dates" adds ready ones on the page
+  in one click and Undo returns them. Real family libraries with WhatsApp
+  photos have not been tested yet.
 
 • Videos: before you send. On a Mac, the rules for people do not apply
   to videos, because the app cannot see who is in them. On Windows they
   apply only to videos with labels in a Google Takeout. Look through the
   videos yourself first. The album checks pictures from a video, never
   its sound, so watch a held video before you allow it.
-  The apps send MOV, MP4 and M4V. They count other formats, such as AVI
-  or 3GP, and leave them out. A video edited after the import is not sent
-  again from a Mac.
+  The apps send MOV, MP4 and M4V, as well as older formats (3GP, AVI, WMV,
+  MPEG, MTS, DV, MKV and WebM) when the album's FFmpeg supports them, and
+  can leave out WhatsApp videos by file name. Unsupported formats are
+  counted and left out. Old videos without a capture date wait with a
+  guessed day for a person to check. A video edited after the import is
+  not sent again from a Mac. Real files from an old phone or camcorder
+  have not been tested yet.
 
 • Videos: the album computer. Videos need FFmpeg; Docker has it inside.
   An FFmpeg without HDR filters gives paler HDR colours. On slower cores
   one minute in 1080p took about 1.5 to 2.5 minutes, and an old or small
-  computer can need several times longer. Nobody has measured one yet.
+  computer can need several times longer. Nobody has tried a real weak
+  home server yet.
   The album with all its programs used up to 1,400 MB of memory, or
   2,100 MB while it also checked photos. Photos go first.
 
@@ -85,17 +108,27 @@ a second computer before importing a large library. Keep your originals.
 • Going back. Preview 5 changes the database. Preview 4.4 cannot open it.
   To go back you need a backup from before the update.
 
-• People and Pets. Open Teach to confirm suggestions or Results to
-  check which photos carry a name. Turn on automatic naming separately
-  for each person. Correct library tags in the original photo library.
+• People and Pets. The album can learn from library names, test itself on
+  them, and add people it knows well by itself on new photos after an
+  administrator confirms the first announcement; "Photos the album added
+  by itself" lists them and lets any photo return to Sort imports. Open
+  Teach to confirm suggestions or Results to check which photos carry a
+  name. Turn on automatic naming separately for each person when using the
+  manual accuracy test (and for videos). Children and relatives who are
+  not in the album have not been measured. Correct library tags in the
+  original photo library.
 
-• Trips. For photos without GPS, the album may use other shots from
-  the same camera. Open Events & trips → Photos to decide to review
-  uncertain photos. You can undo the last choice or batch. A trip with
-  just one photo appears only in Trips until you confirm it for the
-  timeline and TV. A nearby city can give a trip the wrong name.
-  In Events & trips → Update trip names, preview the changes first.
-  Titles you wrote stay as entered.
+• Trips, weeks at home and photo shoots. For photos without GPS, the album
+  may use other shots from the same camera. Open Events & trips → Photos
+  to decide to review uncertain photos. You can undo the last choice or
+  batch. A trip with just one photo appears only in Trips until you
+  confirm it for the timeline and TV. A nearby city can give a trip the
+  wrong name. In Events & trips → Update trip names, preview the changes
+  first. Titles you wrote stay as entered. Short everyday events at home
+  can join their week in Homes and trips with a preview and Undo (a lone
+  home event takes the week's address, so an old bookmark to it changes).
+  "Photo shoot" keeps a shoot as one separate event with optional names;
+  photos from the original static archive cannot be moved out of an event.
 
 • Highlights. A new highlight is a draft that only administrators see.
   After Approve for the album and TV the family sees it there. Hide
@@ -144,7 +177,22 @@ Our Days · Обмеження попередньої версії
 • Docker. Альбом може працювати й у Docker. На комп’ютері з Mac чи
   Windows він тоді не може перевірити, чи відвідувач удома, і попереджає
   про це в адмініструванні. Docker Desktop ще не перевірено. Там краще
-  вибрати звичайне встановлення.
+  вибрати звичайне встановлення. Для комп’ютерів, під’єднаних за
+  12-значним кодом, у compose.yaml також потрібен шифрований порт
+  застосунків (OURDAYS_APPS_PORT, за замовчуванням 8780).
+
+• Під’єднання комп’ютера й фото без імен. Адміністратор може створити
+  одноразовий 12-значний код у розділі «Родина» → «Комп’ютери, що
+  надсилають фото». Під’єднаний комп’ютер спілкується з альбомом через
+  другий шифрований порт (8780 за замовчуванням) і ніколи сам не
+  повертається до відкритого HTTP. Пошук родини на фото без імен
+  («Також знайти родину на фото без імен») працює лише для «Фотографій»
+  Apple на під’єднаному Mac, використовує малі локальні копії лише в
+  пам’яті (не завантажує з iCloud і не зберігає копій на сервері) та має
+  межу 10 000 фото на добу з одного комп’ютера. Сумнівні фото чекають у
+  розділі «Можливо, ваша родина». На реальному слабкому домашньому
+  сервері цей пошук ще ніхто не перевіряв (виміряно лише в контейнерах
+  і на повільніших ядрах Mac із вигаданими фото).
 
 • Mac. Preview 5 для Apple Silicon і macOS 14+. Застосунок зі сторінки
   випуску підписано й перевірено Apple. Зібраний самостійно не має
@@ -160,7 +208,7 @@ Our Days · Обмеження попередньої версії
 
 • Windows. Застосунок Preview 5 для x64 з’явиться в Microsoft Store після
   перевірки Microsoft. До того часу застосунок Preview 4.4 надсилає до
-  цього альбому фото, але не відео. Виберіть теку
+  цього альбому фото, без відео, 12-значних кодів і приблизних дат. Виберіть теку
   з усіма ZIP-частинами одного експорту Takeout, розпакований експорт
   або звичайну теку з фото. Зберігайте файли JSON поруч із фото.
   Перевірте імена й дати перед надсиланням. Для фото без імен потрібен
@@ -168,31 +216,41 @@ Our Days · Обмеження попередньої версії
   може ще обробляти знімки. Інтерфейс на реальному ПК і різні варіанти
   експорту Takeout ще потребують перевірки.
 
-• Перевірки. Надіслані фото можуть одразу з’явитися в альбомі.
-  Під час стандартного встановлення програма завантажує та перевіряє
-  моделі для розпізнавання облич, документів, знімків екрана й
-  приватних фото. Далі вони працюють без інтернету. Для читання
-  тексту окремо встановіть Tesseract. Можливі
-  пропуски й хибні спрацювання. Переглядайте фото перед надсиланням.
-  Щоб знайти пропущені документи, відкрийте «Документи» й натисніть
-  «Перевірити всі фото знову».
+• Перевірки й приблизні дати. Надіслані фото можуть одразу з’явитися в
+  альбомі. Під час стандартного встановлення програма завантажує та
+  перевіряє моделі для розпізнавання облич, документів, знімків екрана й
+  приватних фото. Далі вони працюють без інтернету. Для читання тексту
+  окремо встановіть Tesseract. Можливі пропуски й хибні спрацювання.
+  Переглядайте фото перед надсиланням. Щоб знайти пропущені документи,
+  відкрийте «Документи» й натисніть «Перевірити всі фото знову».
   Знайдені фото залишаться прихованими до вашого рішення.
+  Фото без дати знімання (наприклад, із WhatsApp чи Telegram) чекають у
+  розділі «Розібрати імпорт» із приблизною датою збереження («Дата
+  приблизна»), доки ви не підтвердите чи не зміните її; кнопка
+  «Прийняти приблизні дати» додає готові фото на сторінці одним
+  натисканням, а скасування повертає їх назад. Реальні сімейні медіатеки
+  з фото з WhatsApp ще не перевірено.
 
 • Відео: перед надсиланням. На Mac правила для людей не діють на відео,
   бо програма не бачить, хто на них. На Windows вони діють лише для
   відео з позначками в Google Takeout. Спершу перегляньте відео самі.
   Альбом перевіряє кадри, а не звук, тому подивіться притримане відео,
   перш ніж дозволити його.
-  Програми надсилають MOV, MP4 і M4V. Інші формати, як-от AVI чи 3GP,
-  вони рахують і не додають. Відео, змінене після імпорту, з Mac
-  повторно не надсилається.
+  Програми надсилають MOV, MP4 і M4V, а також старі формати (3GP, AVI,
+  WMV, MPEG, MTS, DV, MKV і WebM), якщо їх підтримує FFmpeg альбому, і
+  можуть пропустити відео з WhatsApp за назвою файлу. Непідтримувані
+  формати вони рахують і не додають. Старі відео без точної дати знімання
+  чекають із приблизною датою на перевірку людиною. Відео, змінене після
+  імпорту, з Mac повторно не надсилається. Реальні записи зі старого
+  телефона чи відеокамери ще не перевірено.
 
 • Відео: комп’ютер альбому. Для відео потрібен FFmpeg, у Docker він уже
   є. Без фільтрів HDR кольори HDR-відео блідіші. На повільніших ядрах
   хвилина в 1080p займала приблизно 1,5–2,5 хвилини, а старому чи малому
-  комп’ютеру може знадобитися в кілька разів більше. Такий ще ніхто не
-  вимірював. Альбом з усіма програмами займав до 1 400 МБ пам’яті, а
-  під час перевірки фото до 2 100 МБ. Фото завжди йдуть першими.
+  комп’ютеру може знадобитися в кілька разів більше. На реальному
+  слабкому домашньому сервері це ще ніхто не перевіряв. Альбом з усіма
+  програмами займав до 1 400 МБ пам’яті, а під час перевірки фото до
+  2 100 МБ. Фото завжди йдуть першими.
 
 • Відео: люди й інструменти. Альбом може запитати, хто на відео. Це
   запитання, а не ім’я. Сам він додає ім’я у відео лише після тесту
@@ -203,19 +261,30 @@ Our Days · Обмеження попередньої версії
 • Повернення. Preview 5 змінює базу даних. Preview 4.4 її не відкриє.
   Щоб повернутися, потрібна резервна копія, зроблена до оновлення.
 
-• «Люди» й «Тварини». На вкладці «Навчити» підтверджуйте підказки.
-  На вкладці «Результати» перевіряйте, на яких фото є ім’я. Автоматичне
-  додавання імен вмикайте окремо для кожної людини. Позначки
-  з вихідної медіатеки виправляйте в самій медіатеці.
+• «Люди» й «Тварини». Альбом може вчитися за іменами з медіатеки,
+  перевіряти себе на них і сам додавати добре знайомих людей на нових
+  фото після першого підтвердження адміністратором; розділ «Фото, які
+  альбом додав сам» показує їх і дає повернути будь-яке фото в «Розібрати
+  імпорт». На вкладці «Навчити» підтверджуйте підказки. На вкладці
+  «Результати» перевіряйте, на яких фото є ім’я. Автоматичне додавання
+  імен для ручного тесту точності (і для відео) вмикайте окремо для
+  кожної людини. Дітей і родичів, яких немає в альбомі, ще не виміряно.
+  Позначки з вихідної медіатеки виправляйте в самій медіатеці.
 
-• Подорожі. Якщо у фото немає GPS-координат, альбом може врахувати
-  інші знімки з тієї самої камери. Перевірте сумнівні знімки в розділі
-  «Події та поїздки» → «Фото для розгляду». Останню дію можна скасувати
-  для одного фото або для всієї добірки. Подорож з одним фото видно
-  лише в розділі «Подорожі». Після підтвердження вона з’явиться на
-  часовій шкалі й на ТБ. Альбом може помилково назвати подорож
-  за сусіднім містом. У розділі «Події та поїздки» → «Оновити назви
-  поїздок» спочатку перегляньте зміни. Введені вами назви збережуться.
+• Подорожі, тижні вдома й фотосесії. Якщо у фото немає GPS-координат,
+  альбом може врахувати інші знімки з тієї самої камери. Перевірте
+  сумнівні знімки в розділі «Події та поїздки» → «Фото для розгляду».
+  Останню дію можна скасувати для одного фото або для всієї добірки.
+  Подорож з одним фото видно лише в розділі «Подорожі». Після
+  підтвердження вона з’явиться на часовій шкалі й на ТБ. Альбом може
+  помилково назвати подорож за сусіднім містом. У розділі «Події та
+  поїздки» → «Оновити назви поїздок» спочатку перегляньте зміни. Введені
+  вами назви збережуться. Короткі буденні події вдома можна об’єднати за
+  тижнями в «Домівки й поїздки» з переглядом і скасуванням (окрема
+  домашня подія отримує адресу тижня, тому стара закладка на неї
+  змінюється). «Фотосесія» тримає зйомку однією окремою подією, де імена
+  необов’язкові; фото з початкового статичного архіву перенести з події
+  не можна.
 
 • Добірки. Нова добірка — це чернетка, яку бачать лише адміністратори.
   Після затвердження родина бачить її в альбомі й на ТБ. Кнопка
