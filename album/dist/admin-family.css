@@ -1,0 +1,53 @@
+/* Family page (C3): people-first cards with inline Edit, conditional Save changes, and connected computers beside each person. */
+#admin-members .fam-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:16px 0 6px}
+#admin-members .fam-toolbar button[hidden]{display:none}
+#admin-members .fam-add-btn{display:inline-flex;align-items:center;justify-content:center;padding:9px 15px;min-height:42px;border-radius:10px;border:1px solid var(--line-add);background:var(--surface);font-size:14px;font-weight:600;color:var(--green);cursor:pointer;text-decoration:none}
+#admin-members .fam-add-btn:hover{background:var(--surface-hover-pale)}
+#admin-members .fam-save-btn{display:inline-flex;align-items:center;justify-content:center;width:auto;flex:0 0 auto;padding:9px 18px;min-height:42px;border-radius:10px;border:1px solid var(--green);background:var(--green);color:var(--ink-on-dark);font-size:14px;font-weight:600;cursor:pointer}
+#admin-members .fam-save-btn:hover{background:var(--green-hover)}
+#members-list .member-group[hidden]{display:none}
+#members-list .member-group>h3{margin:24px 0 10px;font:normal 1.2rem/1.25 var(--serif);letter-spacing:-.015em;color:var(--ink)}
+#members-list .member-group:first-child>h3{margin-top:16px}
+#members-list .member-group-items{display:grid;gap:14px}
+#members-list .member.fam-card{display:block;margin:0;padding:18px 20px;border:1px solid var(--line);border-radius:16px;background:var(--surface);min-width:0}
+#members-list .member.fam-card>legend{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.fam-card-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
+.fam-card-grid.has-computers{grid-template-columns:minmax(0,1fr) minmax(260px,340px);gap:24px}
+.fam-person{min-width:0}
+.fam-person-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.fam-name-line{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;min-width:0}
+.fam-name{font:600 1.15rem/1.3 var(--serif);color:var(--ink);overflow-wrap:anywhere}
+.fam-count{font-size:13px;color:var(--muted);white-space:nowrap}
+.fam-edit-btn{flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;padding:6px 13px;min-height:36px;border-radius:9px;border:1px solid var(--line-add);background:var(--surface);font-size:13.5px;font-weight:600;color:var(--green);cursor:pointer}
+.fam-edit-btn:hover{background:var(--surface-hover-pale)}
+.fam-summary{margin-top:8px;display:grid;gap:4px;font-size:14px;color:var(--muted);line-height:1.45}
+.fam-summary[hidden]{display:none}
+.fam-summary p{margin:0;overflow-wrap:anywhere}
+.fam-summary strong{color:var(--ink);font-weight:500}
+.fam-fields{margin-top:14px;padding-top:14px;border-top:1px solid var(--line-task);display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px 16px;align-items:end}
+.fam-fields[hidden]{display:none}
+.fam-fields>.member-top-row,.fam-fields>.care-alias,.fam-fields>details,.fam-fields>.member-use,.fam-fields>.member-album-field,.fam-fields>.member-album-hint{grid-column:1/-1}
+.fam-computers{padding-left:22px;border-left:1px solid var(--line-task);display:grid;gap:10px;min-width:0}
+.fam-computers[hidden]{display:none}
+.fam-comp-title{font-size:11.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0}
+.fam-comp-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.fam-comp-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--surface-warm);min-width:0}
+.fam-comp-item>span{min-width:0;flex:1}
+.fam-comp-item strong{display:block;font-size:14px;color:var(--ink);overflow-wrap:anywhere}
+.fam-comp-item small{display:block;font-size:12.5px;color:var(--muted);line-height:1.4;margin-top:2px}
+.fam-comp-actions{display:flex;flex-wrap:wrap;gap:6px;flex-shrink:0}
+.fam-comp-item button{min-height:36px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-size:13px;font-weight:600;color:var(--green);cursor:pointer;text-decoration:none}
+.fam-comp-item button:hover{background:var(--surface-hover-pale)}
+.fam-code-box{padding:12px 14px;border-radius:12px;border:1px solid var(--line-add);background:var(--tint);display:grid;gap:6px}
+.fam-code-box p{margin:0;font-size:13px;line-height:1.45;color:var(--ink)}
+.fam-code-box .muted{color:var(--muted)}
+.fam-code-box .import-digits{margin:2px 0;font-size:clamp(20px,4vw,24px);font-weight:700;letter-spacing:.06em;font-variant-numeric:tabular-nums;color:var(--ink);user-select:all}
+.fam-code-box button{justify-self:start;min-height:34px;padding:5px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-size:13px;font-weight:600;color:var(--green);cursor:pointer;text-decoration:none}
+.fam-code-btn{display:inline-flex;align-items:center;justify-content:center;width:100%;padding:9px 14px;min-height:40px;border-radius:10px;border:1px solid var(--line-add);background:var(--surface);font-size:13.5px;font-weight:600;color:var(--green);cursor:pointer;text-decoration:none}
+.fam-code-btn:hover{background:var(--surface-hover-pale)}
+#admin-members .family-correction{margin-top:24px}
+@media(max-width:760px){
+ .fam-card-grid.has-computers{grid-template-columns:minmax(0,1fr);gap:16px}
+ .fam-computers{padding-left:0;padding-top:14px;border-left:0;border-top:1px solid var(--line-task)}
+ #members-list .member.fam-card{padding:16px}
+}
