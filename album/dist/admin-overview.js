@@ -189,6 +189,8 @@ const AdminOverview=(()=>{
   const calm=$('#care-calm');
   if(!calm)return;
   if(state.library?.totalPhotos===0){calm.hidden=true;return}
+  // Work that still runs or has failed stands in its own box; "up to date" beside it would be wrong.
+  if($('#album-processing')?.hidden===false){calm.hidden=true;return}
   for(const k of ['library','inbox','unreadable','backup','ready']){
    if(!state.loaded[k]||state.failed[k]){calm.hidden=true;return}
   }
@@ -298,6 +300,6 @@ const AdminOverview=(()=>{
   if(hooks.current())hooks.onDone(library,inbox,groups,copy);
  }
 
- return {clear,reset,bind,update,load,decisions,backupProblem,secureProblem,drawBackupOtherCopy,formatDay,setNewBadge,refreshNewBadge};
+ return {clear,reset,bind,syncCalm,update,load,decisions,backupProblem,secureProblem,drawBackupOtherCopy,formatDay,setNewBadge,refreshNewBadge};
 })();
 window.AdminOverview=AdminOverview;

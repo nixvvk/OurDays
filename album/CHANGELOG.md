@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-25 — The admin page in the order a family thinks
+
+- **A new menu:** Overview, New photos, Family, Recognition, Events & trips, Photo tools, Highlights, Settings. Old addresses still open the right page. "New photos" shows how many wait for a decision.
+- **Overview** appears at once and fills in part by part. It shows only what needs a decision, the files that could not be read and a backup that needs attention.
+- **Files that could not be read** are listed by name, with the reason and what to do. "Done" takes one off the list for every administrator. It deletes nothing.
+- **"I keep another copy"** stops the reminder about a missing backup or one on the same disk. A failed, stalled or old backup still shows. Settings → Backup brings the reminder back.
+- **Family** is a page of its own: names, library names and birthday of each person, and beside them the computers that send photos. "Edit" opens the fields. "Save changes" and "Cancel" stay in sight at the bottom edge.
+- "Is everything ready?" and "How photos are counted" are in Settings. Training results are in Recognition.
+- Checked with an invented family in a real browser, English and Ukrainian, at desktop and phone width. Not checked: a real phone, an album with tens of thousands of photos on a weak server.
+
 ## 2026-12-25 — The first photos of a new family
 
 - An album that is not set up yet says "Finish setting up this album", with one button. Before, it offered to add photos that nobody could publish.

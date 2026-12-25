@@ -108,7 +108,8 @@ function askAdmin(tool,title,action,text,{danger=false,preview='',password=false
  const image=$('#confirm-image'),error=$('#confirm-error');
  dialog.dataset.tool=tool;
  dialog.classList.toggle('destructive',danger);
- const icon=section?.querySelector('svg')||$(`#care-tools a[data-area="${toolArea[tool]||''}"] svg`);
+ // A tool without an icon of its own shows the icon of its place in the menu.
+ const icon=section.querySelector('svg')||$(`#care-tools a[data-area="${section.closest?.('[data-topics]')?.dataset.topics}"] svg`);
  if(icon)dialog.querySelector('.care-symbol').replaceChildren(icon.cloneNode(true));
  else dialog.querySelector('.care-symbol').replaceChildren();
  $('#confirm-section').textContent=(section.querySelector('span')||section).textContent.trim();
@@ -384,6 +385,7 @@ function renderProcessing(p){
  lastProcessing=p.state;
  const stageList=Array.isArray(p.stages)?p.stages:[];
  box.hidden=p.state==='complete'&&!stageList.length&&!failures.length;
+ window.AdminOverview?.syncCalm?.();
  $('#processing-title').textContent=processingText(p);
  $('#processing-note').textContent=processingNote(p);
  const outcome=$('#processing-outcome');

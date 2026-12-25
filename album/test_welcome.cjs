@@ -254,6 +254,15 @@ for(const lang of ['en','uk']){
   ctx.drawTrainingSummary=()=>{};
   const toolMap=vm.runInContext('tools',ctx);
   for(const k of ['people','members','backup','held','review','series','covers','discover','homes'])toolMap.set(k,node(k));
+  // A question before leaving or deleting opens for a tool that has no icon of its own.
+  const dialog=node('#admin-confirm'),form=makeNode('confirm-form');
+  Object.assign(form,{elements:{current:makeNode('current')},setAttribute(){}});
+  Object.assign(dialog,{classList:{toggle(){}},querySelector:s=>s==='form'?form:makeNode(s),showModal(){this.open=true},close(){this.open=false;this.onclose?.()}});
+  toolMap.set('members',{textContent:'Family',querySelector:()=>null,closest:()=>({dataset:{topics:'family'}})});
+  node('#care-tools a[data-area="family"] svg').cloneNode=()=>'icon';node('#confirm-image').removeAttribute=()=>{};
+  const question=vm.runInContext("askAdmin('members','Discard?','Discard','Cancel to stay.')",ctx);
+  assert.equal(dialog.open,true);dialog.close();assert.equal(await question,false);
+  toolMap.set('members',node('members'));
   // Delay inbox deliberately so library resolves first (proves non-blocking progressive fill).
   let releaseInbox;
   const inboxGate=new Promise(r=>{releaseInbox=r});
@@ -332,6 +341,7 @@ for(const lang of ['en','uk']){
   assert.equal(node('#album-processing').hidden,false);
   ctx.renderProcessing({state:'complete',stages:[],waitingReview:0,fileErrors:0,failures:[{stage:'faces',code:'timeout',count:1}]});
   assert.equal(node('#album-processing').hidden,false);
+  ctx.renderProcessing({state:'complete',stages:[],failures:[]});
   // Clear unreadable & accept otherCopy -> calm state appears, zero empty boxes!
   node('#care-unreadable').on_click({target:{closest:s=>s==='#unreadable-done-all'?{disabled:false}:null}});
   node('#care-notices').on_click({target:{closest:s=>s==='[data-backup-other-copy]'?{disabled:false}:null}});
@@ -340,6 +350,11 @@ for(const lang of ['en','uk']){
   assert.equal(node('#care-notices').hidden,true);
   assert.equal(node('#care-calm').hidden,false);
   assert.equal(node('#backup-other-copy').hidden,false);
+  // Failed or running work stands in its own box, so nothing says "up to date" beside it.
+  ctx.renderProcessing({state:'complete',stages:[],failures:[{module:'faces',photo:'p1',error:'boom'}]});
+  assert.deepEqual([node('#album-processing').hidden,node('#care-calm').hidden],[false,true]);
+  ctx.renderProcessing({state:'complete',stages:[],failures:[]});
+  assert.deepEqual([node('#album-processing').hidden,node('#care-calm').hidden],[true,false]);
   assert.deepEqual(sent,[['/api/admin/unreadable/done',{all:true}],['/api/admin/backup/other-copy',{accepted:true}]]);
   // A failed request must NEVER look like "Everything is up to date" — shows error line instead.
   ctx.fetch=async url=>{
