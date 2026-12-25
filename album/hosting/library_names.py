@@ -176,6 +176,8 @@ def choose(db, index, pending, store, births, rules, limit):
     qualified, years, chosen = {}, None, {}
     for photo in sorted(photos-stopped):
         item, given, new, kept = pending[photo][1], [], [], set()
+        if not item.get('date'):
+            continue
         for face, stamp, strong, eligible in index.execute("""SELECT id,stamp,strong,eligible FROM face JOIN image USING(photo)
                                                               WHERE photo=?""", (photo,)):
             member = confirmed.get((face, photo))

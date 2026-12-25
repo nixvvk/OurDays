@@ -55,6 +55,8 @@ def one(index, db, photo, date, order, birthdays):
     early = set(before_birth(dict(date=date), birthdays))
     names = dict(confirmed=set(), sure=set(), maybe=set())
     left = []
+    has_sure = bool(index.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sure'").fetchone())
+    sure_by_face = dict(index.execute('SELECT face,member FROM sure')) if has_sure else {}
     for face, x, y, w, h, member, strength in index.execute(
             """SELECT f.id,f.x,f.y,f.w,f.h,p.member,p.strength FROM face f LEFT JOIN proposal p ON p.face=f.id
                WHERE f.photo=? ORDER BY f.id""", (photo,)):
@@ -63,6 +65,10 @@ def one(index, db, photo, date, order, birthdays):
             names['confirmed'].add(chosen)
         elif action in ('dismiss', 'pet') or face in aside:
             continue
+        elif (not action and sure_by_face.get(face) in order and sure_by_face[face] not in early
+              and (face, sure_by_face[face]) not in refused
+              and not any(matches(x+w/2, y+h/2, w, h, box) for box in banned)):
+            names['sure'].add(sure_by_face[face])
         elif (action or member not in order or member in early or (face, member) in refused
                 or any(matches(x+w/2, y+h/2, w, h, box) for box in banned)):
             left.append(None)

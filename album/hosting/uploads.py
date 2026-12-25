@@ -8,8 +8,8 @@ from pillow_heif import register_heif_opener
 
 try:from .home_rules import MAX_AWAY_KM
 except ImportError:from home_rules import MAX_AWAY_KM
-if __package__:from . import error_log, photo_shoots, stills, trip_evidence, trip_places
-else:import error_log, photo_shoots, stills, trip_evidence, trip_places
+if __package__:from . import error_log, guessed_dates, photo_shoots, stills, trip_evidence, trip_places
+else:import error_log, guessed_dates, photo_shoots, stills, trip_evidence, trip_places
 register_heif_opener()
 Image.MAX_IMAGE_PIXELS = 60_000_000
 MAX_FILE = 40 * 1024 * 1024
@@ -1153,7 +1153,7 @@ class UploadStore:
   self.load_base()
   return {'enabled':self.available,'indexReady':self.index_ready,'error':self.index_error,
    'documentCheck':self.checking_documents,
-   'maxFileBytes':MAX_FILE,'maxBatch':MAX_BATCH,'formats':['JPEG','PNG','HEIC','HEIF','WebP'],'tripRule':bool(self.trip_settings()[0]),'keepsOriginals':True,'privacyGate':bool(self.screening)}
+   'maxFileBytes':MAX_FILE,'maxBatch':MAX_BATCH,'formats':['JPEG','PNG','HEIC','HEIF','WebP'],'tripRule':bool(self.trip_settings()[0]),'keepsOriginals':True,'privacyGate':bool(self.screening),'fileTime':True}
  def trip_settings(self,con=None):
   """(homes, away km) for the trip rule. What `shared_edits.py homes-set` stored in the service database wins over
   the family settings file; on the server that file has no homes, so the database is the only source there."""
@@ -1356,8 +1356,7 @@ class UploadStore:
      if not prior:installed=path
     # Persist the hold before the worker takes the file. An interrupted send
     # must stay private even if the importer never reaches finish.
-    flagged=(hints or {}).get('petFound') or (prior and json.loads(prior['payload']).get('petFound'))
-    initial=json.dumps({'petFound':True} if flagged else {})
+    initial=json.dumps(guessed_dates.initial_payload(hints,json.loads(prior['payload']) if prior else None))
     if prior:con.execute("UPDATE upload_files SET status='queued',payload=? WHERE id=?",(initial,ident))
     else:
      con.execute('INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)',(ident,batch,client,Path(name).name[:200],digest.hexdigest(),'queued',initial))
@@ -1594,6 +1593,7 @@ class UploadStore:
     # What the sender's library says about the photo fills gaps only: a time or a place inside the file wins.
     with closing(self.connect()) as con:hint=con.execute('SELECT taken,lat,lon FROM upload_hints WHERE file=?',(ident,)).fetchone()
     if hint and hint['taken'] and not data['date']:data.update(date=hint['taken'],dateFrom='sender')
+    guessed_dates.apply_file_time(data,row['payload'])
     if hint and located(dict(hint)) and not located(data):data.update(lat=hint['lat'],lon=hint['lon'],placeFrom='sender')
     fp=fingerprint(im);data.update(width=im.width,height=im.height,fingerprint=fp)
     # Keep duplicate and removal matches compatible with previous albums.
@@ -1638,6 +1638,7 @@ class UploadStore:
     elif exact:status='duplicate';data['duplicateOf']=exact['id'];data['reason']='This image is already in the album or uploads'
     elif doc['suspected']:status='document'
     elif candidates:status='similar'
+    elif data.get('guess') and not data.get('date'):status='similar'
     else:status='ready'
     if self.screening and status in ('document','similar','ready'):
      private=self.processing_handlers.get('nudity')
@@ -2366,10 +2367,12 @@ class UploadStore:
   if self.screening:
    with closing(self.connect()) as con:
     rows=con.execute("""SELECT id,batch,status,json_extract(payload,'$.date'),json_extract(payload,'$.privacy'),json_extract(payload,'$.petFound'),
-     CASE WHEN json_type(payload,'$.awaitPeople')='true' THEN (SELECT json_extract(b.payload,'$.import.minimumMembers') FROM upload_batches b WHERE b.id=batch) END
+     CASE WHEN json_type(payload,'$.awaitPeople')='true' THEN (SELECT json_extract(b.payload,'$.import.minimumMembers') FROM upload_batches b WHERE b.id=batch) END,
+     json_extract(payload,'$.guess')
      FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid""")
     return [dict(id=i,batch=b,status=status,date=date or '',group='unsure',twin='',score=None,
-                 private=verdict!='clear',unavailable=verdict not in ('hold','clear'),petFound=bool(pet),needPeople=need or 0) for i,b,status,date,verdict,pet,need in rows]
+                 private=verdict!='clear',unavailable=verdict not in ('hold','clear'),petFound=bool(pet),needPeople=need or 0,
+                 **({'guess':guess} if guess and not date else {})) for i,b,status,date,verdict,pet,need,guess in rows]
   def moment(value):
    try:return dt.datetime.fromisoformat(str(value)[:19])
    except ValueError:return None
@@ -2380,10 +2383,10 @@ class UploadStore:
      r=con.execute("SELECT json_extract(payload,'$.fingerprint') FROM upload_files WHERE id=? AND status='published'",(key[7:],)).fetchone() if key.startswith('upload-') else con.execute('SELECT payload FROM photo_fingerprints WHERE id=?',(key,)).fetchone()
      prints[key]=json.loads(r[0]) if r and r[0] else None
     return prints[key]
-   rows=con.execute("SELECT id,batch,status,json_extract(payload,'$.fingerprint'),json_extract(payload,'$.similar'),json_extract(payload,'$.date'),json_extract(payload,'$.petFound'),json_extract(payload,'$.awaitPeople') FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid").fetchall()
-   for ident,batch,status,fp,similar,date,pet,awaiting in rows:
-    if pet or awaiting:
-     out.append(dict(id=ident,batch=batch,status=status,date=date or '',group='unsure',twin='',score=None,petFound=bool(pet)))
+   rows=con.execute("SELECT id,batch,status,json_extract(payload,'$.fingerprint'),json_extract(payload,'$.similar'),json_extract(payload,'$.date'),json_extract(payload,'$.petFound'),json_extract(payload,'$.awaitPeople'),json_extract(payload,'$.guess') FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid").fetchall()
+   for ident,batch,status,fp,similar,date,pet,awaiting,guess in rows:
+    if pet or awaiting or (guess and not date):
+     out.append(dict(id=ident,batch=batch,status=status,date=date or '',group='unsure',twin='',score=None,petFound=bool(pet),**({'guess':guess} if guess and not date else {})))
      continue
     fp=json.loads(fp) if fp else None;taken=moment(date);near=[]
     for c in json.loads(similar) if fp and similar else []:
@@ -2563,7 +2566,7 @@ class UploadStore:
   if not r:raise LookupError('This photo is no longer waiting. Refresh the page.')
   d=json.loads(r['payload'])
   if old_print==ident and r['status']=='document':d['date']=''
-  date=capture_date(d.get('date') or entered)
+  date=capture_date(d.get('date')) or guessed_dates.confirm_date(d,entered)
   if (self.screening or 'privacy' in d) and d.get('privacy')!='clear' and privacy_checked is not True:
    raise ValueError('This photo needs a private review by an administrator')
   if recognized is not None and (recognized!=ident or not self.screening or not d.get('awaitPeople') or
@@ -2575,7 +2578,7 @@ class UploadStore:
   if photo_shoots.is_shoot_batch(spec,current):
    return photo_shoots.place_held_shoot(self,con,current,r['batch'],spec,ident,d,members,reviewed,recognized,entered,pet=pet)
   if not date and not entered:
-   if 'import' in spec:
+   if 'import' in spec and not d.get('guess'):
     item={'id':ident,'members':members,'notDocument':True,'differentPhoto':True}
     if pet is True:item['pet']=True
     groups={}
@@ -2671,7 +2674,7 @@ class UploadStore:
     if f['status']=='similar' and verdict=='clear' and 'import' not in state:f['status']='undated'
     if f['status']!='published' and verdict!='clear':
      if f['status'] in ('ready','similar','document') and 'import' not in state:f['status']='private'
-     for key in ('preview','thumb','src','similar','document','members','date','lat','lon','original'):f.pop(key,None)
+     for key in ('preview','thumb','src','similar','document','members','date','guess','lat','lon','original'):f.pop(key,None)
   if 'import' in state:
    for f in state['files']:f['file']=f['id'];f['id']=f.pop('upload')
    state['files']+=self.videos.listed(ident,state['published'])
@@ -2984,7 +2987,7 @@ class UploadStore:
    # authority. Keep it private across retries, even for an undated file.
    pending={u for u,f in files.items() if asked[u]['recognize'] or f.get('awaitPeople')}
    awaiting=[files[u]['id'] for u in pending] if not state['published'] else []
-   ready=[(u,f) for u,f in files.items() if u not in pending and not f.get('petFound') and (f['status']=='ready' or
+   ready=[(u,f) for u,f in files.items() if u not in pending and not f.get('petFound') and not f.get('guess') and (f['status']=='ready' or
           (self.screening and f['status']=='similar' and f.get('privacy')=='clear' and
            (state['import']['source']!='photo-folder' or f.get('date')) and
            not capture_date(f.get('date')) and not f['document']['suspected'] and not f.get('similar')))]
