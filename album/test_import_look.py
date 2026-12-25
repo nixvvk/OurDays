@@ -138,6 +138,45 @@ class LookTests(test_import_connect.KeyTests):
         self.assertEqual(self.look(server, key)[0], 200)
         self.assertFalse(server.uploads.model_slot.locked())
 
+    def test_short_wait_for_model_slot(self):
+        server, key = self.ready()
+        busy = 503, 'busy', str(import_look.SOON)
+        kind = lambda answer: (answer[0], answer[1]['code'], answer[2])
+
+        # Slot held for 0.3 s (like an idle background check): look waits and answers 200.
+        server.uploads.model_slot.acquire()
+        def release_soon():
+            time.sleep(0.3)
+            server.uploads.model_slot.release()
+        holder = threading.Thread(target=release_soon, daemon=True)
+        holder.start()
+        try:
+            self.assertEqual(self.look(server, key)[0], 200)
+        finally:
+            holder.join(timeout=5)
+        self.assertFalse(server.uploads.model_slot.locked())
+
+        # Slot stays held past the timeout: look answers 503 busy.
+        with server.uploads.model_slot:
+            self.assertEqual(kind(self.look(server, key)), busy)
+
+        # New photos arrive while waiting for the slot: busy is checked again and slot is released.
+        server.uploads.model_slot.acquire()
+        calls = [0]
+        orig_busy = server.apps.looks.busy
+        def busy_after_wait():
+            calls[0] += 1
+            return calls[0] > 1 or orig_busy()
+        holder2 = threading.Thread(target=release_soon, daemon=True)
+        holder2.start()
+        try:
+            with mock.patch.object(server.apps.looks, 'busy', busy_after_wait):
+                self.assertEqual(kind(self.look(server, key)), busy)
+        finally:
+            holder2.join(timeout=5)
+        self.assertFalse(server.uploads.model_slot.locked())
+        self.assertEqual(self.call(server, key, ROUTE)[1]['left'], import_look.DAY - 1)
+
     def test_photos_that_wait_for_a_check(self):
         server, _ = self.ready()
         looks = server.apps.looks
