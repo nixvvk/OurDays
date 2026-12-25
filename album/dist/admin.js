@@ -3578,42 +3578,8 @@ function suggestedCode(name, taken){
  for(let i=2;taken.has(code);i++)code=stem+'-'+i;
  return code;
 }
-function memberBlock(m,isNew){
- const isPet=m.kind==='pet';
- const group=resolveMemberGroup(m);
- const used=Object.values(m.use||{}).reduce((a,b)=>a+b,0),c=m.counts||{tagged:used};
- // Every route that puts this person on a photo counts: library names, confirmed faces and names found by the album.
- const counts=[c.tagged&&'Tagged in photo libraries · '+c.tagged,c.confirmed&&(isPet?'Named by you · ':'Confirmed by you · ')+c.confirmed,
-  c.found&&'Found by the album · '+c.found,c.waiting&&'Waiting for an accuracy test · '+c.waiting].filter(Boolean);
- const onPhotos=counts.length>0,kept=onPhotos||m.linked;
- const names=family.languages.map(l=>`<label>Person’s name · ${esc(languageNames[l]||l)}${l===family.sourceLanguage?' (main language)':''}<input name="name.${esc(l)}" maxlength="40" ${l===family.sourceLanguage?'data-main-name':''} value="${esc(m.name[l]||'')}"></label>`).join('');
- const groupField=isPet
-  ?`<label class="member-group-field">Group<select name="group" disabled><option value="pets" selected>Pets</option></select></label>`
-  :`<label class="member-group-field">Group<select name="group">${['family','relatives','friends'].map(g=>`<option value="${g}"${g===group?' selected':''}>${MEMBER_GROUP_LABELS[g]}</option>`).join('')}</select></label>`;
- return `<fieldset class="settings-language member" data-member="${esc(m.id)}" data-member-kind="${isPet?'pet':'person'}" data-member-group="${group}">
- <legend>${isNew?(isPet?'New pet':'New person'):esc(m.name[Locale.lang]||m.name[family.sourceLanguage]||Object.values(m.name).find(Boolean)||m.id)}</legend>
- <div class="member-top-row">${groupField}<div class="member-order-controls"><button type="button" class="text-button" data-member-move="-1" aria-label="Move up">↑</button><button type="button" class="text-button" data-member-move="1" aria-label="Move down">↓</button></div></div>
- ${names}
- <label class="care-alias">Names in the photo library, separated by commas<input name="aliases" maxlength="900" value="${esc(m.aliases.join(', '))}"></label>
- ${isPet?'':`<label class="member-album-field"${group==='family'?' hidden':''}><input type="checkbox" name="album"${m.album===false?'':' checked'}> Show in the album and on TV</label><p class="muted member-album-hint"${group==='family'?' hidden':''}>Off: the album still recognises this person and you can use them in highlights, but they are not in the album’s people filter or on TV.</p>`}
- ${isPet?'':`<label class="birth-field">Birthday · optional<input name="birthday" autocomplete="off" placeholder="YYYY or YYYY-MM-DD" maxlength="10" pattern="[0-9]{4}(-[0-9]{2}-[0-9]{2})?" value="${esc(m.birthday||'')}"></label>`}
- <details><summary>Advanced options</summary>
- <label>Person’s code<input name="id" maxlength="31" value="${esc(m.id)}" ${isNew?'':'readonly'}></label>
- <p>This code links imports to the right person. It stays the same after saving.</p></details>
- <p class="muted member-use">${isNew?'No photos yet.':onPhotos?counts.join(' · '):m.linked?'Kept by earlier decisions on hidden photos or in a paused check.':'No photos with this person yet.'} ${kept?'':'<button type="button" class="text-button" data-member-remove>Remove from the family</button>'}</p></fieldset>`;
-}
-function syncMemberGroups(){
- for(const section of document.querySelectorAll('#members-list .member-group')){
-  const items=[...section.querySelectorAll('.member-group-items > .member')];
-  const empty=section.querySelector('.member-group-empty');
-  if(empty)empty.hidden=items.length>0;
-  items.forEach((card,i)=>{
-   const up=card.querySelector('[data-member-move="-1"]'),down=card.querySelector('[data-member-move="1"]');
-   if(up)up.disabled=i===0;
-   if(down)down.disabled=i===items.length-1;
-  });
- }
-}
+function memberBlock(m,isNew){return AdminFamily.card(m,isNew)}
+function syncMemberGroups(){AdminFamily.syncGroups()}
 function fillCodes(){
  const taken=new Set(family.members.map(m=>m.id));
  const fresh=[...document.querySelectorAll('#members-list [data-member=""]')];
@@ -3720,31 +3686,15 @@ function prepareCorrection(){
  undo.onclick=()=>save(correctionUndo,true);
 }
 // Leave the fields and their order intact, including native validation of a closed row.
-function setupProfiles(){
- for(const card of document.querySelectorAll('#members-list .member')){
-  const legend=card.querySelector('legend'),toggle=document.createElement('button');
-  toggle.type='button';toggle.textContent=legend.textContent;
-  toggle.className='profile-toggle';
-  legend.replaceChildren(toggle);
-  const expand=open=>{
-   card.classList.toggle('folded',!open);
-   toggle.setAttribute('aria-expanded',String(open));
-  };
-  expand(false);
-  toggle.onclick=()=>expand(card.classList.contains('folded'));
-  card.addEventListener('invalid',ev=>{
-   expand(true);
-   const detail=ev.target.closest('details');
-   if(detail)detail.open=true;
-  },true);
- }
-}
+function setupProfiles(){AdminFamily.setup()}
 function renderMembers(){
  prepareCorrection();
  const buckets=Object.fromEntries(MEMBER_GROUPS.map(g=>[g,[]]));
  for(const m of family.members)buckets[resolveMemberGroup(m)].push(m);
  $('#members-list').innerHTML=MEMBER_GROUPS.map(g=>`<section class="member-group" data-group="${g}"><h3>${MEMBER_GROUP_LABELS[g]}</h3><p class="muted member-group-empty"${buckets[g].length?' hidden':''}>No one in this group yet.</p><div class="member-group-items">${buckets[g].map(m=>memberBlock(m,false)).join('')}</div></section>`).join('');
  syncMemberGroups();setupProfiles();
+ window.AdminFamily?.setDirty?.(false);
+ if(typeof ImportPeople!=='undefined')ImportPeople.render?.();
  $('#members-error').textContent='';
 }
 let petPanel=null,petOffset=0,petBusy=false;
@@ -3922,9 +3872,10 @@ async function loadMembers(){
  if(version!==navigation)return;
  family=next;correctionUndo=null;renderMembers();
 }
-$('#members-form').addEventListener('input',()=>{editingFamily=true});
+$('#members-form').addEventListener('input',()=>{editingFamily=true;window.AdminFamily?.setDirty?.(true)});
+$('#members-form').addEventListener('change',()=>{editingFamily=true;window.AdminFamily?.setDirty?.(true)});
 $('#members-form').addEventListener('click',e=>{
- if(e.target.closest('#member-add,#pet-add,[data-member-move],[data-member-remove]'))editingFamily=true;
+ if(e.target.closest('#member-add,#pet-add,[data-member-move],[data-member-remove]')){editingFamily=true;window.AdminFamily?.setDirty?.(true)}
 });
 function addMemberRow(kind){
  const isPet=kind==='pet';
@@ -3934,6 +3885,8 @@ function addMemberRow(kind){
  container.insertAdjacentHTML('beforeend',memberBlock({id:'',name:{},aliases:[],use:{},kind:isPet?'pet':'person',group},true));
  fillCodes();
  syncMemberGroups();
+ setupProfiles();
+ editingFamily=true;window.AdminFamily?.setDirty?.(true);
  container.lastElementChild?.querySelector('[data-main-name]')?.focus();
 }
 $('#member-add').onclick=()=>addMemberRow('person');
@@ -3984,7 +3937,7 @@ $('#members-form').onsubmit=async ev=>{
    ...(isPet?{kind:'pet'}:{album:f.querySelector('[name=album]')?.checked!==false}),
    ...(birth&&birth.value!==birth.defaultValue?{birthday:birth.value.trim()}:{})};
  });
- try{const r=await api('/api/admin/members',{members,revision:family.revision});toast(r.changed.length?'Family saved':'Nothing changed');if(window.AlbumSettings)window.AlbumSettings.members=r.members.map(({use,birthday,...m})=>m);familyChecked=true;editingFamily=false;await load();if(activeTool==='members'){ImportPeople.load();$('#care-saved').hidden=false;$('#care-saved').scrollIntoView({block:'nearest'})}}catch(err){$('#members-error').textContent=err.status===409?'Family or photo tags changed. Reload and check again.':err.message}
+ try{const r=await api('/api/admin/members',{members,revision:family.revision});toast(r.changed.length?'Family saved':'Nothing changed');if(window.AlbumSettings)window.AlbumSettings.members=r.members.map(({use,birthday,...m})=>m);familyChecked=true;editingFamily=false;window.AdminFamily?.setDirty?.(false);await load();if(activeTool==='members'){ImportPeople.load();$('#care-saved').hidden=false;$('#care-saved').scrollIntoView({block:'nearest'})}}catch(err){$('#members-error').textContent=err.status===409?'Family or photo tags changed. Reload and check again.':err.message}
 };
 let accounts=null;
 function renderAccounts(){

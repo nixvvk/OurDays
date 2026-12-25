@@ -152,7 +152,7 @@ def build(report=False):
   PARTS={
    'app':('event-shoot',),
    'upload':('upload-shoot',),
-   'admin':('highlight-editor','admin-setup','admin-welcome','admin-videos','admin-video-people','admin-held-names','admin-own-adds','admin-short-home','admin-held-dates','admin-import-people'),
+   'admin':('highlight-editor','admin-setup','admin-welcome','admin-family','admin-videos','admin-video-people','admin-held-names','admin-own-adds','admin-short-home','admin-held-dates','admin-import-people'),
   }
   for part in PARTS.get(script,()):
    text=(ROOT/f'dist/{part}.js').read_text(encoding='utf-8')

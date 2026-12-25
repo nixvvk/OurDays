@@ -2,7 +2,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),test=require('node:test');
 function adminPage(lang){
  const uk=lang==='uk',html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');
- const scripts=['admin-setup','admin-welcome','admin-videos','admin'].map(name=>name+(uk?'.uk.js':'.js'));
+ const scripts=['admin-setup','admin-welcome','admin-videos','admin-family','admin'].map(name=>name+(uk?'.uk.js':'.js'));
  const at=scripts.map(name=>html.indexOf(`src="/${name}"`));
  assert.ok(at.every((n,i)=>n>(at[i-1]||0)),'the form scripts are loaded before the admin page script');
  const ctx={window:{addEventListener(){}},location:{hash:'',search:'',pathname:'/',replace(){},assign(){}},URLSearchParams,
@@ -221,5 +221,48 @@ for(const lang of ['en','uk']){
   assert.doesNotMatch(block,/required/);
   assert.match(block,/<legend>Майя<\/legend>/);
   assert.equal(vm.runInContext('correctedMembers([{id:"maya",name:{uk:"Майя"},aliases:["Майя","M"],group:"family"},{id:"anna",name:{en:"Anna",uk:"Анна"},aliases:["Anna"],group:"family"}],"en","maya","anna","Майя")',adm),null);
+ });
+ test(lang+' C3 family page puts people first with inline Edit, conditional Save changes, and no future-friends note',()=>{
+  const html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');
+  assert.ok(html.includes('href="/admin-family.css"'));
+  assert.ok(html.includes(uk?'src="/admin-family.uk.js"':'src="/admin-family.js"'));
+  // Save changes starts hidden until something changes.
+  assert.match(html,/id="members-save"[^>]*hidden/);
+  // No placeholder note about future sender-only friends.
+  assert.doesNotMatch(html,/sender-only|without being searched for in pictures|з’являться тут пізніше/i);
+  const {ctx}=adminPage(lang);
+  vm.runInContext(`family={languages:['en','uk'],sourceLanguage:'en',members:[
+   {id:'maya',name:{en:'Maya',uk:'Майя'},aliases:['Maya','May'],birthday:'1988-04-12',group:'family',counts:{tagged:40,confirmed:12,found:0,waiting:0}},
+   {id:'rex',name:{en:'Rex',uk:'Рекс'},aliases:['Rex'],kind:'pet',group:'pets',counts:{tagged:0,confirmed:5,found:0,waiting:0}}
+  ]};`,ctx);
+  const mayaCard=vm.runInContext('memberBlock(family.members[0],false)',ctx);
+  assert.match(mayaCard,/data-member-edit/);
+  assert.match(mayaCard,/data-import-slot="maya"/);
+  assert.match(mayaCard,/class="fam-fields" hidden/);
+  assert.match(mayaCard,/Maya/);assert.match(mayaCard,/Майя/);
+  assert.match(mayaCard,uk?/Імена у фототеках:/:/Names in photo libraries:/);
+  // Pet cards have Edit button, no birthday, and no computer slot.
+  const rexCard=vm.runInContext('memberBlock(family.members[1],false)',ctx);
+  assert.match(rexCard,/data-member-edit/);
+  assert.doesNotMatch(rexCard,/data-import-slot/);
+  assert.doesNotMatch(rexCard,/name="birthday"/);
+  // Inline Edit opens fields and toggles button label; setDirty toggles Save changes.
+  const fields={hidden:true},sum={hidden:false};
+  const editBtn={textContent:uk?'Редагувати':'Edit',attrs:{'aria-expanded':'false'},getAttribute(k){return this.attrs[k]},setAttribute(k,v){this.attrs[k]=v}};
+  const card={dataset:{memberKind:'person'},querySelector:s=>s==='.fam-fields'?fields:s==='.fam-summary'?sum:s==='[data-member-edit]'?editBtn:null,querySelectorAll:()=>[],addEventListener(){}};
+  const prevQsa=ctx.document.querySelectorAll,prevQs=ctx.document.querySelector;
+  const topSave={hidden:true};
+  ctx.document.querySelectorAll=s=>s==='#members-list .member'?[card]:prevQsa(s);
+  ctx.document.querySelector=s=>s==='#members-save'?topSave:prevQs(s);
+  ctx.window.AdminFamily.setup();
+  assert.equal(fields.hidden,true);assert.equal(sum.hidden,false);
+  editBtn.onclick();
+  assert.equal(fields.hidden,false);assert.equal(sum.hidden,true);
+  assert.equal(editBtn.textContent,uk?'Закрити':'Close');
+  editBtn.onclick();
+  assert.equal(fields.hidden,true);assert.equal(sum.hidden,false);
+  assert.equal(editBtn.textContent,uk?'Редагувати':'Edit');
+  ctx.window.AdminFamily.setDirty(false);assert.equal(topSave.hidden,true);
+  ctx.window.AdminFamily.setDirty(true);assert.equal(topSave.hidden,false);
  });
 }

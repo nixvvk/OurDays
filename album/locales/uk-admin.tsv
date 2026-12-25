@@ -211,7 +211,6 @@ Returned to the album	Повернуто до альбому
 Reviewed: hidden	Переглянуто: приховано
 Reviewed: kept in the album	Переглянуто: залишено в альбомі
 Russian	Російська
-Save family	Зберегти родину
 Save settings	Зберегти налаштування
 Select all photos	Вибрати всі
 Select all shown	Вибрати всі показані
@@ -712,7 +711,14 @@ Confirming collapses extra frames into an expandable stack without hiding anythi
 Only administrators can see these photos and videos. Select them to return them to the album or remove them permanently.	Ці фото й відео бачать лише адміністратори. Виберіть їх, щоб повернути до альбому або вилучити назавжди.
 Restore an event to show it in the album again. Any hidden photos inside it stay hidden.	Відновіть подію, щоб вона знову з’явилася в альбомі. Приховані в ній фото залишаться прихованими.
 Your changes appear for everyone when you save. Leave a translation blank to use the main language.	Після збереження зміни побачать усі. Залиште поле перекладу порожнім, щоб використати текст основною мовою.
-Add the people you want to find in the album. Include the names used in Apple Photos or Google Photos. People already tagged in photos cannot be removed.	Додайте тих, кого хочете знаходити в альбомі. Вкажіть імена з Apple Photos або Google Фото. Людину, яка вже позначена на фото, не можна вилучити.
+People and pets in your album, their photo-library names, and the computers that send photos.	Люди й улюбленці в альбомі, їхні імена у фототеках та комп’ютери, що надсилають фото.
++ Add person	+ Додати людину
++ Add pet	+ Додати улюбленця
+Edit	Редагувати
+Names in photo libraries:	Імена у фототеках:
+Birthday (optional):	День народження (необов’язково):
+No photo-library names added yet.	Імен із фототек ще не додано.
+Make a code for a computer	Створити код для комп’ютера
 Choose a private folder on another drive for a daily copy of the album, including hidden photos. Use the folder path on the computer that runs the album.	Виберіть приватну папку на іншому диску для щоденної копії альбому разом із прихованими фото. Вкажіть шлях до папки на комп’ютері, де працює альбом.
 Backup folder	Папка для резервних копій
 See who signed in and what changed. Passwords are never recorded.	Подивіться, хто входив і що змінилося. Паролі не записуються.

@@ -92,3 +92,33 @@ test('keyboard focus stays inside the section after actions and never jumps duri
  ctx.timers.pop()();await new Promise(setImmediate);assert.equal(ctx.focused.length,1,'background poll never steals focus');
  await press('code-end',{member:'anna'});assert.deepEqual(ctx.focused,['[data-code-new]','[data-code-new]']);
 });
+test('inline per-person slots render connected computers and 12-digit codes beside each person',async()=>{
+ const until='2026-12-31T10:00:00Z';
+ const makeSlot=id=>{
+  const classes=new Set();
+  const grid={classList:{add:c=>classes.add(c),remove:c=>classes.delete(c),has:c=>classes.has(c)}};
+  return {dataset:{importSlot:id,importPerson:id},hidden:true,innerHTML:'',grid,closest:s=>s==='.fam-card-grid'?grid:{hidden:false},querySelector:()=>({focus(){}})};
+ };
+ const slotA=makeSlot('anna'),slotB=makeSlot('ben');
+ const box={hidden:true,innerHTML:'',replaceChildren(){this.innerHTML=''},closest:()=>({hidden:false}),querySelector:()=>({focus(){}})};
+ let listClick=null;
+ const listEl={addEventListener(ev,fn){if(ev==='click')listClick=fn}};
+ const answers=[list(person('anna',null,[mac('m1','active','MacBook')]),person('ben')),{code:'123456789012',until},list(person('anna',null,[mac('m1','active','MacBook')]),person('ben',{until}))];
+ const ctx={navigation:1,calls:[],timers:[],toasts:[],document:{hidden:false,querySelectorAll:s=>s==='#members-list [data-import-slot]'?[slotA,slotB]:[]},
+  $:s=>s==='#members-list'?listEl:box,esc:v=>String(v).replace(/</g,'&lt;'),toast:t=>ctx.toasts.push(t),askAdmin:async()=>true,
+  Locale:{locale:'en-GB',member:id=>({anna:'Anna',ben:'Ben'})[id]||id,error:t=>t},
+  setTimeout:fn=>{ctx.timers.push(fn);return 1},clearTimeout(){ctx.timers.length=0}};
+ ctx.api=async(path,payload)=>{ctx.calls.push([path.replace('/api/admin/import/people',''),payload&&JSON.parse(JSON.stringify(payload))]);return answers.shift()};
+ vm.runInNewContext(fs.readFileSync('dist/admin-import-people.js','utf8')+';this.People=ImportPeople',ctx);
+ await ctx.People.load();
+ assert.equal(box.hidden,true);
+ assert.equal(slotA.hidden,false);assert.equal(slotA.grid.classList.has('has-computers'),true);
+ assert.match(slotA.innerHTML,/MacBook/);assert.match(slotA.innerHTML,/Make a code for a computer/);
+ assert.equal(slotB.hidden,false);assert.match(slotB.innerHTML,/Make a code for a computer/);
+ // Clicking Make a code inside Ben's card requests a code for Ben and renders 12 digits in groups of four inside Ben's slot.
+ const btn={disabled:false,matches:s=>s==='[data-code-new]',closest:s=>s==='button'||s==='[data-import-slot] button'?btn:s==='[data-import-person]'?slotB:null};
+ await listClick({target:btn});
+ assert.deepEqual(ctx.calls[1],['/code',{member:'ben'}]);
+ assert.match(slotB.innerHTML,/1234 5678 9012/);
+ assert.doesNotMatch(slotA.innerHTML,/1234 5678 9012/);
+});
