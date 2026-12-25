@@ -4,7 +4,7 @@ summary: Every function of the product on one page, who uses it, where it is, an
 type: overview
 audience: [family, developer, agent]
 sources: [album/hosting/shared_edits.py, album/hosting/uploads.py, album/dist/app.js, album/dist/admin.js, album/dist/upload.js, album/dist/tv.js, Sources/OurDays/Wizard.swift, windows/Desktop/MainWindow.xaml.cs]
-verified: bdb664e
+verified: a12f1f11
 ---
 
 # Function catalogue
@@ -32,8 +32,10 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | See which photos the album already has | Sender | Both apps, "Check this album" | [Importing again](flows/import-again.md) | `POST /api/import/known` |
 | Add missing names or links to already-imported photos | Parent | Both apps, "Check for changes" | [Importing again](flows/import-again.md) | `POST /api/admin/import/update/preview` |
 | Send, stop and resume | Sender | Both apps | [First import](flows/import.md) | `POST /api/import/batches` |
+| Connect a Mac or Windows computer with a 12-digit code over an encrypted port, remember who sends and where they left off, and disconnect or restore it | Parent / Sender | Admin → "Family" → "Computers that send photos", Both apps | [Connect a computer](guides/connect-a-computer.md) | `POST /api/admin/import/codes`, `POST /api/import/connect`, `POST /api/import/history` |
+| Find family in photos without names before sending (Apple Photos on a connected Mac; small copies never kept; unsure photos wait in "Perhaps your family") | Sender | Mac app, "Also find my family in photos without names" | [Connect a computer](guides/connect-a-computer.md) | `POST /api/import/look` |
 | Choose photos only, videos only, or photos and videos | Sender | Both apps, "What to import" | [Videos in the album](guides/videos.md), [Mac app](parts/mac-app.md#import-videos), [Windows app](parts/windows-app.md#videos) | none |
-| Send videos (MOV, MP4, M4V), pause and resume one at a time (on Windows, people rules apply only to labelled Takeout videos; unlabelled videos wait in "Videos to check") | Sender | Both apps | [Videos in the album](guides/videos.md) | `POST /api/import/batches` |
+| Send videos (MOV, MP4, M4V, plus old formats 3GP, AVI, WMV, MPEG, MTS, DV, MKV, WebM when supported by FFmpeg), leave out WhatsApp videos by file name, pause and resume one at a time (on Windows, people rules apply only to labelled Takeout videos; unlabelled videos wait in "Videos to check") | Sender | Both apps | [Videos in the album](guides/videos.md) | `POST /api/import/batches` |
 | Make private copies instead of sending | Sender | Mac app, "Local copies…" | [Mac app](parts/mac-app.md) | none |
 | Add photos in a browser | Anyone | `/upload.html` | [First import](flows/import.md) | `POST /api/uploads/batches` |
 | Add a folder with an assistant's help | Assistant | `agent_upload.py` | [Commands](reference/commands.md) | `POST /api/uploads/batches` |
@@ -48,7 +50,9 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Hold private pictures | Album, optional | Worker | [Privacy check](parts/privacy-check.md) | during upload |
 | Keep deleted photos out of later imports | Album | Service | [Hide, restore and delete](flows/hide-restore-delete.md) | during upload |
 | Sort waiting photos, one by one or in groups | Parent | "Sort imports" | [Review the inbox](flows/review-inbox.md) | `GET /api/admin/held` |
-| Keep original video, make an MP4 copy for watching and pick a poster | Album | Service (needs FFmpeg) | [Videos in the album](guides/videos.md) | during upload |
+| Hold dateless photos with a guessed saved day ("Date is a guess") and add ready ones in one click ("Accept guessed dates", with Undo) | Parent | "Sort imports" | [Admin page](parts/admin-page.md#sort-imports-admin-held) | `POST /api/admin/held/add-many`, `POST /api/admin/held/undo` |
+| Review photos the album added by itself after learning from library names, and send any wrong one back to Sort imports | Parent | "Sort imports" → "Photos the album added by itself" | [People](flows/people.md) | `GET /api/admin/people/auto-name/added`, `POST /api/admin/people/auto-name/back` |
+| Keep original video, make an MP4 copy for watching (with deinterlacing for tape/DVD formats) and pick a poster | Album | Service (needs FFmpeg) | [Videos in the album](guides/videos.md) | during upload |
 | Check still pictures from a video before showing it | Album | Worker | [Videos in the album](guides/videos.md) | during upload |
 | Review held, undated, unnamed or "At least two" videos, allow or set aside | Parent | "Sort imports" → "Videos to check" | [Videos in the album](guides/videos.md), [Admin page](parts/admin-page.md#sort-imports-admin-held) | `GET /api/admin/held` |
 | Decide about flagged photos already in the album | Parent | "Privacy check" | [Review the inbox](flows/review-inbox.md) | `GET /api/admin/review` |
@@ -65,7 +69,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Choose an event cover | Parent | "Event covers" | [Admin page](parts/admin-page.md) | `POST /api/admin/event-covers` |
 | Keep a photo shoot as one separate event | Parent | "Photo shoot" on the upload page, "This is a photo shoot" in the event window | [Events and trips](flows/events-and-trips.md) | `POST /api/uploads/batches` with `kind: shoot` |
 | Fix photo or event dates (exact, year-only, or unknown) | Parent | "Fix dates" | [Admin page](parts/admin-page.md) | `POST /api/admin/dates/preview` |
-| Set home places and grouping distances with preview and Undo | Parent or assistant | "Homes and trips" or settings file | [Events and trips](flows/events-and-trips.md) | `POST /api/admin/homes/preview` |
+| Set home places, grouping distances, and join short everyday home events into week groups with preview and Undo | Parent or assistant | "Homes and trips" or settings file | [Events and trips](flows/events-and-trips.md) | `POST /api/admin/homes/preview` |
 | Put a plain repeat behind the photo it repeats | Album | Service | [Series](flows/series.md) | on finishing an import |
 | Fold near-identical photos behind the sharpest | Parent starts it | "Group similar photos" | [Series](flows/series.md) | `POST /api/admin/stacks/compact` |
 | Decide about doubtful similar photos | Parent | "Review groups" | [Series](flows/series.md) | `GET /api/admin/series/wider` |
