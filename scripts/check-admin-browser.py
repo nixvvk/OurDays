@@ -76,14 +76,18 @@ class Browser:
     def __init__(self, chrome_bin, profile_dir):
         self.cdp_port = free_port()
         self.exceptions = []
+        # A home of its own: Chrome also writes beside its profile, and on a Mac without a screen that can wait for ever.
+        home = Path(profile_dir) / 'home'
+        home.mkdir(parents=True, exist_ok=True)
         self.proc = subprocess.Popen(
             [
                 chrome_bin, '--headless=new', f'--remote-debugging-port={self.cdp_port}',
                 f'--user-data-dir={profile_dir}', '--no-first-run', '--no-default-browser-check',
                 '--disable-background-networking', '--disable-sync', '--disable-extensions',
-                '--no-sandbox', 'about:blank',
+                '--use-mock-keychain', '--password-store=basic', '--no-sandbox', 'about:blank',
             ],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            env={**os.environ, 'HOME': str(home), 'CFFIXED_USER_HOME': str(home)},
         )
         ws_url = self._wait_ws()
         u = urlparse(ws_url)
