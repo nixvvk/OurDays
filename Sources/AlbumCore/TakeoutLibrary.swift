@@ -551,6 +551,15 @@ public struct TakeoutLibrary: Sendable {
                 if item.date == nil {
                     item.date = taken
                     item.takeoutTimestamp = timestamp
+                    if taken != nil { item.guessedDate = cameraTaken == nil && meta.guessedDate }
+                } else if taken != nil && (cameraTaken != nil || !meta.guessedDate) {
+                    item.guessedDate = false
+                }
+                if source.isPhotoFolder && cameraTaken == nil,
+                   let modified = entries[i].stamp?.modified,
+                   (1...253_402_300_799).contains(modified) {
+                    let saved = Date(timeIntervalSince1970: Double(modified))
+                    if item.fileTime == nil || saved < item.fileTime! { item.fileTime = saved }
                 }
                 // The source id already changes with the bytes. File mtimes are not revisions.
                 item.revision = Date(timeIntervalSince1970: 0)
