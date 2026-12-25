@@ -7,13 +7,13 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import admin_cookies,document_scan,downloads,error_log,held_names,photo_turns,privacy_scan,space,stills
+ from . import admin_cookies,document_scan,downloads,error_log,held_names,photo_shoots,photo_turns,privacy_scan,space,stills
  from .database import _readonly_db,_writable_db,now,opened
  from .backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 else:
- import admin_cookies,document_scan,downloads,error_log,held_names,photo_turns,privacy_scan,space,stills
+ import admin_cookies,document_scan,downloads,error_log,held_names,photo_shoots,photo_turns,privacy_scan,space,stills
  from database import _readonly_db,_writable_db,now,opened
  from backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
@@ -594,6 +594,7 @@ class Store:
     apply_title(events[ident],edit)
     for key in ('hiddenPhotos','deleted'):
      if key in edit:events[ident][key]=edit[key]
+    photo_shoots.apply_edit(events[ident],edit)
   return self.apply_holds(list(events.values()),db)
  def import_dates(self):
   """Count distinct visible photos. Include expandable frames. Keep capture days local."""
@@ -615,11 +616,11 @@ class Store:
   return {'photos':len(seen),**({'newest':newest} if newest else {})}
  def row_hidden(self,event_id,db=None):
   return self.uploads.row_hidden(event_id,db) if getattr(self,'uploads',None) else []
- def save(self,event_id,payload,admin=False):
+ def save(self,event_id,payload,admin=False,*,allow_separate=False):
   ids,redirects=self.catalog();event_id=redirects.get(event_id,{}).get('id',event_id)
   upload_ids={e['id'] for e in self.uploads.events()} if getattr(self,'uploads',None) else set()
   if event_id not in ids and event_id not in upload_ids:raise LookupError('Event not found. Refresh the album.')
-  if not isinstance(payload,dict) or set(payload)-{'title','place','notes','revision','hiddenPhotos','deleted','placeAt'}:raise ValueError('Invalid fields')
+  if not isinstance(payload,dict) or set(payload)-{'title','place','notes','revision','hiddenPhotos','deleted','placeAt','separate'}:raise ValueError('Invalid fields')
   revision=payload.get('revision')
   if type(revision) is not int or revision<0:raise ValueError('Missing event version')
   updates={}
@@ -633,6 +634,7 @@ class Store:
   if 'deleted' in payload:
    if type(payload['deleted']) is not bool:raise ValueError('Invalid event state')
    updates['deleted']=payload['deleted']
+  photo_shoots.check_separate_edit(payload,updates,admin or allow_separate)
   if 'placeAt' in payload:
    # The point of a place chosen by name: photos of this event without their own location are shown there.
    # null takes it away again.
@@ -3110,7 +3112,7 @@ class Admin:
   # Suggestions only. Use the existing colour samples and face index.
   prints={}
   if gated:
-   undated={i['id'] for i in waiting if not i['date'] and kind(i)=='unmatched'}
+   undated={i['id'] for i in waiting if not i['date'] and not i.get('guess') and kind(i)=='unmatched'}
    if undated:
     try:from . import old_prints
     except ImportError:import old_prints
@@ -3159,6 +3161,7 @@ class Admin:
   suggested=held_names.suggest(self,read if gated else {},members)
   for i in page:
    card={'id':i['id'],'batch':i['batch'],'sender':labels.get(i['batch']),'date':i['date'],'document':i['status']=='document'}
+   if i.get('guess') and not i['date']:card['guess']=i['guess']
    if i.get('petFound'):card['petFound']=True
    if i.get('needPeople'):card['needPeople']=i['needPeople']
    if gated:card.update(private=i['private'],unavailable=i['unavailable'])
@@ -4545,14 +4548,14 @@ class Handler(BaseHTTPRequestHandler):
      # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
      live=self.server.store.site_settings();source=live['site']['sourceLanguage']
      extra=self.server.name_checks.info(secure=self.secure_request())
-     return self.reply(200,{**extra,**uploads.videos.info(),**self.server.store.import_dates(),'contract':2,'knownDetails':True,'recordsSenders':True,'backgroundImport':bool(uploads.finish_in_background),'processingProgress':bool(uploads.finish_in_background),'scans':True,'petScanReview':True,'unlabelledImport':True,'minimumMembers':True,'faceReader':bool(getattr(uploads.processing_handlers.get('faces'),'reader',None) and uploads.screening and not getattr(self.server.store,'recognition_block',None)),'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
+     return self.reply(200,{**extra,**uploads.videos.info(),**self.server.store.import_dates(),'contract':2,'knownDetails':True,'recordsSenders':True,'backgroundImport':bool(uploads.finish_in_background),'processingProgress':bool(uploads.finish_in_background),'scans':True,'petScanReview':True,'unlabelledImport':True,'minimumMembers':True,'fileTime':True,'faceReader':bool(getattr(uploads.processing_handlers.get('faces'),'reader',None) and uploads.screening and not getattr(self.server.store,'recognition_block',None)),'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
     if path=='/api/uploads/batches':return self.admin_request('GET','/api/admin/uploads/batches')
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
     if match:return self.reply(200,uploads.plan(match[1]))
     if path=='/api/uploads/trips/review':return self.reply(200,uploads.trip_review())
     if path=='/api/uploads/events':
      edits=self.server.store.all()
-     return self.reply(200,{'events':[{**{k:e.get(k,'') for k in ('id','title','place','start','end','kind')},**{k:v for k,v in edits.get(e['id'],{}).items() if k in ('title','place')}} for e in uploads.events() if not e.get('deleted')]})
+     return self.reply(200,{'events':[{**{k:e.get(k,'') for k in ('id','title','place','start','end','kind')},**{k:v for k,v in edits.get(e['id'],{}).items() if k in ('title','place')},**({'separate':True} if e.get('separate') else {})} for e in uploads.events() if not e.get('deleted')]})
     if re.fullmatch('/api/uploads/batches/[a-f0-9]{32}',path):return self.reply(200,uploads.sender_view(path.rsplit('/',1)[1]))
     if path=='/api/library':
      admin=self.server.admin
@@ -4673,19 +4676,15 @@ class Handler(BaseHTTPRequestHandler):
     up=getattr(self.server,'uploads',None)
     country=(lambda lat,lon:up.country({'lat':lat,'lon':lon})) if up else (lambda lat,lon:'')
     return self.reply(200,{'places':trip_places.search(q,country)},robots)
-   merge_route=re.fullmatch(r'/api/admin/events/([^/]{1,200})/(nearby|merge|separate)',path)
+   merge_route=re.fullmatch(r'/api/admin/events/([^/]{1,200})/(nearby|merge|separate|move-out)',path)
    if merge_route:
-    # Join two events into one (a trip that fell apart), from the album's event editor; Undo puts both back.
     up=getattr(self.server,'uploads',None)
     if not up:return self.reply(404,{'error':'Merging needs the home album service'},robots)
-    ident,what=unquote(merge_route[1]),merge_route[2]
-    if what=='nearby' and method=='GET':return self.reply(200,{'events':up.nearby_events(ident),'canSeparate':up.can_separate(ident)},robots)
-    if what=='merge' and method=='POST':return self.reply(200,up.merge_events(ident,payload.get('with')),robots)
-    if what=='separate' and method=='POST':return self.reply(200,up.separate_events(ident),robots)
-    return self.reply(405,{'error':'Method not allowed'},robots)
+    code,body=photo_shoots.event_action(up,admin,method,unquote(merge_route[1]),merge_route[2],payload,now())
+    return self.reply(code,body,robots)
    if method=='POST' and path.startswith('/api/admin/events/'):
     # Only a signed-in administrator edits events from the album page: title, place, notes, removed photos.
-    answer=self.server.store.save(unquote(path[len('/api/admin/events/'):]),payload)
+    answer=self.server.store.save(unquote(path[len('/api/admin/events/'):]),payload,allow_separate=True)
     if answer.get('deleted'):answer={k:answer[k] for k in ('ok','id','deleted','revision','updatedAt')}
     return self.reply(200,answer,robots)
    if path=='/api/admin/pets/scan' and method in ('GET','POST'):
@@ -5019,9 +5018,13 @@ class Handler(BaseHTTPRequestHandler):
     # An import app may say what its library records about the photo; it fills gaps in what the file itself says.
     try:
      from .uploads import clean_hints
+     from . import guessed_dates
     except ImportError:
      from uploads import clean_hints
+     import guessed_dates
     hints=clean_hints(*(self.headers.get(k) for k in ('X-Source-Id','X-Source-Rev','X-Taken-At','X-Location')))
+    ft=guessed_dates.clean_file_time(self.headers.get('X-File-Time'))
+    if ft:hints={**(hints or {}),'fileTime':ft}
     if self.headers.get('X-Pet-Found')=='1':hints={**(hints or {}),'petFound':True}
     return self.reply(202,uploads.receive(match[1],self.headers['X-Upload-Id'],unquote(self.headers.get('X-File-Name','photo')),_CountedReader(self),size,hints))
    if re.match('/api/import/batches/[a-f0-9]{32}/videos',path):return uploads.videos.request(self,path,size,_CountedReader(self))

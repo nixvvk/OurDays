@@ -72,6 +72,10 @@
   on('ended',()=>leave('ended'));
   on('error',()=>leave('failed'));
   mine.patience=setTimeout(()=>{if(mine===now&&!video.paused)leave('failed')},PATIENCE_MS);
+  // At most three times its own size: a video of an old phone would be a blur on this screen.
+  const beside=(screen,own)=>own>0?Math.max(0,Math.floor((screen-3*own)/2)):0;
+  video.style.boxSizing='border-box';
+  video.style.padding=beside(root.innerHeight,photo.height)+'px '+beside(root.innerWidth,photo.width)+'px';
   video.src=photo.play;
   $('frame-b').after(video);
   start();paint();showBar();

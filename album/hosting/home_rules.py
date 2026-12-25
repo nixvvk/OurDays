@@ -16,6 +16,14 @@ def _home_refs():
     return home_refs
 
 
+def _photo_shoots():
+    if __package__:
+        from . import photo_shoots
+    else:
+        import photo_shoots
+    return photo_shoots
+
+
 def member_group(member, previous=None):
     """Old editors omit group. Preserve an existing choice unless the kind changed."""
     kind = member.get('kind', 'person')
@@ -68,13 +76,18 @@ def check(raw):
     return {'homes':homes, 'grouping':group}, private
 
 
+def _edits_manual(db):
+    ps = _photo_shoots()
+    return {i for i, raw in db.execute('SELECT id,payload FROM edits') if not ps.is_only_separate_off(json.loads(raw))}
+
+
 def protected(db):
-    return {i for i, in db.execute("""SELECT id FROM edits UNION SELECT source FROM photo_dates UNION SELECT event FROM event_cover_vote
+    return _edits_manual(db) | {i for i, in db.execute("""SELECT source FROM photo_dates UNION SELECT event FROM event_cover_vote
         UNION SELECT event FROM event_series_choices UNION SELECT event FROM series UNION SELECT event FROM photo_stacks""")}
 
 
 def manual(db):
-    return {i for i, in db.execute("""SELECT id FROM edits UNION SELECT source FROM photo_dates
+    return _edits_manual(db) | {i for i, in db.execute("""SELECT source FROM photo_dates
         UNION SELECT target FROM photo_dates""")}
 
 
@@ -289,6 +302,8 @@ def regroup(db, uploads, group, homes, hidden, choices=None, *, include_referenc
     for key, raw in db.execute('SELECT id,payload FROM upload_events ORDER BY id'):
         taken.add(key)
         e = json.loads(raw)
+        if _photo_shoots().is_separate(e, overlay.get(key)):
+            continue
         if (e.get('deleted') or overlay.get(key,{}).get('deleted') or not key.startswith('uploaded-event-')
                 or any(not p['id'].startswith('upload-') for p in e['photos'])):
             reserve(e,key,raw)

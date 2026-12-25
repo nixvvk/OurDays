@@ -61,10 +61,12 @@ public enum TakeoutSource: Sendable {
 
     static let formats = Set(["jpeg","jpg","heif","heic","png","webp"])
     static let videoFormats: Set<String> = ["mov","mp4","m4v"]
-    /// Videos that no album takes yet. They are only counted and never read.
-    static let otherVideoFormats: Set<String> = ["3g2","3gp","asf","avi","divx","dv","flv","m2ts","mkv","mpeg","mpg","mts","ogv","vob","webm","wmv"]
+    /// Sent only to an album that names them. Otherwise they are counted and never read.
+    static let oldVideoFormats: Set<String> = ["3g2","3gp","asf","avi","divx","dv","m2ts","mkv","mpeg","mpg","mts","webm","wmv"]
+    static let otherVideoFormats = oldVideoFormats.union(["flv","ogv","vob"])
+    static let videoLimit = 4 * 1024 * 1024 * 1024
     static func limit(_ ext: String) -> Int {
-        if videoFormats.contains(ext) { return 4 * 1024 * 1024 * 1024 }
+        if videoFormats.contains(ext) || oldVideoFormats.contains(ext) { return videoLimit }
         return ext == "json" ? 2_097_152 : 128 * 1_024 * 1_024
     }
 
@@ -549,6 +551,15 @@ public struct TakeoutLibrary: Sendable {
                 if item.date == nil {
                     item.date = taken
                     item.takeoutTimestamp = timestamp
+                    if taken != nil { item.guessedDate = cameraTaken == nil && meta.guessedDate }
+                } else if taken != nil && (cameraTaken != nil || !meta.guessedDate) {
+                    item.guessedDate = false
+                }
+                if source.isPhotoFolder && cameraTaken == nil,
+                   let modified = entries[i].stamp?.modified,
+                   (1...253_402_300_799).contains(modified) {
+                    let saved = Date(timeIntervalSince1970: Double(modified))
+                    if item.fileTime == nil || saved < item.fileTime! { item.fileTime = saved }
                 }
                 // The source id already changes with the bytes. File mtimes are not revisions.
                 item.revision = Date(timeIntervalSince1970: 0)

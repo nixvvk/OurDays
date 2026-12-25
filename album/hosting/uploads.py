@@ -8,8 +8,8 @@ from pillow_heif import register_heif_opener
 
 try:from .home_rules import MAX_AWAY_KM
 except ImportError:from home_rules import MAX_AWAY_KM
-if __package__:from . import error_log, stills, trip_evidence, trip_places
-else:import error_log, stills, trip_evidence, trip_places
+if __package__:from . import error_log, guessed_dates, photo_shoots, stills, trip_evidence, trip_places
+else:import error_log, guessed_dates, photo_shoots, stills, trip_evidence, trip_places
 register_heif_opener()
 Image.MAX_IMAGE_PIXELS = 60_000_000
 MAX_FILE = 40 * 1024 * 1024
@@ -1257,15 +1257,7 @@ class UploadStore:
  def create(self,payload):
   if not self.available:raise ValueError('Document recognition is not enabled yet')
   if not isinstance(payload,dict):raise ValueError('Invalid batch')
-  allowed={'title','place','notes','target','kind'}
-  if set(payload)-allowed:raise ValueError('Unknown fields')
-  for k,limit in [('title',160),('place',160),('notes',20000),('target',160),('kind',10)]:
-   if not isinstance(payload.get(k,''),str) or len(payload.get(k,''))>limit:raise ValueError('Check the batch fields')
-  payload={k:payload.get(k,'').strip() for k in allowed}
-  if not payload['target'] and not payload['title']:raise ValueError('Enter an event title')
-  payload['privateDraft']=True
-  if payload['kind'] not in ('day','trip'):payload['kind']='day'
-  if payload['target'] and payload['target'] not in {e['id'] for e in self.events()}:raise ValueError('Event no longer found')
+  payload=photo_shoots.prepare_batch(payload,self.events)
   ident=uuid.uuid4().hex
   with closing(self.connect()) as con,con:con.execute('INSERT INTO upload_batches(id,created,payload) VALUES(?,?,?)',(ident,dt.datetime.now(dt.timezone.utc).isoformat(),json.dumps(payload)))
   return self.batch(ident)
@@ -1364,8 +1356,7 @@ class UploadStore:
      if not prior:installed=path
     # Persist the hold before the worker takes the file. An interrupted send
     # must stay private even if the importer never reaches finish.
-    flagged=(hints or {}).get('petFound') or (prior and json.loads(prior['payload']).get('petFound'))
-    initial=json.dumps({'petFound':True} if flagged else {})
+    initial=json.dumps(guessed_dates.initial_payload(hints,json.loads(prior['payload']) if prior else None))
     if prior:con.execute("UPDATE upload_files SET status='queued',payload=? WHERE id=?",(initial,ident))
     else:
      con.execute('INSERT INTO upload_files VALUES(?,?,?,?,?,?,?)',(ident,batch,client,Path(name).name[:200],digest.hexdigest(),'queued',initial))
@@ -1602,6 +1593,7 @@ class UploadStore:
     # What the sender's library says about the photo fills gaps only: a time or a place inside the file wins.
     with closing(self.connect()) as con:hint=con.execute('SELECT taken,lat,lon FROM upload_hints WHERE file=?',(ident,)).fetchone()
     if hint and hint['taken'] and not data['date']:data.update(date=hint['taken'],dateFrom='sender')
+    guessed_dates.apply_file_time(data,row['payload'])
     if hint and located(dict(hint)) and not located(data):data.update(lat=hint['lat'],lon=hint['lon'],placeFrom='sender')
     fp=fingerprint(im);data.update(width=im.width,height=im.height,fingerprint=fp)
     # Keep duplicate and removal matches compatible with previous albums.
@@ -1646,6 +1638,7 @@ class UploadStore:
     elif exact:status='duplicate';data['duplicateOf']=exact['id'];data['reason']='This image is already in the album or uploads'
     elif doc['suspected']:status='document'
     elif candidates:status='similar'
+    elif data.get('guess') and not data.get('date'):status='similar'
     else:status='ready'
     if self.screening and status in ('document','similar','ready'):
      private=self.processing_handlers.get('nudity')
@@ -1795,6 +1788,8 @@ class UploadStore:
   # A previous placement in this batch may already hold SQLite's exclusive
   # lock. A second connection would wait on the very transaction running here.
   spec=json.loads(b['payload']);photos=[];copies={};seen=set();on_trip=set()
+  cur_events=events if events is not None else (snapshot if snapshot is not None else {e['id']:e for e in self.events(con)})
+  shoot_day=photo_shoots.apply_publish(spec,payload,cur_events)
   for item in payload['photos']:
    if not isinstance(item,dict) or item.get('id') in seen:raise ValueError('Invalid photo list')
    r=con.execute('SELECT * FROM upload_files WHERE id=? AND batch=?',(item.get('id'),ident)).fetchone()
@@ -1810,8 +1805,8 @@ class UploadStore:
    if d['similar'] and item.get('differentPhoto') is not True:raise ValueError('Review similar photos: duplicates should not be added')
    if item.get('onTrip') is True:on_trip.add('upload-'+r['id'])
    people=item.get('members',[])
-   # A photo of the family's dog or cat may show no person: the sender says so with pet.
-   if not isinstance(people,list) or (not people and item.get('pet') is not True and recognized!=r['id'] and old_print!=r['id']) or any(type(p) is not str or p not in MEMBERS for p in people):raise ValueError('Tag the people actually present in each photo')
+   # A photo of the family's dog or cat may show no person: the sender says so with pet. A photo shoot also has details without people.
+   if not isinstance(people,list) or (not people and not spec.get('separate') and item.get('pet') is not True and recognized!=r['id'] and old_print!=r['id']) or any(type(p) is not str or p not in MEMBERS for p in people):raise ValueError('Tag the people actually present in each photo')
    # Only the revalidated administrator print path can discard a camera
    # date for album display. Preserve the source metadata for undo.
    supplied=item.get('date') or d.get('date')
@@ -1819,6 +1814,7 @@ class UploadStore:
    if supplied and supplied==d.get('date','')[:10]:supplied=d['date']
    date=capture_date(supplied)
    partial=item.get('datePrecision') if 'import' in spec else None
+   if shoot_day and not partial:date=photo_shoots.shoot_photo_date(shoot_day,d.get('date'))
    if old_print is not None and (old_print!=r['id'] or supplied or partial!='unknown'):
     raise ValueError('Refresh the undated photos before adding them.')
    if partial:
@@ -1834,7 +1830,7 @@ class UploadStore:
    photos.append(p)
   if not photos:raise ValueError('Select at least one reviewed photo')
   groups=payload.get('groups',[{**spec,'photoIds':[p['id'].removeprefix('upload-') for p in photos]}])
-  result=self._into_events(con,spec,photos,groups,events if events is not None else (snapshot if snapshot is not None else {e['id']:e for e in self.events(con)}),
+  result=self._into_events(con,spec,photos,groups,cur_events,
    keep=events is not None,on_trip=on_trip,inferred=inferred,copies=copies)
   for photo_id in seen:con.execute("UPDATE upload_files SET status='published' WHERE id=?",(photo_id,))
   if seen:
@@ -1874,7 +1870,8 @@ class UploadStore:
    e=json.loads(existing[0]) if existing else {'id':event_id,'title':title or existing_events.get(target,{}).get('title',''),'place':place,'notes':group.get('notes',''),'kind':group.get('kind','day') if group.get('kind') in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
    if not existing and not target:
     # Browser-supplied names are protected even if they look generated.
-    e['titleSource']='auto' if 'import' in spec or keep else 'person'
+    if group.get('separate'):e['separate']=True
+    e['titleSource']='person' if group.get('separate') else ('auto' if 'import' in spec or keep else 'person')
     if e['titleSource']=='auto' and isinstance(group.get('titleUk'),str) and group['titleUk'].strip():
      e.update(titleUk=group['titleUk'].strip()[:160],placeSource=trip_places.GAZETTEER)
    # Only internal placement can supply camera evidence.
@@ -1890,7 +1887,10 @@ class UploadStore:
    if folder:
     e.update(datePrecision=selected[0]['datePrecision'],titleSource='person')
    else:self.stack_renditions(con,whole,selected,copies)
-   e['photos']+=selected;e['photos'].sort(key=lambda p:p['date']);e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10];e.setdefault('cover',selected[0]['id'])
+   e['photos']+=selected
+   if whole.get('separate'):photo_shoots.sort_photos(con,e['photos'])
+   else:e['photos'].sort(key=lambda p:p['date'])
+   e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10];e.setdefault('cover',(e['photos'] if whole.get('separate') else selected)[0]['id'])
    if e.get('titleSource')=='auto' and e.get('kind')=='trip' and not target and len(e['photos'])==1:
     e['shortTrip']=True
    elif len(e['photos'])>1:e.pop('shortTrip',None)
@@ -2121,6 +2121,7 @@ class UploadStore:
    dst['titleSource']='person' if a.get('titleSource')=='person' else dst.get('titleSource','auto')
    dst.pop('titleUk',None)
    if a.get('titleUk') and dst['titleSource']!='person':dst['titleUk']=a['titleUk']
+   photo_shoots.merge_flag(con,dst,a)
    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,edited_event(dst)))
    # A saved edit of the merged event would cover these at read time: it keeps only what is not about the text,
    # and a place picked by name for the kept event comes along.
@@ -2129,7 +2130,7 @@ class UploadStore:
    except sqlite3.OperationalError:erows={}
    if into in erows or (keep!=into and 'placeAt' in erows.get(keep,({},0))[0]):
     edit,rev=erows.get(into,({},0))
-    for k in ('title','titleSource','titleUk','titleRecipe','place','notes'):edit.pop(k,None)
+    for k in ('title','titleSource','titleUk','titleRecipe','place','notes','separate'):edit.pop(k,None)
     if keep!=into and 'placeAt' in erows.get(keep,({},0))[0]:edit['placeAt']=erows[keep][0]['placeAt']
     con.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(into,json.dumps(edit,ensure_ascii=False),rev+1,dt.datetime.now(dt.timezone.utc).isoformat()))
    after=self._merge_state(con,into)
@@ -2366,10 +2367,12 @@ class UploadStore:
   if self.screening:
    with closing(self.connect()) as con:
     rows=con.execute("""SELECT id,batch,status,json_extract(payload,'$.date'),json_extract(payload,'$.privacy'),json_extract(payload,'$.petFound'),
-     CASE WHEN json_type(payload,'$.awaitPeople')='true' THEN (SELECT json_extract(b.payload,'$.import.minimumMembers') FROM upload_batches b WHERE b.id=batch) END
+     CASE WHEN json_type(payload,'$.awaitPeople')='true' THEN (SELECT json_extract(b.payload,'$.import.minimumMembers') FROM upload_batches b WHERE b.id=batch) END,
+     json_extract(payload,'$.guess')
      FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid""")
     return [dict(id=i,batch=b,status=status,date=date or '',group='unsure',twin='',score=None,
-                 private=verdict!='clear',unavailable=verdict not in ('hold','clear'),petFound=bool(pet),needPeople=need or 0) for i,b,status,date,verdict,pet,need in rows]
+                 private=verdict!='clear',unavailable=verdict not in ('hold','clear'),petFound=bool(pet),needPeople=need or 0,
+                 **({'guess':guess} if guess and not date else {})) for i,b,status,date,verdict,pet,need,guess in rows]
   def moment(value):
    try:return dt.datetime.fromisoformat(str(value)[:19])
    except ValueError:return None
@@ -2380,10 +2383,10 @@ class UploadStore:
      r=con.execute("SELECT json_extract(payload,'$.fingerprint') FROM upload_files WHERE id=? AND status='published'",(key[7:],)).fetchone() if key.startswith('upload-') else con.execute('SELECT payload FROM photo_fingerprints WHERE id=?',(key,)).fetchone()
      prints[key]=json.loads(r[0]) if r and r[0] else None
     return prints[key]
-   rows=con.execute("SELECT id,batch,status,json_extract(payload,'$.fingerprint'),json_extract(payload,'$.similar'),json_extract(payload,'$.date'),json_extract(payload,'$.petFound'),json_extract(payload,'$.awaitPeople') FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid").fetchall()
-   for ident,batch,status,fp,similar,date,pet,awaiting in rows:
-    if pet or awaiting:
-     out.append(dict(id=ident,batch=batch,status=status,date=date or '',group='unsure',twin='',score=None,petFound=bool(pet)))
+   rows=con.execute("SELECT id,batch,status,json_extract(payload,'$.fingerprint'),json_extract(payload,'$.similar'),json_extract(payload,'$.date'),json_extract(payload,'$.petFound'),json_extract(payload,'$.awaitPeople'),json_extract(payload,'$.guess') FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid").fetchall()
+   for ident,batch,status,fp,similar,date,pet,awaiting,guess in rows:
+    if pet or awaiting or (guess and not date):
+     out.append(dict(id=ident,batch=batch,status=status,date=date or '',group='unsure',twin='',score=None,petFound=bool(pet),**({'guess':guess} if guess and not date else {})))
      continue
     fp=json.loads(fp) if fp else None;taken=moment(date);near=[]
     for c in json.loads(similar) if fp and similar else []:
@@ -2563,7 +2566,7 @@ class UploadStore:
   if not r:raise LookupError('This photo is no longer waiting. Refresh the page.')
   d=json.loads(r['payload'])
   if old_print==ident and r['status']=='document':d['date']=''
-  date=capture_date(d.get('date') or entered)
+  date=capture_date(d.get('date')) or guessed_dates.confirm_date(d,entered)
   if (self.screening or 'privacy' in d) and d.get('privacy')!='clear' and privacy_checked is not True:
    raise ValueError('This photo needs a private review by an administrator')
   if recognized is not None and (recognized!=ident or not self.screening or not d.get('awaitPeople') or
@@ -2571,9 +2574,11 @@ class UploadStore:
        d.get('document',{}).get('suspected',True) or d.get('petFound')):
    raise ValueError('Review this upload individually')
   reviewed=ident if privacy_checked is True or d.get('petFound') else None
+  spec=json.loads(con.execute('SELECT payload FROM upload_batches WHERE id=?',(r['batch'],)).fetchone()[0])
+  if photo_shoots.is_shoot_batch(spec,current):
+   return photo_shoots.place_held_shoot(self,con,current,r['batch'],spec,ident,d,members,reviewed,recognized,entered,pet=pet)
   if not date and not entered:
-   spec=json.loads(con.execute('SELECT payload FROM upload_batches WHERE id=?',(r['batch'],)).fetchone()[0])
-   if 'import' in spec:
+   if 'import' in spec and not d.get('guess'):
     item={'id':ident,'members':members,'notDocument':True,'differentPhoto':True}
     if pet is True:item['pet']=True
     groups={}
@@ -2581,7 +2586,7 @@ class UploadStore:
     return self._publish(con,r['batch'],{'photos':[item],'groups':list(groups.values())},current,reviewed_private=reviewed,recognized=recognized,old_print=old_print)
   if not date:raise ValueError('This photo has no capture date. Add it on the upload page, where the date can be entered')
   dated=self.date_events(con)
-  day=date[:10];events=[e for e in current.values() if not e.get('deleted') and e['id'] not in dated];candidates,nearest=self.near_events({**d,'date':date},events)
+  day=date[:10];events=[e for e in current.values() if not e.get('deleted') and not e.get('separate') and e['id'] not in dated];candidates,nearest=self.near_events({**d,'date':date},events)
   options=candidates or ([] if 'lat' in d else [e for e in events if e['start']<=day<=e['end']])
   target=options[0] if len(options)==1 else next((e for e in options if e['id']==prefer),None)
   place=(nearest[1]['place'] if nearest and nearest[0]<20 else self.country(d)) or PLACE_UNSET
@@ -2669,7 +2674,7 @@ class UploadStore:
     if f['status']=='similar' and verdict=='clear' and 'import' not in state:f['status']='undated'
     if f['status']!='published' and verdict!='clear':
      if f['status'] in ('ready','similar','document') and 'import' not in state:f['status']='private'
-     for key in ('preview','thumb','src','similar','document','members','date','lat','lon','original'):f.pop(key,None)
+     for key in ('preview','thumb','src','similar','document','members','date','guess','lat','lon','original'):f.pop(key,None)
   if 'import' in state:
    for f in state['files']:f['file']=f['id'];f['id']=f.pop('upload')
    state['files']+=self.videos.listed(ident,state['published'])
@@ -2705,7 +2710,7 @@ class UploadStore:
   if inferred is None:inferred=set()
   dated=self.date_events() if rules is None else set()
   for e in everything:
-   if e['id'] in dated or e.get('deleted') or e.get('datePrecision') or not e['photos']:continue
+   if e['id'] in dated or e.get('deleted') or e.get('datePrecision') or e.get('separate') or not e['photos']:continue
    visible_photos=[q for q in e['photos'] if q['id'] not in e.get('hiddenPhotos',())]
    lats=[q['lat'] for q in visible_photos if located(q)]
    g={'target':e['id'],'place':PLACE_UNSET if e.get('placeFrom') else e.get('place',''),'kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photoIds':[],'start':D(e['start']),'end':D(e['end']),'photos':visible_photos,'manualGroup':bool(e.get('manualGroup')),'_min_lat':min(lats) if lats else None,'_max_lat':max(lats) if lats else None}
@@ -2982,7 +2987,7 @@ class UploadStore:
    # authority. Keep it private across retries, even for an undated file.
    pending={u for u,f in files.items() if asked[u]['recognize'] or f.get('awaitPeople')}
    awaiting=[files[u]['id'] for u in pending] if not state['published'] else []
-   ready=[(u,f) for u,f in files.items() if u not in pending and not f.get('petFound') and (f['status']=='ready' or
+   ready=[(u,f) for u,f in files.items() if u not in pending and not f.get('petFound') and not f.get('guess') and (f['status']=='ready' or
           (self.screening and f['status']=='similar' and f.get('privacy')=='clear' and
            (state['import']['source']!='photo-folder' or f.get('date')) and
            not capture_date(f.get('date')) and not f['document']['suspected'] and not f.get('similar')))]
@@ -3036,7 +3041,7 @@ class UploadStore:
   """Conservative proposals: existing event with GPS overlap, otherwise nearby days."""
   batch=self.sender_batch(ident)
   if batch['published']:raise LookupError('Batch not found')
-  events=[e for e in self.events() if not e.get('deleted')];groups=[];unresolved=[]
+  events=[e for e in self.events() if not e.get('deleted') and not e.get('separate')];groups=[];unresolved=[]
   for p in sorted(batch['files'],key=lambda p:p.get('date','')):
    if self.screening and p['status'] in ('ready','similar','document') and p.get('privacy')!='clear':
     unresolved.append({'id':p['id'],'status':'private','reason':'This photo needs a private review by an administrator'});continue
@@ -3128,6 +3133,7 @@ class UploadStore:
     if ident in events:
      self.edits_store.apply_title(events[ident],edit)
      if 'deleted' in edit:events[ident]['deleted']=edit['deleted']
+     photo_shoots.apply_edit(events[ident],edit)
      if isinstance(edit.get('placeAt'),dict):
       # A place chosen by name: photos without their own location are shown there and counted in its country.
       for p in events[ident]['photos']:

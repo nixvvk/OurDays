@@ -305,3 +305,17 @@ Merge “	Об’єднати «
 ” into “	» з «
 ”? Its photos and description join this event. You can separate them again here.	»? Її фото й опис приєднаються до цієї події. Розділити їх знову можна тут.
 Separate the merged events again, as they were before the merge?	Знову розділити об’єднані події, як було до об’єднання?
+Photo shoot	Фотосесія
+Date of the photo shoot	Дата фотосесії
+All photos in this upload stay in one separate event on that day. Original files are untouched.	Усі фото з цього завантаження лишаться однією окремою подією на цю дату. Оригінали не змінюються.
+ with a different or missing date will be placed on 	 з іншою датою або без неї буде додано на 
+Names are optional for a photo shoot. A picture without people can go in too.	Імена у фотосесії необов’язкові. Фото без людей теж можна додати.
+Adding to this photo shoot on 	Додаємо в цю фотосесію на дату 
+This is a photo shoot	Це фотосесія
+It stays one separate event: new imports and home weeks do not change it.	Вона лишається однією окремою подією: нові імпорти та домашні тижні її не змінюють.
+Move out of this event	Винести з цієї події
+For photos that do not belong to this photo shoot. They leave this event and join their ordinary day or week.	Для фото, які не належать до цієї фотосесії. Вони вийдуть із цієї події та перейдуть у свій звичайний день чи тиждень.
+Move out	Винести
+Choose photos to move out.	Виберіть фото, які потрібно винести.
+Photos moved out	Фото винесено
+Leave at least one photo in this event, or clear the box This is a photo shoot instead.	Залиште в цій події щонайменше одне фото або зніміть позначку «Це фотосесія».

@@ -19,7 +19,10 @@ import time
 
 from PIL import Image, ImageFilter, ImageStat
 
-INPUT = ('-protocol_whitelist', 'file', '-f', 'mov')      # MOV and MP4 are one container; never the network
+INPUT = ('-protocol_whitelist', 'file', '-f', 'mov')      # the album's own copies; never the network
+# What an original can be: the ending of its name in `originals`, and the one reader of FFmpeg that may open it. The list is
+# closed. A reader that opens other files or addresses (playlists, concat, HLS, DASH, image sequences) never gets on it.
+READERS = {'mov': 'mov', 'mp4': 'mov', 'avi': 'avi', 'mkv': 'matroska', 'wmv': 'asf', 'mpg': 'mpeg', 'mts': 'mpegts', 'dv': 'dv'}
 SHORTEST = .5                               # seconds
 SHORT_SIDE, LONG_SIDE, RATE = 1080, 1920, 30
 BITS = 7_500_000                            # with the sound about 60 MB a minute, as videos.COPY_RATE promises
@@ -46,8 +49,8 @@ class Failed(RuntimeError):
     """A program failed or took too long. Another try may work."""
 
 
-def run(command, seconds, stop):
-    """Run one program at low priority and return what it printed. `stop` is an Event."""
+def run(command, seconds, stop, tail=0):
+    """Run one program at low priority and return what it printed, or the last `tail` bytes of it. `stop` is an Event."""
     flags = 0
     if os.name == 'nt':
         flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW
@@ -72,9 +75,9 @@ def run(command, seconds, stop):
             if process.poll() is None:
                 process.kill()
                 process.wait()
-        if process.returncode:              # below zero: killed, as Linux does when the memory runs out
-            raise Failed('exit' if process.returncode > 0 else 'killed')
-        out.seek(0)
+        if process.returncode:              # -9: killed, as Linux does when the memory runs out
+            raise Failed('killed' if process.returncode == -9 else 'exit' if process.returncode > 0 else 'crash')
+        out.seek(max(0, out.seek(0, os.SEEK_END) - tail) if tail else 0)
         return out.read(4 * 1024 ** 2)
 
 
@@ -103,14 +106,29 @@ def threads():
 # --- the facts ------------------------------------------------------------------------------------------------------
 
 def container(path):
-    """`mov` or `mp4`, from the first bytes. A name says nothing."""
+    """One of `READERS`, from the first bytes. A name says nothing. 3GP is an MP4 of a phone."""
     with path.open('rb') as file:
-        head = file.read(12)
+        head = file.read(400)
     if head[4:8] == b'ftyp':
         return 'mov' if head[8:12] == b'qt  ' else 'mp4'
     if head[4:8] in (b'moov', b'mdat', b'wide', b'free', b'skip'):      # QuickTime before `ftyp`
         return 'mov'
+    if head[:4] == b'RIFF' and head[8:12] in (b'AVI ', b'AVIX'):
+        return 'avi'
+    for kind, start in (('mkv', b'\x1aE\xdf\xa3'), ('wmv', b'0&\xb2u\x8ef\xcf\x11'), ('mpg', b'\0\0\1\xba')):
+        if head.startswith(start):
+            return kind
+    # A transport stream repeats its sign every 188 bytes. A camcorder puts four bytes of time before each part.
+    if head[:1] == head[188:189] == head[376:377] == b'G' or head[4:5] == head[196:197] == head[388:389] == b'G':
+        return 'mts'
+    if head[:3] == b'\x1f\x07\0' and head[80:82] == b'\x3f\x07':      # the first two blocks of a frame of tape
+        return 'dv'
     raise Unusable('format')
+
+
+def reading(kind):
+    """The arguments before `-i` for an original."""
+    return ('-protocol_whitelist', 'file', '-f', READERS[kind])
 
 
 def number(value):
@@ -126,12 +144,29 @@ def fraction(value):
     return number(top) / (number(bottom) or 1.0)
 
 
+def length(ffprobe, path, kind, picture, stop):
+    """The seconds of a film whose header is silent, as in a live recording or a film that was cut off: up to its last
+    picture. It reads the whole file, without decoding anything."""
+    try:
+        said = run([ffprobe, '-v', 'error', *reading(kind), '-select_streams', str(picture['index']), '-show_entries', 'packet=pts_time,dts_time,duration_time',
+                    '-of', 'csv=print_section=0', path], 300 + path.stat().st_size / 2e6, stop, tail=20_000)
+    except Failed as error:
+        if str(error) in ('time', 'killed'):
+            raise
+        raise Unusable('length') from None
+    ends = []
+    for line in said.decode('ascii', 'replace').splitlines()[-200:]:    # pictures are not stored in the order they are shown
+        shown, stored, lasts, *_ = [*line.split(','), '', '', '']
+        ends.append((number(shown) or number(stored)) + number(lasts))
+    return max(ends, default=0) - number(picture.get('start_time'))
+
+
 def probe(ffprobe, path, stop):
     """The facts of a file as {kind, seconds, width, height, rate, hdr, video, audio, tags}. Width and height are those
     of the picture as it is shown. `video` and `audio` are the numbers of the tracks to use; `audio` may be None."""
     kind = container(path)
     try:
-        said = json.loads(run([ffprobe, '-v', 'error', *INPUT, '-show_format', '-show_streams', '-of', 'json', path], 120, stop))
+        said = json.loads(run([ffprobe, '-v', 'error', *reading(kind), '-show_format', '-show_streams', '-of', 'json', path], 120, stop))
     except (Failed, ValueError) as error:
         if str(error) in ('time', 'killed'):        # a busy computer, not a damaged file
             raise
@@ -145,6 +180,8 @@ def probe(ffprobe, path, stop):
         raise Unusable('format')
     picture = pictures[0]
     seconds = number(picture.get('duration')) or number(said.get('format', {}).get('duration'))
+    if not seconds and (seconds := length(ffprobe, path, kind, picture, stop)) <= 0:
+        raise Unusable('length')
     if seconds < SHORTEST:
         raise Unusable('format')
     # Newer iPhones add a second sound track that only Apple can read.
@@ -159,6 +196,8 @@ def probe(ffprobe, path, stop):
         width, height = height, width
     return {'kind': kind, 'seconds': round(seconds, 2), 'width': width, 'height': height,
             'rate': fraction(picture.get('avg_frame_rate')), 'hdr': HDR.get(picture.get('color_transfer'), ''),
+            # Tape and DVD hold two half pictures in one. Shown together, everything that moves has teeth.
+            'halves': picture.get('codec_name') == 'dvvideo' or picture.get('field_order') in ('tt', 'bb', 'tb', 'bt'),
             'video': picture['index'], 'audio': sounds[0]['index'] if sounds else None,
             'tags': {**picture.get('tags', {}), **said.get('format', {}).get('tags', {})}}
 
@@ -170,22 +209,37 @@ def moment(text):
         return None
 
 
-def taken(tags, sent=''):
-    """When the video was made, as {date, taken?, dateFrom?, dateUncertain?}. `date` is the clock time where it was made.
-    `taken` keeps the offset, to compare two videos as moments."""
+def believable(made, now=None):
+    """Whether a camera with a set clock can have written this. One without begins at 1 January 1970, 1980 or 2000, and no
+    camera wrote such a file before 1990."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    zoned = made if made.tzinfo else made.replace(tzinfo=dt.timezone.utc)
+    if not 1990 <= made.year <= now.year + 1 or zoned > now + dt.timedelta(days=1):
+        return False
+    # The clock may have been turned into UTC before it was written.
+    return not any((day.month, day.day, day.year) == (1, 1, 2000) for day in (made, zoned.astimezone()))
+
+
+def taken(tags, sent='', changed='', old=False):
+    """When the video was made, as {date, taken?, dateFrom?, dateUncertain?} or {guess}. `date` is the clock time where it
+    was made. `taken` keeps the offset, to compare two videos as moments. A `guess` is no date: a person has to confirm it.
+    `changed` is the last change of the file. In an `old` format the date of recording is a guess too."""
     apple = moment(tags.get('com.apple.quicktime.creationdate'))
-    if apple:
+    if apple and believable(apple):
         return {'date': apple.replace(tzinfo=None).isoformat(timespec='seconds'), **({'taken': apple.isoformat(timespec='seconds')} if apple.tzinfo else {})}
     app = moment(sent)
     if app:
         return {'date': app.replace(tzinfo=None).isoformat(timespec='seconds'), 'dateFrom': 'sender',
                 **({'taken': app.isoformat(timespec='seconds')} if app.tzinfo else {})}
     made = moment(tags.get('creation_time'))
-    if made and made.year > 1970:           # cameras without a clock write 1904 or 1970
+    if made and believable(made):
         made = made if made.tzinfo else made.replace(tzinfo=dt.timezone.utc)
         # Only the moment is known. Where it was made is not, so the clock is the one of this computer.
-        return {'date': made.astimezone().replace(tzinfo=None).isoformat(timespec='seconds'), 'dateFrom': 'container', 'dateUncertain': True,
-                'taken': made.isoformat(timespec='seconds')}
+        date = made.astimezone().replace(tzinfo=None).isoformat(timespec='seconds')
+        return {'guess': date} if old else {'date': date, 'dateFrom': 'container', 'dateUncertain': True, 'taken': made.isoformat(timespec='seconds')}
+    last = moment(changed)
+    if last and believable(last):
+        return {'guess': last.replace(tzinfo=None).isoformat(timespec='seconds')}
     return {}
 
 
@@ -225,7 +279,8 @@ def filters(facts, tools, size, *more):
     # Smaller first: turning colours is the slowest step. FFmpeg has turned the picture upright before the first filter.
     normal = colours(facts, tools)
     scale = 'scale={}:{}'.format(*size) + ('' if normal else ':out_color_matrix=bt709:out_range=limited')
-    return ','.join([*more, scale, 'setsar=1', *normal, 'format=yuv420p', 'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709'])
+    whole = [tools['joins'] + '=mode=send_frame'] if facts.get('halves') and tools.get('joins') else []
+    return ','.join([*whole, *more, scale, 'setsar=1', *normal, 'format=yuv420p', 'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709'])
 
 
 def sharpness(picture):
@@ -252,7 +307,7 @@ def choose(frames):
 def poster(tools, source, facts, work, target, stop):
     """Write the poster in the three sizes. `target(label)` names each file."""
     size, few = fit(facts, 2000, 2000), ['-threads', threads()]
-    run([tools['ffmpeg'], '-v', 'error', '-nostdin', '-filter_threads', threads(), *few, *INPUT, '-i', source, *few, '-t', POSTER_SECONDS, '-map', f"0:{facts['video']}",
+    run([tools['ffmpeg'], '-v', 'error', '-nostdin', '-filter_threads', threads(), *few, *reading(facts['kind']), '-i', source, *few, '-t', POSTER_SECONDS, '-map', f"0:{facts['video']}",
          '-vf', filters(facts, tools, size, f'fps={POSTER_RATE}:start_time=0:round=up'), '-q:v', '2', '-map_metadata', '-1',
          '-f', 'image2', work / 'poster-%03d.jpg'], 300 + 60 * POSTER_SECONDS, stop)
     with Image.open(choose(sorted(work.glob('poster-*.jpg')))) as picture:
@@ -276,7 +331,7 @@ def copy(tools, source, facts, out, stop):
     slower = [f'fps={RATE}'] if facts['rate'] > RATE + .5 else []
     sound = ['-map', f"0:{facts['audio']}", '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2'] if facts['audio'] is not None else ['-an']
     few = ['-threads', threads()]           # before the file for reading it, after it for writing the copy
-    run([tools['ffmpeg'], '-v', 'error', '-nostdin', '-y', '-filter_threads', threads(), *few, *INPUT, '-i', source, *few,
+    run([tools['ffmpeg'], '-v', 'error', '-nostdin', '-y', '-filter_threads', threads(), *few, *reading(facts['kind']), '-i', source, *few,
          '-map', f"0:{facts['video']}", '-vf', filters(facts, tools, size, *slower), '-c:v', encoder, *quality,
          '-force_key_frames', 'expr:gte(t,n_forced*2)', *sound, '-sn', '-dn',
          '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1', '-write_tmcd', '0', '-fflags', '+bitexact',
@@ -308,4 +363,5 @@ def make(tools, source, target, work, details, hint, stop):
     size = fit(facts, SHORT_SIDE, LONG_SIDE)
     return {'kind': facts['kind'], 'seconds': seconds, 'width': size[0], 'height': size[1], 'playBytes': Path(target('play')).stat().st_size,
             **({'hdr': True} if facts['hdr'] else {}), **({'pale': True} if facts['hdr'] and not colours(facts, tools) else {}),
-            **taken(facts['tags'], details.get('taken', '')), **place(facts['tags'], hint)}
+            **taken(facts['tags'], details.get('taken', ''), details.get('fileTime', ''), details.get('old') or facts['kind'] not in ('mov', 'mp4')),
+            **place(facts['tags'], hint)}

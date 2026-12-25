@@ -125,6 +125,7 @@ try
     await MinimumChecks.Run(root.FullName);
     Console.WriteLine("Windows “At least two” people per photo (rules, memory, resume, videos) passed.");
     await VideoChecks.Run(root.FullName);
+    await OldVideoChecks.Run(root.FullName);
     Console.WriteLine("Windows videos: folders, Takeout, pieces, resume, refusals and queue passed.");
     await VideoChoiceChecks.Run(root.FullName);
     Console.WriteLine("Windows “What to import” (photos, videos or both, rules, preview, order) passed.");
@@ -132,6 +133,8 @@ try
     await ImportConnectChecks.Run(root.FullName);
     Console.WriteLine("Windows connect-by-code, certificate pinning, DPAPI key store and revocation checks passed.");
     await LibraryDaysChecks.Run(root.FullName);
+    await GuessedDateChecks.Run(root.FullName);
+    Console.WriteLine("Windows guessed-date X-File-Time checks passed for Takeout, photo folders, scans and old albums.");
 
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())

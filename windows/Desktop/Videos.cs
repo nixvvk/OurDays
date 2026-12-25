@@ -96,9 +96,9 @@ public partial class MainWindow
         videoOffer = await client.AskVideos(selection!.Album, stop);
         if (videoOffer.Limits == null || videoLibrary != null) return;
         Feedback.Text = Strings.T("Checking local videos…", "Перевіряємо локальні відео…");
-        var (root, takeout) = (library!.Root, library.IsTakeout);
+        var (root, takeout, formats) = (library!.Root, library.IsTakeout, videoOffer.Limits.Formats);
         var count = new Progress<int>(n => { if (active != null) Feedback.Text = Strings.T($"Scanning · {n:N0} videos", $"Сканування · {n:N0} відео"); });
-        var found = await Task.Run(() => Library.Scan(root, takeout, stop, count, videos: true), stop);
+        var found = await Task.Run(() => Library.Scan(root, takeout, stop, count, videos: true, formats), stop);
         if (found.IncompleteTakeout)
         {
             found.ReleaseArchives();
@@ -203,9 +203,9 @@ public partial class MainWindow
         ShowVideoApps();
         var (preview, choice, limits) = (videoPreview!, videoChoice!, videoOffer!.Limits!);
         VideoHeading.Text = Strings.T("Video preview", "Перегляд відео");
-        int minutes = (int)Math.Ceiling(preview.Seconds / 60);
+        string minutes = $"{(int)Math.Ceiling(preview.Seconds / 60):N0}" + (preview.Longer ? "+" : "");
         VideoReport.Text = string.Join("\n",
-            Strings.T($"Selected: {preview.Ready:N0} · {minutes:N0} min · {Size(preview.Bytes)}", $"Вибрано: {preview.Ready:N0} · {minutes:N0} хв · {Size(preview.Bytes)}"),
+            Strings.T($"Selected: {preview.Ready:N0} · {minutes} min · {Size(preview.Bytes)}", $"Вибрано: {preview.Ready:N0} · {minutes} хв · {Size(preview.Bytes)}"),
             Strings.T($"Already handled: {preview.Known:N0} · Over 10 minutes: {choice.Long:N0}", $"Уже опрацьовано: {preview.Known:N0} · Понад 10 хвилин: {choice.Long:N0}"));
         if (preview.Ready > 0)
         {
@@ -228,8 +228,8 @@ public partial class MainWindow
         if (ruled > 0) lines.Add(Strings.T($"Left out by your rules: {ruled:N0}", $"Не додано за вашими правилами: {ruled:N0}"));
         if (offeredVideos!.Ready > preview.Ready)
             lines.Add(Strings.T($"Left out by app: {offeredVideos.Ready - preview.Ready:N0}", $"Не додано через програму: {offeredVideos.Ready - preview.Ready:N0}"));
-        if (choice.NoLength > 0) lines.Add(Strings.T($"Videos left out, because their length is not known: {choice.NoLength:N0}. To send them, include videos longer than 10 minutes.",
-            $"Відео, які не додано, бо їхня тривалість невідома: {choice.NoLength:N0}. Щоб надіслати їх, додайте відео довші за 10 хвилин."));
+        if (choice.NoLength > 0) lines.Add(Strings.T($"Length not known: {choice.NoLength:N0}, together {Size(choice.NoLengthBytes)}. To send them, include videos longer than 10 minutes.",
+            $"Тривалість невідома: {choice.NoLength:N0}, разом {Size(choice.NoLengthBytes)}. Щоб надіслати їх, додайте відео довші за 10 хвилин."));
         if (unclear > 0) lines.Add(Strings.T($"Videos left out, because Google sent no clear details: {unclear:N0}", $"Відео, які не додано, бо дані про них від Google неоднозначні: {unclear:N0}"));
         if (empty > 0) lines.Add(Strings.T($"Videos left out, because they cannot be read: {empty:N0}", $"Відео, які не додано, бо їх не вдалося прочитати: {empty:N0}"));
         if (OtherFormats.For(selection!, choice.Review.Library) is { Count: > 0 } other)

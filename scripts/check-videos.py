@@ -8,7 +8,7 @@ Takes more than two minutes, so no workflow runs it: start it by hand after a ch
 `--measure` sends one minute in 1080p, one in 4K and one with two people instead, and prints the time and the largest memory use.
 `--slow` measures the same with shorter films while everything runs as macOS runs background work: on the slower cores and
 with slow access to the disk. That is nearer to a small computer, but it is not one. It also adds ten photos while the 4K
-video is prepared, and prints how near each step came to its time limit.
+video is prepared, prints how near each step came to its time limit, and makes the copy of one minute of DVD and one of tape.
 """
 import argparse
 from contextlib import closing
@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'album'))
 import local_album
 import readers
-from hosting import people_worker, uploads, video_copies
+from hosting import ffmpeg_tools, people_worker, uploads, video_copies
 from drawn_people import ANNA, BEN, person
 
 SMALL = 2                                               # threads for FFmpeg on a computer with little memory
@@ -134,11 +134,14 @@ def first_library(folder):
 
 
 def second_library(folder, first):
-    """The second phone got the video of the waves in a smaller size."""
+    """The second phone got the video of the waves in a smaller size. Beside it lies a film of an old camera."""
     folder.mkdir(parents=True)
     still(folder / 'evening.jpg', 4, NOON + 30000, BAY, ['Anna'])
     ffmpeg('-i', first / 'waves.mp4', '-vf', 'scale=854:-2', '-c:v', 'libx264', '-crf', '30', '-c:a', 'aac', folder / 'sent-to-me.mp4')
     card(folder / 'sent-to-me.mp4', NOON + 601, None)
+    ffmpeg('-f', 'lavfi', '-i', 'mandelbrot=size=640x480:rate=25:start_x=-0.7436:start_y=-0.1318:start_scale=2', '-f', 'lavfi', '-i', 'sine=frequency=330',
+           '-t', 6, '-c:v', 'mjpeg', '-q:v', '5', '-c:a', 'pcm_s16le', folder / 'camera.avi')
+    card(folder / 'camera.avi', NOON + 40000, None)
 
 
 class Watch(threading.Thread):
@@ -323,18 +326,18 @@ def check(journey, root, watch, reading):
 
     other = journey.send(second)
     print('Second library:', other)
-    assert (other['sent'], other['all']['failed']) == (1, 0), other
-    assert len(journey.allow(unnamed=True)) == 1
+    assert (other['sent'], other['all']['failed']) == (2, 0), other
+    assert len(journey.allow(unnamed=True)) == 2
 
     events, videos = journey.album(), journey.videos()
     home = journey.shown()
-    assert {video['status'] for video in videos} == {'published'} and len(videos) == 5, videos
+    assert {video['status'] for video in videos} == {'published'} and len(videos) == 6, videos
     assert all('upload-' + video['id'] in home for video in videos), 'A video is in no event'
-    small, = [video for video in videos if video['id'] not in {video['id'] for video in sent}]
+    small, = [video for video in videos if video['id'] not in {video['id'] for video in sent} and not video['name'].endswith('.avi')]
     waves, = [video for video in sent if video['seconds'] > 11]
     stack, = home['upload-' + small['id']]['stacks']
     assert stack['photos'] == ['upload-' + waves['id'], 'upload-' + small['id']], stack
-    assert len(home) == 4 + 5 == answer['found'] + 3 + other['found'] + 1, 'The app and the album count differently'
+    assert len(home) == 4 + 6 == answer['found'] + 3 + other['found'] + 1, 'The app and the album count differently'
 
     result = subprocess.run(['node', ROOT / 'scripts/play-videos.mjs', journey.facts['address'] + '/', root / 'chrome'],
                             stdout=subprocess.PIPE, text=True, timeout=120, check=True)
@@ -407,6 +410,29 @@ def crowded(journey, root):
             sending.join()
 
 
+def old_films(folder):
+    """One minute of a DVD and one of a tape: 50 half pictures a second, two in each picture."""
+    folder.mkdir()
+    ffmpeg('-f', 'lavfi', '-i', 'mandelbrot=size=720x576:rate=50:start_x=-0.7436:start_y=-0.1318:start_scale=2', '-t', 6,
+           '-vf', 'noise=alls=12:allf=t,interlace=scan=tff:lowpass=0', '-pix_fmt', 'yuv420p', '-c:v', 'ffv1', folder / 'half.mkv')
+    tone = ('-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000', '-t', 60, '-aspect', '4:3', '-ac', 2)
+    for name, codec in (('DVD.mpg', ('-c:v', 'mpeg2video', '-b:v', '6M', '-maxrate', '8M', '-bufsize', '1800k', '-flags', '+ildct+ilme', '-c:a', 'ac3', '-f', 'vob')),
+                        ('DV.dv', ('-c:v', 'dvvideo', '-f', 'dv'))):
+        ffmpeg('-stream_loop', '9', '-i', folder / 'half.mkv', *tone, *codec, folder / name)
+
+
+def measure_old(folder):
+    """Only the poster and the copy: no app sends these files yet."""
+    tools = ffmpeg_tools.status()
+    for path in sorted(folder.glob('D*')):
+        for joins in (None, tools['joins']):
+            began = time.monotonic()
+            with tempfile.TemporaryDirectory(dir=folder) as work:
+                made = video_copies.make({**tools, 'joins': joins}, path, lambda label: Path(work, 'made-' + label), Path(work), {}, None, threading.Event())
+            print(f"{path.stem}, {path.stat().st_size >> 20} MB: {(time.monotonic() - began) * 60 / made['seconds']:.0f} s per minute for the copy, "
+                  + (f'half pictures joined with {joins}.' if joins else 'half pictures left as they are.'), flush=True)
+
+
 def measure(journey, root, watch, reading, slow=False):
     length = 20 if slow else 60
     folder, large = root / 'long/Google Photos', root / 'large'
@@ -424,6 +450,7 @@ def measure(journey, root, watch, reading, slow=False):
         still(large / 'bay.jpg', 2, NOON, BAY, ['Anna'])
         for first, name, count in ((1, 'warm', 1), (11, 'quiet', 10), (31, 'busy', 10)):
             scenes(root / name, first, count)
+        old_films(root / 'old')
         # From here this program and all that it starts are background work for macOS, as after `taskpolicy -b`.
         os.setpriority(os.PRIO_DARWIN_PROCESS, 0, os.PRIO_DARWIN_BG)
     watch.start()
@@ -459,6 +486,8 @@ def measure(journey, root, watch, reading, slow=False):
         name = '4K' if video['name'].endswith('.mov') else '1080p with two people' if video['id'] in found else '1080p'
         print(f"{name}, {video['size'] >> 20} MB: {(made - start) / minutes:.0f} s per minute for the copy, {(end - made) / minutes:.0f} s for the check of its pictures, "
               f"{reading.times[video['id']] / minutes:.0f} s to look for faces. Faces to name: {found.count(video['id'])}.")
+    if slow:
+        measure_old(root / 'old')
 
 
 def main():

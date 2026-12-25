@@ -14,7 +14,8 @@ public sealed record Metadata(
     string? Location = null,
     bool? Trashed = null,
     bool? Archived = null,
-    bool? Favorited = null)
+    bool? Favorited = null,
+    bool GuessedDate = false)
 {
     public static Metadata Empty(Match status) => new(status, []);
 }
@@ -30,18 +31,18 @@ internal sealed class Takeout
     private readonly Dictionary<string, int> owners = new(StringComparer.OrdinalIgnoreCase);
     private readonly bool incompleteArchive;
 
-    internal Takeout(IEnumerable<FileInfo> files, CancellationToken stop, bool videos = false)
-        : this(files.Select(f => new TakeoutSourceItem(f.Name, f.Length, f.OpenRead)), stop, incompleteArchive: false, videos) { }
+    internal Takeout(IEnumerable<FileInfo> files, CancellationToken stop, Func<string, bool>? video = null)
+        : this(files.Select(f => new TakeoutSourceItem(f.Name, f.Length, f.OpenRead)), stop, incompleteArchive: false, video) { }
 
     // Among videos a photo can own a shortened name too. Such a file then belongs to neither.
-    internal Takeout(IEnumerable<TakeoutSourceItem> items, CancellationToken stop, bool incompleteArchive = false, bool videos = false)
+    internal Takeout(IEnumerable<TakeoutSourceItem> items, CancellationToken stop, bool incompleteArchive = false, Func<string, bool>? video = null)
     {
         this.incompleteArchive = incompleteArchive;
         foreach (var item in items)
         {
             stop.ThrowIfCancellationRequested();
             string normalizedName = item.Name.Normalize(NormalizationForm.FormC);
-            if (Library.IsPhotoName(normalizedName) || (videos && Library.IsVideoName(normalizedName)))
+            if (Library.IsPhotoName(normalizedName) || video?.Invoke(normalizedName) == true)
             {
                 foreach (var (key, rank) in Variants(normalizedName))
                     if (rank < 10) owners[key] = owners.GetValueOrDefault(key) + 1;
@@ -166,11 +167,18 @@ internal sealed class Takeout
                 foreach (var person in list.EnumerateArray())
                     if (Text(person, "name")?.Trim() is { Length: > 0 } label) people.Add(label);
             DateTimeOffset? time = null;
+            bool guessedDate = false;
             string? location = null;
             var stamp = Field(Field(obj, "photoTakenTime"), "timestamp");
             if (long.TryParse(stamp.ToString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long seconds)
                 && seconds is >= -62135596800 and <= 253402300799)
+            {
                 time = DateTimeOffset.FromUnixTimeSeconds(seconds);
+                var created = Field(Field(obj, "creationTime"), "timestamp");
+                if (long.TryParse(created.ToString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long createdSeconds)
+                    && createdSeconds == seconds)
+                    guessedDate = true;
+            }
             foreach (var key in new[] { "geoData", "geoDataExif" })
             {
                 var geo = Field(obj, key);
@@ -186,7 +194,7 @@ internal sealed class Takeout
             bool? archived = Flag(obj, "archived");
             bool? favorited = Flag(obj, "favorited");
             return new Entry(name, Text(obj, "title"),
-                new Metadata(Match.Matched, people.ToArray(), time, location, trashed, archived, favorited));
+                new Metadata(Match.Matched, people.ToArray(), time, location, trashed, archived, favorited, guessedDate));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or InvalidDataException)
         {

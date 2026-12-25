@@ -1757,11 +1757,13 @@ Your home would move photos to other events. Skip this step and set it in Events
 Renew the HTTPS certificate by 	Оновіть сертифікат HTTPS до 
 . Restart the album after renewal.	. Після оновлення перезапустіть альбом.
 May be private	Може бути приватним
+The picture is very small, so the private check is less sure. Please watch the whole video.	Зображення дуже мале, тому перевірка на приватність менш надійна. Перегляньте відео повністю.
 Could not be checked	Не вдалося перевірити
 Times to look at. Open one to see the picture and play from just before it.	Моменти, які варто переглянути. Відкрийте будь-який, щоб побачити кадр і почати відтворення трохи раніше.
 Show all times (	Показати всі моменти (
 The picture at this time	Кадр у цей момент
 May show a document or a screen	Може показувати документ або екран
+This day is a guess. Please check it.	Цей день — лише припущення. Перевірте його.
 Day when it was made	День, коли його знято
 I watched the video. The family may see all of it.	Відео переглянуто. Родина може бачити його повністю.
 Allow this video	Дозволити це відео
@@ -1952,3 +1954,6 @@ The album can now join short home events into weeks, also those with stacks, sim
 Open Homes and trips	Відкрити «Доми та поїздки»
 Dismiss	Приховати
 Dismissed short home events offer	Пропозицію щодо коротких домашніх подій приховано
+Photo shoot	Фотосесія
+Date is a guess: saved on 	Дата приблизна: збережено 
+Accept guessed dates (	Прийняти приблизні дати (

@@ -1,11 +1,17 @@
 namespace OurDays.Import;
 
-// A video in a format that no album takes yet. It is only counted: nothing opens or sends it.
+// A video in a format that the album does not take. It is only counted: nothing opens or sends it.
 public sealed record OtherVideo(string Name, long Bytes, Metadata Data)
 {
-    internal static bool Is(string name) => Path.GetExtension(name).ToLowerInvariant() is
-        ".3g2" or ".3gp" or ".asf" or ".avi" or ".divx" or ".dv" or ".flv" or ".m2ts" or ".mkv" or ".mpeg" or ".mpg" or ".mts"
-        or ".ogv" or ".vob" or ".webm" or ".wmv";
+    // Sent only to an album that names them.
+    internal static bool Old(string name) => Path.GetExtension(name).ToLowerInvariant() is
+        ".3g2" or ".3gp" or ".asf" or ".avi" or ".divx" or ".dv" or ".m2ts" or ".mkv" or ".mpeg" or ".mpg" or ".mts" or ".webm" or ".wmv";
+
+    internal static bool Is(string name) => Old(name) || Path.GetExtension(name).ToLowerInvariant() is ".flv" or ".ogv" or ".vob";
+
+    // The old formats among those of an album, as endings of a name.
+    internal static HashSet<string> Taken(IEnumerable<string>? formats) =>
+        new((formats ?? []).Select(f => "." + f.ToLowerInvariant()).Where(Old), StringComparer.OrdinalIgnoreCase);
 }
 
 // How many there are, and the names of their formats, for example "AVI, 3GP". One that is left out for another reason is

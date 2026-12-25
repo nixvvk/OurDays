@@ -62,7 +62,7 @@ extension Wizard {
             let files: FileVideos?
             let clips: [Clip]
             if let input {
-                files = try await FileVideos.scan(input, history: saved)
+                files = try await FileVideos.scan(input, history: saved, album: album.video)
                 clips = files?.clips ?? []
             } else {
                 files = nil
@@ -163,12 +163,13 @@ struct VideoSummary: View {
     var body: some View {
         let items = preview.ready
         let cloud = preview.cloud
-        let minutes = Int(ceil(items.reduce(0) { $0 + $1.seconds } / 60))
+        let minutes = Int(ceil(items.reduce(0) { $0 + ($1.seconds ?? 0) } / 60))
+        let noLength = preview.noLength, more = items.contains { $0.seconds == nil } ? "+" : ""
         let free = ByteCountFormatter.string(fromByteCount: Int64(preview.limits.freeBytes), countStyle: .file)
         VStack(alignment: .leading, spacing: 8) {
             Text(previewText("Video preview", "Перегляд відео")).font(.title2.bold())
-            Text(previewText("Selected: \(items.count) · \(minutes) min · estimated \(size(items))",
-                             "Вибрано: \(items.count) · \(minutes) хв · орієнтовно \(size(items))"))
+            Text(previewText("Selected: \(items.count) · \(minutes)\(more) min · estimated \(size(items))",
+                             "Вибрано: \(items.count) · \(minutes)\(more) хв · орієнтовно \(size(items))"))
             Text(previewText("Already handled: \(preview.known) · Over 10 minutes: \(preview.long)",
                              "Уже опрацьовано: \(preview.known) · Понад 10 хвилин: \(preview.long)"))
             if !items.isEmpty {
@@ -179,6 +180,18 @@ struct VideoSummary: View {
             if let model { VideoAppChoice(model: model, preview: preview) }
             if preview.refused > 0 {
                 Text(previewText("Previously refused: \(preview.refused)", "Раніше відхилено: \(preview.refused)"))
+            }
+            if !noLength.isEmpty {
+                Text(previewText("Length not known: \(noLength.count), together \(size(noLength)). To send them, include videos longer than 10 minutes.",
+                                 "Тривалість невідома: \(noLength.count), разом \(size(noLength)). Щоб надіслати їх, додайте відео довші за 10 хвилин."))
+            }
+            if preview.undated > 0 {
+                Text(previewText("Videos left out, because they have no date and you chose a period: \(preview.undated)",
+                                 "Відео, які не додано, бо вони не мають дати, а ви вибрали період: \(preview.undated)"))
+            }
+            if let files, files.tooLarge > 0 {
+                Text(previewText("Videos left out, because they are larger than 4 GB: \(files.tooLarge)",
+                                 "Відео, які не додано, бо вони більші за 4 ГБ: \(files.tooLarge)"))
             }
             if let files, files.withoutDetails > 0 {
                 Text(previewText("Videos left out, because Google sent no details: \(files.withoutDetails)",

@@ -86,7 +86,7 @@ When discovery advertises `"knownDetails": true`, the question takes photos and 
 ```
 
 - `older`: the album received only an **earlier edit** of this item. Do not send it: a photo edited after its import is not updated, and it would become a second picture. This is for ids that stay with one picture, as in Apple Photos. Where the id stands for a file name, as in the Windows app, a newer file can be another picture: send it. The album recognises an exact copy.
-- `refused`: this very edit arrived in full and the album can never use it. `reason` is `format`, `unreadable` or `failed`. Do not send it again unless the person asks. A newer edit is in no list, because it may work.
+- `refused`: this very edit arrived in full and the album can never use it. `reason` is `format`, `length`, `unreadable` or `failed`. Do not send it again unless the person asks. A newer edit is in no list, because it may work.
 
 An item is in at most one list. One that is in none is new to the album, or its transfer never finished: send it. An older album answers with `known` alone.
 
@@ -107,7 +107,10 @@ The file's bytes as the body, one file a call, answered with `202`.
 | `X-File-Name` | The file's name, percent-encoded. Only its extension matters. |
 | `X-Source-Id`, `X-Source-Rev` | The photo's id and edit time in the library, as in step 3. Sent together, or not at all. Without them the album cannot answer step 3 for this photo later. |
 | `X-Taken-At` | Optional. The capture time the library records, ISO 8601. |
+| `X-File-Time` | Optional, only when step 1 returns `fileTime: true`. The time when the file was saved, ISO 8601 with an offset, for a photo whose capture time nobody knows. Send it instead of `X-Taken-At`. The album keeps it as a guess and never as a date. |
 | `X-Location` | Optional. `lat,lon` in degrees, as the library records it. |
+
+A photo with only a guessed date waits in **Sort imports**, also when its people are known for certain. A person accepts or changes the day. Our apps send `X-File-Time` only for photos without a name (`recognize: true`): the picture itself has no date, and Apple Photos, Google (`photoTakenTime` equal to `creationTime`) or the folder knows only the day of saving. The album ignores the first of January 1970, 1980 and 2000, days before 1990 and days to come.
 
 The album reads time and place from the file first. For location it tries EXIF GPS and then a complete pair of EXIF latitude and longitude fields in embedded UTF-8 XMP. It treats exactly `0,0` as missing. Valid points near zero and points on either axis are accepted. Dates and people never supply coordinates. When a map is empty, the album has no usable coordinates for the displayed selection. The original source may have more information. `X-Taken-At` and `X-Location` only fill what the file lacks (the batch state then says `"dateFrom": "sender"` or `"placeFrom": "sender"`). The album keeps the **clock time as written** and ignores the offset, because photos in the album carry local time. So send local time with its offset when the library knows it (`2026-07-04T20:30:00-05:00` is stored as 20:30). A time sent in UTC is stored as that UTC clock time, and an evening photo may land on the next day.
 
@@ -201,8 +204,11 @@ An app sends videos only when `GET /api/import/info` has the field `video`. With
 
 ```json
 "video": {"version": 1, "maxBytes": 4294967296, "maxBatch": 20, "chunkBytes": 8388608,
-          "freeBytes": 812000000000, "formats": ["mov", "mp4", "m4v"]}
+          "freeBytes": 812000000000, "formats": ["mov", "mp4", "m4v", "3gp", "3g2", "avi", "divx", "wmv", "asf", "mpg", "mpeg", "mts", "m2ts", "dv", "mkv", "webm"],
+          "fileTime": true}
 ```
+
+`formats` has the endings of the files that this album takes. `mov`, `mp4` and `m4v` are always there. The others depend on its FFmpeg, and an older album names none of them. An app offers only files with an ending from this list. The album itself goes by the first bytes of a file and not by its name. `fileTime` says that the album knows the field of that name below. An older album refuses it.
 
 `maxBytes` is the limit for one video, `maxBatch` the number of videos in one batch and `chunkBytes` the largest piece of one call. `freeBytes` estimates the space for new videos after the album's own reserve and the transfers that have already begun. Without a working FFmpeg, or in an album without the local privacy check, the field is absent, and `videoUnavailable` has one sentence for the app to show.
 
@@ -227,6 +233,7 @@ A **video** here is one standalone video. The moving part of a Live Photo is not
 | `client`, `name`, `size`, `sha256` | Required. `client` is the app's own id for the file, by the rule of `X-Upload-Id`. `size` and `sha256` (lower case) describe the exact file the app will send. |
 | `id`, `rev` | The library id and edit time. Sent together, or not at all. |
 | `taken`, `location` | Optional, as `X-Taken-At` and `X-Location`. |
+| `fileTime` | Optional, only when `info` has `"fileTime": true` and the app knows no `taken`: when the file was last changed, with an offset. The album takes it as a guess, because copying a file often changes it. |
 | `seconds` | Optional, the length. The album uses it to estimate the space for the copy for watching. Without it, the estimate is the size of the original. |
 
 The answer is `201` for a new transfer and `200` for one the album already has:
@@ -273,9 +280,11 @@ The album compares the whole file with `sha256` in the background, one video at 
 The code of an `error`:
 
 - `checksum`: the bytes are not the ones the app named. `storage`: the album could not read or save the file. For both, the app starts the transfer again with the same `client`. The answer has a new `video` and `offset` 0.
-- `format`: not a MOV or MP4 video of at least half a second. `unreadable`: the video is damaged. `failed`: three tries to make its copy did not work on this computer, which can be too slow or have too little memory. The app does not send these files again by itself.
+- `format`: not a video of at least half a second in one of the `formats`. `length`: its length cannot be read, not even from its pictures. `unreadable`: the video is damaged. `failed`: three tries to make its copy did not work on this computer, which can be too slow or have too little memory. When FFmpeg fails at once and twice in the same way, there is no third try. The app does not send these files again by itself.
 
 Finish and the background queue take the same request as for photos, and the list keeps the name `photos`. Both answer `400` while a video of the batch is still `receiving`. Finish also waits for the checks. The queue takes the batch as soon as every video has arrived and finishes it after the checks. A batch that was finished or queued takes no more videos.
+
+**Which date a video gets.** In this order: Apple's date in the file, `taken`, the date of recording in the file, `fileTime`. The last one is a guess. In an old format (all `formats` but `mov`, `mp4` and `m4v`) the date of recording is a guess too. A guess never puts a video into an event: the video waits in **Videos to check** with the day filled in, and an administrator keeps or changes it. 1 January 2000, a day before 1990 and a day in the future count as no date in the file and in `fileTime`: that is a camera without a set clock. `taken` is used as it is.
 
 **Where a video goes.** At finish, each `ready` video goes into an event by the rules for photos ("What the album does at finish"). The answer has the same counts and `events`. A video without names (`recognize`) counts as `waiting` and stays out of sight until an administrator adds it in **Videos to check**. With `"minimumMembers": 2` it waits until two members are named in it, or until an administrator adds it by hand after **Show them**. An administrator names people in it under **Faces in videos**. A video that an administrator allows after finish goes into its event by itself, with the people that finish named. Two copies that waited together become one video.
 

@@ -63,6 +63,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Change title, place and description | Administrator (signed in) | Event window | [Album pages](parts/album-pages.md) | `POST /api/admin/events/<id>` |
 | Merge events, move photos between events | Assistant | Service | [Events and trips](flows/events-and-trips.md) | `POST /api/uploads/events/<id>/merge` |
 | Choose an event cover | Parent | "Event covers" | [Admin page](parts/admin-page.md) | `POST /api/admin/event-covers` |
+| Keep a photo shoot as one separate event | Parent | "Photo shoot" on the upload page, "This is a photo shoot" in the event window | [Events and trips](flows/events-and-trips.md) | `POST /api/uploads/batches` with `kind: shoot` |
 | Fix photo or event dates (exact, year-only, or unknown) | Parent | "Fix dates" | [Admin page](parts/admin-page.md) | `POST /api/admin/dates/preview` |
 | Set home places and grouping distances with preview and Undo | Parent or assistant | "Homes and trips" or settings file | [Events and trips](flows/events-and-trips.md) | `POST /api/admin/homes/preview` |
 | Put a plain repeat behind the photo it repeats | Album | Service | [Series](flows/series.md) | on finishing an import |

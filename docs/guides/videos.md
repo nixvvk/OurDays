@@ -40,7 +40,7 @@ After installing FFmpeg, restart the album: `python3 scripts/album-service.py st
 
 ## 3. How to send videos
 
-Use the **Mac** or **Windows** import app. Both send MOV, MP4, and M4V files.
+Use the **Mac** or **Windows** import app. Both send MOV, MP4, and M4V files, and old family videos such as AVI (see "Old family videos" below).
 
 Under **What to import**, pick **Photos only**, **Videos only**, or **Photos and videos**:
 
@@ -55,10 +55,14 @@ Where each app reads videos from:
 Good to know on both apps:
 
 - **Live Photos stay still pictures:** a clip up to 10 seconds beside a photo of the same name is skipped. A longer clip counts as a video of its own.
-- **Long clips:** videos over 10 minutes stay off by default. On Windows, tick **Include videos longer than 10 minutes** to include them.
+- **Long clips:** videos over 10 minutes stay off by default. Turn on **Include videos longer than 10 minutes** to include them.
 - **Videos from WhatsApp:** when the names of the files show that some videos came from WhatsApp, for example `VID-20260101-WA0001.mp4`, the preview lists them under **Where they came from**. Take out the tick, and none of them is sent. The app remembers this for the next import, and you can set the tick again at any time. A video that somebody renamed cannot be recognised and is under **App not known**. On an iPhone, saved videos often get a new name.
 - **Videos left out:** the preview says how many videos the app leaves out, and why. On a Mac, "Google sent no details" means that a Takeout has no `.json` file for the video, so the app cannot know whether it was archived or in the trash. First check that you chose every part of the Takeout. If the file is still missing, copy the video to an ordinary folder and import that folder. The Windows app sends such a video without a date from Google. A video that cannot be read is damaged, or not all of it was downloaded.
-- **Other formats:** the album takes MOV, MP4 and M4V. Old videos are often AVI, 3GP, MKV, WMV or MPG. The preview says how many of them there are, and leaves them out. Meanwhile keep the original, make an MP4 copy with a video converter that you trust, put the copy into an ordinary folder and import that folder. The copy may lose its date; the album then asks for the day in **Videos to check**.
+- **Old family videos:** AVI, DIVX, 3GP, 3G2, WMV, ASF, MPG, MPEG, MTS, M2TS, DV, MKV and WEBM work too, and a very small video (from an early phone) always waits in **Videos to check**. Three things are different:
+  - **Length:** for most of these formats the app cannot read how long a video is. The preview then says "Length not known", how many there are and how large they are together. They go only when you include videos longer than 10 minutes.
+  - **Date:** many old files have no date inside. From an ordinary folder the app then sends the last change of the file. That is a guess, so the video waits in **Videos to check** with this day filled in, and an administrator keeps or changes it. With a date limit in the app, such videos stay out, and the preview counts them.
+  - **Album:** the album needs to be as new as the app. An older album takes only MOV, MP4 and M4V, and the preview counts the others.
+- **Formats that stay out:** VOB (the files of a DVD), FLV and OGV. The preview says how many there are. A DVD cuts its film into parts, so make one MP4 file from it with a video converter that you trust. Do the same for FLV and OGV, keep the original, put the copy into an ordinary folder and import that folder. The album then asks for the day. A video over 4 GB also stays out. On tape (DV) that is about 20 minutes, so cut it or make an MP4 copy.
 - **Preview and resume:** check the preview, then press **Start** (Mac) or **Send to album** (Windows). **Stop** pauses sending; **Resume** or **Resume import** continues one video at a time from where the album left off.
 
 ## 4. How long it takes, and how much space
@@ -86,6 +90,7 @@ Videos wait here for four reasons: the picture check flagged a moment (these com
 - **Say who is in it:** press the names on the card, one or more. This works even when the album found no face, for example for somebody seen from behind. A name marked "suggested name" is a guess of the album: press it to take it out. Nothing is saved until you press **Add to album**. You can correct such a name later, see below.
 - The card also says what the album knows: "Looking for faces, not ready yet", "No face found", or how many faces wait for a name. That line opens the faces of this video.
 - Press **Add to album** to place it in the album. When the picture check holds a video, the button is **Allow this video**. A private video asks you to tick a confirmation; a video without a date asks for a day.
+- **A date can be wrong.** When only the video file itself says when it was made, an administrator who opens the video in the album reads "Date from the file, may be wrong". A camera whose clock was never set (1 January 2000, for example) counts as having no date.
 - Press **Set aside** to keep it out of the album. Its files are deleted after 30 days.
 - For cleared videos that only lack names, **Add videos without names** adds up to 12 at a time without names, also without the suggested ones, and leaves out a card on which you chose a name (**Undo all** takes them back while the page stays open; after a reload, undo one step at a time). Held videos and copies of hidden videos are never included.
 - **Many videos without your family?** "No face found" and "Only people outside the family" show how many there are. Press **Look through them**, tick the videos you do not want, and press **Set aside those I ticked**. **Tick all on this page** helps with many. Look at the pictures first: somebody seen from behind or far away can be in them. You can undo the step for 30 days, the newest step first. After that the files are deleted from the album. The originals stay with the person who sent them.

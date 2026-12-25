@@ -59,6 +59,14 @@
   link.download=video?fileName(photo):'';
   link.title=text;link.setAttribute('aria-label',text);
  }
+ // Only an administrator can correct a date, so only an administrator reads that it is just the one in the file.
+ async function doubt(video,photo){
+  try{
+   const answer=await fetch(`/api/admin/videos/${String(photo.id).replace('upload-','')}/date`,{cache:'no-store'});
+   const date=answer.ok&&(await answer.json()).uncertain;
+   if(video===player&&date&&date===photo.date)find('.light-caption').textContent+=uk()?' · Дата з файлу, може бути неправильною':' · Date from the file, may be wrong';
+  }catch{}
+ }
  /* Shows a video in the viewer and answers true. For a photo it only clears the last video away. */
  function show(photo,name){
   stop();
@@ -68,6 +76,8 @@
   video.poster=photo.src;video.setAttribute('aria-label',[name,known(photo)?spoken(photo.seconds):''].filter(Boolean).join(', '));
   const shape=Number(photo.width)/Number(photo.height);
   if(shape>0&&Number.isFinite(shape))video.style.setProperty('--video-shape',shape.toFixed(4));
+  // A video of an old phone would be a blur on a whole screen.
+  if(photo.width>0)video.style.maxWidth=3*photo.width+'px';
   video.addEventListener('error',()=>{
    if(video!==player)return;
    stop();
@@ -80,6 +90,7 @@
   picture.hidden=true;picture.removeAttribute('src');status.textContent='';
   picture.after(video);
   player=video;
+  if(api.admin)doubt(video,photo);
   return true;
  }
  // The lower part of the player holds its time slider and buttons. Full screen, all of it is the player's.

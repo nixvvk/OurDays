@@ -57,6 +57,15 @@ class VideoTests(VideoAlbum):
             self.restart()
             self.assertTrue(asked.wait(10))
 
+    def test_the_album_names_only_the_old_formats_that_its_ffmpeg_reads(self):
+        with patch.object(videos.Videos, 'tools', staticmethod(lambda: {'state': 'ready', 'old': ['avi', '3gp']})):
+            self.assertEqual(self.ask('/api/import/info')[1]['video']['formats'], ['mov', 'mp4', 'm4v', 'avi', '3gp'])
+
+    def test_an_app_may_say_when_the_file_was_changed(self):
+        self.assertIs(self.ask('/api/import/info')[1]['video']['fileTime'], True)
+        video = self.start(fileTime='2005-07-01T18:30:00+03:00')[1]['video']
+        self.assertEqual(json.loads(self.row(video)['details']), {'fileTime': '2005-07-01T18:30:00+03:00'})
+
     def test_a_video_arrives_in_pieces(self):
         told = self.ask('/api/import/info')[1]
         self.assertEqual(told['contract'], 2)
@@ -115,7 +124,8 @@ class VideoTests(VideoAlbum):
     def test_the_details_of_a_video_are_checked(self):
         for wrong in ({'client': 'a b'}, {'client': None}, {'name': ' '}, {'size': 0}, {'size': True}, {'size': '5'}, {'sha256': 'A' * 64},
                       {'id': 'A'}, {'id': 5, 'rev': '2026-07-04T18:30:00Z'}, {'location': '95,0'}, {'taken': 'today'},
-                      {'seconds': -1}, {'seconds': '62'}, {'seconds': 10 ** 9}, {'title': 'Seaside'}):
+                      {'seconds': -1}, {'seconds': '62'}, {'seconds': 10 ** 9}, {'title': 'Seaside'},
+                      {'fileTime': '2005-07-01T18:30:00'}, {'fileTime': 'soon'}, {'fileTime': 7}):
             with self.subTest(wrong):
                 self.assertEqual(self.start(**wrong)[0], 400)
         self.assertEqual(self.ask(f'/api/import/batches/{self.batch}/videos', b'{"seconds": NaN}', {'Content-Type': 'application/json'})[0], 400)

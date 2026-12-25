@@ -15,12 +15,14 @@ const HeldVideos=(()=>{
  const box=()=>$('#held-videos');
  const clock=at=>{const s=Math.floor(at),two=n=>String(n).padStart(2,'0');return (s>=3600?Math.floor(s/3600)+':'+two(Math.floor(s/60)%60):Math.floor(s/60))+':'+two(s%60)};
  const reasons={private:'May be private',document:'Looks like a document',screenshot:'Looks like a screenshot',unavailable:'Could not be checked'};
+ const tiny=item=>item.why.includes('small');
  const why=item=>item.why.map(key=>reasons[key]||key).join(', ');
  function moments(video){
   // The check looks every two seconds, in a long video at 300 times (hosting/video_frames.py). Neighbours with the same
   // reason are one line, which opens at its first picture.
   const spans=[],step=Math.max(2,video.seconds/300)+.05;
   video.found.forEach((item,n)=>{
+   if(tiny(item))return;                 // the whole video, so the card says it
    const last=spans.at(-1),reason=why(item);
    if(last&&last.reason===reason&&item.at-last.to<=step)last.to=item.at;
    else spans.push({n,at:item.at,to:item.at,reason});
@@ -62,10 +64,10 @@ const HeldVideos=(()=>{
    <video controls playsinline preload="none" poster="${esc(video.preview)}" src="${esc(video.play)}"></video>
    <div class="admin-photo-body"><small>${esc(fmt(video.date))||'No capture date'} · ${clock(video.seconds)}</small>
    <small class="held-sender">${esc(senderLabel(video.sender))}</small>
-   ${video.likeHidden?'<strong class="paper-alert">Looks the same as a hidden video</strong>':''}${video.document?'<strong class="paper-alert">May show a document or a screen</strong>':''}${video.private?'<strong class="paper-alert">May be private</strong>':''}
+   ${video.likeHidden?'<strong class="paper-alert">Looks the same as a hidden video</strong>':''}${video.document?'<strong class="paper-alert">May show a document or a screen</strong>':''}${video.found.some(tiny)?'<strong class="paper-alert">The picture is very small, so the private check is less sure. Please watch the whole video.</strong>':''}${video.private&&!(video.found.some(tiny)&&!video.found.some(item=>/private|unavailable/.test(item.why)))?'<strong class="paper-alert">May be private</strong>':''}
    ${moments(video)}
    ${people(video)}
-   ${video.date?'':'<label>Day when it was made<input type="date" data-video-date></label>'}
+   ${video.date?'':`${video.guess?'<strong class="paper-alert">This day is a guess. Please check it.</strong>':''}<label>Day when it was made<input type="date" data-video-date value="${esc(String(video.guess||'').slice(0,10))}"></label>`}
    ${video.private?'<label class="held-video-check"><input type="checkbox" data-video-checked><span>I watched the video. The family may see all of it.</span></label>':''}
    <button type="button" class="admin-restore" data-video-allow>${held?'Allow this video':'Add to album'}</button><button type="button" class="admin-delete" data-video-dismiss>Set aside</button></div></article>`;
  }

@@ -57,6 +57,7 @@ test('a video waits for the person, and leaving it ends its transfer',()=>{
  assert.deepEqual(player.calls,[]);
  assert.equal(player.attributes['aria-label'],'Seaside, 1 minute 5 seconds');
  assert.equal(player.style['--video-shape'],'0.5625');
+ assert.equal(player.style.maxWidth,3*film.width+'px','a small video stays small');
  assert.equal(picture.hidden,true);
  player.focus();
  assert.equal(V.show(photo,'Seaside'),false);
@@ -115,6 +116,19 @@ test('the viewer of the page walks through photos and videos in both languages',
   assert.match(app,/onkeydown=e=>\{if\(AlbumVideo\.owns\(e\)\)return;/);
   assert.match(app,/touches\.length===1&&!AlbumVideo\.owns\(e\)/);
  }
+});
+test('an administrator reads when the date is only the one in the file',async()=>{
+ for(const [lang,words] of [['en',' · Date from the file, may be wrong'],['uk',' · Дата з файлу, може бути неправильною']])for(const [admin,said,expected] of [[true,film.date,words],[true,'2020-01-01T00:00:00',''],[true,'',''],[false,film.date,'']]){
+  const {ctx,nodes,V}=viewer(lang),asked=[];
+  ctx.fetch=async url=>{asked.push(url);return {ok:true,json:async()=>({uncertain:said})}};
+  V.admin=admin;V.show(film,'Seaside');nodes['.light-caption'].textContent='1 / 1';
+  await new Promise(setImmediate);
+  assert.equal(nodes['.light-caption'].textContent,'1 / 1'+expected);
+  assert.deepEqual(asked,admin?['/api/admin/videos/v/date']:[]);
+ }
+ const {ctx,nodes,V}=viewer();ctx.fetch=async()=>({ok:true,json:async()=>({uncertain:film.date})});V.admin=true;
+ V.show(film,'Seaside');V.show(photo,'Seaside');nodes['.light-caption'].textContent='2 / 2';await new Promise(setImmediate);
+ assert.equal(nodes['.light-caption'].textContent,'2 / 2','the next photo is open already');
 });
 test('the site build knows every script and style of the album page',()=>{
  const build=fs.readFileSync('refresh_static_frontend.py','utf8');
