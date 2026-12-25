@@ -271,6 +271,9 @@ for(const lang of ['en','uk']){
   assert.match(node('#care-totals').textContent,/120/);
   assert.equal(node('#care-unreadable').hidden,false);
   assert.match(node('#unreadable-list').innerHTML,/IMG_1\.HEIC/);
+  // Date is localized (not raw YYYY-MM-DD).
+  assert.doesNotMatch(node('#unreadable-list').innerHTML,/2026-07-14/);
+  assert.match(node('#unreadable-list').innerHTML,/2026/);
   assert.equal(node('#care-notices').hidden,false);
   assert.match(node('#care-notices').innerHTML,uk?/Резервна копія на тому ж диску/:/Backup is on the same disk/);
   // HTTPS is 'done', so no secure-connection notice appears on Overview.
@@ -278,8 +281,29 @@ for(const lang of ['en','uk']){
   releaseInbox();
   await run;
   assert.equal(node('#care-calm').hidden,true);
-  // Click "I keep another copy" -> same-disk reminder disappears, but failed/old backups STILL show!
+  // No flicker on periodic reload: existing files & notices stay visible while new requests are still pending!
+  let releaseReload;
+  const reloadGate=new Promise(r=>{releaseReload=r});
+  const origFetch=ctx.fetch;
+  ctx.fetch=async(url,opts)=>{
+   if(!opts?.body&&(url==='/api/admin/unreadable'||url==='/api/admin/backup')){await reloadGate}
+   return origFetch(url,opts);
+  };
+  const reloadRun=vm.runInContext('navigation++;overview(navigation);',ctx);
+  await new Promise(r=>setImmediate(r));
+  assert.equal(node('#care-unreadable').hidden,false);
+  assert.equal(node('#care-notices').hidden,false);
+  assert.match(node('#unreadable-list').innerHTML,/IMG_1\.HEIC/);
+  releaseReload();
+  await reloadRun;
+  ctx.fetch=origFetch;
+  // Backup problems: no backup yet + sameDisk + failed/stalled/old; "I keep another copy" stops none and sameDisk only.
   const ov=ctx.window.AdminOverview;
+  const noBk=ov.backupProblem({folder:'',running:false});
+  assert.equal(noBk?.kind,'none');
+  assert.match(noBk?.title||'',uk?/Резервної копії ще немає/:/There is no backup yet/);
+  assert.match(noBk?.action||'',uk?/Вибрати теку/:/Choose a folder/);
+  assert.equal(ov.backupProblem({folder:'',running:false,otherCopy:true}),null);
   assert.ok(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,last:{ok:false,at:new Date().toISOString(),error:'fail'}}));
   assert.ok(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,stalled:true,startedAt:new Date().toISOString()}));
   assert.ok(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,last:{ok:true,at:'2020-01-01T00:00:00Z'}}));
@@ -293,5 +317,35 @@ for(const lang of ['en','uk']){
   assert.equal(node('#care-calm').hidden,false);
   assert.equal(node('#backup-other-copy').hidden,false);
   assert.deepEqual(sent,[['/api/admin/unreadable/done',{all:true}],['/api/admin/backup/other-copy',{accepted:true}]]);
+  // A failed request must NEVER look like "Everything is up to date" — shows error line instead.
+  ctx.fetch=async url=>{
+   if(url==='/api/admin/inbox'||url==='/api/admin/backup')return {ok:false,status:500,json:async()=>({error:'boom'})};
+   if(url==='/api/admin/unreadable')return {ok:true,status:200,json:async()=>({items:[],total:0})};
+   if(url==='/api/admin/ready')return {ok:true,status:200,json:async()=>({points:[{id:'secure',state:'done'}]})};
+   if(url==='/api/library')return {ok:true,status:200,json:async()=>({totalPhotos:120,totalEvents:10})};
+   return {ok:true,status:200,json:async()=>({})};
+  };
+  await vm.runInContext('navigation++;overview(navigation);',ctx);
+  assert.equal(node('#care-calm').hidden,true);
+  const failMsg=uk?/Не вдалося перевірити\. Оновіть сторінку, щоб спробувати ще раз\./:/Could not check this\. Refresh to try again\./;
+  assert.equal(node('#care-tasks').hidden,false);
+  assert.match(node('#care-tasks').children.map(c=>c.innerHTML).join(''),failMsg);
+  assert.equal(node('#care-notices').hidden,false);
+  assert.match(node('#care-notices').innerHTML,failMsg);
+  // No backup configured on live Overview shows "There is no backup yet" + "Choose a folder" + "I keep another copy" (never calm).
+  ctx.fetch=async url=>{
+   if(url==='/api/admin/backup')return {ok:true,status:200,json:async()=>({folder:'',running:false})};
+   if(url==='/api/admin/inbox')return {ok:true,status:200,json:async()=>({review:0,held:{copy:0,frame:0,unsure:0},total:0})};
+   if(url==='/api/admin/unreadable')return {ok:true,status:200,json:async()=>({items:[],total:0})};
+   if(url==='/api/admin/ready')return {ok:true,status:200,json:async()=>({points:[{id:'secure',state:'done'}]})};
+   if(url==='/api/library')return {ok:true,status:200,json:async()=>({totalPhotos:120,totalEvents:10})};
+   return {ok:true,status:200,json:async()=>({})};
+  };
+  await vm.runInContext('navigation++;overview(navigation);',ctx);
+  assert.equal(node('#care-calm').hidden,true);
+  assert.equal(node('#care-notices').hidden,false);
+  assert.match(node('#care-notices').innerHTML,uk?/Резервної копії ще немає/:/There is no backup yet/);
+  assert.match(node('#care-notices').innerHTML,uk?/Вибрати теку/:/Choose a folder/);
+  assert.match(node('#care-notices').innerHTML,/data-backup-other-copy/);
  });
 }

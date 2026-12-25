@@ -3,16 +3,33 @@
 // Loaded before admin.js, whose $, api, esc, Locale, careLink, backupFailure, stalledBackup, drillFailed, missingVideos, readyInfo, toast and navigation it uses once running.
 const AdminOverview=(()=>{
  const OLD_BACKUP_MS=7*86400*1000;
- let state={library:null,inbox:null,unreadable:null,backup:null,ready:null,training:null,loaded:{}};
+ const CHECK_FAILED='Не вдалося перевірити. Оновіть сторінку, щоб спробувати ще раз.';
+ let opened=false;
+ let state={library:null,inbox:null,unreadable:null,backup:null,ready:null,training:null,loaded:{},failed:{},version:0};
+
+ function clear(){
+  opened=false;
+  state={library:null,inbox:null,unreadable:null,backup:null,ready:null,training:null,loaded:{},failed:{},version:0};
+ }
 
  function reset(version){
-  state={library:null,inbox:null,unreadable:null,backup:null,ready:null,training:null,loaded:{},version};
-  const totals=$('#care-totals');
-  if(totals&&!totals.textContent)totals.textContent='Перевіряємо…';
-  const un=$('#care-unreadable');if(un)un.hidden=true;
-  const nt=$('#care-notices');if(nt)nt.hidden=true;
-  const calm=$('#care-calm');if(calm)calm.hidden=true;
-  const ready=$('#care-ready');if(ready)ready.hidden=true;
+  state.version=version;
+  if(!opened){
+   opened=true;
+   state={library:null,inbox:null,unreadable:null,backup:null,ready:null,training:null,loaded:{},failed:{},version};
+   const totals=$('#care-totals');
+   if(totals&&!totals.textContent)totals.textContent='Перевіряємо…';
+   const un=$('#care-unreadable');if(un)un.hidden=true;
+   const nt=$('#care-notices');if(nt)nt.hidden=true;
+   const calm=$('#care-calm');if(calm)calm.hidden=true;
+   const ready=$('#care-ready');if(ready)ready.hidden=true;
+  }
+ }
+
+ function formatDay(day){
+  if(!day)return '';
+  const d=new Date(String(day).slice(0,10)+'T12:00:00');
+  return Number.isFinite(d.getTime())?d.toLocaleDateString(Locale.locale,{day:'numeric',month:'short',year:'numeric'}):String(day);
  }
 
  function decisions(inbox,library){
@@ -27,7 +44,11 @@ const AdminOverview=(()=>{
  }
 
  function backupProblem(copy){
-  if(!copy||!copy.folder)return null;
+  if(!copy)return null;
+  if(!copy.folder){
+   if(copy.otherCopy)return null;
+   return {kind:'none',title:'Резервної копії ще немає',text:'Якщо цей комп’ютер або диск вийде з ладу, фото й зміни в альбомі можуть зникнути. Виберіть теку на іншому диску або повідомте, що зберігаєте іншу копію окремо.',action:'Вибрати теку'};
+  }
   if(copy.stalled)return {kind:'stalled',title:'Копіювання зупинилося',text:stalledBackup(copy)};
   if(copy.running)return null;
   if(copy.last&&copy.last.ok===false)return {kind:'failed',title:'Не вдалося створити копію',text:backupFailure(copy.last)};
@@ -65,10 +86,20 @@ const AdminOverview=(()=>{
    if(opt)opt.hidden=true;
    return;
   }
-  const items=decisions(inbox,lib);
   if(feature)feature.hidden=true;
   if(opt)opt.hidden=true;
   list.replaceChildren();
+  if(state.failed.inbox){
+   const row=document.createElement('div');
+   row.className='ov-row ov-failed';
+   row.innerHTML=`<div class="ov-row-text"><small>${esc(CHECK_FAILED)}</small></div>`;
+   list.append(row);
+   list.hidden=false;
+   if(head)head.hidden=false;
+   syncCalm();
+   return;
+  }
+  const items=decisions(inbox,lib);
   const n=v=>v.toLocaleString(Locale.locale);
   for(const item of items){
    const row=document.createElement('div');
@@ -83,13 +114,22 @@ const AdminOverview=(()=>{
  }
 
  function drawUnreadable(){
-  const box=$('#care-unreadable'),list=$('#unreadable-list'),count=$('#unreadable-count');
+  const box=$('#care-unreadable'),list=$('#unreadable-list'),count=$('#unreadable-count'),allBtn=$('#unreadable-done-all');
   if(!box||!list)return;
+  if(state.failed.unreadable){
+   if(count)count.hidden=true;
+   if(allBtn)allBtn.hidden=true;
+   list.innerHTML=`<div class="ov-row ov-failed"><div class="ov-row-text"><small>${esc(CHECK_FAILED)}</small></div></div>`;
+   box.hidden=false;
+   syncCalm();
+   return;
+  }
   const items=Array.isArray(state.unreadable?.items)?state.unreadable.items:[];
   if(!items.length){box.hidden=true;list.replaceChildren();syncCalm();return}
-  if(count)count.textContent=items.length.toLocaleString(Locale.locale);
+  if(count){count.hidden=false;count.textContent=items.length.toLocaleString(Locale.locale)}
+  if(allBtn)allBtn.hidden=false;
   list.innerHTML=items.map(item=>{
-   const day=item.day?` <span class="err-meta">· ${esc(item.day)}</span>`:'';
+   const day=item.day?` <span class="err-meta">· ${esc(formatDay(item.day))}</span>`:'';
    return `<div class="ov-row" data-unreadable-kind="${esc(item.kind)}" data-unreadable-id="${esc(item.id)}"><div class="ov-row-text"><strong>${esc(item.name)}${day}</strong><div class="err-reason">${esc(Locale.error(item.reason))}</div><small>${esc(Locale.error(item.advice))}</small></div><button type="button" class="ov-btn" data-unreadable-done>Готово</button></div>`;
   }).join('');
   box.hidden=false;
@@ -100,14 +140,23 @@ const AdminOverview=(()=>{
   const box=$('#care-notices');
   if(!box)return;
   const cards=[];
-  const bk=backupProblem(state.backup);
-  if(bk){
-   const extra=bk.kind==='sameDisk'?'<button type="button" class="ov-btn" data-backup-other-copy="1">Маю іншу копію</button>':'';
-   cards.push(`<div class="ov-alert" data-notice="${esc(bk.kind)}"><strong>${esc(bk.title)}</strong><p>${esc(bk.text)}</p><div class="ov-alert-btns"><a class="ov-btn primary-sm" href="#admin-backup">Відкрити «Резервна копія»</a>${extra}</div></div>`);
+  if(state.failed.backup){
+   cards.push(`<div class="ov-alert ov-failed" data-notice="backup-error"><strong>Резервна копія</strong><p>${esc(CHECK_FAILED)}</p></div>`);
+  }else{
+   const bk=backupProblem(state.backup);
+   if(bk){
+    const extra=(bk.kind==='sameDisk'||bk.kind==='none')?'<button type="button" class="ov-btn" data-backup-other-copy="1">Маю іншу копію</button>':'';
+    const action=bk.action||'Відкрити «Резервна копія»';
+    cards.push(`<div class="ov-alert" data-notice="${esc(bk.kind)}"><strong>${esc(bk.title)}</strong><p>${esc(bk.text)}</p><div class="ov-alert-btns"><a class="ov-btn primary-sm" href="#admin-backup">${esc(action)}</a>${extra}</div></div>`);
+   }
   }
-  const sec=secureProblem(state.ready);
-  if(sec){
-   cards.push(`<div class="ov-alert" data-notice="secure"><strong>${esc(sec.title)}</strong><p>${esc(sec.text)}</p><div class="ov-alert-btns"><a class="ov-btn" href="${esc(sec.href)}" target="_blank" rel="noopener noreferrer">${esc(sec.action)}</a></div></div>`);
+  if(state.failed.ready){
+   cards.push(`<div class="ov-alert ov-failed" data-notice="ready-error"><strong>Захищене з’єднання</strong><p>${esc(CHECK_FAILED)}</p></div>`);
+  }else{
+   const sec=secureProblem(state.ready);
+   if(sec){
+    cards.push(`<div class="ov-alert" data-notice="secure"><strong>${esc(sec.title)}</strong><p>${esc(sec.text)}</p><div class="ov-alert-btns"><a class="ov-btn" href="${esc(sec.href)}" target="_blank" rel="noopener noreferrer">${esc(sec.action)}</a></div></div>`);
+   }
   }
   box.innerHTML=cards.join('');
   box.hidden=!cards.length;
@@ -118,7 +167,9 @@ const AdminOverview=(()=>{
   const calm=$('#care-calm');
   if(!calm)return;
   if(state.library?.totalPhotos===0){calm.hidden=true;return}
-  if(!state.loaded.library||!state.loaded.inbox||!state.loaded.unreadable||!state.loaded.backup||!state.loaded.ready){calm.hidden=true;return}
+  for(const k of ['library','inbox','unreadable','backup','ready']){
+   if(!state.loaded[k]||state.failed[k]){calm.hidden=true;return}
+  }
   const hasDecisions=decisions(state.inbox,state.library).length>0;
   const hasUnreadable=(state.unreadable?.items?.length||0)>0;
   const hasNotice=!!backupProblem(state.backup)||!!secureProblem(state.ready);
@@ -135,6 +186,7 @@ const AdminOverview=(()=>{
   if(button)button.disabled=true;
   try{
    state.unreadable=await api('/api/admin/unreadable/done',payload);
+   state.loaded.unreadable=true;state.failed.unreadable=false;
    drawUnreadable();
    if(state.training?.jobs){state.training.jobs.fileErrors=state.unreadable.total;if(typeof drawTrainingSummary==='function')drawTrainingSummary(state.training)}
    if(typeof loadImports==='function')loadImports();
@@ -148,11 +200,11 @@ const AdminOverview=(()=>{
   if(button)button.disabled=true;
   try{
    const next=await api('/api/admin/backup/other-copy',{accepted});
-   state.backup=next;
+   state.backup=next;state.loaded.backup=true;state.failed.backup=false;
    if(typeof backup!=='undefined')backup=next;
    drawNotices();
    drawBackupOtherCopy(next);
-   if(typeof toast==='function')toast(accepted?'Нагадування про диск вимкнено':'Нагадування про диск увімкнено');
+   if(typeof toast==='function')toast(accepted?'Нагадування про резервну копію вимкнено':'Нагадування про резервну копію увімкнено');
   }catch(err){
    if(button)button.disabled=false;
    if(typeof toast==='function')toast(err.message);
@@ -188,8 +240,11 @@ const AdminOverview=(()=>{
 
  function update(part,value,version){
   if(version!==state.version)return;
-  state[part]=value;
-  state.loaded[part]=true;
+  if(value===null||value===undefined){
+   state[part]=null;state.loaded[part]=false;state.failed[part]=true;
+  }else{
+   state[part]=value;state.loaded[part]=true;state.failed[part]=false;
+  }
   if(part==='library'||part==='inbox')drawDecisions();
   if(part==='unreadable')drawUnreadable();
   if(part==='backup'||part==='ready')drawNotices();
@@ -213,10 +268,10 @@ const AdminOverview=(()=>{
    hooks.onInbox(inbox);
    update('inbox',inbox,version);redraw();
   });
-  const pUn=optional('/api/admin/unreadable').then(u=>{if(hooks.current())update('unreadable',u,version)});
+  const pUn=optional('/api/admin/unreadable').then(u=>{if(hooks.current())update('unreadable',u&&Array.isArray(u.items)?u:null,version)});
   const pSer=optional(hooks.seriesPath).then(g=>{if(!hooks.current())return;groups=g?.available===false||(g?.available===true&&Number.isInteger(g.open))?g:null;redraw()});
   const pBk=optional('/api/admin/backup').then(c=>{if(!hooks.current())return;copy=typeof c?.running==='boolean'?c:null;update('backup',copy,version);redraw()});
-  const pRd=optional('/api/admin/ready').then(r=>{if(hooks.current())update('ready',r,version)});
+  const pRd=optional('/api/admin/ready').then(r=>{if(hooks.current())update('ready',r&&Array.isArray(r.points)?r:null,version)});
   const pTr=optional('/api/admin/training').then(async raw=>{
    if(!hooks.current())return;
    const tr=raw?await hooks.onTraining(raw):null;
@@ -226,6 +281,6 @@ const AdminOverview=(()=>{
   if(hooks.current())hooks.onDone(library,inbox,groups,copy);
  }
 
- return {reset,bind,update,load,decisions,backupProblem,secureProblem,drawBackupOtherCopy};
+ return {clear,reset,bind,update,load,decisions,backupProblem,secureProblem,drawBackupOtherCopy,formatDay};
 })();
 window.AdminOverview=AdminOverview;

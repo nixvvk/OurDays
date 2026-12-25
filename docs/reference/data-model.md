@@ -410,7 +410,7 @@ The `settings` table. Values are JSON text.
 | `backup.home` | `true` when the backup shared the database volume at setup. Prevents fallback to that volume after a disconnect | admin page | Yes |
 | `backup.shared` | Last comparison with the database, uploads and site volumes. Absent on older installations until the next run or save | `Backup` | Yes |
 | `backup.last` | the record of the last run: `at`, `ok`, `files`, `bytes`, `copied`, `removed`, `heldRemovals`, `databases`, `error`, `seconds`, `lastSuccess` and the private `drillProof` digest on success | `Backup` | Yes |
-| `backup.otherCopy` | `true` when an administrator acknowledged keeping another backup copy outside this disk; hides only the same-disk reminder on Overview and can be turned back on in Settings → Backup | `hosting/unreadable_files.py` | Yes |
+| `backup.otherCopy` | `true` when an administrator acknowledged keeping another backup copy outside this disk; hides the no-backup and same-disk reminders on Overview and can be turned back on in Settings → Backup | `hosting/unreadable_files.py` | Yes |
 | `unreadable.done` | JSON map of unreadable upload/video entries marked Done by an administrator; shared by all administrators and never deletes upload rows or files | `hosting/unreadable_files.py` | Grows as files are marked Done |
 
 A key that the service does not list in `SETTING_KEYS` cannot be set through `Store.set_setting` (`site.title`, `site.caption`, `site.uploadNote`, `site.oldPhotosTitle`, `site.festive`, `site.design`, `members` only). The other keys are written by dedicated admin routes, commands or the service itself.
