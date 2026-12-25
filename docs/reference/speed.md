@@ -1,10 +1,10 @@
 ---
 title: Speed measurements
-summary: Measured timings for a home album at 1,000, 10,000 and 50,000 made-up photos, compared against the 10,000-photo target limits, the time and memory that a video needs, and the update of an album with 20,000 photos.
+summary: Measured timings for a home album at 1,000, 10,000 and 50,000 made-up photos, compared against the 10,000-photo target limits, the time and memory that a video needs, updating an album with 20,000 photos, and looking for the family in photos without names (`POST /api/import/look`) on 1 and 2 cores.
 type: reference
 audience: [developer, agent]
-sources: [scripts/measure-speed.py, scripts/check-videos.py, album/home_album.py, album/hosting/uploads.py, album/hosting/people_worker.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/shared_edits.py]
-verified: 68b8a48
+sources: [scripts/measure-speed.py, scripts/check-videos.py, album/home_album.py, album/hosting/uploads.py, album/hosting/people_worker.py, album/hosting/import_look.py, album/hosting/people_look.py, album/recognition/look.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/shared_edits.py]
+verified: 096af35d
 ---
 
 # Speed measurements
@@ -180,6 +180,38 @@ The 600 videos did not change these times, and each of their lists took 0.05s. S
 - **It needs the space of the whole album once more,** 3.9 GB here, because the album of Preview 5 is only set aside.
 - **Then the album checks all photos again in the background,** because the results of the readers are not in a backup. The photos stay visible meanwhile. The text check did about 290 photos a minute, so it needs about an hour for this album. The privacy check and the faces come after it and were not measured. The album used 1.0 GB, and the slowest answer took 0.4s.
 
+## Looking for the family in photos without names
+
+Measured on 25 December 2026 against the code at `096af35d` (`POST /api/import/look` over the album's encrypted apps port), using invented photos only:
+
+- **Album:** 10,000 made-up photos (400 events across 2016–2025) with 14 confirmed occasions each for two made-up family members and the real YuNet and SFace models.
+- **Small copies:** 1,000 invented `1600x1200` JPEGs (~435 KB each, half with one drawn face and half with two drawn faces), sent in 125 requests of 8 copies each (`people_look.PICTURES = 8`).
+- **Environments:** a Linux container (`arm64`, 2 GB memory) on the Mac named above limited to **1 processor core** (`--cpus=1`) and to **2 processor cores** (`--cpus=2`), plus the same run on the Mac's slower cores (`taskpolicy -b`, as in [On a slow computer](#on-a-slow-computer)).
+
+| Environment | 1,000 copies (125 POSTs × 8) | Per copy | Copies / min | Per POST (median / max) | 20,000 copies (estimated) | Peak memory (total / child) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Linux container, 1 core, 2 GB | 145.9s | 146 ms | 411 | 1.13s / 2.08s | ~49 min (0.81 h) | 519 MB RSS (497 MB cgroup) / 261 MB |
+| Linux container, 2 cores, 2 GB | 136.4s | 136 ms | 440 | 1.09s / 1.96s | ~46 min (0.76 h) | 518 MB RSS (496 MB cgroup) / 261 MB |
+| macOS slower cores (`taskpolicy -b`) | 355.7s | 356 ms | 169 | 2.86s / 5.03s | ~119 min (2.0 h) | 683 MB RSS / 298 MB |
+
+**Why 1 core and 2 cores take nearly the same time.** `recognition/read.py` (`load_model`) caps OpenCV to one thread (`cv.setNumThreads(1)`), and `recognition/look.py` lowers the child's priority (`os.nice(10)`). On a 2-core server the second core stays free for the album while the reader uses one core. Starting the child process and loading the models takes about 184–188 ms per 8-copy request in Linux (465 ms on macOS slower cores), or roughly 16% of each request; the remaining ~84% is decoding and inference (~94 ms per copy in Linux, ~236 ms on slower cores). In isolation on 2 Linux cores, allowing OpenCV 2 threads (`cv.setNumThreads(2)`) ran extraction 1.8× faster (43.5 ms vs 78.3 ms per single-face copy), at the cost of sharing both cores with the album.
+
+**What 20,000 photos would take.** For 20,000 small copies, expect roughly **46 to 49 minutes** on a fast 1–2 core processor, about **2 hours** on the slower cores, and roughly **6 to 8 hours** on an older low-clock home server three to four times slower than those slower cores. In practice two rules shape the wall time: on a Mac, Apple Vision skips photos with no face before sending anything, so 20,000 library photos send fewer than 20,000 copies; and the daily limit of 10,000 copies per computer in 24 hours (`import_look.DAY`) spreads 20,000 copies across at least two days. Each 8-copy request stayed far below both the server deadline (191 s for 8 copies in `people_look.ask`) and the Mac app's 300 s request timeout.
+
+**Album pages while looking.** Four album routes were requested continuously throughout each 1,000-copy run against the 10,000-photo album (over 6,400 requests in all, zero errors, and **zero answers over 1 second**):
+
+| Environment | `/` (median / max) | `/api/library` (median / max) | `/api/library/year/2025` (median / max) | `/api/on-this-day` (median / max) |
+| --- | --- | --- | --- | --- |
+| Linux container, 1 core | 0.7 ms / 30 ms | 2.1 ms / 87 ms | 2.1 ms / 55 ms | 9.1 ms / 70 ms |
+| Linux container, 2 cores | 0.7 ms / 3 ms | 2.0 ms / 56 ms | 2.0 ms / 43 ms | 8.8 ms / 58 ms |
+| macOS slower cores (`taskpolicy -b`) | 2.5 ms / 29 ms | 8.5 ms / 917 ms | 8.5 ms / 168 ms | 38.9 ms / 568 ms |
+
+**Stopping and continuing:**
+
+- **New photos arrive mid-request:** when `uploads.videos.photos_wait()` became true 0.20 s into a `POST /api/import/look`, the album killed the child process, returned `503` (`code: "busy"`, `Retry-After: 10`) in **0.28–0.31 s** in Linux (0.63 s on slower cores), refunded all 8 copies to the daily limit, and answered the next request normally (`200`).
+- **Client disconnects mid-request:** when the client closed its socket 0.20 s into a request, the in-flight 8-copy child finished and freed `Looks.turn` (~1.1 s in Linux, ~2.9 s on slower cores), after which the next request succeeded (`200`). Because the Mac app appends each answered batch to its local look list immediately (`FamilyLook`), stopping at any time resumes on the next import without re-asking answered photos.
+- **Note on idle video checks:** in an album with no videos, `video_people.read_next` runs every second and takes `uploads.model_slot` briefly while checking the empty video tables; roughly once per 100–200 requests a `POST /api/import/look` can collide with that check and get a brief `503 busy` before retrying.
+
 ## Comparison with 10,000-photo target limits
 
 | Operation | Proposed 10,000-photo limit | Measured at 10,000, without the text check | Result |
@@ -197,7 +229,7 @@ The 600 videos did not change these times, and each of their lists took 0.05s. S
 
 ## Limits of this measurement
 
-- Measured on a fast Mac on loopback, not on a slower home server or over Wi-Fi. A small home server takes longer. For videos see [On a slow computer](#on-a-slow-computer); a real small computer is still not measured. The [update of a large album](#updating-a-large-album) ran with 2 processors and 4 GB of memory, but on the same fast processor.
+- Measured on a fast Mac on loopback, not on a slower home server or over Wi-Fi. A small home server takes longer. For videos see [On a slow computer](#on-a-slow-computer); a real small computer is still not measured. The [update of a large album](#updating-a-large-album) ran with 2 processors and 4 GB of memory, and the [photos-without-names search](#looking-for-the-family-in-photos-without-names) ran with 1 and 2 processors and 2 GB of memory, all on the same fast processor (plus `taskpolicy -b` slower cores).
 - TV timings cover server responses and preview image transfer, not JavaScript parsing or image decoding inside a television browser.
 - The admin inbox had zero pending held items during the run.
 
