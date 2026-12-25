@@ -4,7 +4,7 @@ summary: Step-by-step family guide to the album in a container, from the first s
 type: flow
 audience: [family, admin, agent]
 sources: [Dockerfile, compose.yaml, compose.linux.yaml, album/container.py, docs/reference/commands.md, docs/flows/backup-and-restore.md]
-verified: 75fd348
+verified: 8aacec4d
 ---
 
 # Our Days in Docker
@@ -75,7 +75,7 @@ From now on, use the home address on this computer too, for example `http://192.
 
 **On Windows use Docker Desktop.** Docker installed inside WSL without Docker Desktop is not supported: it usually has an address of its own, so it cannot use the home address of the PC.
 
-**Encrypted connections:** `OURDAYS_HTTPS=1` in `.env` turns HTTPS on. Each device then has to trust the album's own certificate, and the album keeps HTTPS for good. Read [Built-in HTTPS](../../album/SETUP.md#built-in-https) first. Without HTTPS, somebody on your Wi-Fi could read a password.
+**Encrypted connections and connected computers:** `OURDAYS_HTTPS=1` in `.env` turns HTTPS on. Each device then has to trust the album's own certificate, and the album keeps HTTPS for good. Read [Built-in HTTPS](../../album/SETUP.md#built-in-https) first. Without HTTPS, somebody on your Wi-Fi could read a password. When an album runs without HTTPS, connected Mac and Windows import apps use a second encrypted port (`8780/tcp` by default, set with `OURDAYS_APPS_PORT` and already published in `compose.yaml`); on a Linux computer with a firewall, allow `8780/tcp` from your home network alongside `8770/tcp`. See [Connect a computer](connect-a-computer.md).
 
 All settings are in [commands](../reference/commands.md#docker-on-the-home-network).
 
@@ -156,7 +156,8 @@ Commands that clean up Docker, such as `docker volume prune -a` or "Clean / Purg
 |---|---|
 | "bind source path does not exist" | The backup folder is missing. Make it (`mkdir backup`), or correct `OURDAYS_BACKUP` in `.env`. |
 | The page says "still preparing" for more than half an hour | `docker compose logs album` shows why. After a failed download the album tries again by itself. |
-| "port is already allocated" or "address already in use" | Another program uses 8770. Write `OURDAYS_PORT=8771` into `.env` and start again. |
+| "port is already allocated" or "address already in use" | Another program uses 8770 or 8780. Write `OURDAYS_PORT=8771` (for the album) or `OURDAYS_APPS_PORT=8790` (for connected import apps) into `.env` and start again. |
+| "Docker does not open the port for the apps" | Your `compose.yaml` is missing the `OURDAYS_APPS_PORT` port line (8780). Update `compose.yaml` from the current release and run `docker compose up -d`. |
 | `http://localhost:8770` does not open any more | After [step 2](#2-open-it-on-the-other-devices) the album answers only at its home address. Use that one on this computer too. |
 | A phone cannot open the album | Check `OURDAYS_HOME_ADDRESS`, that the phone is in the same Wi-Fi and not in the guest network, and the firewall of the computer. |
 | "cannot assign requested address" | The computer has another address now. Correct `.env`. |
@@ -169,4 +170,4 @@ Our Days is MIT-licensed; the Docker image also contains Debian, Python, FFmpeg 
 
 When ready-made images are published on GitHub Container Registry (`ghcr.io/nixvvk/ourdays:<version>`), each tag has a matching companion source image at `ghcr.io/nixvvk/ourdays:<version>-source` containing the exact matching source code and licence notices. Keep each `<version>-source` image available for as long as the matching runtime image can be downloaded, and for three years after the runtime image is retired.
 
-Related: [commands](../reference/commands.md#albumcontainerpy-dockerfile-and-composeyaml), [set up without Docker](../../album/SETUP.md), [backup and restore](../flows/backup-and-restore.md), [first import](../flows/import.md).
+Related: [commands](../reference/commands.md#albumcontainerpy-dockerfile-and-composeyaml), [set up without Docker](../../album/SETUP.md), [backup and restore](../flows/backup-and-restore.md), [first import](../flows/import.md), [connect a computer](connect-a-computer.md).

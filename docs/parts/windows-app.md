@@ -167,7 +167,7 @@ Address rules (`AlbumClient.Origin`): `https` with any host, or `http` only for 
 
 ### Connect with a code (hidden)
 
-This PC can be connected to an album with the 12 digits of an administrator, by the same contract as the Mac app ([people of the album](../plans/preview-6-people-contract.md)). The People step shows the field only when the album says `people: 1`. No released album does so yet.
+This PC can be connected to an album with the 12 digits of an administrator, by the same contract as the Mac app ([Connect a computer](../guides/connect-a-computer.md), [people of the album](../plans/preview-6-people-contract.md)). The People step shows the link "I have a code from the album" whenever the album advertises `people: 1`.
 
 - The app looks at the certificate of the album's encrypted port, proves that it knows the code, and keeps the key only after the album has proved the same.
 - From then on everything except `GET /api/import/info` goes over the encrypted port, and only to that certificate. The app never goes back to plain HTTP by itself.
