@@ -20,10 +20,11 @@ import time
 import uuid
 
 try:
-    from . import error_log, ffmpeg_tools, ranges, video_backup, video_copies, video_frames, video_places, video_review, video_twins
+    from . import error_log, ffmpeg_tools, processing, ranges, video_backup, video_copies, video_frames, video_places, video_review, video_twins
 except ImportError:
     import error_log
     import ffmpeg_tools
+    import processing
     import ranges
     import video_backup
     import video_copies
@@ -662,8 +663,19 @@ class Videos:
         try:
             shutil.rmtree(work, ignore_errors=True)
             work.mkdir(parents=True)
-            made = video_copies.make(tools, self.path(ident), lambda label: work / f'done-{label}' if lost else self.target(ident, label),
-                                     work, {**details, 'old': Path(row['name']).suffix.lower() in ('.3gp', '.3g2')}, dict(hint) if hint else None, self.uploads.stop)
+            held_slot = False
+            if processing.low_memory():
+                while not self.uploads.model_slot.acquire(timeout=1):
+                    if self.uploads.stop.is_set():
+                        raise video_copies.Stopped
+                held_slot = True
+                processing.release_screening(self.uploads)
+            try:
+                made = video_copies.make(tools, self.path(ident), lambda label: work / f'done-{label}' if lost else self.target(ident, label),
+                                         work, {**details, 'old': Path(row['name']).suffix.lower() in ('.3gp', '.3g2')}, dict(hint) if hint else None, self.uploads.stop)
+            finally:
+                if held_slot:
+                    self.uploads.model_slot.release()
             if lost:
                 video_backup.bring_back(self, row, made, work)
                 self.postponed.pop(ident, None)

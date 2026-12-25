@@ -1221,7 +1221,7 @@ class UploadStore:
     with closing(connect()) as db:
      poll=getattr(self.processing_handlers.get('faces'),'poll',None)
      if self.index_ready and poll:poll(db)
-     more=self.index_ready and processing.work(db,self.processing_handlers,self.processing_commit,admission=self.available,model_slot=self.model_slot,rates=self.processing_rates)
+     more=self.index_ready and processing.work(db,self.processing_handlers,self.processing_commit,admission=self.available,model_slot=self.model_slot,rates=self.processing_rates,screening=self.screening)
      self.processing_error=False
      if more:continue
     faces=self.processing_handlers.get('faces');reader=getattr(faces,'reader',None)
