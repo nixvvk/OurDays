@@ -1,15 +1,15 @@
 // Sort imports: dates typed for photos without one stay, and the selected photos are added together with them.
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict'),test=require('node:test');
 function page(lang='en',photos){
- const fields={},ctx={esc:String,heldKind:'all',privateTab:()=>false,archiveChoice:()=>false,heldEligible:()=>true,
+ const fields={},selectBtn={focused:false,focus(){this.focused=true}},ctx={esc:String,heldKind:'all',privateTab:()=>false,archiveChoice:()=>false,heldEligible:()=>true,
   heldSelected:new Set(),heldPeople:new Map(),heldChecked:new Map(),calls:[],toast(){},load:async()=>{},heldRun:work=>work(),
   askAdmin:async()=>true,held:{offset:0,filtered:3,page:48,unsure:photos||[{id:'a',date:''},{id:'b',date:''},{id:'c',date:'2020-05-01T10:00:00'}]},
-  document:{querySelector:key=>fields[key.match(/data-held="(\w+)"/)[1]]||=({value:''})}};
+  document:{querySelector:key=>{const m=key.match(/data-held="(\w+)"/);if(m)return fields[m[1]]||=({value:''});return key==='[data-held-select]'?selectBtn:null}}};
  ctx.api=async(path,payload)=>{ctx.calls.push({path,payload:JSON.parse(JSON.stringify(payload))});return {added:payload.photos.length}};
  const script=name=>fs.readFileSync(`dist/${name}${lang==='uk'?'.uk':''}.js`,'utf8');
  vm.runInNewContext(script('admin-held-names')+script('admin-held-dates')+';this.Dates=HeldDates;this.Names=HeldNames',ctx);
  const field=(value,id)=>({value,matches:key=>key===(id?'[data-held-date]':'[data-held-date-all]'),closest:()=>({dataset:{held:id}})});
- return {ctx,fields,type:(value,id)=>ctx.Dates.change(field(value,id))};
+ return {ctx,fields,selectBtn,type:(value,id)=>ctx.Dates.change(field(value,id))};
 }
 test('a typed date stays when the list is drawn again',()=>{
  const {ctx,type}=page(),[a,b,c]=ctx.held.unsure;
@@ -68,7 +68,7 @@ for(const [lang,label,btnLabel] of [
   // A look-alike needs its own decision: one click for the whole group must not take it.
   {id:'g4',date:'',guess:'2026-05-03T17:00:00',twin:{photo:'x'},names:{confirmed:['ben'],sure:[],maybe:[],others:0}},
  ];
- const {ctx,type}=page(lang,photos);
+ const {ctx,selectBtn,type}=page(lang,photos);
  ctx.Locale={locale:lang==='uk'?'uk-UA':'en-GB'};
  ctx.Names.fill(new Map([['ben','Ben']]));
  const html=ctx.Dates.field(photos[0]);
@@ -86,4 +86,5 @@ for(const [lang,label,btnLabel] of [
   ['g1','2026-05-03',['ben']],
   ['g2','2026-04-28',['ben']],
  ]);
+ assert.equal(selectBtn.focused,true);
 });
