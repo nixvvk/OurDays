@@ -5983,11 +5983,11 @@ async function overview(version){
  OwnAdds.news(version);
  const signal=tabSignal();
  if(window.AdminOverview)return AdminOverview.load(version,{
-  signal,seriesPath:albumSeriesPath,current:()=>version===navigation,
+  signal,current:()=>version===navigation,
   drawEmpty:(l,i,g,c)=>drawOverview(l,i,g,c),
   onLibrary:l=>showAlbumTotals(l),
   onInbox:i=>{summaryPrivacy=i?.review??null;if(typeof ShortHome!=='undefined'&&i)ShortHome.offer(i)},
-  onDone:(l,i,g,c)=>{if(g?.progress?.busy||c?.running)refreshTimer=setTimeout(()=>overview(version),5000)}
+  onDone:(l,i,g,c)=>{if(c?.running)refreshTimer=setTimeout(()=>overview(version),5000)}
  });
  const optional=async path=>{try{return await api(path,undefined,signal)}catch{return null}};
  const [album,inbox,groups,copy,ready]=await Promise.all([optional('/api/library'),optional('/api/admin/inbox'),optional(albumSeriesPath),optional('/api/admin/backup'),optional('/api/admin/ready')]);
