@@ -6,7 +6,7 @@ name: Album tests
 
 on:
   pull_request:
-    paths: ['album/**', 'scripts/*support-report.py', 'scripts/*album-service.py', 'scripts/test-service-*.py', 'scripts/home_service/**', 'scripts/*run-tests.py', 'scripts/test_run_tests.py', 'scripts/check-tv-browser.py', 'scripts/stage-tv.py', 'tv/**', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
+    paths: ['album/**', 'scripts/*support-report.py', 'scripts/*album-service.py', 'scripts/test-service-*.py', 'scripts/home_service/**', 'scripts/*run-tests.py', 'scripts/test_run_tests.py', 'scripts/check-tv-browser.py', 'scripts/check-admin-browser.py', 'scripts/stage-tv.py', 'tv/**', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
   push:
     branches: [main]
   workflow_dispatch:
@@ -86,6 +86,15 @@ jobs:
         env:
           CHROME: google-chrome      # GitHub's Linux machines have it
         run: python ../scripts/check-tv-browser.py
+      - name: The admin, album, event and upload pages in a real Chrome, on one job
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.suite != 'installer'
+        timeout-minutes: 2
+        env:
+          CHROME: google-chrome      # GitHub's Linux machines have it
+          PYTHONDONTWRITEBYTECODE: '1'
+          PYTHONWARNDEFAULTENCODING: '1'
+          PYTHONWARNINGS: error::EncodingWarning
+        run: python ../scripts/check-admin-browser.py
       - name: Service tests
         if: matrix.suite != 'installer'
         # Strict: reading or writing text without naming its encoding is an error, because on Windows the default is not UTF-8.
