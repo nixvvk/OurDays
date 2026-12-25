@@ -213,7 +213,7 @@ class Checks:
                 saved = admin.save_members([*live['members'], *added])
                 existing = {m['id']: m for m in saved['members']}
             def public(member):
-                return dict(id=member['id'], name=member['name'][language], group=member['group'],
+                return dict(id=member['id'], name=member['name'].get(language) or next((v for v in member['name'].values() if v), ''), group=member['group'],
                             kind=member.get('kind', 'person'), aliases=member['aliases'])
             return {'members': [public(existing[code]) for code in ids]}
 

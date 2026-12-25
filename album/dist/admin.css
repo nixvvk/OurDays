@@ -334,7 +334,7 @@
 .album-mark{width:34px;height:34px;background:var(--ink);color:var(--ink-on-dark);display:grid;place-items:center;border-radius:10px;flex-shrink:0}
 .admin-page .topbar a.private{display:flex;margin-left:auto;white-space:nowrap;font-size:14px;color:var(--green);min-height:44px}
 .admin-page .language-picker{margin:0}
-.admin-page .language-picker select{min-height:38px;border-radius:10px;font-size:13px;padding:6px 9px;appearance:auto;background:none}
+.admin-page .language-picker select{min-height:38px;border-radius:10px;font-size:13px;padding:6px 14px 6px 10px;appearance:auto;background:none}
 #admin-logout{font-weight:500;min-height:44px;padding:0}
 .admin-page .topbar a.private:hover,#admin-logout:hover,.admin-page .text-button:hover{text-decoration:underline}
 .admin-page .admin-main{padding:0 4vw 84px;max-width:calc(1300px + 8vw)}
@@ -603,7 +603,7 @@ html:has(#admin-confirm[open]){overflow:hidden}
  .album-mark{width:30px;height:30px}
  .admin-page .topbar a.private{grid-area:2/1;margin:0;justify-self:start;font-size:13px;white-space:normal}
  .admin-page .topbar .language-picker{grid-area:1/2;justify-self:end}
- .admin-page .topbar .language-picker select{font-size:13px;min-height:36px;padding:4px}
+ .admin-page .topbar .language-picker select{font-size:13px;min-height:36px;padding:4px 12px 4px 8px}
  #admin-logout{grid-area:2/2;justify-self:end;font-size:13px}
  .admin-page .admin-main{padding:0 5vw 94px}
  .care-title{gap:7px;flex-wrap:wrap}

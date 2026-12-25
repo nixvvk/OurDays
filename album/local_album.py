@@ -391,7 +391,7 @@ def build(folder, family=None, empty=False, port=PORT, document_check=None, full
                                                       for name, _, people in photos if name != 'paper' or name in held]})
     totals = store.catalog()
     facts = {'address': f'http://127.0.0.1:{server.server_address[1]}', 'album': settings.title[settings.source_language],
-             'members': [m['name'][settings.source_language] for m in settings.members], 'photos': totals['totalPhotos'], 'events': totals['totalEvents'],
+             'members': [album_config.primary_name(m['name'], settings.source_language) for m in settings.members], 'photos': totals['totalPhotos'], 'events': totals['totalEvents'],
              'waiting': len(server.admin.held_sorted(fresh=True) or []), 'documentCheck': checks, 'admin': ADMIN, 'password': password}
     return server, facts
 

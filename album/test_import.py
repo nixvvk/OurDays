@@ -992,6 +992,11 @@ class ImportHTTPTests(unittest.TestCase):
   day=add(54,'1980-03-20T14:00:00')
   self.assertEqual([x['year'] for x in self.get('/api/library')[1]['years']],['2015','1980','unknown'])
   self.assertEqual(self.get('/api/import/info')[1]['newest'],'2015-09-15')
+  # A Ukrainian-only member still reports a non-empty name to the Mac and Windows apps.
+  live=self.server.store.site_settings()['members']
+  self.server.admin.save_members([*live,{'id':'maya','name':{'uk':'Майя'},'aliases':[],'group':'family'}])
+  by_id={m['id']:m['name'] for m in self.get('/api/import/info')[1]['members']}
+  self.assertEqual(by_id['maya'],'Майя')
   rows=self.get('/api/library/year/unknown')[1]['events']
   self.assertEqual([(e['id'],e['start'],e['end'],e['datePrecision']) for e in rows],[(unknown,'','','unknown')])
   photo=rows[0]['photos'][0]

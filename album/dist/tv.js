@@ -182,7 +182,7 @@
    '<span id="guide">▲ Trips &amp; people</span><span><b>◀ ▶ ▲ ▼</b> move</span><span><b>OK</b> select</span><span><b>Back</b> go back</span>';
   if(settings){
    family=root.FamilyFilter.fromSettings(settings);
-   const labels=new Map(settings.members.map(m=>[m.id,m.name[lang]||m.name[settings.site.sourceLanguage]]));
+   const labels=new Map(settings.members.map(m=>[m.id,m.name[lang]||m.name[settings.site.sourceLanguage]||Object.values(m.name).find(Boolean)||m.id]));
    for(const member of family.members)member.label=labels.get(member.id)||member.label;
    root.SiteSettings.apply(document,settings);
   }

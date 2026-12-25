@@ -379,5 +379,19 @@ class MapFileTests(unittest.TestCase):
         self.assertIn('Portugal', names); self.assertEqual(len(names), len(set(names)))
         for name in names: self.assertNotRegex(name, '[А-Яа-яЁё]')
 
+    def test_ukrainian_only_member_name_is_valid_and_never_empty(self):
+        import build_locales as b
+        data = json.loads(album_config.EXAMPLE.read_text(encoding='utf-8'))
+        data['members'] = [{'id': 'maya', 'name': {'uk': 'Майя'}, 'aliases': ['Майя'], 'group': 'family'},
+                           {'id': 'anna', 'name': {'en': 'Anna', 'uk': 'Анна'}, 'aliases': ['Anna'], 'group': 'family'}]
+        cfg = album_config.Config(data)
+        self.assertEqual(cfg.member_names('en'), {'maya': 'Майя', 'anna': 'Anna'})
+        self.assertEqual(cfg.member_names('uk'), {'maya': 'Майя', 'anna': 'Анна'})
+        flt, loc = b.family_sources(cfg, (ROOT / 'dist/family-filter.js').read_text(encoding='utf-8'),
+                                    (ROOT / 'dist/locale.js').read_text(encoding='utf-8'))
+        self.assertIn("label:'Майя'", flt); self.assertIn("maya:['Майя','Майя']", loc)
+        data['members'][0]['name'] = {}
+        with self.assertRaises(album_config.ConfigError): album_config.Config(data)
+
 
 if __name__ == '__main__': unittest.main()

@@ -3586,12 +3586,12 @@ function memberBlock(m,isNew){
  const counts=[c.tagged&&'Позначено в медіатеках · '+c.tagged,c.confirmed&&(isPet?'Назвали ви · ':'Підтвердили ви · ')+c.confirmed,
   c.found&&'Знайшов альбом · '+c.found,c.waiting&&'Чекають тесту точності · '+c.waiting].filter(Boolean);
  const onPhotos=counts.length>0,kept=onPhotos||m.linked;
- const names=family.languages.map(l=>`<label>Ім’я · ${esc(languageNames[l]||l)}${l===family.sourceLanguage?' (основна мова)':''}<input name="name.${esc(l)}" maxlength="40" ${l===family.sourceLanguage?'required data-main-name':''} value="${esc(m.name[l]||'')}"></label>`).join('');
+ const names=family.languages.map(l=>`<label>Ім’я · ${esc(languageNames[l]||l)}${l===family.sourceLanguage?' (основна мова)':''}<input name="name.${esc(l)}" maxlength="40" ${l===family.sourceLanguage?'data-main-name':''} value="${esc(m.name[l]||'')}"></label>`).join('');
  const groupField=isPet
   ?`<label class="member-group-field">Група<select name="group" disabled><option value="pets" selected>Тварини</option></select></label>`
   :`<label class="member-group-field">Група<select name="group">${['family','relatives','friends'].map(g=>`<option value="${g}"${g===group?' selected':''}>${MEMBER_GROUP_LABELS[g]}</option>`).join('')}</select></label>`;
  return `<fieldset class="settings-language member" data-member="${esc(m.id)}" data-member-kind="${isPet?'pet':'person'}" data-member-group="${group}">
- <legend>${isNew?(isPet?'Новий улюбленець':'Нова людина'):esc(m.name[family.sourceLanguage]||m.id)}</legend>
+ <legend>${isNew?(isPet?'Новий улюбленець':'Нова людина'):esc(m.name[Locale.lang]||m.name[family.sourceLanguage]||Object.values(m.name).find(Boolean)||m.id)}</legend>
  <div class="member-top-row">${groupField}<div class="member-order-controls"><button type="button" class="text-button" data-member-move="-1" aria-label="Перемістити вище">↑</button><button type="button" class="text-button" data-member-move="1" aria-label="Перемістити нижче">↓</button></div></div>
  ${names}
  <label class="care-alias">Імена у фототеці, через кому<input name="aliases" maxlength="900" value="${esc(m.aliases.join(', '))}"></label>
@@ -3624,7 +3624,7 @@ function fillCodes(){
  for(const row of fresh){
   const field=row.querySelector('[name=id]');
   if(field.dataset.custom && field.value.trim())continue;
-  field.value=suggestedCode(row.querySelector('[data-main-name]').value,taken);
+  field.value=suggestedCode(row.querySelector('[data-main-name]')?.value.trim()||[...row.querySelectorAll('[name^="name."]')].map(i=>i.value.trim()).find(Boolean)||'',taken);
   taken.add(field.value);
  }
 }
@@ -3633,7 +3633,8 @@ function correctedMembers(list,source,from,to,tag){
  const a=list.find(m=>m.id===from),b=list.find(m=>m.id===to);
  if(!a||!b||a===b||a.kind==='pet'||b.kind==='pet')return null;
  const combine=tag===null;
- if(!combine&&(!a.aliases.includes(tag)||tag.toLowerCase()===a.name[source].toLowerCase()))return null;
+ const primary=a.name[source]||Object.values(a.name).find(Boolean)||'';
+ if(!combine&&(!a.aliases.includes(tag)||tag.toLowerCase()===primary.toLowerCase()))return null;
  if(combine&&a.birthday&&b.birthday&&a.birthday!==b.birthday)return null;
  const moved=combine?a.aliases:[tag];
  const members=list.filter(m=>m!==a||!combine).map(m=>{
@@ -3654,7 +3655,7 @@ function prepareCorrection(){
  const from=$('#correction-from'),to=$('#correction-to'),tag=$('#correction-tag');
  const apply=$('#correction-apply'),cancel=$('#correction-cancel'),undo=$('#correction-undo'),review=$('#correction-review');
  const summary=$('#correction-preview'),err=$('#correction-error');
- const option=m=>`<option value="${esc(m.id)}">${esc(m.name[lang])}</option>`;
+ const option=m=>`<option value="${esc(m.id)}">${esc(m.name[Locale.lang]||m.name[lang]||Object.values(m.name).find(Boolean)||m.id)}</option>`;
  let pending=null;
  editingFamily=false;
  area.hidden=people.length<2&&!correctionUndo;
@@ -4335,7 +4336,7 @@ function showAlbumTotals(library){
 function drawOverview(library,inbox,groups,copy){
  summaryPrivacy=inbox?.review??null;
  if(!indexReadyForReview && inbox)inbox={...inbox,people:null,peopleChecks:0};
- const {next,rows,empty}=carePlan(library,inbox,groups,copy,familyChecked);
+ const {next,rows,empty}=carePlan(library,inbox,groups,copy,familyChecked||!!window.AlbumSettings?.members?.length);
  if(typeof ShortHome!=='undefined')ShortHome.offer(inbox);
  const n=value=>value.toLocaleString(Locale.locale);
  showAlbumTotals(library);
@@ -6018,7 +6019,7 @@ async function overviewScans(version){
  if(states.some(s=>['queued','running'].includes(s?.state)))overviewScanTimer=setTimeout(()=>overviewScans(version),5000);
 }
 async function overview(version){
- overviewScans(version);OwnAdds.news(version);
+ OwnAdds.news(version);
  const signal=tabSignal();
  const optional=async path=>{try{return await api(path,undefined,signal)}catch{return null}};
  const [album,inbox,groups,copy,ready,rawTraining]=await Promise.all([
@@ -6028,6 +6029,7 @@ async function overview(version){
  const training=rawTraining?await attachProcessingFailures(rawTraining,version,signal):null;
  if(version!==navigation)return;
  const library=Number.isInteger(album?.totalPhotos)&&Number.isInteger(album?.totalEvents)?album:null;
+ if(library?.totalPhotos===0){clearTimeout(overviewScanTimer);overviewScanRequest++;const b=$('#care-scans');if(b){b.innerHTML='';b.hidden=true}}else overviewScans(version);
  const readyInbox=[inbox?.review,inbox?.held?.copy,inbox?.held?.frame,inbox?.held?.unsure].every(Number.isInteger);
  const readyGroups=groups?.available===false || (groups?.available===true && Number.isInteger(groups.open));
  drawOverview(library,readyInbox?inbox:null,readyGroups?groups:null,typeof copy?.running==='boolean'?copy:null);
