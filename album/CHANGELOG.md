@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-25 — Guides and hints follow the new admin menu
+
+- Every guide, the hints on the admin page and in both apps name the places of the new menu, for example Admin → Settings → Backup and Recognition → People → Faces in videos.
+- The description of the admin page has new pictures with an invented family.
+- The words of the Windows app were not looked at on a Windows computer. The version in the Microsoft Store still has the old ones.
+
 ## 2026-12-25 — Recognition on a computer with little memory
 
 - **The problem:** with 1 GB of memory a 4K video could end the program that made its copies, because the photo check stayed in memory beside it. The video came through at the second try, in twice the time.
