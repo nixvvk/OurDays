@@ -310,6 +310,8 @@ What the result numbers mean:
 | Not on this Mac | The file is in iCloud only and downloads were off. Not recorded, offered again next time |
 | Failed | Unreadable, over the size limit, a format the album cannot store, or no capture date anywhere. Recorded as failed, so a later run sends it again |
 
+A photo without a name in the library whose file has no date goes to a new album with `X-File-Time` instead of `X-Taken-At`: Photos then knows only when it was saved. It waits in **Sort imports** for its day.
+
 A photo that has no capture date in its file and none from Photos fails at the album. See [Import](../flows/import.md#checks-the-album-runs-on-each-file).
 
 ## How it connects to other parts

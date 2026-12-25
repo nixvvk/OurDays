@@ -140,7 +140,7 @@ Until every page of the reply arrives, previous imports stay "Not checked yet". 
 | `GET /api/import/info`, `GET /api/uploads/status` | Nothing |
 | `POST /api/import/known` | `source` (`google-takeout` or `windows-folder`), a library ID, and for each selected photo an opaque ID and the file's modified time. Up to 2,000 per request |
 | `POST /api/import/batches` | `source` and the library ID; `minimumMembers: 2` for "At least two" when the album supports it |
-| `POST /api/uploads/batches/<batch>/files` | The original file bytes. Headers: `X-Upload-Id` and `X-Source-Id` (the opaque ID), `X-Source-Rev` (modified time, UTC), `X-File-Name` (opaque ID plus extension), `X-Taken-At` (when known), `X-Location` (Takeout location, when known) |
+| `POST /api/uploads/batches/<batch>/files` | The original file bytes. Headers: `X-Upload-Id` and `X-Source-Id` (the opaque ID), `X-Source-Rev` (modified time, UTC), `X-File-Name` (opaque ID plus extension), `X-Taken-At` (when known), or `X-File-Time` for a photo without a name whose day is only a guess (when the album advertises `fileTime`), `X-Location` (Takeout location, when known) |
 | `POST /api/import/batches/<batch>/queue`, `POST /api/import/runs/status` | Background handoff choices (`run`, `photos`, including `recognize: true` for explicitly unlabelled items) and run sealing / five-stage progress polling when `backgroundImport` is true |
 | `GET /api/uploads/batches/<batch>` | Batch state and final file receipts |
 | `POST /api/import/batches/<batch>/finish` | Fallback on older servers without `backgroundImport`: opaque ID, member IDs (or `recognize: true`), `pet: false` |

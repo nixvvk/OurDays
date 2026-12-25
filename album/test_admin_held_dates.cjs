@@ -65,6 +65,8 @@ for(const [lang,label,btnLabel] of [
   {id:'g1',date:'',guess:'2026-05-03T14:25:00',names:{confirmed:[],sure:['ben'],maybe:[],others:0}},
   {id:'g2',date:'',guess:'2026-05-03T15:00:00',names:{confirmed:['ben'],sure:[],maybe:[],others:0}},
   {id:'g3',date:'',guess:'2026-05-03T16:00:00'},
+  // A look-alike needs its own decision: one click for the whole group must not take it.
+  {id:'g4',date:'',guess:'2026-05-03T17:00:00',twin:{photo:'x'},names:{confirmed:['ben'],sure:[],maybe:[],others:0}},
  ];
  const {ctx,type}=page(lang,photos);
  ctx.Locale={locale:lang==='uk'?'uk-UA':'en-GB'};

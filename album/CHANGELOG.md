@@ -2,6 +2,23 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-25 — A photo without a date of its own waits for its day
+
+- Pictures from WhatsApp or Telegram often have no date inside. Until now such a photo went to the day it was saved, as if it had been taken then.
+- Now a photo without a name in the library, whose file has no date either, waits in **Sort imports**. The card says "Date is a guess: saved on …" and fills in that day. The album still finds the people by itself.
+- **Accept guessed dates** adds all photos shown there that have a name and a day, in one click. Private photos, papers and look-alikes are left out and need their own decision. Undo puts the photos back.
+- Photos that already have a name in the library go in as before. A first import of a large library does not ask more than it did.
+- Needs a new Mac or Windows app. Older apps and older albums work together as before.
+- Checked with invented photos. Not checked: a real library with pictures from WhatsApp.
+
+## 2026-12-25 — Old family videos can come into the album
+
+- The album now takes videos of old phones, cameras and camcorders: 3GP, AVI, WMV, MPEG, MTS, DV, MKV and WebM. It makes a copy that every browser and TV can play, and keeps the original. Which kinds it takes depends on the FFmpeg on the server; the apps ask first.
+- Pictures from tape and DVD are joined, so that everything that moves no longer has teeth.
+- Such files often carry the date of an export or of a clock that was never set. The album treats it as a guess: the video waits, the day is filled in, and a person accepts or changes it.
+- A new Mac app and a new Windows app send these videos to an album that takes them. They say how many have no known length, no date, or more than 4 GB.
+- Checked with invented films of every kind, on this Mac and on GitHub's Mac, Linux and Windows machines. Not checked: videos from a real old phone or camcorder, and a slow home server with a long film.
+
 ## 2026-12-25 — A photo shoot is one event of its own
 
 - "Add photos" has a new event type, **Photo shoot**. All photos of the upload go into one event on one day, also when the photographer's files carry another date or none. The album fills in the day and a title; both can be changed. The files stay as they are.
