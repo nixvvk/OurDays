@@ -285,4 +285,19 @@ class FocusTests(AdminBase):
   validated=self.server.admin.validate_members([*members,{'id':'taras','name':{'uk':'Тарас'},'aliases':[],'group':'family'}])[-1]
   self.assertEqual({m['id']:m['name'] for m in validated}['taras'],{'en':'Тарас','uk':'Тарас'})
 
+ def test_ready_point_secure_skips_originals_and_space(self):
+  from unittest.mock import patch
+  from hosting import backup as backup_mod
+  self.login()
+  with patch.object(backup_mod,'missing_originals',side_effect=AssertionError('should not scan originals')), \
+       patch.object(self.server.admin.space,'point',side_effect=AssertionError('should not compute disk space')):
+   status,body=self.request('/api/admin/ready?point=secure')
+  self.assertEqual(status,200,body)
+  self.assertEqual([p['id'] for p in body['points']],['secure'])
+  self.assertIn(body['points'][0]['state'],('done','needs'))
+  self.assertEqual(self.request('/api/admin/ready?point=other')[0],400)
+  full_status,full_body=self.request('/api/admin/ready')
+  self.assertEqual(full_status,200)
+  self.assertGreater(len(full_body['points']),1)
+
 if __name__=='__main__':unittest.main()

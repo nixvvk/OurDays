@@ -294,7 +294,7 @@ const AdminOverview=(()=>{
   });
   const pUn=optional('/api/admin/unreadable').then(u=>{if(hooks.current())update('unreadable',u&&Array.isArray(u.items)?u:null,version)});
   const pBk=optional('/api/admin/backup').then(c=>{if(!hooks.current())return;copy=typeof c?.running==='boolean'?c:null;update('backup',copy,version);redraw()});
-  const pRd=optional('/api/admin/ready').then(r=>{if(hooks.current())update('ready',r&&Array.isArray(r.points)?r:null,version)});
+  const pRd=optional('/api/admin/ready?point=secure').then(r=>{if(hooks.current())update('ready',r&&Array.isArray(r.points)?r:null,version)});
   await Promise.all([pLib,pInbox,pUn,pBk,pRd]);
   if(hooks.current())hooks.onDone(library,inbox,null,copy);
  }
