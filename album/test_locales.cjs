@@ -1014,7 +1014,7 @@ for(const lang of ['en','uk']){
   assert.equal(node('#processing-stages').innerHTML,'');
   assert.equal(node('#processing-scope').hidden,true);
   assert.match(node('#processing-outcome').innerHTML,/#admin-held[^<]*4/);
-  assert.match(node('#processing-outcome').innerHTML,/#admin-history[^<]*2/);
+  assert.match(node('#processing-outcome').innerHTML,/#admin-overview[^<]*2/);
   ctx.renderProcessing({...album,state:'complete',stages:[],waitingReview:0,fileErrors:0});
   assert.equal(node('#processing-outcome').hidden,true);
   assert.equal(notices.length,1);

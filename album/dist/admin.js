@@ -381,13 +381,13 @@ function renderProcessing(p){
  const settled=lastProcessing&&lastProcessing!=='complete'&&p.state==='complete';
  lastProcessing=p.state;
  const stageList=Array.isArray(p.stages)?p.stages:[];
- box.hidden=!p.received&&!p.waitingReview&&!p.fileErrors&&!stageList.length&&!failures.length&&p.state==='complete';
+ box.hidden=p.state==='complete'&&!p.waitingReview&&!p.fileErrors&&!stageList.length&&!failures.length;
  $('#processing-title').textContent=processingText(p);
  $('#processing-note').textContent=processingNote(p);
  const outcome=$('#processing-outcome');
  const links=[];
  if(p.waitingReview>0)links.push(`<a href="#admin-held">Sort imports · ${Number(p.waitingReview).toLocaleString(Locale.locale)}</a>`);
- if(p.fileErrors>0)links.push(`<a href="#admin-history">Files with errors across all imports · ${Number(p.fileErrors).toLocaleString(Locale.locale)}</a>`);
+ if(p.fileErrors>0)links.push(`<a href="#admin-overview">Unreadable files · ${Number(p.fileErrors).toLocaleString(Locale.locale)}</a>`);
  outcome.hidden=!links.length;
  if(outcome.innerHTML!==links.join(''))outcome.innerHTML=links.join('');
  outcome.onclick=ev=>{
@@ -4054,6 +4054,7 @@ function renderBackup(){
  if(n)held.querySelector('p').textContent=`Files in the backup that are no longer in the album: ${n}. That is more than usual, so they were kept.`;
  const pending=$('#backup-pending');pending.textContent=b.folder&&!b.running?pendingTransfers(last):'';pending.hidden=!pending.textContent;
  const gaps=$('#backup-originals');gaps.textContent=b.folder&&!b.running?originalGaps(last):'';gaps.hidden=!gaps.textContent;
+ window.AdminOverview?.drawBackupOtherCopy?.(b);
  clearTimeout(renderBackup.timer);if(b.running&&activeTool==='backup')renderBackup.timer=setTimeout(loadBackup,2000);
 }
 async function loadBackup(){
@@ -6022,21 +6023,22 @@ async function overviewScans(version){
 async function overview(version){
  OwnAdds.news(version);
  const signal=tabSignal();
+ if(window.AdminOverview)return AdminOverview.load(version,{
+  signal,seriesPath:albumSeriesPath,current:()=>version===navigation,
+  drawEmpty:(l,i,g,c)=>drawOverview(l,i,g,c),
+  onLibrary:l=>{showAlbumTotals(l);if(l?.totalPhotos===0){clearTimeout(overviewScanTimer);overviewScanRequest++;const b=$('#care-scans');if(b){b.innerHTML='';b.hidden=true}}else overviewScans(version)},
+  onInbox:i=>{summaryPrivacy=i?.review??null;if(typeof ShortHome!=='undefined'&&i)ShortHome.offer(i)},
+  onTraining:async raw=>{const tr=await attachProcessingFailures(raw,version,signal);if(version===navigation)drawTrainingSummary(tr);return tr},
+  onDone:(l,i,g,c)=>{if(g?.progress?.busy||c?.running)refreshTimer=setTimeout(()=>overview(version),5000)}
+ });
  const optional=async path=>{try{return await api(path,undefined,signal)}catch{return null}};
- const [album,inbox,groups,copy,ready,rawTraining]=await Promise.all([
-  optional('/api/library'),optional('/api/admin/inbox'),optional(albumSeriesPath),optional('/api/admin/backup'),optional('/api/admin/ready'),optional('/api/admin/training')
- ]);
- if(version!==navigation)return;
- const training=rawTraining?await attachProcessingFailures(rawTraining,version,signal):null;
+ const [album,inbox,groups,copy,ready,rawTraining]=await Promise.all([optional('/api/library'),optional('/api/admin/inbox'),optional(albumSeriesPath),optional('/api/admin/backup'),optional('/api/admin/ready'),optional('/api/admin/training')]);
  if(version!==navigation)return;
  const library=Number.isInteger(album?.totalPhotos)&&Number.isInteger(album?.totalEvents)?album:null;
  if(library?.totalPhotos===0){clearTimeout(overviewScanTimer);overviewScanRequest++;const b=$('#care-scans');if(b){b.innerHTML='';b.hidden=true}}else overviewScans(version);
- const readyInbox=[inbox?.review,inbox?.held?.copy,inbox?.held?.frame,inbox?.held?.unsure].every(Number.isInteger);
- const readyGroups=groups?.available===false || (groups?.available===true && Number.isInteger(groups.open));
- drawOverview(library,readyInbox?inbox:null,readyGroups?groups:null,typeof copy?.running==='boolean'?copy:null);
- drawTrainingSummary(training);
+ drawOverview(library,[inbox?.review,inbox?.held?.copy,inbox?.held?.frame,inbox?.held?.unsure].every(Number.isInteger)?inbox:null,groups?.available===false||(groups?.available===true&&Number.isInteger(groups.open))?groups:null,typeof copy?.running==='boolean'?copy:null);
+ drawTrainingSummary(rawTraining?await attachProcessingFailures(rawTraining,version,signal):null);
  drawReady(ready);
- if(groups?.progress?.busy||copy?.running)refreshTimer=setTimeout(()=>overview(version),5000);
 }
 let coverPollTimer=0,coverState=null,coverOpen=0,coverMode='legacy',coverTrainingMod=null,coverTrainingRound=null,coverTrainingBusy=false,coverTrainingPaused=false;
 // This administrator's own answered questions in the open cover round, newest last: Back's target when the service gives none.
@@ -6565,8 +6567,7 @@ async function openTool(move=false){
  }
  for(const item of view.querySelectorAll(':scope > section'))item.classList.toggle('current',item===panel);
  if(changed||move){
-  view.hidden=true;
-  message('Opening…');
+  if(key==='overview'){view.hidden=false;message('')}else{view.hidden=true;message('Opening…')}
   $('#admin-bar').hidden=true;
  }
  $('#care-empty').hidden=true;

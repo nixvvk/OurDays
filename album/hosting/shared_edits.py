@@ -7,13 +7,13 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,space,stills
+ from . import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,space,stills,unreadable_files
  from .database import _readonly_db,_writable_db,now,opened
  from .backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 else:
- import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,space,stills
+ import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,space,stills,unreadable_files
  from database import _readonly_db,_writable_db,now,opened
  from backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
@@ -83,10 +83,7 @@ def apply_design(site,changed):
   design=legacy_design(changed['site.festive'])
  site['design']=design if design in DESIGNS else 'light'
  site['festive']=site['design']=='christmas'
-def member_group(member,previous=None):
- try:from . import home_rules
- except ImportError:import home_rules
- return home_rules.member_group(member,previous)
+member_group=home_rules.member_group
 
 def family_file(webroot):
  """The family settings the site was built from: `<webroot>/family-settings.json` on the server (written by the site
@@ -1937,7 +1934,7 @@ class Admin:
    add(key,training.reader_state(uploads,key))
   state,facts=uploads.videos.point();add('videos',state,**facts)
   return {'points':rows}
- def backup_status(self):return self.backup().status()
+ def backup_status(self):return unreadable_files.backup_status(self)
  def backup_set(self,payload):
   """Choose, change or clear the backup folder. The log records that it changed, never the folder itself."""
   keeper=self.backup();before=keeper.folder();after=keeper.set_folder(payload.get('folder'))
@@ -4811,6 +4808,8 @@ class Handler(BaseHTTPRequestHandler):
    if method=='GET' and path=='/api/admin/backup':return self.reply(200,admin.backup_status(),robots)
    if method=='POST' and path=='/api/admin/backup':return self.reply(200,admin.backup_set(payload),robots)
    if method=='POST' and path=='/api/admin/backup/run':return self.reply(200,admin.backup_run(payload),robots)
+   extra=unreadable_files.route(admin,method,path,payload)
+   if extra is not None:return self.reply(200,extra,robots)
    if method=='GET' and path=='/api/admin/accounts':return self.reply(200,admin.account_list(),robots)
    if method=='POST' and path=='/api/admin/accounts/add':return self.reply(200,admin.add_account(payload.get('name'),payload.get('password'),payload.get('current')),robots)
    if method=='POST' and path=='/api/admin/accounts/password':return self.reply(200,admin.change_password(payload.get('current'),payload.get('password'),token),robots)

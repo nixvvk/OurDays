@@ -805,7 +805,7 @@ New relative’s name	Ім’я нового родича
 Add to family	Додати до родини
 Adding the name creates a family filter. Only Confirm selected will tag photos.	Нове ім’я з’явиться у фільтрі родини. Щоб позначити його на фото, підтвердьте вибране.
 Event covers	Обкладинки подій
-Organize your album	Упорядкуйте альбом
+Waiting for your decision	Чекає на ваше рішення
 Match library names	Зіставити імена з фототеки
 Check privacy in the album	Перевірити приватність в альбомі
 Fix missing dates	Додати відсутні дати
@@ -1752,6 +1752,20 @@ Person	Людина
 Home	Дім
 Name in English	Ім’я англійською
 Name in Ukrainian	Ім’я українською
+Checking…	Перевіряємо…
+Unreadable files	Файли, які не вдалося прочитати
+Mark all done	Позначити всі як готові
+Everything is up to date. Your album is ready to enjoy.	Усе в порядку. Альбом готовий до перегляду.
+Backup is out of date	Резервна копія застаріла
+Last backup was saved on 	Останню резервну копію збережено 
+. Check that the backup drive is connected.	. Перевірте, чи під’єднано диск для резервних копій.
+Backup is on the same disk	Резервна копія на тому ж диску
+Your backup folder is on the same drive as the album. If that drive fails, both copies are lost. Choose a separate drive, or tell the album you keep another copy outside.	Тека резервної копії лежить на тому ж диску, що й альбом. Якщо диск вийде з ладу, зникнуть обидві копії. Виберіть окремий диск або повідомте, що зберігаєте іншу копію окремо.
+I keep another copy	Маю іншу копію
+Same-disk reminders on the overview are turned off because you keep another copy outside.	Нагадування про той самий диск на сторінці огляду вимкнено, бо ви зберігаєте іншу копію окремо.
+Show same-disk reminders again	Знову показувати нагадування про диск
+Same-disk reminder turned off	Нагадування про диск вимкнено
+Same-disk reminder turned on	Нагадування про диск увімкнено
 No such place in the album’s list. Try a larger town nearby.	Такого місця немає у списку альбому. Спробуйте більше місто поруч.
 Choose your town from the list.	Виберіть своє місто зі списку.
 Your home would move photos to other events. Skip this step and set it in Events & trips, where you can see the changes first.	Через це місце фото перейшли б до інших подій. Пропустіть цей крок і вкажіть дім у розділі «Події та поїздки», де спершу видно зміни.

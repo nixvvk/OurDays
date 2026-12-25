@@ -166,7 +166,7 @@ function contrastRatio(fgHex, bgHex) {
 }
 
 test('admin.css has no hardcoded colours outside .admin-page / :root token block', () => {
-  const css = ['admin.css', 'admin-videos.css'].map(name => fs.readFileSync(path.join(DIST, name), 'utf8')).join('\n');
+  const css = ['admin.css', 'admin-videos.css', 'admin-overview.css'].map(name => fs.readFileSync(path.join(DIST, name), 'utf8')).join('\n');
   const violations = findHardcodedColors(css);
   assert.deepEqual(violations, [], `Hardcoded colours in admin.css:\n${violations.join('\n')}`);
 });
@@ -197,7 +197,7 @@ test('admin.html and admin-uk.html only use var(...) inside style attributes, ne
 
 test('every CSS variable used in admin.css and admin.html is defined in admin.css or style.css', () => {
   const styleCss = fs.readFileSync(path.join(DIST, 'style.css'), 'utf8');
-  const adminCss = ['admin.css', 'admin-videos.css'].map(name => fs.readFileSync(path.join(DIST, name), 'utf8')).join('\n');
+  const adminCss = ['admin.css', 'admin-videos.css', 'admin-overview.css'].map(name => fs.readFileSync(path.join(DIST, name), 'utf8')).join('\n');
   const christmasCss = fs.readFileSync(path.join(DIST, 'theme-christmas.css'), 'utf8');
   const adminHtml = fs.readFileSync(path.join(DIST, 'admin.html'), 'utf8');
   const defined = new Map([
@@ -221,7 +221,7 @@ test('every CSS variable used in admin.css and admin.html is defined in admin.cs
 });
 
 test('admin.css default Light palette meets WCAG AA (>= 4.5:1) for normal text', () => {
-  const adminCss = ['admin.css', 'admin-videos.css'].map(name => fs.readFileSync(path.join(DIST, name), 'utf8')).join('\n');
+  const adminCss = ['admin.css', 'admin-videos.css', 'admin-overview.css'].map(name => fs.readFileSync(path.join(DIST, name), 'utf8')).join('\n');
   const vars = extractCustomProperties(adminCss, (s) => s === ':root' || s === '.admin-page');
   const pairs = [
     ['--ink', '--paper'],

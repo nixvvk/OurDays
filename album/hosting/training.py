@@ -235,7 +235,12 @@ def dashboard(db, admin=None, *, begin=False):
                 failed=counts.get('error', 0))
     handlers = getattr(getattr(admin.store, 'uploads', None), 'processing_handlers', {}) if admin else None
     progress = processing.progress(db, handlers)
-    jobs['fileErrors'] = jobs['failed']
+    try:
+        from . import unreadable_files
+    except ImportError:
+        import unreadable_files
+    jobs['fileErrors'] = unreadable_files.count(db)
+    jobs['failed'] = jobs['fileErrors']
     jobs['failedJobs'] = progress.get('failed', 0)
     jobs['failed'] += jobs['failedJobs']
     if 'revision' in progress:

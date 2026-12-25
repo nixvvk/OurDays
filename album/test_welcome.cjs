@@ -222,4 +222,76 @@ for(const lang of ['en','uk']){
   assert.match(block,/<legend>Майя<\/legend>/);
   assert.equal(vm.runInContext('correctedMembers([{id:"maya",name:{uk:"Майя"},aliases:["Майя","M"],group:"family"},{id:"anna",name:{en:"Anna",uk:"Анна"},aliases:["Anna"],group:"family"}],"en","maya","anna","Майя")',adm),null);
  });
+ test(lang+' C1 overview fills progressively, lists unreadable files with Done, and shows backup/HTTPS only when needed',async()=>{
+  const html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');
+  assert.ok(html.includes(uk?'src="/admin-overview.uk.js"':'src="/admin-overview.js"'));
+  assert.ok(html.includes('href="/admin-overview.css"'));
+  const nodes=new Map(),sent=[];
+  const makeNode=k=>({textContent:'',innerHTML:'',value:'',href:'',hidden:true,open:false,disabled:false,dataset:{},children:[],
+   classList:{add(){},remove(){},toggle(){}},replaceChildren(){this.children=[];this.innerHTML=''},append(x){this.children.push(x)},
+   addEventListener(ev,fn){this['on_'+ev]=fn},querySelector:()=>makeNode(k+'-child'),querySelectorAll:()=>[],
+   getAttribute:a=>a==='href'?(k==='.care-add'?(uk?'/upload-uk.html':'/upload.html'):'#admin-'+k):''});
+  const node=k=>{if(!nodes.has(k))nodes.set(k,makeNode(k));return nodes.get(k)};
+  const ctx={addEventListener(){},location:{hash:'',search:'',pathname:uk?'/admin-uk.html':'/admin.html',replace(){},assign(){}},URLSearchParams,
+   localStorage:{getItem(){return null},setItem(){}},setTimeout:fn=>{fn();return 1},clearTimeout(){},
+   document:{documentElement:{lang},addEventListener(){},querySelector:node,querySelectorAll:()=>[],createElement:tag=>makeNode(tag)},
+   fetch:async()=>({ok:true,json:async()=>({configured:true})})};
+  ctx.window=ctx;
+  vm.createContext(ctx);
+  for(const f of ['locale-data.js','locale.js',uk?'admin-overview.uk.js':'admin-overview.js','admin-setup'+(uk?'.uk.js':'.js'),'admin-welcome'+(uk?'.uk.js':'.js'),'admin-videos'+(uk?'.uk.js':'.js'),'admin'+(uk?'.uk.js':'.js')])
+   vm.runInContext(fs.readFileSync('dist/'+f,'utf8'),ctx);
+  await new Promise(r=>setImmediate(r));
+  ctx.OwnAdds={news(){}};ctx.AdminCounts={total:l=>`${l.totalPhotos} photos`,videos:()=>0};
+  ctx.drawTrainingSummary=()=>{};
+  const toolMap=vm.runInContext('tools',ctx);
+  for(const k of ['people','members','backup','held','review','series','covers','discover','homes'])toolMap.set(k,node(k));
+  // Delay inbox deliberately so library resolves first (proves non-blocking progressive fill).
+  let releaseInbox;
+  const inboxGate=new Promise(r=>{releaseInbox=r});
+  const responses={
+   '/api/library':{totalPhotos:120,totalEvents:10},
+   '/api/admin/unreadable':{items:[{id:'p1',kind:'photo',name:'IMG_1.HEIC',day:'2026-07-14',reason:'Could not read this file',advice:'Export this picture as JPEG in Photos and upload again, or press Done if you do not need it.'}],total:1},
+   '/api/admin/backup':{folder:'/mnt/bk',running:false,sameDisk:true,last:{ok:true,at:new Date().toISOString()}},
+   '/api/admin/ready':{points:[{id:'secure',state:'done'}]},
+   '/api/admin/training':{modules:[],jobs:{ready:120,waiting:0,background:0,failed:0,fileErrors:1}},
+  };
+  ctx.fetch=async(url,opts)=>{
+   if(opts?.body){
+    const body=JSON.parse(opts.body);sent.push([url,body]);
+    if(url==='/api/admin/unreadable/done')return {ok:true,status:200,json:async()=>({items:[],total:0})};
+    if(url==='/api/admin/backup/other-copy')return {ok:true,status:200,json:async()=>({...responses['/api/admin/backup'],otherCopy:body.accepted})};
+   }
+   if(url==='/api/admin/inbox'){await inboxGate;return {ok:true,status:200,json:async()=>({review:0,held:{copy:0,frame:0,unsure:0},total:0})}}
+   if(url.includes('series'))return {ok:true,status:200,json:async()=>({available:true,open:0})};
+   return {ok:true,status:200,json:async()=>responses[url]||{}};
+  };
+  const run=vm.runInContext('activeTool="overview";navigation++;overview(navigation);',ctx);
+  await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+  // Library already filled totals BEFORE inbox even resolved!
+  assert.match(node('#care-totals').textContent,/120/);
+  assert.equal(node('#care-unreadable').hidden,false);
+  assert.match(node('#unreadable-list').innerHTML,/IMG_1\.HEIC/);
+  assert.equal(node('#care-notices').hidden,false);
+  assert.match(node('#care-notices').innerHTML,uk?/Резервна копія на тому ж диску/:/Backup is on the same disk/);
+  // HTTPS is 'done', so no secure-connection notice appears on Overview.
+  assert.doesNotMatch(node('#care-notices').innerHTML,/data-notice="secure"/);
+  releaseInbox();
+  await run;
+  assert.equal(node('#care-calm').hidden,true);
+  // Click "I keep another copy" -> same-disk reminder disappears, but failed/old backups STILL show!
+  const ov=ctx.window.AdminOverview;
+  assert.ok(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,last:{ok:false,at:new Date().toISOString(),error:'fail'}}));
+  assert.ok(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,stalled:true,startedAt:new Date().toISOString()}));
+  assert.ok(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,last:{ok:true,at:'2020-01-01T00:00:00Z'}}));
+  assert.equal(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,last:{ok:true,at:new Date().toISOString()}}),null);
+  // Clear unreadable & accept otherCopy -> calm state appears, zero empty boxes!
+  node('#care-unreadable').on_click({target:{closest:s=>s==='#unreadable-done-all'?{disabled:false}:null}});
+  node('#care-notices').on_click({target:{closest:s=>s==='[data-backup-other-copy]'?{disabled:false}:null}});
+  await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+  assert.equal(node('#care-unreadable').hidden,true);
+  assert.equal(node('#care-notices').hidden,true);
+  assert.equal(node('#care-calm').hidden,false);
+  assert.equal(node('#backup-other-copy').hidden,false);
+  assert.deepEqual(sent,[['/api/admin/unreadable/done',{all:true}],['/api/admin/backup/other-copy',{accepted:true}]]);
+ });
 }

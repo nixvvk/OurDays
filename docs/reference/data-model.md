@@ -3,7 +3,7 @@ title: Data model of the album service
 summary: The SQLite tables, JSON shapes, folders, upload statuses and settings keys that the album service creates and uses.
 type: reference
 audience: [developer, agent]
-sources: [album/hosting/library_names.py, album/hosting/own_adds.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/hosting/cover_evidence.py, album/hosting/cover_rounds.py, album/hosting/document_scores.py, album/hosting/face_audit.py, album/hosting/filter_audit.py, album/hosting/forget.py, album/hosting/forget_history.py, album/hosting/import_queue.py, album/hosting/import_update.py, album/hosting/other_faces.py, album/hosting/people_generation.py, album/hosting/people_live.py, album/hosting/people_worker.py, album/hosting/photo_turns.py, album/hosting/processing.py, album/hosting/training.py, album/hosting/training_journal.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/test_admin.py, album/test_admin_review.py, album/test_admin_inbox.py, album/test_admin_db.py, album/test_uploads.py]
+sources: [album/hosting/library_names.py, album/hosting/own_adds.py, album/hosting/unreadable_files.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/trip_questions.py, album/hosting/cover_evidence.py, album/hosting/cover_rounds.py, album/hosting/document_scores.py, album/hosting/face_audit.py, album/hosting/filter_audit.py, album/hosting/forget.py, album/hosting/forget_history.py, album/hosting/import_queue.py, album/hosting/import_update.py, album/hosting/other_faces.py, album/hosting/people_generation.py, album/hosting/people_live.py, album/hosting/people_worker.py, album/hosting/photo_turns.py, album/hosting/processing.py, album/hosting/training.py, album/hosting/training_journal.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/test_admin.py, album/test_admin_review.py, album/test_admin_inbox.py, album/test_admin_db.py, album/test_uploads.py]
 verified: bdb664e
 ---
 
@@ -410,6 +410,8 @@ The `settings` table. Values are JSON text.
 | `backup.home` | `true` when the backup shared the database volume at setup. Prevents fallback to that volume after a disconnect | admin page | Yes |
 | `backup.shared` | Last comparison with the database, uploads and site volumes. Absent on older installations until the next run or save | `Backup` | Yes |
 | `backup.last` | the record of the last run: `at`, `ok`, `files`, `bytes`, `copied`, `removed`, `heldRemovals`, `databases`, `error`, `seconds`, `lastSuccess` and the private `drillProof` digest on success | `Backup` | Yes |
+| `backup.otherCopy` | `true` when an administrator acknowledged keeping another backup copy outside this disk; hides only the same-disk reminder on Overview and can be turned back on in Settings → Backup | `hosting/unreadable_files.py` | Yes |
+| `unreadable.done` | JSON map of unreadable upload/video entries marked Done by an administrator; shared by all administrators and never deletes upload rows or files | `hosting/unreadable_files.py` | Grows as files are marked Done |
 
 A key that the service does not list in `SETTING_KEYS` cannot be set through `Store.set_setting` (`site.title`, `site.caption`, `site.uploadNote`, `site.oldPhotosTitle`, `site.festive`, `site.design`, `members` only). The other keys are written by dedicated admin routes, commands or the service itself.
 

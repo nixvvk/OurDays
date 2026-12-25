@@ -766,6 +766,15 @@ Request `{"folder": "<absolute path>"}`. An empty or `null` folder clears the se
 #### POST /api/admin/backup/run
 Request `{"removals": true?}`. `removals: true` confirms pending removals. A missing source folder or required photo always stops the run. Starts a run in the background. Response `{"ok", ...status}`. In the status of a completed copy, `last.pendingUploads` counts unfinished transfers to resend after restoring. `last.missingOriginals` counts published uploads without a recorded original. A missing recorded file stops the backup.
 
+#### POST /api/admin/backup/other-copy
+Request `{"accepted": true | false}`. Records for all administrators whether the family keeps another copy outside the album, suppressing only the same-disk reminder on the overview (failed, stalled or old backups still show). Returns the updated backup status (including `otherCopy: true` when enabled).
+
+#### GET /api/admin/unreadable
+Administrator only. Lists uploaded photos (`upload_files`) and videos (`video_files`) with `status = 'error'` whose content hash is not already published in the album and that have not been marked done. Response `{"items": [{"id", "kind": "photo" | "video", "name", "day", "reason", "advice"}], "total"}`.
+
+#### POST /api/admin/unreadable/done
+Request `{"kind": "photo" | "video", "id": "<id>"}` or `{"all": true}`. Marks one or all listed unreadable files done for all administrators in `settings` without deleting any file or row. Returns the updated `{"items", "total"}` list.
+
 ### Hidden photos and removed events
 
 #### GET /api/admin/hidden

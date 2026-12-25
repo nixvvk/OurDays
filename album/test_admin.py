@@ -120,6 +120,56 @@ class AdminAlbumTests(AdminBase):
   self.assertEqual(self.request('/api/admin/members',{'members':[*members,{'id':'empty','name':{'en':'','uk':' '},'aliases':[]}]})[0],400)
   # Bilingual members stay unchanged.
   self.assertEqual(saved[members[0]['id']]['name'],members[0]['name'])
+
+ def test_unreadable_files_list_and_done_across_photos_videos_and_admins(self):
+  for path,body in (('/api/admin/unreadable',None),('/api/admin/unreadable/done',{'all':True}),('/api/admin/backup/other-copy',{'accepted':True})):
+   self.assertEqual(self.request(path,body)[0],401,path)
+  self.login()
+  from types import SimpleNamespace
+  from hosting import import_queue, videos
+  with self.server.store.connect() as db:
+   db.executescript('''
+    CREATE TABLE IF NOT EXISTS upload_batches(id TEXT PRIMARY KEY, created TEXT NOT NULL, payload TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS upload_files(id TEXT PRIMARY KEY,batch TEXT NOT NULL,client TEXT NOT NULL,name TEXT NOT NULL,sha TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL,UNIQUE(batch,client));
+   ''')
+   videos.create_table(db);import_queue.initialize(db)
+   db.execute("INSERT INTO upload_batches VALUES('b1','2026-07-14T10:00:00Z','{}',1)")
+   db.execute("INSERT INTO upload_files VALUES('p1','b1','c1','IMG_4821.HEIC','sha-bad-1','error',?)",(json.dumps({'reason':'Could not read this file'}),))
+   db.execute("INSERT INTO upload_files VALUES('p2','b1','c2','IMG_4822.GIF','sha-bad-2','error',?)",(json.dumps({'reason':'Animated images are not supported'}),))
+   # A file whose sha is already published in the album must not be counted or listed.
+   db.execute("INSERT INTO upload_files VALUES('p3','b1','c3','DUP.JPG','sha-good','error',?)",(json.dumps({'reason':'Could not read this file'}),))
+   db.execute("INSERT INTO upload_files VALUES('p4','b1','c4','DUP.JPG','sha-good','published','{}')")
+   db.execute("INSERT INTO video_files VALUES('v1','b1','v1','CLIP_0912.MOV','vsha-bad',100,0,'error',?,'2026-05-12T08:00:00Z',0)",(json.dumps({'code':'unsupported'}),))
+  proc_store=SimpleNamespace(processing_rates=import_queue.Throughput(),videos=SimpleNamespace(progress=lambda db,run:None))
+  def proc_errors():
+   with self.server.store.connect() as db:return import_queue.processing_status(db,proc_store)['fileErrors']
+  status,data=self.request('/api/admin/unreadable');self.assertEqual(status,200,data)
+  self.assertEqual(data['total'],3)
+  self.assertEqual({(i['kind'],i['name']) for i in data['items']},{('photo','IMG_4821.HEIC'),('photo','IMG_4822.GIF'),('video','CLIP_0912.MOV')})
+  for item in data['items']:self.assertTrue(item['advice'] and item['reason'] and item['day'])
+  # Training summary and imports processing fileErrors both match the active unreadable list.
+  self.assertEqual(self.request('/api/admin/training')[1]['jobs']['fileErrors'],3)
+  self.assertEqual(proc_errors(),3)
+  # Mark one file Done: deletes nothing, persists for all admins.
+  status,after=self.request('/api/admin/unreadable/done',{'kind':'photo','id':'p1'});self.assertEqual(status,200,after)
+  self.assertEqual(after['total'],2)
+  self.assertEqual(self.request('/api/admin/training')[1]['jobs']['fileErrors'],2)
+  self.assertEqual(proc_errors(),2)
+  with self.server.store.connect() as db:
+   self.assertEqual(db.execute("SELECT count(*) FROM upload_files WHERE id='p1'").fetchone()[0],1)
+  # Mark all Done clears both the list and the fileErrors count without deleting rows.
+  status,empty=self.request('/api/admin/unreadable/done',{'all':True});self.assertEqual(status,200,empty)
+  self.assertEqual((empty['total'],empty['items']),(0,[]))
+  self.assertEqual(self.request('/api/admin/training')[1]['jobs']['fileErrors'],0)
+  self.assertEqual(proc_errors(),0)
+  with self.server.store.connect() as db:
+   self.assertEqual(db.execute("SELECT count(*) FROM upload_files WHERE status='error'").fetchone()[0],3)
+   self.assertEqual(db.execute("SELECT count(*) FROM video_files WHERE status='error'").fetchone()[0],1)
+  # Same-disk other-copy acknowledgment persists and can be taken back.
+  self.assertEqual(self.request('/api/admin/backup/other-copy',{'accepted':'yes'})[0],400)
+  status,bk=self.request('/api/admin/backup/other-copy',{'accepted':True});self.assertEqual(status,200,bk);self.assertTrue(bk.get('otherCopy'))
+  self.assertTrue(self.request('/api/admin/backup')[1].get('otherCopy'))
+  status,bk2=self.request('/api/admin/backup/other-copy',{'accepted':False});self.assertEqual(status,200,bk2);self.assertNotIn('otherCopy',bk2)
  def test_relatives_and_friends_can_be_kept_out_of_the_album_but_family_cannot(self):
   # Highlights need many recognised people; the album and the TV only need the close family.
   self.login();d=self.request('/api/admin/members')[1];source=d['sourceLanguage']
