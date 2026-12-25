@@ -149,11 +149,15 @@ def build(report=False):
   text=(ROOT/f'dist/{script}.js').read_text(encoding='utf-8');text=translate(text,pairs,js_text(text),seen)
   (ROOT/f'dist/{script}.uk.js').write_text(text.replace('href="/?year=','href="/uk.html?year='),encoding='utf-8')
   html=(ROOT/'dist'/source).read_text(encoding='utf-8');html=translate(html,pairs,html_text(html),seen)
-  if script=='admin':
-   for part in ('highlight-editor','admin-setup','admin-welcome','admin-videos','admin-video-people','admin-held-names','admin-own-adds','admin-short-home','admin-held-dates','admin-import-people'):
-    text=(ROOT/f'dist/{part}.js').read_text(encoding='utf-8')
-    (ROOT/f'dist/{part}.uk.js').write_text(translate(text,pairs,js_text(text),seen),encoding='utf-8')
-    html=html.replace(f'src="/{part}.js"',f'src="/{part}.uk.js"')
+  PARTS={
+   'app':('event-shoot',),
+   'upload':('upload-shoot',),
+   'admin':('highlight-editor','admin-setup','admin-welcome','admin-videos','admin-video-people','admin-held-names','admin-own-adds','admin-short-home','admin-held-dates','admin-import-people'),
+  }
+  for part in PARTS.get(script,()):
+   text=(ROOT/f'dist/{part}.js').read_text(encoding='utf-8')
+   (ROOT/f'dist/{part}.uk.js').write_text(translate(text,pairs,js_text(text),seen),encoding='utf-8')
+   html=html.replace(f'src="/{part}.js"',f'src="/{part}.uk.js"')
   for a,b in [('<html lang="en">','<html lang="uk">'),(f'src="/{script}.js"',f'src="/{script}.uk.js"'),*LINKS]:html=html.replace(a,b)
   (ROOT/'dist'/dest).write_text(html,encoding='utf-8')
  unused=sorted(f'{name}: {en}' for name,pairs in lists.items() for en in set(pairs)-used[name])
