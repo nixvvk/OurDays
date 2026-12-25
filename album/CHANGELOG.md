@@ -7,6 +7,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - Every guide, the hints on the admin page and in both apps name the places of the new menu, for example Admin → Settings → Backup and Recognition → People → Faces in videos.
 - The description of the admin page has new pictures with an invented family.
 - The words of the Windows app were not looked at on a Windows computer. The version in the Microsoft Store still has the old ones.
+- The page check of the invented weekend waits for the words on the page and gives Chrome a home folder of its own. On our CI Mac Chrome had stopped while it made a folder, and the check failed without any change of the code.
 
 ## 2026-12-25 — Recognition on a computer with little memory
 
