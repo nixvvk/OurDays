@@ -426,7 +426,7 @@ On the original synchronous path an import app calls, in order: `GET /api/import
 ### GET /api/import/info
 
 - Who: anyone. Needs uploads.
-- Response: `{"contract": 2, "albumId", "generation", "recordsSenders": true, "backgroundImport": <bool>, "processingProgress": <bool>, "scans": true, "petScanReview": true, "unlabelledImport": true, "minimumMembers": true, "fileTime": true, "faceReader": <bool>, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "group": "family" | "relatives" | "friends" | "pets", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
+- Response: `{"contract": 2, "albumId", "generation", "people": 1, "secure": {"port": 8780}?, "recordsSenders": true, "backgroundImport": <bool>, "processingProgress": <bool>, "scans": true, "petScanReview": true, "unlabelledImport": true, "minimumMembers": true, "fileTime": true, "faceReader": <bool>, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "group": "family" | "relatives" | "friends" | "pets", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates. `secure` is present when the album runs on the home network without HTTPS and at least one code waits or computer is connected.
 
 Discovery includes `albumId` and `generation` over both transports. A new album has a new ID even at the same address. Starting a restored copy changes its generation. Always ask which photos the album has in this run.
 
@@ -434,7 +434,7 @@ On HTTPS (including an explicitly trusted local proxy), discovery also returns `
 
 ### GET /api/admin/import/people
 
-Codes for the import apps (Preview 6; [contract](../plans/preview-6-people-contract.md)). An administrator makes a code, and one computer connects with it. `GET /api/import/info` advertises `people: 1` together with `appsPort` (or `https`).
+Codes for the import apps (Preview 6; [contract](../plans/preview-6-people-contract.md)). An administrator makes a code, and one computer connects with it. `GET /api/import/info` advertises `people: 1` together with `secure: {"port": <number>}` when the album runs on the home network without HTTPS and the apps port is open.
 
 - Response: `{offered, unnamed, people: [{member, code, connections, libraries}]}`, without pets. `libraries` are as in `GET /api/import/history`, and `unnamed` is the number of imports that came without a connected computer. `offered` is `true` when the album offers codes (the admin page hides this part only when `offered` is `false`). `code` is `{until}` while a code waits, otherwise `null`.
 - Each of `connections` has `id`, `app` (`mac`, `windows` or `phone`), `name` (the computer's name, may be empty), `created`, `used` (`null` so far) and `state`: `active`, `waiting` after a restore until an administrator confirms it, or `renew`: made for another certificate, so this computer cannot reach the album and needs a new code.
