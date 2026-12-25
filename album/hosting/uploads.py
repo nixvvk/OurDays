@@ -8,8 +8,8 @@ from pillow_heif import register_heif_opener
 
 try:from .home_rules import MAX_AWAY_KM
 except ImportError:from home_rules import MAX_AWAY_KM
-if __package__:from . import error_log, stills, trip_evidence, trip_places
-else:import error_log, stills, trip_evidence, trip_places
+if __package__:from . import error_log, photo_shoots, stills, trip_evidence, trip_places
+else:import error_log, photo_shoots, stills, trip_evidence, trip_places
 register_heif_opener()
 Image.MAX_IMAGE_PIXELS = 60_000_000
 MAX_FILE = 40 * 1024 * 1024
@@ -1257,15 +1257,7 @@ class UploadStore:
  def create(self,payload):
   if not self.available:raise ValueError('Document recognition is not enabled yet')
   if not isinstance(payload,dict):raise ValueError('Invalid batch')
-  allowed={'title','place','notes','target','kind'}
-  if set(payload)-allowed:raise ValueError('Unknown fields')
-  for k,limit in [('title',160),('place',160),('notes',20000),('target',160),('kind',10)]:
-   if not isinstance(payload.get(k,''),str) or len(payload.get(k,''))>limit:raise ValueError('Check the batch fields')
-  payload={k:payload.get(k,'').strip() for k in allowed}
-  if not payload['target'] and not payload['title']:raise ValueError('Enter an event title')
-  payload['privateDraft']=True
-  if payload['kind'] not in ('day','trip'):payload['kind']='day'
-  if payload['target'] and payload['target'] not in {e['id'] for e in self.events()}:raise ValueError('Event no longer found')
+  payload=photo_shoots.prepare_batch(payload,self.events)
   ident=uuid.uuid4().hex
   with closing(self.connect()) as con,con:con.execute('INSERT INTO upload_batches(id,created,payload) VALUES(?,?,?)',(ident,dt.datetime.now(dt.timezone.utc).isoformat(),json.dumps(payload)))
   return self.batch(ident)
@@ -1795,6 +1787,8 @@ class UploadStore:
   # A previous placement in this batch may already hold SQLite's exclusive
   # lock. A second connection would wait on the very transaction running here.
   spec=json.loads(b['payload']);photos=[];copies={};seen=set();on_trip=set()
+  cur_events=events if events is not None else (snapshot if snapshot is not None else {e['id']:e for e in self.events(con)})
+  shoot_day=photo_shoots.apply_publish(spec,payload,cur_events)
   for item in payload['photos']:
    if not isinstance(item,dict) or item.get('id') in seen:raise ValueError('Invalid photo list')
    r=con.execute('SELECT * FROM upload_files WHERE id=? AND batch=?',(item.get('id'),ident)).fetchone()
@@ -1819,6 +1813,7 @@ class UploadStore:
    if supplied and supplied==d.get('date','')[:10]:supplied=d['date']
    date=capture_date(supplied)
    partial=item.get('datePrecision') if 'import' in spec else None
+   if shoot_day and not partial:date=photo_shoots.shoot_photo_date(shoot_day,d.get('date'))
    if old_print is not None and (old_print!=r['id'] or supplied or partial!='unknown'):
     raise ValueError('Refresh the undated photos before adding them.')
    if partial:
@@ -1834,7 +1829,7 @@ class UploadStore:
    photos.append(p)
   if not photos:raise ValueError('Select at least one reviewed photo')
   groups=payload.get('groups',[{**spec,'photoIds':[p['id'].removeprefix('upload-') for p in photos]}])
-  result=self._into_events(con,spec,photos,groups,events if events is not None else (snapshot if snapshot is not None else {e['id']:e for e in self.events(con)}),
+  result=self._into_events(con,spec,photos,groups,cur_events,
    keep=events is not None,on_trip=on_trip,inferred=inferred,copies=copies)
   for photo_id in seen:con.execute("UPDATE upload_files SET status='published' WHERE id=?",(photo_id,))
   if seen:
@@ -1874,7 +1869,8 @@ class UploadStore:
    e=json.loads(existing[0]) if existing else {'id':event_id,'title':title or existing_events.get(target,{}).get('title',''),'place':place,'notes':group.get('notes',''),'kind':group.get('kind','day') if group.get('kind') in ('day','trip') else 'day','photos':[],'hiddenPhotos':[]}
    if not existing and not target:
     # Browser-supplied names are protected even if they look generated.
-    e['titleSource']='auto' if 'import' in spec or keep else 'person'
+    if group.get('separate'):e['separate']=True
+    e['titleSource']='person' if group.get('separate') else ('auto' if 'import' in spec or keep else 'person')
     if e['titleSource']=='auto' and isinstance(group.get('titleUk'),str) and group['titleUk'].strip():
      e.update(titleUk=group['titleUk'].strip()[:160],placeSource=trip_places.GAZETTEER)
    # Only internal placement can supply camera evidence.
@@ -1890,7 +1886,10 @@ class UploadStore:
    if folder:
     e.update(datePrecision=selected[0]['datePrecision'],titleSource='person')
    else:self.stack_renditions(con,whole,selected,copies)
-   e['photos']+=selected;e['photos'].sort(key=lambda p:p['date']);e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10];e.setdefault('cover',selected[0]['id'])
+   e['photos']+=selected
+   if whole.get('separate'):photo_shoots.sort_photos(con,e['photos'])
+   else:e['photos'].sort(key=lambda p:p['date'])
+   e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10];e.setdefault('cover',e['photos'][0]['id'])
    if e.get('titleSource')=='auto' and e.get('kind')=='trip' and not target and len(e['photos'])==1:
     e['shortTrip']=True
    elif len(e['photos'])>1:e.pop('shortTrip',None)
@@ -2121,6 +2120,7 @@ class UploadStore:
    dst['titleSource']='person' if a.get('titleSource')=='person' else dst.get('titleSource','auto')
    dst.pop('titleUk',None)
    if a.get('titleUk') and dst['titleSource']!='person':dst['titleUk']=a['titleUk']
+   photo_shoots.merge_flag(con,dst,a)
    con.execute('INSERT OR REPLACE INTO upload_events VALUES(?,?)',(into,edited_event(dst)))
    # A saved edit of the merged event would cover these at read time: it keeps only what is not about the text,
    # and a place picked by name for the kept event comes along.
@@ -2129,7 +2129,7 @@ class UploadStore:
    except sqlite3.OperationalError:erows={}
    if into in erows or (keep!=into and 'placeAt' in erows.get(keep,({},0))[0]):
     edit,rev=erows.get(into,({},0))
-    for k in ('title','titleSource','titleUk','titleRecipe','place','notes'):edit.pop(k,None)
+    for k in ('title','titleSource','titleUk','titleRecipe','place','notes','separate'):edit.pop(k,None)
     if keep!=into and 'placeAt' in erows.get(keep,({},0))[0]:edit['placeAt']=erows[keep][0]['placeAt']
     con.execute('INSERT OR REPLACE INTO edits VALUES(?,?,?,?)',(into,json.dumps(edit,ensure_ascii=False),rev+1,dt.datetime.now(dt.timezone.utc).isoformat()))
    after=self._merge_state(con,into)
@@ -2571,8 +2571,10 @@ class UploadStore:
        d.get('document',{}).get('suspected',True) or d.get('petFound')):
    raise ValueError('Review this upload individually')
   reviewed=ident if privacy_checked is True or d.get('petFound') else None
+  spec=json.loads(con.execute('SELECT payload FROM upload_batches WHERE id=?',(r['batch'],)).fetchone()[0])
+  if photo_shoots.is_shoot_batch(spec,current):
+   return photo_shoots.place_held_shoot(self,con,current,r['batch'],spec,ident,d,members,reviewed,recognized,entered,pet=pet)
   if not date and not entered:
-   spec=json.loads(con.execute('SELECT payload FROM upload_batches WHERE id=?',(r['batch'],)).fetchone()[0])
    if 'import' in spec:
     item={'id':ident,'members':members,'notDocument':True,'differentPhoto':True}
     if pet is True:item['pet']=True
@@ -2581,7 +2583,7 @@ class UploadStore:
     return self._publish(con,r['batch'],{'photos':[item],'groups':list(groups.values())},current,reviewed_private=reviewed,recognized=recognized,old_print=old_print)
   if not date:raise ValueError('This photo has no capture date. Add it on the upload page, where the date can be entered')
   dated=self.date_events(con)
-  day=date[:10];events=[e for e in current.values() if not e.get('deleted') and e['id'] not in dated];candidates,nearest=self.near_events({**d,'date':date},events)
+  day=date[:10];events=[e for e in current.values() if not e.get('deleted') and not e.get('separate') and e['id'] not in dated];candidates,nearest=self.near_events({**d,'date':date},events)
   options=candidates or ([] if 'lat' in d else [e for e in events if e['start']<=day<=e['end']])
   target=options[0] if len(options)==1 else next((e for e in options if e['id']==prefer),None)
   place=(nearest[1]['place'] if nearest and nearest[0]<20 else self.country(d)) or PLACE_UNSET
@@ -2705,7 +2707,7 @@ class UploadStore:
   if inferred is None:inferred=set()
   dated=self.date_events() if rules is None else set()
   for e in everything:
-   if e['id'] in dated or e.get('deleted') or e.get('datePrecision') or not e['photos']:continue
+   if e['id'] in dated or e.get('deleted') or e.get('datePrecision') or e.get('separate') or not e['photos']:continue
    visible_photos=[q for q in e['photos'] if q['id'] not in e.get('hiddenPhotos',())]
    lats=[q['lat'] for q in visible_photos if located(q)]
    g={'target':e['id'],'place':PLACE_UNSET if e.get('placeFrom') else e.get('place',''),'kind':e.get('kind') if e.get('kind') in ('day','trip') else 'day','photoIds':[],'start':D(e['start']),'end':D(e['end']),'photos':visible_photos,'manualGroup':bool(e.get('manualGroup')),'_min_lat':min(lats) if lats else None,'_max_lat':max(lats) if lats else None}
@@ -3036,7 +3038,7 @@ class UploadStore:
   """Conservative proposals: existing event with GPS overlap, otherwise nearby days."""
   batch=self.sender_batch(ident)
   if batch['published']:raise LookupError('Batch not found')
-  events=[e for e in self.events() if not e.get('deleted')];groups=[];unresolved=[]
+  events=[e for e in self.events() if not e.get('deleted') and not e.get('separate')];groups=[];unresolved=[]
   for p in sorted(batch['files'],key=lambda p:p.get('date','')):
    if self.screening and p['status'] in ('ready','similar','document') and p.get('privacy')!='clear':
     unresolved.append({'id':p['id'],'status':'private','reason':'This photo needs a private review by an administrator'});continue
@@ -3128,6 +3130,7 @@ class UploadStore:
     if ident in events:
      self.edits_store.apply_title(events[ident],edit)
      if 'deleted' in edit:events[ident]['deleted']=edit['deleted']
+     photo_shoots.apply_edit(events[ident],edit)
      if isinstance(edit.get('placeAt'),dict):
       # A place chosen by name: photos without their own location are shown there and counted in its country.
       for p in events[ident]['photos']:
