@@ -280,7 +280,7 @@ for(const lang of ['en','uk']){
     if(url==='/api/admin/backup/other-copy')return {ok:true,status:200,json:async()=>({...responses['/api/admin/backup'],otherCopy:body.accepted})};
    }
    if(url==='/api/admin/inbox'){await inboxGate;return {ok:true,status:200,json:async()=>({review:0,held:{copy:0,frame:0,unsure:0},total:0})}}
-   if(url.includes('series'))return {ok:true,status:200,json:async()=>({available:true,open:0})};
+   if(url.includes('series'))throw new Error('Overview must not fetch unused series/wider');
    return {ok:true,status:200,json:async()=>responses[url]||{}};
   };
   const run=vm.runInContext('activeTool="overview";navigation++;overview(navigation);',ctx);

@@ -278,8 +278,8 @@ const AdminOverview=(()=>{
  async function load(version,hooks){
   bind();reset(version);
   const optional=async path=>{try{return await api(path,undefined,hooks.signal)}catch{return null}};
-  let library=null,inbox=null,groups=null,copy=null;
-  const redraw=()=>{if(hooks.current()&&library?.totalPhotos===0)hooks.drawEmpty(library,inbox,groups,copy)};
+  let library=null,inbox=null,copy=null;
+  const redraw=()=>{if(hooks.current()&&library?.totalPhotos===0)hooks.drawEmpty(library,inbox,null,copy)};
   const pLib=optional('/api/library').then(album=>{
    if(!hooks.current())return;
    library=Number.isInteger(album?.totalPhotos)&&Number.isInteger(album?.totalEvents)?album:null;
@@ -293,11 +293,10 @@ const AdminOverview=(()=>{
    update('inbox',inbox,version);redraw();
   });
   const pUn=optional('/api/admin/unreadable').then(u=>{if(hooks.current())update('unreadable',u&&Array.isArray(u.items)?u:null,version)});
-  const pSer=optional(hooks.seriesPath).then(g=>{if(!hooks.current())return;groups=g?.available===false||(g?.available===true&&Number.isInteger(g.open))?g:null;redraw()});
   const pBk=optional('/api/admin/backup').then(c=>{if(!hooks.current())return;copy=typeof c?.running==='boolean'?c:null;update('backup',copy,version);redraw()});
   const pRd=optional('/api/admin/ready').then(r=>{if(hooks.current())update('ready',r&&Array.isArray(r.points)?r:null,version)});
-  await Promise.all([pLib,pInbox,pUn,pSer,pBk,pRd]);
-  if(hooks.current())hooks.onDone(library,inbox,groups,copy);
+  await Promise.all([pLib,pInbox,pUn,pBk,pRd]);
+  if(hooks.current())hooks.onDone(library,inbox,null,copy);
  }
 
  return {clear,reset,bind,syncCalm,update,load,decisions,backupProblem,secureProblem,drawBackupOtherCopy,formatDay,setNewBadge,refreshNewBadge};
