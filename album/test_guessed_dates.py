@@ -34,9 +34,9 @@ class GuessedDatesTests(AdminBase):
         with urllib.request.urlopen(req) as r:
             return r.status, json.load(r)
 
-    def test_status_advertises_file_time_and_no_schema_bump(self):
+    def test_import_info_advertises_file_time_and_no_schema_bump(self):
         self.assertEqual(SCHEMA_VERSION, 18)
-        status, body = self.request('/api/uploads/status')
+        status, body = self.request('/api/import/info')
         self.assertEqual(status, 200, body)
         self.assertIs(body.get('fileTime'), True)
 
