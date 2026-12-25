@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-25 — The admin overview is quicker on a small server
+
+- The overview no longer asks for groups of similar photos, which it does not show, and asks only for the secure connection instead of every point of "Is everything ready?". Settings still shows every point.
+- The list of photos that the album added by itself answers at once while there are none.
+- **Measured** with 20,000 invented photos in Docker with 1 processor and 1 GB of memory, without face recognition: the whole overview took 3.1 seconds before and 1.3 seconds with the first of these changes. The useful part is there after half a second in both cases.
+- Not measured: a slow processor, and an album with face recognition on.
+
 ## 2026-12-25 — Preview 5 starts again after going back
 
 - **The problem:** a person without a name in the main language stopped Preview 5 from starting, on the same album folder and with a restored backup of Preview 6.
