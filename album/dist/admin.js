@@ -3655,7 +3655,8 @@ function prepareCorrection(){
  const from=$('#correction-from'),to=$('#correction-to'),tag=$('#correction-tag');
  const apply=$('#correction-apply'),cancel=$('#correction-cancel'),undo=$('#correction-undo'),review=$('#correction-review');
  const summary=$('#correction-preview'),err=$('#correction-error');
- const option=m=>`<option value="${esc(m.id)}">${esc(m.name[Locale.lang]||m.name[lang]||Object.values(m.name).find(Boolean)||m.id)}</option>`;
+ const called=(m,first=Locale.lang)=>m.name[first]||m.name[lang]||Object.values(m.name).find(Boolean)||m.id;
+ const option=m=>`<option value="${esc(m.id)}">${esc(called(m))}</option>`;
  let pending=null;
  editingFamily=false;
  area.hidden=people.length<2&&!correctionUndo;
@@ -3673,7 +3674,7 @@ function prepareCorrection(){
   if(!person)return;
   to.innerHTML='<option value="">Choose a person</option>'+people.filter(m=>m!==person).map(option).join('');
   tag.innerHTML='<option value="">Choose a name</option>'+
-   person.aliases.filter(t=>t.toLowerCase()!==person.name[lang].toLowerCase()).map((t,i)=>`<option value="${i}">${esc(t)}</option>`).join('')+
+   person.aliases.filter(t=>t.toLowerCase()!==called(person,lang).toLowerCase()).map((t,i)=>`<option value="${i}">${esc(t)}</option>`).join('')+
    '<option value="all">All of them: this is one person, listed twice</option>';
  }
  from.innerHTML=people.map(option).join('');fill();
@@ -3692,7 +3693,7 @@ function prepareCorrection(){
   if(!pending){err.textContent='Check the two profiles and their birthdays first.';return}
   const {a,b,moved,combine}=pending;
   const note=combine?'The first profile will be removed. The second keeps its name, code and group.':'Both profiles will stay in Family.';
-  summary.innerHTML=`<p><strong>${esc(a.name[lang])} → ${esc(b.name[lang])}</strong></p><ul>${moved.map(t=>`<li>${esc(t)} · ${photoWord(a.use[t]||0)}</li>`).join('')}</ul><p>${note}</p><p>Original library tags stay on the photos. You can undo here before leaving or making another change.</p>`;
+  summary.innerHTML=`<p><strong>${esc(called(a))} → ${esc(called(b))}</strong></p><ul>${moved.map(t=>`<li>${esc(t)} · ${photoWord(a.use[t]||0)}</li>`).join('')}</ul><p>${note}</p><p>Original library tags stay on the photos. You can undo here before leaving or making another change.</p>`;
   apply.hidden=cancel.hidden=false;
   from.disabled=to.disabled=tag.disabled=true;
   review.hidden=undo.hidden=true;

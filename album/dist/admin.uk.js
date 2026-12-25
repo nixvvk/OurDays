@@ -3655,7 +3655,8 @@ function prepareCorrection(){
  const from=$('#correction-from'),to=$('#correction-to'),tag=$('#correction-tag');
  const apply=$('#correction-apply'),cancel=$('#correction-cancel'),undo=$('#correction-undo'),review=$('#correction-review');
  const summary=$('#correction-preview'),err=$('#correction-error');
- const option=m=>`<option value="${esc(m.id)}">${esc(m.name[Locale.lang]||m.name[lang]||Object.values(m.name).find(Boolean)||m.id)}</option>`;
+ const called=(m,first=Locale.lang)=>m.name[first]||m.name[lang]||Object.values(m.name).find(Boolean)||m.id;
+ const option=m=>`<option value="${esc(m.id)}">${esc(called(m))}</option>`;
  let pending=null;
  editingFamily=false;
  area.hidden=people.length<2&&!correctionUndo;
@@ -3673,7 +3674,7 @@ function prepareCorrection(){
   if(!person)return;
   to.innerHTML='<option value="">Виберіть людину</option>'+people.filter(m=>m!==person).map(option).join('');
   tag.innerHTML='<option value="">Виберіть ім’я</option>'+
-   person.aliases.filter(t=>t.toLowerCase()!==person.name[lang].toLowerCase()).map((t,i)=>`<option value="${i}">${esc(t)}</option>`).join('')+
+   person.aliases.filter(t=>t.toLowerCase()!==called(person,lang).toLowerCase()).map((t,i)=>`<option value="${i}">${esc(t)}</option>`).join('')+
    '<option value="all">Усі: це одна людина, записана двічі</option>';
  }
  from.innerHTML=people.map(option).join('');fill();
@@ -3692,7 +3693,7 @@ function prepareCorrection(){
   if(!pending){err.textContent='Спочатку перевірте обидва профілі та дати народження.';return}
   const {a,b,moved,combine}=pending;
   const note=combine?'Перший профіль буде видалено. Другий збереже своє ім’я, код і групу.':'Обидва профілі залишаться в розділі «Родина».';
-  summary.innerHTML=`<p><strong>${esc(a.name[lang])} → ${esc(b.name[lang])}</strong></p><ul>${moved.map(t=>`<li>${esc(t)} · ${photoWord(a.use[t]||0)}</li>`).join('')}</ul><p>${note}</p><p>Початкові позначки з бібліотеки залишаться на фото. Зміну можна скасувати тут до виходу або наступного редагування.</p>`;
+  summary.innerHTML=`<p><strong>${esc(called(a))} → ${esc(called(b))}</strong></p><ul>${moved.map(t=>`<li>${esc(t)} · ${photoWord(a.use[t]||0)}</li>`).join('')}</ul><p>${note}</p><p>Початкові позначки з бібліотеки залишаться на фото. Зміну можна скасувати тут до виходу або наступного редагування.</p>`;
   apply.hidden=cancel.hidden=false;
   from.disabled=to.disabled=tag.disabled=true;
   review.hidden=undo.hidden=true;

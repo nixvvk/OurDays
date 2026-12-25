@@ -15,6 +15,7 @@ import sqlite3
 
 import numpy as np
 
+from hosting.home_rules import primary_name
 from hosting.shared_edits import archive_key, archive_load, before_birth, family_file, person_key
 from .checks import draw, screen
 from .evaluation import Case, split
@@ -28,7 +29,7 @@ def metadata(db, webroot):
     family = json.loads(stored[0]) if stored else cfg['members']
     people = {m['id']: m for m in family if m.get('kind') != 'pet'}
     lang = cfg['site']['sourceLanguage']
-    aliases = {person_key(a): m['id'] for m in people.values() for a in m['aliases']+[m['name'][lang]]}
+    aliases = {person_key(a): m['id'] for m in people.values() for a in m['aliases']+[primary_name(m['name'], lang)]}
     _, base = archive_load(webroot, db, archive_key(webroot, db))
     events = {e['id']: e for e in base}
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
