@@ -341,6 +341,7 @@ Receives one file. This is the same route import apps use.
 | `X-File-Name` | the file name, percent-encoded. Only the last path part is kept, up to 200 characters. Default `photo`. |
 | `X-Source-Id`, `X-Source-Rev` | the photo's id (`[\x21-\x7e]{1,200}`) and edit time (ISO 8601) in the sender's library. Sent together or not at all. |
 | `X-Taken-At` | optional capture time, ISO 8601. The clock time as written is kept and the offset is ignored. |
+| `X-File-Time` | optional time when the file was saved, ISO 8601 with an offset, for a photo without a known capture time. Kept as a guess; the photo waits for a person. |
 | `X-Location` | optional `lat,lon` in degrees, used when EXIF GPS and embedded XMP supply no valid pair. Exactly `0,0` is ignored. |
 
 - Response `202`: `{"id": "<album file id>"}`.
@@ -425,7 +426,7 @@ On the original synchronous path an import app calls, in order: `GET /api/import
 ### GET /api/import/info
 
 - Who: anyone. Needs uploads.
-- Response: `{"contract": 2, "albumId", "generation", "recordsSenders": true, "backgroundImport": <bool>, "processingProgress": <bool>, "scans": true, "petScanReview": true, "unlabelledImport": true, "minimumMembers": true, "faceReader": <bool>, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "group": "family" | "relatives" | "friends" | "pets", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
+- Response: `{"contract": 2, "albumId", "generation", "recordsSenders": true, "backgroundImport": <bool>, "processingProgress": <bool>, "scans": true, "petScanReview": true, "unlabelledImport": true, "minimumMembers": true, "fileTime": true, "faceReader": <bool>, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "group": "family" | "relatives" | "friends" | "pets", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
 
 Discovery includes `albumId` and `generation` over both transports. A new album has a new ID even at the same address. Starting a restored copy changes its generation. Always ask which photos the album has in this run.
 

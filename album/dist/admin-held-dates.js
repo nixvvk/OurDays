@@ -14,7 +14,7 @@ const HeldDates=(()=>{
  };
  const valueFor=p=>typed.has(p?.id)?typed.get(p.id):guessDay(p);
  const input=(name,value='')=>`<input type="date" ${name} min="1800-01-01" max="${today()}" value="${value}">`;
- const guessedReady=()=>held.unsure.filter(p=>guessDay(p)&&!p.document&&!p.private&&heldEligible(p)&&!!valueFor(p)&&!!heldPeople.get(p.id)?.size);
+ const guessedReady=()=>held.unsure.filter(p=>guessDay(p)&&!p.twin&&!p.document&&!p.private&&heldEligible(p)&&!!valueFor(p)&&!!heldPeople.get(p.id)?.size);
  return {
   of:p=>p?.date||valueFor(p)||'',
   typed(id){

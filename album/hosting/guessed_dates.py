@@ -1,7 +1,7 @@
 """Photos with a guessed date (saved/file time) wait in Sort imports for a person.
 
 No database schema change:
-- `GET /api/uploads/status` advertises `"fileTime": true`.
+- `GET /api/import/info` advertises `"fileTime": true`.
 - `POST /api/uploads/batches/<id>/files` accepts optional `X-File-Time`.
 - `receive()` stores `fileTime` in `upload_files.payload` until `process_one()`.
 - `process_one()` keeps a real EXIF or `X-Taken-At` date first; only when neither

@@ -107,7 +107,10 @@ The file's bytes as the body, one file a call, answered with `202`.
 | `X-File-Name` | The file's name, percent-encoded. Only its extension matters. |
 | `X-Source-Id`, `X-Source-Rev` | The photo's id and edit time in the library, as in step 3. Sent together, or not at all. Without them the album cannot answer step 3 for this photo later. |
 | `X-Taken-At` | Optional. The capture time the library records, ISO 8601. |
+| `X-File-Time` | Optional, only when step 1 returns `fileTime: true`. The time when the file was saved, ISO 8601 with an offset, for a photo whose capture time nobody knows. Send it instead of `X-Taken-At`. The album keeps it as a guess and never as a date. |
 | `X-Location` | Optional. `lat,lon` in degrees, as the library records it. |
+
+A photo with only a guessed date waits in **Sort imports**, also when its people are known for certain. A person accepts or changes the day. Our apps send `X-File-Time` only for photos without a name (`recognize: true`): the picture itself has no date, and Apple Photos, Google (`photoTakenTime` equal to `creationTime`) or the folder knows only the day of saving. The album ignores the first of January 1970, 1980 and 2000, days before 1990 and days to come.
 
 The album reads time and place from the file first. For location it tries EXIF GPS and then a complete pair of EXIF latitude and longitude fields in embedded UTF-8 XMP. It treats exactly `0,0` as missing. Valid points near zero and points on either axis are accepted. Dates and people never supply coordinates. When a map is empty, the album has no usable coordinates for the displayed selection. The original source may have more information. `X-Taken-At` and `X-Location` only fill what the file lacks (the batch state then says `"dateFrom": "sender"` or `"placeFrom": "sender"`). The album keeps the **clock time as written** and ignores the offset, because photos in the album carry local time. So send local time with its offset when the library knows it (`2026-07-04T20:30:00-05:00` is stored as 20:30). A time sent in UTC is stored as that UTC clock time, and an evening photo may land on the next day.
 
