@@ -1153,7 +1153,7 @@ class UploadStore:
   self.load_base()
   return {'enabled':self.available,'indexReady':self.index_ready,'error':self.index_error,
    'documentCheck':self.checking_documents,
-   'maxFileBytes':MAX_FILE,'maxBatch':MAX_BATCH,'formats':['JPEG','PNG','HEIC','HEIF','WebP'],'tripRule':bool(self.trip_settings()[0]),'keepsOriginals':True,'privacyGate':bool(self.screening),'fileTime':True}
+   'maxFileBytes':MAX_FILE,'maxBatch':MAX_BATCH,'formats':['JPEG','PNG','HEIC','HEIF','WebP'],'tripRule':bool(self.trip_settings()[0]),'keepsOriginals':True,'privacyGate':bool(self.screening)}
  def trip_settings(self,con=None):
   """(homes, away km) for the trip rule. What `shared_edits.py homes-set` stored in the service database wins over
   the family settings file; on the server that file has no homes, so the database is the only source there."""
