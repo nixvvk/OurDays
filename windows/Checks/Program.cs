@@ -132,6 +132,8 @@ try
     await ImportConnectChecks.Run(root.FullName);
     Console.WriteLine("Windows connect-by-code, certificate pinning, DPAPI key store and revocation checks passed.");
     await LibraryDaysChecks.Run(root.FullName);
+    await GuessedDateChecks.Run(root.FullName);
+    Console.WriteLine("Windows guessed-date X-File-Time checks passed for Takeout, photo folders, scans and old albums.");
 
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())

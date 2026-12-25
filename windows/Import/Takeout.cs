@@ -14,7 +14,8 @@ public sealed record Metadata(
     string? Location = null,
     bool? Trashed = null,
     bool? Archived = null,
-    bool? Favorited = null)
+    bool? Favorited = null,
+    bool GuessedDate = false)
 {
     public static Metadata Empty(Match status) => new(status, []);
 }
@@ -166,11 +167,18 @@ internal sealed class Takeout
                 foreach (var person in list.EnumerateArray())
                     if (Text(person, "name")?.Trim() is { Length: > 0 } label) people.Add(label);
             DateTimeOffset? time = null;
+            bool guessedDate = false;
             string? location = null;
             var stamp = Field(Field(obj, "photoTakenTime"), "timestamp");
             if (long.TryParse(stamp.ToString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long seconds)
                 && seconds is >= -62135596800 and <= 253402300799)
+            {
                 time = DateTimeOffset.FromUnixTimeSeconds(seconds);
+                var created = Field(Field(obj, "creationTime"), "timestamp");
+                if (long.TryParse(created.ToString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long createdSeconds)
+                    && createdSeconds == seconds)
+                    guessedDate = true;
+            }
             foreach (var key in new[] { "geoData", "geoDataExif" })
             {
                 var geo = Field(obj, key);
@@ -186,7 +194,7 @@ internal sealed class Takeout
             bool? archived = Flag(obj, "archived");
             bool? favorited = Flag(obj, "favorited");
             return new Entry(name, Text(obj, "title"),
-                new Metadata(Match.Matched, people.ToArray(), time, location, trashed, archived, favorited));
+                new Metadata(Match.Matched, people.ToArray(), time, location, trashed, archived, favorited, guessedDate));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or InvalidDataException)
         {

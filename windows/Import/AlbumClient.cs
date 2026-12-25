@@ -96,7 +96,7 @@ public sealed partial class AlbumClient : IDisposable
     private sealed record Batch(string Id);
     private sealed record FileState(string Id, string Status);
     private sealed record State(FileState[] Files, bool Published);
-    private sealed record Item(Choice Choice, string Id, string? DateHint);
+    private sealed record Item(Choice Choice, string Id, string? DateHint, string? FileTime = null);
     private sealed record UpdatePreviewRow(int Index, string Status, string[]? Members = null, bool Link = false, string? Ref = null);
     private sealed record UpdatePreviewResponse(string Token, int Lifetime, UpdatePreviewRow[] Results);
     private sealed record UpdateApplyResponse(int Photos = 0, int Names = 0, int Links = 0);
@@ -987,12 +987,12 @@ public sealed partial class AlbumClient : IDisposable
         var library = review.Library;
         progress?.Report("Checking the folder for changes…");
         await Task.Run(() => library.Recheck(selected, stop), stop);
-        await VerifyAlbum(review, stop);
+        var current = await VerifyAlbum(review, stop);
         var url = review.Album.Address;
         var source = library.Source;
         string key = library.LibraryId(localKey);
         var toAsk = selected
-            .Select(c => new Item(c, Library.Digest(key + "\n" + c.Photo.Relative), review.DateHint(c.Photo)))
+            .Select(c => new Item(c, Library.Digest(key + "\n" + c.Photo.Relative), review.DateHint(c.Photo), review.FileTimeHint(c, current.Info.FileTime)))
             .Where(f => alreadyFinished == null || !alreadyFinished.Contains(f.Id))
             .ToArray();
         var pending = new List<Item>();
@@ -1390,7 +1390,7 @@ public sealed partial class AlbumClient : IDisposable
     }
 
     private static (List<Item> Keep, ResumeReport Report) ReconcilePending(
-        PendingBatch pending, Selection review, IReadOnlySet<string> receivedByAlbum)
+        PendingBatch pending, Selection review, IReadOnlySet<string> receivedByAlbum, bool albumSupportsFileTime)
     {
         var freshByRelative = review.Library.Photos.ToDictionary(p => p.Relative, StringComparer.OrdinalIgnoreCase);
         var validMembers = review.Album.Info.Members.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
@@ -1430,7 +1430,7 @@ public sealed partial class AlbumClient : IDisposable
                 changed++;
                 continue;
             }
-            keep.Add(new Item(currentChoice, item.Id, item.DateHint));
+            keep.Add(new Item(currentChoice, item.Id, item.DateHint, review.FileTimeHint(currentChoice, albumSupportsFileTime)));
         }
 
         return (keep, new ResumeReport(keep.Count, edited, deleted, changed, blocked, blockedReceived));
@@ -1625,7 +1625,7 @@ public sealed partial class AlbumClient : IDisposable
                 return;
             }
             var nextItems = review.Reviewed()
-                .Select(c => new Item(c, Library.Digest(key + "\n" + c.Photo.Relative), review.DateHint(c.Photo)))
+                .Select(c => new Item(c, Library.Digest(key + "\n" + c.Photo.Relative), review.DateHint(c.Photo), review.FileTimeHint(c, verifiedDest.Info.FileTime)))
                 .Where(i => remainingScope.Contains(i.Id))
                 .ToArray();
             if (nextItems.Length == 0)
@@ -1703,7 +1703,7 @@ public sealed partial class AlbumClient : IDisposable
                     else
                     {
                         var received = remote.Files.Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
-                        var (keepItems, report) = ReconcilePending(pending, review, received);
+                        var (keepItems, report) = ReconcilePending(pending, review, received, verifiedDest.Info.FileTime);
                         resumeReport = report;
                         var keepIds = keepItems.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
                         bool foreignReceived = received.Except(keepIds).Any();
@@ -1830,7 +1830,7 @@ public sealed partial class AlbumClient : IDisposable
 
         var selected = review.Reviewed();
         var allSelectedItems = selected
-            .Select(c => new Item(c, Library.Digest(key + "\n" + c.Photo.Relative), review.DateHint(c.Photo)))
+            .Select(c => new Item(c, Library.Digest(key + "\n" + c.Photo.Relative), review.DateHint(c.Photo), review.FileTimeHint(c, verifiedDest.Info.FileTime)))
             .Where(f => !handledInPending.Contains(f.Id))
             .ToArray();
         bool freshExact = preMatchedIds != null || disputedIds != null;
@@ -2089,27 +2089,5 @@ public sealed partial class AlbumClient : IDisposable
             total = total.Plus(result);
         }
         return total;
-    }
-
-    private async Task UploadRaw(Uri endpoint, Item item, CancellationToken stop)
-    {
-        var photo = item.Choice.Photo;
-        using var content = new StreamContent(photo.Open());
-        var headers = content.Headers;
-        headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-        headers.ContentLength = photo.Bytes;
-        headers.Add("X-Upload-Id", item.Id);
-        headers.Add("X-Source-Id", item.Id);
-        headers.Add("X-Source-Rev", photo.Revision);
-        headers.Add("X-File-Name", item.Id + photo.Extension);
-        if (item.DateHint is string time) headers.Add("X-Taken-At", time);
-        if (photo.Data.Location is string location) headers.Add("X-Location", location);
-        await Request<Batch>(new(endpoint.AbsoluteUri + "/files"), content, HttpStatusCode.Accepted, stop);
-    }
-
-    private async Task Upload(Uri endpoint, Item item, CancellationToken stop)
-    {
-        try { await UploadRaw(endpoint, item, stop).ConfigureAwait(false); }
-        catch (StatusProblem problem) { throw new ImportProblem(problem.Message); }
     }
 }

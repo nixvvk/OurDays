@@ -840,7 +840,9 @@ public sealed record Library(
                     : ordered.Any(p => p.Data.Archived == false) ? false : null;
                 bool? favorited = ordered.Any(p => p.Data.Favorited == true) ? true
                     : ordered.Any(p => p.Data.Favorited == false) ? false : null;
-                var takenAt = ordered.Select(p => p.Data.TakenAt).FirstOrDefault(t => t != null);
+                var takenCopies = ordered.Where(p => p.Data.TakenAt != null).ToArray();
+                var takenAt = takenCopies.FirstOrDefault()?.Data.TakenAt;
+                bool guessedDate = takenCopies.Length > 0 && takenCopies.All(p => p.Data.GuessedDate);
                 var location = ordered.Select(p => p.Data.Location).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l));
                 var exifDay = ordered.Select(p => p.ExifDay).FirstOrDefault(d => d != null);
                 // A copy whose sidecar exists but could not be paired or read may carry other labels: the merged photo is
@@ -875,7 +877,7 @@ public sealed record Library(
                         string.Join(", ", reasons)));
                 }
 
-                var mergedMeta = new Metadata(status, mergedPeople, takenAt, location, trashed, archived, favorited);
+                var mergedMeta = new Metadata(status, mergedPeople, takenAt, location, trashed, archived, favorited, guessedDate);
                 var otherPaths = ordered.Skip(1).Select(p => p.Relative).ToArray();
                 result.Add(primary with
                 {

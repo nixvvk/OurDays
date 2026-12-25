@@ -46,7 +46,8 @@ public sealed record AlbumInfo(
     bool CreateMembers = false,
     bool MinimumMembers = false,
     int? People = null,
-    SecurePort? Secure = null)
+    SecurePort? Secure = null,
+    bool FileTime = false)
 {
     public bool SupportsExactComparison =>
         Update == 1
@@ -611,6 +612,21 @@ public sealed class Selection
         if (photo.Data.TakenAt is not { } instant) return Get(photo)?.FallbackDate;
         var local = TimeZoneInfo.ConvertTime(instant, tripZones.GetValueOrDefault(photo, defaultZone));
         // v2 preserves the wall clock in X-Taken-At. Keep the offset at capture time, including DST.
+        return local.ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public string? FileTimeHint(Choice choice, bool? albumSupportsFileTime = null)
+    {
+        if (!(albumSupportsFileTime ?? Album.Info.FileTime)) return null;
+        if (Scans != null || !choice.Recognize || choice.FallbackDate != null) return null;
+        var photo = choice.Photo;
+        if (photo.ExifDay != null) return null;
+        if (Library.IsTakeout)
+            return photo.Data.TakenAt != null && photo.Data.GuessedDate ? DateHint(photo) : null;
+        if (photo.Modified <= DateTime.UnixEpoch) return null;
+        var local = TimeZoneInfo.ConvertTime(
+            new DateTimeOffset(DateTime.SpecifyKind(photo.Modified, DateTimeKind.Utc)),
+            TimeZoneInfo.Local);
         return local.ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture);
     }
 
