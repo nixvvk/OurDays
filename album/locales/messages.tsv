@@ -1,6 +1,6 @@
 A batch can contain up to 300 photos	У добірці може бути до 300 фотографій
 A field is too long or invalid	Поле задовге або неправильне
-A name in the album’s main language is required (up to 40 characters, no commas or < >)	Ім’я основною мовою альбому обов’язкове (до 40 знаків, без ком і знаків < >)
+Enter a name in at least one language (up to 40 characters, no commas or < >)	Введіть ім’я хоча б однією мовою (до 40 знаків, без ком і знаків < >)
 A new event needs a title	Для нової події потрібна назва
 Administrator name: up to 30 characters; letters, digits, space, full stop, hyphen	Ім’я адміністратора: до 30 знаків, літери, цифри, пробіл, крапка, дефіс
 Administrator not found	Адміністратора не знайдено
@@ -99,6 +99,7 @@ This batch has already been published. Create a new one.	Цю добірку в�
 This event has no hidden photos any more. Refresh the page.	У цій події більше немає прихованих фото. Оновіть сторінку.
 This event is no longer removed. Refresh the page.	Цю подію вже не видалено. Оновіть сторінку.
 This file has already been uploaded	Цей файл уже завантажено
+Already waiting in an unfinished upload — open it under Continue an upload	Уже чекає в незавершеному завантаженні — відкрийте його в розділі «Продовжити завантаження»
 This image is already in the album or uploads	Це зображення вже є в альбомі або завантаженнях
 This page is available only from the home network	Сторінка доступна лише з домашньої мережі
 This photo is no longer hidden, or was deleted. Refresh the page.	Це фото вже не приховане або видалене. Оновіть сторінку.

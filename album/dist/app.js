@@ -477,6 +477,7 @@ async function restoreLocation(){
 }
 window.addEventListener('popstate',restoreLocation);
 window.addEventListener('focus',()=>{refreshSharedEdits(true);loadFavourites(true)});setInterval(()=>{if(document.visibilityState==='visible'){refreshSharedEdits(true);loadFavourites(true)}},30000);
+const sessionReady=fetch('/api/admin/session',{cache:'no-store',credentials:'same-origin'}).then(r=>r.ok?r.json():null).catch(()=>null);
 (async()=>{try{
  let res=readOnly?await fetch('/api/library',{cache:'no-store'}):await fetch('/api/album');if(readOnly&&res.status===404)res=await fetch(document.documentElement.dataset.albumUrl);if(!res.ok)throw Error('Could not load the album');const data=await res.json();
  state.eventRedirects=data.eventRedirects||{};await refreshSharedEdits();await loadFavourites();
@@ -484,8 +485,17 @@ window.addEventListener('focus',()=>{refreshSharedEdits(true);loadFavourites(tru
   const groups=new Map();for(const e of data.events){const year=AlbumCore.datePrecision(e)==='unknown'?AlbumCore.UNKNOWN_YEAR:String(e.start||'').slice(0,4)||AlbumCore.UNKNOWN_YEAR;if(!groups.has(year))groups.set(year,[]);groups.get(year).push(e)}
   state.years=AlbumCore.sortYears([...groups].map(([year,events])=>{yearCache.set(year,events);return {year,...AlbumCore.yearCounts(events)}}));
  }
- // An album with no photos yet: say so and point to the two ways of adding the first ones, instead of waiting for a year to open.
- if(!state.years.length){document.documentElement.classList.add('album-empty');$('#year-stats').textContent='No photos yet';$('#timeline').innerHTML=`<div class="empty"><h2>The album is empty</h2><p class="muted">Add the first photos with the Our Days app on a computer, or on the Add photos page.</p><p><a class="primary first-photos" href="${esc(document.querySelector('header a[href*="upload"]')?.getAttribute('href')||'/upload.html')}">Add photos</a></p></div>`;return}
+ // An album with no photos yet: before setup, invite the owner to finish setup without revealing anything else; otherwise point to adding photos.
+ if(!state.years.length){
+  document.documentElement.classList.add('album-empty');
+  const s=await sessionReady,setup=s?.configured===false;
+  const link=setup?(document.querySelector('header a.private')?.getAttribute('href')||'/admin.html'):(document.querySelector('header a[href*="upload"]')?.getAttribute('href')||'/upload.html');
+  $('#year-stats').textContent=setup?'Not set up yet':'No photos yet';
+  $('#timeline').innerHTML=setup
+   ?`<div class="empty"><h2>Finish setting up this album</h2><p><a class="primary first-photos" href="${esc(link)}">Set up album</a></p></div>`
+   :`<div class="empty"><h2>The album is empty</h2><p class="muted">Add the first photos with the Our Days app on a computer, or on the Add photos page.</p><p><a class="primary first-photos" href="${esc(link)}">Add photos</a></p></div>`;
+  return;
+ }
  $('#year').innerHTML=state.years.map(y=>`<option value="${esc(y.year)}">${esc(yearLabel(y.year))}</option>`).join('');$('#selection-info').textContent=Locale.lang==='uk'?'Сімейні спогади. Позначки людей походять із медіатеки.':'Family memories. People tags come from the photo library.';state.prefs=FamilyFilter.readPrefs(storageRef);Object.assign(state,AlbumCore.urlState(location.search,state.years,state.prefs));applyEventRedirect();$('#search').value=state.query;updateKindButtons();await changeYear(state.year,false);const id=location.hash.startsWith('#event=')?decodeURIComponent(location.hash.slice(7)):null;if(id)openEvent(id,false);
 }catch(err){$('#timeline').innerHTML=`<div class="empty"><h2>Album unavailable</h2><p>${esc(err.message)}</p><p>Check your connection and refresh the page.</p></div>`}})();
 // The family view never reads the admin library. Reload a show when it is opened.
@@ -557,7 +567,7 @@ window.OnThisDay?.start({visible:e=>AlbumCore.visible(e,state.family,'all',state
  openEvent(e.id);$('#event-content').querySelector(`[data-photo="${cssAttr(photo)}"]`)?.scrollIntoView({block:'center'});
 }});
 // A signed-in administrator sees on the admin link how much waits there. Everyone else gets no mark.
-fetch('/api/admin/session',{cache:'no-store',credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(s=>{
+sessionReady.then(s=>{
  AlbumVideo.admin=s?.authenticated===true;const link=document.querySelector('.private');if(!s||!s.authenticated||!s.waiting||!link)return;
  const mark=document.createElement('span');mark.className='waiting';mark.textContent=s.waiting>999?'999+':s.waiting;link.append(mark);link.title=`Admin page. Waiting for you: ${s.waiting}`;
 }).catch(()=>{});

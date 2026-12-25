@@ -84,14 +84,16 @@ def label_years(db, events, settings, births):
     """{member: years} with a dated photo on which the library named this person alone."""
     try:
         from .held_names import marked
+        from .home_rules import primary_name
         from .shared_edits import person_key
     except ImportError:
         from held_names import marked
+        from home_rules import primary_name
         from shared_edits import person_key
     language, people = settings['site']['sourceLanguage'], {}
     for member in settings['members']:
         ident = member['id'] if member.get('kind') != 'pet' else None
-        for label in [*member['aliases'], member['name'][language]]:
+        for label in [*member['aliases'], primary_name(member['name'], language)]:
             if people.setdefault(person_key(label), ident) != ident:
                 people[person_key(label)] = None
     own, years = marked(db), {}

@@ -24,6 +24,17 @@ def _photo_shoots():
     return photo_shoots
 
 
+def primary_name(names, source, lang=None):
+    """Display name for a member: requested language, source language, or any non-empty language."""
+    if not isinstance(names, dict):
+        return ''
+    if lang and names.get(lang):
+        return names[lang]
+    if names.get(source):
+        return names[source]
+    return next((v for v in names.values() if v), '')
+
+
 def member_group(member, previous=None):
     """Old editors omit group. Preserve an existing choice unless the kind changed."""
     kind = member.get('kind', 'person')
