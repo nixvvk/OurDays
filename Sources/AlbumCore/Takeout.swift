@@ -6,6 +6,7 @@ public struct Takeout: Sendable {
         public let match: String
         public fileprivate(set) var people = [String]()
         public fileprivate(set) var taken: Date?
+        public fileprivate(set) var guessedDate = false
         public fileprivate(set) var archived, trashed, favorite: Bool?
         public fileprivate(set) var location: String?
 
@@ -44,7 +45,7 @@ public struct Takeout: Sendable {
         }
         let title: String?
         let people: [Label]?
-        let photoTakenTime: Taken?
+        let photoTakenTime, creationTime: Taken?
         let archived, trashed, favorited: Bool?
         let geoData, geoDataExif: Position?
     }
@@ -70,6 +71,7 @@ public struct Takeout: Sendable {
             }
             if let time = fields.photoTakenTime?.timestamp, (-62_135_596_800...253_402_300_799).contains(time) {
                 metadata.taken = Date(timeIntervalSince1970: Double(time))
+                metadata.guessedDate = fields.creationTime?.timestamp == time
             }
             metadata.location = fields.geoData?.value ?? fields.geoDataExif?.value
             metadata.archived = fields.archived

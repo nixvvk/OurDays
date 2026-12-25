@@ -32,6 +32,8 @@ public struct Shot: Equatable, Sendable {
     var googleLabels = false
     var fileSource = false
     var takeoutTimestamp: String?
+    var guessedDate = false
+    var fileTime: Date?
     public var location: Coordinates?
     public var width = 0
     public var height = 0
