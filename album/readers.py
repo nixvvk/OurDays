@@ -34,7 +34,8 @@ def ocr():
 
 def guidance():
     say("OCR unavailable. Install Tesseract with English and run setup again. "
-        "Ubuntu: sudo apt install tesseract-ocr tesseract-ocr-eng. "
+        "Ubuntu/Debian: sudo apt install tesseract-ocr tesseract-ocr-eng. "
+        "Fedora: sudo dnf install tesseract tesseract-langpack-eng. "
         "macOS: brew install tesseract. Windows: install Tesseract and add it to PATH.",
         "Немає розпізнавання тексту. Встановіть Tesseract з англійською мовою, "
         "додайте його до PATH і повторіть налаштування.")
@@ -88,7 +89,9 @@ def video_guidance(result):
     if missing:
         say("To get everything, install this ffmpeg and run setup again.",
             "Щоб мати все, встановіть такий ffmpeg і повторіть налаштування.",
-            " macOS: brew install ffmpeg-full. Ubuntu: sudo apt install ffmpeg. Windows: winget install Gyan.FFmpeg.")
+            " macOS: brew install ffmpeg-full. Ubuntu/Debian: sudo apt install ffmpeg. "
+            "Fedora: enable RPM Fusion and run sudo dnf install ffmpeg (ffmpeg-free lacks HEVC and libx264). "
+            "Windows: winget install Gyan.FFmpeg.")
 
 
 OFFLINE = {"HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1"}

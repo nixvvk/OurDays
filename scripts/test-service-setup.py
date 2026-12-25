@@ -273,8 +273,19 @@ class SetupChecks(Case):
             connection.request("POST", "/api/admin/login", json.dumps({"name": "Mum", "password": SECRET}),
                                {"Content-Type": "application/json"})
             self.assertEqual(connection.getresponse().status, 200)
-        with patch.object(native, "check"), self.assertRaisesRegex(RuntimeError, "new private album folder"):
+        with patch.object(native, "check"), self.assertRaisesRegex(RuntimeError, "already installed.*service.py update"):
             self.install()      # a repeated setup never touches the album that is there
+
+    def test_a_folder_that_exists_says_how_to_go_on(self):
+        self.folder.mkdir()
+        with self.assertRaisesRegex(RuntimeError, "already exists.*--folder NEW-FOLDER"):
+            self.install()
+        kept = self.folder / "album.sqlite3"
+        kept.write_bytes(b"an album from a manual start")
+        with self.assertRaisesRegex(RuntimeError, "already an album.*--restore BACKUP --folder NEW-FOLDER"):
+            self.install()
+        self.assertEqual(kept.read_bytes(), b"an album from a manual start")
+        self.assertFalse(self.root.exists())
 
     def test_the_checks_match_the_albums_own_rules(self):
         sys.path.insert(0, str(ROOT / "album"))

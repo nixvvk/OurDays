@@ -389,9 +389,21 @@ def install(root, config, family, boot, prepare=stage, register=native.register,
         raise RuntimeError(f"An installation that did not finish is in {root}. When none is running, rename that folder and "
                            "repeat the command / Тут незавершене встановлення. Якщо воно вже не триває, перейменуйте цю теку "
                            "й повторіть команду")
+    if root.exists():
+        raise RuntimeError(f"Our Days is already installed for this account, in {root}. To bring it up to date run "
+                           "scripts/album-service.py update / Наш альбом уже встановлено в цьому обліковому записі. "
+                           "Щоб оновити його, запустіть scripts/album-service.py update")
     # After a restore that was cut off the folder may be there: preflight.backup_to_restore has looked inside.
-    if (root.exists() or (folder.exists() and restore is None) or root in folder.parents or folder in root.parents
-            or root == folder or SOURCE in folder.parents or folder == SOURCE):
+    if folder.exists() and restore is None:
+        if (folder / "album.sqlite3").is_file():
+            raise RuntimeError(f"There is already an album in {folder}. To go on with it: make a backup in Admin → Backup, stop "
+                               "that album and repeat this command with --restore BACKUP --folder NEW-FOLDER. For a new, empty "
+                               f"album use only --folder NEW-FOLDER / У {folder} вже є альбом. Щоб продовжити з ним, зробіть резервну "
+                               "копію на сторінці адміністратора, зупиніть той альбом і повторіть команду з --restore КОПІЯ --folder "
+                               "НОВА-ТЕКА. Для нового порожнього альбому досить --folder НОВА-ТЕКА")
+        raise RuntimeError(f"{folder} already exists. Choose a new folder with --folder NEW-FOLDER / {folder} вже існує. "
+                           "Виберіть нову теку: --folder НОВА-ТЕКА")
+    if root in folder.parents or folder in root.parents or root == folder or SOURCE in folder.parents or folder == SOURCE:
         raise RuntimeError("Use a new private album folder outside the checkout")
     if family is not None and not family.is_file():
         raise RuntimeError(f"{family}: not found. Check --family, or leave it out to start without a settings file")
