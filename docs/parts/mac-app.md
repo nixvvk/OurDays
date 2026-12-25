@@ -319,7 +319,7 @@ A photo that has no capture date in its file and none from Photos fails at the a
 
 ## A connected computer
 
-Planned for Preview 6, see the [contract](../plans/preview-6-people-contract.md). The window can take a code, but no album offers one yet (`OFFERED` in `album/hosting/import_codes.py`), so every import goes on as before.
+With Preview 6, an album offers codes to connect a computer (see the [family guide](../guides/connect-a-computer.md) and the [contract](../plans/preview-6-people-contract.md)). Without a code, every import still works as before.
 
 What the person sees:
 
@@ -345,7 +345,7 @@ How it works:
 
 ### Photos without names
 
-Planned for Preview 6 ([issue 629](https://github.com/nixvvk/OurDays/issues/629)). A connected computer can ask the album whether a photo without names shows the family (section 10 of the contract). No album offers codes yet, so nobody sees this.
+With Preview 6 ([issue 629](https://github.com/nixvvk/OurDays/issues/629)), a connected Mac can ask the album whether a photo without names shows the family (section 10 of the contract; see [Connect a computer](../guides/connect-a-computer.md#part-2-find-your-family-in-photos-without-names)).
 
 What the person sees, in the preview of an import from Apple Photos:
 

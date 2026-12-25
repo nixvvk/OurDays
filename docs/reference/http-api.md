@@ -433,9 +433,9 @@ On HTTPS (including an explicitly trusted local proxy), discovery also returns `
 
 ### GET /api/admin/import/people
 
-Codes for the import apps, planned for Preview 6 ([contract](../plans/preview-6-people-contract.md)). An administrator makes a code, and one computer connects with it. `GET /api/import/info` does not offer this yet.
+Codes for the import apps (Preview 6; [contract](../plans/preview-6-people-contract.md)). An administrator makes a code, and one computer connects with it. `GET /api/import/info` advertises `people: 1` together with `appsPort` (or `https`).
 
-- Response: `{offered, unnamed, people: [{member, code, connections, libraries}]}`, without pets. `libraries` are as in `GET /api/import/history`, and `unnamed` is the number of imports that came without a connected computer. `offered` is `false` so far, and the admin page then hides this part. `code` is `{until}` while a code waits, otherwise `null`.
+- Response: `{offered, unnamed, people: [{member, code, connections, libraries}]}`, without pets. `libraries` are as in `GET /api/import/history`, and `unnamed` is the number of imports that came without a connected computer. `offered` is `true` when the album offers codes (the admin page hides this part only when `offered` is `false`). `code` is `{until}` while a code waits, otherwise `null`.
 - Each of `connections` has `id`, `app` (`mac`, `windows` or `phone`), `name` (the computer's name, may be empty), `created`, `used` (`null` so far) and `state`: `active`, `waiting` after a restore until an administrator confirms it, or `renew`: made for another certificate, so this computer cannot reach the album and needs a new code.
 - `problem` and `error` are there when the album cannot offer codes: `compose` (Docker does not publish the port), `port` (no free port) or `certificate`.
 
@@ -491,7 +491,7 @@ After an import, up to 4,096 bytes: `{albumId, generation, source, library, star
 
 ### GET /api/import/look
 
-Only with the key of a connected computer. `{members, left}`: the people the album can find on photos without names, and how many copies this computer may still ask about today. No app uses it yet. The [contract](../plans/preview-6-people-contract.md), section 10, has the fields and rules.
+Only with the key of a connected computer. `{members, left}`: the people the album can find on photos without names, and how many copies this computer may still ask about today. Used by the Mac import app for Apple Photos. The [contract](../plans/preview-6-people-contract.md), section 10, has the fields and rules.
 
 ### POST /api/import/look
 
