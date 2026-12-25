@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-25 — Recognition on a computer with little memory
+
+- **The problem:** with 1 GB of memory a 4K video could end the program that made its copies, because the photo check stayed in memory beside it. The video came through at the second try, in twice the time.
+- **Now**, with 2 GB of memory or less, the album unloads the idle photo check before it reads faces or makes the copies of a video, and does one heavy task at a time. New photos then wait until the copies of the video are made. Computers with more memory work as before.
+- **Recommended:** 2 GB of memory or more with recognition on. 1 GB works, with little room left.
+- **Measured** with 5,000 invented photos and all readers on, at 1 and 2 GB, with one processor and with a quarter of one: [the numbers](../docs/reference/speed.md#on-a-small-computer-with-recognition-on).
+- Not measured: a real small server with a slow disk, and a long film on it.
+
 ## 2026-12-25 — The admin overview is quicker on a small server
 
 - The overview no longer asks for groups of similar photos, which it does not show, and asks only for the secure connection instead of every point of "Is everything ready?". Settings still shows every point.

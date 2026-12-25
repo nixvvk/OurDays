@@ -669,8 +669,9 @@ class Videos:
                     if self.uploads.stop.is_set():
                         raise video_copies.Stopped
                 held_slot = True
-                processing.release_screening(self.uploads)
             try:
+                if held_slot:
+                    processing.release_screening(self.uploads)
                 made = video_copies.make(tools, self.path(ident), lambda label: work / f'done-{label}' if lost else self.target(ident, label),
                                          work, {**details, 'old': Path(row['name']).suffix.lower() in ('.3gp', '.3g2')}, dict(hint) if hint else None, self.uploads.stop)
             finally:
