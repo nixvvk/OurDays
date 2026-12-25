@@ -2802,7 +2802,7 @@ class Admin:
   with opened(self.store.db,timeout=10) as db:
    waiting=db.execute('''SELECT count(*) FROM training_question q JOIN training_round r ON q.round=r.id
     WHERE r.closed IS NULL AND NOT EXISTS(SELECT 1 FROM training_answer a WHERE a.question=q.id AND a.undone IS NULL)''').fetchone()[0]
-  if waiting:result['training']=waiting;result['total']+=waiting
+  if waiting:result['training']=waiting
   if getattr(self.store,'uploads',None):
    try:from . import trip_questions
    except ImportError:import trip_questions
