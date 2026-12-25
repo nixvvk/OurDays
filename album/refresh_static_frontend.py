@@ -76,6 +76,8 @@ def frontend(album_url):
  # The map of countries: the upload service names a photo's country from it, so it must travel with every site build.
  shutil.copy2(ROOT/'dist/world.json',OUT/'world.json')
  shutil.copy2(ROOT/'dist/known-limits.txt',OUT/'known-limits.txt')
+ shutil.copy2(ROOT/'dist/favicon.ico',OUT/'favicon.ico')
+ shutil.copy2(ROOT/'dist/favicon.svg',OUT/'favicon.svg')
  (OUT/'https-guide.txt').write_text(guide_for(family,(ROOT/'dist/https-guide.txt').read_text(encoding='utf-8')),encoding='utf-8')
  (OUT/'agent_upload.py').write_text(agent_upload_for(family,(ROOT/'hosting/agent_upload.py').read_text(encoding='utf-8')),encoding='utf-8')
  used=set(assets.values())

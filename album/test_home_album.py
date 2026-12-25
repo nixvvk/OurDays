@@ -76,7 +76,9 @@ class HomeAlbumTests(unittest.TestCase):
   # The pages are this family's; an empty album says so; the settings file and the database are not downloadable.
   status,page=self.get(server,'/');self.assertEqual(status,200);self.assertIn(b'Lantern Bay',page)
   scripts=[self.get(server,name.decode())[1] for name in re.findall(rb'src="(/assets/[^"]+\.js)"',page)];self.assertTrue(any(b'The album is empty' in script for script in scripts))
-  for path in ('/upload.html','/admin.html','/tv.html','/uk.html','/api/health','/api/import/info'):self.assertEqual(self.get(server,path)[0],200,path)
+  for path in ('/upload.html','/admin.html','/tv.html','/uk.html','/favicon.ico','/favicon.svg','/api/health','/api/import/info'):self.assertEqual(self.get(server,path)[0],200,path)
+  self.assertTrue(self.get(server,'/favicon.ico')[1].startswith(b'\x00\x00\x01\x00'))
+  self.assertIn(b'o.',self.get(server,'/favicon.svg')[1])
   self.assertIn(b'Our Days',self.get(server,'/known-limits.txt')[1])
   guide=self.get(server,'/https-guide.txt')[1]
   self.assertNotRegex(guide,rb'http://[^\s]+/api/tls/ca')
