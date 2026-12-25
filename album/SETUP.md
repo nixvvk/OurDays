@@ -76,13 +76,15 @@ Each upgrade can leave an older environment under `~/.ourdays-readers`. Keep the
 Install Tesseract with English for local text checks on documents.
 
 - Mac: `brew install tesseract`
-- Linux: `sudo apt install tesseract-ocr tesseract-ocr-eng`
+- Ubuntu / Debian: `sudo apt install tesseract-ocr tesseract-ocr-eng`
+- Fedora: `sudo dnf install tesseract tesseract-langpack-eng`
 - Windows: the installer linked from the tesseract project's installation page. Afterwards `tesseract --version` must work in a new PowerShell window; if it does not, add its folder to PATH.
 
 Optional: install ffmpeg to save highlights as videos. It comes with ffprobe; the album uses both to add music for highlights. The album does not install ffmpeg itself. Without it the album installs and works for photos; only video export and adding music are unavailable.
 
 - Mac: `brew install ffmpeg-full`. The plain `ffmpeg` of Homebrew also makes highlight videos, but it has no `zscale` filter, so it cannot turn HDR video into normal colours. Homebrew keeps `ffmpeg-full` out of PATH; setup finds it there.
-- Linux: `sudo apt install ffmpeg`
+- Ubuntu / Debian: `sudo apt install ffmpeg`
+- Fedora: enable RPM Fusion and run `sudo dnf install ffmpeg`. Fedora's default `ffmpeg-free` lacks HEVC decoding and `libx264`; photos still work without it, or use [Docker](../docs/guides/docker.md) where full FFmpeg is included.
 - Windows: `winget install Gyan.FFmpeg`, then open a new PowerShell window. For a build you unpacked yourself, add its `bin` folder to PATH.
 
 Setup looks for ffmpeg on PATH and then in the usual folders, and records the most capable one. It encodes half a second of a generated picture and tone to see what works on this computer, needs no network for that, and says one of these in English and Ukrainian:

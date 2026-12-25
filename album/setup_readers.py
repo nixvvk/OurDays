@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import http.client
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -28,6 +29,12 @@ from recognition.models import MODELS, https_context
 LOCK = HERE / "workers.lock"
 BASE = HERE.parent / "scripts/home_service/requirements.lock"
 PYTHONS = (3, 12), (3, 13), (3, 14)
+MIB = 1024 * 1024
+BASE_WHEELS_BYTES = 24 * MIB
+BASE_INSTALL_BYTES = 64 * MIB
+WORKER_WHEELS_BYTES = 140 * MIB
+WORKER_ENV_BYTES = 450 * MIB
+HEADROOM_BYTES = 64 * MIB
 
 
 def supported(system, cpu, python, release, bits, free_threaded):
@@ -56,7 +63,37 @@ def other_python(versions):
     return next(([f"python3.{minor}"] for _, minor in reversed(versions) if shutil.which(f"python3.{minor}")), None)
 
 
-def wrong_python(versions):
+def linux_python_package(versions):
+    """Distro install command for a matching Python, only when the system's own packages actually offer it."""
+    if not sys.platform.startswith("linux"):
+        return None
+    if shutil.which("apt-cache"):
+        for _, minor in reversed(versions):
+            pkg, venv_pkg = f"python3.{minor}", f"python3.{minor}-venv"
+            try:
+                out = subprocess.run(["apt-cache", "policy", pkg, venv_pkg], capture_output=True, text=True,
+                                     encoding="utf-8", errors="replace", timeout=8).stdout
+            except (OSError, subprocess.SubprocessError):
+                return None
+            candidates = [line.split(":", 1)[1].strip() for line in out.splitlines() if line.strip().startswith("Candidate:")]
+            if len(candidates) == 2 and all(c and c != "(none)" for c in candidates):
+                return f"sudo apt install {pkg} {venv_pkg}"
+        return None
+    if shutil.which("dnf"):
+        for _, minor in reversed(versions):
+            pkg = f"python3.{minor}"
+            try:
+                res = subprocess.run(["dnf", "-q", "-C", "list", "--available", pkg], capture_output=True, text=True,
+                                     encoding="utf-8", errors="replace", timeout=8)
+            except (OSError, subprocess.SubprocessError):
+                return None
+            if res.returncode == 0 and any(line.startswith(pkg + ".") or line.startswith(pkg + " ") for line in res.stdout.splitlines()):
+                return f"sudo dnf install {pkg}"
+        return None
+    return None
+
+
+def wrong_python(versions, *, manual_hint=True):
     """What to do when only the Python version is wrong: the same command, ready to copy, or where to get a Python."""
     names = [f"{major}.{minor}" for major, minor in versions]
     running, last = "{}.{}".format(*sys.version_info), names.pop()
@@ -65,8 +102,21 @@ def wrong_python(versions):
     ukrainian = f"Це Python {running}. Зчитувачам потрібен {needed}."
     other = other_python(versions)
     if not other:
-        english += " Install one from https://www.python.org/downloads/ and run this command again with it."
-        ukrainian += " Встановіть його з https://www.python.org/downloads/ і повторіть цю команду з ним."
+        if sys.platform.startswith("linux"):
+            pkg_cmd = linux_python_package(versions)
+            if pkg_cmd:
+                english += f" Install it with `{pkg_cmd}` and run this command again with it."
+                ukrainian += f" Встановіть його командою `{pkg_cmd}` і повторіть цю команду з ним."
+            else:
+                span = (f"{versions[0][0]}.{versions[0][1]} to {versions[-1][0]}.{versions[-1][1]}"
+                        if len(versions) > 1 else wanted)
+                uk_span = (f"{versions[0][0]}.{versions[0][1]}–{versions[-1][0]}.{versions[-1][1]}"
+                           if len(versions) > 1 else needed)
+                english += f" Install Python {span} with your system's package manager and run this command again with it."
+                ukrainian += f" Встановіть Python {uk_span} через менеджер пакетів вашої системи і повторіть цю команду з ним."
+        else:
+            english += " Install one from https://www.python.org/downloads/ and run this command again with it."
+            ukrainian += " Встановіть його з https://www.python.org/downloads/ і повторіть цю команду з ним."
     else:
         quoted = subprocess.list2cmdline if sys.platform == "win32" else shlex.join
         if sys.prefix != sys.base_prefix:
@@ -79,6 +129,8 @@ def wrong_python(versions):
             english += " Run this instead:"
             ukrainian += " Виконайте натомість:"
         ukrainian += f"\n\n    {command}\n"
+    if not manual_hint:
+        return f"{english}\n{ukrainian}"
     return (f"{english}\n{ukrainian}\nOr add --manual-readers to provide the readers yourself. "
             "/ Або додайте --manual-readers, щоб надати зчитувачі самостійно.")
 
@@ -146,8 +198,11 @@ class Untrusted(ValueError):
                          f"Не вдалося перевірити сертифікат {host}. {todo[1]}")
 
 
-def asset(cache, name, limit, digest, url, *, offline=False):
-    """Reuse complete verified assets only. An interrupted file never becomes a model."""
+class NoSpace(ValueError):
+    """Not enough free disk space for the files still missing."""
+
+
+def verified_asset(cache, limit, digest):
     path = cache / digest
     if path.is_file() and not path.is_symlink() and path.stat().st_size <= limit:
         try:
@@ -155,6 +210,79 @@ def asset(cache, name, limit, digest, url, *, offline=False):
             return path
         except ValueError:
             pass
+    return None
+
+
+def existing_wheels(cache, lock):
+    wheels = cache / hashlib.sha256(lock.read_bytes()).hexdigest()
+    if not wheels.is_dir() or wheels.is_symlink():
+        return 0
+    return sum(p.stat().st_size for p in wheels.glob("*.whl") if p.is_file() and not p.is_symlink())
+
+
+def check_free_space(*reservations):
+    """Each reservation is (folder, bytes_needed). Folders on the same disk are summed; 0-byte needs are skipped."""
+    totals = {}
+    for folder, need in reservations:
+        if need <= 0:
+            continue
+        parent = next((p for p in (folder, *folder.parents) if p.exists()), None)
+        if not parent or not parent.is_dir():
+            continue
+        disk = parent.stat().st_dev
+        totals[disk] = (folder, parent, need + (totals[disk][2] if disk in totals else 0))
+    for folder, parent, need in totals.values():
+        required = need + HEADROOM_BYTES
+        if shutil.disk_usage(parent).free < required:
+            mib = (required + MIB - 1) // MIB
+            raise NoSpace(f"Free at least {mib} MiB on the disk of {folder}, then repeat this command. "
+                          f"/ Звільніть щонайменше {mib} МіБ на диску {folder} і повторіть команду.")
+
+
+def missing_download_bytes(cache, items):
+    need = max(0, BASE_WHEELS_BYTES - existing_wheels(cache, BASE))
+    need += max(0, WORKER_WHEELS_BYTES - existing_wheels(cache, LOCK))
+    for _, _, limit, digest, _ in items:
+        if not verified_asset(cache, limit, digest):
+            need += limit
+    return need
+
+
+def missing_install_bytes(base, cache, items, *, workers_only=False, manual=False, offline=False):
+    """Bytes still needed on base's disk and sys.prefix's disk, counting only what is not already complete."""
+    base_need, prefix_need = 0, 0
+    if not workers_only:
+        if not offline:
+            base_need += max(0, BASE_WHEELS_BYTES - existing_wheels(cache, BASE))
+        if not (importlib.util.find_spec("PIL") and importlib.util.find_spec("pillow_heif")):
+            prefix_need += BASE_INSTALL_BYTES
+    if manual:
+        return base_need, prefix_need
+    if not offline:
+        for _, _, limit, digest, _ in items:
+            if not verified_asset(cache, limit, digest):
+                base_need += limit
+    key = installation_key(digest for _, _, _, digest, _ in items)
+    has_env = base.is_dir() and any(
+        p.is_dir() and not p.is_symlink() and (p / ".complete").is_file() for p in base.glob(key + "-*")
+    )
+    if not has_env:
+        if not offline:
+            base_need += max(0, WORKER_WHEELS_BYTES - existing_wheels(cache, LOCK))
+        runtime_models = sum(
+            limit for group, name, limit, _, _ in items
+            if not (group == "clip" and name in ("text_model.onnx", "tokenizer.json"))
+        )
+        base_need += WORKER_ENV_BYTES + runtime_models
+    return base_need, prefix_need
+
+
+def asset(cache, name, limit, digest, url, *, offline=False):
+    """Reuse complete verified assets only. An interrupted file never becomes a model."""
+    found = verified_asset(cache, limit, digest)
+    if found is not None:
+        return found
+    path = cache / digest
     if offline:
         raise ValueError(f"{name} is missing or damaged in the reader folder")
     readers.say("Downloading", "Завантаження", f" {name}")
@@ -245,11 +373,13 @@ def notice():
 
 def download(cache):
     """Fill `cache` for a later installation on the same kind of computer. Installs and activates nothing."""
+    items = list(sources())
+    check_free_space((cache, missing_download_bytes(cache, items)))
     notice()
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     for lock in (BASE, LOCK):
         packages(sys.executable, lock, cache, download_only=True)
-    for _, name, limit, digest, url in sources():
+    for _, name, limit, digest, url in items:
         asset(cache, name, limit, digest, url)
 
 
@@ -266,6 +396,11 @@ def install(base, marker, *, workers_only=False, manual=False, readers_folder=No
         raise ValueError("Use a private reader directory owned by this account")
     offline = readers_folder is not None
     cache = readers_folder if offline else base / "downloads"
+    items = [] if manual else list(sources())
+    base_need, prefix_need = missing_install_bytes(
+        base, cache, items, workers_only=workers_only, manual=manual, offline=offline
+    )
+    check_free_space((base, base_need), (Path(sys.prefix), prefix_need))
     if not offline:
         cache.mkdir(mode=0o700, exist_ok=True)
     if not workers_only:
@@ -279,7 +414,7 @@ def install(base, marker, *, workers_only=False, manual=False, readers_folder=No
         readers.guidance()
     ffmpeg = readers.video()
     files = [(group, name, asset(cache, name, limit, digest, url, offline=offline))
-             for group, name, limit, digest, url in sources()]
+             for group, name, limit, digest, url in items]
     # Do not mutate a running worker during update. Reuse an identical, healthy
     # installation on retries or when only the application code changed.
     key = installation_key(p.name for _, _, p in files)
@@ -348,24 +483,26 @@ def main():
         try:
             check_platform()
             download(args.download_only.expanduser().resolve())
-        except Untrusted as error:
+        except (Untrusted, NoSpace) as error:
             raise SystemExit(str(error)) from None
         except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as error:
             raise SystemExit(f"Download stopped ({error}). Repeat with the same folder to keep verified files. "
                              "/ Завантаження зупинено. Повторіть з тією самою текою.") from None
         return
-    if sys.prefix == sys.base_prefix or sys.version_info < (3, 12):
+    if sys.prefix == sys.base_prefix:
         raise SystemExit("Run in a Python 3.12+ virtual environment / Потрібне віртуальне середовище Python 3.12+")
     try:
         if not args.manual_readers:
             check_platform()
+        elif sys.version_info < (3, 12):
+            raise ValueError(wrong_python(PYTHONS, manual_hint=False))
     except ValueError as error:
         raise SystemExit(str(error)) from None
     try:
         install(Path.home() / ".ourdays-readers", readers.MARKER, workers_only=args.workers_only,
                 manual=args.manual_readers,
                 readers_folder=args.readers_folder.expanduser().resolve() if args.readers_folder else None)
-    except Untrusted as error:
+    except (Untrusted, NoSpace) as error:
         raise SystemExit(str(error)) from None
     except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as error:
         if args.readers_folder:
