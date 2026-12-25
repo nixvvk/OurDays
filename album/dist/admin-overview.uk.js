@@ -22,7 +22,6 @@ const AdminOverview=(()=>{
    const un=$('#care-unreadable');if(un)un.hidden=true;
    const nt=$('#care-notices');if(nt)nt.hidden=true;
    const calm=$('#care-calm');if(calm)calm.hidden=true;
-   const ready=$('#care-ready');if(ready)ready.hidden=true;
   }
  }
 

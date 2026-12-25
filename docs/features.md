@@ -95,7 +95,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | --- | --- | --- | --- | --- |
 | Take names from the sender's library | Album | Service | [People](flows/people.md) | on finishing an import |
 | Teach and check video faces separately for each person | Parent | People → Teach and Results | [Video tracks](parts/recognition.md#video-tracks) | `GET` and `POST /api/admin/people/videos` |
-| Name faces in videos, review video face suggestions (questions, not names), put strangers aside, or add named videos | Parent | "People & pets" → "Faces in videos" | [Videos in the album](guides/videos.md), [Admin page](parts/admin-page.md) | `GET` and `POST /api/admin/people/videos` |
+| Name faces in videos, review video face suggestions (questions, not names), put strangers aside, or add named videos | Parent | "Recognition" → "Faces in videos" | [Videos in the album](guides/videos.md), [Admin page](parts/admin-page.md) | `GET` and `POST /api/admin/people/videos` |
 | Suggest names for faces in groups | Album, optional | Worker | [People recognition](parts/recognition.md) | `GET /api/admin/people` |
 | Confirm, reject or postpone a suggestion | Parent | "Confirm people" | [People](flows/people.md) | `POST /api/admin/people/decide` |
 | Name a recurring unknown face | Parent | "Find a relative" | [People](flows/people.md) | `GET /api/admin/people` |

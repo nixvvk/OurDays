@@ -17,7 +17,7 @@ If you leave while editing home places, grouping rules, album settings or a musi
 
 To start a **Highlight**, choose people or pets and build a private draft. Expand **Dates, music, playback and titles** for more control. If you have unsaved choices, cancel the exit prompt to finish your draft before opening Music. Only approval changes what the family sees.
 
-In **Change history**, filter the recent activity table by its displayed text. The imports list above it has its own pages. **Open tool** leads to the relevant screen. It does not undo an action. Open **Experimental tools** after the settings form to see which local readers are ready.
+In **Settings → Activity log**, filter the recent activity table by its displayed text. The imports list above it has its own pages. **Open tool** leads to the relevant screen. It does not undo an action. Open **Experimental tools** and **Is everything ready?** under **Settings → Album settings** to see which local readers, backup and HTTPS checks are ready.
 
 
 In **Events & trips**, open **Find an event in the album**, select a year and filter the visible events by title, type or date. If the title already contains the event’s date range, the second line shows just the photo count. Searching still uses the dates. Show more loads the next 24 links. The event opens in the album editor with the year and language preserved. Stacks have an event link too. The list is separate from **Photos to decide**. Expand **Homes and trips** to edit home periods and preview changes to grouping. The preview does not apply itself.
@@ -25,7 +25,7 @@ In **Events & trips**, open **Find an event in the album**, select a year and fi
 
 In **People**, open **Compare with a confirmed photo** for a suggested name with examples. The album looks for a different visible face among the most recent 24 confirmed photos. The example is separate from the selection. **Round details** shows progress and the reason for the question. **Results** is for revisiting earlier answers. Each Training topic links to its review tool. Open **How suggestions are made** for background information.
 
-Open a name under **All profiles** to edit it. Closing it keeps edits in the form. Use **Save family** before leaving. If the browser needs a correction, the relevant profile opens again.
+Open **Family** to view and edit people, pets, photo-library names, birthdays and connected computers. Use **Save changes** before leaving. If the browser needs a correction, the relevant profile opens again.
 
 
 Overview shows one suggested action above the remaining tasks. The totals name photos and videos apart, for example "8 photos, 1 video". The totals and readiness checks are still available below. Sort imports covers photos waiting to enter the album. Privacy check and Documents can review photos again after import.
@@ -35,12 +35,14 @@ In **Hidden photos and videos**, choose a reason to narrow the list. Filters and
 
 The menu stays in place on a computer. On a phone, open **All tools**. Choose a section, then use the links above its heading. Browser Back and Forward revisit a screen without submitting an answer.
 
-- **To review** opens Overview, Sort imports, Privacy check and Documents.
-- **People & pets** keeps People, Pets and All profiles together. Return to People in the same tab to resume a group. If the faces have changed, check them again. Signing out clears the selection. Links to Quick setup or All groups still open that particular view.
-- **Events & trips** opens Homes and trips, Similar photos (including stacks) and Event covers.
-- **Highlights** also gives access to Music.
-- **Hidden photos and videos** and **Change history** have their own entries.
-- **Other tools** groups Training, Rotate photos, Fix dates, settings, administrators, removed events, backup and preview limits.
+- **Overview** opens the album summary and what needs a decision.
+- **New photos** opens Sort imports, Privacy check and Documents.
+- **Family** opens people and pets, their photo-library names, birthdays and computers that send photos.
+- **Recognition** keeps People, Pets and Training together. Return to People in the same tab to resume a group. If the faces have changed, check them again. Signing out clears the selection. Links to Quick setup or All groups still open that particular view.
+- **Events & trips** opens Homes and trips, Event covers and Removed events.
+- **Photo tools** groups Similar photos (including stacks), Rotate photos, Fix dates and Hidden photos and videos.
+- **Highlights** gives access to Highlights and Music.
+- **Settings** groups Album settings (with **Is everything ready?** and secure connection), Backup, Administrators, Activity log and Preview limits. Every earlier address (`#admin-members`, `?people=1`, `#admin-tools`, `#admin-old-photos`, `#admin-places`, `#admin-years`, `#admin-log`, `#admin-ready`) keeps working.
 
 ## Following an import
 
@@ -176,11 +178,11 @@ Names are optional. To add one later, open **Fix dates → Without a date**, sel
 
 **No face found** and **Only people outside the family** count the videos without anybody to name. **Look through them** shows such a group in small pictures, 48 on a page, each with a button to play it. Nothing is ticked at first. **Tick all on this page** and **Set aside those I ticked** set many aside in one step. A video is there only after the album really looked for faces in it, and "Only people outside the family" needs an answer for every face. Undo is offered for the newest step first, and brings the whole step back. The album then looks for the faces again before a video is back in its group.
 
-Two more lists hold videos that are in the album already and that the family can see, 12 on a page, the newest first. **In the album without names** has those in which nobody is named. **In the album with names chosen by hand** has those with a name that an administrator chose on a card. They show also when no video waits. Their cards have the same buttons for the members and **Save names**, which can be pressed after a change. It changes only the names: the video keeps its event, its day and its place, also when its import asked for two family members and fewer are left. A name from the import, from a face or from a passed check cannot be pressed. **Correct names** opens the same buttons at a video in the Results of a person in People & pets. The list needs no face recognition, so a name chosen by hand can always be corrected. Such a correction has no Undo: press the names again.
+Two more lists hold videos that are in the album already and that the family can see, 12 on a page, the newest first. **In the album without names** has those in which nobody is named. **In the album with names chosen by hand** has those with a name that an administrator chose on a card. They show also when no video waits. Their cards have the same buttons for the members and **Save names**, which can be pressed after a change. It changes only the names: the video keeps its event, its day and its place, also when its import asked for two family members and fewer are left. A name from the import, from a face or from a passed check cannot be pressed. **Correct names** opens the same buttons at a video in the Results of a person in Recognition. The list needs no face recognition, so a name chosen by hand can always be corrected. Such a correction has no Undo: press the names again.
 
 **Add to album** (**Allow this video** when the check holds it) needs a tick for a private one, and a day for one without a date. When the album only guesses the day, it is filled in, with "This day is a guess. Please check it." **Set aside** keeps it out of the album. The last step can be undone.
 
-"Nobody is named in this video yet" means that the checks found nothing and only the names are missing. **Add videos without names** adds these videos without names, up to 12 at a time, and **Undo all** takes them back while the page stays open. After a reload each step is undone on its own. A held video, or a copy of a hidden one, is never part of it. Videos from an import that asked for two family members are not listed at first: the page says how many wait for names. **Show them** lists them after all others. An administrator can add one, or all of them on the page with a button of their own. The page says that the rule of two is not checked for these. The other way is to name two people in the video, in People & pets under **Faces in videos**: it then goes into its event by itself. **Add videos without names** never includes them.
+"Nobody is named in this video yet" means that the checks found nothing and only the names are missing. **Add videos without names** adds these videos without names, up to 12 at a time, and **Undo all** takes them back while the page stays open. After a reload each step is undone on its own. A held video, or a copy of a hidden one, is never part of it. Videos from an import that asked for two family members are not listed at first: the page says how many wait for names. **Show them** lists them after all others. An administrator can add one, or all of them on the page with a button of their own. The page says that the rule of two is not checked for these. The other way is to name two people in the video, in Recognition under **Faces in videos**: it then goes into its event by itself. **Add videos without names** never includes them.
 
 The files of a video that was set aside are deleted after 30 days, because one can have 4 GB.
 

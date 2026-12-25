@@ -3545,9 +3545,9 @@ function renderSettings(){
 }
 async function loadSettings(){
  const version=navigation;
- const next=await api('/api/admin/settings',undefined,tabSignal());
+ const [next,ready]=await Promise.all([api('/api/admin/settings',undefined,tabSignal()),api('/api/admin/ready',undefined,tabSignal()).catch(()=>null)]);
  if(version!==navigation)return;
- settings=next;renderSettings();rememberForm('settings');
+ settings=next;renderSettings();rememberForm('settings');drawReady(ready);
 }
 $('#settings-form').onsubmit=async ev=>{
  ev.preventDefault();const f=ev.target;
@@ -4071,6 +4071,7 @@ function destination(){
  if(key==='places')return 'homes';
  if(key==='years')return 'hidden';
  if(key==='log')return 'history';
+ if(key==='ready')return 'settings';
  return !location.hash && reviewParams.has('stack') ? 'stacks' : 'overview';
 }
 function toggleTools(open){
@@ -4080,13 +4081,13 @@ function toggleTools(open){
 menu.onclick=()=>toggleTools(menu.getAttribute('aria-expanded')!=='true');
 function updateMenus(key){
  const section=key==='stacks'?'series':key;
- const group=tools.get(section)?.closest('[data-topics]')?.dataset.topics||'more';
+ const group=tools.get(section)?.closest('[data-topics]')?.dataset.topics||'settings';
  for(const link of document.querySelectorAll('#care-tools [data-area]')){
   if(link.dataset.area===group)link.setAttribute('aria-current','page');
   else link.removeAttribute('aria-current');
  }
  for(const nav of document.querySelectorAll('[data-topics]')){
-  nav.hidden=nav.dataset.topics!==group||['tools','hidden','history'].includes(key);
+  nav.hidden=nav.dataset.topics!==group||['tools','overview','members'].includes(key);
  }
 }
 function directory(){
@@ -4094,8 +4095,8 @@ function directory(){
  list.replaceChildren();
  for(const [label,keys] of [
   ['Перевірити й виправити',['training','turns','dates']],
-  ['Керувати альбомом',['settings','accounts','limits']],
-  ['Відновити й захистити',['removed','backup']]
+  ['Керувати альбомом',['settings','accounts','history','limits']],
+  ['Відновити й захистити',['removed','backup','hidden']]
  ]){
   const group=document.createElement('section'),title=document.createElement('h3');
   title.textContent=label;group.append(title);

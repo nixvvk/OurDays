@@ -104,9 +104,11 @@ for(const lang of ['en','uk']){
  });
  test(lang+' recognition routes, scan completion, distinct counts, groups and the server audit size',()=>{
   const {ctx,html}=adminPage(lang);
+  const recNav=html.match(/data-topics="recognition"[\s\S]*?<\/nav>/)?.[0]||'';
+  assert.ok(recNav.includes('data-tool="training"'));
   for(const kind of ['people','pets']){
    assert.match(html,new RegExp('id="'+kind+'-recognition"'));
-   assert.ok(html.indexOf('data-tool="training"')<html.indexOf('data-tool="'+kind+'"'));
+   assert.ok(recNav.includes('data-tool="'+kind+'"'));
   }
   assert.equal((html.match(/data-rec-tab="results"/g)||[]).length,2);
   const m={id:'a',name:'A <name>',group:'family',confirmed:4,waiting:0,found:3,tagged:2,checked:true};
@@ -4747,11 +4749,10 @@ for(const lang of ['en','uk'])test(lang+' highlight video progress names the sta
 });
 
 for(const lang of ['en','uk']){
- test(lang+' the seven admin destinations keep direct links and contextual tools',()=>{
+ test(lang+' the eight admin destinations keep direct links and contextual tools',()=>{
   const {ctx,html,links}=adminPage(lang);
   assert.deepEqual(Array.from(html.matchAll(/data-area="(\w+)"/g),m=>m[1]),
-   ['review','people','events','shows','hidden','more','history']);
-  assert.match(html,/data-area="hidden"/);
+   ['overview','new','family','recognition','events','photos','shows','settings']);
   assert.equal(links.length,23);
   assert.equal(new Set(links.map(l=>l.dataset.tool)).size,23);
   for(const {dataset,href} of links){
@@ -4760,7 +4761,7 @@ for(const lang of ['en','uk']){
    vm.runInContext('reviewParams=new URLSearchParams('+JSON.stringify(url.search)+')',ctx);
    assert.equal(ctx.destination(),dataset.tool==='discover'?'people':dataset.tool);
   }
-  for(const [hash,tool] of Object.entries({'#admin-old-photos':'dates','#admin-places':'homes','#admin-log':'history','#admin-years':'hidden','#admin-tools':'tools','#unknown':'overview','#admin-pets':'pets'})){
+  for(const [hash,tool] of Object.entries({'#admin-old-photos':'dates','#admin-places':'homes','#admin-log':'history','#admin-years':'hidden','#admin-ready':'settings','#admin-tools':'tools','#unknown':'overview','#admin-pets':'pets'})){
    ctx.location.hash=hash;
    assert.equal(ctx.destination(),tool);
   }

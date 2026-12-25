@@ -1138,8 +1138,8 @@ img[data-full]{cursor:zoom-in}
 
 /* Keep destinations stable. Tools within a section remain visible on small screens. */
 #care-tools [data-area]{gap:12px;padding:12px;margin:3px 4px;min-height:44px;font-weight:500;overflow-wrap:anywhere}
-#care-tools [data-area="hidden"]{position:relative;margin-top:27px}
-#care-tools [data-area="hidden"]::before{content:"";position:absolute;inset:-14px 10px auto;border-top:1px solid var(--line)}
+#care-tools [data-area="settings"]{position:relative;margin-top:27px}
+#care-tools [data-area="settings"]::before{content:"";position:absolute;inset:-14px 10px auto;border-top:1px solid var(--line)}
 #care-tools [data-area][aria-current]{font-weight:650}
 .tool-links:not([hidden]){display:flex;flex-wrap:wrap;gap:4px;padding-bottom:14px;border-bottom:1px solid var(--line);margin:3px 0 24px}
 .tool-links a:not([hidden]),#tool-directory a{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:8px 12px;color:var(--ink-nav);border-radius:10px;font-size:.875rem;line-height:1.35;overflow-wrap:anywhere}
@@ -1154,7 +1154,7 @@ img[data-full]{cursor:zoom-in}
 #people-unavailable a{display:inline-block;text-decoration:underline}
 @media(max-width:850px){
  #care-tools [data-area]{margin:0;padding:10px}
- #care-tools [data-area="hidden"]::before{content:none}
+ #care-tools [data-area="settings"]::before{content:none}
  .tool-links:not([hidden]){margin:0 0 16px;padding-bottom:10px}
  .tool-links a:not([hidden]){min-height:44px;padding:8px 10px}
 }
