@@ -1,14 +1,6 @@
 # Set up Our Days for your family
 
-This starts a family album on a computer at home. Phones, computers and the TV on the same home network open it in a browser; the Our Days apps send photos to it. Nothing leaves your home.
-
-**Try it first.** For a temporary fictional album only, run `python3 scripts/try-demo.py --install` from the repository root (`py scripts\try-demo.py --install` on Windows). This installs the declared image packages temporarily. Stop with Ctrl+C. For a persistent family album, choose how it should start **before** creating any album folder:
-
-- **Automatic background service (starts at sign-in or boot):** Prepare `config/family.json` if you want one ([Step 2](#2-describe-your-family)), then go directly to [Start Our Days automatically](../docs/Home-service.md) and run `python3 scripts/album-service.py install` from the repository root. **Do not run `home_album.py` first** — `album-service.py install` provisions its own isolated runtime and readers and refuses an existing non-empty `OurDaysAlbum` folder.
-- **In Docker:** follow [Our Days in Docker](../docs/guides/docker.md) instead of the steps below. It keeps the album in a volume of Docker, not in `OurDaysAlbum`.
-- **Foreground manual run (start and stop in a terminal):** Follow Steps 1–3 below (`setup_readers.py`, `config/family.json` if you want one, then `home_album.py`).
-
-**Before signing in**, use the loopback address on the album computer or a trusted HTTPS endpoint. The default uses unencrypted HTTP. [Built-in HTTPS](#built-in-https) is optional. A person on the network may see passwords or photos. Keep this on a trusted network, with no public port.
+This guide runs the album manually in a terminal. Most families should use [Start Our Days automatically](../docs/Home-service.md) or [Our Days in Docker](../docs/guides/docker.md) instead; for a temporary look with made-up photos, run `python3 scripts/try-demo.py --install` (`py scripts\try-demo.py --install` on Windows).
 
 ## What you need
 
@@ -33,7 +25,7 @@ To look at the album with a made-up family without installing readers, run `pyth
 
 Choose a regular user account with a private home folder and the free space listed under [What you need](#what-you-need). On Ubuntu install `python3-venv`, `tesseract-ocr`, and `tesseract-ocr-eng` first (see Tesseract commands below for other systems).
 
-**Before setup**, review the [component terms](../THIRD-PARTY-NOTICES.md#screening-detector) with your household. The terms for NudeNet 3.4.2 are unclear. Its PyPI packaging says MIT, its repository says AGPL-3 and the 320n weights come from the publisher’s PyPI wheel. Our Days does not redistribute them. For a new installation where you do not accept these downloads, append `--manual-readers` to the setup command. Check readiness before importing anything.
+Before running `setup_readers.py`, review [the component notices](../THIRD-PARTY-NOTICES.md#screening-detector): NudeNet 3.4.2 carries conflicting upstream licences (MIT on PyPI, AGPL-3 in its repository), and passing `--manual-readers` skips the model downloads.
 
 ```sh
 git clone https://github.com/nixvvk/OurDays.git
@@ -142,11 +134,13 @@ Git ignores `config/family.json`, so your family stays out of the repository.
 
 ## 3. Start the album
 
-For a new installation that starts at sign-in or boot, use CPython 3.12 or later and follow [the service installer](../docs/Home-service.md) from the repository root. Choose that path before starting a foreground album. Keep existing installations on their current startup procedure.
+If you want the album to start automatically at sign-in or boot instead, stop here and follow [Start Our Days automatically](../docs/Home-service.md) before creating `OurDaysAlbum`.
 
 ```sh
 .venv/bin/python home_album.py
 ```
+
+The default uses unencrypted HTTP, so sign in on this computer first (`http://127.0.0.1:8770`) or turn on [Built-in HTTPS](#built-in-https) before signing in over Wi-Fi; keep the album on a trusted home network with no public port.
 
 The first start:
 
