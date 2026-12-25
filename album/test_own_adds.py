@@ -34,7 +34,7 @@ class OwnAdds(AdminBase):
     add_face, place, system = Waiting.add_face, Waiting.place, Waiting.system
 
     def sql(self, statement, *values):
-        with opened(self.admin.store.db) as db:
+        with opened(self.server.admin.store.db) as db:
             rows = db.execute(statement, values).fetchall()
             db.commit()
         return rows
@@ -52,7 +52,7 @@ class OwnAdds(AdminBase):
         return self.sql('SELECT face FROM person_system WHERE member=? AND photo=?', member, self.key)[0][0]
 
     def wrong(self, member='ben', view='found', face=None):
-        with opened(self.admin.store.db) as db:
+        with opened(self.server.admin.store.db) as db:
             revision = results.revision(db)
         return results.not_this(self.admin, member, dict(photo=self.key, face=str(face or self.face(member)), view=view,
                                                          revision=revision), now())
@@ -221,7 +221,7 @@ class OwnAdds(AdminBase):
 
     def test_nothing_is_shown_or_moved_while_a_restore_waits_for_its_forgets(self):
         self.added()
-        with opened(self.admin.store.db) as db:
+        with opened(self.server.admin.store.db) as db:
             wrong = dict(photo=self.key, face=str(self.face()), view='found', revision=results.revision(db))
         self.admin.store.recognition_block = dict(count=1)
         for path, body in (('ben?view=found', None), ('ben?view=confirmed', None), ('ben/not', wrong), ('undo', dict(batch='x'))):
@@ -245,7 +245,7 @@ class OwnAdds(AdminBase):
         self.assertEqual((answer['news'], answer['started'], answer['total']), (['ben'], False, 0))
         self.assertNotIn(self.key, self.admin.album_index())
         # The worker has looked and found nothing. Reading the line is enough to make it look again.
-        with opened(self.admin.store.db) as db:
+        with opened(self.server.admin.store.db) as db:
             again = lambda: self.live.place_imports(db, self.generation.revision, self.generation.token)
             self.assertFalse(again())
             self.assertEqual(self.request('/api/admin/people/auto-name/seen', dict(members=['ben']))[0], 200)
@@ -303,6 +303,30 @@ class OwnAdds(AdminBase):
             self.assertEqual(self.request('/api/admin/people/auto-name/back', dict(photo=value))[0], 400)
         self.assertIn(self.key, self.admin.album_index())
         self.assertEqual(self.listed()['total'], 1)
+
+    def test_added_skips_upload_files_scan_when_nothing_auto_named(self):
+        from hosting import own_adds
+        import sqlite3
+        self.login()
+        # With no auto-naming started, own_adds.steps() must not read upload_files at all.
+        touched = []
+        with opened(self.server.admin.store.db) as db:
+            def guard(action, arg1, arg2, dbname, source):
+                if action == sqlite3.SQLITE_READ and arg1 == 'upload_files':
+                    touched.append(arg2)
+                return sqlite3.SQLITE_OK
+            db.set_authorizer(guard)
+            self.assertEqual(own_adds.steps(db), {})
+            self.assertEqual(own_adds.steps(db, 'ben'), {})
+            # Even after announcement is recorded, empty person_system/person_choice still skips upload_files.
+            db.execute("INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES(?,?,?)",
+                       (own_adds.ANNOUNCED, '["ben"]', now()))
+            self.assertEqual(own_adds.steps(db), {})
+            self.assertEqual(own_adds.steps(db, 'ben'), {})
+            db.set_authorizer(None)
+        self.assertEqual(touched, [])
+        answer = self.listed()
+        self.assertEqual((answer['total'], answer['photos']), (0, []))
 
 
 del Waiting

@@ -1896,44 +1896,7 @@ class Admin:
   keeper=getattr(self.store,'backup',None)
   if not keeper:raise ValueError('Backups are not available in this installation')
   return keeper
- def readiness(self,secure):
-  try:from . import training
-  except ImportError:import training
-  # Read only local state. Never probe a backup destination or launch
-  # recognition just to draw the overview.
-  rows=[]
-  def add(key,state,**facts):rows.append({'id':key,'state':state,**facts})
-  add('signIn','done' if self.configured() else 'needs')
-  ends=getattr(self,'certificate_ends',None)      # only of a certificate that the album itself serves
-  if secure=='done' and ends is not None and ends-time.time()<=30*86400:add('secure','needs',expires=datetime.datetime.fromtimestamp(ends,datetime.timezone.utc).isoformat())
-  else:add('secure',secure)
-  if getattr(self,'callers_unknown',False):add('callers','unknown')
-  uploads=getattr(self.store,'uploads',None)
-  state,sizes=self.space.point();add('space',state,**sizes)
-  backup=self.backup_status() if getattr(self.store,'backup',None) else {}
-  if not backup.get('folder'):
-   add('backupDisk','off');add('restoreCheck','off')
-  else:
-   same=backup.get('sameDisk')
-   last=backup.get('last') or {}
-   bad=backup.get('stalled') or last.get('ok') is False;gone=last.get('videosMissing') or {};left=gone.get('count',0)
-   add('backupDisk','needs' if bad or same or left else 'unknown' if same is None else 'done',**({'container':True} if backup.get('container') else {}),**({'missingVideos':left,'missingSpace':gone['space']} if left else {}))
-   report=backup.get('drill') or {}
-   passed=last.get('ok') and report.get('current') and report.get('state')=='passed'
-   add('restoreCheck','done' if passed else 'needs',**({'at':report['at']} if report else {}))
-  if not uploads:
-   for key in ('waiting','originals','documents','privacy','faces'):add(key,'off')
-   return {'points':rows}
-  with contextlib.closing(self.store.connect()) as db:
-   waiting=db.execute('SELECT count(*) FROM upload_files WHERE '+PENDING_UPLOADS).fetchone()[0]+uploads.videos.unfinished(db)
-   gaps=missing_originals(db)
-  for key,count in (('waiting',waiting),('originals',gaps)):
-   add(key,'needs' if count else 'done',count=count)
-  if uploads.index_skipped:add('archive','needs',count=uploads.index_skipped,**({'waiting':True} if uploads.index_held else {}))
-  for key in ('documents','privacy','faces'):
-   add(key,training.reader_state(uploads,key))
-  state,facts=uploads.videos.point();add('videos',state,**facts)
-  return {'points':rows}
+ def readiness(self,secure,only=None):return unreadable_files.readiness(self,secure,only)
  def backup_status(self):return unreadable_files.backup_status(self)
  def backup_set(self,payload):
   """Choose, change or clear the backup folder. The log records that it changed, never the folder itself."""
@@ -4788,8 +4751,9 @@ class Handler(BaseHTTPRequestHandler):
    if method=='POST' and path=='/api/admin/settings':return self.reply(200,admin.save_settings(payload),robots)
    if method=='POST' and path=='/api/admin/settings/reset':return self.reply(200,admin.reset_settings(),robots)
    if method=='GET' and path=='/api/admin/ready':
-    secure='done' if self.secure_request() else 'needs'
-    return self.reply(200,admin.readiness(secure),robots)
+    only=parse_qs(urlsplit(self.path).query).get('point',[''])[0]
+    if only and only!='secure':raise ValueError('Invalid request')
+    return self.reply(200,admin.readiness('done' if self.secure_request() else 'needs',only or None),robots)
    if method=='POST' and path=='/api/admin/processing/retry':
     try:from . import processing
     except ImportError:import processing

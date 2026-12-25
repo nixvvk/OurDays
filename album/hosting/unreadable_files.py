@@ -4,7 +4,9 @@ Everything here is remembered in the album's `settings` table for all administra
 and never deletes any file or database row.
 """
 import contextlib
+import datetime
 import json
+import time
 
 try:
     from .database import now
@@ -248,6 +250,63 @@ def post_other_copy(admin, payload):
 def backup_status(admin):
     status = admin.backup().status()
     return {**status, 'otherCopy': True} if other_copy_for(admin.store) else status
+
+
+def readiness(admin, secure, only=None):
+    """Readiness points for Settings, or only the `secure` point for Overview without touching originals/space."""
+    ends = getattr(admin, 'certificate_ends', None)
+    if secure == 'done' and ends is not None and ends - time.time() <= 30 * 86400:
+        sec = {'id': 'secure', 'state': 'needs', 'expires': datetime.datetime.fromtimestamp(ends, datetime.timezone.utc).isoformat()}
+    else:
+        sec = {'id': 'secure', 'state': secure}
+    if only == 'secure':
+        return {'points': [sec]}
+    try:
+        from . import backup as backup_mod, shared_edits, training
+    except ImportError:
+        import backup as backup_mod, shared_edits, training
+    rows = []
+    def add(key, state, **facts):
+        rows.append({'id': key, 'state': state, **facts})
+    add('signIn', 'done' if admin.configured() else 'needs')
+    rows.append(sec)
+    if getattr(admin, 'callers_unknown', False):
+        add('callers', 'unknown')
+    uploads = getattr(admin.store, 'uploads', None)
+    state, sizes = admin.space.point()
+    add('space', state, **sizes)
+    bk = admin.backup_status() if getattr(admin.store, 'backup', None) else {}
+    if not bk.get('folder'):
+        add('backupDisk', 'off')
+        add('restoreCheck', 'off')
+    else:
+        same = bk.get('sameDisk')
+        last = bk.get('last') or {}
+        bad = bk.get('stalled') or last.get('ok') is False
+        gone = last.get('videosMissing') or {}
+        left = gone.get('count', 0)
+        add('backupDisk', 'needs' if bad or same or left else 'unknown' if same is None else 'done',
+            **({'container': True} if bk.get('container') else {}),
+            **({'missingVideos': left, 'missingSpace': gone['space']} if left else {}))
+        report = bk.get('drill') or {}
+        passed = last.get('ok') and report.get('current') and report.get('state') == 'passed'
+        add('restoreCheck', 'done' if passed else 'needs', **({'at': report['at']} if report else {}))
+    if not uploads:
+        for key in ('waiting', 'originals', 'documents', 'privacy', 'faces'):
+            add(key, 'off')
+        return {'points': rows}
+    with contextlib.closing(admin.store.connect()) as db:
+        waiting = db.execute('SELECT count(*) FROM upload_files WHERE ' + shared_edits.PENDING_UPLOADS).fetchone()[0] + uploads.videos.unfinished(db)
+        gaps = backup_mod.missing_originals(db)
+    for key, n in (('waiting', waiting), ('originals', gaps)):
+        add(key, 'needs' if n else 'done', count=n)
+    if uploads.index_skipped:
+        add('archive', 'needs', count=uploads.index_skipped, **({'waiting': True} if uploads.index_held else {}))
+    for key in ('documents', 'privacy', 'faces'):
+        add(key, training.reader_state(uploads, key))
+    state, facts = uploads.videos.point()
+    add('videos', state, **facts)
+    return {'points': rows}
 
 
 def route(admin, method, path, payload):

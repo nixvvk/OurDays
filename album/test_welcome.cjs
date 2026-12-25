@@ -270,7 +270,7 @@ for(const lang of ['en','uk']){
    '/api/library':{totalPhotos:120,totalEvents:10},
    '/api/admin/unreadable':{items:[{id:'p1',kind:'photo',name:'IMG_1.HEIC',day:'2026-07-14',reason:'Could not read this file',advice:'Export this picture as JPEG in Photos and upload again, or press Done if you do not need it.'}],total:1},
    '/api/admin/backup':{folder:'/mnt/bk',running:false,sameDisk:true,last:{ok:true,at:new Date().toISOString()}},
-   '/api/admin/ready':{points:[{id:'secure',state:'done'}]},
+   '/api/admin/ready?point=secure':{points:[{id:'secure',state:'done'}]},
    '/api/admin/training':{modules:[],jobs:{ready:120,waiting:0,background:0,failed:0,fileErrors:1}},
   };
   ctx.fetch=async(url,opts)=>{
@@ -360,7 +360,7 @@ for(const lang of ['en','uk']){
   ctx.fetch=async url=>{
    if(url==='/api/admin/inbox'||url==='/api/admin/backup')return {ok:false,status:500,json:async()=>({error:'boom'})};
    if(url==='/api/admin/unreadable')return {ok:true,status:200,json:async()=>({items:[],total:0})};
-   if(url==='/api/admin/ready')return {ok:true,status:200,json:async()=>({points:[{id:'secure',state:'done'}]})};
+   if(url==='/api/admin/ready?point=secure')return {ok:true,status:200,json:async()=>({points:[{id:'secure',state:'done'}]})};
    if(url==='/api/library')return {ok:true,status:200,json:async()=>({totalPhotos:120,totalEvents:10})};
    return {ok:true,status:200,json:async()=>({})};
   };
@@ -376,7 +376,7 @@ for(const lang of ['en','uk']){
    if(url==='/api/admin/backup')return {ok:true,status:200,json:async()=>({folder:'',running:false})};
    if(url==='/api/admin/inbox')return {ok:true,status:200,json:async()=>({review:0,held:{copy:0,frame:0,unsure:0},total:0})};
    if(url==='/api/admin/unreadable')return {ok:true,status:200,json:async()=>({items:[],total:0})};
-   if(url==='/api/admin/ready')return {ok:true,status:200,json:async()=>({points:[{id:'secure',state:'done'}]})};
+   if(url==='/api/admin/ready?point=secure')return {ok:true,status:200,json:async()=>({points:[{id:'secure',state:'done'}]})};
    if(url==='/api/library')return {ok:true,status:200,json:async()=>({totalPhotos:120,totalEvents:10})};
    return {ok:true,status:200,json:async()=>({})};
   };
