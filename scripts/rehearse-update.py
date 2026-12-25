@@ -229,6 +229,28 @@ def run_as_user(user, home, cmd, *, cwd=None, stdin_text=None, extra_env=None, t
     return res
 
 
+def check_old_release_opens(user, home, python, release, folder, port, password, wanted):
+    """Start the old release on a copy of the updated album and compare what it shows. `timeout` ends it."""
+    old = subprocess.Popen(
+        ['sudo', '-u', user, 'env', '-i', f'HOME={home}', f'USER={user}', 'PATH=/usr/bin:/bin', 'LANG=C.UTF-8', 'timeout', '45',
+         python, '-B', str(release / 'album/home_album.py'), '--folder', str(folder), '--port', str(port), '--this-computer-only'],
+        cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        client, deadline = AlbumClient(port), time.monotonic() + 30
+        while True:
+            try:
+                client.json('/api/admin/login', {'name': 'Demo', 'password': password})
+                break
+            except Exception:
+                expect(old.poll() is None and time.monotonic() < deadline, 'The old release did not open the updated album')
+                time.sleep(0.5)
+        shown = client.snapshot(folder)
+        for key in ('totalPhotos', 'totalEvents', 'favourites', 'hidden', 'originals', 'images'):
+            expect(shown[key] == wanted[key], f'The old release shows another {key}: {shown[key]} != {wanted[key]}')
+    finally:
+        old.wait(timeout=60)
+
+
 class AlbumClient:
     """Minimal loopback HTTP client with a browser-style multi-cookie jar."""
 
@@ -636,10 +658,11 @@ def run_service_drill(from_tag):
         say('Step 4 complete: failed update rolled back cleanly; previous Preview 5 album and video still answer.')
 
         # --- STEP 5: Way back to 4.4 after a week with Preview 5 ---
-        say(f'=== Step 5: Way back to {from_tag} (refuse schema {schema_after}, restore pre-update backup) ===')
+        say(f'=== Step 5: Way back to {from_tag} (schema {schema_before} -> {schema_after}, restore pre-update backup) ===')
         run_as_user(user, home, [*cli, 'stop'], cwd=checkout, timeout=60)
 
-        # 5a. Prove 4.4 refuses the schema-18 database in plain words and changes NOTHING
+        # 5a. With a newer schema the old release refuses the database in plain words and changes nothing.
+        # With the same schema it opens the album and shows the same photos.
         probe_dir = home / 'OurDaysAlbum-p5-probe'
         shutil.copytree(album_dir, probe_dir)
         subprocess.run(['chown', '-R', f'{user}:{user}', str(probe_dir)], check=True)
@@ -648,20 +671,25 @@ def run_service_drill(from_tag):
         with contextlib.closing(socket.socket()) as sock:
             sock.bind(('127.0.0.1', 0))
             spare_port = sock.getsockname()[1]
-        refuse_res = run_as_user(
-            user, home,
-            [old_python, '-B', str(service_dir / 'releases' / old_release / 'album/home_album.py'),
-             '--folder', str(probe_dir), '--port', str(spare_port), '--this-computer-only'],
-            cwd=home, timeout=60, check=False,
-        )
-        refuse_text = (refuse_res.stdout + '\n' + refuse_res.stderr).strip()
-        expect(refuse_res.returncode != 0, f'{from_tag} unexpectedly opened schema {schema_after} database!')
-        expect(f'Unsupported album database version {schema_after}' in refuse_text
-               and f'supports up to {schema_before}' in refuse_text,
-               f'Unexpected refusal text from {from_tag}: {refuse_text}')
-        db_hash_after = hashlib.sha256(db_probe.read_bytes()).hexdigest()
-        expect(db_hash_after == db_hash_before, 'Preview 4.4 modified the schema-18 database file!')
-        say(f'Confirmed {from_tag} refused schema {schema_after} unchanged: {refuse_text.splitlines()[-1]}')
+        if schema_after == schema_before:
+            check_old_release_opens(user, home, old_python, service_dir / 'releases' / old_release, probe_dir, spare_port,
+                                    password, p5_after_fail)
+            say(f'Confirmed {from_tag} opens the album of the new release (schema {schema_after}) with the same photos')
+        else:
+            refuse_res = run_as_user(
+                user, home,
+                [old_python, '-B', str(service_dir / 'releases' / old_release / 'album/home_album.py'),
+                 '--folder', str(probe_dir), '--port', str(spare_port), '--this-computer-only'],
+                cwd=home, timeout=60, check=False,
+            )
+            refuse_text = (refuse_res.stdout + '\n' + refuse_res.stderr).strip()
+            expect(refuse_res.returncode != 0, f'{from_tag} unexpectedly opened schema {schema_after} database!')
+            expect(f'Unsupported album database version {schema_after}' in refuse_text
+                   and f'supports up to {schema_before}' in refuse_text,
+                   f'Unexpected refusal text from {from_tag}: {refuse_text}')
+            db_hash_after = hashlib.sha256(db_probe.read_bytes()).hexdigest()
+            expect(db_hash_after == db_hash_before, f'{from_tag} modified the schema {schema_after} database file!')
+            say(f'Confirmed {from_tag} refused schema {schema_after} unchanged: {refuse_text.splitlines()[-1]}')
 
         # 5b. Follow docs/Home-service.md#restore-a-backup word by word to restore pre-update backup into 4.4
         run_as_user(user, home, [*cli, 'remove'], cwd=checkout, timeout=60)
