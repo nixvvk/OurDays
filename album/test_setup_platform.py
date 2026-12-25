@@ -71,9 +71,102 @@ class SetupPlatformTests(unittest.TestCase):
                       self.refusal(argv=["setup_readers.py"], prefix="/made-up/.venv", path=("python3.12",)))
 
     def test_a_wrong_python_version_says_where_to_get_one_that_works(self):
-        for text in (self.refusal(), self.refusal("win32", listed=" -V:3.15 *  Python 3.15\n -V:3.14-32  Python 3.14 (32-bit)\n")):
+        for text in (self.refusal("darwin"),
+                     self.refusal("win32", listed=" -V:3.15 *  Python 3.15\n -V:3.14-32  Python 3.14 (32-bit)\n")):
             self.assertIn("https://www.python.org/downloads/", text)
             self.assertNotIn("\n    ", text)
+        # On Linux without a distro package for 3.12-3.14 (such as Ubuntu 22.04 or Debian 12), point to the package manager.
+        linux_fallback = self.refusal("linux")
+        self.assertIn("Install Python 3.12 to 3.14 with your system's package manager", linux_fallback)
+        self.assertNotIn("python.org/downloads", linux_fallback)
+        self.assertNotIn("\n    ", linux_fallback)
+
+    def test_linux_wrong_python_names_distro_package_only_when_offered(self):
+        # Fedora 45: dnf offers python3.14
+        dnf_ok = subprocess.CompletedProcess([], 0, stdout="Available packages\npython3.14.aarch64 3.14.11-1.fc45 updates\n")
+        with patch.object(setup.sys, "platform", "linux"), \
+                patch.object(setup.shutil, "which", side_effect=lambda name: "/usr/bin/dnf" if name == "dnf" else None), \
+                patch.object(subprocess, "run", return_value=dnf_ok):
+            self.assertEqual(setup.linux_python_package(setup.PYTHONS), "sudo dnf install python3.14")
+        # Ubuntu 24.04: apt-cache offers python3.12 + python3.12-venv
+        apt_ok = subprocess.CompletedProcess([], 0, stdout="python3.12:\n  Candidate: 3.12.3-0ubuntu2\npython3.12-venv:\n  Candidate: 3.12.3-0ubuntu2\n")
+        apt_none = subprocess.CompletedProcess([], 0, stdout="python3.14:\n  Candidate: (none)\n")
+        def fake_apt(cmd, **_):
+            return apt_ok if "python3.12" in cmd else apt_none
+        with patch.object(setup.sys, "platform", "linux"), \
+                patch.object(setup.shutil, "which", side_effect=lambda name: "/usr/bin/apt-cache" if name == "apt-cache" else None), \
+                patch.object(subprocess, "run", side_effect=fake_apt):
+            self.assertEqual(setup.linux_python_package(setup.PYTHONS), "sudo apt install python3.12 python3.12-venv")
+        # Ubuntu 22.04 / Debian 12: apt-cache has no 3.12-3.14 candidate
+        with patch.object(setup.sys, "platform", "linux"), \
+                patch.object(setup.shutil, "which", side_effect=lambda name: "/usr/bin/apt-cache" if name == "apt-cache" else None), \
+                patch.object(subprocess, "run", return_value=apt_none):
+            self.assertIsNone(setup.linux_python_package(setup.PYTHONS))
+
+    def test_python_older_than_312_in_venv_gets_clear_version_guidance(self):
+        with patch.object(setup.sys, "version_info", (3, 11, 18)), patch.object(setup.sys, "platform", "linux"), \
+                patch.object(setup, "supported", side_effect=lambda system, cpu, python, *_: python in setup.PYTHONS), \
+                patch.object(setup.platform, "libc_ver", return_value=("glibc", "2.39")), \
+                patch.object(setup.sysconfig, "get_config_var", return_value=0), \
+                patch.object(setup.sys, "prefix", "/made-up/.venv"), patch.object(setup.sys, "base_prefix", "/usr"), \
+                patch.object(setup.shutil, "which", side_effect=lambda name: "/usr/bin/python3.12" if name == "python3.12" else None):
+            with patch.object(setup.sys, "argv", ["setup_readers.py"]):
+                with self.assertRaises(SystemExit) as normal:
+                    setup.main()
+            self.assertIn("This is Python 3.11.", str(normal.exception))
+            self.assertIn("python3.12 -m venv --clear /made-up/.venv", str(normal.exception))
+            with patch.object(setup.sys, "argv", ["setup_readers.py", "--manual-readers"]):
+                with self.assertRaises(SystemExit) as manual:
+                    setup.main()
+            self.assertIn("This is Python 3.11.", str(manual.exception))
+            self.assertIn("python3.12 -m venv --clear /made-up/.venv", str(manual.exception))
+            self.assertNotIn("--manual-readers", str(manual.exception))
+
+    def test_space_check_counts_only_missing_files_and_stops_before_download(self):
+        data1, data2 = b"a" * 1024, b"b" * 1024
+        d1, d2 = hashlib.sha256(data1).hexdigest(), hashlib.sha256(data2).hexdigest()
+        items = [
+            ("clip", "text_model.onnx", 200 * setup.MIB, d1, "https://example.invalid/1"),
+            ("clip", "vision_model.onnx", 300 * setup.MIB, d2, "https://example.invalid/2"),
+        ]
+        base = self.root / "readers"
+        cache = base / "downloads"
+        base.mkdir(mode=0o700)
+        cache.mkdir(mode=0o700)
+        # Fresh: needs full downloads + env + headroom; refuses before any download on a 100 MiB disk.
+        with patch.object(setup, "sources", return_value=items), patch.object(setup, "packages") as pkgs, \
+                patch.object(setup.shutil, "disk_usage", return_value=os.statvfs_result((0,) * 10) if False else Mock(free=100 * setup.MIB)):
+            with self.assertRaisesRegex(setup.NoSpace, r"Free at least \d+ MiB"):
+                setup.install(base, self.root / "marker")
+            pkgs.assert_not_called()
+        # With text_model.onnx already verified in cache, missing_download_bytes drops by its 200 MiB.
+        before = setup.missing_download_bytes(cache, items)
+        (cache / d1).write_bytes(data1)
+        after = setup.missing_download_bytes(cache, items)
+        self.assertEqual(before - after, 200 * setup.MIB)
+        # With all models verified and a complete reader env already present (e.g. rerun after installing ffmpeg),
+        # base needs 0 bytes and is never refused even on a tiny disk.
+        (cache / d2).write_bytes(data2)
+        key = setup.installation_key([d1, d2])
+        env_dir = base / f"{key}-ready"
+        env_dir.mkdir()
+        (env_dir / ".complete").touch()
+        with patch.object(setup.importlib.util, "find_spec", return_value=object()):
+            base_need, prefix_need = setup.missing_install_bytes(base, cache, items, workers_only=True)
+            self.assertEqual((base_need, prefix_need), (0, 0))
+            with patch.object(setup.shutil, "disk_usage", return_value=Mock(free=1)):
+                setup.check_free_space((base, base_need), (Path(sys.prefix), prefix_need))
+
+    def test_fedora_guidance_included_for_ocr_and_ffmpeg(self):
+        import io
+        import readers
+        buf = io.StringIO()
+        with patch.object(readers.sys, "stdout", buf):
+            readers.guidance()
+            readers.video_guidance({"state": "missing", "ffmpeg": None, "missing": ["ffmpeg"], "h264Encoders": [], "h264Works": []})
+        out = buf.getvalue()
+        self.assertIn("Fedora: sudo dnf install tesseract tesseract-langpack-eng", out)
+        self.assertIn("Fedora: enable RPM Fusion and run sudo dnf install ffmpeg", out)
 
     def test_reader_files_are_saved_without_installing_and_used_without_network(self):
         data = b"fictional model"
