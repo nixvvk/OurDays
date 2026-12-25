@@ -2016,7 +2016,7 @@ async function resumeCleared(){
  });
 }
 function updateHeld(){
- HeldNames.update();
+ HeldNames.update();HeldDates.update();
  const chosen=held.unsure.filter(p=>heldSelected.has(p.id));
  const prints=chosen.length>0&&chosen.every(p=>p.printProof);
  const n=chosen.length,missing=chosen.filter(p=>!p.printProof&&!heldPeople.get(p.id)?.size).length;
@@ -2220,6 +2220,7 @@ $('#admin-held').addEventListener('click',async ev=>{
  if(page)return heldPage(held.offset+Number(page.dataset.heldPage)*held.page,held.page);
  if(ev.target.closest('[data-held-select]')){held.unsure.filter(heldEligible).forEach(p=>heldSelected.add(p.id));return updateHeld()}
  if(ev.target.closest('[data-held-own]'))return HeldNames.pick();
+ if(ev.target.closest('[data-held-accept-guessed]'))return acceptGuessedDates();
  if(ev.target.closest('[data-held-clear]')){heldSelected.clear();return updateHeld()}
  if(ev.target.closest('[data-print-documents]'))return addOldPhotos(held.unsure.filter(p=>heldSelected.has(p.id)),true);
  if(ev.target.closest('[data-held-many]'))return addHeldSelection();

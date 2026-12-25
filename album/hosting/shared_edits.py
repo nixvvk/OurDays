@@ -3110,7 +3110,7 @@ class Admin:
   # Suggestions only. Use the existing colour samples and face index.
   prints={}
   if gated:
-   undated={i['id'] for i in waiting if not i['date'] and kind(i)=='unmatched'}
+   undated={i['id'] for i in waiting if not i['date'] and not i.get('guess') and kind(i)=='unmatched'}
    if undated:
     try:from . import old_prints
     except ImportError:import old_prints
@@ -3159,6 +3159,7 @@ class Admin:
   suggested=held_names.suggest(self,read if gated else {},members)
   for i in page:
    card={'id':i['id'],'batch':i['batch'],'sender':labels.get(i['batch']),'date':i['date'],'document':i['status']=='document'}
+   if i.get('guess') and not i['date']:card['guess']=i['guess']
    if i.get('petFound'):card['petFound']=True
    if i.get('needPeople'):card['needPeople']=i['needPeople']
    if gated:card.update(private=i['private'],unavailable=i['unavailable'])
@@ -5019,9 +5020,13 @@ class Handler(BaseHTTPRequestHandler):
     # An import app may say what its library records about the photo; it fills gaps in what the file itself says.
     try:
      from .uploads import clean_hints
+     from . import guessed_dates
     except ImportError:
      from uploads import clean_hints
+     import guessed_dates
     hints=clean_hints(*(self.headers.get(k) for k in ('X-Source-Id','X-Source-Rev','X-Taken-At','X-Location')))
+    ft=guessed_dates.clean_file_time(self.headers.get('X-File-Time'))
+    if ft:hints={**(hints or {}),'fileTime':ft}
     if self.headers.get('X-Pet-Found')=='1':hints={**(hints or {}),'petFound':True}
     return self.reply(202,uploads.receive(match[1],self.headers['X-Upload-Id'],unquote(self.headers.get('X-File-Name','photo')),_CountedReader(self),size,hints))
    if re.match('/api/import/batches/[a-f0-9]{32}/videos',path):return uploads.videos.request(self,path,size,_CountedReader(self))
