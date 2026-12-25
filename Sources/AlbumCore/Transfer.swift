@@ -15,6 +15,16 @@ extension Shot {
         capture.timeZone = .current
         return capture.string(from: date)
     }
+
+    func fileTimeHeader(hasExifDate: Bool) -> String? {
+        guard !hasExifDate else { return nil }
+        if !fileSource { return captureTimestamp }
+        if googleLabels { return guessedDate ? captureTimestamp : nil }
+        guard let fileTime else { return nil }
+        let saved = ISO8601DateFormatter()
+        saved.timeZone = .current
+        return saved.string(from: fileTime)
+    }
 }
 
 // A known-photo query has no member fields. It still uses exactly the same
@@ -137,7 +147,7 @@ extension AlbumClient {
     }
 
     func send(_ file: CurrentFile, shot: Shot, item: ImportItem,
-              batch: String, limits: UploadLimits) async throws {
+              batch: String, limits: UploadLimits, fileTime: Bool = false) async throws {
         guard file.bytes.count <= limits.maxFileBytes else {
             throw TransferError.rejected("A photo exceeds the album’s size limit.")
         }
@@ -153,7 +163,12 @@ extension AlbumClient {
             "X-Source-Id": item.sourceID, "X-Source-Rev": item.rev
         ]
         if item.petFound == true { headers["X-Pet-Found"] = "1" }
-        if let timestamp = shot.captureTimestamp { headers["X-Taken-At"] = timestamp }
+        if fileTime, item.recognize == true,
+           let saved = shot.fileTimeHeader(hasExifDate: SmallCopy.hasDate(file.bytes)) {
+            headers["X-File-Time"] = saved
+        } else if let timestamp = shot.captureTimestamp {
+            headers["X-Taken-At"] = timestamp
+        }
         if let point = shot.location { headers["X-Location"] = "\(point.latitude),\(point.longitude)" }
         _ = try await request("uploads/batches/\(batch)/files", body: file.bytes, headers: headers, expected: 202)
     }
@@ -275,7 +290,7 @@ public struct Transfer {
                 if history.delivery == nil && safe.received.count + safe.skipped.count == safe.items.count {
                     progress.sendingAhead = false
                 }
-                try await upload(safe, lookup, limits)
+                try await upload(safe, lookup, limits, fileTime: current.fileTime == true)
                 if useQueue && !progress.sendingAhead { progress.finishedBeforeQueue = progress.received }
                 progress.sendingAhead = useQueue
             }
@@ -306,7 +321,7 @@ public struct Transfer {
             let pending = PendingBatch(id: id, items: items, minimumMembers: minimum)
             history.pending = pending
             try store.save(history)
-            try await upload(pending, lookup, limits)
+            try await upload(pending, lookup, limits, fileTime: current.fileTime == true)
             work.removeFirst(items.count)
         }
         if let delivery = history.delivery, !delivery.sent.isEmpty {
@@ -366,7 +381,7 @@ public struct Transfer {
         return next
     }
 
-    mutating func upload(_ batch: PendingBatch, _ lookup: [String: Shot], _ limits: UploadLimits) async throws {
+    mutating func upload(_ batch: PendingBatch, _ lookup: [String: Shot], _ limits: UploadLimits, fileTime: Bool = false) async throws {
         var current = batch
         progress.phase = transferText("Sending photos…", "Надсилаємо фото…")
         progress.batchSize = batch.items.count
@@ -390,7 +405,7 @@ public struct Transfer {
                               current.skipped.isDisjoint(with: remote) else { throw TransferError.contract }
                         if remote.contains(item.id) { return }
                     }
-                    try await client.send(file, shot: shot, item: item, batch: batch.id, limits: limits)
+                    try await client.send(file, shot: shot, item: item, batch: batch.id, limits: limits, fileTime: fileTime)
                 }
                 current.received.insert(item.id)
                 progress.received += 1
