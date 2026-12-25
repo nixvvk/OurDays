@@ -4,7 +4,7 @@ summary: Step-by-step family guide to the album in a container, from the first s
 type: flow
 audience: [family, admin, agent]
 sources: [Dockerfile, compose.yaml, compose.linux.yaml, album/container.py, docs/reference/commands.md, docs/flows/backup-and-restore.md]
-verified: 8aacec4d
+verified: 24e7c0af
 ---
 
 # Our Days in Docker
@@ -114,6 +114,18 @@ In a container, two folders of one disk can look like two disks. The album says 
 
 4. Open the album. Photos, people and sign-ins are as before.
 
+**Updating from Preview 5 to Preview 6:** `compose.yaml` adds a second port (`8780/tcp`, `OURDAYS_APPS_PORT`) for connected Mac and Windows import apps.
+- On a Linux computer with a firewall, allow `8780/tcp` from your home network alongside `8770/tcp`.
+- If another program on the computer already uses `8780`, `docker compose up -d --build` stops with `"port is already allocated"`: add `OURDAYS_APPS_PORT=8790` to `.env` and run `docker compose up -d` again.
+- If you keep your own edited `compose.yaml` instead of pulling the new one, **Computers that send photos** will say `"Docker does not open the port for the apps"`. Add **both** lines to `compose.yaml` (one under `environment:` and one under `ports:`), then run `docker compose up -d`:
+
+```yaml
+    environment:
+      OURDAYS_APPS_PORT: "${OURDAYS_APPS_PORT:-8780}"
+    ports:
+      - "${OURDAYS_HOME_ADDRESS:-127.0.0.1}:${OURDAYS_APPS_PORT:-8780}:${OURDAYS_APPS_PORT:-8780}"
+```
+
 Your settings are in `.env`, which an update never touches.
 
 The album never updates itself.
@@ -157,7 +169,7 @@ Commands that clean up Docker, such as `docker volume prune -a` or "Clean / Purg
 | "bind source path does not exist" | The backup folder is missing. Make it (`mkdir backup`), or correct `OURDAYS_BACKUP` in `.env`. |
 | The page says "still preparing" for more than half an hour | `docker compose logs album` shows why. After a failed download the album tries again by itself. |
 | "port is already allocated" or "address already in use" | Another program uses 8770 or 8780. Write `OURDAYS_PORT=8771` (for the album) or `OURDAYS_APPS_PORT=8790` (for connected import apps) into `.env` and start again. |
-| "Docker does not open the port for the apps" | Your `compose.yaml` is missing the `OURDAYS_APPS_PORT` port line (8780). Update `compose.yaml` from the current release and run `docker compose up -d`. |
+| "Docker does not open the port for the apps" | Your `compose.yaml` is missing the two `OURDAYS_APPS_PORT` lines (under `environment:` and under `ports:`, see [step 4](#4-update)). Update `compose.yaml` from the current release (or add both lines) and run `docker compose up -d`. |
 | `http://localhost:8770` does not open any more | After [step 2](#2-open-it-on-the-other-devices) the album answers only at its home address. Use that one on this computer too. |
 | A phone cannot open the album | Check `OURDAYS_HOME_ADDRESS`, that the phone is in the same Wi-Fi and not in the guest network, and the firewall of the computer. |
 | "cannot assign requested address" | The computer has another address now. Correct `.env`. |

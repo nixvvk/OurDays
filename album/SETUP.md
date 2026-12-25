@@ -154,7 +154,7 @@ The first start:
 
 After the first sign-in the album asks for its name, the people and pets, and the town you live in. You can skip each question and change everything later on the admin page.
 
-On a Mac, the system may ask whether Python may accept incoming connections. Allow it, or other devices cannot open the album. On Windows, Windows Security asks the same: allow it for private networks, and check that your home network is set as a private network in the Windows network settings.
+On a Mac, the system may ask whether Python may accept incoming connections. Allow it, or other devices cannot open the album. On Windows, Windows Security asks the same: allow it for private networks, and check that your home network is set as a private network in the Windows network settings. On Linux with a firewall (`ufw` or `firewalld`), allow `8770/tcp` from your home network — and `8780/tcp` as well when you connect an import app with a code (see [Home-network firewall](../docs/parts/album-service.md#home-network-firewall)).
 
 Leave the program running. Stop it with Ctrl+C. Start it again with the same command: the album is kept.
 
@@ -166,7 +166,7 @@ Open the printed address in a browser on any phone or computer at home. A new al
 
 ## 5. Add photos
 
-- **From a Mac (Apple Photos, Google Photos Takeout or folders) or Windows (Google Photos Takeout or folders):** the Our Days native import apps on the [releases page](https://github.com/nixvvk/OurDays/releases). In the app, enter the album's address exactly as `home_album.py` printed it, with the numbers. The apps accept an `http://` address only in that form.
+- **From a Mac (Apple Photos, Google Photos Takeout or folders) or Windows (Google Photos Takeout or folders):** the Our Days native import apps on the [releases page](https://github.com/nixvvk/OurDays/releases). In the app, enter the album's address exactly as `home_album.py` printed it, with the numbers. The apps accept an `http://` address only in that form. To encrypt transfers at home, track each person's library day, or search Apple Photos without names, connect the computer with a 12-digit code from **Admin → People & pets → All profiles** (see [Connect a computer](../docs/guides/connect-a-computer.md)).
 - **A handful of photos from any device:** the "Add photos" page of the album.
 
 You choose who is in the photos; the album sorts them into trips and weeks at home by date and place. Sending can publish photos immediately. Try a short date range first. Check **Sort imports** for missing information, documents or exact duplicates. Use **Similar photos** to review stacks and their covers. Screening can miss sensitive content.
@@ -197,10 +197,10 @@ After an admin edit, press **Up** from the years, go left to **Refresh** and pre
 ## Day to day
 
 - **Start again after a restart of the computer:** run the same command from step 3. If you want the album to start automatically at sign-in or boot, use [Start Our Days automatically](../docs/Home-service.md) (`python3 scripts/album-service.py install` on a fresh folder, or back up this album and restore it into the automatic service with `album-service.py install --restore`) rather than writing your own startup job by hand. The system's ordinary stop signal stops `home_album.py` cleanly, as Ctrl+C does.
-- **Update** — Verify a restorable backup, record the installed revision, stop the album and check for uncommitted changes. For an unmodified main checkout use `git pull --ff-only`. Review dependency changes. Restart with the same folder and family file and repeat [the checks](../docs/Agent-setup.md#3-check-the-installation). If an administrator runs the album behind a custom web server or reverse proxy (see [hosting/README.md](hosting/README.md)), follow that host's own update procedure.
+- **Update** — Verify a restorable backup, record the installed revision, stop the album and check for uncommitted changes. For an unmodified main checkout use `git pull --ff-only`. Review dependency changes. Restart with the same folder and family file and repeat [the checks](../docs/Agent-setup.md#3-check-the-installation). When updating from Preview 5 to Preview 6 on Linux with a firewall, also allow `8780/tcp` from your home network if you plan to connect import apps with a code. If an administrator runs the album behind a custom web server or reverse proxy (see [hosting/README.md](hosting/README.md)), follow that host's own update procedure.
 - **Change the family file:** edit `config/family.json`, then stop and start the album. Without that file the album uses its own copy, `family.json` in the album folder. One exception: once you have changed the album's name or the family members on the admin page, the album goes by what you set there, and later edits of that part of the file have no effect. Keep changing it on the admin page.
 - **Another administrator, or a forgotten password:** `.venv/bin/python home_album.py add-admin NAME`, in a terminal (add `--folder DIR` if you used a custom album folder). It takes effect at once, also while the album runs. Without a terminal, give the password twice on standard input, one per line.
-- **Another place for the album:** `--folder DIR`, a new or empty folder. **Another port:** `--port 8771`. **This computer only:** `--this-computer-only`. Pass the same options when restarting the album; for `add-admin`, only `--folder DIR` applies.
+- **Another place for the album:** `--folder DIR`, a new or empty folder. **Another port:** `--port 8771` (and `--apps-port 8790` for the encrypted apps port when 8780 is taken). **This computer only:** `--this-computer-only`. Pass the same options when restarting the album; for `add-admin`, only `--folder DIR` applies.
 
 ## Where everything is kept
 
@@ -245,8 +245,8 @@ For a standalone album, keep the same Python environment, folder, family file an
 ## If something goes wrong
 
 - **"The certificate of huggingface.co could not be checked":** the message says the one thing to do. Python from python.org has no certificates on a Mac, so setup takes the ones of its pip. If that fails, open `Install Certificates.command` in `/Applications/Python 3.12` (or your version), then repeat the command. The check is never switched off.
-- **"Port 8770 is taken":** another program uses it. Add `--port 8771`.
-- **A phone cannot open the address:** check that the phone is on the same network (not a guest network), and that the computer's firewall lets Python accept connections.
+- **"Port 8770 is taken":** another program uses it. Add `--port 8771`. If connecting an import app reports that its port is taken, add `--apps-port 8790`.
+- **A phone or import app cannot open the address:** check that the device is on the same network (not a guest network), and that the computer's firewall lets Python accept connections (on Linux, allow `8770/tcp`, plus `8780/tcp` for connected import apps).
 - **"Invalid site address":** the album was opened by a name it does not know. Use the printed address, or list the name under `server.otherHosts` in `config/family.json` and start again.
 - **"The album answers on the home network only":** the request came from outside the home network, for example through a VPN.
 - **`config/family.json` is refused:** the message names the field and what it expected.
