@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-25 — A photo shoot is one event of its own
+
+- "Add photos" has a new event type, **Photo shoot**. All photos of the upload go into one event on one day, also when the photographer's files carry another date or none. The album fills in the day and a title; both can be changed. The files stay as they are.
+- Nothing else gets mixed in: imports, home weeks and other photos of the same day do not join a photo shoot. More photos join only when a person chooses that event.
+- Names are optional there, so pictures of details without people can go in. Private papers and look-alikes still wait for a decision.
+- An event that is already in the album can become a photo shoot: "This is a photo shoot" in its editor. Photos that do not belong there can be moved out into their ordinary day or week. Photos of the very first archive cannot be moved.
+- The database version stays the same. Preview 5 shows a photo shoot as an ordinary event.
+- For maintainers: the update rehearsal now also covers two versions with the same database version. There the older one has to open the album, not refuse it.
+- Checked with invented photos in English and Ukrainian, on a wide page and at phone width. Not checked: a real photographer's delivery, a real phone.
+
 ## 2026-12-24 — The Windows app has a field for the code
 
 - Hidden until the album offers codes: on the People page a Windows computer can be connected with the 12 digits of an administrator. The app then says for whom it sends, and asks once whether this is the same photo library as on an older computer.

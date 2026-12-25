@@ -404,6 +404,24 @@ class PhotoShootsTests(AdminBase):
         self.assertTrue(ev.get('separate'))
         self.assertEqual(self.server.store.all()[shoot_id]['notes'], 'Updated in Preview 5')
 
+    def test_a_picture_without_people_goes_into_a_shoot_but_not_into_an_ordinary_event(self):
+        """A photo shoot has pictures of details. An ordinary event still asks who is in the photo."""
+        u = self.server.uploads
+        for kind, title in (('shoot', ''), ('day', 'A day out')):
+            batch = u.create({'title': title, 'kind': kind, **({'shootDate': '2027-05-14'} if kind == 'shoot' else {})})['id']
+            data = photo(70 + len(kind))
+            ident = u.receive(batch, 'one', 'rings.jpg', io.BytesIO(data), len(data))['id']
+            checked(u, batch)
+            chosen = {'photos': [{'id': ident, 'members': [], 'differentPhoto': True}]}
+            if kind == 'day':
+                with self.assertRaisesRegex(ValueError, 'Tag the people'):
+                    u.publish(batch, chosen, browser=True)
+                continue
+            with self.assertRaisesRegex(ValueError, 'Tag the people'):
+                u.publish(batch, {'photos': [{'id': ident, 'members': ['stranger'], 'differentPhoto': True}]}, browser=True)
+            shoot = self._event(u.publish(batch, chosen, browser=True)['eventId'])
+            self.assertEqual((shoot['photos'][0]['people'], shoot['start']), ([], '2027-05-14'))
+
     def test_screening_mode_undated_shoot_photo_publishes_directly(self):
         """With privacy screening on, an undated photo in a shoot publishes directly onto the shoot date
         without awaitPeople, and /api/uploads/events exposes separate=True for target picking."""

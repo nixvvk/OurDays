@@ -57,7 +57,7 @@ const UploadShoot = (() => {
  function offDateMessage(count, shootDay) {
   if (!count || !validDay(shootDay)) return '';
   const loc = typeof Locale !== 'undefined' ? Locale : {count: (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`};
-  return `${loc.count(count, 'photo')} з іншою або відсутньою датою — буде додано на ${formatDay(shootDay)}.`;
+  return `${loc.count(count, 'photo')} з іншою датою або без неї буде додано на ${formatDay(shootDay)}.`;
  }
 
  function syncForm(form) {

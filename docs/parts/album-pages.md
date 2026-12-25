@@ -139,6 +139,8 @@ Visitors only look: the page asks `GET /api/admin/session` and shows "Edit", "Ad
 
 **Merge with another event.** Below the photos, the editor lists the events closest in date. "Merge" joins that event into this one after a confirmation; the page then opens the merged event. Its editor offers "Separate the merged events again" until the merged event is changed.
 
+**Photo shoot.** The box "This is a photo shoot" keeps the event separate: imports, home weeks and released photos of the same day do not join it, and it carries the tag "Photo shoot". Clearing the box makes it an ordinary event again. While the box is on, "Move out of this event" puts chosen uploaded photos back into their ordinary day or week (`POST /api/admin/events/<id>/move-out`). At least one photo must stay, and photos of the first archive cannot be moved.
+
 **Place by name.** Typing in "Place" lists matching cities, regions and islands from the place list that ships with the album (`GET /api/admin/places`). Picking one writes its name and keeps its point (`placeAt`): photos of the event without a location are then shown there and counted in its country. Typing the place by hand instead, or emptying it, takes the point away again.
 
 | The administrator can here | Only on the admin page |

@@ -300,8 +300,8 @@ A photo stack changed after grouping, so this change cannot be undone.	Післ�
 An event changed after grouping, for example from a new import or edit, so this change cannot be undone.	Після групування подія змінилася, наприклад через новий імпорт або редагування, тому цю зміну не можна скасувати.
 Check the shoot date	Перевірте дату фотосесії
 Choose the date of the photo shoot	Виберіть дату фотосесії
-Leave at least one photo in this event, or turn off Keep this event separate instead.	Залиште в цій події щонайменше одне фото або вимкніть «Тримати цю подію окремо».
-Only photos in an event kept separate can be moved out.	Виносити фото можна лише з події, яка тримається окремо.
+Leave at least one photo in this event, or clear the box This is a photo shoot instead.	Залиште в цій події щонайменше одне фото або зніміть позначку «Це фотосесія».
+Photos can be moved out only from a photo shoot.	Виносити фото можна лише з фотосесії.
 Choose at least one photo to move out.	Виберіть щонайменше одне фото, щоб винести його.
 Only an administrator can change whether an event stays separate.	Лише адміністратор може змінювати, чи тримати подію окремо.
 One of the selected photos has no capture date and cannot be placed automatically.	Одне з вибраних фото не має дати зйомки й не може бути розміщене автоматично.
