@@ -54,7 +54,7 @@ test('upload-shoot computes majority date, today fallback, editable default titl
  assert.equal(map['#shoot-review-date'].value, '2027-05-14');
  assert.equal(map['#shoot-review-title'].value, 'Photo shoot · 14 May 2027');
  assert.equal(map['#shoot-date-note'].hidden, false);
- assert.ok(map['#shoot-date-note'].textContent.includes('2 photos had a different or missing date'));
+ assert.ok(map['#shoot-date-note'].textContent.includes('2 photos with a different or missing date'));
 
  // Changing the shoot date updates the default title until the user edits the title.
  US.bindReview(() => batch, () => state, q);
@@ -92,7 +92,7 @@ test('upload-shoot handles batch 2 targeting an existing shoot and translates cl
  assert.equal(map['#shoot-review-target-note'].hidden, false);
  assert.ok(map['#shoot-review-target-note'].textContent.includes('Додаємо в цю фотосесію'));
  assert.equal(map['#shoot-date-note'].hidden, false);
- assert.ok(map['#shoot-date-note'].textContent.includes('1 фото з іншою або відсутньою датою'));
+ assert.ok(map['#shoot-date-note'].textContent.includes('1 фото з іншою датою або без неї'));
  assert.doesNotMatch(map['#shoot-review-target-note'].textContent + ' ' + map['#shoot-date-note'].textContent, /[A-Za-z]{3}/);
  assert.deepEqual({ ...US.publishFields(batch, state, q) }, { shootDate: '2027-05-14' });
  assert.ok(US.defaultTitle('2027-05-14').startsWith('Фотосесія · '));
@@ -158,7 +158,7 @@ test('Ukrainian pages and scripts carry Ukrainian shoot labels with no leftover 
  assert.ok(ukUpload.includes('Фотосесія'));
  assert.ok(ukUpload.includes('Дата фотосесії'));
  assert.ok(ukUpload.includes('/upload-shoot.uk.js'));
- assert.ok(ukAlbum.includes('Тримати цю подію окремо'));
+ assert.ok(ukAlbum.includes('Це фотосесія'));
  assert.ok(ukAlbum.includes('Винести з цієї події'));
  assert.ok(ukAlbum.includes('/event-shoot.uk.js'));
  assert.ok(ukApp.includes('Фотосесія'));

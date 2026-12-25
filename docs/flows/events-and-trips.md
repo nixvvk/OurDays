@@ -55,6 +55,16 @@ Trip rule enforcement (`trip_doubts`): publishing, moving or merging into a trip
 - The upload helper (`agent_upload.py`) asks for a plan (`UploadStore.plan`, `GET /api/uploads/batches/{id}/plan`). It is more cautious: an existing event of the same day within 35 km, if exactly one; else a group of photos with the same place name, the same day or within 3 days of the last photo, at most 14 days from the first, and less than 120 km apart. The person reviews the plan file and approves it before publishing.
 - A held photo added by an administrator (`UploadStore._place_held`) goes to the one event of its day that has a photo within 35 km (a photo without coordinates: the one event that covers its day). If several events qualify, the event of the look-alike photo is chosen. Otherwise it starts a new day event named "<place or Family day> · <day> <month> <year>". A trip that refuses the photo is skipped.
 
+### Photo shoots
+
+A photo shoot is one event on one chosen day (`hosting/photo_shoots.py`). It is made on the upload page with the event type "Photo shoot", or later with "This is a photo shoot" in the event editor.
+
+- Every photo of the upload gets the day of the shoot. Its own time of day stays when it has one; photos without a time follow, sorted by file name. The files and the dates in `upload_files` do not change.
+- The page fills in the day most photos carry, and a title. Both can be changed.
+- Names are optional, so pictures of details can go in. A document, a look-alike or a private photo still waits for a decision.
+- `auto_groups`, home weeks, `plan` and `_place_held` pass over the event. Only a person adds photos to it, by choosing it on the upload page.
+- The mark is `"separate": true` in the event or in its saved edit. An explicit `false` in the edit wins. There is no change of the database version: Preview 5 opens such an album and treats the shoot as an ordinary event.
+
 ## How a late photo joins an event
 
 `auto_groups` starts from every live event with photos (`everything = self.events()`), not just the new batch. So a photo that arrives weeks after the rest:

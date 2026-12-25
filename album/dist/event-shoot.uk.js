@@ -90,7 +90,7 @@ const EventShoot = (() => {
     }
     const visibleCount = (ev.photos || []).filter(p => !(ev.hiddenPhotos || []).includes(p.id)).length;
     if (ids.length >= visibleCount) {
-     if (status) status.textContent = 'Залиште в цій події щонайменше одне фото або вимкніть «Тримати цю подію окремо».';
+     if (status) status.textContent = 'Залиште в цій події щонайменше одне фото або зніміть позначку «Це фотосесія».';
      return;
     }
     btn.disabled = true;

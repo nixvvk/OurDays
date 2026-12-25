@@ -289,7 +289,7 @@ def move_out(uploads, admin, event_id, photo_ids, stamp):
                 raise LookupError('Event not found. Refresh the album.')
             ev = existing[event_id]
             if not ev.get('separate'):
-                raise ValueError('Only photos in an event kept separate can be moved out.')
+                raise ValueError('Photos can be moved out only from a photo shoot.')
             if event_id in uploads.date_events(rcon):
                 raise ValueError('The original event has changed. Refresh the plan.')
             row = rcon.execute('SELECT payload FROM upload_events WHERE id=?', (event_id,)).fetchone()
@@ -305,7 +305,7 @@ def move_out(uploads, admin, event_id, photo_ids, stamp):
             visible_before = [p for p in ev['photos'] if p['id'] not in hidden_here]
             visible_after = [p for p in visible_before if p['id'] not in want_set]
             if len(moving) >= len(ev['photos']) or (visible_before and not visible_after):
-                raise ValueError('Leave at least one photo in this event, or turn off Keep this event separate instead.')
+                raise ValueError('Leave at least one photo in this event, or clear the box This is a photo shoot instead.')
             # Restore original EXIF capture date from upload_files when available.
             orig_dates = {}
             short_ids = [p['id'][7:] for p in moving if p['id'].startswith('upload-')]
@@ -346,7 +346,7 @@ def move_out(uploads, admin, event_id, photo_ids, stamp):
                     raise LookupError('Event not found. Refresh the album.')
                 cur_ev = cur_existing[event_id]
                 if not cur_ev.get('separate'):
-                    raise ValueError('Only photos in an event kept separate can be moved out.')
+                    raise ValueError('Photos can be moved out only from a photo shoot.')
                 if event_id in uploads.date_events(con):
                     raise ValueError('The original event has changed. Refresh the plan.')
                 srow = con.execute('SELECT payload FROM upload_events WHERE id=?', (event_id,)).fetchone()
@@ -375,7 +375,7 @@ def move_out(uploads, admin, event_id, photo_ids, stamp):
                 src['photos'] = [p for p in src['photos'] if p['id'] not in want_set]
                 src['hiddenPhotos'] = [h for h in src.get('hiddenPhotos', []) if h not in want_set]
                 if not src['photos']:
-                    raise ValueError('Leave at least one photo in this event, or turn off Keep this event separate instead.')
+                    raise ValueError('Leave at least one photo in this event, or clear the box This is a photo shoot instead.')
                 src['start'] = src['photos'][0]['date'][:10]
                 src['end'] = src['photos'][-1]['date'][:10]
                 if src.get('cover') not in {p['id'] for p in src['photos']}:

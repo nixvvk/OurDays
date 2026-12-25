@@ -1804,8 +1804,8 @@ class UploadStore:
    if d['similar'] and item.get('differentPhoto') is not True:raise ValueError('Review similar photos: duplicates should not be added')
    if item.get('onTrip') is True:on_trip.add('upload-'+r['id'])
    people=item.get('members',[])
-   # A photo of the family's dog or cat may show no person: the sender says so with pet.
-   if not isinstance(people,list) or (not people and item.get('pet') is not True and recognized!=r['id'] and old_print!=r['id']) or any(type(p) is not str or p not in MEMBERS for p in people):raise ValueError('Tag the people actually present in each photo')
+   # A photo of the family's dog or cat may show no person: the sender says so with pet. A photo shoot also has details without people.
+   if not isinstance(people,list) or (not people and not spec.get('separate') and item.get('pet') is not True and recognized!=r['id'] and old_print!=r['id']) or any(type(p) is not str or p not in MEMBERS for p in people):raise ValueError('Tag the people actually present in each photo')
    # Only the revalidated administrator print path can discard a camera
    # date for album display. Preserve the source metadata for undo.
    supplied=item.get('date') or d.get('date')
@@ -1889,7 +1889,7 @@ class UploadStore:
    e['photos']+=selected
    if whole.get('separate'):photo_shoots.sort_photos(con,e['photos'])
    else:e['photos'].sort(key=lambda p:p['date'])
-   e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10];e.setdefault('cover',e['photos'][0]['id'])
+   e['start']=e['photos'][0]['date'][:10];e['end']=e['photos'][-1]['date'][:10];e.setdefault('cover',(e['photos'] if whole.get('separate') else selected)[0]['id'])
    if e.get('titleSource')=='auto' and e.get('kind')=='trip' and not target and len(e['photos'])==1:
     e['shortTrip']=True
    elif len(e['photos'])>1:e.pop('shortTrip',None)

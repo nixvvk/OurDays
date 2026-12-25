@@ -90,7 +90,7 @@ const EventShoot = (() => {
     }
     const visibleCount = (ev.photos || []).filter(p => !(ev.hiddenPhotos || []).includes(p.id)).length;
     if (ids.length >= visibleCount) {
-     if (status) status.textContent = 'Leave at least one photo in this event, or turn off Keep this event separate instead.';
+     if (status) status.textContent = 'Leave at least one photo in this event, or clear the box This is a photo shoot instead.';
      return;
     }
     btn.disabled = true;

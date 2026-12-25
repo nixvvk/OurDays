@@ -4,7 +4,7 @@ const STORAGE_LIST='family-upload-batches',STORAGE_LAST='family-upload-batch',VA
 let batch=null,shownBatch=null,batchStates=new Map(),savedBatches=[],refreshVersion=0,pending=[],sending=false,poll=null,limits=null;
 // tripDoubt (per batch): photos the server refused for a trip ({id: 'home' | 'nobody' | 'unknown'}); each gets a box to confirm it.
 const EDITABLE=new Set(['ready','similar','document','undated']);
- function stateFor(id){if(!batchStates.has(id))batchStates.set(id,{choices:new Map(),tripDoubt:{},members:[],date:'',shootDate:'',shootTitle:'',shootDateCustom:false,shootTitleCustom:false,shootDateFinal:false});return batchStates.get(id)}
+function stateFor(id){if(!batchStates.has(id))batchStates.set(id,{choices:new Map(),tripDoubt:{},members:[],date:'',shootDate:'',shootTitle:'',shootDateCustom:false,shootTitleCustom:false,shootDateFinal:false});return batchStates.get(id)}
 function readStore(key){try{return localStorage.getItem(key)}catch{return null}}
 function writeStore(key,value){try{localStorage.setItem(key,value)}catch{}}
 function removeStore(key){try{localStorage.removeItem(key)}catch{}}
