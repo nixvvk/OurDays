@@ -34,7 +34,7 @@ Anyone on your home network can still send photos without a code, just as before
 
 An administrator creates the code on the album computer or from a browser on the home network:
 
-1. Open **Admin → People & pets → All profiles** (the **Family** section).
+1. Open **Admin → Family**.
 2. Scroll down to **Computers that send photos**.
 3. Choose the person under **Who uses the computer?** and press **Make a code**.
 4. Write down the 12 digits shown under **Code for one computer · \<Name\>**. The code is shown only this once, works for one computer, and stays valid for 7 days.
@@ -81,7 +81,7 @@ On **Nothing was sent** (or **The import stopped**), you can press **Try again**
 
 To stop a computer from sending for a person (for example, when selling or replacing an old laptop):
 
-1. Open **Admin → People & pets → All profiles** and scroll to **Computers that send photos**.
+1. Open **Admin → Family** and find the person’s **Computers that send photos** section.
 2. Press **Disconnect** beside that computer, then confirm **Disconnect** on *"Disconnect this computer?"*.
 
 Photos that already arrived stay in the album. The disconnected computer cannot send for that person again unless an administrator makes a new code.
@@ -112,7 +112,7 @@ All four of these need to be in place:
 
 1. **Connected with a code:** your Mac is connected to the album as in [Part 1](#part-1-connect-a-computer-with-a-code).
 2. **Apple Photos on a Mac:** this search currently works in the Mac app for Apple Photos libraries (not yet on Windows or for plain folders).
-3. **Face reader active on the album:** in **Admin → Is everything ready?**, **Faces** must say **Done**.
+3. **Face reader active on the album:** in **Admin → Settings → Is everything ready?**, **Faces** must say **Done**.
 4. **Enough confirmed photos with names:** the album needs confirmed names from at least **10 different occasions** for at least one person included in your import.
 
 Until the album knows at least one of those people well enough, the preview shows one quiet note instead of the switch:

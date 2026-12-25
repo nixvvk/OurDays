@@ -222,4 +222,39 @@ for(const lang of ['en','uk']){
   assert.match(block,/<legend>Майя<\/legend>/);
   assert.equal(vm.runInContext('correctedMembers([{id:"maya",name:{uk:"Майя"},aliases:["Майя","M"],group:"family"},{id:"anna",name:{en:"Anna",uk:"Анна"},aliases:["Anna"],group:"family"}],"en","maya","anna","Майя")',adm),null);
  });
+ test(lang+' C2 eight-entry menu keeps every old address working and moves Is everything ready? into Settings',()=>{
+  const html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');
+  // Exact 8-entry menu order.
+  assert.deepEqual(Array.from(html.matchAll(/data-area="(\w+)"/g),m=>m[1]),
+   ['overview','new','family','recognition','events','photos','shows','settings']);
+  const areaLabels=Array.from(html.matchAll(/data-area="\w+"[^>]*>[\s\S]*?<span>([^<]+)<\/span>/g),m=>m[1]);
+  assert.deepEqual(areaLabels,uk
+   ?['Огляд','Нові фото','Родина','Розпізнавання','Події та поїздки','Інструменти для фото','Добірки','Налаштування']
+   :['Overview','New photos','Family','Recognition','Events & trips','Photo tools','Highlights','Settings']);
+  // "Is everything ready?" lives in Settings (#admin-settings), not Overview.
+  assert.match(html,/id="admin-settings"[\s\S]*id="care-ready"/);
+  assert.doesNotMatch(html,/id="admin-overview"[\s\S]*id="care-ready"[\s\S]*id="admin-training"/);
+  // Every direct and legacy address resolves to its expected tool.
+  const {ctx}=adminPage(lang);
+  const toolsMap=vm.runInContext('tools',ctx);
+  for(const [,href,tool] of html.matchAll(/href="([^"]+)" data-tool="([^"]+)"/g))toolsMap.set(tool,{dataset:{tool},href});
+  for(const [hash,tool] of Object.entries({
+   '#admin-overview':'overview','#admin-held':'held','#admin-review':'review','#admin-documents':'documents',
+   '#admin-members':'members','#admin-pets':'pets','#admin-training':'training',
+   '#admin-homes':'homes','#admin-places':'homes','#admin-covers':'covers','#admin-removed':'removed',
+   '#admin-series':'series','#admin-turns':'turns','#admin-dates':'dates','#admin-old-photos':'dates',
+   '#admin-hidden':'hidden','#admin-years':'hidden','#admin-highlights':'highlights','#admin-music':'music',
+   '#admin-settings':'settings','#admin-ready':'settings','#admin-backup':'backup','#admin-accounts':'accounts',
+   '#admin-history':'history','#admin-log':'history','#admin-tools':'tools','#unknown':'overview'
+  })){
+   ctx.location.hash=hash;
+   vm.runInContext('reviewParams=new URLSearchParams("")',ctx);
+   assert.equal(vm.runInContext('destination()',ctx),tool,hash);
+  }
+  for(const [search,tool] of [['?people=1','people'],['?people=guided','people'],['?people=discover','people'],['?stack=s1','stacks']]){
+   ctx.location.hash='';
+   vm.runInContext('reviewParams=new URLSearchParams('+JSON.stringify(search)+')',ctx);
+   assert.equal(vm.runInContext('destination()',ctx),tool,search);
+  }
+ });
 }

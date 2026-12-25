@@ -36,7 +36,7 @@ Otherwise, install FFmpeg on the album computer with one command:
 - **Linux (Ubuntu/Debian):** `sudo apt install ffmpeg`
 - **Windows:** `winget install Gyan.FFmpeg`, then open a new PowerShell window. If you unpacked a build yourself, add its `bin` folder to `PATH`.
 
-After installing FFmpeg, restart the album: `python3 scripts/album-service.py stop`, then the same with `start`. An album without the automatic start is closed and opened again. If you installed with `--manual-readers`, run `python3 scripts/album-service.py update` without this option instead, because videos need the local privacy check. The **Videos** line in **Admin → Is everything ready?** must say **Done** before you send videos. If it says **Off**, it gives the reason.
+After installing FFmpeg, restart the album: `python3 scripts/album-service.py stop`, then the same with `start`. An album without the automatic start is closed and opened again. If you installed with `--manual-readers`, run `python3 scripts/album-service.py update` without this option instead, because videos need the local privacy check. The **Videos** line in **Admin → Settings → Is everything ready?** must say **Done** before you send videos. If it says **Off**, it gives the reason.
 
 ## 3. How to send videos
 
@@ -78,7 +78,7 @@ Numbers measured in [Speed measurements](../reference/speed.md) on a fast Mac (A
 
 Largest memory used (one video at a time): 370 to 385 MB for FFmpeg (with 4K), 355 to 415 MB for the face reader, and about 1,400 MB for the album with every program it starts, or 2,100 MB while it also checks photos.
 
-**On a slow computer, a minute of video can take several minutes, and you can go on using the album meanwhile.** On the slower cores of the same Mac, one minute took 1 to 2.5 minutes in 1080p and up to 3.5 minutes in 4K, and new photos arrived only a little later. An old laptop or a small server can take several times longer than that; nobody has measured one yet. A real video can also take longer or shorter, and a crowd takes longer to scan for faces. The album keeps both the original and the copy for watching, so check the free space shown in the import app and under **Admin → Is everything ready?**.
+**On a slow computer, a minute of video can take several minutes, and you can go on using the album meanwhile.** On the slower cores of the same Mac, one minute took 1 to 2.5 minutes in 1080p and up to 3.5 minutes in 4K, and new photos arrived only a little later. An old laptop or a small server can take several times longer than that; nobody has measured one yet. A real video can also take longer or shorter, and a crowd takes longer to scan for faces. The album keeps both the original and the copy for watching, so check the free space shown in the import app and under **Admin → Settings → Is everything ready?**.
 
 ## 5. Videos to check
 
@@ -94,13 +94,13 @@ Videos wait here for four reasons: the picture check flagged a moment (these com
 - Press **Set aside** to keep it out of the album. Its files are deleted after 30 days.
 - For cleared videos that only lack names, **Add videos without names** adds up to 12 at a time without names, also without the suggested ones, and leaves out a card on which you chose a name (**Undo all** takes them back while the page stays open; after a reload, undo one step at a time). Held videos and copies of hidden videos are never included.
 - **Many videos without your family?** "No face found" and "Only people outside the family" show how many there are. Press **Look through them**, tick the videos you do not want, and press **Set aside those I ticked**. **Tick all on this page** helps with many. Look at the pictures first: somebody seen from behind or far away can be in them. You can undo the step for 30 days, the newest step first. After that the files are deleted from the album. The originals stay with the person who sent them.
-- **Correct a name later:** "In the album with names chosen by hand" shows the videos for which you or another administrator chose names. Press **Look through them**, change the names and press **Save names**. "In the album without names" shows the videos in the album in which nobody is named yet, with the same buttons. Only the names change: the video stays in its event. The same is behind **Correct names** at a video in **People & pets → Results**. A name that cannot be pressed comes from the import or from a face; correct it there.
+- **Correct a name later:** "In the album with names chosen by hand" shows the videos for which you or another administrator chose names. Press **Look through them**, change the names and press **Save names**. "In the album without names" shows the videos in the album in which nobody is named yet, with the same buttons. Only the names change: the video stays in its event. The same is behind **Correct names** at a video in **Recognition → Results**. A name that cannot be pressed comes from the import or from a face; correct it there.
 - If an import asked for **At least two** family members, those videos stay out of the list at first and the page shows how many wait. Press **Show them** to list them at the end and add one or all on the page with their own button (with fewer than two names the rule of two is not checked, and the page says so). Choose two people on the card, or name two people in **Faces in videos** so they enter their events automatically. **Add videos without names** never includes them.
 - The last action can be undone.
 
 ## 6. Faces in videos
 
-Open **Admin → People & pets** and choose **Faces in videos**. Repeat appearances of one person in the same video share one question.
+Open **Admin → Recognition** and choose **Faces in videos**. Repeat appearances of one person in the same video share one question.
 
 - **Naming somebody:** press **Play from here** to see the face in context, pick the person (for example Lia or Dad), and save. For a video already in the album, **Save name in album** updates it where it is. **Undo** beside "Saved." takes back the last answer.
 - **"Is this the right person?":** the album compares a face with the confirmed faces of your photos and other videos, and may suggest a name. **Yes** saves it. When it is wrong, pick another person. A suggestion is only a question: until you answer, the face has no name.

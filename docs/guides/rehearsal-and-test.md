@@ -103,7 +103,7 @@ Use this checklist before approving a new release for the household album. Run i
 - [ ] Review what standard setup downloads (~660 MB of local models plus pinned wheels and Tesseract OCR; see [What setup downloads](../../album/SETUP.md#what-setup-downloads) and [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md)).
 - [ ] Install the candidate revision from zero using 64-bit CPython 3.12, Tesseract with English (`eng`), and [SETUP.md](../../album/SETUP.md) (or [Start the album automatically](../Home-service.md)) — no extra model command or opt-in flag needed. Confirm setup finishes cleanly and the server runs **offline afterwards**.
 - [ ] Start the album, create one administrator account, and sign in over loopback or trusted HTTPS.
-- [ ] Open **Admin → Is everything ready?** and confirm **Documents**, **Privacy** and **Faces** all show active (**Done**) before importing any photos.
+- [ ] Open **Admin → Settings → Is everything ready?** and confirm **Documents**, **Privacy** and **Faces** all show active (**Done**) before importing any photos.
 - [ ] Open **Admin → Training** and confirm the active modules show their readers as active and display built-in **Starting parameters** (aggregate numbers only, ready to fine-tune from the first import).
 - [ ] Confirm the album opens empty in a phone/laptop browser and on `/tv.html`.
 - [ ] Open **Admin → Family**, set your test members into `family`, `relatives`, `friends` (and `pets` if used), and confirm the groups show on the album page and TV.
