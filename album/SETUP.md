@@ -9,6 +9,7 @@ Everything a family needs before starting (applies to both the automatic service
 | Need | Details |
 | --- | --- |
 | **Computer & OS** | A Mac, Linux computer (x64 or arm64, glibc 2.28+), or Windows 10/11 (64-bit) PC that stays on at home. |
+| **Memory (RAM)** | At least **2 GB of RAM** is recommended when local photo and video recognition is on (the readers peak around 800–830 MB on a 5,000-photo album, so 1 GB works for photos and one video at a time with little headroom left for the system). |
 | **Python & Git** | **64-bit CPython 3.12+** and Git (`python3 --version`, or `py --version` on Windows). **CPython 3.12 is recommended:** the local readers have prebuilt packages for CPython 3.12–3.14 on Linux, Windows x64, and Apple Silicon (macOS 15+), and 3.12–3.13 on Intel Macs. On Python 3.15, setup stops before downloading and prints a working command if an older Python is installed (or pass `--manual-readers`). On Ubuntu also install `python3-venv`. On Windows, get Python from python.org and Git from git-scm.com. |
 | **Download size** | About **660 MB** of SHA-256-verified models plus Python wheels (roughly 800 MB–1 GB in total; about 1 GB in Docker). |
 | **Space on disk afterwards** | About **1.9 GB** in `~/.ourdays-readers` plus your photos (Docker recommends about 5 GB free for the image and models, plus photos). |

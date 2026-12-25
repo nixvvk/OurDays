@@ -9,8 +9,9 @@ import time
 from pathlib import Path
 
 try:
-    from . import uploads as photos, video_checks as checks, video_matching as matching, video_names
+    from . import processing, uploads as photos, video_checks as checks, video_matching as matching, video_names
 except ImportError:
+    import processing
     import uploads as photos
     import video_checks as checks
     import video_matching as matching
@@ -165,6 +166,7 @@ def read_next(store, reader, admin=None):
         if not video:
             return False
         try:
+            processing.release_screening(store)
             scan(store, reader, video, epoch)
         except (InterruptedError, FileExistsError):
             return False

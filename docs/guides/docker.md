@@ -18,7 +18,7 @@ Docker is one of three ways to run the album. Choose it when Docker is already p
 |---|---|
 | **Works on** | Docker on Linux, and Docker Desktop on a Mac or a Windows PC, with an Intel, AMD or ARM processor of 64 bits. |
 | **Tried by our checks** | Linux on Intel and ARM, at every change of these files. Docker Desktop has not been tried yet: [tell us how it goes](../../album/SETUP.md#tell-us-how-it-went). |
-| **You need** | Docker with Compose (`docker compose version` shows 2.24 or newer), Git, and about 5 GB of free disk for the program and its models (FFmpeg and Tesseract are already inside the image). Your photos come on top. For non-Docker requirements see [What you need](../../album/SETUP.md#what-you-need). |
+| **You need** | Docker with Compose (`docker compose version` shows 2.24 or newer), Git, at least **2 GB of memory** for local recognition (1 GB works for photos and one video at a time, with little headroom left; see [speed measurements](../reference/speed.md#on-a-small-computer-with-recognition-on)), and about 5 GB of free disk for the program and its models (FFmpeg and Tesseract are already inside the image). Your photos come on top. For non-Docker requirements see [What you need](../../album/SETUP.md#what-you-need). |
 | **Downloads** | About 1 GB in all for the first start: some 220 MB for the program itself, then 800 MB of models and their packages. Read [what the models are and their licences](../../album/SETUP.md#what-setup-downloads) first. In Docker the album does not start without them, because they check every photo for private pictures and documents. |
 
 ```mermaid
