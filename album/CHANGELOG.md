@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-25 — The first photos of a new family
+
+- An album that is not set up yet says "Finish setting up this album", with one button. Before, it offered to add photos that nobody could publish.
+- After the first people are entered, the admin page goes straight to "Add your first photos".
+- A name in Ukrainian alone is enough for a person or a pet. An album with both names looks as before.
+- Files that wait in an unfinished browser upload say so and point to "Continue an upload". They used to be called duplicates.
+- On a phone the name of the album has more room, and the buttons of an event are shorter in Ukrainian. The footer shows the album's own name.
+- The red number beside "Just for us" counts only what needs a decision. Optional rounds stay on the admin page.
+- The Ukrainian TV page translates the country. With photos of one year there is no "All years".
+- **Going back to Preview 5:** give every person an English name first. Preview 5 does not start with a person who has only a Ukrainian name.
+- Checked with an invented family of three and 30 photos, in a real browser at phone and desktop width. Not checked: a real phone.
+
 ## 2026-12-25 — An easier first start
 
 - The README recommends one way to start for each kind of computer. Warnings that matter only later stand where they matter.

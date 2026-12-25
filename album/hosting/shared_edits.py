@@ -7,13 +7,13 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import admin_cookies,document_scan,downloads,error_log,held_names,photo_shoots,photo_turns,privacy_scan,space,stills
+ from . import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,space,stills
  from .database import _readonly_db,_writable_db,now,opened
  from .backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 else:
- import admin_cookies,document_scan,downloads,error_log,held_names,photo_shoots,photo_turns,privacy_scan,space,stills
+ import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,space,stills
  from database import _readonly_db,_writable_db,now,opened
  from backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
@@ -509,7 +509,7 @@ class Store:
     existing={person_key(a) for a in photo.get('people',[])+photo.get('selections',[])}
     for m in additions[photo['id']]:
      if not any(person_key(a) in existing for a in m['aliases']):
-      photo['people']=photo.get('people',[])+[m['name'][source]]
+      photo['people']=photo.get('people',[])+[home_rules.primary_name(m['name'],source)]
   return events
  def set_setting(self,key,value):
   if key not in SETTING_KEYS:raise ValueError('Unknown setting')
@@ -1100,7 +1100,7 @@ class PeopleReview:
   self.members={m['id']:m for m in settings['members'] if m.get('kind')!='pet'}
   self.pets={m['id']:m for m in settings['members'] if m.get('kind')=='pet'}
   source=settings['site']['sourceLanguage']
-  aliases={person_key(a):m['id'] for m in self.members.values() for a in m['aliases']+[m['name'][source]]}
+  aliases={person_key(a):m['id'] for m in self.members.values() for a in m['aliases']+[home_rules.primary_name(m['name'],source)]}
   visible={k:(e,p) for k,(e,p,hidden) in self.admin.album_index().items() if not hidden and stills.is_still(p)}
   # Only the authenticated People view may see these private imports.
   if self.path!=self.original:
@@ -2040,13 +2040,13 @@ class Admin:
    name=m.get('name')
    if not isinstance(name,dict) or set(name)-set(languages):raise ValueError('Invalid name')
    name={l:clean(t,40) for l,t in name.items() if not isinstance(t,str) or t.strip()}
-   if None in name.values() or not name.get(source):raise ValueError('A name in the album’s main language is required (up to 40 characters, no commas or < >)')
+   if None in name.values() or not name:raise ValueError('Enter a name in at least one language (up to 40 characters, no commas or < >)')
    aliases=m.get('aliases',[])
    if not isinstance(aliases,list) or len(aliases)>30:raise ValueError('Invalid list of photo-library names')
    aliases=[clean(a,60) for a in aliases if not isinstance(a,str) or a.strip()]
    if None in aliases:raise ValueError('Photo-library name: up to 60 characters, no commas or < >')
    # Photos keep the name they were tagged with, so the display name, and the one it replaces, stay known names.
-   for extra in (name[source],old.get(m['id'],{}).get('name',{}).get(source)):
+   for extra in (home_rules.primary_name(name,source),home_rules.primary_name(old.get(m['id'],{}).get('name',{}),source)):
     if extra and person_key(extra) not in {person_key(a) for a in aliases}:aliases.append(extra)
    aliases=list({person_key(a):a for a in aliases}.values())
    for a in aliases:
@@ -2802,7 +2802,7 @@ class Admin:
   with opened(self.store.db,timeout=10) as db:
    waiting=db.execute('''SELECT count(*) FROM training_question q JOIN training_round r ON q.round=r.id
     WHERE r.closed IS NULL AND NOT EXISTS(SELECT 1 FROM training_answer a WHERE a.question=q.id AND a.undone IS NULL)''').fetchone()[0]
-  if waiting:result['training']=waiting;result['total']+=waiting
+  if waiting:result['training']=waiting
   if getattr(self.store,'uploads',None):
    try:from . import trip_questions
    except ImportError:import trip_questions
@@ -4548,7 +4548,7 @@ class Handler(BaseHTTPRequestHandler):
      # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
      live=self.server.store.site_settings();source=live['site']['sourceLanguage']
      extra=self.server.name_checks.info(secure=self.secure_request())
-     return self.reply(200,{**extra,**uploads.videos.info(),**self.server.store.import_dates(),'contract':2,'knownDetails':True,'recordsSenders':True,'backgroundImport':bool(uploads.finish_in_background),'processingProgress':bool(uploads.finish_in_background),'scans':True,'petScanReview':True,'unlabelledImport':True,'minimumMembers':True,'fileTime':True,'faceReader':bool(getattr(uploads.processing_handlers.get('faces'),'reader',None) and uploads.screening and not getattr(self.server.store,'recognition_block',None)),'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
+     return self.reply(200,{**extra,**uploads.videos.info(),**self.server.store.import_dates(),'contract':2,'knownDetails':True,'recordsSenders':True,'backgroundImport':bool(uploads.finish_in_background),'processingProgress':bool(uploads.finish_in_background),'scans':True,'petScanReview':True,'unlabelledImport':True,'minimumMembers':True,'fileTime':True,'faceReader':bool(getattr(uploads.processing_handlers.get('faces'),'reader',None) and uploads.screening and not getattr(self.server.store,'recognition_block',None)),'album':live['site']['title'][source],'members':[{'id':m['id'],'name':home_rules.primary_name(m['name'],source),'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
     if path=='/api/uploads/batches':return self.admin_request('GET','/api/admin/uploads/batches')
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
     if match:return self.reply(200,uploads.plan(match[1]))

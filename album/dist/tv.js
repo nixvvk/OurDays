@@ -154,7 +154,17 @@
   const years=[...new Set(events.map(e=>String(e.coverPhoto.date).slice(0,4)))].sort().reverse(),p=events[0].coverPhoto;
   return [{id:'on-this-day',events,title:day.heading(data.near,uk),line:years.slice(0,3).join(' · ')+(years.length>3?' …':''),coverThumb:p.thumb||p.preview||p.src}];
  }
- const core={memoryCard,coverPosition,tvLanguage,eventName,selectedLabel,visibleEvents,moveInGrid,stepFilterNav,initialFocus,statusCounts,cardBadge,dateRange,keyName};
+ function translatePlace(value,uk,terms){
+  const s=String(value||'');
+  if(!uk||!s||!terms)return s;
+  if(Object.prototype.hasOwnProperty.call(terms,s))return terms[s];
+  return s.split(', ').map(p=>Object.prototype.hasOwnProperty.call(terms,p)?terms[p]:p).join(', ');
+ }
+ function yearTabs(years){
+  const list=(years||[]).map(y=>y.year);
+  return list.length>1?['*',...list]:list;
+ }
+ const core={translatePlace,yearTabs,memoryCard,coverPosition,tvLanguage,eventName,selectedLabel,visibleEvents,moveInGrid,stepFilterNav,initialFocus,statusCounts,cardBadge,dateRange,keyName};
  if(typeof module==='object'&&module.exports){module.exports=core;return}
  root.TvCore=core;
 
@@ -167,7 +177,7 @@
  let uk=false,LOCALE='en-GB',GROUP_LABELS;
  const SLIDE_MS=6000,CARD_MS=3500,BROKEN_MS=4000,STALE_MS=10*60*1000;
  const t=(en,ua)=>uk?ua:en;
- const text=value=>String(uk&&Object.prototype.hasOwnProperty.call(root.AlbumEnglish?.terms||{},value)?root.AlbumEnglish.terms[value]:value||'');
+ const text=value=>translatePlace(value,uk,root.AlbumEnglish?.terms);
  function applyLanguage(settings){
   const lang=tvLanguage(preferred,saved,settings?.site.sourceLanguage);
   uk=lang==='uk';LOCALE=t('en-GB','uk-UA');document.documentElement.lang=lang;
@@ -182,7 +192,7 @@
    '<span id="guide">▲ Trips &amp; people</span><span><b>◀ ▶ ▲ ▼</b> move</span><span><b>OK</b> select</span><span><b>Back</b> go back</span>';
   if(settings){
    family=root.FamilyFilter.fromSettings(settings);
-   const labels=new Map(settings.members.map(m=>[m.id,m.name[lang]||m.name[settings.site.sourceLanguage]]));
+   const labels=new Map(settings.members.map(m=>[m.id,m.name[lang]||m.name[settings.site.sourceLanguage]||Object.values(m.name).find(Boolean)||m.id]));
    for(const member of family.members)member.label=labels.get(member.id)||member.label;
    root.SiteSettings.apply(document,settings);
   }
@@ -314,7 +324,7 @@
    const trips=index===1;
    if(trips!==state.trips){
     if(trips)state.previousYear=year;
-    year=trips?ALL:state.previousYear;
+    year=trips?(state.years.length>1?ALL:state.years[0]?.year||ALL):state.previousYear;
     state.trips=trips;
    }
   }else if(item.kind==='reset'){
@@ -347,8 +357,9 @@
   renderFilters();
   state.strip=stripFor(year);selectYear(year,true);paintFocus();
  }
- function stripFor(year){return year===ALL?1:state.years.findIndex(y=>y.year===year)+2}
- function yearAt(i){return i===1?ALL:state.years[i-2].year}
+ function hasAllYears(){return state.years.length>1}
+ function stripFor(year){const tabs=yearTabs(state.years),idx=tabs.indexOf(year);return idx>=0?idx+1:1}
+ function yearAt(i){const tabs=yearTabs(state.years);return tabs[i-1]??tabs[0]??ALL}
  function yearTitle(year){return album.yearLabel(year,state.settings,document.documentElement.lang||'en')}
  // Approved shows are independent of year, trip and person filters.
  let showGeneration=0,openGeneration=0,playingHighlight='';
@@ -407,9 +418,9 @@
   }
  }
  function renderYears(){
+  const tabs=yearTabs(state.years);
   $('years').innerHTML='<button class="year surprise" data-strip="0">★ '+t('Surprise me','Здивуй мене')+'</button>'+
-   '<button class="year" role="tab" data-strip="1">'+t('All years','Усі роки')+'</button>'+
-   state.years.map((y,i)=>`<button class="year" role="tab" data-strip="${i+2}">${esc(yearTitle(y.year))}</button>`).join('');
+   tabs.map((y,i)=>`<button class="year" role="tab" data-strip="${i+1}">${esc(y===ALL?t('All years','Усі роки'):yearTitle(y))}</button>`).join('');
  }
  function fitCovers(list){
   $('events').querySelectorAll('button.event img').forEach((img,i)=>{
@@ -745,7 +756,7 @@
    renderYears();renderFilters();
    loadHighlights();
    if(!state.years.length){state.loading=false;state.zone='filters';state.tool=-1;paintFocus();$('status').textContent=t('The album is empty.','Альбом порожній.');return}
-   const valid=y=>y===ALL||state.years.some(row=>row.year===y);
+   const valid=y=>(hasAllYears()&&y===ALL)||state.years.some(row=>row.year===y);
    const year=valid(state.year)?state.year:state.years[0].year;
    if(!valid(state.previousYear))state.previousYear=state.years[0].year;
    state.strip=stripFor(year);state.zone='events';state.eventIndex=0;

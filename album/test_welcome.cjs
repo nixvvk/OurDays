@@ -59,17 +59,14 @@ for(const lang of ['en','uk']){
   await w.submit('name');
   assert.deepEqual(w.sent.pop(),['/api/admin/settings',{title:{en:'Seaside days',uk:'Дні біля моря'}}]);
   assert.equal(w.node('#welcome-people').hidden,false);assert.equal(w.node('#welcome-name').hidden,true);
-  assert.match(w.node('#welcome-rows').innerHTML,uk?/Українська|необов’язково/:/\(optional\)/);
+  assert.match(w.node('#welcome-rows').innerHTML,uk?/Ім’я українською.*Ім’я англійською \(необов’язково\)/:/Name in English.*Name in Ukrainian \(optional\)/);
   const row=(kind,en,ukName)=>({dataset:{kind},querySelectorAll:()=>[{dataset:{language:'en'},value:en},{dataset:{language:'uk'},value:ukName}]});
-  let rows=[row('person','','Лія')];
+  let rows=[row('person','','Лія'),row('person',' ',''),row('pet','Rex','')];
   w.node('#welcome-rows').querySelectorAll=()=>rows;
-  await w.submit('people');
-  assert.match(w.node('#welcome-error').textContent,uk?/основною мовою/:/main language/);assert.equal(w.sent.length,0);
-  rows=[row('person','Lia','Лія'),row('person',' ',''),row('pet','Rex','')];
   await w.submit('people');
   const [url,body]=w.sent.pop();
   assert.equal(url,'/api/admin/members');assert.equal(body.revision,'r1');
-  assert.deepEqual(body.members.map(({id,...m})=>m),[{name:{en:'Lia',uk:'Лія'},aliases:[],group:'family'},{name:{en:'Rex'},aliases:[],kind:'pet',group:'pets'}]);
+  assert.deepEqual(body.members.map(({id,...m})=>m),[{name:{uk:'Лія'},aliases:[],group:'family'},{name:{en:'Rex'},aliases:[],kind:'pet',group:'pets'}]);
   assert.equal(new Set(body.members.map(m=>m.id)).size,2);for(const m of body.members)assert.match(m.id,/^[a-z][a-z0-9-]{0,30}$/);
   // The home needs a place from the list, not only typed text.
   w.node('#welcome-town').value='Seas';
@@ -114,3 +111,115 @@ test('a restart in the middle continues at the same step and keeps the people al
  await w.submit('people');
  assert.deepEqual(w.sent[0][1].members.map(m=>[m.name.en,'use' in m]),[['Lia',false],['Maya',false]]);
 });
+
+for(const lang of ['en','uk']){
+ const uk=lang==='uk';
+ test(lang+' empty album before setup shows only one setup prompt without leaking setup instructions',async()=>{
+  for(const configured of [false,true]){
+   const nodes=new Map(),classes=new Set();
+   const node=k=>{if(!nodes.has(k))nodes.set(k,{textContent:'',innerHTML:'',value:'',hidden:false,open:false,disabled:false,children:[],style:{},dataset:{},
+    addEventListener(){},setAttribute(){},getAttribute(a){return a==='href'?(k.includes('private')?(uk?'/admin-uk.html':'/admin.html'):(uk?'/upload-uk.html':'/upload.html')):''},
+    querySelector:()=>node(k+' child'),querySelectorAll:()=>[]});return nodes.get(k)};
+   const ctx={addEventListener(){},location:{hash:'',search:'',pathname:uk?'/uk.html':'/',replace(){},assign(){}},
+    history:{replaceState(){},pushState(){}},URLSearchParams,localStorage:{getItem(){return null},setItem(){}},
+    matchMedia:()=>({matches:false,addEventListener(){}}),setInterval(){},setTimeout,clearTimeout,
+    AlbumVideo:{owns:()=>false,is:()=>false},AlbumDownload:{},
+    document:{visibilityState:'visible',documentElement:{lang,dataset:{readOnly:'true'},classList:{add(c){classes.add(c)}}},
+     querySelector:node,querySelectorAll:()=>[],addEventListener(){},createElement:()=>node('el')},
+    fetch:async url=>({ok:true,status:200,json:async()=>url==='/api/admin/session'?{configured,authenticated:false}:url==='/api/library'?{years:[]}:{}})};
+   ctx.window=ctx;
+   vm.createContext(ctx);
+   for(const f of ['family-filter.js','album-core.js','locale-data.js','locale.js',uk?'app.uk.js':'app.js'])
+    vm.runInContext(fs.readFileSync('dist/'+f,'utf8'),ctx);
+   await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+   const timeline=node('#timeline').innerHTML;
+   if(!configured){
+    assert.match(timeline,uk?/Завершіть налаштування цього альбому/:/Finish setting up this album/);
+    assert.ok(timeline.includes(uk?'href="/admin-uk.html"':'href="/admin.html"'));
+    assert.doesNotMatch(timeline,/setup code|terminal|log|docker|password|код налаштування|термінал|журнал|пароль/i);
+    assert.equal(node('#year-stats').textContent,uk?'Ще не налаштовано':'Not set up yet');
+   }else{
+    assert.match(timeline,uk?/Альбом порожній/:/The album is empty/);
+    assert.ok(timeline.includes(uk?'href="/upload-uk.html"':'href="/upload.html"'));
+   }
+  }
+ });
+ test(lang+' upload page warns when no people exist, puts local assistant at bottom, and points unfinished-batch duplicates to Continue upload',async()=>{
+  const html=fs.readFileSync(uk?'dist/upload-uk.html':'dist/upload.html','utf8');
+  assert.ok(html.indexOf('id="upload-review"')<html.indexOf('class="upload-help"'),'local assistant sits below step 3');
+  assert.ok(html.includes(uk?'href="/admin-uk.html"':'href="/admin.html"'));
+  const runUpload=async members=>{
+   const nodes=new Map();
+   const node=k=>{if(!nodes.has(k))nodes.set(k,{textContent:'',innerHTML:'',value:'',hidden:true,disabled:false,children:[],elements:{},
+    addEventListener(){},querySelector:()=>node(k+' child'),querySelectorAll:()=>[]});return nodes.get(k)};
+   const ctx={window:{addEventListener(){}},location:{hash:'',search:'',pathname:uk?'/upload-uk.html':'/upload.html',assign(){}},
+    localStorage:{getItem(){return null},setItem(){},removeItem(){}},setTimeout,clearTimeout,
+    document:{documentElement:{lang},querySelector:node,querySelectorAll:()=>[],createElement:()=>node('el')},
+    fetch:async url=>({ok:true,status:200,json:async()=>url==='/api/uploads/status'?{enabled:true,indexReady:true,maxBatch:300,maxFileBytes:40e6}:url==='/api/uploads/events'?{events:[]}:{}})};
+   ctx.window=ctx;ctx.AlbumSettings={site,members};
+   vm.createContext(ctx);
+   for(const f of ['family-filter.js','locale-data.js','locale.js',uk?'upload.uk.js':'upload.js'])
+    vm.runInContext(fs.readFileSync('dist/'+f,'utf8'),ctx);
+   await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+   return {ctx,node};
+  };
+  const empty=await runUpload([]);
+  assert.equal(empty.node('#upload-no-people').hidden,false);
+  const ready=await runUpload([{id:'maya',name:{uk:'Майя'},aliases:['Майя'],group:'family'}]);
+  assert.equal(ready.node('#upload-no-people').hidden,true);
+  // Render a duplicate waiting in another unfinished batch vs an ordinary duplicate.
+  vm.runInContext("batch={id:'b2',published:false,files:[{id:'f1',name:'a.jpg',status:'duplicate',waitingBatch:'b1',reason:'Already waiting in an unfinished upload — open it under Continue an upload'},{id:'f2',name:'b.jpg',status:'duplicate',reason:'This file has already been uploaded'}]};renderReview(true);",ready.ctx);
+  const cards=ready.node('#review-photos').innerHTML;
+  assert.match(cards,uk?/Чекає в іншому завантаженні/:/Waiting in another upload/);
+  assert.match(cards,uk?/Продовжити завантаження/:/Continue an upload/);
+  assert.match(cards,uk?/Дублікат — пропущено/:/Duplicate — skipped/);
+ });
+ test(lang+' admin overview after welcome points to Add your first photos and omits scanning line on 0 photos',async()=>{
+  const {ctx}=adminPage(lang);
+  const nodes=new Map();
+  const node=k=>{if(!nodes.has(k))nodes.set(k,{textContent:'',innerHTML:'',value:'',href:'',hidden:false,open:false,disabled:false,dataset:{},
+   classList:{add(){},remove(){},toggle(){}},replaceChildren(){this.children=[]},append(){},firstElementChild:{append(){}},content:{firstElementChild:{cloneNode:()=>({})}},
+   querySelector:()=>({textContent:'',append(){},cloneNode:()=>({})}),querySelectorAll:()=>[],getAttribute:a=>a==='href'?(k==='.care-add'?(uk?'/upload-uk.html':'/upload.html'):'#admin-'+k):'',addEventListener(){}});return nodes.get(k)};
+  ctx.document.querySelector=node;
+  ctx.document.createElement=tag=>node('el-'+tag);
+  ctx.clearTimeout=()=>{};ctx.setTimeout=fn=>{fn();return 1};
+  ctx.window.AlbumSettings={site,members:[{id:'maya',name:{uk:'Майя'},aliases:['Майя'],group:'family'}]};
+  ctx.OwnAdds={news(){}};ctx.AdminCounts={total:()=>'0 photos',videos:()=>0};
+  ctx.drawTrainingSummary=()=>{};ctx.drawReady=()=>{};
+  const toolMap=vm.runInContext('tools',ctx);
+  for(const k of ['people','members','backup','held','review','series','covers','discover','homes'])toolMap.set(k,node(k));
+  let scanCalls=0;
+  ctx.fetch=async url=>{
+   if(url.includes('results?kind=')){scanCalls++;return {ok:true,status:200,json:async()=>({scan:{state:'queued'}})}}
+   const body=url==='/api/library'?{totalPhotos:0,totalEvents:0}:url==='/api/admin/inbox'?{review:0,held:{copy:0,frame:0,unsure:0}}:
+    url.includes('series')?{available:true,open:0}:url==='/api/admin/backup'?{running:false}:{};
+   return {ok:true,status:200,json:async()=>body};
+  };
+  await vm.runInContext('activeTool="overview";navigation=1;overview(1);',ctx);
+  assert.equal(node('#care-action').textContent,uk?'Додати перші фото':'Add your first photos');
+  assert.equal(node('#care-go').href,uk?'/upload-uk.html':'/upload.html');
+  assert.equal(node('#care-scans').hidden,true);
+  assert.equal(node('#care-scans').innerHTML,'');
+  assert.equal(scanCalls,0);
+ });
+ test(lang+' Ukrainian-only member name never renders empty in Locale, FamilyFilter, TV or Admin',()=>{
+  const members=[{id:'maya',name:{uk:'Майя'},aliases:['Майя'],group:'family'},{id:'anna',name:{en:'Anna',uk:'Анна'},aliases:['Anna'],group:'family'}];
+  const ctx={window:{addEventListener(){}},location:{pathname:uk?'/uk.html':'/',search:'',hash:'',assign(){}},
+   document:{documentElement:{lang},querySelector:()=>null}};
+  ctx.window=ctx;ctx.AlbumSettings={site,members};
+  vm.createContext(ctx);
+  for(const f of ['family-filter.js','locale-data.js','locale.js'])vm.runInContext(fs.readFileSync('dist/'+f,'utf8'),ctx);
+  assert.equal(ctx.Locale.member('maya'),'Майя');
+  assert.equal(ctx.Locale.member('anna'),uk?'Анна':'Anna');
+  assert.equal(ctx.FamilyFilter.members.find(m=>m.id==='maya').label,'Майя');
+  assert.equal(ctx.FamilyFilter.fromSettings({site,members}).members.find(m=>m.id==='maya').label,'Майя');
+  assert.deepEqual([...ctx.FamilyFilter.people({people:['Майя']})],['maya']);
+  // Admin member editor omits required on name.en and renders non-empty legend and suggested code.
+  const adm=adminPage(lang).ctx;
+  vm.runInContext('family={languages:["en","uk"],sourceLanguage:"en",members:[{id:"maya",name:{uk:"Майя"},aliases:["Майя"],group:"family"}]};',adm);
+  const block=vm.runInContext('memberBlock(family.members[0],false)',adm);
+  assert.doesNotMatch(block,/required/);
+  assert.match(block,/<legend>Майя<\/legend>/);
+  assert.equal(vm.runInContext('correctedMembers([{id:"maya",name:{uk:"Майя"},aliases:["Майя","M"],group:"family"},{id:"anna",name:{en:"Anna",uk:"Анна"},aliases:["Anna"],group:"family"}],"en","maya","anna","Майя")',adm),null);
+ });
+}

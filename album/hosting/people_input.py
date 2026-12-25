@@ -133,7 +133,7 @@ def snapshot(admin, rule=None, *, include_pending=False):
     aliases = {}
     for member in settings['members']:
         key = member['id'] if member['id'] in members else None
-        for label in member['aliases'] + [member['name'][language]]:
+        for label in member['aliases'] + [member['name'].get(language) or next((v for v in member['name'].values() if v), '')]:
             alias = person_key(label)
             if aliases.setdefault(alias, key) != key:
                 aliases[alias] = None  # shared aliases never provide a reference

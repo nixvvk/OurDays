@@ -109,6 +109,17 @@ class AdminAlbumTests(AdminBase):
   log=self.request('/api/admin/hidden')[1]['log'][0];self.assertEqual((log['action'],log['photo']),('members','added: nora; changed: '+first['id']));self.assertNotIn('Нора',json.dumps(log,ensure_ascii=False))
   # a member nobody is tagged as can be removed again
   status,r=self.request('/api/admin/members',{'members':[renamed,*members[1:]]});self.assertEqual(status,200,r);self.assertEqual(r['changed'],['removed: nora'])
+ def test_ukrainian_only_member_name_saves_and_stays_non_empty_everywhere(self):
+  self.login();d=self.request('/api/admin/members')[1]
+  members=[{k:m[k] for k in ('id','name','aliases')} for m in d['members']]
+  status,r=self.request('/api/admin/members',{'members':[*members,{'id':'maya','name':{'uk':'Майя'},'aliases':[],'group':'family'}]})
+  self.assertEqual(status,200,r)
+  saved={m['id']:m for m in r['members']}
+  self.assertEqual(saved['maya']['name'],{'uk':'Майя'});self.assertIn('Майя',saved['maya']['aliases'])
+  # Empty name in every language is still rejected.
+  self.assertEqual(self.request('/api/admin/members',{'members':[*members,{'id':'empty','name':{'en':'','uk':' '},'aliases':[]}]})[0],400)
+  # Bilingual members stay unchanged.
+  self.assertEqual(saved[members[0]['id']]['name'],members[0]['name'])
  def test_relatives_and_friends_can_be_kept_out_of_the_album_but_family_cannot(self):
   # Highlights need many recognised people; the album and the TV only need the close family.
   self.login();d=self.request('/api/admin/members')[1];source=d['sourceLanguage']
