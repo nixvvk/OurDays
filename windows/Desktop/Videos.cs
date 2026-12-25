@@ -139,8 +139,8 @@ public partial class MainWindow
             + " " + Strings.T("The album checks videos privately. Review the date range before sharing.",
                 "Альбом перевірить відео приватно. Перегляньте період перед надсиланням.")
             + "\n" + (selection!.Minimum > 1
-                ? Strings.T("These videos wait in the album until an administrator names two people in them, in People & pets under “Faces in videos”. An administrator can also add them by hand in “Videos to check”: choose “Show them”.",
-                    "Ці відео чекатимуть в альбомі, доки адміністратор не назве на них двох людей: «Люди й тварини», розділ «Обличчя у відео». Адміністратор може й додати їх вручну в розділі «Відео для перевірки»: натисніть «Показати їх».")
+                ? Strings.T("These videos wait in the album until an administrator names two people in them, in Recognition → People under “Faces in videos”. An administrator can also add them by hand in “Videos to check”: choose “Show them”.",
+                    "Ці відео чекатимуть в альбомі, доки адміністратор не назве на них двох людей: «Розпізнавання» → «Люди», розділ «Обличчя у відео». Адміністратор може й додати їх вручну в розділі «Відео для перевірки»: натисніть «Показати їх».")
                 : Strings.T("Videos then wait in the album under “Videos to check”. An administrator adds them there.",
                     "Потім відео чекатимуть в альбомі в розділі «Відео для перевірки». Їх додає там адміністратор."));
     }

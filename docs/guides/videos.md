@@ -82,7 +82,7 @@ Largest memory used (one video at a time): 370 to 385 MB for FFmpeg (with 4K), 3
 
 ## 5. Videos to check
 
-Open **Admin → Sort imports**. **Videos to check** appears below the photos whenever videos are waiting.
+Open **Admin → New photos** (it opens on **Sort imports**). **Videos to check** appears below the photos whenever videos are waiting.
 
 Videos wait here for four reasons: the picture check flagged a moment (these come first), the video looks like a copy of a hidden video ("Looks the same as a hidden video"), it has no date, or no one is named in it yet ("Nobody is named in this video yet").
 
@@ -100,7 +100,7 @@ Videos wait here for four reasons: the picture check flagged a moment (these com
 
 ## 6. Faces in videos
 
-Open **Admin → Recognition** and choose **Faces in videos**. Repeat appearances of one person in the same video share one question.
+Open **Admin → Recognition → People** and scroll to **Faces in videos**. Repeat appearances of one person in the same video share one question.
 
 - **Naming somebody:** press **Play from here** to see the face in context, pick the person (for example Lia or Dad), and save. For a video already in the album, **Save name in album** updates it where it is. **Undo** beside "Saved." takes back the last answer.
 - **"Is this the right person?":** the album compares a face with the confirmed faces of your photos and other videos, and may suggest a name. **Yes** saves it. When it is wrong, pick another person. A suggestion is only a question: until you answer, the face has no name.
@@ -113,10 +113,10 @@ Open **Admin → Recognition** and choose **Faces in videos**. Repeat appearance
 ## 7. Backups, and what happens to a deleted video
 
 - **What backups copy:** daily backups include finished videos—both originals and copies for watching—and their posters. Videos still arriving or still being processed are skipped until finished; after a restore, resend them from the import app.
-- **First backup and small disks:** the first backup with videos can take hours and a lot of space. Before any video is backed up, **Admin → Backup** shows how many videos are due and their total size. If the backup disk is too small for all videos, the album still backs up the database, all photos, all video posters, and the smallest videos that fit, keeping room for future photos and databases. **Admin → Backup**, Overview, and **Is everything ready?** show how many videos were left out and how much space is missing. After a restore from that backup, missing videos still show their posters; resending the same file from an import app puts it back in its old event.
+- **First backup and small disks:** the first backup with videos can take hours and a lot of space. Before any video is backed up, **Admin → Settings → Backup** shows how many videos are due and their total size. If the backup disk is too small for all videos, the album still backs up the database, all photos, all video posters, and the smallest videos that fit, keeping room for future photos and databases. **Admin → Settings → Backup**, Overview, and **Is everything ready?** show how many videos were left out and how much space is missing. After a restore from that backup, missing videos still show their posters; resending the same file from an import app puts it back in its old event.
 - **Set-aside videos:** unlike set-aside photos (which stay on the server), the files of a video set aside in **Videos to check** are deleted after 30 days, and the next backup removes them too.
-- **Hidden videos:** a video that somebody removed from its event waits in **Admin → Hidden photos and videos**, where an administrator can play it, return it or delete it.
-- **Deleted videos:** **Delete for good** in **Admin → Hidden photos and videos** deletes the video files and records permanently (no undo), removes them from the next backup, and keeps the same file from being uploaded again.
+- **Hidden videos:** a video that somebody removed from its event waits in **Admin → Photo tools → Hidden photos and videos**, where an administrator can play it, return it or delete it.
+- **Deleted videos:** **Delete for good** in **Admin → Photo tools → Hidden photos and videos** deletes the video files and records permanently (no undo), removes them from the next backup, and keeps the same file from being uploaded again.
 
 ## 8. What does not work yet
 

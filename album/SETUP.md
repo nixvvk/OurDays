@@ -64,7 +64,7 @@ Each upgrade can leave an older environment under `~/.ourdays-readers`. Keep the
 
 **Offline after setup.** Only `setup_readers.py` (and `scripts/album-service.py install` / `update`) contacts PyPI and Hugging Face. Once setup finishes, the running album server and both reader workers operate strictly offline on your home computer and never download models or send photos outside your home.
 
-**Built-in starting parameters.** The album ships with starting parameters (thresholds and weights for privacy holds, documents, series grouping, covers and face review) so screening and grouping work from the first import. These starting parameters are **aggregate numbers only** — no family photos, face prints, names or IDs are ever shipped in the repository. Your household fine-tunes them locally in **Admin → Training** rounds, and person identities come only from your own imports and confirmations.
+**Built-in starting parameters.** The album ships with starting parameters (thresholds and weights for privacy holds, documents, series grouping, covers and face review) so screening and grouping work from the first import. These starting parameters are **aggregate numbers only** — no family photos, face prints, names or IDs are ever shipped in the repository. Your household fine-tunes them locally in **Admin → Recognition → Training** rounds, and person identities come only from your own imports and confirmations.
 
 Install Tesseract with English for local text checks on documents.
 
@@ -91,7 +91,7 @@ Setup looks for ffmpeg on PATH and then in the usual folders, and records the mo
 
 Setup also lists the H.264 encoders of the build and which of them work here. Saving highlights as videos needs `libx264`, which only GPL builds of ffmpeg have. Other builds are not refused.
 
-After adding Tesseract or ffmpeg, repeat setup and restart the album. Check **Admin → Is everything ready?** before importing. If a reader fails, the album still starts. A failed privacy reader keeps new uploads waiting. Without OCR, text is unchecked even though the visual and screenshot checks can still run. The server works offline after setup. To repair an installation repeat setup from this same virtual environment, then restart.
+After adding Tesseract or ffmpeg, repeat setup and restart the album. Check **Admin → Settings → Is everything ready?** before importing. If a reader fails, the album still starts. A failed privacy reader keeps new uploads waiting. Without OCR, text is unchecked even though the visual and screenshot checks can still run. The server works offline after setup. To repair an installation repeat setup from this same virtual environment, then restart.
 
 ## 2. Describe your family
 
@@ -99,10 +99,10 @@ After adding Tesseract or ffmpeg, repeat setup and restart the album. Check **Ad
 
 | Setting | Can be set later in Admin? | Where |
 | --- | --- | --- |
-| Album name, caption, upload note, design (`Light`, `Dark`, `Christmas`) | Yes | **Admin → Album settings**. The welcome page asks for the name. |
+| Album name, caption, upload note, design (`Light`, `Dark`, `Christmas`) | Yes | **Admin → Settings → Album settings**. The welcome page asks for the name. |
 | Family members, pets, library aliases, birthdays, order | Yes | **Admin → Family**. The welcome page asks for the names. |
 | Homes and their periods, the distance that counts as away (`awayKm`), weeks at home (`weeklyHomeGroups`) | Yes | **Admin → Events & trips → Homes and trips**. The welcome page asks for one town. |
-| Backup folder | Yes | **Admin → Backup** |
+| Backup folder | Yes | **Admin → Settings → Backup** |
 | Languages (`site.languages`, `site.sourceLanguage`), `grouping.bridgeKm`, `grouping.coastKm`, `server.otherHosts` | File only | `config/family.json` (see [Settings reference](../docs/reference/settings.md#settings-the-admin-page-can-change)) |
 
 Write `config/family.json` only if you prefer to prepare everything upfront or need one of the file-only settings above:
@@ -117,7 +117,7 @@ Open `config/family.json` in a text editor and replace the made-up family with y
 
 - **`site.title`, `site.caption`**: the album's name and the line under it.
 - **`site.uploadNote`**: a line shown next to the people on the "Add photos" page. The example's text is about the made-up family: replace it or make it `{}`.
-- **`site.design` / `site.festive`**: choose `"light"`, `"dark"`, or `"christmas"` (older files may use `site.festive: true` for Christmas). You can switch and preview the design anytime under **Album settings** on the admin page.
+- **`site.design` / `site.festive`**: choose `"light"`, `"dark"`, or `"christmas"` (older files may use `site.festive: true` for Christmas). You can switch and preview the design anytime under **Admin → Settings → Album settings**.
 - **Languages:** the pages come in English and Ukrainian, and the language picker offers both. Write names and titles under `"en"`; the `"uk"` versions are optional. Keep `sourceLanguage` as `"en"`.
 - **`members`**: everyone whose photos belong in the album. `id` is a short permanent name in small latin letters, such as `"anna"`. `aliases` are the names this person has in your photo libraries (the People names in Apple Photos or Google Photos). A dog or a cat gets `"kind": "pet"`.
 - **`homes`**: the city you live in, and earlier homes. Each has a short `id` in small latin letters, a `name` (used in event titles) and a `place` label, the city's `lat` and `lon` in decimal degrees (south and west are negative), and `from` and `until` dates written like `"2019-09-01"`, or `null` for "always" and "still". The album uses homes to tell a trip from a week at home. They never reach a browser.
@@ -163,7 +163,7 @@ Open the printed address in a browser on any phone or computer at home. A new al
 
 ## 5. Add photos
 
-- **From a Mac (Apple Photos, Google Photos Takeout or folders) or Windows (Google Photos Takeout or folders):** the Our Days native import apps on the [releases page](https://github.com/nixvvk/OurDays/releases). In the app, enter the album's address exactly as `home_album.py` printed it, with the numbers. The apps accept an `http://` address only in that form. To encrypt transfers at home, track each person's library day, or search Apple Photos without names, connect the computer with a 12-digit code from **Admin → People & pets → All profiles** (see [Connect a computer](../docs/guides/connect-a-computer.md)).
+- **From a Mac (Apple Photos, Google Photos Takeout or folders) or Windows (Google Photos Takeout or folders):** the Our Days native import apps on the [releases page](https://github.com/nixvvk/OurDays/releases). In the app, enter the album's address exactly as `home_album.py` printed it, with the numbers. The apps accept an `http://` address only in that form. To encrypt transfers at home, track each person's library day, or search Apple Photos without names, connect the computer with a 12-digit code from **Admin → Family** (beside the person, under **Computers that send photos**; see [Connect a computer](../docs/guides/connect-a-computer.md)).
 - **A handful of photos from any device:** the "Add photos" page of the album.
 
 You choose who is in the photos; the album sorts them into trips and weeks at home by date and place. Sending can publish photos immediately. Try a short date range first. Check **Sort imports** for missing information, documents or exact duplicates. Use **Similar photos** to review stacks and their covers. Screening can miss sensitive content.
@@ -172,7 +172,7 @@ You choose who is in the photos; the album sorts them into trips and weeks at ho
 
 The "Just for us" link in the album's header, signed in as the administrator from step 3. There you:
 
-- check **Is everything ready?** on the overview (sign-in, HTTPS, free space, backup disk, restore check, waiting files, originals, documents, privacy, faces and videos);
+- check **Is everything ready?** under **Admin → Settings → Album settings** (sign-in, HTTPS, free space, backup disk, restore check, waiting files, originals, documents, privacy, faces and videos);
 - look at photos that wait for a decision, and add them or set them aside;
 - hide photos, return them, or delete them for good;
 - edit private **Homes and trips** rules and **Fix dates** (exact date, year only, or unknown year) with a count preview and Undo;
@@ -230,7 +230,7 @@ For a standalone album, keep the same Python environment, folder, family file an
 4. Verify the public copy with `openssl x509 -in ca.crt -noout -fingerprint -sha256`. Compare the hexadecimal digits, ignoring separators. On a Mac use [Keychain Access](https://support.apple.com/guide/keychain-access/change-the-trust-settings-of-a-certificate-kyca11871/mac) and allow SSL trust for this certificate. On iPhone or iPad follow [Apple's profile and trust instructions](https://support.apple.com/en-us/102390). On Windows import into the [current user's Trusted Root Certification Authorities](https://learn.microsoft.com/en-us/powershell/module/pki/import-certificate) only with that user's approval. On Linux use the browser's certificate authorities settings or your distribution's trust manager. Some TVs and apps cannot install a private CA. Check on the actual device before switching it. There is no HTTP fallback.
 5. Open the full printed **https** address including its port. Check sign-in, a photo and the TV page. Update importer addresses after finishing any active batches. Browser state can change with the address. From the repository root, `python3 scripts/check-install.py https://pictures.local:8770 --ca-file /path/to/ca.crt` checks the verified CA for that command only. The existing `/api/tls/ca` route can supply the public certificate over a connection already trusted.
 
-**Renewal is manual.** The server certificate lasts 365 days. Plan time before expiry: from 30 days before, **Admin → Is everything ready?** shows the date. For a new name, a changed IP used in the certificate, or renewal, stop the server. Run the same command once with `--https --renew-https` and the desired address. Verify the new fingerprint, replace device trust and remove the previous CA from each device. Omit `--renew-https` on every ordinary restart. Keep the prior private folder safe for recovery and retire it after verification. An album backup does not include TLS keys. A fresh restore needs a new certificate and trust step unless you separately restore the protected identity folder.
+**Renewal is manual.** The server certificate lasts 365 days. Plan time before expiry: from 30 days before, **Admin → Settings → Is everything ready?** shows the date. For a new name, a changed IP used in the certificate, or renewal, stop the server. Run the same command once with `--https --renew-https` and the desired address. Verify the new fingerprint, replace device trust and remove the previous CA from each device. Omit `--renew-https` on every ordinary restart. Keep the prior private folder safe for recovery and retire it after verification. An album backup does not include TLS keys. A fresh restore needs a new certificate and trust step unless you separately restore the protected identity folder.
 
 ## Limits of this setup
 

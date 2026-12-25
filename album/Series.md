@@ -2,7 +2,7 @@
 
 > **Legacy design note.** For current series grouping, five-width training rounds, expandable stacks and reversible runs on `main`, read [`docs/flows/series.md`](../docs/flows/series.md) and [`docs/flows/training.md`](../docs/flows/training.md).
 
-In **Admin → Similar frames**, choose **Compact similar photos**. An administrator starts the first pass. Opening a page never starts an album change. The comparison continues on the server if you leave the page. Return to see the questions. Run again after importing more photos.
+In **Admin → Photo tools → Similar photos**, choose **Group similar photos**. An administrator starts the first pass. Opening a page never starts an album change. The comparison continues on the server if you leave the page. Return to see the questions. Run again after importing more photos.
 
 An automatic step changes the album layout only. Expand a stack to see every original. Favourites, event covers, captions and manual choices have priority. Someone who decides to show a stack separately will not have the same photos grouped again. An explicit manual hide still moves a photo to Hidden.
 

@@ -203,11 +203,11 @@ public partial class MainWindow
             {
                 Text = supportsUnlabelled
                     ? Strings.T(
-                        "No family members or pets in this album yet. You can send photos without names for private review, or add members in the album settings first.",
-                        "У цьому альбомі ще немає членів сім’ї чи улюбленців. Можна надіслати фото без імен на приватний розгляд або спочатку додати учасників у налаштуваннях альбому.")
+                        "No family members or pets in this album yet. You can send photos without names for private review, or add members in Admin → Family first.",
+                        "У цьому альбомі ще немає членів сім’ї чи улюбленців. Можна надіслати фото без імен на приватний розгляд або спочатку додати учасників у розділі «Родина» сторінки адміністратора.")
                     : Strings.T(
-                        "No family members or pets in this album yet. Add them in the album settings and reconnect before tagging photos.",
-                        "У цьому альбомі ще немає членів сім’ї чи улюбленців. Додайте їх у налаштуваннях альбому й під’єднайтеся знову, перш ніж позначати фото."),
+                        "No family members or pets in this album yet. Add them in Admin → Family and reconnect before tagging photos.",
+                        "У цьому альбомі ще немає членів сім’ї чи улюбленців. Додайте їх у розділі «Родина» сторінки адміністратора й під’єднайтеся знову, перш ніж позначати фото."),
                 Margin = new Thickness(0, 4, 0, 6),
                 TextWrapping = TextWrapping.Wrap
             };

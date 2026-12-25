@@ -35,10 +35,11 @@ Anyone on your home network can still send photos without a code, just as before
 An administrator creates the code on the album computer or from a browser on the home network:
 
 1. Open **Admin → Family**.
-2. Scroll down to **Computers that send photos**.
-3. Choose the person under **Who uses the computer?** and press **Make a code**.
-4. Write down the 12 digits shown under **Code for one computer · \<Name\>**. The code is shown only this once, works for one computer, and stays valid for 7 days.
-5. Keep the page open or come back later: as soon as the computer connects, the page updates on its own to **A computer is connected · \<Name\>**.
+2. Find the person's card and, under **Computers that send photos**, press **Make a code for a computer**.
+3. Write down the 12 digits shown under **Code for one computer · \<Name\>**. The code is shown only this once, works for one computer, and stays valid for 7 days.
+4. Keep the page open or come back later: as soon as the computer connects, the page updates on its own to **A computer is connected · \<Name\>**.
+
+![Family page showing Computers that send photos beside each person](../admin-family.png)
 
 Press **Cancel the code** if you made a code by mistake or no longer need it. Making a new code for the same person cancels any unused code waiting for them.
 
@@ -66,7 +67,7 @@ A connected computer **never** falls back to plain unencrypted HTTP on its own. 
 
 | What you see or suspect | What to check and do |
 |---|---|
-| *"This code is not valid. Check the 12 digits, or ask an administrator for a new code."* | Check for a mistyped digit, or whether the code was already used, cancelled, replaced by a newer code, or older than 7 days. Ask an administrator to press **Make a code** again. |
+| *"This code is not valid. Check the 12 digits, or ask an administrator for a new code."* | Check for a mistyped digit, or whether the code was already used, cancelled, replaced by a newer code, or older than 7 days. Ask an administrator to press **Make a code for a computer** again. |
 | *"Too many wrong codes. Try again in 15 minutes."* | Five wrong codes in a row pause code attempts for 15 minutes for everyone. Wait 15 minutes (or restart the album) and enter a fresh code carefully. |
 | *"The album does not answer this computer."* — **two different networks** | Both computers must be on the same home network. Check that your Mac or PC is on the main home Wi-Fi, not a guest Wi-Fi, a phone hotspot, or a VPN. If the album computer got a new home address, click **Change it in Rules** (Mac) or **Change address** (Windows), update the address, and try again. |
 | **Linux firewall (port `8780`)** | When the album runs without HTTPS, connected apps use a second encrypted port: `8780/tcp` by default (or the first free port from `8780` to `8799`). On Linux, allow `8780/tcp` from your home network in `ufw` or `firewalld`, just like `8770/tcp`. See [Home-network firewall](../parts/album-service.md#home-network-firewall). On macOS and Windows, allowing Python on private networks normally covers both ports. |
@@ -89,7 +90,7 @@ Photos that already arrived stay in the album. The disconnected computer cannot 
 After restoring a backup:
 
 - **Album with HTTPS:** each earlier computer shows *"Waits for you, because the album was restored from a backup"*. Press **Let it send again** for computers that should continue, or **Disconnect** for any you no longer use.
-- **Album without HTTPS (or newly switched to HTTPS):** each earlier computer shows *"Needs a new code, because the album was restored or now has its own HTTPS"*. Press **Remove** to clear the old entry from the list, and press **Make a code** to connect the computer again.
+- **Album without HTTPS (or newly switched to HTTPS):** each earlier computer shows *"Needs a new code, because the album was restored or now has its own HTTPS"*. Press **Remove** to clear the old entry from the list, and press **Make a code for a computer** to connect the computer again.
 
 ### 6. Moving to a new computer
 
@@ -142,7 +143,7 @@ On the preview screen of an Apple Photos import:
 ### 10. What comes in, and what waits in Sort imports
 
 - **Clear matches (your family):** photos that clearly show the people you included (and at least two of them if **At least two** is turned on) are added straight into the import count and sent with your other photos. Once they arrive, they go through the album's usual duplicate, document, and privacy checks and enter their events.
-- **Doubtful matches (**Perhaps your family**):** photos where the album is not sure appear in the preview under **Perhaps your family: N**. Press **Look at them** to see thumbnails (press **Close** to hide them again). Nothing is ticked by default. Click the photos that belong in the album — or press **Choose all** / **Choose none**. The photos you choose are sent to the album and **wait in Admin → Sort imports** for an administrator to confirm or set aside. All other photos stay on your Mac.
+- **Doubtful matches (**Perhaps your family**):** photos where the album is not sure appear in the preview under **Perhaps your family: N**. Press **Look at them** to see thumbnails (press **Close** to hide them again). Nothing is ticked by default. Click the photos that belong in the album — or press **Choose all** / **Choose none**. The photos you choose are sent to the album and **wait in Admin → New photos → Sort imports** for an administrator to confirm or set aside. All other photos stay on your Mac.
 
 ### 11. What stays out
 

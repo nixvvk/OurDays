@@ -35,6 +35,8 @@ In **Hidden photos and videos**, choose a reason to narrow the list. Filters and
 
 The menu stays in place on a computer. On a phone, open **All tools**. Choose a section, then use the links above its heading. Browser Back and Forward revisit a screen without submitting an answer.
 
+![Admin overview with the eight-section menu](../admin-overview.png)
+
 - **Overview** opens the album summary and what needs a decision.
 - **New photos** opens Sort imports, Privacy check and Documents.
 - **Family** opens people and pets, their photo-library names, birthdays and computers that send photos.
@@ -52,7 +54,7 @@ Leave this tab open for a completion message. Where browser notifications are av
 
 ## What it does
 
-- Shows how much waits for the administrator, a readiness checklist ("Is everything ready?"), and a suggested next step ("Overview").
+- Shows how much waits for the administrator and a suggested next step ("Overview").
 - Sorts uploads that were held back at import, including unfinished browser uploads and recorded senders ("Sort imports").
 - Decides on photos the privacy checks flagged ("Privacy check").
 - Shows documents and screenshots that wait for a decision or are hidden as documents, and returns them to the album ("Documents").
@@ -62,7 +64,7 @@ Leave this tab open for a completion message. Where browser notifications are av
 - Sets exact, year-only, or unknown dates for photos or entire events with preview and Undo ("Fix dates").
 - Returns hidden photos to the album, hides archive photos for good, and deletes uploaded photos for good ("Hidden photos and videos").
 - Restores events that were removed ("Removed events").
-- Edits private home places and trip grouping rules with preview and Undo ("Homes and trips"), the family list ("Family"), the album name, caption and design template (Light, Dark, Christmas) ("Album settings"), the backup folder ("Backup"), and the administrators ("Administrators").
+- Edits private home places and trip grouping rules with preview and Undo ("Homes and trips"), the family list and computers that send photos ("Family"), the album name, caption, design template (Light, Dark, Christmas) and readiness checklist ("Album settings"), the backup folder ("Backup"), and the administrators ("Administrators").
 - Lists recorded imports with senders and reversible hide/undo controls, plus the last 200 actions ("Activity log").
 
 See [Pets](#pets-admin-pets) for reviewing animal photos, possible matches and corrections across imports.
@@ -121,8 +123,6 @@ Click a review photo, or focus it and press Enter, to open it full size. This wo
 
 The summary and header show the same number of visible photos. Privacy review has its own count. Processing failures can be retried separately from import file errors. Activity log shows the five most recent imports first. Expand Earlier imports for the rest. The older link `#admin-places` opens Homes and trips. When untouched everyday home events with stacks, similar photos or a chosen cover can join their week, Overview shows a one-time dismissible notice linking to Homes and trips (`POST /api/admin/homes/dismiss-short` hides it without moving photos; applying the change clears it too).
 
-Open **How photos are counted** for a fresh comparison of published uploads and the visible album. Hidden pictures, removed events and missing links are listed separately. Every visible frame in a stack counts. Videos count as photos in this list, and the list says so when the album has any. This check changes nothing.
-
 Counts waiting items and offers one "Next step". The order it chooses: held uploads, then privacy proposals, then a first setup for an empty album, then people, then similar photos, then backup.
 
 | Control | What it does | Undo |
@@ -131,10 +131,10 @@ Counts waiting items and offers one "Next step". The order it chooses: held uplo
 | Suggestion button (for example "Review uploads", "Check photos", "View suggestions") | Opens the matching tool. | n/a |
 | Task rows | Open the matching tool. Each row shows a count or a state ("Up to date", "Not available", "Backup failed"). The row "People" says how many faces in videos wait for a name. | n/a |
 | "Refresh" | Reloads the counts. | n/a |
-| "Is everything ready?" (`#care-ready`) | When the service answers `/api/admin/ready`, shows the status points in order (sign-in, secure connection, free disk space, backup on another disk, last restore check, files still waiting, missing originals, unreadable archive pictures when there are any and whether uploads wait because of them, document check, private content check, and face recognition and videos when reported by the service). Files still waiting also counts videos that are arriving or being prepared. Each point reads Done, Needs you, Off, or Unknown; checks that are off are never shown as done. For the three local readers (`documents`, `privacy`, `faces`), each state (`done` active, `off` missing, `needs` unavailable, `unknown` unverified) includes one plain sentence on what to do without showing local directory paths, and points needing action link to the matching section. The line about videos gives the same reason as the import apps when the album takes none. It is then Off, not Needs you, and links to the video guide. The line about disk space names what is free and what photos, videos and music take. It asks for more room below 20 GB, or below a tenth of a smaller disk. Stays hidden when the route is unavailable. | n/a |
-| Upload summary (`#training-summary`) | When `/api/admin/training` reports active counts (`ready`, `waiting`, `background`, `failed`, `blocked`, `blockedModules`, or `faceRevisionRetries`), separates ready photos, held decisions, background checks, optional improvements, blocked stages, technical failures, and how many times face processing paused while new photos were arriving (continuing on its own) without blocking the album. Offers "Retry failed jobs" (`POST /api/admin/processing/retry`) when failures exist and `jobs.revision` is present. | n/a |
 
 #### Training (`#admin-training`)
+
+Upload summary (`#training-summary`) appears here when `/api/admin/training` reports active counts (`ready`, `waiting`, `background`, `failed`, `blocked`, `blockedModules`, or `faceRevisionRetries`), separating ready photos, held decisions, background checks, optional improvements, blocked stages, technical failures, and how many times face processing paused while new photos were arriving (continuing on its own) without blocking the album. It offers "Retry failed jobs" (`POST /api/admin/processing/retry`) when failures exist and `jobs.revision` is present.
 
 Cover buttons and shortcuts use the order of the displayed choices. If the current cover is also a candidate, it appears just once. The keys follow the remaining choices without gaps.
 
@@ -427,21 +427,25 @@ For an existing album, select **Check earlier photos** and confirm. The local re
 
 #### Family (`#admin-members`)
 
-Each card starts with Group and the move buttons. The two name fields sit side by side on wider screens and stack on phones. Family uses the same compact form text as Album settings. The large year selector style is confined to the timeline.
+![Family page with read-only cards and Computers that send photos](../admin-family.png)
+
+People and pets are grouped under **Family**, **Relatives**, **Friends** and **Pets** as read-only cards showing each person's names, photo counts, library names, optional birthday, and **Computers that send photos** right beside them. Choose **Edit** on a card to open its fields (`↑` / `↓` reorder cards); when you have unsaved edits, a bottom bar offers **Save changes** and **Cancel**.
 
 | Control | What it does | Undo |
 |---|---|---|
-| Person fields ("Person's name" per language, "Group", "Show in the album and on TV", "Names in the photo library", "Birthday", "Person's code") | Edit one person. "Show in the album and on TV" appears for Relatives and Friends: off keeps the person recognised and available for highlights, but out of the album's people filter and the TV. Group chooses Family, Relatives or Friends (defaulting new people to Relatives); pets (`kind: 'pet'`) are locked to Pets. Older `family.json` files without `group` load with defaults derived from `kind`. The code is fixed after saving. A birth year is enough to skip face suggestions on earlier photos. Birthdays are visible only here. | Edit again |
+| Person fields ("Person's name" per language, "Group", "Show in the album and on TV", "Names in the photo library", "Birthday", "Person's code") | Edit one person after pressing **Edit** on their card. "Show in the album and on TV" appears for Relatives and Friends: off keeps the person recognised and available for highlights, but out of the album's people filter and the TV. Group chooses Family, Relatives or Friends (defaulting new people to Relatives); pets (`kind: 'pet'`) are locked to Pets. Older `family.json` files without `group` load with defaults derived from `kind`. The code is fixed after saving. A birth year is enough to skip face suggestions on earlier photos. Birthdays are visible only here. | Edit again |
 | "A photo library name belongs to somebody else" ("Take from", "Which name from the photo library", "Give to") | For a name tied to the wrong person, or one person listed twice. Preview the tag counts before moving an alias or all names. The receiving person keeps their code and group. A missing birthday is filled from the duplicate. Reopen confirmed faces first. | Use "Undo this step" before leaving Family or saving another change. |
-| "Add a person" | Adds an empty person block. | Remove the block before saving |
+| "+ Add person" / "+ Add pet" | Adds a new person or pet card in edit mode. | Cancel before saving |
 | Photo counts | Each card shows how many photos the person is on and how: tagged in photo libraries, confirmed by you, found by the album, and waiting for an accuracy test. | None |
 | "Remove from the family" | Shown only for a person who is on no photos by any of those routes and whom no saved decision keeps. A person kept only by decisions on hidden photos or a paused check shows "Kept by earlier decisions on hidden photos or in a paused check." Removes the block until saved. | Add the person again |
-| "Computers that send photos" | Choose a person under "Who uses the computer?" and press "Make a code". The code is shown once, works for one computer and for 7 days. The page notices by itself when the computer connects. Below are the computers of each person. Each has its name, if the app sent one. "Needs a new code" means that the computer cannot reach the album any more: the album was restored, or it has HTTPS of its own now. In an album with HTTPS a computer waits after a restore until you press "Let it send again". See [Connect a computer](../guides/connect-a-computer.md). | "Cancel the code"; "Disconnect" (asks first, photos stay, a new code connects again). "Remove" takes a computer that needs a new code out of the list |
-| "Save family" | Saves names, aliases, birthdays and order. Refused when a name still tags photos, or a person has confirmed faces. Takes effect on all devices without a rebuild. | Edit again |
+| "Computers that send photos" | Shown right beside each person's card. Press **Make a code for a computer** to make a one-time 12-digit code for that person. The code is shown once, works for one computer and for 7 days. The page notices by itself when the computer connects and lists each connected computer (with its name, if the app sent one) beside that person. "Needs a new code" means that the computer cannot reach the album any more: the album was restored, or it has HTTPS of its own now. In an album with HTTPS a computer waits after a restore until you press "Let it send again". See [Connect a computer](../guides/connect-a-computer.md). | "Cancel the code"; "Disconnect" (asks first, photos stay, a new code connects again). "Remove" takes a computer that needs a new code out of the list |
+| "Save changes" / "Cancel" | Saves names, aliases, birthdays and order (or discards unsaved edits). Refused when a name still tags photos, or a person has confirmed faces. Takes effect on all devices without a rebuild. | Edit again |
 
 The section is also where "Match library names" leads: aliases connect the names used in the photo library to a person.
 
 #### Album settings (`#admin-settings`)
+
+![Settings showing Album settings and the Settings tabs](../admin-settings.png)
 
 | Control | What it does | Undo |
 |---|---|---|
@@ -450,6 +454,8 @@ The section is also where "Match library names" leads: aliases connect the names
 | "Save settings" | Saves and applies for everyone. The activity log records which settings changed, never the texts. | Edit again |
 | "Reset to original" | Returns name, captions and decoration to the family settings file. Asks first. | Edit again |
 | "Experimental tools" (read-only) | Shows whether the face index and the sensitive-photo screening are on. | n/a |
+| "How photos are counted" (read-only) | Fresh comparison of published uploads and the visible album. Hidden pictures, removed events and missing links are listed separately. Every visible frame in a stack counts. Videos count as photos in this list, and the list says so when the album has any. This check changes nothing. | n/a |
+| "Is everything ready?" (`#care-ready`) | When the service answers `/api/admin/ready`, shows the status points in order (sign-in, secure connection, free disk space, backup on another disk, last restore check, files still waiting, missing originals, unreadable archive pictures when there are any and whether uploads wait because of them, document check, private content check, and face recognition and videos when reported by the service). Files still waiting also counts videos that are arriving or being prepared. Each point reads Done, Needs you, Off, or Unknown; checks that are off are never shown as done. For the three local readers (`documents`, `privacy`, `faces`), each state (`done` active, `off` missing, `needs` unavailable, `unknown` unverified) includes one plain sentence on what to do without showing local directory paths, and points needing action link to the matching section. The line about videos gives the same reason as the import apps when the album takes none. It is then Off, not Needs you, and links to the video guide. The line about disk space names what is free and what photos, videos and music take. It asks for more room below 20 GB, or below a tenth of a smaller disk. Stays hidden when the route is unavailable. | n/a |
 
 #### Backup (`#admin-backup`)
 
