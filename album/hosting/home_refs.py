@@ -325,10 +325,10 @@ def short_home_offer(db, uploads, hidden=()):
     if db.execute("SELECT 1 FROM settings WHERE key='overview.shortHomeOfferDone' AND value='true'").fetchone():
         return 0
     if __package__:
-        from . import home_rules
+        from . import home_rules, photo_shoots
         from .uploads import clean_homes, home_on, located, whereabouts
     else:
-        import home_rules
+        import home_rules, photo_shoots
         from uploads import clean_homes, home_on, located, whereabouts
     cfg = home_rules.settings(db, uploads)
     group = cfg.get('grouping') or {}
@@ -338,6 +338,7 @@ def short_home_offer(db, uploads, hidden=()):
     homes = clean_homes(raw_homes)
     away_km = group['awayKm']
     manual_ids = home_rules.manual(db)
+    overlay = {i: json.loads(raw) for i, raw in db.execute('SELECT id,payload FROM edits')}
     ref_ids = referenced_events(db)
     hidden = set(hidden)
     count = 0
@@ -346,6 +347,8 @@ def short_home_offer(db, uploads, hidden=()):
         if key in manual_ids:
             continue
         e = json.loads(raw)
+        if photo_shoots.is_separate(e, overlay.get(key)):
+            continue
         if (e.get('deleted') or e.get('kind') != 'day' or e.get('titleSource') != 'auto'
                 or any(e.get(k) for k in ('notes', 'absorbed', 'manualGroup', 'hiddenPhotos', 'datePrecision'))):
             continue
