@@ -7,7 +7,7 @@ function page(lang='en',photos){
   document:{querySelector:key=>fields[key.match(/data-held="(\w+)"/)[1]]||=({value:''})}};
  ctx.api=async(path,payload)=>{ctx.calls.push({path,payload:JSON.parse(JSON.stringify(payload))});return {added:payload.photos.length}};
  const script=name=>fs.readFileSync(`dist/${name}${lang==='uk'?'.uk':''}.js`,'utf8');
- vm.runInNewContext(script('admin-held-names')+script('admin-held-dates')+';this.Dates=HeldDates',ctx);
+ vm.runInNewContext(script('admin-held-names')+script('admin-held-dates')+';this.Dates=HeldDates;this.Names=HeldNames',ctx);
  const field=(value,id)=>({value,matches:key=>key===(id?'[data-held-date]':'[data-held-date-all]'),closest:()=>({dataset:{held:id}})});
  return {ctx,fields,type:(value,id)=>ctx.Dates.change(field(value,id))};
 }
@@ -56,4 +56,32 @@ for(const lang of ['en','uk'])test(lang+' the field for all appears only when a 
  const words=lang==='uk'?'Дата знімання для всіх вибраних фото без дати':'Capture date for every selected photo without one';
  assert.ok(page(lang).ctx.heldToolbar(new Map()).includes(words));
  assert.ok(!page(lang,[{id:'c',date:'2020-05-01'},{id:'d',date:'',printProof:'x'}]).ctx.heldToolbar(new Map()).includes(words));
+});
+for(const [lang,label,btnLabel] of [
+ ['en','Date is a guess: saved on 3 May 2026','Accept guessed dates (2)'],
+ ['uk','Дата приблизна: збережено 3 травня 2026','Прийняти приблизні дати (2)'],
+])test(lang+' guessed-date cards show saved date, pre-fill input, allow edits, and accept group in one click',async()=>{
+ const photos=[
+  {id:'g1',date:'',guess:'2026-05-03T14:25:00',names:{confirmed:[],sure:['ben'],maybe:[],others:0}},
+  {id:'g2',date:'',guess:'2026-05-03T15:00:00',names:{confirmed:['ben'],sure:[],maybe:[],others:0}},
+  {id:'g3',date:'',guess:'2026-05-03T16:00:00'},
+ ];
+ const {ctx,type}=page(lang,photos);
+ ctx.Locale={locale:lang==='uk'?'uk-UA':'en-GB'};
+ ctx.Names.fill(new Map([['ben','Ben']]));
+ const html=ctx.Dates.field(photos[0]);
+ assert.ok(html.includes(label),html);
+ assert.ok(html.includes('value="2026-05-03"'),html);
+ assert.equal(ctx.Dates.missing(photos[0]),false);
+ assert.equal(ctx.Dates.of(photos[0]),'2026-05-03');
+ assert.ok(ctx.heldToolbar(new Map([['ben','Ben']])).includes(btnLabel));
+ // Editing g2 to another day keeps g1's guessed day and submits both in one click.
+ type('2026-04-28','g2');
+ await ctx.acceptGuessedDates();
+ assert.equal(ctx.calls.length,1);
+ assert.equal(ctx.calls[0].path,'/api/admin/held/add-many');
+ assert.deepEqual(ctx.calls[0].payload.photos.map(p=>[p.photo,p.date,p.members]),[
+  ['g1','2026-05-03',['ben']],
+  ['g2','2026-04-28',['ben']],
+ ]);
 });
