@@ -9,19 +9,13 @@ verified: bdb664e
 
 # Start Our Days automatically
 
-Preview for a **new album on one computer**. One installation per operating-system account. Start with a fictional family and an empty private folder. If an administrator already runs the album behind a custom web server or reverse proxy (see [`album/hosting/README.md`](../album/hosting/README.md)), keep that setup instead.
-
-> [!IMPORTANT]
-> **Choose your launch mode at Step 1.** `scripts/album-service.py install` creates its own isolated Python environment, runs `album/setup_readers.py`, and **refuses an existing non-empty destination folder** (such as `~/OurDaysAlbum` created by an earlier manual `home_album.py` run). Do not run `home_album.py` first if you want this automatic background service; for a foreground terminal-only album instead, follow [`album/SETUP.md`](../album/SETUP.md). This installer does not convert an older manual installation.
+Preview for a **new album on one computer**, starting at sign-in or boot. One installation per operating-system account. Start with a fictional family and an empty private folder.
 
 ## First install
 
-Check [What you need](../album/SETUP.md#what-you-need) (supported systems, 64-bit CPython 3.12 recommended, disk space, Tesseract, and [the component notices](../THIRD-PARTY-NOTICES.md#screening-detector)) before starting. Both `install` and `update` provision the pinned readers before switching the service; they need a network connection on first setup unless you [prepared the reader files](#prepare-the-reader-files-for-later). The service itself never downloads models. On a download failure, repeat the same command (verified downloads stay in `~/.ourdays-readers/downloads`). Failed first stages are set aside beside the service folder; a failed update leaves the current album running. Pass `--manual-readers` to install image packages without downloading the ~660 MB models. Check all three reader states in **Admin → Is everything ready?** before adding photos.
-
-1. Use a regular user account with private local storage, Git, and 64-bit CPython 3.12+ with `venv` and `pip`. Run commands from the repository root of a reviewed checkout (`git status --short --branch` and `git rev-parse --short HEAD`). Preparing `album/config/family.json` is optional — see [what can be set later in Admin](../album/SETUP.md#2-describe-your-family).
-2. Select a startup mode below. This changes persistent settings on this computer. Get the owner's permission before registering a job, downloading packages or changing certificate trust.
-3. For the first trial, use **one** of these commands. The default installation is accessible only on this computer at `http://127.0.0.1:8770`. HTTP is unencrypted. The installer first checks the computer, the free space (4,224 MiB, or 640 MiB with `--manual-readers`), the port, the settings file and whether this account may register a service. Then it asks the owner for an administrator name and password privately in the terminal. Only after that does it download anything, so nobody has to come back to the terminal. If a check fails, nothing was written: correct it and repeat the same command. To install without questions, add `--admin NAME --password-stdin` and pipe the password as one line from a secret manager. Never put a password in a command, a chat, a log or the shell history.
-   To set up automatic backups at the same time, add `--backup-folder DIR` with an existing folder on another disk (for a single-disk computer, see [single-disk backup advice](flows/backup-and-restore.md#if-the-album-computer-has-only-one-disk)). The installer checks it before the questions and the downloads: it must not be a link, the account must be able to write there, and it must not hold the backup of another album. On the album's own disk it only warns. If the disk is gone when the album is ready, the installation still finishes and tells you to choose the folder in **Admin → Backup**. Check the first backup there and [rehearse a restore](flows/backup-and-restore.md).
+1. Use a regular user account with private local storage, Git, and 64-bit CPython 3.12+ with `venv` and `pip` (see [What you need](../album/SETUP.md#what-you-need) for disk space, Tesseract and FFmpeg). Run commands from the repository root of a reviewed checkout (`git status --short --branch` and `git rev-parse --short HEAD`).
+2. Before downloading, note that first setup fetches about 660 MB of local reader models, including NudeNet 3.4.2 whose upstream licence is unclear (MIT on PyPI, AGPL-3 in its repository; see [the component notices](../THIRD-PARTY-NOTICES.md#screening-detector)) — pass `--manual-readers` to skip model downloads.
+3. Run **one** command below (with the computer owner's permission, as this registers a startup job). It checks disk space (4,224 MiB, or 640 MiB with `--manual-readers`), port `8770`, and service permissions before downloading, asks for an administrator name and password in the terminal, and opens only on this computer at `http://127.0.0.1:8770`:
 
 | System | Install | Update from the reviewed checkout |
 | --- | --- | --- |
@@ -29,13 +23,22 @@ Check [What you need](../album/SETUP.md#what-you-need) (supported systems, 64-bi
 | Linux with systemd | `python3 scripts/album-service.py install` | `python3 scripts/album-service.py update` |
 | Windows PowerShell | `py scripts/album-service.py install` | `py scripts/album-service.py update` |
 
-For a home-network installation, choose the final address **before installing**. Use a revision that includes `album/home_tls.py`. Check `openssl version` and make sure the household devices already resolve the chosen name to this computer. Example for macOS or Linux, substituting `py` on Windows:
+If a check fails, nothing was written: correct it and repeat the same command. On a download failure, repeat the same command (verified downloads stay in `~/.ourdays-readers/downloads`); failed first stages are set aside beside the service folder, and a failed update leaves the current album running.
 
-```sh
-python3 scripts/album-service.py install --lan --https --address https://pictures.local:8770
-```
+### Home network, HTTPS and install options
 
-Use a private IPv4 address or a local name. Match the port to `--port`. Without the HTTPS module this option stops. There is no fallback to plain HTTP on Wi-Fi. By default the settings come from `album/config/family.json` when it exists. Without it the new album starts with the name "Our Days", no people and no homes, which you add on the admin page. A file named with `--family` must exist. The album is created in `OurDaysAlbum` under the owner's home directory. Choose another folder with `--folder DIR`. Keep both out of synced folders and restrict filesystem access to the owner, including Windows permissions. Never forward this port.
+- **Opening on other devices at home (HTTPS):** The default loopback address uses unencrypted HTTP and answers only this computer. For other devices at home, choose the final HTTPS address **before installing** (using a revision with `album/home_tls.py`, `openssl version` available, and a private IPv4 or local name your devices resolve; get the owner's permission before changing certificate trust):
+
+  ```sh
+  python3 scripts/album-service.py install --lan --https --address https://pictures.local:8770
+  ```
+
+  Match the port to `--port`. There is no fallback to plain HTTP on Wi-Fi, and never forward this port. If an administrator already runs the album behind a custom web server or reverse proxy (see [`album/hosting/README.md`](../album/hosting/README.md)), keep that setup instead.
+- **Album folder and earlier manual runs:** The album is created in `OurDaysAlbum` under your home folder (change it with `--folder DIR`; keep it out of synced folders and readable only by your account). `install` refuses an existing non-empty folder (such as `~/OurDaysAlbum` from a manual `home_album.py` run) and does not convert a manual installation — choose a new `--folder DIR`, or back up the manual album and use `install --restore`.
+- **Family settings (`family.json`):** Optional. Without `album/config/family.json` (or `--family FILE`), the album starts as "Our Days" and the welcome page asks for the album name, family members and home town ([what can be set later in Admin](../album/SETUP.md#2-describe-your-family)).
+- **Unattended install:** Add `--admin NAME --password-stdin` and pipe the password as one line from a secret manager. Never put a password in a command, a chat, a log or shell history.
+- **Backup folder at install time:** Optional — you can set this later in **Admin → Backup**, or pass `--backup-folder DIR` with an existing writable folder on another disk (for a single-disk computer, see [single-disk backup advice](flows/backup-and-restore.md#if-the-album-computer-has-only-one-disk)). It must not be a link or hold another album's backup; on the album's own disk it only warns. If the disk is unplugged by the time setup finishes, the install still completes and tells you to pick the folder in **Admin → Backup**. Check the first backup there and [rehearse a restore](flows/backup-and-restore.md).
+- **Readers and offline installs:** Both `install` and `update` provision the pinned readers before switching the service unless you pass `--manual-readers` or [prepare the reader files in advance](#prepare-the-reader-files-for-later). Check all three reader states in **Admin → Is everything ready?** before adding photos.
 
 The installer stages committed files in `~/.ourdays-service/releases`, installs the pinned image wheels (`scripts/home_service/requirements.lock`, verified by SHA-256) into an isolated environment, and runs `album/setup_readers.py` unless `--manual-readers` is passed (see [What setup downloads](../album/SETUP.md#what-setup-downloads) and [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)). If a compatible wheel is missing or its SHA-256 digest differs, stop and keep any existing service running while checking the Python version, processor architecture, and package index. The service runs the same `home_album.py` code as the foreground setup, reads the album's private copy of `family.json` on restart, and runs **offline after setup**. Check Tesseract OCR (`eng`) availability from the service account.
 

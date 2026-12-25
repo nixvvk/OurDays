@@ -36,13 +36,18 @@ Open the address it prints, and add `/tv.html` for the TV view. `Ctrl+C` stops t
 
 ## Quick Start
 
-Choose where you want to start:
+### Start here
 
-| Path | Best for | Where to go |
-| --- | --- | --- |
-| **1. Set up a home server** | Installing a lasting family album on a Mac, Linux PC or Windows PC (choose one startup mode **before** creating the album folder) | Recommended — automatic startup at sign-in/boot: [`docs/Home-service.md`](docs/Home-service.md)<br>Already using Docker: [`docs/guides/docker.md`](docs/guides/docker.md)<br>Manual terminal launch & full requirements: [`album/SETUP.md`](album/SETUP.md)<br>Guided setup with an AI assistant: [`docs/Agent-setup.md`](docs/Agent-setup.md) |
-| **2. Import photos and videos from Mac or Windows** | Selecting people, excluding bystanders or private rules, previewing counts and transferring photos and videos to your home server | macOS importer (Apple Photos, Takeout, folders): [`docs/parts/mac-app.md`](docs/parts/mac-app.md)<br>Windows importer (Takeout ZIPs/folders, folders): [`docs/parts/windows-app.md`](docs/parts/windows-app.md) · [`windows/README.md`](windows/README.md)<br>Exporting from Google Photos: [`docs/guides/google-takeout.md`](docs/guides/google-takeout.md)<br>Videos in the album: [`docs/guides/videos.md`](docs/guides/videos.md) |
-| **3. Explore architecture & docs** | Understanding every user flow, component boundary, HTTP route, SQLite table and design decision | Documentation index: [`docs/README.md`](docs/README.md)<br>Function catalogue: [`docs/features.md`](docs/features.md)<br>Compact index for AI assistants: [`docs/llms.txt`](docs/llms.txt) |
+- **A computer that stays on at home (Linux, Mac or Windows):** [Start Our Days automatically](docs/Home-service.md).
+- **Already using Docker:** [Our Days in Docker](docs/guides/docker.md).
+- **Only want a look first:** run `python3 scripts/try-demo.py --install` (shown above, with made-up photos).
+
+Want a foreground terminal run instead (or full requirements)? See [`album/SETUP.md`](album/SETUP.md). For guided setup with an AI assistant, see [`docs/Agent-setup.md`](docs/Agent-setup.md).
+
+| Next step | Where to go |
+| --- | --- |
+| **Import photos and videos** | macOS app (Apple Photos, Takeout, folders): [`docs/parts/mac-app.md`](docs/parts/mac-app.md)<br>Windows app (Takeout ZIPs/folders, folders): [`docs/parts/windows-app.md`](docs/parts/windows-app.md) · [`windows/README.md`](windows/README.md)<br>Exporting from Google Photos: [`docs/guides/google-takeout.md`](docs/guides/google-takeout.md) · Videos: [`docs/guides/videos.md`](docs/guides/videos.md) |
+| **Explore architecture & docs** | Documentation index: [`docs/README.md`](docs/README.md) · Function catalogue: [`docs/features.md`](docs/features.md) · AI index: [`docs/llms.txt`](docs/llms.txt) |
 
 ### More about the demo
 
