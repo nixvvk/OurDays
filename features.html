@@ -61,12 +61,16 @@
         <div>
           <p>All three ways to add photos need a running home album. If someone has set it up, ask for its address. If you’re first, <a href="./#new-album">start here</a>.</p>
           <h3>A few photos from a phone</h3>
-          <p>Open your album address in the browser on your home Wi-Fi. Pick <strong>Add photos</strong>, choose the pictures, check the names and send. For a photographer’s gallery, pick <strong>Photo shoot</strong> so all of those pictures stay together in one separate event on one day, with names optional. Anyone who can reach the album can see published photos.</p>
+          <p>Open your album address in the browser on your home Wi-Fi. Pick <strong>Add photos</strong>, choose the pictures, check the names and send. Pick <strong>Photo shoot</strong> to keep a photographer’s pictures together in one separate event with optional names. Anyone who can reach the album can see published photos.</p>
           <h3>Apple Photos, Google Takeout or folders on Mac</h3>
-          <p>Preview 5 runs on Apple Silicon with macOS 14 or newer. Choose a library, all the ZIP parts of one Takeout export, an extracted export or an ordinary folder. Check subfolders before you send. Connect your Mac with a one-time <strong>12-digit code</strong> from an administrator over an encrypted port so the album knows who sends each import and remembers where you left off. For a folder with no names, use the matching Preview 5 album. It also sends videos — including older formats such as 3GP, AVI, WMV, MPEG, MTS, DV, MKV and WebM when FFmpeg supports them — and lets you untick WhatsApp videos by file name. The rules for people do not apply to videos on Mac, so look through them first.</p>
+          <p>Preview 5 runs on Apple Silicon with macOS 14 or newer. Choose a library, all the ZIP parts of one Takeout export, an extracted export or an ordinary folder. Check subfolders before you send. It also sends videos. The rules for people do not apply to videos on Mac, so look through them first.</p>
+          <h3>Connect with a 12-digit code</h3>
+          <p>In Preview 6, an administrator can create a one-time 12-digit code for each Mac or Windows computer. Connected computers send over an encrypted port and remember where they left off, so a new computer can continue from there.</p>
+          <h3>Old family videos</h3>
+          <p>In Preview 6, the album also takes older video formats — 3GP, AVI, WMV, MPEG, MTS, DV, MKV and WebM — when FFmpeg supports them. It converts them so they play in browsers and on TV, and lets you untick WhatsApp videos by file name. Old videos without a capture date wait with a guessed day for you to check.</p>
           <h3>Google Takeout or folders on Windows</h3>
           <p>On Windows x64, put every ZIP part from one Takeout export in the same folder and select that folder. You can also use an extracted export. Keep the matching JSON files. For an ordinary photo folder, mark who appears in each picture yourself.</p>
-          <p>These are early builds. The Mac app is signed and checked by Apple. The Windows app is still the one of Preview 4.4: it sends photos without videos, 12-digit codes or guessed dates, and Windows warns because it is not signed; the updated Windows app comes through the Microsoft Store. Start small and keep your originals.</p>
+          <p>These are early builds. The Mac app is signed and checked by Apple. The Windows app is still the one of Preview 4.4: it sends photos without videos, 12-digit codes or guessed dates, and Windows warns because it is not signed; the updated app comes through the Microsoft Store. Start small and keep your originals.</p>
           <a class="textlink" href="./#join-album">Downloads and installation notes →</a>
           <h3>Preview 5 guides</h3>
           <p><a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/docs/parts/mac-app.md">Mac guide</a> · <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/docs/parts/windows-app.md">Windows guide</a> · <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/album/dist/known-limits.txt">Known limits</a></p>
@@ -86,9 +90,11 @@
           <p>Give each person a rule: <strong>Include</strong>, <strong>Only together</strong> (needs another selected person or an allowed pet), <strong>No rule</strong> or <strong>Keep out</strong>. On Mac you can also require at least two participants in each photo. All allowed pets together count as one. Both apps can start from a date. Rules work on labelled libraries, so check a folder without labels separately. The app applies the rules on your computer and sends only the photos that match. <a href="./#rules">See an example</a>.</p>
           <p>Use <strong>Keep out</strong> to exclude photos tagged with someone, even group shots. Check the preview because missing or incorrect tags can defeat this rule.</p>
           <h3>When no one is tagged</h3>
-          <p>On a Mac connected with a 12-digit code and using Apple Photos, <strong>Also find my family in photos without names</strong> asks the album about small local copies (kept only in memory, never stored, and never downloaded from iCloud) and leaves photos of strangers on your Mac; unsure ones wait in <strong>Perhaps your family</strong>. This search is for Apple Photos on Mac only, up to 10,000 photos a day per computer, and nobody has tried it on a real weak home server yet. You can also choose a photo folder or include unlabelled Takeout pictures with valid metadata (check all subfolders first); unresolved pictures wait privately in Sort imports until an administrator confirms them or the album is sure of every face. Update the server first if the app says this option is unavailable.</p>
+          <p>On Mac, choose a photo folder or include unlabelled Takeout pictures with valid metadata. Check all subfolders first. The server holds unresolved pictures privately until an administrator confirms them or an enabled, verified match qualifies. Update the server first if the app says this option is unavailable.</p>
+          <h3>Find your family in photos without names</h3>
+          <p>In Preview 6, a connected Mac using Apple Photos can ask the album which unlabelled photos show your family. Matching photos are sent while strangers stay on your Mac, and unsure ones wait for your pick. This search works for Apple Photos on Mac only, and has not been tried on a real weak home server yet.</p>
           <h3>A new computer or a changed name</h3>
-          <p>A computer connected with a 12-digit code tells the album up to which day its photos and videos were imported, so a new computer can continue from there. You can also use <strong>Check for changes…</strong> on Mac with administrator access over trusted HTTPS to compare available files with the album by exact content, then review links and name changes separately. An edit, a missing original or a different export can prevent a match.</p>
+          <p>Use <strong>Check for changes…</strong> on Mac with administrator access over trusted HTTPS. Compare available files with the album by exact content, then review links and name changes separately. An edit, a missing original or a different export can prevent a match.</p>
         </div>
       </section>
       <section id="review" aria-labelledby="review-title">
@@ -99,9 +105,14 @@
           <p>For a completion alert, allow notifications and leave the app running or the admin tab open. Browser notifications require HTTPS.</p>
           <h3>Review the exceptions</h3>
           <p>Standard setup installs and tests offline checks for faces, documents, screenshots and private images. Install Tesseract separately to read text. Checks can miss images or flag harmless ones. Review each private photo before selecting it for a group action. Rechecking won’t publish held photos on its own.</p>
-          <p>Pictures without a capture date (such as from WhatsApp or Telegram) wait in Sort imports with a guessed saved day (“Date is a guess”) so they do not land on the wrong day by themselves. Change any wrong day, click <strong>Accept guessed dates</strong> to add ready ones on the page in one step, and use Undo if needed. Old family videos without a capture date also wait with a guessed day for you to check.</p>
+          <h3>Photos with a guessed date</h3>
+          <p>In Preview 6, pictures without a capture date — such as from WhatsApp or Telegram — wait in Sort imports with their saved day filled in as a guess. Fix any wrong day, accept ready photos on the page in one click, or undo the step.</p>
+          <h3>Automatic names</h3>
+          <p>In Preview 6, the album learns from the names already in your library and tests itself on them. Once it knows a family member well, it names them on new photos by itself after your first confirmation. Every such photo stays listed so you can send a mistake back to Sort imports.</p>
+          <h3>Weeks at home and photo shoots</h3>
+          <p>In Preview 6, short everyday events at home can join their week in Homes and trips, with a preview and Undo. You can also mark any event as a separate photo shoot so other days do not mix in.</p>
           <h3>Teach it who’s who</h3>
-          <p>The album learns from the names already in your photo library, tests itself on them, and adds people it knows well by itself on new photos after an administrator confirms the first announcement. <strong>Photos the album added by itself</strong> lists them and lets any wrong one return to Sort imports. Videos keep their own accuracy test and opt-in switch. You can also find a relative who appears often, name the group, run short training rounds for names, similar shots, filters and event covers, join short everyday home events into week groups (with preview and Undo), mark any event as a separate photo shoot, or fix missing dates including just the year.</p>
+          <p>Find a relative who appears often, name the group and correct mistakes. Short training rounds let you review proposed names, similar shots, filters and event covers. You can also fix missing dates, including just the year.</p>
           <a class="textlink" href="./#sorting">Try stacking photos →</a>
         </div>
       </section>
@@ -111,7 +122,7 @@
         </div>
         <div>
           <h3>The whole year or just the two of you</h3>
-          <p>Browse events, photo shoots, home weeks and trips by year, place or person — with old family videos (converted and deinterlaced for browsers and TV) alongside your photos. Reopen a stack for the other takes. Choose a light, dark or Christmas album design. When a friend sends a missing picture, add it from your device and check the capture date.</p>
+          <p>Browse events and trips by year, place or person. Reopen a stack for the other takes. Choose a light, dark or Christmas album design. When a friend sends a missing picture, add it from your device and check the capture date.</p>
           <h3>From the sofa</h3>
           <p>Open your album’s <code>/tv.html</code> on a compatible TV browser. Pick a trip, filter by name or try <strong>Surprise me</strong> as in the demo. Remote support varies. The optional Samsung launcher is a developer preview tested on one Tizen 10 TV.</p>
           <p>The TV shows one frame per stack. Choose a person and it shows a matching frame, even when the usual cover features someone else. Open the stack in the web album to compare all the shots.</p>
