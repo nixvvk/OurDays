@@ -25,8 +25,9 @@ def suggest(admin, photos, members):
             index = sqlite3.connect(people.path.absolute().as_uri()+'?mode=ro', uri=True)
         with closing(index), closing(admin.store.connect()) as db:
             birthdays = admin.store.birthdays()
+            has_sure = bool(index.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sure'").fetchone())
             for ident, date in photos.items():
-                found = one(index, db, 'upload-'+ident, date, order, birthdays)
+                found = one(index, db, 'upload-'+ident, date, order, birthdays, has_sure=has_sure)
                 if found:
                     result[ident] = found
     except (sqlite3.Error, OSError):
@@ -34,7 +35,7 @@ def suggest(admin, photos, members):
     return result
 
 
-def one(index, db, photo, date, order, birthdays):
+def one(index, db, photo, date, order, birthdays, *, has_sure=None):
     # Both load this module themselves.
     if __package__:
         from .forget import matches
@@ -55,20 +56,23 @@ def one(index, db, photo, date, order, birthdays):
     early = set(before_birth(dict(date=date), birthdays))
     names = dict(confirmed=set(), sure=set(), maybe=set())
     left = []
-    has_sure = bool(index.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sure'").fetchone())
-    sure_by_face = dict(index.execute('SELECT face,member FROM sure')) if has_sure else {}
-    for face, x, y, w, h, member, strength in index.execute(
-            """SELECT f.id,f.x,f.y,f.w,f.h,p.member,p.strength FROM face f LEFT JOIN proposal p ON p.face=f.id
-               WHERE f.photo=? ORDER BY f.id""", (photo,)):
+    if has_sure is None:
+        has_sure = bool(index.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sure'").fetchone())
+    query = ("""SELECT f.id,f.x,f.y,f.w,f.h,p.member,p.strength,s.member FROM face f
+                LEFT JOIN proposal p ON p.face=f.id LEFT JOIN sure s ON s.face=f.id
+                WHERE f.photo=? ORDER BY f.id""" if has_sure else
+             """SELECT f.id,f.x,f.y,f.w,f.h,p.member,p.strength,NULL FROM face f
+                LEFT JOIN proposal p ON p.face=f.id WHERE f.photo=? ORDER BY f.id""")
+    for face, x, y, w, h, member, strength, sure_member in index.execute(query, (photo,)):
         action, chosen = choices.get(face, (None, None))
         if action == 'confirm' and chosen in order:
             names['confirmed'].add(chosen)
         elif action in ('dismiss', 'pet') or face in aside:
             continue
-        elif (not action and sure_by_face.get(face) in order and sure_by_face[face] not in early
-              and (face, sure_by_face[face]) not in refused
+        elif (not action and sure_member in order and sure_member not in early
+              and (face, sure_member) not in refused
               and not any(matches(x+w/2, y+h/2, w, h, box) for box in banned)):
-            names['sure'].add(sure_by_face[face])
+            names['sure'].add(sure_member)
         elif (action or member not in order or member in early or (face, member) in refused
                 or any(matches(x+w/2, y+h/2, w, h, box) for box in banned)):
             left.append(None)
