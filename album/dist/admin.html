@@ -27,7 +27,7 @@
  <div class="care-mobile"><a href="#admin-overview">Overview</a><button type="button" aria-controls="care-tools" aria-expanded="false" id="care-menu"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg>All tools</button></div>
  <nav id="care-tools" aria-label="Album tools">
  <a href="#admin-overview" data-area="overview"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg><span>Overview</span></a>
- <a href="#admin-held" data-area="new"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3z M3 13h5l1 3h6l1-3h5 M12 6v5m-2-2 2 2 2-2"/></svg><span>New photos</span></a>
+ <a href="#admin-held" data-area="new"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3z M3 13h5l1 3h6l1-3h5 M12 6v5m-2-2 2 2 2-2"/></svg><span>New photos</span><span id="nav-new-count" class="nav-badge" hidden></span></a>
  <a href="#admin-members" data-area="family"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M15 20v-1a6 5 0 0 0-12 0v1M9 4a3.5 3.5 0 1 0 .1 0zM16 5a3 3 0 0 1 0 6M18 14q4 1 3 6"/></svg><span>Family</span></a>
  <a href="?people=1" data-area="recognition"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>Recognition</span></a>
  <a href="#admin-homes" data-area="events"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Events & trips</span></a>
@@ -80,6 +80,7 @@
  <div id="care-view" hidden>
  <section id="admin-people" hidden>
   <h2>People</h2>
+  <div id="care-scans" class="scan-summary" role="status" hidden></div>
   <p id="people-unavailable" class="muted" hidden><span></span> <a href="#admin-settings">Album settings</a></p>
  <section id="video-people" hidden></section>
  <section id="people-work" hidden aria-label="People to confirm">
@@ -246,13 +247,6 @@
   </div>
   <div id="own-news" class="training-summary" role="status" hidden></div>
   <div id="short-home-offer" class="training-summary" role="status" hidden></div>
-  <div id="care-scans" class="scan-summary" role="status" hidden></div>
-  <details id="photo-counts">
-   <summary>How photos are counted</summary>
-   <div role="status" id="photo-count-status"></div>
-   <dl id="photo-count-list" hidden></dl>
-   <p class="muted">Each visible picture in a stack counts. Published uploads can include hidden photos and photos in removed events.</p>
-  </details>
   <section id="album-processing" class="training-summary" hidden aria-labelledby="processing-title">
    <div role="status"><h3 id="processing-title" class="training-summary-lead"></h3><p id="processing-note" class="muted"></p></div>
    <p id="processing-scope" class="muted" hidden>Files checked in unfinished batches. Each file counts once per stage. Completed batches leave the list.</p>
@@ -260,7 +254,6 @@
    <div class="task-links" id="processing-outcome" hidden></div>
    <button id="processing-notify" type="button" class="text-button" hidden></button>
   </section>
-  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="/">Open album</a><button type="button" class="text-button" id="training-summary-review" hidden></button><button type="button" class="text-button" id="training-summary-retry" hidden>Retry failed jobs</button></div></div>
   <div class="care-list-head" hidden><h3>Waiting for your decision</h3><button class="text-button" type="button" id="care-refresh">Refresh</button></div>
   <div id="care-tasks"></div><template id="care-upload-icon"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 15v4q0 2 2 2h14q2 0 2-2v-4M12 16V3M7 8l5-5 5 5"/></svg></template>
   <div id="care-calm" class="ov-calm" hidden><p>Everything is up to date. Your album is ready to enjoy.</p><a class="ov-open" href="/">Open album</a></div>
@@ -274,6 +267,7 @@
  <section class="admin-settings" id="admin-training" hidden>
   <h2>Training</h2>
   <p class="muted" id="training-lead">Short rounds of up to 10 questions teach the album your family’s rules.</p>
+  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="/">Open album</a><button type="button" class="text-button" id="training-summary-review" hidden></button><button type="button" class="text-button" id="training-summary-retry" hidden>Retry failed jobs</button></div></div>
   <details class="task-help"><summary>Where do I review photos?</summary>
   <ol class="training-guide">
    <li><a href="?people=1" id="guide-people">People</a><span>Confirm a few clear examples to improve suggestions on later imports.</span></li>
@@ -434,6 +428,12 @@
  <p><strong>Sensitive photo screening</strong> · <span id="screen-capability"></span></p>
  <p class="muted">Needs a local screening worker and models. Check private photos yourself before sending.</p>
 </details>
+<details id="photo-counts">
+ <summary>How photos are counted</summary>
+ <div role="status" id="photo-count-status"></div>
+ <dl id="photo-count-list" hidden></dl>
+ <p class="muted">Each visible picture in a stack counts. Published uploads can include hidden photos and photos in removed events.</p>
+</details>
 <section id="care-ready" hidden aria-labelledby="care-ready-heading">
  <div class="care-list-head"><h3 id="care-ready-heading">Is everything ready?</h3></div>
  <ul id="care-ready-list" class="care-ready-list"></ul>
@@ -561,10 +561,11 @@
 </section>
 <section class="admin-settings" id="admin-members"><h2>Family</h2><p class="muted">People and pets in your album, their photo-library names, and the computers that send photos.</p>
 <form id="members-form">
-<div class="fam-toolbar"><button type="button" id="member-add" class="fam-add-btn">+ Add person</button><button type="button" id="pet-add" class="fam-add-btn">+ Add pet</button><button id="members-save" class="fam-save-btn primary" type="submit" hidden>Save changes</button></div>
+<div class="fam-toolbar"><button type="button" id="member-add" class="fam-add-btn">+ Add person</button><button type="button" id="pet-add" class="fam-add-btn">+ Add pet</button></div>
 <p id="members-error" role="alert"></p>
 <div id="care-saved" hidden>Family list saved.<a href="/upload.html">Add photos</a><a href="#admin-overview">Back to overview</a></div>
 <div id="members-list"></div>
+<div id="members-save-bar" class="fam-save-bar" hidden><span class="fam-save-note">Unsaved changes</span><div class="fam-save-btns"><button type="button" id="members-cancel" class="fam-cancel-btn">Cancel</button><button id="members-save" class="fam-save-btn primary" type="submit">Save changes</button></div></div>
 </form>
 <div id="import-people" hidden></div>
 <details class="family-correction" id="family-correction" hidden>
@@ -583,8 +584,7 @@
   <button type="button" class="text-button" id="correction-cancel" hidden>Cancel</button>
  </div>
  <p role="alert" id="correction-error"></p>
-</details>
-<p class="birth-help muted">A birth year is enough to skip face suggestions on earlier photos. Add a full date for more precision. Only administrators can see birthdays.</p></section>
+</details></section>
 <section class="admin-settings" id="admin-backup"><h2>Backup</h2><p class="muted">Choose a private folder on another drive for a daily copy of the album, including hidden photos. Use the folder path on the computer that runs the album.</p>
 <form id="backup-form"><label class="backup-folder">Backup folder<input name="folder" autocomplete="off" maxlength="500" spellcheck="false"></label><p id="backup-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Save folder</button><button type="button" id="backup-run" class="text-button" hidden>Back up now</button></div></form>
 <p id="backup-status" role="status"></p><p id="backup-pending" hidden></p><p id="backup-originals" hidden></p><p id="backup-warning" hidden></p><div id="backup-other-copy" class="ov-other-copy" hidden><p>Backup reminders on the overview are turned off because you keep another copy outside.</p><button type="button" id="backup-other-copy-undo" class="ov-btn">Show backup reminders again</button></div><div id="backup-held" hidden><p></p><button type="button" id="backup-removals" class="text-button">Remove them from the backup too</button></div></section>

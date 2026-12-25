@@ -32,7 +32,7 @@ const AdminFamily=(()=>{
   const clean=(aliases||[]).map(s=>s.trim()).filter(Boolean);
   if(clean.length)lines.push(`<p>Імена у фототеках: <strong>${esc(clean.join(', '))}</strong></p>`);
   if(!isPet&&birthday&&String(birthday).trim()){
-   lines.push(`<p>День народження (необов’язково): <strong>${esc(formatBirthday(birthday))}</strong></p>`);
+   lines.push(`<p>День народження: <strong>${esc(formatBirthday(birthday))}</strong></p>`);
   }
   if(!lines.length)lines.push('<p>Імен із фототек ще не додано.</p>');
   return lines.join('');
@@ -71,8 +71,9 @@ const AdminFamily=(()=>{
  }
 
  function setDirty(dirty){
-  const topBtn=$('#members-save');
-  if(topBtn)topBtn.hidden=!dirty;
+  const bar=$('#members-save-bar');
+  if(bar)bar.hidden=!dirty;
+  $('#admin-members')?.classList?.toggle?.('is-dirty',!!dirty);
  }
 
  function setup(){
@@ -134,7 +135,7 @@ const AdminFamily=(()=>{
   ${names}
   <label class="care-alias">Імена у фототеці, через кому<input name="aliases" maxlength="900" value="${esc(m.aliases.join(', '))}"></label>
   ${isPet?'':`<label class="member-album-field"${group==='family'?' hidden':''}><input type="checkbox" name="album"${m.album===false?'':' checked'}> Показувати в альбомі та на ТБ</label><p class="muted member-album-hint"${group==='family'?' hidden':''}>Вимкнено: альбом і далі розпізнає цю людину, і її можна брати в добірки, але її немає у фільтрі людей альбому і на ТБ.</p>`}
-  ${isPet?'':`<label class="birth-field">Дата народження · необов’язково<input name="birthday" autocomplete="off" placeholder="РРРР або РРРР-ММ-ДД" maxlength="10" pattern="[0-9]{4}(-[0-9]{2}-[0-9]{2})?" value="${esc(m.birthday||'')}"></label>`}
+  ${isPet?'':`<div class="fam-birth-wrap"><label class="birth-field">Дата народження · необов’язково<input name="birthday" autocomplete="off" placeholder="РРРР або РРРР-ММ-ДД" maxlength="10" pattern="[0-9]{4}(-[0-9]{2}-[0-9]{2})?" value="${esc(m.birthday||'')}"></label><p class="birth-help muted">Достатньо вказати рік народження, щоб альбом не пропонував це ім’я на давніших фото. Для більшої точності вкажіть повну дату. Дати народження бачать лише адміністратори.</p></div>`}
   <details><summary>Додаткові параметри</summary>
   <label>Код<input name="id" maxlength="31" value="${esc(m.id)}" ${isNew?'':'readonly'}></label>
   <p>За цим кодом альбом визначає людину під час імпорту. Після збереження код не змінюється.</p></details>

@@ -5,9 +5,11 @@ function adminPage(lang){
  const scripts=['admin-setup','admin-welcome','admin-videos','admin-family','admin'].map(name=>name+(uk?'.uk.js':'.js'));
  const at=scripts.map(name=>html.indexOf(`src="/${name}"`));
  assert.ok(at.every((n,i)=>n>(at[i-1]||0)),'the form scripts are loaded before the admin page script');
+ const qNodes=new Map();
+ const qNode=s=>{if(!qNodes.has(s))qNodes.set(s,{listeners:{},addEventListener(e,fn){(this.listeners[e]??=[]).push(fn)}});return qNodes.get(s)};
  const ctx={window:{addEventListener(){}},location:{hash:'',search:'',pathname:'/',replace(){},assign(){}},URLSearchParams,
   localStorage:{getItem(){return null},setItem(){}},
-  document:{documentElement:{lang},addEventListener(){},querySelector(){return {addEventListener(){}}},querySelectorAll(){return []}},
+  document:{documentElement:{lang},addEventListener(){},querySelector:qNode,querySelectorAll(){return []}},
   fetch:async()=>({ok:true,json:async()=>({configured:false})})};
  vm.createContext(ctx);
  const run=name=>vm.runInContext(fs.readFileSync('dist/'+name,'utf8'),ctx);
@@ -198,7 +200,6 @@ for(const lang of ['en','uk']){
   await vm.runInContext('activeTool="overview";navigation=1;overview(1);',ctx);
   assert.equal(node('#care-action').textContent,uk?'Додати перші фото':'Add your first photos');
   assert.equal(node('#care-go').href,uk?'/upload-uk.html':'/upload.html');
-  assert.equal(node('#care-scans').hidden,true);
   assert.equal(node('#care-scans').innerHTML,'');
   assert.equal(scanCalls,0);
  });
@@ -226,6 +227,14 @@ for(const lang of ['en','uk']){
   const html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');
   assert.ok(html.includes(uk?'src="/admin-overview.uk.js"':'src="/admin-overview.js"'));
   assert.ok(html.includes('href="/admin-overview.css"'));
+  // Overview does not hold training-summary, care-scans, or photo-counts; each lives in its own section.
+  const overviewChunk=html.slice(html.indexOf('id="admin-overview"'),html.indexOf('id="admin-training"'));
+  assert.doesNotMatch(overviewChunk,/id="training-summary"|id="care-scans"|id="photo-counts"/);
+  assert.match(html,/id="admin-training"[\s\S]*id="training-summary"/);
+  assert.match(html,/id="admin-people"[\s\S]*id="care-scans"[\s\S]*id="admin-overview"/);
+  assert.match(html,/id="admin-settings"[\s\S]*id="photo-counts"[\s\S]*id="care-ready"/);
+  // New photos menu badge starts hidden in HTML.
+  assert.match(html,/data-area="new"[\s\S]*id="nav-new-count"[^>]*hidden/);
   const nodes=new Map(),sent=[];
   const makeNode=k=>({textContent:'',innerHTML:'',value:'',href:'',hidden:true,open:false,disabled:false,dataset:{},children:[],
    classList:{add(){},remove(){},toggle(){}},replaceChildren(){this.children=[];this.innerHTML=''},append(x){this.children.push(x)},
@@ -308,6 +317,21 @@ for(const lang of ['en','uk']){
   assert.ok(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,stalled:true,startedAt:new Date().toISOString()}));
   assert.ok(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,last:{ok:true,at:'2020-01-01T00:00:00Z'}}));
   assert.equal(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,last:{ok:true,at:new Date().toISOString()}}),null);
+  // Point 3: New photos menu badge shows waiting count (>0) and hides when 0 or cleared.
+  ov.setNewBadge({held:{copy:2,frame:1,unsure:4,video:1},review:3});
+  assert.equal(node('#nav-new-count').hidden,false);
+  assert.equal(node('#nav-new-count').textContent,'11');
+  ov.setNewBadge({held:{copy:0,frame:0,unsure:0,video:0},review:0});
+  assert.equal(node('#nav-new-count').hidden,true);
+  assert.equal(node('#nav-new-count').textContent,'');
+  // Point 1: #album-processing hides when state==='complete' with no running stages/failures (even if waitingReview/fileErrors > 0).
+  ctx.renderProcessing({state:'complete',stages:[],waitingReview:5,fileErrors:2,failures:[]});
+  assert.equal(node('#album-processing').hidden,true);
+  assert.equal(node('#processing-outcome').hidden,true);
+  ctx.renderProcessing({state:'processing',stages:[{module:'faces',done:2,total:10}],received:10});
+  assert.equal(node('#album-processing').hidden,false);
+  ctx.renderProcessing({state:'complete',stages:[],waitingReview:0,fileErrors:0,failures:[{stage:'faces',code:'timeout',count:1}]});
+  assert.equal(node('#album-processing').hidden,false);
   // Clear unreadable & accept otherCopy -> calm state appears, zero empty boxes!
   node('#care-unreadable').on_click({target:{closest:s=>s==='#unreadable-done-all'?{disabled:false}:null}});
   node('#care-notices').on_click({target:{closest:s=>s==='[data-backup-other-copy]'?{disabled:false}:null}});
@@ -352,10 +376,12 @@ for(const lang of ['en','uk']){
   const html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');
   assert.ok(html.includes('href="/admin-family.css"'));
   assert.ok(html.includes(uk?'src="/admin-family.uk.js"':'src="/admin-family.js"'));
-  // Save changes starts hidden until something changes.
-  assert.match(html,/id="members-save"[^>]*hidden/);
-  // No placeholder note about future sender-only friends.
+  // Fixed bottom Save/Cancel bar starts hidden until something changes.
+  assert.match(html,/id="members-save-bar"[^>]*hidden/);
+  assert.match(html,/id="members-save-bar"[\s\S]*id="members-cancel"[\s\S]*id="members-save"/);
+  // No placeholder note about future sender-only friends, and no bottom-of-page birth-help paragraph.
   assert.doesNotMatch(html,/sender-only|without being searched for in pictures|з’являться тут пізніше/i);
+  assert.doesNotMatch(html,/class="birth-help muted"/);
   const {ctx}=adminPage(lang);
   vm.runInContext(`family={languages:['en','uk'],sourceLanguage:'en',members:[
    {id:'maya',name:{en:'Maya',uk:'Майя'},aliases:['Maya','May'],birthday:'1988-04-12',group:'family',counts:{tagged:40,confirmed:12,found:0,waiting:0}},
@@ -367,19 +393,24 @@ for(const lang of ['en','uk']){
   assert.match(mayaCard,/class="fam-fields" hidden/);
   assert.match(mayaCard,/Maya/);assert.match(mayaCard,/Майя/);
   assert.match(mayaCard,uk?/Імена у фототеках:/:/Names in photo libraries:/);
+  // Point 4: read-only card shows Birthday: without (optional).
+  assert.match(mayaCard,uk?/День народження: <strong>/:/Birthday: <strong>/);
+  assert.doesNotMatch(mayaCard,uk?/День народження \(необов’язково\):/:/Birthday \(optional\):/);
+  // Point 6: birth-year help sentence sits directly under Birthday field inside .fam-fields.
+  assert.match(mayaCard,/name="birthday"[\s\S]*class="birth-help muted"/);
   // Pet cards have Edit button, no birthday, and no computer slot.
   const rexCard=vm.runInContext('memberBlock(family.members[1],false)',ctx);
   assert.match(rexCard,/data-member-edit/);
   assert.doesNotMatch(rexCard,/data-import-slot/);
   assert.doesNotMatch(rexCard,/name="birthday"/);
-  // Inline Edit opens fields and toggles button label; setDirty toggles Save changes.
+  // Inline Edit opens fields and toggles button label; setDirty toggles bottom Save/Cancel bar; Cancel restores saved values.
   const fields={hidden:true},sum={hidden:false};
   const editBtn={textContent:uk?'Редагувати':'Edit',attrs:{'aria-expanded':'false'},getAttribute(k){return this.attrs[k]},setAttribute(k,v){this.attrs[k]=v}};
   const card={dataset:{memberKind:'person'},querySelector:s=>s==='.fam-fields'?fields:s==='.fam-summary'?sum:s==='[data-member-edit]'?editBtn:null,querySelectorAll:()=>[],addEventListener(){}};
   const prevQsa=ctx.document.querySelectorAll,prevQs=ctx.document.querySelector;
-  const topSave={hidden:true};
+  const saveBar={hidden:true},sectionEl={dirty:false,classList:{toggle(cls,on){if(cls==='is-dirty')sectionEl.dirty=!!on}}};
   ctx.document.querySelectorAll=s=>s==='#members-list .member'?[card]:prevQsa(s);
-  ctx.document.querySelector=s=>s==='#members-save'?topSave:prevQs(s);
+  ctx.document.querySelector=s=>s==='#members-save-bar'?saveBar:s==='#admin-members'?sectionEl:prevQs(s);
   ctx.window.AdminFamily.setup();
   assert.equal(fields.hidden,true);assert.equal(sum.hidden,false);
   editBtn.onclick();
@@ -388,8 +419,18 @@ for(const lang of ['en','uk']){
   editBtn.onclick();
   assert.equal(fields.hidden,true);assert.equal(sum.hidden,false);
   assert.equal(editBtn.textContent,uk?'Редагувати':'Edit');
-  ctx.window.AdminFamily.setDirty(false);assert.equal(topSave.hidden,true);
-  ctx.window.AdminFamily.setDirty(true);assert.equal(topSave.hidden,false);
+  ctx.window.AdminFamily.setDirty(false);assert.equal(saveBar.hidden,true);assert.equal(sectionEl.dirty,false);
+  ctx.window.AdminFamily.setDirty(true);assert.equal(saveBar.hidden,false);assert.equal(sectionEl.dirty,true);
+  // Clicking Cancel restores saved member list and hides the bar.
+  const listNode=prevQs('#members-list');
+  const cancelBtn=prevQs('#members-cancel');
+  listNode.innerHTML='unsaved-edit';
+  vm.runInContext('editingFamily=true;',ctx);
+  cancelBtn.listeners?.click?.forEach(fn=>fn());
+  assert.equal(vm.runInContext('editingFamily',ctx),false);
+  assert.equal(saveBar.hidden,true);
+  assert.equal(sectionEl.dirty,false);
+  assert.match(listNode.innerHTML,/Maya/);
  });
  test(lang+' C2 eight-entry menu keeps every old address working and moves Is everything ready? into Settings',()=>{
   const html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');

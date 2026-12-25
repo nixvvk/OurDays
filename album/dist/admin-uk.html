@@ -27,7 +27,7 @@
  <div class="care-mobile"><a href="#admin-overview">Огляд</a><button type="button" aria-controls="care-tools" aria-expanded="false" id="care-menu"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg>Усі інструменти</button></div>
  <nav id="care-tools" aria-label="Інструменти альбому">
  <a href="#admin-overview" data-area="overview"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg><span>Огляд</span></a>
- <a href="#admin-held" data-area="new"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3z M3 13h5l1 3h6l1-3h5 M12 6v5m-2-2 2 2 2-2"/></svg><span>Нові фото</span></a>
+ <a href="#admin-held" data-area="new"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3z M3 13h5l1 3h6l1-3h5 M12 6v5m-2-2 2 2 2-2"/></svg><span>Нові фото</span><span id="nav-new-count" class="nav-badge" hidden></span></a>
  <a href="#admin-members" data-area="family"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M15 20v-1a6 5 0 0 0-12 0v1M9 4a3.5 3.5 0 1 0 .1 0zM16 5a3 3 0 0 1 0 6M18 14q4 1 3 6"/></svg><span>Родина</span></a>
  <a href="?people=1" data-area="recognition"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>Розпізнавання</span></a>
  <a href="#admin-homes" data-area="events"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Події та поїздки</span></a>
@@ -80,6 +80,7 @@
  <div id="care-view" hidden>
  <section id="admin-people" hidden>
   <h2>Люди</h2>
+  <div id="care-scans" class="scan-summary" role="status" hidden></div>
   <p id="people-unavailable" class="muted" hidden><span></span> <a href="#admin-settings">Налаштування альбому</a></p>
  <section id="video-people" hidden></section>
  <section id="people-work" hidden aria-label="Підтвердження людей">
@@ -246,13 +247,6 @@
   </div>
   <div id="own-news" class="training-summary" role="status" hidden></div>
   <div id="short-home-offer" class="training-summary" role="status" hidden></div>
-  <div id="care-scans" class="scan-summary" role="status" hidden></div>
-  <details id="photo-counts">
-   <summary>Як підраховано фото</summary>
-   <div role="status" id="photo-count-status"></div>
-   <dl id="photo-count-list" hidden></dl>
-   <p class="muted">Кожен видимий знімок у серії враховано. Серед опублікованих завантажень можуть бути приховані фото та фото з видалених подій.</p>
-  </details>
   <section id="album-processing" class="training-summary" hidden aria-labelledby="processing-title">
    <div role="status"><h3 id="processing-title" class="training-summary-lead"></h3><p id="processing-note" class="muted"></p></div>
    <p id="processing-scope" class="muted" hidden>Перевірено файли в незавершених пакетах. На кожному етапі файл враховується лише раз. Готові пакети зникають зі списку.</p>
@@ -260,7 +254,6 @@
    <div class="task-links" id="processing-outcome" hidden></div>
    <button id="processing-notify" type="button" class="text-button" hidden></button>
   </section>
-  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="/uk.html">Відкрити альбом</a><button type="button" class="text-button" id="training-summary-review" hidden></button><button type="button" class="text-button" id="training-summary-retry" hidden>Повторити невдалі завдання</button></div></div>
   <div class="care-list-head" hidden><h3>Чекає на ваше рішення</h3><button class="text-button" type="button" id="care-refresh">Оновити</button></div>
   <div id="care-tasks"></div><template id="care-upload-icon"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 15v4q0 2 2 2h14q2 0 2-2v-4M12 16V3M7 8l5-5 5 5"/></svg></template>
   <div id="care-calm" class="ov-calm" hidden><p>Усе в порядку. Альбом готовий до перегляду.</p><a class="ov-open" href="/uk.html">Відкрити альбом</a></div>
@@ -274,6 +267,7 @@
  <section class="admin-settings" id="admin-training" hidden>
   <h2>Навчання</h2>
   <p class="muted" id="training-lead">Короткі раунди до 10 запитань навчають альбом правил вашої родини.</p>
+  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="/uk.html">Відкрити альбом</a><button type="button" class="text-button" id="training-summary-review" hidden></button><button type="button" class="text-button" id="training-summary-retry" hidden>Повторити невдалі завдання</button></div></div>
   <details class="task-help"><summary>Де переглядати фото?</summary>
   <ol class="training-guide">
    <li><a href="?people=1" id="guide-people">Люди</a><span>Підтвердьте кілька чітких прикладів для кращих пропозицій під час наступних імпортів.</span></li>
@@ -434,6 +428,12 @@
  <p><strong>Перевірка приватних знімків</strong> · <span id="screen-capability"></span></p>
  <p class="muted">Потрібні локальний модуль перевірки й моделі. Перед надсиланням перевірте фото на приватний вміст самостійно.</p>
 </details>
+<details id="photo-counts">
+ <summary>Як підраховано фото</summary>
+ <div role="status" id="photo-count-status"></div>
+ <dl id="photo-count-list" hidden></dl>
+ <p class="muted">Кожен видимий знімок у серії враховано. Серед опублікованих завантажень можуть бути приховані фото та фото з видалених подій.</p>
+</details>
 <section id="care-ready" hidden aria-labelledby="care-ready-heading">
  <div class="care-list-head"><h3 id="care-ready-heading">Чи все готово?</h3></div>
  <ul id="care-ready-list" class="care-ready-list"></ul>
@@ -561,10 +561,11 @@
 </section>
 <section class="admin-settings" id="admin-members"><h2>Родина</h2><p class="muted">Люди й улюбленці в альбомі, їхні імена у фототеках та комп’ютери, що надсилають фото.</p>
 <form id="members-form">
-<div class="fam-toolbar"><button type="button" id="member-add" class="fam-add-btn">+ Додати людину</button><button type="button" id="pet-add" class="fam-add-btn">+ Додати улюбленця</button><button id="members-save" class="fam-save-btn primary" type="submit" hidden>Зберегти зміни</button></div>
+<div class="fam-toolbar"><button type="button" id="member-add" class="fam-add-btn">+ Додати людину</button><button type="button" id="pet-add" class="fam-add-btn">+ Додати улюбленця</button></div>
 <p id="members-error" role="alert"></p>
 <div id="care-saved" hidden>Список родини збережено.<a href="/upload-uk.html">Додати фото</a><a href="#admin-overview">До огляду</a></div>
 <div id="members-list"></div>
+<div id="members-save-bar" class="fam-save-bar" hidden><span class="fam-save-note">Є незбережені зміни</span><div class="fam-save-btns"><button type="button" id="members-cancel" class="fam-cancel-btn">Скасувати</button><button id="members-save" class="fam-save-btn primary" type="submit">Зберегти зміни</button></div></div>
 </form>
 <div id="import-people" hidden></div>
 <details class="family-correction" id="family-correction" hidden>
@@ -583,8 +584,7 @@
   <button type="button" class="text-button" id="correction-cancel" hidden>Скасувати</button>
  </div>
  <p role="alert" id="correction-error"></p>
-</details>
-<p class="birth-help muted">Достатньо вказати рік народження, щоб альбом не пропонував це ім’я на давніших фото. Для більшої точності вкажіть повну дату. Дати народження бачать лише адміністратори.</p></section>
+</details></section>
 <section class="admin-settings" id="admin-backup"><h2>Резервна копія</h2><p class="muted">Виберіть приватну папку на іншому диску для щоденної копії альбому разом із прихованими фото. Вкажіть шлях до папки на комп’ютері, де працює альбом.</p>
 <form id="backup-form"><label class="backup-folder">Папка для резервних копій<input name="folder" autocomplete="off" maxlength="500" spellcheck="false"></label><p id="backup-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Зберегти теку</button><button type="button" id="backup-run" class="text-button" hidden>Зробити копію зараз</button></div></form>
 <p id="backup-status" role="status"></p><p id="backup-pending" hidden></p><p id="backup-originals" hidden></p><p id="backup-warning" hidden></p><div id="backup-other-copy" class="ov-other-copy" hidden><p>Нагадування про резервну копію на сторінці огляду вимкнено, бо ви зберігаєте іншу копію окремо.</p><button type="button" id="backup-other-copy-undo" class="ov-btn">Знову показувати нагадування</button></div><div id="backup-held" hidden><p></p><button type="button" id="backup-removals" class="text-button">Вилучити їх і з резервної копії</button></div></section>

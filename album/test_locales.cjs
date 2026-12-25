@@ -1012,13 +1012,10 @@ for(const lang of ['en','uk']){
   ctx.renderProcessing(album);
   await node('#processing-notify').onclick();
   for(let i=0;i<2;i++)ctx.renderProcessing({...album,state:'complete'});
-  ctx.renderProcessing({...album,state:'complete',fileErrors:2,waitingReview:4});
+  ctx.renderProcessing({...album,state:'complete',stages:[],fileErrors:2,waitingReview:4});
+  assert.ok(node('#album-processing').hidden&&node('#processing-outcome').hidden);
   assert.equal(node('#processing-stages').innerHTML,'');
   assert.equal(node('#processing-scope').hidden,true);
-  assert.match(node('#processing-outcome').innerHTML,/#admin-held[^<]*4/);
-  assert.match(node('#processing-outcome').innerHTML,/#admin-overview[^<]*2/);
-  ctx.renderProcessing({...album,state:'complete',stages:[],waitingReview:0,fileErrors:0});
-  assert.equal(node('#processing-outcome').hidden,true);
   assert.equal(notices.length,1);
   assert.match(notices[0],lang==='uk'?/Обробку альбому завершено/:/Album processing complete/);
   ctx.renderProcessing(null);

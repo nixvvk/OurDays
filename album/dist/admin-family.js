@@ -32,7 +32,7 @@ const AdminFamily=(()=>{
   const clean=(aliases||[]).map(s=>s.trim()).filter(Boolean);
   if(clean.length)lines.push(`<p>Names in photo libraries: <strong>${esc(clean.join(', '))}</strong></p>`);
   if(!isPet&&birthday&&String(birthday).trim()){
-   lines.push(`<p>Birthday (optional): <strong>${esc(formatBirthday(birthday))}</strong></p>`);
+   lines.push(`<p>Birthday: <strong>${esc(formatBirthday(birthday))}</strong></p>`);
   }
   if(!lines.length)lines.push('<p>No photo-library names added yet.</p>');
   return lines.join('');
@@ -71,8 +71,9 @@ const AdminFamily=(()=>{
  }
 
  function setDirty(dirty){
-  const topBtn=$('#members-save');
-  if(topBtn)topBtn.hidden=!dirty;
+  const bar=$('#members-save-bar');
+  if(bar)bar.hidden=!dirty;
+  $('#admin-members')?.classList?.toggle?.('is-dirty',!!dirty);
  }
 
  function setup(){
@@ -134,7 +135,7 @@ const AdminFamily=(()=>{
   ${names}
   <label class="care-alias">Names in the photo library, separated by commas<input name="aliases" maxlength="900" value="${esc(m.aliases.join(', '))}"></label>
   ${isPet?'':`<label class="member-album-field"${group==='family'?' hidden':''}><input type="checkbox" name="album"${m.album===false?'':' checked'}> Show in the album and on TV</label><p class="muted member-album-hint"${group==='family'?' hidden':''}>Off: the album still recognises this person and you can use them in highlights, but they are not in the album’s people filter or on TV.</p>`}
-  ${isPet?'':`<label class="birth-field">Birthday · optional<input name="birthday" autocomplete="off" placeholder="YYYY or YYYY-MM-DD" maxlength="10" pattern="[0-9]{4}(-[0-9]{2}-[0-9]{2})?" value="${esc(m.birthday||'')}"></label>`}
+  ${isPet?'':`<div class="fam-birth-wrap"><label class="birth-field">Birthday · optional<input name="birthday" autocomplete="off" placeholder="YYYY or YYYY-MM-DD" maxlength="10" pattern="[0-9]{4}(-[0-9]{2}-[0-9]{2})?" value="${esc(m.birthday||'')}"></label><p class="birth-help muted">A birth year is enough to skip face suggestions on earlier photos. Add a full date for more precision. Only administrators can see birthdays.</p></div>`}
   <details><summary>Advanced options</summary>
   <label>Person’s code<input name="id" maxlength="31" value="${esc(m.id)}" ${isNew?'':'readonly'}></label>
   <p>This code links imports to the right person. It stays the same after saving.</p></details>

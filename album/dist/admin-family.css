@@ -3,6 +3,13 @@
 #admin-members .fam-toolbar button[hidden]{display:none}
 #admin-members .fam-add-btn{display:inline-flex;align-items:center;justify-content:center;padding:9px 15px;min-height:42px;border-radius:10px;border:1px solid var(--line-add);background:var(--surface);font-size:14px;font-weight:600;color:var(--green);cursor:pointer;text-decoration:none}
 #admin-members .fam-add-btn:hover{background:var(--surface-hover-pale)}
+#admin-members.is-dirty{padding-bottom:88px}
+#admin-members .fam-save-bar{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px clamp(16px,4vw,32px);background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -4px 20px var(--shadow-bar)}
+#admin-members .fam-save-bar[hidden]{display:none}
+#admin-members .fam-save-note{font-size:14px;font-weight:600;color:var(--ink)}
+#admin-members .fam-save-btns{display:flex;align-items:center;gap:10px;margin-left:auto}
+#admin-members .fam-cancel-btn{display:inline-flex;align-items:center;justify-content:center;width:auto;flex:0 0 auto;padding:9px 16px;min-height:42px;border-radius:10px;border:1px solid var(--line-add);background:var(--surface);color:var(--green);font-size:14px;font-weight:600;cursor:pointer}
+#admin-members .fam-cancel-btn:hover{background:var(--surface-hover-pale)}
 #admin-members .fam-save-btn{display:inline-flex;align-items:center;justify-content:center;width:auto;flex:0 0 auto;padding:9px 18px;min-height:42px;border-radius:10px;border:1px solid var(--green);background:var(--green);color:var(--ink-on-dark);font-size:14px;font-weight:600;cursor:pointer}
 #admin-members .fam-save-btn:hover{background:var(--green-hover)}
 #members-list .member-group[hidden]{display:none}
@@ -26,7 +33,10 @@
 .fam-summary strong{color:var(--ink);font-weight:500}
 .fam-fields{margin-top:14px;padding-top:14px;border-top:1px solid var(--line-task);display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px 16px;align-items:end}
 .fam-fields[hidden]{display:none}
-.fam-fields>.member-top-row,.fam-fields>.care-alias,.fam-fields>details,.fam-fields>.member-use,.fam-fields>.member-album-field,.fam-fields>.member-album-hint{grid-column:1/-1}
+.fam-fields>.member-top-row,.fam-fields>.care-alias,.fam-fields>.fam-birth-wrap,.fam-fields>details,.fam-fields>.member-use,.fam-fields>.member-album-field,.fam-fields>.member-album-hint{grid-column:1/-1}
+.fam-birth-wrap{display:grid;gap:6px}
+.fam-birth-wrap .birth-field{max-width:260px}
+#admin-members .fam-birth-wrap .birth-help{margin:0;padding:0;border-radius:0;background:none;font-size:13px;line-height:1.45;color:var(--muted)}
 .fam-computers{padding-left:22px;border-left:1px solid var(--line-task);display:grid;gap:10px;min-width:0}
 .fam-computers[hidden]{display:none}
 .fam-comp-title{font-size:11.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0}
@@ -50,4 +60,7 @@
  .fam-card-grid.has-computers{grid-template-columns:minmax(0,1fr);gap:16px}
  .fam-computers{padding-left:0;padding-top:14px;border-left:0;border-top:1px solid var(--line-task)}
  #members-list .member.fam-card{padding:16px}
+ #admin-members .fam-save-bar{padding:10px 14px;gap:8px}
+ #admin-members .fam-save-note{font-size:13.5px}
+ #admin-members .fam-cancel-btn,#admin-members .fam-save-btn{padding:8px 14px;min-height:40px;font-size:13.5px}
 }

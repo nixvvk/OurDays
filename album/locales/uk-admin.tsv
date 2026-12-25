@@ -13,7 +13,6 @@ Estimated time left (min)	Орієнтовно залишилося (хв)
 Estimating time as each stage runs…	Оцінюємо час під час роботи кожного етапу…
 Files checked in unfinished batches. Each file counts once per stage. Completed batches leave the list.	Перевірено файли в незавершених пакетах. На кожному етапі файл враховується лише раз. Готові пакети зникають зі списку.
 Nothing is waiting in Sort imports.	Нічого не чекає на розбір імпорту.
-Sort imports ·	Розібрати імпорт ·
 Files with errors across all imports ·	Файлів із помилками за всі імпорти ·
 Checking for documents and screenshots	Перевіряємо, чи є документи та знімки екрана
 Checking photo privacy	Перевіряємо приватність фото
@@ -716,7 +715,7 @@ People and pets in your album, their photo-library names, and the computers that
 + Add pet	+ Додати улюбленця
 Edit	Редагувати
 Names in photo libraries:	Імена у фототеках:
-Birthday (optional):	День народження (необов’язково):
+Birthday:	День народження:
 No photo-library names added yet.	Імен із фототек ще не додано.
 Make a code for a computer	Створити код для комп’ютера
 Choose a private folder on another drive for a daily copy of the album, including hidden photos. Use the folder path on the computer that runs the album.	Виберіть приватну папку на іншому диску для щоденної копії альбому разом із прихованими фото. Вкажіть шлях до папки на комп’ютері, де працює альбом.
@@ -1300,6 +1299,7 @@ Use Browse by year to turn photos manually. The automatic check needs the local 
 Save changes	Зберегти зміни
 Suggested preview	Запропонований вигляд
 Save your current changes before editing more photos.	Збережіть поточні зміни, перш ніж редагувати інші фото.
+Unsaved changes	Є незбережені зміни
 Unsaved changes ·	Незбережені зміни ·
 Not saved yet	Ще не збережено
 Discard unsaved rotations?	Відкинути незбережені повороти?

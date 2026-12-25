@@ -48,7 +48,7 @@ function showLogin(message=''){
  navigation++;activeTool='';familyChecked=false;clearTurns();summaryLibrary=null;summaryPrivacy=null;summaryData=null;
  tabRequest?.abort();tabRequest=null;
  heldRequest?.abort();
- family=null;correctionUndo=null;editingFamily=false;
+ family=null;correctionUndo=null;editingFamily=false;window.AdminFamily?.setDirty?.(false);
  const correction=$('#family-correction');
  if(correction){
   correction.hidden=true;correction.open=false;
@@ -108,7 +108,9 @@ function askAdmin(tool,title,action,text,{danger=false,preview='',password=false
  const image=$('#confirm-image'),error=$('#confirm-error');
  dialog.dataset.tool=tool;
  dialog.classList.toggle('destructive',danger);
- dialog.querySelector('.care-symbol').replaceChildren(section.querySelector('svg').cloneNode(true));
+ const icon=section?.querySelector('svg')||$(`#care-tools a[data-area="${toolArea[tool]||''}"] svg`);
+ if(icon)dialog.querySelector('.care-symbol').replaceChildren(icon.cloneNode(true));
+ else dialog.querySelector('.care-symbol').replaceChildren();
  $('#confirm-section').textContent=(section.querySelector('span')||section).textContent.trim();
  $('#confirm-title').textContent=title;
  $('#confirm-text').textContent=text;
@@ -381,18 +383,12 @@ function renderProcessing(p){
  const settled=lastProcessing&&lastProcessing!=='complete'&&p.state==='complete';
  lastProcessing=p.state;
  const stageList=Array.isArray(p.stages)?p.stages:[];
- box.hidden=p.state==='complete'&&!p.waitingReview&&!p.fileErrors&&!stageList.length&&!failures.length;
+ box.hidden=p.state==='complete'&&!stageList.length&&!failures.length;
  $('#processing-title').textContent=processingText(p);
  $('#processing-note').textContent=processingNote(p);
  const outcome=$('#processing-outcome');
- const links=[];
- if(p.waitingReview>0)links.push(`<a href="#admin-held">Розібрати імпорт · ${Number(p.waitingReview).toLocaleString(Locale.locale)}</a>`);
- if(p.fileErrors>0)links.push(`<a href="#admin-overview">Файли, які не вдалося прочитати · ${Number(p.fileErrors).toLocaleString(Locale.locale)}</a>`);
- outcome.hidden=!links.length;
- if(outcome.innerHTML!==links.join(''))outcome.innerHTML=links.join('');
- outcome.onclick=ev=>{
-  if(ev.target.closest('a')?.getAttribute('href')==='#admin-held'){heldKind='all';heldOffset=0;heldSelected.clear()}
- };
+ outcome.replaceChildren();
+ outcome.hidden=true;
  const stages=$('#processing-stages');
  const labels={video:'Готуємо й перевіряємо відео',documents:'Перевіряємо, чи є документи та знімки екрана',nudity:'Перевіряємо приватність фото',privacy:'Перевіряємо приватність фото',faces:'Шукаємо обличчя',series:'Порівнюємо схожі фото',covers:'Перевіряємо фото для обкладинок подій'};
  const stageHtml=(p.state==='complete'?[]:stageList).map(s=>{
@@ -404,7 +400,7 @@ function renderProcessing(p){
  const html=stageHtml+failureHtml;
  if(stages.innerHTML!==html)stages.innerHTML=html;
  $('#processing-scope').hidden=!stageHtml;
- if(failures.length&&activeTool==='overview'&&summaryData&&((summaryData.jobs?.failedJobs??summaryData.jobs?.failed)>0)&&!Array.isArray(summaryData.jobs?.failures)){
+ if(failures.length&&activeTool==='training'&&summaryData&&((summaryData.jobs?.failedJobs??summaryData.jobs?.failed)>0)&&!Array.isArray(summaryData.jobs?.failures)){
   drawTrainingSummary(summaryData);
  }
  if(settled&&activeTool==='overview'){
@@ -1880,6 +1876,7 @@ async function loadReview(){
  const version=navigation;
  await refreshScan(undefined,true);
  if(version===navigation)await loadReviewList(version);
+ if(version===navigation)window.AdminOverview?.refreshNewBadge?.();
 }
 $('#exposure-form').onsubmit=async ev=>{
  ev.preventDefault();
@@ -2124,6 +2121,7 @@ async function loadHeld(){
  if(held.unsure?.length)updateHeld();
  await OwnAdds.load().catch(err=>toast(err.message));
  await HeldVideos.load().catch(err=>toast(err.message));
+ if(version===navigation)window.AdminOverview?.refreshNewBadge?.();
 }
 async function heldRun(fn){
  const panel=$('#admin-held');if(panel.inert)return;
@@ -2685,6 +2683,7 @@ async function openPeople(version){
  const unavailable=$('#people-unavailable');
  unavailable.hidden=true;
  seatPeople(true);
+ overviewScans(version);
  if(indexReadyForReview){
   const initial=request==='discover'?'people':['checks','guided'].includes(request)?request:'start';
   await loadPeople(saved?.view||initial,saved?.person||'',saved?.offset||0);
@@ -3891,6 +3890,10 @@ function addMemberRow(kind){
 }
 $('#member-add').onclick=()=>addMemberRow('person');
 $('#pet-add')?.addEventListener('click',()=>addMemberRow('pet'));
+$('#members-cancel')?.addEventListener('click',()=>{
+ editingFamily=false;window.AdminFamily?.setDirty?.(false);
+ if(family)renderMembers();
+});
 $('#members-list').addEventListener('input',ev=>{
  if(ev.target.name==='id')ev.target.dataset.custom='1';
  if(ev.target.hasAttribute('data-main-name'))fillCodes();
@@ -5968,7 +5971,7 @@ async function overviewScans(version){
  const states=await Promise.all(['people','pets'].map(async kind=>{
   try{return (await api(resultPath+'?kind='+kind,undefined,tabSignal())).scan}catch{return null}
  }));
- if(version!==navigation||activeTool!=='overview'||request!==overviewScanRequest)return;
+ if(version!==navigation||activeTool!=='people'||request!==overviewScanRequest)return;
  box.innerHTML=states.map((s,i)=>s&&['running','queued','paused','failed'].includes(s.state)?
   `<a href="${i?'#admin-pets':'?people=results'}">${i?'Тварини':'Люди'} · ${scanSummary(s)}</a>`:'').join('');
  box.hidden=!box.innerHTML;
@@ -5980,18 +5983,15 @@ async function overview(version){
  if(window.AdminOverview)return AdminOverview.load(version,{
   signal,seriesPath:albumSeriesPath,current:()=>version===navigation,
   drawEmpty:(l,i,g,c)=>drawOverview(l,i,g,c),
-  onLibrary:l=>{showAlbumTotals(l);if(l?.totalPhotos===0){clearTimeout(overviewScanTimer);overviewScanRequest++;const b=$('#care-scans');if(b){b.innerHTML='';b.hidden=true}}else overviewScans(version)},
+  onLibrary:l=>showAlbumTotals(l),
   onInbox:i=>{summaryPrivacy=i?.review??null;if(typeof ShortHome!=='undefined'&&i)ShortHome.offer(i)},
-  onTraining:async raw=>{const tr=await attachProcessingFailures(raw,version,signal);if(version===navigation)drawTrainingSummary(tr);return tr},
   onDone:(l,i,g,c)=>{if(g?.progress?.busy||c?.running)refreshTimer=setTimeout(()=>overview(version),5000)}
  });
  const optional=async path=>{try{return await api(path,undefined,signal)}catch{return null}};
- const [album,inbox,groups,copy,ready,rawTraining]=await Promise.all([optional('/api/library'),optional('/api/admin/inbox'),optional(albumSeriesPath),optional('/api/admin/backup'),optional('/api/admin/ready'),optional('/api/admin/training')]);
+ const [album,inbox,groups,copy,ready]=await Promise.all([optional('/api/library'),optional('/api/admin/inbox'),optional(albumSeriesPath),optional('/api/admin/backup'),optional('/api/admin/ready')]);
  if(version!==navigation)return;
  const library=Number.isInteger(album?.totalPhotos)&&Number.isInteger(album?.totalEvents)?album:null;
- if(library?.totalPhotos===0){clearTimeout(overviewScanTimer);overviewScanRequest++;const b=$('#care-scans');if(b){b.innerHTML='';b.hidden=true}}else overviewScans(version);
  drawOverview(library,[inbox?.review,inbox?.held?.copy,inbox?.held?.frame,inbox?.held?.unsure].every(Number.isInteger)?inbox:null,groups?.available===false||(groups?.available===true&&Number.isInteger(groups.open))?groups:null,typeof copy?.running==='boolean'?copy:null);
- drawTrainingSummary(rawTraining?await attachProcessingFailures(rawTraining,version,signal):null);
  drawReady(ready);
 }
 let coverPollTimer=0,coverState=null,coverOpen=0,coverMode='legacy',coverTrainingMod=null,coverTrainingRound=null,coverTrainingBusy=false,coverTrainingPaused=false;
@@ -6454,7 +6454,7 @@ async function leaveHighlight(){
 async function leaveProfiles(){
  if(activeTool!=='members'||!editingFamily)return true;
  const discard=await askAdmin('members','Відкинути незбережені зміни профілів?','Відкинути зміни','Натисніть «Скасувати», щоб залишитися тут і зберегти список родини.',{danger:true});
- if(discard)editingFamily=false;
+ if(discard){editingFamily=false;window.AdminFamily?.setDirty?.(false)}
  return !!discard;
 }
 // A history traversal may dispatch both popstate and hashchange while the
@@ -6615,6 +6615,7 @@ async function load(){
  $('#admin-status').textContent='';
  if(await Welcome.open())return;
  await openTool();
+ if(activeTool!=='overview')window.AdminOverview?.refreshNewBadge?.();
 }
 // "Stacks of similar photos": the album shows one photo of a stack. A click on another photo shows that one instead.
 let stacks=null;

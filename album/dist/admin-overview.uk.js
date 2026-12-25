@@ -5,18 +5,41 @@ const AdminOverview=(()=>{
  const OLD_BACKUP_MS=7*86400*1000;
  const CHECK_FAILED='Не вдалося перевірити. Оновіть сторінку, щоб спробувати ще раз.';
  let opened=false;
- let state={library:null,inbox:null,unreadable:null,backup:null,ready:null,training:null,loaded:{},failed:{},version:0};
+ let state={library:null,inbox:null,unreadable:null,backup:null,ready:null,loaded:{},failed:{},version:0};
+
+ function setNewBadge(inbox){
+  const badge=$('#nav-new-count');
+  if(!badge)return;
+  const waiting=inbox?.held;
+  const uploads=waiting?(waiting.copy||0)+(waiting.frame||0)+(waiting.unsure||0)+(waiting.video||0):0;
+  const count=uploads+(inbox?.review||0);
+  if(count>0){
+   badge.textContent=count.toLocaleString(Locale.locale);
+   badge.hidden=false;
+  }else{
+   badge.textContent='';
+   badge.hidden=true;
+  }
+ }
+
+ async function refreshNewBadge(){
+  try{
+   const raw=await api('/api/admin/inbox');
+   if([raw?.review,raw?.held?.copy,raw?.held?.frame,raw?.held?.unsure].every(Number.isInteger))setNewBadge(raw);
+  }catch{}
+ }
 
  function clear(){
   opened=false;
-  state={library:null,inbox:null,unreadable:null,backup:null,ready:null,training:null,loaded:{},failed:{},version:0};
+  state={library:null,inbox:null,unreadable:null,backup:null,ready:null,loaded:{},failed:{},version:0};
+  setNewBadge(null);
  }
 
  function reset(version){
   state.version=version;
   if(!opened){
    opened=true;
-   state={library:null,inbox:null,unreadable:null,backup:null,ready:null,training:null,loaded:{},failed:{},version};
+   state={library:null,inbox:null,unreadable:null,backup:null,ready:null,loaded:{},failed:{},version};
    const totals=$('#care-totals');
    if(totals&&!totals.textContent)totals.textContent='Перевіряємо…';
    const un=$('#care-unreadable');if(un)un.hidden=true;
@@ -187,7 +210,6 @@ const AdminOverview=(()=>{
    state.unreadable=await api('/api/admin/unreadable/done',payload);
    state.loaded.unreadable=true;state.failed.unreadable=false;
    drawUnreadable();
-   if(state.training?.jobs){state.training.jobs.fileErrors=state.unreadable.total;if(typeof drawTrainingSummary==='function')drawTrainingSummary(state.training)}
    if(typeof loadImports==='function')loadImports();
   }catch(err){
    if(button)button.disabled=false;
@@ -244,6 +266,7 @@ const AdminOverview=(()=>{
   }else{
    state[part]=value;state.loaded[part]=true;state.failed[part]=false;
   }
+  if(part==='inbox')setNewBadge(value);
   if(part==='library'||part==='inbox')drawDecisions();
   if(part==='unreadable')drawUnreadable();
   if(part==='backup'||part==='ready')drawNotices();
@@ -271,15 +294,10 @@ const AdminOverview=(()=>{
   const pSer=optional(hooks.seriesPath).then(g=>{if(!hooks.current())return;groups=g?.available===false||(g?.available===true&&Number.isInteger(g.open))?g:null;redraw()});
   const pBk=optional('/api/admin/backup').then(c=>{if(!hooks.current())return;copy=typeof c?.running==='boolean'?c:null;update('backup',copy,version);redraw()});
   const pRd=optional('/api/admin/ready').then(r=>{if(hooks.current())update('ready',r&&Array.isArray(r.points)?r:null,version)});
-  const pTr=optional('/api/admin/training').then(async raw=>{
-   if(!hooks.current())return;
-   const tr=raw?await hooks.onTraining(raw):null;
-   if(hooks.current())update('training',tr,version);
-  });
-  await Promise.all([pLib,pInbox,pUn,pSer,pBk,pRd,pTr]);
+  await Promise.all([pLib,pInbox,pUn,pSer,pBk,pRd]);
   if(hooks.current())hooks.onDone(library,inbox,groups,copy);
  }
 
- return {clear,reset,bind,update,load,decisions,backupProblem,secureProblem,drawBackupOtherCopy,formatDay};
+ return {clear,reset,bind,update,load,decisions,backupProblem,secureProblem,drawBackupOtherCopy,formatDay,setNewBadge,refreshNewBadge};
 })();
 window.AdminOverview=AdminOverview;
