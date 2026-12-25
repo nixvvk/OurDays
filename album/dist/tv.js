@@ -427,7 +427,7 @@
    const line=[yr&&title.includes(yr)?'':dateRange(e.start,e.end,LOCALE,e.datePrecision),place].filter(Boolean).join(' · ');
    const badge=cardBadge(e);
    const badgeTitle=e.stacked>0?` title="${e.photos.length} ${t('shown','показано')}, ${e.stacked} ${t('in stacks','у стосах')}"`:'';
-   const trip=e.kind==='trip'?'<span class="trip-badge">'+t('Trip','Поїздка')+'</span>':'';
+   const trip=e.separate?'<span class="trip-badge">'+t('Photo shoot','Фотосесія')+'</span>':e.kind==='trip'?'<span class="trip-badge">'+t('Trip','Поїздка')+'</span>':'';
    return `<button class="event" data-event="${i}"><img loading="lazy" decoding="async" src="${esc(c.preview||c.thumb||c.src)}" alt="">${trip}<span class="count"${badgeTitle}>${esc(badge)}</span><span class="meta"><h2>${esc(title)}</h2><p>${esc(line)}</p></span></button>`;
   }).join('');
   fitCovers(list);

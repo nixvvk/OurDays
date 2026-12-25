@@ -794,7 +794,7 @@ function indexEvents(events){
   if(!count)continue;
   const title=Locale.eventTitle(event)||'Без назви';
   const date=fmtPhotoDate(event)+(event.end&&event.end!==event.start&&event.datePrecision!=='year'?' – '+fmt(event.end):'');
-  rows.push({id:event.id,title,kind:event.shortTrip?'Коротка подорож':event.kind==='trip'?'Поїздка':'Подія',
+  rows.push({id:event.id,title,kind:event.separate?'Фотосесія':event.shortTrip?'Коротка подорож':event.kind==='trip'?'Поїздка':'Подія',
    count,start:event.start||'',date,subtitle:titleHasDates(title,event,date)?'':date});
  }
  return rows.sort((a,b)=>b.start.localeCompare(a.start));
