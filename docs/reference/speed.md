@@ -210,7 +210,7 @@ Measured on 25 December 2026 against the code at `096af35d` (`POST /api/import/l
 
 - **New photos arrive mid-request:** when `uploads.videos.photos_wait()` became true 0.20 s into a `POST /api/import/look`, the album killed the child process, returned `503` (`code: "busy"`, `Retry-After: 10`) in **0.28–0.31 s** in Linux (0.63 s on slower cores), refunded all 8 copies to the daily limit, and answered the next request normally (`200`).
 - **Client disconnects mid-request:** when the client closed its socket 0.20 s into a request, the in-flight 8-copy child finished and freed `Looks.turn` (~1.1 s in Linux, ~2.9 s on slower cores), after which the next request succeeded (`200`). Because the Mac app appends each answered batch to its local look list immediately (`FamilyLook`), stopping at any time resumes on the next import without re-asking answered photos.
-- **Note on idle video checks:** in an album with no videos, `video_people.read_next` runs every second and takes `uploads.model_slot` briefly while checking the empty video tables; roughly once per 100–200 requests a `POST /api/import/look` can collide with that check and get a brief `503 busy` before retrying.
+- **Idle video checks:** in an album with no videos, `video_people.read_next` runs every second and briefly takes `uploads.model_slot` while checking the empty video tables; during measurement this occasionally caused a spurious `503 busy` (about once per 100–200 requests). `import_look.py` now waits up to 2 seconds for `uploads.model_slot` and checks `busy()` again after the wait, so idle checks no longer interrupt a search while new photos and active video scans still take priority.
 
 ## Comparison with 10,000-photo target limits
 

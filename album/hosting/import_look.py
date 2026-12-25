@@ -19,6 +19,7 @@ FIELDS = {'albumId', 'generation', 'members', 'keepOut', 'minimum', 'pictures'}
 HEAD = 16384
 DAY = 10_000            # copies of one computer in 24 hours, so that nobody can try faces for long
 SOON, BROKEN = 10, 60   # seconds until the app may ask again
+SLOT = 2                # seconds to wait for a brief idle check on model_slot
 
 
 class Problem(Exception):
@@ -136,9 +137,11 @@ class Looks:
         if not reader or not people_look.learned(self.known()) & set(body['members']):
             raise Problem(409, code='learning', error='The album does not know these people well enough yet')
         busy = Problem(503, SOON, code='busy', error='The album is busy with new photos. Try again')
-        if self.busy() or not self.uploads.model_slot.acquire(blocking=False):
+        if self.busy() or not self.uploads.model_slot.acquire(timeout=SLOT):
             raise busy
         try:
+            if self.busy():
+                raise busy
             hour = self.count(connection, len(copies))
             try:
                 answers = people_look.ask(self.admin, reader, copies, wanted=body['members'], keep_out=body['keepOut'], need=body['minimum'],
