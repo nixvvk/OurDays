@@ -13,6 +13,35 @@ public enum VideoApp {
         return file.range(of: own, options: [.regularExpression, .caseInsensitive]) == nil ? nil : "WhatsApp"
     }
 
+    /// Normalizes the app name and bundle ID stored by Apple Photos in `ZADDITIONALASSETATTRIBUTES`.
+    /// Combines known variants of the same messenger (for example WhatsApp and WhatsApp Business) into one label.
+    public static func fromPhotos(displayName: String?, bundleID: String?) -> String? {
+        let name = displayName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let bundle = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let lowBundle = bundle.lowercased()
+        let lowName = name.lowercased()
+
+        if lowBundle.hasPrefix("net.whatsapp.") || lowBundle == "desktop.whatsapp" ||
+            lowName == "whatsapp" || lowName.hasPrefix("whatsapp ") {
+            return "WhatsApp"
+        }
+        if lowBundle == "ph.telegra.telegraph" || lowBundle.hasPrefix("ru.keepcoder.telegram") ||
+            lowBundle.hasPrefix("org.telegram.") || lowName == "telegram" || lowName.hasPrefix("telegram ") {
+            return "Telegram"
+        }
+        if lowBundle.hasPrefix("org.whispersystems.signal") || lowName == "signal" { return "Signal" }
+        if lowBundle.hasPrefix("com.viber") || lowName == "viber" { return "Viber" }
+        if lowBundle == "com.burbn.instagram" || lowName == "instagram" { return "Instagram" }
+        if lowBundle == "com.facebook.messenger" || lowName == "messenger" { return "Messenger" }
+        if lowBundle == "com.apple.camera" { return name.isEmpty ? "Camera" : name }
+        if lowBundle == "com.apple.mobilesms" { return name.isEmpty ? "Messages" : name }
+        if lowBundle == "com.apple.mobilesafari" || lowBundle == "com.apple.safari" { return name.isEmpty ? "Safari" : name }
+        if !name.isEmpty { return name }
+        guard !bundle.isEmpty else { return nil }
+        let tail = bundle.split(separator: ".").last.map(String.init) ?? ""
+        return tail.isEmpty ? nil : tail
+    }
+
     public struct Line: Identifiable, Equatable, Sendable {
         public let app: String      // `unknown` for the last line
         public let count: Int

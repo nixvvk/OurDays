@@ -29,16 +29,18 @@ public struct Clip: SourceRevision, Sendable, Equatable {
     public let location: String?
     public let format: String
     public internal(set) var app: String?       // where it came from, when something says so; never sent
+    public internal(set) var hasPerson: Bool    // whether Photos found at least one person in this video; never sent
 
     /// Over ten minutes, or perhaps: such a video is sent only when somebody chose the long ones.
     var long: Bool { seconds.map { $0 > 600 } ?? true }
 
     public init(id: String, revision: Date, taken: Date?, seconds: Double?, bytes: Int?, cloud: Bool?, location: String?, format: String = "mov",
-                app: String? = nil, fileTime: Date? = nil, unsure: Bool = false) {
+                app: String? = nil, fileTime: Date? = nil, unsure: Bool = false, hasPerson: Bool = false) {
         self.fileTime = fileTime
         self.unsure = unsure
         self.format = format
         self.app = app
+        self.hasPerson = hasPerson
         self.sourceID = id
         self.revision = revision
         self.taken = taken
@@ -55,13 +57,22 @@ public struct VideoPreview: Sendable {
     private let offered: [Clip]
     private let network: Bool
     public var leftOutApps: Set<String>
-    private var selected: [Clip] { leftOutApps.isEmpty ? offered : offered.filter { !leftOutApps.contains($0.app ?? VideoApp.unknown) } }
+    public var peopleVideosOnly: Bool
+    /// True when Apple Photos exposed source-app columns in `Photos.sqlite` for this scan.
+    public let appsFromPhotos: Bool
+    private var appSelected: [Clip] { leftOutApps.isEmpty ? offered : offered.filter { !leftOutApps.contains($0.app ?? VideoApp.unknown) } }
+    private var selected: [Clip] { peopleVideosOnly ? appSelected.filter(\.hasPerson) : appSelected }
     public var ready: [Clip] { selected.filter { network || $0.cloud != true } }
     public var cloud: [Clip] { selected.filter { $0.cloud == true } }
     public var unavailable: Int { network ? 0 : cloud.count }
     public var unknownAvailability: Int { selected.filter { $0.cloud == nil }.count }
     public var apps: [VideoApp.Line] { VideoApp.lines(offered, leftOut: leftOutApps) }
-    public var leftOutByApp: Int { offered.count - selected.count }
+    public var leftOutByApp: Int { offered.count - appSelected.count }
+    /// Shown only when Photos recorded face marks on at least one offered video, or the switch is already on.
+    public var hasPeopleMarks: Bool { offered.contains(where: \.hasPerson) || peopleVideosOnly }
+    public var withPeopleCount: Int { appSelected.filter(\.hasPerson).count }
+    public var withoutPeopleCount: Int { appSelected.filter { !$0.hasPerson }.count }
+    public var leftOutWithoutPeople: Int { peopleVideosOnly ? appSelected.count - selected.count : 0 }
     /// Left out, because the app cannot read the length and nobody chose the long ones.
     public let noLength: [Clip]
     /// Without any date, and left out because a period is chosen.
@@ -72,7 +83,7 @@ public struct VideoPreview: Sendable {
     public var estimatedBytes: Int { ready.reduce(0) { $0 + ($1.bytes ?? 0) } }
 
     public static func check(_ clips: [Clip], history: History, album: AlbumInfo,
-                             client: AlbumClient, network: Bool) async throws -> Self {
+                             client: AlbumClient, network: Bool, appsFromPhotos: Bool = false) async throws -> Self {
         guard let limits = album.video, limits.supported, history.matches(album),
               history.address == client.address.url.absoluteString else { throw TransferError.changed }
         let dated = clips.filter { history.policy.includesDate($0.taken) }
@@ -86,6 +97,8 @@ public struct VideoPreview: Sendable {
         return Self(known: matches.current.count + matches.older.count, refused: matches.refused.count,
                     long: fresh.filter { $0.seconds != nil && $0.long }.count, offered: selected, network: network,
                     leftOutApps: history.policy.leftOutApps ?? [],
+                    peopleVideosOnly: history.policy.peopleVideosOnly == true,
+                    appsFromPhotos: appsFromPhotos,
                     noLength: fresh.filter { $0.seconds == nil && history.policy.longVideos != true },
                     undated: clips.filter { $0.taken == nil }.count - dated.filter { $0.taken == nil }.count,
                     otherFormats: others, limits: limits)
@@ -398,7 +411,8 @@ public struct VideoTransfer {
             if known.contains(clip.sourceID) { progress.already += 1; continue }
             guard saved.policy.includesDate(clip.taken), saved.policy.longVideos == true || !clip.long,
                   limits.formats.contains(clip.format), saved.policy.media == .both || saved.policy.media == .videos,
-                  saved.policy.leftOutApps?.contains(clip.app ?? VideoApp.unknown) != true
+                  saved.policy.leftOutApps?.contains(clip.app ?? VideoApp.unknown) != true,
+                  saved.policy.peopleVideosOnly != true || clip.hasPerson
             else { throw TransferError.changed }
             try validate(clip)
             progress.phase = transferText("Preparing video", "Підготовка відео") + " \(index + 1)/\(clips.count)"
