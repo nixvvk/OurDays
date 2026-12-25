@@ -101,6 +101,7 @@ async function acceptGuessedDates(){
   const r=await api('/api/admin/held/add-many',{photos});
   for(const p of ready){heldPeople.delete(p.id);heldSelected.delete(p.id)}
   toast(`Додано до альбому: ${r.added}`);await load();
+  (document.querySelector?.('[data-held-select]')||document.querySelector?.('#admin-held h2'))?.focus?.();
  });
 }
 async function addHeldSelection(){
