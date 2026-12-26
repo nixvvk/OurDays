@@ -41,7 +41,7 @@ from demo_media import (  # noqa: E402
     make_short_video,
     seed_waiting_held_photos,
 )
-from demo_recognition import build_demo_recognition  # noqa: E402
+from demo_recognition import build_demo_recognition, compute_focus_point  # noqa: E402
 
 VIDEO_ID = '5' * 32
 TRACK_ID = 'a' * 32
@@ -319,6 +319,7 @@ def enrich_waiting_held(held_clean: dict, members: list[dict], waiting_meta: lis
                 item.pop('names', None)
 
     held_clean['unsure'] = unsure
+    held_clean['last'] = None  # No stale exported step: only show "Undo this step" after an action in this tab.
     held_clean['totals'] = {
         'document': sum(1 for x in unsure if x.get('document') or x.get('category') == 'document'),
         'match': sum(1 for x in unsure if x.get('category') == 'match'),
@@ -353,6 +354,13 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
         )
         if use_csv:
             csv_imported, csv_photo_meta, csv_videos = import_csv_photos_dirs(server, photos_dirs, work=work)
+            focus_rows = []
+            for pid, pinfo in csv_photo_meta.items():
+                fp = compute_focus_point(pinfo.get('stem') or '', pinfo.get('faces'))
+                if fp is not None:
+                    focus_rows.append({'photo': pid, 'x': fp[0], 'y': fp[1]})
+            if focus_rows:
+                server.store.focus_add(focus_rows, apply=True)
         else:
             csv_imported, csv_photo_meta, csv_videos = 0, {}, []
 

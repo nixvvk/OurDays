@@ -43,7 +43,7 @@ KNOWN_FACE_BOXES: dict[str, dict[str, tuple[float, float, float]]] = {
         'lia': (84, 47, 19),
         'dog': (76, 68, 24),
     },
-    # part-1 filenames (including Grandpa and regenerated 2024 Sintra shots)
+    # part-1 filenames (every photo with people/dog so both face crops and photo_focus keep heads in frame)
     '01-sintra-garden-planting': {
         'grandma': (30, 32, 23),
         'lia': (47, 40, 17),
@@ -56,14 +56,67 @@ KNOWN_FACE_BOXES: dict[str, dict[str, tuple[float, float, float]]] = {
         'lia': (84, 48, 17),
         'dog': (76, 69, 23),
     },
+    '03-sintra-lemons-vertical': {
+        'grandpa': (77, 20, 22),
+        'lia': (20, 49, 17),
+    },
     '04-chamonix-sledge': {
         'dad': (54, 22, 15),
         'lia': (33, 54, 14),
         'dog': (69, 64, 17),
     },
+    '05-chamonix-snow-imperfect': {
+        'dad': (52, 12, 16),
+        'lia': (36, 46, 15),
+    },
+    '06-chamonix-snowball-vertical': {
+        'lia': (28, 25, 16),
+        'dog': (78, 49, 25),
+    },
+    '07-christmas-baking': {
+        'grandma': (31, 21, 18),
+        'lia': (54, 31, 16),
+        'dog': (80, 59, 20),
+    },
+    '08-christmas-tree-vertical': {
+        'lia': (38, 16, 16),
+        'mum': (68, 26, 10),
+        'dad': (79, 25, 10),
+        'grandma': (93, 28, 11),
+        'grandpa': (80, 52, 22),
+        'dog': (28, 76, 24),
+    },
+    '09-christmas-eve-dinner': {
+        'lia': (14, 25, 14),
+        'mum': (30, 20, 13),
+        'grandpa': (44, 18, 14),
+        'grandma': (65, 22, 14),
+        'dad': (81, 22, 16),
+        'dog': (11, 88, 20),
+    },
+    '10-christmas-presents-a': {
+        'mum': (35, 12, 13),
+        'grandma': (52, 15, 14),
+        'grandpa': (68, 13, 14),
+        'lia': (40, 44, 14),
+        'dog': (68, 70, 20),
+    },
+    '11-christmas-presents-b': {
+        'mum': (35, 12, 13),
+        'grandma': (52, 15, 14),
+        'grandpa': (68, 13, 14),
+        'lia': (40, 44, 14),
+        'dog': (68, 70, 20),
+    },
     '12-christmas-grandpa-dog': {
         'grandpa': (30, 16, 18),
         'dog': (46, 84, 24),
+    },
+    '14-cascais-arrival': {
+        'dad': (35, 14, 15),
+        'mum': (70, 25, 13),
+        'lia': (53, 56, 13),
+        'dog': (70, 86, 18),
     },
     '15-cascais-beach': {
         'lia': (49, 40, 17),
@@ -76,11 +129,29 @@ KNOWN_FACE_BOXES: dict[str, dict[str, tuple[float, float, float]]] = {
         'dog': (79, 77, 22),
     },
     '17-cascais-lunch': {
+        'lia': (17, 35, 14),
         'mum': (28, 19, 16),
         'dad': (47, 16, 16),
         'grandma': (70, 20, 17),
         'grandpa': (87, 19, 19),
         'dog': (60, 88, 20),
+    },
+    '18-cascais-dog-water': {
+        'grandma': (33, 20, 11),
+        'lia': (59, 33, 12),
+        'dog': (18, 69, 16),
+    },
+    '19-cascais-sunset': {
+        'lia': (15, 27, 8),
+        'grandma': (26, 21, 7),
+        'mum': (54, 34, 18),
+        'dad': (76, 26, 20),
+        'dog': (36, 44, 9),
+    },
+    '20-cascais-breakfast': {
+        'lia': (26, 39, 18),
+        'grandma': (67, 24, 21),
+        'dog': (46, 56, 20),
     },
     '21-cascais-group': {
         'mum': (26, 16, 14),
@@ -95,7 +166,36 @@ KNOWN_FACE_BOXES: dict[str, dict[str, tuple[float, float, float]]] = {
         'grandpa': (68, 14, 18),
         'dog': (58, 76, 24),
     },
+    '24-cascais-dog-alone-vertical': {
+        'dog': (52, 62, 34),
+    },
 }
+
+
+def compute_focus_point(stem: str, faces_override: dict[str, tuple[float, float, float]] | None = None) -> tuple[float, float] | None:
+    """Return normalized (x, y) focus point for `photo_focus` from face boxes (biasing y upward so heads stay uncut)."""
+    boxes = dict(KNOWN_FACE_BOXES.get(stem, {}))
+    if faces_override:
+        boxes.update(faces_override)
+    if not boxes:
+        return None
+    humans = [b for k, b in boxes.items() if k != 'dog']
+    chosen = humans or list(boxes.values())
+    norm = []
+    for cx, cy, sz in chosen:
+        if cx > 1 or cy > 1 or sz > 1:
+            cx, cy, sz = cx / 100.0, cy / 100.0, sz / 100.0
+        norm.append((cx, cy, sz))
+    xs = [p[0] for p in norm]
+    ys = [p[1] for p in norm]
+    # Keep the highest face (head + forehead) inside wide header crops while centering horizontally on the group.
+    fx = sum(xs) / len(xs)
+    min_y = min(ys)
+    avg_y = sum(ys) / len(ys)
+    fy = min(avg_y, min_y * 0.65 + avg_y * 0.35)
+    fx = max(0.05, min(0.95, round(fx, 2)))
+    fy = max(0.05, min(0.95, round(fy, 2)))
+    return (fx, fy)
 
 
 def _collect_photos(years_clean: dict, photo_meta: dict[str, dict] | None = None) -> list[dict]:

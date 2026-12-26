@@ -2,9 +2,10 @@
 """Tests for scripts/export-demo.py, scripts/demo_recognition.py, scripts/demo_layer.js, and scripts/demo_admin_layer.js:
 determinism (same input -> identical output bytes), size budgets, character-sheet-only family names
 (Lia, Mum, Dad, Grandma, Grandpa, Dog; zero legacy Anna/Ben/Mia/Leo/Zoe/Smith/Rex leaks), Sort imports
-waiting/ folder + known senders + suggested names, invented Recognition/Training snapshots, CSV photos &
-video import (<= 1600 px, real video replacing drawn clip, no-people & dog-alone photos, natural titles,
-skipping 00-character-sheet), and zero cookies."""
+waiting/ folder + known senders + suggested names + documents count + Add/Undo flow, invented
+Recognition/Training snapshots, CSV photos & video import (<= 1600 px, real video replacing drawn clip,
+no-people & dog-alone photos, photo_focus points, Lisbon home splitting Trips & Moments, natural titles,
+skipping 00-character-sheet), #new-album link, and zero cookies."""
 from __future__ import annotations
 
 import hashlib
@@ -12,6 +13,8 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -94,6 +97,7 @@ class ExportDemoTests(unittest.TestCase):
             self.assertEqual([m['id'] for m in settings['members']], ['lia', 'mum', 'dad', 'grandma', 'grandpa', 'dog'])
 
             held = json.loads((a / 'api/admin/held.json').read_text(encoding='utf-8'))
+            self.assertIsNone(held.get('last'), 'Initial held.json must not show a stale exported last step')
             self.assertGreaterEqual(len(held.get('unsure', [])), 2)
             for item in held['unsure']:
                 self.assertTrue(item['thumb'].startswith('./media/h'))
@@ -131,6 +135,9 @@ class ExportDemoTests(unittest.TestCase):
             layer = (a / 'demo-layer.js').read_text(encoding='utf-8')
             self.assertIn('See the admin page', layer)
             self.assertIn('Back to the album', layer)
+            self.assertIn('https://ourdays.dev/#new-album', layer)
+            self.assertIn('https://ourdays.dev/uk.html#new-album', layer)
+            self.assertNotIn('#downloads', layer)
             self.assertNotIn('document.cookie', layer)
             admin_layer = (a / 'demo-admin-layer.js').read_text(encoding='utf-8')
             self.assertIn('Works in your own album.', admin_layer)
@@ -138,38 +145,45 @@ class ExportDemoTests(unittest.TestCase):
 
     def test_csv_photos_dir_and_waiting_folder_and_character_sheet_names(self):
         with tempfile.TemporaryDirectory(prefix='export-demo-csv-', ignore_cleanup_errors=True) as tmp:
-            src = Path(tmp) / 'part-0'
+            src = Path(tmp) / 'part-1'
             src.mkdir()
             Image.new('RGB', (800, 600), (120, 120, 120)).save(src / '00-character-sheet.jpg', 'JPEG')
-            Image.new('RGB', (2400, 1600), (60, 130, 180)).save(src / '01-cascais-beach.jpg', 'JPEG')
-            Image.new('RGB', (1600, 1067), (70, 135, 185)).save(src / '02-cascais-beach-dup.jpg', 'JPEG')
-            Image.new('RGB', (1400, 933), (220, 230, 240)).save(src / '03-chamonix-sledge.jpg', 'JPEG')
-            Image.new('RGB', (1400, 933), (90, 160, 100)).save(src / '05-sintra-garden.jpg', 'JPEG')
+            Image.new('RGB', (2400, 1600), (60, 130, 180)).save(src / '14-cascais-arrival.jpg', 'JPEG')
+            Image.new('RGB', (1600, 1067), (70, 135, 185)).save(src / '15-cascais-beach.jpg', 'JPEG')
+            Image.new('RGB', (1400, 933), (220, 230, 240)).save(src / '04-chamonix-sledge.jpg', 'JPEG')
+            Image.new('RGB', (1400, 933), (90, 160, 100)).save(src / '01-sintra-garden-planting.jpg', 'JPEG')
             Image.new('RGB', (1152, 864), (160, 140, 110)).save(src / '12-christmas-grandpa-dog.jpg', 'JPEG')
             Image.new('RGB', (1152, 864), (200, 180, 150)).save(src / '13-christmas-table-no-people.jpg', 'JPEG')
-            Image.new('RGB', (864, 1152), (180, 160, 130)).save(src / '24-cascais-dog-alone.jpg', 'JPEG')
+            Image.new('RGB', (864, 1152), (180, 160, 130)).save(src / '24-cascais-dog-alone-vertical.jpg', 'JPEG')
             (src / '25-cascais-dog-clip.mp4').write_bytes(b'\x00\x00\x00\x18ftypmp42' + b'\x00' * 128)
             (src / 'photos.csv').write_text(
                 'file,type,date,city,country,place,people,dimensions,bytes,notes\n'
-                '01-cascais-beach.jpg,photo,2026-06-13,Cascais,Portugal,Beach (praia),"Lia; Mum; dog",2400x1600,1000,"First shot"\n'
-                '02-cascais-beach-dup.jpg,photo,2026-06-13,Cascais,Portugal,Beach (praia),"Lia; Mum; dog",1600x1067,1000,"Near-duplicate"\n'
-                '24-cascais-dog-alone.jpg,photo,2026-06-13,Cascais,Portugal,Beach (praia),dog,864x1152,1000,"Dog alone"\n'
+                '14-cascais-arrival.jpg,photo,2026-06-12,Cascais,Portugal,Promenade,"Lia; Mum; Dad; dog",2400x1600,1000,"Arrival"\n'
+                '15-cascais-beach.jpg,photo,2026-06-13,Cascais,Portugal,Beach (praia),"Lia; Mum; dog",1600x1067,1000,"Beach"\n'
+                '24-cascais-dog-alone-vertical.jpg,photo,2026-06-13,Cascais,Portugal,Beach (praia),dog,864x1152,1000,"Dog alone"\n'
                 '25-cascais-dog-clip.mp4,video,2026-06-13,Cascais,Portugal,Beach (praia),dog,480x640,152,"6 s clip"\n'
-                '03-chamonix-sledge.jpg,photo,2025-02-15,Chamonix,France,Snowy path,"Lia; Dad; dog",1400x933,1000,"Winter afternoon"\n'
+                '04-chamonix-sledge.jpg,photo,2026-02-14,Chamonix,France,Snowy path,"Lia; Dad; dog",1400x933,1000,"Winter afternoon"\n'
                 '12-christmas-grandpa-dog.jpg,photo,2025-12-25,Sintra,Portugal,"Grandma\'s living room","Grandpa; dog",1152x864,1000,"Grandpa"\n'
                 '13-christmas-table-no-people.jpg,photo,2025-12-25,Sintra,Portugal,"Grandma\'s dining room",,1152x864,1000,"No people"\n'
-                '05-sintra-garden.jpg,photo,2024-04-20,Sintra,Portugal,"Grandma\'s back garden","Lia; Grandma; dog",1400x933,1000,"Spring afternoon"\n',
+                '01-sintra-garden-planting.jpg,photo,2024-04-20,Sintra,Portugal,"Grandma\'s back garden","Lia; Grandma; dog",1400x933,1000,"Spring afternoon"\n',
                 encoding='utf-8',
             )
-            # Sibling waiting/ folder with its own photos.csv.
+            # Sibling waiting/ folder with people photos plus two documents/screenshots.
             wait_dir = Path(tmp) / 'waiting'
             wait_dir.mkdir()
-            Image.new('RGB', (1200, 800), (190, 150, 110)).save(wait_dir / 'w1-cafe.jpg', 'JPEG')
-            Image.new('RGB', (1200, 800), (110, 165, 195)).save(wait_dir / 'w2-park.jpg', 'JPEG')
+            for name, rgb in (
+                ('w01-cafe.jpg', (190, 150, 110)),
+                ('w02-park.jpg', (110, 165, 195)),
+                ('w03-cafe-receipt.jpg', (230, 225, 215)),
+                ('w04-chat-screenshot.jpg', (220, 230, 240)),
+            ):
+                Image.new('RGB', (1200, 800), rgb).save(wait_dir / name, 'JPEG')
             (wait_dir / 'photos.csv').write_text(
-                'file,date,city,country,place,people,notes\n'
-                'w1-cafe.jpg,2026-09-10,Porto,Portugal,Cafe,"Lia; Mum","Waiting 1"\n'
-                'w2-park.jpg,2026-09-11,Porto,Portugal,Park,"Lia; Dad","Waiting 2"\n',
+                'file,type,date,sender,people,suggested,notes\n'
+                'w01-cafe.jpg,photo,2026-09-10,Mum,"Lia; Mum","Lia; Mum","Waiting 1"\n'
+                'w02-park.jpg,photo,2026-09-11,Dad,"Lia; Dad","?","Waiting 2"\n'
+                'w03-cafe-receipt.jpg,receipt,2026-09-12,Mum,,,"Coffee receipt"\n'
+                'w04-chat-screenshot.jpg,screenshot,2026-09-12,Dad,,,"Phone screenshot"\n',
                 encoding='utf-8',
             )
 
@@ -177,29 +191,173 @@ class ExportDemoTests(unittest.TestCase):
             summary = EXPORT.export_demo(out, full=False, photos_dirs=[src])
             self.assertEqual(summary['csvImported'], 7)
             self.assertTrue(summary['videoSeeded'])
-            self.assertEqual(summary['waitingHeld'], 2)
+            self.assertEqual(summary['waitingHeld'], 4)
             assert_only_character_sheet_names(self, out)
             for fp in (out / 'media').glob('*-full.jpg'):
                 with Image.open(fp) as im:
                     self.assertLessEqual(im.width, 1600, f'{fp.name} width {im.width} > 1600')
+
+            lib = json.loads((out / 'api/library.json').read_text(encoding='utf-8'))
+            self.assertEqual(lib['totalEvents'], 4)
+            self.assertGreater(lib['totalTrips'], 0, 'Expected at least one Trip (Chamonix)')
+            self.assertLess(lib['totalTrips'], lib['totalEvents'], 'Expected near-home Sintra events to be Moments, not Trips')
+
             y26 = json.loads((out / 'api/years/2026.json').read_text(encoding='utf-8'))
             y25 = json.loads((out / 'api/years/2025.json').read_text(encoding='utf-8'))
             y24 = json.loads((out / 'api/years/2024.json').read_text(encoding='utf-8'))
-            self.assertEqual(y26['events'][0]['title'], 'Cascais')
-            vids = [p for p in y26['events'][0]['photos'] if p.get('media') == 'video']
+            self.assertEqual(sorted(e['title'] for e in y26['events']), ['Cascais', 'Chamonix'])
+            cascais = next(e for e in y26['events'] if e['title'] == 'Cascais')
+            vids = [p for p in cascais['photos'] if p.get('media') == 'video']
             self.assertEqual(len(vids), 1)
             self.assertEqual((vids[0]['width'], vids[0]['height']), (480, 640))
             self.assertEqual(vids[0]['people'], ['Dog'])
-            self.assertEqual(sorted(e['title'] for e in y25['events']), ['Chamonix', 'Christmas in Sintra'])
-            xmas = next(e for e in y25['events'] if e['title'] == 'Christmas in Sintra')
-            self.assertTrue(any(p.get('people') == [] for p in xmas['photos']), 'Expected no-people photo to keep empty people list')
-            self.assertTrue(any('Grandpa' in (p.get('people') or []) for p in xmas['photos']), 'Expected Grandpa photo in Christmas event')
+            for p in cascais['photos']:
+                if p.get('media') != 'video':
+                    focus = p.get('focus')
+                    self.assertIsInstance(focus, list, f'Missing photo_focus on {p["id"]}')
+                    self.assertEqual(len(focus), 2)
+                    self.assertTrue(0 < focus[0] < 1 and 0 < focus[1] < 1, f'Out-of-range focus {focus}')
+            self.assertEqual([e['title'] for e in y25['events']], ['Christmas in Sintra'])
+            xmas = y25['events'][0]
+            self.assertTrue(any(p.get('people') == [] and p.get('focus') is None for p in xmas['photos']), 'Expected no-people photo to keep empty people list')
+            self.assertTrue(any('Grandpa' in (p.get('people') or []) and p.get('focus') for p in xmas['photos']), 'Expected Grandpa photo with focus in Christmas event')
             self.assertEqual(y24['events'][0]['title'], "Grandma's garden")
+
             held = json.loads((out / 'api/admin/held.json').read_text(encoding='utf-8'))
-            self.assertEqual(len(held['unsure']), 2)
-            self.assertEqual(held['unsure'][0]['sender']['id'], 'mum')
-            self.assertIn('lia', held['unsure'][0]['names']['sure'])
-            self.assertTrue(held['unsure'][-1]['awaitPeople'])
+            self.assertIsNone(held.get('last'), 'Freshly exported held.json must not carry a stale last step')
+            self.assertEqual(len(held['unsure']), 4)
+            self.assertEqual(held['totals']['document'], 2, 'Documents and screenshots count must start at 2 before any action')
+            self.assertTrue(any(u.get('sender', {}).get('id') == 'mum' for u in held['unsure']))
+            self.assertTrue(any('lia' in (u.get('names') or {}).get('sure', []) for u in held['unsure']))
+
+    def test_demo_admin_layer_held_add_set_aside_and_undo_in_tab(self):
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('node is not installed')
+        admin_layer = ROOT / 'scripts/demo_admin_layer.js'
+        harness = r"""
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+
+const initialHeld = {
+  counts: { unsure: 6, unsureOnly: 6, video: 0, total: 6 },
+  totals: { document: 2, match: 0, unmatched: 4 },
+  last: null,
+  unsure: [
+    { id: 'h001', kind: 'photo', document: false, names: { sure: ['lia'] } },
+    { id: 'h002', kind: 'photo', document: false, names: { sure: ['dad'] } },
+    { id: 'h003', kind: 'photo', document: true },
+    { id: 'h004', kind: 'photo', document: false, awaitPeople: true },
+    { id: 'h005', kind: 'photo', document: false, names: { sure: ['mum'] } },
+    { id: 'h006', kind: 'photo', document: true },
+  ],
+  videos: [],
+};
+
+const apiMap = {
+  './api/admin/held.json': initialHeld,
+  './api/admin/inbox.json': { counts: { unsure: 6, total: 6, video: 0 }, held: { unsure: 6, total: 6, video: 0 } },
+};
+
+const ctx = {
+  URL, URLSearchParams, Response, Headers, setTimeout, clearTimeout, console, structuredClone,
+  document: {
+    readyState: 'loading',
+    documentElement: { lang: 'en' },
+    addEventListener: () => {},
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  },
+  location: { origin: 'http://127.0.0.1:8080', pathname: '/admin.html', href: 'http://127.0.0.1:8080/admin.html' },
+  fetch: async (url) => {
+    const key = String(url);
+    for (const [suffix, data] of Object.entries(apiMap)) {
+      if (key === suffix || key.endsWith(suffix.slice(1))) {
+        return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+    }
+    return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  },
+};
+ctx.window = ctx;
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf-8'), ctx);
+
+async function api(path, body) {
+  const res = await ctx.fetch(path, body === undefined ? { method: 'GET' } : {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  assert.equal(res.status, 200, `Unexpected status for ${path}`);
+  return res.json();
+}
+
+(async () => {
+  // 1. Fresh tab: 6 waiting, 2 documents, no last step shown.
+  let h = await api('/api/admin/held');
+  assert.equal(h.unsure.length, 6);
+  assert.equal(h.totals.document, 2);
+  assert.equal(h.last, null);
+
+  // 2. Add one waiting photo -> 5 waiting, last names the newest step with an undo token.
+  const added = await api('/api/admin/held/add', { ids: ['h001'] });
+  assert.equal(added.added, 1);
+  assert.ok(added.undo);
+  h = await api('/api/admin/held');
+  assert.equal(h.unsure.length, 5);
+  assert.equal(h.totals.document, 2);
+  assert.ok(h.last && h.last.batch === added.undo);
+  assert.equal(h.last.manual, true);
+  assert.equal(h.last.added, 1);
+
+  // 3. Undo that step -> back to 6 waiting, last cleared to null.
+  const undone = await api('/api/admin/held/undo', { batch: h.last.batch });
+  assert.equal(undone.returned + undone.taken, 1);
+  h = await api('/api/admin/held');
+  assert.equal(h.unsure.length, 6);
+  assert.equal(h.totals.document, 2);
+  assert.equal(h.last, null);
+
+  // 4. Set aside one document photo -> 5 waiting, 1 document, last.manual === false -> Undo restores both counts.
+  const aside = await api('/api/admin/held/decide', { ids: ['h003'], decision: 'reject' });
+  assert.ok(aside.undo);
+  h = await api('/api/admin/held');
+  assert.equal(h.unsure.length, 5);
+  assert.equal(h.totals.document, 1);
+  assert.equal(h.last.manual, false);
+  assert.equal(h.last.batch, aside.undo);
+  const undoneAside = await api('/api/admin/held/undo', { batch: h.last.batch });
+  assert.equal(undoneAside.returned + undoneAside.taken, 1);
+  h = await api('/api/admin/held');
+  assert.equal(h.unsure.length, 6);
+  assert.equal(h.totals.document, 2);
+  assert.equal(h.last, null);
+
+  // 5. Set aside all waiting photos via ticket -> 0 waiting -> Undo restores all 6.
+  const allAside = await api('/api/admin/held/decide', { ticket: 'demo-clear-all' });
+  assert.equal(allAside.dismissed, 6);
+  h = await api('/api/admin/held');
+  assert.equal(h.unsure.length, 0);
+  assert.equal(h.totals.document, 0);
+  assert.equal(h.last.photos, 6);
+  const undoneAll = await api('/api/admin/held/undo', { batch: h.last.batch });
+  assert.equal(undoneAll.returned, 6);
+  h = await api('/api/admin/held');
+  assert.equal(h.unsure.length, 6);
+  assert.equal(h.totals.document, 2);
+  assert.equal(h.last, null);
+})().catch(err => { console.error(err); process.exit(1); });
+"""
+        done = subprocess.run(
+            [node, '-e', harness, str(admin_layer)],
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+        )
+        self.assertEqual(done.returncode, 0, f'Node harness failed:\n{done.stdout}\n{done.stderr}')
 
 
 if __name__ == '__main__':

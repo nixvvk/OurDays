@@ -40,7 +40,7 @@ DEMO_FAMILY_CONFIG = {
     ],
     'homes': [
         {'id': 'bristol', 'name': 'Bristol', 'place': 'Bristol and surroundings, United Kingdom', 'lat': 51.45, 'lon': -2.59, 'from': None, 'until': '2019-06-30'},
-        {'id': 'porto', 'name': 'Porto', 'place': 'Porto and surroundings, Portugal', 'lat': 41.15, 'lon': -8.61, 'from': '2019-09-01', 'until': None},
+        {'id': 'lisbon', 'name': 'Lisbon', 'place': 'Lisbon and surroundings, Portugal', 'lat': 38.72, 'lon': -9.14, 'from': '2019-09-01', 'until': None},
     ],
     'grouping': {'awayKm': 60, 'bridgeKm': 300, 'coastKm': 25, 'weeklyHomeGroups': True},
 }

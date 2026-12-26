@@ -370,10 +370,19 @@
   const items = Array.isArray(heldState.unsure) ? heldState.unsure : [];
   const removed = items.filter(x => wanted.has(x.id));
   if (!removed.length) return { removed: [], token: null };
+  const prevLast = heldState.last ? { ...heldState.last } : null;
   heldState.unsure = items.filter(x => !wanted.has(x.id));
   recomputeHeldCounts();
   const token = 'demo-undo-' + (++seq);
-  heldUndoStack[token] = { items: removed, action: actionName };
+  const isAdd = actionName === 'add';
+  heldState.last = {
+   batch: token,
+   at: new Date().toISOString(),
+   manual: isAdd,
+   added: isAdd ? removed.length : 0,
+   photos: removed.length,
+  };
+  heldUndoStack[token] = { items: removed, action: actionName, prevLast };
   return { removed, token };
  }
 
@@ -429,7 +438,9 @@
   if (p === '/api/admin/held/decide' && method === 'POST') {
    await ensureHeld(); await ensureInbox();
    const body = parseBody(init);
-   const { removed, token } = removeHeldIds(extractHeldIds(body), body.action || 'dismiss');
+   let ids = extractHeldIds(body);
+   if (!ids.length && body.ticket) ids = (heldState.unsure || []).map(x => x.id);
+   const { removed, token } = removeHeldIds(ids, body.action || 'dismiss');
    return jsonResponse({ ok: true, count: removed.length, decided: removed.length, dismissed: removed.length, undo: token, total: heldState.total });
   }
   if ((p === '/api/admin/held/add' || p === '/api/admin/held/add-many' || p === '/api/admin/held/confirm') && method === 'POST') {
@@ -447,6 +458,7 @@
     delete heldUndoStack[token];
     const have = new Set(heldState.unsure.map(x => x.id));
     for (const item of saved.items) if (!have.has(item.id)) heldState.unsure.unshift(item);
+    heldState.last = saved.prevLast || null;
     recomputeHeldCounts();
     return jsonResponse({ ok: true, restored: saved.items.length, returned: saved.items.length, taken: 0, total: heldState.total });
    }
