@@ -317,8 +317,13 @@ final class Wizard: ObservableObject {
             check = await Task.detached { LibraryCheck.run(package: url) }.value
             return
         }
+        await openLibrary(at: url)
+    }
+
+    /// The second half of “Use this library”: the settings of this library, then the People page.
+    func openLibrary(at url: URL, root: URL? = nil) async {
         do {
-            let storage = try HistoryFile(package: url)
+            let storage = try HistoryFile(package: url, root: root)
             history = try storage.load()
             store = storage
             address = history.address
@@ -331,8 +336,9 @@ final class Wizard: ObservableObject {
         }
         source = SourceLibrary(package: url)
         proposeDates()
-        if history.unfinished { await load() }
-        else { await openMedia() }
+        if history.unfinished { await load(); return }
+        busy = false   // openMedia starts nothing while something else runs, and looking for the library is over
+        await openMedia()
     }
 
     func setGoogleKind(_ card: String, pet: Bool?) {

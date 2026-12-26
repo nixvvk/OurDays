@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — “Use this library” opens the library again
+
+- **Mac app:** “Use this library” did nothing and said nothing, unless an earlier import was unfinished. The app was still marked as busy with finding the library, and the next page refuses to open while the app is busy. This was a fault in our app and not a missing permission of macOS. It is in the released Preview 5 as well. A test now goes through this button, for photos and for videos only.
+
 ## 2026-12-26 — A demo album that opens in the browser, without an installation
 
 - **`scripts/export-demo.py` turns an album with an invented family into plain files** for a website: the album, the TV page and the admin page, in English and Ukrainian. A visitor can look at events, play a video and a highlight, sort waiting photos, answer "Is this Lia?" and undo it. Changes stay in the open tab; nothing is sent anywhere.
