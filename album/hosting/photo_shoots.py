@@ -433,9 +433,10 @@ def move_out(uploads, admin, event_id, photo_ids, stamp):
                     up.stacks_follow(con, event_id, target_id, sel_ids)
                     dest_ids.append(target_id)
 
-                con.execute(
+                actor = getattr(admin.actor, 'name', '') or '' if admin else ''
+                con.executemany(
                     "INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,'event-move-out',?,?,'',?)",
-                    (stamp, ','.join(want[:5]), event_id, getattr(admin.actor, 'name', '') or '' if admin else ''),
+                    [(stamp, pid, event_id, actor) for pid in want],
                 )
                 if admin is not None:
                     admin.cache_key = None
