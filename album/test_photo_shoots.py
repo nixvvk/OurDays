@@ -449,6 +449,22 @@ class PhotoShootsTests(AdminBase):
         entry = next(e for e in listed['events'] if e['id'] == shoot_id)
         self.assertTrue(entry.get('separate'))
 
+    def test_move_out_refuses_hidden_photo_without_changing_events(self):
+        """Moving a hidden photo out of a photo shoot is refused cleanly and leaves events unchanged."""
+        _, ids, res = self._upload_shoot([
+            ('hidden_01.jpg', photo(95, date='2027:08:10 10:00:00')),
+            ('visible_02.jpg', photo(96, date='2027:08:10 10:05:00')),
+        ], shoot_date='2027-08-10', title='Studio session')
+        shoot_id = res['eventId']
+        pid_hidden = 'upload-' + ids[0]
+        events_before = {e['id'] for e in self.server.uploads.events()}
+        st_hide, hide_res = self.request(f'/api/admin/events/{shoot_id}', {'hiddenPhotos': [pid_hidden], 'revision': 0})
+        self.assertEqual(st_hide, 200, hide_res)
+        st, body = self.request(f'/api/admin/events/{shoot_id}/move-out', {'photos': [pid_hidden]})
+        self.assertEqual((st, body.get('error')), (400, 'Hidden photos cannot be moved out of a photo shoot. Refresh the page.'))
+        self.assertEqual({e['id'] for e in self.server.uploads.events()}, events_before)
+        self.assertEqual(len(self._event(shoot_id)['photos']), 2)
+
 
 if __name__ == '__main__':
     unittest.main()

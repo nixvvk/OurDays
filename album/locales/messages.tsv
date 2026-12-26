@@ -315,6 +315,7 @@ Check the shoot date	Перевірте дату фотосесії
 Choose the date of the photo shoot	Виберіть дату фотосесії
 Leave at least one photo in this event, or clear the box This is a photo shoot instead.	Залиште в цій події щонайменше одне фото або зніміть позначку «Це фотосесія».
 Photos can be moved out only from a photo shoot.	Виносити фото можна лише з фотосесії.
+Hidden photos cannot be moved out of a photo shoot. Refresh the page.	Приховані фото не можна винести з фотосесії. Оновіть сторінку.
 Choose at least one photo to move out.	Виберіть щонайменше одне фото, щоб винести його.
 Only an administrator can change whether an event stays separate.	Лише адміністратор може змінювати, чи тримати подію окремо.
 One of the selected photos has no capture date and cannot be placed automatically.	Одне з вибраних фото не має дати зйомки й не може бути розміщене автоматично.

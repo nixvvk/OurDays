@@ -302,6 +302,8 @@ def move_out(uploads, admin, event_id, photo_ids, stamp):
                     raise ValueError('Only uploaded photos can be moved; photos of the original archive stay in their event')
                 raise LookupError('Photo not found in the event')
             hidden_here = set(ev.get('hiddenPhotos', [])) | set(hidden_global)
+            if want_set & hidden_here:
+                raise ValueError('Hidden photos cannot be moved out of a photo shoot. Refresh the page.')
             visible_before = [p for p in ev['photos'] if p['id'] not in hidden_here]
             visible_after = [p for p in visible_before if p['id'] not in want_set]
             if len(moving) >= len(ev['photos']) or (visible_before and not visible_after):
@@ -356,6 +358,13 @@ def move_out(uploads, admin, event_id, photo_ids, stamp):
                 by_short = {p['id'].removeprefix('upload-'): dict(p) for p in moving}
                 if not want_set <= {p['id'] for p in src['photos']}:
                     raise LookupError('Photo not found in the event')
+                cur_hidden = set(src.get('hiddenPhotos', []))
+                for other in cur_existing.values():
+                    cur_hidden.update(other.get('hiddenPhotos', []))
+                if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='admin_purged'").fetchone():
+                    cur_hidden.update(r[0] for r in con.execute('SELECT photo FROM admin_purged'))
+                if want_set & cur_hidden:
+                    raise ValueError('Hidden photos cannot be moved out of a photo shoot. Refresh the page.')
                 homes, away_km = uploads.trip_settings(con)
                 trip_refused = set()
                 for g in groups:
