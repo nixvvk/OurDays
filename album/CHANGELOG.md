@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — Overview shows the whole album at a glance
+
+- Overview and "New photos" are one page. Photos that wait stand first as "Sort imports" with their number; otherwise the page says that everything is up to date. The menu has seven entries, and "Privacy check" and "Documents" are in Recognition. Every old address still works.
+- New on the page: photos, videos, events, trips and years, the people of the album by group with the pets, the last three imports with their sender, and the time of the last backup. Each number leads to its place. "Open album" is there once.
+- The list of the last imports is found by an index, so it stays quick with 20,000 photos on one processor core.
+- Checked with invented data in Chrome, in both languages, at the width of a phone too. Not checked: a real phone, a screen reader.
+
 ## 2026-12-26 — Docker: one short file, and a demo in one line
 
 - `docker/compose.yaml` starts the album from a ready image, without Git and without building. To update or go back, a person changes the version in it. `compose.yaml` in the main folder still builds from the source.

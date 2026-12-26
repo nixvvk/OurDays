@@ -49,13 +49,13 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Hold documents and screenshots | Album | Service | [First import](flows/import.md) | during upload |
 | Hold private pictures | Album, optional | Worker | [Privacy check](parts/privacy-check.md) | during upload |
 | Keep deleted photos out of later imports | Album | Service | [Hide, restore and delete](flows/hide-restore-delete.md) | during upload |
-| Sort waiting photos, one by one or in groups | Parent | "New photos" → "Sort imports" | [Review the inbox](flows/review-inbox.md) | `GET /api/admin/held` |
-| Hold dateless photos with a guessed saved day ("Date is a guess") and add ready ones in one click ("Accept guessed dates", with Undo) | Parent | "New photos" → "Sort imports" | [Admin page](parts/admin-page.md#sort-imports-admin-held) | `POST /api/admin/held/add-many`, `POST /api/admin/held/undo` |
-| Review photos the album added by itself after learning from library names, and send any wrong one back to Sort imports | Parent | "New photos" → "Sort imports" → "Photos the album added by itself" | [People](flows/people.md) | `GET /api/admin/people/auto-name/added`, `POST /api/admin/people/auto-name/back` |
+| Sort waiting photos, one by one or in groups | Parent | "Overview" → "Sort imports" | [Review the inbox](flows/review-inbox.md) | `GET /api/admin/held` |
+| Hold dateless photos with a guessed saved day ("Date is a guess") and add ready ones in one click ("Accept guessed dates", with Undo) | Parent | "Overview" → "Sort imports" | [Admin page](parts/admin-page.md#sort-imports-admin-held) | `POST /api/admin/held/add-many`, `POST /api/admin/held/undo` |
+| Review photos the album added by itself after learning from library names, and send any wrong one back to Sort imports | Parent | "Overview" → "Sort imports" → "Photos the album added by itself" | [People](flows/people.md) | `GET /api/admin/people/auto-name/added`, `POST /api/admin/people/auto-name/back` |
 | Keep original video, make an MP4 copy for watching (with deinterlacing for tape/DVD formats) and pick a poster | Album | Service (needs FFmpeg) | [Videos in the album](guides/videos.md) | during upload |
 | Check still pictures from a video before showing it | Album | Worker | [Videos in the album](guides/videos.md) | during upload |
-| Review held, undated, unnamed or "At least two" videos, allow or set aside | Parent | "New photos" → "Sort imports" → "Videos to check" | [Videos in the album](guides/videos.md), [Admin page](parts/admin-page.md#sort-imports-admin-held) | `GET /api/admin/held` |
-| Decide about flagged photos already in the album | Parent | "New photos" → "Privacy check" | [Review the inbox](flows/review-inbox.md) | `GET /api/admin/review` |
+| Review held, undated, unnamed or "At least two" videos, allow or set aside | Parent | "Overview" → "Sort imports" → "Videos to check" | [Videos in the album](guides/videos.md), [Admin page](parts/admin-page.md#sort-imports-admin-held) | `GET /api/admin/held` |
+| Decide about flagged photos already in the album | Parent | "Recognition" → "Privacy check" | [Review the inbox](flows/review-inbox.md) | `GET /api/admin/review` |
 
 ## Arrange the album
 
@@ -127,7 +127,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Hide a photo, remove an event | Administrator (signed in) | Event window, "Edit" | [Hide, restore and delete](flows/hide-restore-delete.md) | `POST /api/admin/events/<id>` |
 | See and return hidden photos | Parent | "Photo tools" → "Hidden photos and videos" | [Hide, restore and delete](flows/hide-restore-delete.md) | `GET /api/admin/hidden` |
 | Return a removed event | Parent | "Events & trips" → "Removed events" | [Hide, restore and delete](flows/hide-restore-delete.md) | `POST /api/admin/restore-removed-event` |
-| Delete an uploaded photo or video for good (set-aside videos are deleted after 30 days) | Parent | "Photo tools" → "Hidden photos and videos", "New photos" → "Videos to check" | [Hide, restore and delete](flows/hide-restore-delete.md), [Videos in the album](guides/videos.md) | `POST /api/admin/delete` |
+| Delete an uploaded photo or video for good (set-aside videos are deleted after 30 days) | Parent | "Photo tools" → "Hidden photos and videos", "Overview" → "Sort imports" → "Videos to check" | [Hide, restore and delete](flows/hide-restore-delete.md), [Videos in the album](guides/videos.md) | `POST /api/admin/delete` |
 | Hide or undo an import's own photos | Parent | "Settings" → "Activity log" → Imports | [Admin page](parts/admin-page.md) | `GET /api/admin/imports` |
 | Take back the last step | Parent | Next to the step | [Admin page](parts/admin-page.md) | several |
 

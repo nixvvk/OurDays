@@ -28,19 +28,18 @@ In **People**, open **Compare with a confirmed photo** for a suggested name with
 Open **Family** to view and edit people, pets, photo-library names, birthdays and connected computers. Use **Save changes** before leaving. If the browser needs a correction, the relevant profile opens again.
 
 
-Overview shows one suggested action above the remaining tasks. The totals name photos and videos apart, for example "8 photos, 1 video". The totals and readiness checks are still available below. Sort imports covers photos waiting to enter the album. Privacy check and Documents can review photos again after import.
+Overview shows the album state first (waiting uploads such as Sort imports, or "Everything is up to date" when nothing waits and nothing is running), unreadable files, backup or HTTPS notices only when needed, the album in numbers (photos, videos, events, trips, years, and non-empty family groups and pets, each linking to its place), the last three imports with a link to all imports, and a quiet last-backup line. The totals name photos and videos apart, for example "8 photos, 1 video". Readiness checks live under **Settings → Album settings**. Sort imports opens from Overview (and `#admin-held` marks Overview in the menu with a visible way back). Privacy check and Documents live under **Recognition**, after Training.
 
 In **Hidden photos and videos**, choose a reason to narrow the list. Filters and return instructions appear only when at least one photo is hidden. A photo with two reasons appears under each but counts once in All. Older records can show **Reason not recorded**. Switching reasons clears the selection. Only All offers a whole-event return. Returning a photo from Hidden photos clears **every** reason for hiding it. To change one check, open its own review instead.
 
 
 The menu stays in place on a computer. On a phone, open **All tools**. Choose a section, then use the links above its heading. Browser Back and Forward revisit a screen without submitting an answer.
 
-![Admin overview with the eight-section menu](../admin-overview.png)
+![Admin overview with the seven-section menu](../admin-overview.png)
 
-- **Overview** opens the album summary and what needs a decision.
-- **New photos** opens Sort imports, Privacy check and Documents.
+- **Overview** opens the album state, waiting imports (Sort imports, with the waiting count as its badge), the album in numbers, the last three imports and the last backup.
 - **Family** opens people and pets, their photo-library names, birthdays and computers that send photos.
-- **Recognition** keeps People, Pets and Training together. Return to People in the same tab to resume a group. If the faces have changed, check them again. Signing out clears the selection. Links to Quick setup or All groups still open that particular view.
+- **Recognition** keeps People, Pets, Training, Privacy check and Documents together. Return to People in the same tab to resume a group. If the faces have changed, check them again. Signing out clears the selection. Links to Quick setup or All groups still open that particular view.
 - **Events & trips** opens Homes and trips, Event covers and Removed events.
 - **Photo tools** groups Similar photos (including stacks), Rotate photos, Fix dates and Hidden photos and videos.
 - **Highlights** gives access to Highlights and Music.

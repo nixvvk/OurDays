@@ -4746,10 +4746,10 @@ for(const lang of ['en','uk'])test(lang+' highlight video progress names the sta
 });
 
 for(const lang of ['en','uk']){
- test(lang+' the eight admin destinations keep direct links and contextual tools',()=>{
+ test(lang+' the seven admin destinations keep direct links and contextual tools',()=>{
   const {ctx,html,links}=adminPage(lang);
   assert.deepEqual(Array.from(html.matchAll(/data-area="(\w+)"/g),m=>m[1]),
-   ['overview','new','family','recognition','events','photos','shows','settings']);
+   ['overview','family','recognition','events','photos','shows','settings']);
   assert.equal(links.length,23);
   assert.equal(new Set(links.map(l=>l.dataset.tool)).size,23);
   for(const {dataset,href} of links){

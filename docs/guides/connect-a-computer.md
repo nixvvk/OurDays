@@ -144,7 +144,7 @@ On the preview screen of an Apple Photos import:
 ### 10. What comes in, and what waits in Sort imports
 
 - **Clear matches (your family):** photos that clearly show the people you included (and at least two of them if **At least two** is turned on) are added straight into the import count and sent with your other photos. Once they arrive, they go through the album's usual duplicate, document, and privacy checks and enter their events.
-- **Doubtful matches (**Perhaps your family**):** photos where the album is not sure appear in the preview under **Perhaps your family: N**. Press **Look at them** to see thumbnails (press **Close** to hide them again). Nothing is ticked by default. Click the photos that belong in the album — or press **Choose all** / **Choose none**. The photos you choose are sent to the album and **wait in Admin → New photos → Sort imports** for an administrator to confirm or set aside. All other photos stay on your Mac.
+- **Doubtful matches (**Perhaps your family**):** photos where the album is not sure appear in the preview under **Perhaps your family: N**. Press **Look at them** to see thumbnails (press **Close** to hide them again). Nothing is ticked by default. Click the photos that belong in the album — or press **Choose all** / **Choose none**. The photos you choose are sent to the album and **wait in Admin → Overview → Sort imports** for an administrator to confirm or set aside. All other photos stay on your Mac.
 
 ### 11. What stays out
 

@@ -333,18 +333,26 @@ def check_current_admin_view(br, lang, width, label):
 
 
 def walk_all_admin_views(br, origin):
-    """Open every menu entry and every data-tool in EN & UK at 1280px and 375px."""
+    """Open every menu entry and every data-tool in EN & UK at 1280px and 390px."""
     checked_areas = 0
     checked_tools = 0
     for lang, base_path in [('en', '/admin.html'), ('uk', '/admin-uk.html')]:
-        for w, h in ((1280, 900), (375, 812)):
+        for w, h in ((1280, 900), (390, 844)):
             br.goto(origin + base_path + '#admin-overview', w, h)
             wait_tool_settled(br, f'{lang} {w}px initial overview')
             areas = br.js("[...document.querySelectorAll('#care-tools a[data-area]')].map(a => a.dataset.area)")
             tool_links = br.js(
                 "[...document.querySelectorAll('#care-content [data-tool]')].map(a => [a.dataset.tool, a.getAttribute('href')])"
             )
-            assert len(areas) == 8, f'Expected 8 menu areas, found {areas}'
+            assert areas == ['overview', 'family', 'recognition', 'events', 'photos', 'shows', 'settings'], f'Unexpected 7-entry menu areas: {areas}'
+            ov_check = br.js('''(() => ({
+              openCount: document.querySelectorAll('#admin-overview .ov-open').length,
+              numbersVisible: !document.querySelector('#care-numbers')?.hidden,
+              statLinks: document.querySelectorAll('#ov-stats a.ov-stat').length,
+              peoplePills: document.querySelectorAll('#ov-people a.ov-pill').length,
+            }))()''')
+            assert ov_check['openCount'] == 1, f'Expected single Open album on Overview ({lang} {w}px): {ov_check}'
+            assert ov_check['numbersVisible'] and ov_check['statLinks'] >= 4 and ov_check['peoplePills'] >= 1, f'Overview numbers missing ({lang} {w}px): {ov_check}'
 
             for area in areas:
                 if w < 600:
@@ -368,6 +376,12 @@ def walk_all_admin_views(br, origin):
                 }})()''')
                 wait_tool_settled(br, f'{lang} {w}px tool:{tool}')
                 check_current_admin_view(br, lang, w, f'{lang} {w}px tool:{tool}')
+                if tool == 'held':
+                    held_nav = br.js("({area: document.querySelector('#care-tools a[aria-current=\"page\"]')?.dataset.area, backLink: !!document.querySelector('#admin-held a[href=\"#admin-overview\"]')})")
+                    assert held_nav == {'area': 'overview', 'backLink': True}, f'#admin-held menu/back check failed ({lang} {w}px): {held_nav}'
+                elif tool in ('review', 'documents'):
+                    rec_area = br.js("document.querySelector('#care-tools a[aria-current=\"page\"]')?.dataset.area")
+                    assert rec_area == 'recognition', f'#{tool} should mark recognition ({lang} {w}px), got {rec_area}'
                 checked_tools += 1
     return checked_areas, checked_tools
 
@@ -619,7 +633,7 @@ def main():
     sys.path.insert(0, str(ALBUM))
     import local_album
 
-    with tempfile.TemporaryDirectory(prefix='ourdays-admin-browser-') as work_str:
+    with tempfile.TemporaryDirectory(prefix='ourdays-admin-browser-', ignore_cleanup_errors=True) as work_str:
         work = Path(work_str)
         album_dir = work / 'album'
         profile_dir = work / 'chrome'
@@ -658,7 +672,7 @@ def main():
             elapsed = time.monotonic() - t0
             print(
                 f'Browser check passed in {elapsed:.1f}s: album + open/close event + upload (EN/UK), '
-                f'{areas_n} menu checks, {tools_n} tool checks (1280px & 375px), {q_n} askAdmin dialogs, '
+                f'{areas_n} menu checks, {tools_n} tool checks (1280px & 390px), {q_n} askAdmin dialogs, '
                 f'Family edit/cancel/save/leave, Overview Done/backup-reminder, and keyboard focus (4A-4C).'
             )
         finally:
