@@ -329,16 +329,43 @@ def enrich_waiting_held(held_clean: dict, members: list[dict], waiting_meta: lis
     return held_clean
 
 
+def _prepare_out_dir(out_dir: Path) -> Path:
+    """Validate and clear `out_dir` only if it does not exist, is empty, or is an earlier demo export."""
+    raw = Path(out_dir).expanduser()
+    if raw.is_symlink():
+        raise ValueError(f'Refusing to write to a symbolic link: {raw}')
+    resolved = raw.resolve()
+    home = Path.home().resolve()
+    repo = ROOT.resolve()
+    if resolved == home:
+        raise ValueError(f'Refusing to overwrite the home folder: {resolved}')
+    if resolved == resolved.parent:
+        raise ValueError(f'Refusing to overwrite the filesystem root: {resolved}')
+    if repo == resolved or repo.is_relative_to(resolved):
+        raise ValueError(f'Refusing to overwrite a folder that contains the repository: {resolved}')
+    if raw.exists():
+        if not resolved.is_dir():
+            raise ValueError(f'Refusing to overwrite a non-directory path: {resolved}')
+        has_entries = any(resolved.iterdir())
+        is_demo_export = (resolved / 'demo-layer.js').is_file() and (resolved / 'api/library.json').is_file()
+        if has_entries and not is_demo_export:
+            raise ValueError(
+                f'Refusing to delete {resolved}: folder is not empty and does not contain an Our Days demo export '
+                f'(missing demo-layer.js and api/library.json).'
+            )
+        if has_entries:
+            shutil.rmtree(resolved)
+    resolved.mkdir(parents=True, exist_ok=True)
+    return resolved
+
+
 def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
                 photos_dirs: list[Path] | None = None) -> dict:
     """Build the local demo album and export a deterministic static folder to `out_dir`."""
     sys.path.insert(0, str(ALBUM))
     import local_album
 
-    out_dir = Path(out_dir).resolve()
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = _prepare_out_dir(out_dir)
 
     with tempfile.TemporaryDirectory(prefix='ourdays-export-demo-', ignore_cleanup_errors=True) as tmp_str:
         work = Path(tmp_str)
@@ -744,10 +771,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--short', action='store_true', help='Use only the short starting set (faster, for tests)')
     args = parser.parse_args(argv)
     photos_dirs = [Path(p) for p in args.photos_dir] if args.photos_dir else None
-    summary = export_demo(
-        Path(args.out), family=Path(args.family) if args.family else None,
-        full=not args.short, photos_dirs=photos_dirs,
-    )
+    try:
+        summary = export_demo(
+            Path(args.out), family=Path(args.family) if args.family else None,
+            full=not args.short, photos_dirs=photos_dirs,
+        )
+    except ValueError as err:
+        print(str(err), file=sys.stderr)
+        return 1
     print(json.dumps(summary, indent=2, sort_keys=True))
     if summary['firstScreenBytes'] > 1_500_000:
         print(f'ERROR: first screen {summary["firstScreenBytes"]} B exceeds 1.5 MB limit', file=sys.stderr)

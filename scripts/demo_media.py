@@ -28,7 +28,8 @@ DEMO_FAMILY_CONFIG = {
         },
         'sourceLanguage': 'en',
         'languages': ['en', 'uk'],
-        'festive': True,
+        'festive': False,
+        'design': 'light',
     },
     'members': [
         {'id': 'lia', 'group': 'family', 'name': {'en': 'Lia', 'uk': 'Лія'}, 'aliases': ['Lia', 'Лія'], 'born': '2018-10-17'},
@@ -497,6 +498,22 @@ def import_csv_photos_dirs(server, photos_dirs: list[Path], work: Path | None = 
                 changed = True
             if changed:
                 db.execute('UPDATE upload_events SET payload=? WHERE id=?', (json.dumps(ev), ev_id))
+    # Mark seaside weekend trips (Cascais) as trips the way an administrator does in the album, keeping Lisbon as home.
+    trip_promote: list[tuple[str, str, str, str]] = []
+    with closing(store.connect()) as db:
+        for ev_id, raw_ev in db.execute('SELECT id, payload FROM upload_events').fetchall():
+            ev = json.loads(raw_ev)
+            if ev.get('kind') != 'trip' and (ev.get('title') or '').strip().lower() == 'cascais':
+                trip_promote.append((ev_id, ev.get('title') or 'Cascais', ev.get('place') or 'Cascais, Portugal', ev.get('titleUk') or ''))
+    for ev_id, title_en, place_line, title_uk in trip_promote:
+        store.absorb_event(ev_id, ev_id, title_en, place_line, 'trip')
+        if title_uk:
+            with closing(store.connect()) as db, db:
+                row = db.execute('SELECT payload FROM upload_events WHERE id=?', (ev_id,)).fetchone()
+                if row:
+                    ev = json.loads(row[0])
+                    ev['titleUk'] = title_uk
+                    db.execute('UPDATE upload_events SET payload=? WHERE id=?', (json.dumps(ev), ev_id))
     store.rebuild_index()
     return len(imported), photo_meta, csv_videos
 

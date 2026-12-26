@@ -100,11 +100,9 @@ class ExportDemoTests(unittest.TestCase):
             assert_only_character_sheet_names(self, a)
 
             settings = json.loads((a / 'api/settings.json').read_text(encoding='utf-8'))
-            example_cfg = json.loads((ROOT / 'album/config/family.example.json').read_text(encoding='utf-8'))
-            expected_festive = bool(example_cfg['site'].get('festive'))
-            expected_design = example_cfg['site'].get('design') or ('christmas' if expected_festive else 'light')
-            self.assertEqual(settings['site']['festive'], expected_festive)
-            self.assertEqual(settings['site']['design'], expected_design)
+            self.assertFalse(settings['site']['festive'], 'Exported settings.json must not freeze Christmas forever')
+            self.assertEqual(settings['site']['design'], 'light')
+            self.assertNotIn('data-festive="christmas"', (a / 'index.html').read_text(encoding='utf-8'))
             self.assertEqual(settings['site']['caption']['en'], "Lia's family album")
             self.assertEqual(settings['site']['caption']['uk'], 'Альбом родини Лії')
             self.assertEqual([m['id'] for m in settings['members']], ['lia', 'mum', 'dad', 'grandma', 'grandpa', 'dog'])
@@ -213,8 +211,9 @@ class ExportDemoTests(unittest.TestCase):
 
             lib = json.loads((out / 'api/library.json').read_text(encoding='utf-8'))
             self.assertEqual(lib['totalEvents'], 6)
-            self.assertGreater(lib['totalTrips'], 0, 'Expected at least one Trip (Chamonix)')
-            self.assertLess(lib['totalTrips'], lib['totalEvents'], 'Expected near-home Sintra/Lisbon events to be Moments, not Trips')
+            self.assertEqual(lib['totalTrips'], 2, 'Expected Chamonix and Cascais to be Trips')
+            trips_json = json.loads((out / 'api/trips.json').read_text(encoding='utf-8'))
+            self.assertEqual(sorted(e['title'] for e in trips_json['events']), ['Cascais', 'Chamonix'])
 
             y26 = json.loads((out / 'api/years/2026.json').read_text(encoding='utf-8'))
             y25 = json.loads((out / 'api/years/2025.json').read_text(encoding='utf-8'))
@@ -225,14 +224,18 @@ class ExportDemoTests(unittest.TestCase):
             )
             bday = next(e for e in y26['events'] if e['title'] == "Lia's birthday")
             self.assertEqual(bday.get('titleUk'), 'День народження Лії')
+            self.assertEqual(bday.get('kind'), 'day')
             self.assertTrue(bday['photos'][0].get('focus'))
             home_week = next(e for e in y26['events'] if e['title'].startswith('Lisbon · 9–15 November'))
+            self.assertEqual(home_week.get('kind'), 'day')
             self.assertEqual(len(home_week['photos']), 2)
             self.assertTrue(all(p.get('focus') for p in home_week['photos']))
             members_admin = json.loads((out / 'api/admin/members.json').read_text(encoding='utf-8'))
             lia_admin = next(m for m in members_admin['members'] if m['id'] == 'lia')
             self.assertEqual(lia_admin.get('birthday'), '2018-10-17')
             cascais = next(e for e in y26['events'] if e['title'] == 'Cascais')
+            self.assertEqual(cascais.get('kind'), 'trip')
+            self.assertEqual(cascais.get('titleUk'), 'Кашкайш')
             vids = [p for p in cascais['photos'] if p.get('media') == 'video']
             self.assertEqual(len(vids), 1)
             self.assertEqual((vids[0]['width'], vids[0]['height']), (480, 640))
@@ -384,6 +387,157 @@ async function api(path, body) {
             encoding='utf-8',
         )
         self.assertEqual(done.returncode, 0, f'Node harness failed:\n{done.stdout}\n{done.stderr}')
+
+    def test_prepare_out_dir_refuses_unsafe_targets_and_allows_empty_or_demo_export(self):
+        with tempfile.TemporaryDirectory(prefix='export-demo-guard-', ignore_cleanup_errors=True) as tmp:
+            base = Path(tmp)
+            # 1. Non-empty unrelated folder (like ~/Pictures) is refused and left untouched.
+            pictures = base / 'Pictures'
+            pictures.mkdir()
+            precious = pictures / 'holiday.jpg'
+            precious.write_bytes(b'precious')
+            with self.assertRaises(ValueError):
+                EXPORT._prepare_out_dir(pictures)
+            self.assertEqual(precious.read_bytes(), b'precious')
+
+            # 2. Folder with only one marker (missing api/library.json) is also refused.
+            partial = base / 'partial'
+            partial.mkdir()
+            (partial / 'demo-layer.js').write_text('// partial', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                EXPORT._prepare_out_dir(partial)
+            self.assertTrue((partial / 'demo-layer.js').is_file())
+
+            # 3. Symbolic links (both valid and dangling) are refused without touching target.
+            target_dir = base / 'target'
+            target_dir.mkdir()
+            keep_file = target_dir / 'keep.txt'
+            keep_file.write_text('safe', encoding='utf-8')
+            link_dir = base / 'link-out'
+            try:
+                link_dir.symlink_to(target_dir, target_is_directory=True)
+            except OSError:
+                link_dir = None
+            if link_dir is not None:
+                with self.assertRaises(ValueError):
+                    EXPORT._prepare_out_dir(link_dir)
+                self.assertEqual(keep_file.read_text(encoding='utf-8'), 'safe')
+                dangling = base / 'dangling-link'
+                dangling.symlink_to(base / 'does-not-exist', target_is_directory=True)
+                with self.assertRaises(ValueError):
+                    EXPORT._prepare_out_dir(dangling)
+
+            # 4. Home folder and any folder containing the repository are refused.
+            with self.assertRaises(ValueError):
+                EXPORT._prepare_out_dir(Path.home())
+            with self.assertRaises(ValueError):
+                EXPORT._prepare_out_dir(ROOT)
+            with self.assertRaises(ValueError):
+                EXPORT._prepare_out_dir(ROOT.parent)
+
+            # 5. Empty folder is allowed.
+            empty_dir = base / 'empty-out'
+            empty_dir.mkdir()
+            self.assertEqual(EXPORT._prepare_out_dir(empty_dir), empty_dir.resolve())
+
+            # 6. Existing demo export folder (has demo-layer.js and api/library.json) is replaced cleanly.
+            prev_demo = base / 'prev-demo'
+            (prev_demo / 'api').mkdir(parents=True)
+            (prev_demo / 'demo-layer.js').write_text('// demo', encoding='utf-8')
+            (prev_demo / 'api/library.json').write_text('{}', encoding='utf-8')
+            (prev_demo / 'stale.txt').write_text('old', encoding='utf-8')
+            prepared = EXPORT._prepare_out_dir(prev_demo)
+            self.assertEqual(prepared, prev_demo.resolve())
+            self.assertFalse((prev_demo / 'stale.txt').exists())
+
+    def test_demo_layer_seasonal_theme_uses_visitor_date_unless_chosen(self):
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('node is not installed')
+        demo_layer = ROOT / 'scripts/demo_layer.js'
+        harness = r"""
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+
+const code = fs.readFileSync(process.argv[1], 'utf-8');
+
+async function runCase(isoDate, savedTheme) {
+  const RealDate = Date;
+  class FakeDate extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(isoDate);
+      else super(...args);
+    }
+    static now() { return new RealDate(isoDate).getTime(); }
+  }
+  const storage = new Map();
+  if (savedTheme) storage.set('ourdays_demo_design', savedTheme);
+  const dataset = {};
+  const ctx = {
+    Date: FakeDate,
+    URL, URLSearchParams, Response, Headers, setTimeout, clearTimeout, console,
+    sessionStorage: {
+      getItem: k => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: k => storage.delete(k),
+    },
+    document: {
+      readyState: 'loading',
+      documentElement: { lang: 'en', dataset },
+      addEventListener: () => {},
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+    location: { origin: 'http://127.0.0.1:8080', pathname: '/index.html', href: 'http://127.0.0.1:8080/index.html', search: '', hash: '' },
+    fetch: async () => new Response(JSON.stringify({ site: { design: 'light', festive: false } }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(code, ctx);
+  const r = await ctx.fetch('/api/settings');
+  const data = await r.json();
+  return { dataset: { ...dataset }, site: data.site };
+}
+
+(async () => {
+  // 26 December without visitor choice -> Christmas.
+  let res = await runCase('2026-12-26T12:00:00', null);
+  assert.equal(res.dataset.design, 'christmas');
+  assert.equal(res.dataset.festive, 'christmas');
+  assert.equal(res.site.design, 'christmas');
+  assert.equal(res.site.festive, true);
+
+  // 6 January without visitor choice -> Christmas.
+  res = await runCase('2027-01-06T12:00:00', null);
+  assert.equal(res.site.design, 'christmas');
+  assert.equal(res.site.festive, true);
+
+  // 15 March without visitor choice -> Light (no garland).
+  res = await runCase('2027-03-15T12:00:00', null);
+  assert.equal(res.dataset.design, 'light');
+  assert.equal(res.dataset.festive, undefined);
+  assert.equal(res.site.design, 'light');
+  assert.equal(res.site.festive, false);
+
+  // Explicit visitor choice overrides seasonal default in both seasons.
+  res = await runCase('2026-12-26T12:00:00', 'light');
+  assert.equal(res.site.design, 'light');
+  assert.equal(res.site.festive, false);
+
+  res = await runCase('2027-03-15T12:00:00', 'dark');
+  assert.equal(res.site.design, 'dark');
+  assert.equal(res.site.festive, false);
+})().catch(err => { console.error(err); process.exit(1); });
+"""
+        done = subprocess.run(
+            [node, '-e', harness, str(demo_layer)],
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+        )
+        self.assertEqual(done.returncode, 0, f'Seasonal theme harness failed:\n{done.stdout}\n{done.stderr}')
 
 
 if __name__ == '__main__':

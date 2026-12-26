@@ -671,7 +671,13 @@
   if (p === '/api/admin/ready') return jsonResponse(await loadStatic('ready', { points: [] }));
   if (p === '/api/admin/settings') {
    if (method === 'POST') return jsonResponse({ error: SERVER_ONLY() }, 400);
-   return jsonResponse(await loadStatic('settings', { site: (root.AlbumSettings && root.AlbumSettings.site) || {}, base: {} }));
+   const data = await loadStatic('settings', { site: (root.AlbumSettings && root.AlbumSettings.site) || {}, base: {} });
+   const design = typeof root.__demoEffectiveDesign === 'function' ? root.__demoEffectiveDesign() : null;
+   if (design && data && data.site) {
+    data.site.design = design;
+    data.site.festive = design === 'christmas';
+   }
+   return jsonResponse(data);
   }
   if (p === '/api/admin/homes') return jsonResponse(await loadStatic('homes', { homes: [], grouping: {} }));
   if (p === '/api/admin/homes/questions') return jsonResponse({ total: 0, questions: [] });
