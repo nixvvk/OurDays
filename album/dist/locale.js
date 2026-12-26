@@ -14,8 +14,50 @@
  // is literal, even if it happens to contain a translated place or month.
  function eventTitle(event){
   if(event.titleSource==='person')return String(event.title??'');
-  if(event.titleSource==='auto'&&event.titleUk)return lang==='uk'?event.titleUk:event.title;
+  if(event.titleUk)return lang==='uk'?event.titleUk:String(event.title??'');
   return content(event.title);
+ }
+ function eventPlace(event){
+  const raw=String(event?.place??'');
+  if(event?.placeSource==='person')return raw;
+  if(lang==='uk'&&event?.placeUk)return event.placeUk;
+  return content(raw);
+ }
+ function photoPlace(photo,event){
+  const p=photo?.place&&photo.place!=='Location on the map'?photo.place:'';
+  if(p){
+   if(lang==='uk'){
+    if(photo.placeUk)return photo.placeUk;
+    if(event?.placeSource!=='person'&&event?.placeUk){
+     if(p===event.place)return event.placeUk;
+     if(event.place?.startsWith(p+', '))return event.placeUk.split(', ')[0];
+    }
+   }
+   return content(p);
+  }
+  if(photo?.country)return content(photo.country);
+  if(event?.place)return eventPlace(event);
+  return content('Location not yet set');
+ }
+ function eventRoute(event){
+  if(!Array.isArray(event?.route))return [];
+  return lang==='uk'&&Array.isArray(event.routeUk)&&event.routeUk.length===event.route.length?event.routeUk:event.route.map(content);
+ }
+ function searchText(e){
+  const parts=[
+   e.title||'',e.titleSource==='person'?'':(e.titleUk||''),eventTitle(e),
+   e.place||'',e.placeSource==='person'?'':(e.placeUk||''),eventPlace(e),
+   e.notes||'',content(e.notes||''),
+   ...(Array.isArray(e.route)?e.route:[]),
+   ...(Array.isArray(e.routeUk)?e.routeUk:[]),
+  ];
+  for(const p of e.photos||[]){
+   if(p.place){parts.push(p.place);if(p.placeUk)parts.push(p.placeUk)}
+   if(p.country){parts.push(p.country);if(english.terms[p.country])parts.push(english.terms[p.country])}
+   if(p.people)parts.push(...p.people);
+   if(p.selections)parts.push(...p.selections);
+  }
+  return parts.join(' ');
  }
  const names={anna:['Anna','Анна'],ben:['Ben','Бен'],mia:['Mia','Мія'],leo:['Leo','Лео'],zoe:['Zoe','Зої']};
  const live=root.AlbumSettings&&root.AlbumSettings.members;
@@ -25,7 +67,7 @@
  const messages=root.AlbumMessages||{},patterns=Object.keys(messages).filter(k=>k.includes('{}')).map(k=>[new RegExp('^'+k.split('{}').map(p=>p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('(.+?)')+'$'),messages[k]]);
  function message(s){if(messages[s])return messages[s];for(const [pattern,text] of patterns){const m=s.match(pattern);if(m){let i=0;return text.replace(/\{\}/g,()=>m[++i])}}return ''}
  function error(value){const s=String(value||'');return lang==='uk'&&message(s)||s}
- root.Locale={lang,locale,content,eventTitle,error,count,member:id=>names[id]?.[lang==='uk'?1:0]||id};
+ root.Locale={lang,locale,content,eventTitle,eventPlace,photoPlace,eventRoute,searchText,error,count,member:id=>names[id]?.[lang==='uk'?1:0]||id};
  const path=location.pathname,pages=path.includes('admin')?['/admin.html','/admin-uk.html']:path.includes('upload')?['/upload.html','/upload-uk.html']:['/','/uk.html'];
  // Bookmarks and shared links specify their own language.
  const select=document.querySelector('#language');

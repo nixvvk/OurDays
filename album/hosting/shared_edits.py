@@ -675,6 +675,9 @@ class Store:
    if 'title' in updates:
     old.pop('titleRecipe',None);old.pop('titleUk',None)
     updates['titleSource']='person'
+   if 'place' in updates:
+    old.pop('placeUk',None)
+    updates['placeSource']='person'
    old.update(updates)
    if old.get('placeAt',0) is None:old.pop('placeAt')
    stamp=now();current+=1
@@ -2343,6 +2346,8 @@ class Admin:
    turns=photo_turns.choices(db)
    focus={**cover_evidence.crop_points(self.people,db,unpinned,turns),**focus}
    selected=dict(db.execute('SELECT event,photo FROM automatic_cover UNION ALL SELECT event,photo FROM event_cover_vote'))
+   edits=self.store.all(db)
+   homes=self.uploads.trip_settings(db)[0] if getattr(self,'uploads',None) else ()
   for e in events:
    if e.get('deleted'):
     out.append({'id':e['id'],'deleted':True,'photos':[]})
@@ -2367,7 +2372,9 @@ class Admin:
    if e['id'] in selected:e['cover']=selected[e['id']]
    e['cover']=stills.cover(e.get('cover'),e['photos'])
    out.append(e)
-  return out
+  try:from . import trip_places
+  except ImportError:import trip_places
+  return trip_places.localize_events(out,edits=edits,homes=homes)
  def entries(self):
   """Hidden photos not yet deleted for good: {photo id: (event, photo)}; a photo hidden in several events is listed once, preferring a live event."""
   purged=self.store.purged();found={}

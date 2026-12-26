@@ -3,10 +3,14 @@
 Source: GeoNames (https://www.geonames.org), CC BY 4.0. Download into an empty folder, from
 https://download.geonames.org/export/dump/: cities15000.zip, admin1CodesASCII.txt and alternateNamesV2.zip.
 Then run:  python3 -I scripts/build-places.py <that folder>
+Or re-apply the curated spelling overrides to the shipped gazetteer:
+           python3 -I scripts/build-places.py --patch
 
 Only names and coordinates of public places go into the file: cities with at least 15 000 people, their
 first-level regions, and a short hand-made list of large islands that share a region with other islands.
-Ukrainian names come from GeoNames alternate names tagged "uk". The output is deterministic.
+Ukrainian names come from GeoNames alternate names tagged "uk", plus a small curated override list following
+current Ukrainian orthography (2019 rules) and official Ukrainian romanisation (KMU Resolution No. 55).
+The output is deterministic.
 """
 import csv, gzip, io, json, re, sys, zipfile
 from pathlib import Path
@@ -43,11 +47,169 @@ ISLANDS = [
     ('US', 'Hawaii Island', 'Гаваї (острів)', [18.90, -156.07, 20.28, -154.80]),
     ('TH', 'Ko Samui', 'Самуї', [9.40, 99.90, 9.60, 100.10]),
 ]
+
+# Official Ukrainian romanisation (KMU Resolution No. 55) for Ukrainian cities where GeoNames uses older forms.
+CITY_EN_OVERRIDES = {
+    ('UA', 'Zaporizhzhya'): 'Zaporizhzhia',
+    ('UA', 'Mykolayiv'): 'Mykolaiv',
+    ('UA', 'Vinnytsya'): 'Vinnytsia',
+    ('UA', 'Kryvyy Rih'): 'Kryvyi Rih',
+    ('UA', 'Makiyivka'): 'Makiivka',
+    ('UA', 'Kamyanske'): 'Kamianske',
+    ('UA', 'Kamyanets-Podilskyi'): 'Kamianets-Podilskyi',
+    ('UA', 'Yevpatoriya'): 'Yevpatoria',
+    ('UA', 'Berdyansk'): 'Berdiansk',
+    ('UA', 'Yenakiyeve'): 'Yenakiieve',
+    ('UA', 'Oleksandriya'): 'Oleksandriia',
+    ('UA', 'Izmayil'): 'Izmail',
+    ('UA', 'Feodosiya'): 'Feodosia',
+    ('UA', 'Kostyantynivka'): 'Kostiantynivka',
+    ('UA', 'Chornomors’k'): 'Chornomorsk',
+    ('UA', 'Zvyahel'): 'Zviahel',
+    ('UA', 'Izyum'): 'Izium',
+    ('UA', 'Dzhankoy'): 'Dzhankoi',
+    ('UA', 'Mohyliv-Podilskyy'): 'Mohyliv-Podilskyi',
+    ('UA', "Novoyavorivs'k"): 'Novoyavorivsk',
+}
+
+# Curated Ukrainian names (2019 orthography) keyed by (country_code, English_name) so same-name cities in
+# different countries keep distinct spellings (e.g. PT Lagos -> Лагуш vs NG Lagos -> Лагос).
+CITY_UK_OVERRIDES = {
+    # Capitals, major European & Mediterranean cities missing or misspelled in GeoNames "uk"
+    ('BE', 'Brussels'): 'Брюссель',
+    ('CH', 'Geneva'): 'Женева',
+    ('CZ', 'Ostrava'): 'Острава',
+    ('DE', 'Frankfurt am Main'): 'Франкфурт-на-Майні',
+    ('DE', 'Freiburg'): 'Фрайбург',
+    ('DE', 'Halle (Saale)'): 'Галле',
+    ('DE', 'Potsdam'): 'Потсдам',
+    ('DK', 'Århus'): 'Орхус',
+    ('EG', 'Giza'): 'Гіза',
+    ('EG', 'Port Said'): 'Порт-Саїд',
+    ('ES', 'Donostia / San Sebastián'): 'Сан-Себастьян',
+    ('ES', 'Gasteiz / Vitoria'): 'Віторія-Гастейс',
+    ('ES', 'Las Palmas de Gran Canaria'): 'Лас-Пальмас-де-Гран-Канарія',
+    ('ES', 'Murcia'): 'Мурсія',
+    ('ES', 'Palma'): 'Пальма',
+    ('FI', 'Espoo'): 'Еспоо',
+    ('FR', 'Nantes'): 'Нант',
+    ('GB', 'Kingston upon Hull'): 'Кінгстон-апон-Галл',
+    ('GB', 'Luton'): 'Лутон',
+    ('GB', 'Nottingham'): 'Ноттінгем',
+    ('GB', 'Reading'): 'Редінг',
+    ('GR', 'Chaniá'): 'Ханья',
+    ('GR', 'Pátra'): 'Патри',
+    ('HU', 'Szeged'): 'Сегед',
+    ('IT', 'Bologna'): 'Болонья',
+    ('IT', 'Brescia'): 'Брешія',
+    ('IT', 'Catania'): 'Катанія',
+    ('IT', 'Genoa'): 'Генуя',
+    ('IT', 'Livorno'): 'Ліворно',
+    ('IT', 'Messina'): 'Мессіна',
+    ('IT', 'Modena'): 'Модена',
+    ('IT', 'Padua'): 'Падуя',
+    ('IT', 'Palermo'): 'Палермо',
+    ('IT', 'Parma'): 'Парма',
+    ('IT', 'Verona'): 'Верона',
+    ('JP', 'Yokohama'): 'Йокогама',
+    ('LT', 'Klaipėda'): 'Клайпеда',
+    ('MA', 'Marrakesh'): 'Марракеш',
+    ('MD', 'Chisinau'): 'Кишинів',
+    ('NL', 'The Hague'): 'Гаага',
+    ('NO', 'Stavanger'): 'Ставангер',
+    ('PT', 'Aveiro'): 'Авейру',
+    ('PT', 'Braga'): 'Брага',
+    ('PT', 'Coimbra'): 'Коїмбра',
+    ('PT', 'Faro'): 'Фару',
+    ('PT', 'Lagos'): 'Лагуш',
+    ('PT', 'Leiria'): 'Лейрія',
+    ('PT', 'Lisbon'): 'Лісабон',
+    ('PT', 'Viseu'): 'Візеу',
+    ('PT', 'Évora'): 'Евора',
+    ('RO', 'Braşov'): 'Брашов',
+    ('RO', 'Timişoara'): 'Тімішоара',
+    ('RS', 'Belgrade'): 'Белград',
+    ('RS', 'Niš'): 'Ниш',
+    ('SE', 'Malmö'): 'Мальме',
+    ('TR', 'İzmir'): 'Ізмір',
+    ('US', 'Paris'): 'Перис',
+    # Ukrainian cities missing, outdated, or corrupted in GeoNames "uk"
+    ('UA', 'Alchevsk'): 'Алчевськ',
+    ('UA', 'Chystyakove'): 'Чистякове',
+    ('UA', 'Dovzhansk'): 'Довжанськ',
+    ('UA', 'Khrustalnyi'): 'Хрустальний',
+    ('UA', 'Kovel'): 'Ковель',
+    ('UA', 'Lutsk'): 'Луцьк',
+    ('UA', 'Novovolynsk'): 'Нововолинськ',
+    ('UA', 'Pokrovsk'): 'Покровськ',
+    ('UA', 'Sheptytskyi'): 'Шептицький',
+    ('UA', 'Siverskodonetsk'): 'Сіверськодонецьк',
+}
+
+# Ukrainian oblasts where GeoNames tagged a Latin string as "uk" or capitalised "Область".
+REGION_UK_OVERRIDES = {
+    'UA.02': 'Чернігівська область',
+    'UA.05': 'Донецька область',
+    'UA.07': 'Харківська область',
+    'UA.14': 'Луганська область',
+    'UA.15': 'Львівська область',
+    'UA.21': 'Сумська область',
+}
+
 RUSSIAN = re.compile('[\u044b\u044d\u044a\u0451\u042b\u042d\u042a\u0401]')  # letters Ukrainian does not use
+CYRILLIC = re.compile('[\u0400-\u04ff]')
 
 
-def main(folder):
-    folder = Path(folder)
+def clean_uk(name):
+    """Keep only Cyrillic Ukrainian names and drop combining stress marks."""
+    text = str(name or '').replace('\u0301', '').strip()
+    if not text or RUSSIAN.search(text) or not CYRILLIC.search(text):
+        return ''
+    return text
+
+
+def apply_overrides(data):
+    """Apply curated English/Ukrainian spelling fixes and cleanups deterministically."""
+    cities = []
+    for c in data['cities']:
+        en, ua, lat, lon, cc, admin1, pop = c
+        en = CITY_EN_OVERRIDES.get((cc, en), en)
+        ua = CITY_UK_OVERRIDES.get((cc, en), clean_uk(ua))
+        cities.append([en, ua, lat, lon, cc, admin1, pop])
+    cities.sort(key=lambda c: (c[4], c[5], -c[6], c[0], c[2], c[3]))
+    regions = {}
+    for code, pair in sorted(data['regions'].items()):
+        en, ua = pair[0], pair[1]
+        if code in REGION_UK_OVERRIDES:
+            ua = REGION_UK_OVERRIDES[code]
+        else:
+            ua = clean_uk(ua)
+            if code.startswith('UA.') and ua.endswith(' Область'):
+                ua = ua[:-8] + ' область'
+        regions[code] = [en, ua]
+    return dict(
+        source=data.get('source', 'GeoNames, https://www.geonames.org, CC BY 4.0'),
+        cities=cities,
+        regions=regions,
+        islands=[dict(country=cc, name=en, uk=ua, box=box) for cc, en, ua, box in ISLANDS],
+    )
+
+
+def write_gazetteer(data):
+    raw = json.dumps(data, ensure_ascii=False, separators=(',', ':'), sort_keys=True).encode()
+    with open(OUT, 'wb') as out, gzip.GzipFile(fileobj=out, mode='wb', mtime=0, filename='') as z:
+        z.write(raw)
+    print(f'{len(data["cities"])} cities, {len(data["regions"])} regions, {len(data["islands"])} islands, '
+          f'{sum(1 for c in data["cities"] if c[1])} Ukrainian city names, {OUT.stat().st_size} bytes')
+
+
+def main(arg):
+    if arg == '--patch':
+        with gzip.open(OUT, 'rb') as f:
+            data = json.load(f)
+        write_gazetteer(apply_overrides(data))
+        return
+    folder = Path(arg)
     cities = []
     with zipfile.ZipFile(folder / 'cities15000.zip') as z:
         with z.open('cities15000.txt') as f:
@@ -69,24 +231,20 @@ def main(folder):
                 if len(cells) < 8 or cells[2] != 'uk':
                     continue
                 gid = int(cells[1])
-                if gid not in wanted or cells[6] == '1' or cells[7] == '1' or RUSSIAN.search(cells[3]):
-                    continue  # colloquial, historic or not Ukrainian spelling
-                rank = (cells[4] != '1', cells[5] == '1', len(cells[3]), cells[3])
+                cleaned = clean_uk(cells[3])
+                if gid not in wanted or cells[6] == '1' or cells[7] == '1' or not cleaned:
+                    continue  # colloquial, historic, Latin or not Ukrainian spelling
+                rank = (cells[4] != '1', cells[5] == '1', len(cleaned), cleaned)
                 if gid not in uk or rank < uk[gid][0]:
-                    uk[gid] = (rank, cells[3])
+                    uk[gid] = (rank, cleaned)
     name_uk = lambda gid, en: uk[gid][1] if gid in uk and uk[gid][1] != en else ''
     data = dict(
         source='GeoNames, https://www.geonames.org, CC BY 4.0',
-        cities=sorted([[c[1], name_uk(c[0], c[1]), c[2], c[3], c[4], c[5], c[6]] for c in cities],
-                      key=lambda c: (c[4], c[5], -c[6], c[0], c[2], c[3])),
+        cities=[[c[1], name_uk(c[0], c[1]), c[2], c[3], c[4], c[5], c[6]] for c in cities],
         regions={k: [v[1], name_uk(v[0], v[1])] for k, v in sorted(regions.items())},
         islands=[dict(country=cc, name=en, uk=ua, box=box) for cc, en, ua, box in ISLANDS],
     )
-    raw = json.dumps(data, ensure_ascii=False, separators=(',', ':'), sort_keys=True).encode()
-    with open(OUT, 'wb') as out, gzip.GzipFile(fileobj=out, mode='wb', mtime=0, filename='') as z:
-        z.write(raw)
-    print(f'{len(data["cities"])} cities, {len(data["regions"])} regions, {len(ISLANDS)} islands, '
-          f'{sum(1 for c in data["cities"] if c[1])} Ukrainian city names, {OUT.stat().st_size} bytes')
+    write_gazetteer(apply_overrides(data))
 
 
 if __name__ == '__main__':
