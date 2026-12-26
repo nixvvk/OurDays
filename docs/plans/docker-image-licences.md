@@ -9,7 +9,7 @@ verified: 81add6a
 
 # Ready Docker image: licences and source code
 
-**Decided on 26 December 2026; not legal advice.** The owner of the project decided that ready Docker images are published on GitHub Container Registry (GHCR), beginning with Preview 6. The owner took this decision knowing that the question about the H.264 and H.265 patents is open ([question 2](#where-we-are-unsure-and-what-needs-a-lawyer)) and that no lawyer has looked at this page.
+**Not legal advice.** Ready Docker images are published on GitHub Container Registry (GHCR) from Preview 6 on, by decision of 26 December 2026. [The questions in section 1](#where-we-are-unsure-and-what-needs-a-lawyer) are still open.
 
 A family that builds the image from `Dockerfile` downloads Debian, Python, FFmpeg, Tesseract and the Python wheels directly. With a ready image, *we* distribute all of those programs. So their licences and their source code have to be in order.
 
@@ -263,7 +263,7 @@ The following decisions are now implemented in `scripts/collect-image-sources.py
 4. **Checks in CI:**
    - **Pull requests (`.github/workflows/docker.yml`):** Runs `scripts/collect-image-sources.py check --offline` so no external server outage can block a merge. It still fails if any Debian package lacks a named source or `/usr/share/doc/*/copyright`, any `Built-Using` / `Static-Built-Using` field is invalid, any required file in `/usr/share/common-licenses/` or `/opt/ourdays/` is missing, any Python package lacks licence files, any wheel bundles an unreviewed native `.so` library, or `pillow-heif`'s `LICENSES_bundled.txt` versions differ from the reviewed list.
    - **Manual image build (`.github/workflows/docker-image.yml`):** Runs the full online `check` (verifying every direct and `Built-Using` / `Static-Built-Using` Debian source, CPython tarball, PyPI sdist, and `pillow-heif` `build_libs.py` URLs) on both `amd64` and `arm64`, then runs `build-source-image` (`collect-image-sources.py collect` + `docker build -f Dockerfile.source`) to download, SHA-256-verify, and build the layered companion source image on every dry run and release run.
-5. **Publishing — yes, from Preview 6 on:** decided by the owner on 26 December 2026. The lawyer questions in Section 1 have no answer yet, above all **H.264 / H.265 codec patent exposure** from redistributing `ffmpeg` (`libx264`, `libx265`) and `libde265` binaries. If an answer changes the decision, the images can be taken down, and families build the image themselves as before.
+5. **Publishing — yes, from Preview 6 on:** decided on 26 December 2026. The questions in Section 1 are still open, above all **H.264 / H.265 codec patent exposure** from redistributing `ffmpeg` (`libx264`, `libx265`) and `libde265` binaries. If an answer changes the decision, the images can be taken down, and families build the image themselves as before.
 
 ## 6. The one button
 
