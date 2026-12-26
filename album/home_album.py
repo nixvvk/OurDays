@@ -18,15 +18,14 @@ Run it with the Python of SETUP.md, step 1 (`.venv/bin/python`), which has the p
 It answers devices on the home network only. Plain HTTP is unencrypted. Use --https for a standalone TLS listener.
 Stop with Ctrl+C; start it again with the same command. Everything is kept in the album folder.
 """
-import argparse, ipaddress, json, os, re, signal, socket, subprocess, sys
+import argparse, importlib.util, ipaddress, json, os, re, signal, socket, subprocess, sys
 from urllib.parse import urlsplit
 from pathlib import Path
 
-if sys.version_info < (3, 12):
-    sys.exit(f'Our Days needs Python 3.12 or newer. You are using {sys.version_info[0]}.{sys.version_info[1]}. Install a supported Python and recreate the environment in step 1 of SETUP.md.')
-
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
+import python_version
+if sys.version_info < (3, 12): sys.exit(python_version.wrong_python(then=None if sys.prefix != sys.base_prefix else ['-m', 'venv', '.venv']))
 import local_album as local
 
 SETTINGS = ROOT / 'config/family.json'
@@ -425,6 +424,10 @@ def main():
     def stop(*_): raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)
     import readers
+    fits = tuple(sys.version_info[:2]) in python_version.fitting()
+    if importlib.util.find_spec('PIL') is None:       # nothing is set up yet, or this is not the Python of step 1
+        sys.exit('Set the album up first: step 1 of SETUP.md. Then use the Python of its environment, .venv. / Спершу налаштуйте альбом: крок 1 у SETUP.md. Потім запускайте Python із його середовища, .venv.' if fits else python_version.wrong_python(then=['-m', 'venv', '--clear', sys.prefix if sys.prefix != sys.base_prefix else '.venv']))
+    if not fits and not readers.MARKER.exists(): print(python_version.without_readers(), file=sys.stderr, flush=True)
     readers.activate()
     try: server, facts = build(folder, Path(a.family).expanduser() if a.family is not None else None, a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https, catalog=a.catalog, proxy_url=a.proxy_url, cert_file=a.cert_file, key_file=a.key_file, container=a.container, apps_port=a.apps_port)
     except OSError as e:

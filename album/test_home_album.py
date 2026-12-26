@@ -677,13 +677,13 @@ class PythonVersionTests(unittest.TestCase):
   from unittest.mock import patch
   root=home_album.ROOT
   with patch.object(sys,'version_info',(3,11,0)):
-   with self.assertRaisesRegex(SystemExit,'Python 3[.]12'):
+   with self.assertRaisesRegex(SystemExit,'This is Python 3[.]11[.] Our Days needs 3[.]12'):
     runpy.run_path(str(root/'home_album.py'))
    demo=root.parent/'scripts/try-demo.py'
    errors=io.StringIO()
    with patch.object(sys,'argv',[str(demo),'--port','0']),contextlib.redirect_stderr(errors):
     with self.assertRaises(SystemExit):
      runpy.run_path(str(demo),run_name='__main__')
-   self.assertIn('Python 3.12',errors.getvalue())
+   self.assertIn('Our Days needs 3.12, 3.13 or 3.14',errors.getvalue())
 
 if __name__=='__main__':unittest.main()

@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — The newest Python: a clear answer at the first step
+
+- The big button on python.org gives Python 3.15, and an album does not work with it yet, because ONNX Runtime has no package for it. Every start now says so before it installs anything, with the link of the right installer for this computer and the command to run after it.
+- The guides name 3.12, 3.13 or 3.14 with the three links (3.13 for a Mac with Intel), and `SETUP.md` has a section "The right Python". A test fails when a guide names another version than the code.
+- The demo runs on 3.15 and says that an album of your own needs another version.
+- Checked: the four starts on a Mac with Python 3.15 only and with the Python 3.9 that a Mac brings along, and that the three links exist. Not checked: a real installation with the Python from python.org, a Windows computer, a Mac with Intel.
+
 ## 2026-12-26 — Overview shows the whole album at a glance
 
 - Overview and "New photos" are one page. Photos that wait stand first as "Sort imports" with their number; otherwise the page says that everything is up to date. The menu has seven entries, and "Privacy check" and "Documents" are in Recognition. Every old address still works.

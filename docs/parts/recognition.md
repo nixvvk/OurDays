@@ -11,7 +11,7 @@ verified: bdb664e
 
 The recognition worker finds faces in the album's visible photos (and finished, cleared unlabelled imports) and builds a private local index so the admin page can suggest "this face looks like Anna". Every suggestion needs an administrator's confirmation; an administrator can separately [enable automatic names](../flows/people.md#turn-on-names-for-one-person) for a person who passes a 100-sample blind check. A person who passes the [exam on library names](../flows/people.md#names-the-album-has-learned-from-the-photo-library) gets automatic names on new waiting photos only.
 
-On a standard installation (`album/setup_readers.py` or `scripts/album-service.py install` on macOS, Linux and Windows with 64-bit CPython 3.12+), the worker is **provisioned and enabled automatically** in `~/.ourdays-readers`, refreshing face generations in the background while the album stays online (`hosting/people_live.py`). Installations configured with `--manual-readers` skip the download and keep recognition off unless an administrator runs the standalone offline indexer or supplies `OURDAYS_FACE_PYTHON` and `OURDAYS_FACE_MODELS`. A fresh empty album hides the People review queue until photos are indexed.
+On a standard installation (`album/setup_readers.py` or `scripts/album-service.py install` on macOS, Linux and Windows with 64-bit CPython 3.12, 3.13 or 3.14), the worker is **provisioned and enabled automatically** in `~/.ourdays-readers`, refreshing face generations in the background while the album stays online (`hosting/people_live.py`). Installations configured with `--manual-readers` skip the download and keep recognition off unless an administrator runs the standalone offline indexer or supplies `OURDAYS_FACE_PYTHON` and `OURDAYS_FACE_MODELS`. A fresh empty album hides the People review queue until photos are indexed.
 
 ## What it does
 
@@ -50,7 +50,7 @@ Two pinned OpenCV model files. The adapter `recognition.opencv.Extractor` checks
 | YuNet face detector, 2023mar | `face_detection_yunet_2023mar.onnx` | about 233 kB | MIT |
 | SFace face recogniser, 2021dec | `face_recognition_sface_2021dec.onnx` | about 38.7 MB | Apache-2.0 |
 
-The worker also needs Python 3.12 or later, NumPy and an OpenCV build with `FaceDetectorYN` and `FaceRecognizerSF` (for example `opencv-python-headless`). It runs in a separate Python environment from the album service, which needs none of these. Step-by-step setup is in [album/recognition/README.md](../../album/recognition/README.md).
+The worker also needs Python 3.12, 3.13 or 3.14, NumPy and an OpenCV build with `FaceDetectorYN` and `FaceRecognizerSF` (for example `opencv-python-headless`). It runs in a separate Python environment from the album service, which needs none of these. Step-by-step setup is in [album/recognition/README.md](../../album/recognition/README.md).
 
 ## How it works
 
@@ -205,7 +205,7 @@ Nothing here proves the service is accurate. Counts measure workload. The tools 
 
 ## Limits
 
-- Cross-platform on macOS, Linux and Windows (64-bit CPython 3.12+ with `numpy` and `opencv-python-headless`).
+- Cross-platform on macOS, Linux and Windows (64-bit CPython 3.12, 3.13 or 3.14 with `numpy` and `opencv-python-headless`).
 - Live background indexing (`people_live.py`) runs online while the album serves requests; standalone manual `recognition.build_index` requires the album stopped so two writers never touch the same directory at once.
 - In standalone `build_index`, a photo that cannot be read fails the run and keeps the previous index; in the incremental reader (`recognition.read`), an unreadable image records an empty face list for that file stamp without discarding prior readings.
 - Comparisons grow quadratically with the number of usable faces. Active and rollback generation files stay on disk together until retired generations are swept.
