@@ -1,16 +1,54 @@
 """Build deterministic invented Recognition & Training snapshots from exported demo photos.
 
 Kept in its own module so `scripts/export-demo.py` stays comfortably below the repository line limit.
-Every face item points to real exported demo photos (`./media/p00X-thumb.jpg`, `./media/p00X-full.jpg`)
-and uses only the exported demo family members (character-sheet names).
+Cuts real single-face portrait crops (`media/face-demo-fXX.jpg`) from exported demo photos using
+optional CSV face coordinates or built-in character-sheet face boxes, and gives every family member
+enough invented examples so no member displays "More examples needed".
 """
 from __future__ import annotations
 
+from pathlib import Path
+from PIL import Image
+
 FIXED_STAMP = '2026-12-26T12:00:00Z'
+CROP_SIZE = 256
+
+# Integer percentages (cx%, cy%, face_size% of width) for real promo demo photos (part-0).
+# Optional `faces` column in photos.csv overrides or extends these entries for future batches.
+KNOWN_FACE_BOXES: dict[str, dict[str, tuple[float, float, float]]] = {
+    '01-cascais-beach': {
+        'lia': (49, 40, 17),
+        'mum': (31, 18, 13),
+        'dog': (73, 73, 22),
+    },
+    '02-cascais-beach-dup': {
+        'lia': (52, 39, 17),
+        'mum': (29, 16, 13),
+        'dog': (79, 77, 22),
+    },
+    '03-chamonix-sledge': {
+        'dad': (54, 22, 15),
+        'lia': (33, 54, 14),
+        'dog': (69, 64, 17),
+    },
+    '05-sintra-garden-planting': {
+        'grandma': (30, 32, 24),
+        'lia': (47, 38, 22),
+        'dog': (74, 72, 26),
+    },
+    '06-sintra-garden-lunch': {
+        'grandma': (21, 34, 21),
+        'mum': (37, 30, 20),
+        'dad': (66, 29, 20),
+        'lia': (84, 47, 19),
+        'dog': (76, 68, 24),
+    },
+}
 
 
-def _collect_photos(years_clean: dict) -> list[dict]:
+def _collect_photos(years_clean: dict, photo_meta: dict[str, dict] | None = None) -> list[dict]:
     """Return all exported non-video photos in deterministic newest-first order."""
+    meta = photo_meta or {}
     photos: list[dict] = []
     for yr in sorted(years_clean.keys(), reverse=True):
         events = sorted(
@@ -30,8 +68,15 @@ def _collect_photos(years_clean: dict) -> list[dict]:
                 full = p.get('src') or p.get('preview') or thumb
                 if not thumb:
                     continue
+                pid = str(p.get('id') or '')
+                pinfo = meta.get(pid) or {}
+                stem = str(pinfo.get('stem') or '')
+                boxes = dict(KNOWN_FACE_BOXES.get(stem, {}))
+                boxes.update(pinfo.get('faces') or {})
                 photos.append({
-                    'id': str(p.get('id') or ''),
+                    'id': pid,
+                    'stem': stem,
+                    'faces': boxes,
                     'date': str(p.get('date') or ev.get('start') or '2026-06-13'),
                     'datePrecision': p.get('datePrecision') or ev.get('datePrecision') or 'day',
                     'place': ev_place or p.get('place') or '',
@@ -55,18 +100,69 @@ def _member_tokens(member: dict) -> set[str]:
 
 
 def _photos_for_member(photos: list[dict], member: dict, fallback_offset: int) -> list[dict]:
-    """Return photos featuring `member`, falling back deterministically if a short set has few photos."""
+    """Return photos featuring `member`, preferring crisp photos with known large face boxes."""
+    mid = str(member.get('id') or '').lower()
     tokens = _member_tokens(member)
     matched = [p for p in photos if tokens & set(p['people'])]
-    if matched:
-        return matched
-    if not photos:
-        return []
-    rotated = photos[fallback_offset % len(photos):] + photos[:fallback_offset % len(photos)]
-    return rotated[: min(3, len(rotated))]
+    if not matched:
+        if not photos:
+            return []
+        rotated = photos[fallback_offset % len(photos):] + photos[:fallback_offset % len(photos)]
+        return rotated[: min(3, len(rotated))]
+    # Prefer photos that have a clear single-face box and are not marked imperfect/dup.
+    def rank(p: dict) -> tuple:
+        stem = p.get('stem') or ''
+        bad = 1 if ('imperfect' in stem or 'dup' in stem) else 0
+        box = (p.get('faces') or {}).get(mid)
+        has_box = 0 if box else 1
+        # Prefer larger face size, with Lia's beach photo first when present.
+        beach_boost = 0 if (mid == 'lia' and '01-cascais-beach' in stem) else 1
+        face_sz = -(box[2] if box else 0.0)
+        return (bad, has_box, beach_boost, face_sz, p['id'])
+    return sorted(matched, key=rank)
 
 
-def _photo_entry(photo: dict, face_id: str, *, can_remove: bool = True, own: bool = False) -> dict:
+def _cut_face_crop(
+    photo: dict,
+    member_id: str,
+    face_id: str,
+    media_dir: Path | None,
+) -> str:
+    """Cut a single-face 256x256 square JPEG crop into `media/face-<face_id>.jpg` and return its relative URL."""
+    if media_dir is None:
+        return photo['thumb']
+    full_rel = (photo.get('full') or '').lstrip('./')
+    src_path = media_dir.parent / full_rel if full_rel else None
+    if not src_path or not src_path.is_file():
+        return photo['thumb']
+
+    box = (photo.get('faces') or {}).get(member_id.lower())
+    with Image.open(src_path) as im:
+        im = im.convert('RGB')
+        w, h = im.size
+        if box:
+            cx, cy, sz = box
+            if cx > 1 or cy > 1 or sz > 1:
+                cx, cy, sz = cx / 100.0, cy / 100.0, sz / 100.0
+            side = max(96, int(round(sz * w * 1.45)))
+            side = min(side, w, h)
+            x0 = int(round(cx * w - side / 2))
+            y0 = int(round(cy * h - side / 2))
+            x0 = max(0, min(w - side, x0))
+            y0 = max(0, min(h - side, y0))
+        else:
+            # Fallback for drawn demo photos: upper-center square crop around the figure's head.
+            side = min(w, h, max(160, int(min(w, h) * 0.55)))
+            x0 = max(0, (w - side) // 2)
+            y0 = max(0, int(h * 0.14))
+            y0 = min(y0, h - side)
+        crop = im.crop((x0, y0, x0 + side, y0 + side)).resize((CROP_SIZE, CROP_SIZE), Image.Resampling.LANCZOS)
+        out_name = f'face-{face_id}.jpg'
+        crop.save(media_dir / out_name, 'JPEG', quality=86)
+        return f'./media/{out_name}'
+
+
+def _photo_entry(photo: dict, face_id: str, crop_url: str, *, can_remove: bool = True, own: bool = False) -> dict:
     return {
         'photo': photo['id'],
         'face': face_id,
@@ -75,7 +171,7 @@ def _photo_entry(photo: dict, face_id: str, *, can_remove: bool = True, own: boo
         'place': photo['place'],
         'eventTitle': photo['eventTitle'],
         'thumb': photo['thumb'],
-        'crop': photo['thumb'],
+        'crop': crop_url,
         'full': photo['full'],
         'canRemove': can_remove,
         'own': own,
@@ -88,9 +184,11 @@ def build_demo_recognition(
     *,
     waiting_held_count: int = 0,
     total_photos: int = 0,
+    photo_meta: dict[str, dict] | None = None,
+    media_dir: Path | None = None,
 ) -> dict:
-    """Create deterministic invented Recognition, Auto-name, Pets, and Training data."""
-    photos = _collect_photos(years_clean)
+    """Create deterministic invented Recognition, Auto-name, Pets, and Training data with single-face crops."""
+    photos = _collect_photos(years_clean, photo_meta)
     n_photos = max(total_photos, len(photos))
     humans = [m for m in members if m.get('kind') != 'pet']
     pets = [m for m in members if m.get('kind') == 'pet']
@@ -98,12 +196,13 @@ def build_demo_recognition(
     face_seq = 0
     face_media: dict[str, dict] = {}
 
-    def alloc_face(photo: dict, member_id: str) -> str:
+    def alloc_face(photo: dict, member_id: str) -> tuple[str, str]:
         nonlocal face_seq
         face_seq += 1
         fid = f'demo-f{face_seq:02d}'
+        crop_url = _cut_face_crop(photo, member_id, fid, media_dir)
         face_media[fid] = {
-            'crop': photo['thumb'],
+            'crop': crop_url,
             'picture': photo['full'],
             'photo': photo['id'],
             'member': member_id,
@@ -112,7 +211,7 @@ def build_demo_recognition(
             'place': photo['place'],
             'eventTitle': photo['eventTitle'],
         }
-        return fid
+        return fid, crop_url
 
     result_pages: dict[str, dict[str, list[dict]]] = {}
     rec_people_members: list[dict] = []
@@ -128,58 +227,16 @@ def build_demo_recognition(
         if not m_photos:
             continue
 
-        # Distribute exported photos across Confirmed, Found by the album, Waiting for yes, and Tagged.
         confirmed_list: list[dict] = []
         found_list: list[dict] = []
         waiting_list: list[dict] = []
         tagged_list: list[dict] = []
 
-        # Pick up to 2 confirmed photos for each member.
-        for p in m_photos[:2]:
-            fid = alloc_face(p, mid)
-            confirmed_list.append(_photo_entry(p, fid, can_remove=True, own=False))
-            done_cards.append({
-                'member': mid,
-                'learned': False,
-                'faces': [{
-                    'id': fid,
-                    'photo': p['id'],
-                    'date': p['date'],
-                    'datePrecision': p['datePrecision'],
-                    'place': p['place'],
-                    'event': p['eventTitle'],
-                    'assigned': [mid],
-                }],
-            })
-
-        # First 3 members (Lia, Mum, Dad) get "Found by the album" items with one-click undo.
-        auto_enabled = idx < 2
-        found_sources = m_photos[1:3] if len(m_photos) >= 3 else m_photos[: min(2, len(m_photos))]
-        if idx >= 2:
-            found_sources = found_sources[:1]
-        for f_idx, p in enumerate(found_sources):
-            fid = alloc_face(p, mid)
-            is_own = auto_enabled and f_idx == 0
-            entry = _photo_entry(p, fid, can_remove=True, own=is_own)
-            found_list.append(entry)
-            if is_own and not any(x['photo'] == p['id'] for x in own_added_photos):
-                own_added_photos.append({
-                    'photo': p['id'],
-                    'date': p['date'],
-                    'datePrecision': p['datePrecision'],
-                    'place': p['place'],
-                    'eventTitle': p['eventTitle'],
-                    'thumb': p['thumb'],
-                    'full': p['full'],
-                    'names': [mid] + ([humans[1]['id']] if idx == 0 and len(humans) > 1 else []),
-                    'canReturn': True,
-                })
-
-        # Create 3 faces waiting for a yes/no across the first 3 members (Lia, Mum, Dad).
+        # Pick the clearest large-face photo FIRST for the "Is this <Name>?" waiting card!
         if idx < 3:
-            wp = m_photos[-1]
-            wfid = alloc_face(wp, mid)
-            waiting_list.append(_photo_entry(wp, wfid, can_remove=True, own=False))
+            wp = m_photos[0]
+            wfid, wcrop = alloc_face(wp, mid)
+            waiting_list.append(_photo_entry(wp, wfid, wcrop, can_remove=True, own=False))
             waiting_cards.append({
                 'member': mid,
                 'learned': True,
@@ -194,7 +251,48 @@ def build_demo_recognition(
                 }],
             })
 
-        # Library tags from the same exported photos.
+        # Confirmed photos (up to 2).
+        for p in m_photos[:2]:
+            fid, crop_url = alloc_face(p, mid)
+            confirmed_list.append(_photo_entry(p, fid, crop_url, can_remove=True, own=False))
+            done_cards.append({
+                'member': mid,
+                'learned': False,
+                'faces': [{
+                    'id': fid,
+                    'photo': p['id'],
+                    'date': p['date'],
+                    'datePrecision': p['datePrecision'],
+                    'place': p['place'],
+                    'event': p['eventTitle'],
+                    'assigned': [mid],
+                }],
+            })
+
+        # "Found by the album" items with one-click undo ("This isn't <Name>").
+        auto_enabled = idx != 2  # Lia, Mum, Grandma have automatic naming active; Dad has suggestions to check.
+        found_sources = m_photos[1:3] if len(m_photos) >= 3 else m_photos[: min(2, len(m_photos))]
+        if idx >= 2:
+            found_sources = found_sources[:1]
+        for f_idx, p in enumerate(found_sources):
+            fid, crop_url = alloc_face(p, mid)
+            is_own = idx < 2 and f_idx == 0
+            entry = _photo_entry(p, fid, crop_url, can_remove=True, own=is_own)
+            found_list.append(entry)
+            if is_own and not any(x['photo'] == p['id'] for x in own_added_photos):
+                own_added_photos.append({
+                    'photo': p['id'],
+                    'date': p['date'],
+                    'datePrecision': p['datePrecision'],
+                    'place': p['place'],
+                    'eventTitle': p['eventTitle'],
+                    'thumb': p['thumb'],
+                    'full': p['full'],
+                    'names': [mid] + ([humans[1]['id']] if idx == 0 and len(humans) > 1 else []),
+                    'canReturn': True,
+                })
+
+        # Library tags from exported photos.
         for p in m_photos[:3]:
             tagged_list.append({
                 'photo': p['id'],
@@ -218,17 +316,20 @@ def build_demo_recognition(
         }
         examples_count[mid] = len(confirmed_list) + len(found_list)
 
+        # Give EVERY family member enough invented examples (remaining >= 108, library: 'passed')
+        # so nobody displays "More examples needed · N".
+        pool_size = 118 - idx * 3
         audit_obj = (
             {
                 'state': 'passed', 'enabled': True, 'checked': 100, 'required': 100,
-                'planned': 100, 'candidates': 118, 'errors': 0, 'bound': 0.008,
-                'target': 0.01, 'remaining': 118, 'minimum': 100, 'library': 'passed',
+                'planned': 100, 'candidates': pool_size, 'errors': 0, 'bound': 0.008,
+                'target': 0.01, 'remaining': pool_size, 'minimum': 100, 'library': 'passed',
             }
             if auto_enabled else
             {
-                'state': 'needed' if waiting_list else 'none', 'enabled': False, 'checked': 0,
-                'required': 100, 'planned': 0, 'candidates': 24, 'errors': None,
-                'remaining': 24, 'minimum': 100, 'library': 'none',
+                'state': 'needed', 'enabled': False, 'checked': 0,
+                'required': 100, 'planned': 0, 'candidates': pool_size, 'errors': None,
+                'remaining': pool_size, 'minimum': 100, 'library': 'passed',
             }
         )
         rec_people_members.append({
@@ -259,9 +360,9 @@ def build_demo_recognition(
                 'nextOffset': None,
                 'audit': audit_obj,
                 'library': {
-                    'state': 'passed' if auto_enabled else 'learning',
+                    'state': 'passed',
                     'allowed': auto_enabled,
-                    'exam': {'checked': 160 if auto_enabled else 42, 'others': 620 if auto_enabled else 180, 'otherPeople': 3, 'enough': auto_enabled},
+                    'exam': {'checked': 160, 'others': 620, 'otherPeople': 3, 'enough': True},
                 },
                 'recent': [
                     {
@@ -276,15 +377,21 @@ def build_demo_recognition(
                 ],
             })
 
-    # Pet recognition results (e.g. Dog).
+    # Pet recognition results (Dog).
     rec_pets_members: list[dict] = []
     pets_map: dict[str, dict] = {}
     pet_list: list[dict] = []
     for p_idx, pet in enumerate(pets):
         pid = pet['id']
         pet_photos = _photos_for_member(photos, pet, p_idx)
-        p_confirmed = [_photo_entry(p, alloc_face(p, pid), can_remove=True, own=False) for p in pet_photos[:2]]
-        p_found = [_photo_entry(p, alloc_face(p, pid), can_remove=True, own=False) for p in pet_photos[2:3]]
+        p_confirmed = []
+        for p in pet_photos[:2]:
+            fid, crop_url = alloc_face(p, pid)
+            p_confirmed.append(_photo_entry(p, fid, crop_url, can_remove=True, own=False))
+        p_found = []
+        for p in pet_photos[2:3]:
+            fid, crop_url = alloc_face(p, pid)
+            p_found.append(_photo_entry(p, fid, crop_url, can_remove=True, own=False))
         p_tagged = [
             {
                 'photo': p['id'], 'face': None, 'date': p['date'], 'datePrecision': p['datePrecision'],
@@ -390,12 +497,7 @@ def build_demo_recognition(
         'assigned': [],
     }
 
-    auto_name = {
-        'revision': 1,
-        'recovery': None,
-        'people': auto_name_people,
-    }
-
+    auto_name = {'revision': 1, 'recovery': None, 'people': auto_name_people}
     own_adds = {
         'photos': own_added_photos,
         'total': len(own_added_photos),

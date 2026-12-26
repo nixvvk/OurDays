@@ -229,30 +229,30 @@ def enrich_waiting_held(held_clean: dict, members: list[dict], waiting_meta: lis
     valid_ids = {m['id'] for m in members}
     human_ids = [m['id'] for m in humans]
 
+    meta_by_day = {m['day']: m['people'] for m in waiting_meta if m.get('day')}
     for idx, item in enumerate(unsure):
         if sender_objs:
             item['sender'] = sender_objs[idx % len(sender_objs)]
-        meta_people = waiting_meta[idx]['people'] if idx < len(waiting_meta) else []
+        item_day = str(item.get('date') or item.get('guessedDate') or '')[:10]
+        meta_people = meta_by_day.get(item_day) or (waiting_meta[idx]['people'] if idx < len(waiting_meta) else [])
         pids = [p for p in meta_people if p in valid_ids and by_id.get(p, {}).get('kind') != 'pet']
         if not pids and human_ids:
             pids = [human_ids[0], human_ids[min(idx + 1, len(human_ids) - 1)]]
-        # Give the first cards clear album suggestions; leave the last card open for manual tagging.
+        # Give the first cards album-suggested names (so "Add to the album" and "Select photos with suggested names"
+        # work right away); put the untagged card last with `awaitPeople: True` so its prompt explains what to do.
         if idx < max(1, len(unsure) - 1):
-            item['suggested'] = pids[:2]
+            item['suggested'] = []
+            item['awaitPeople'] = False
             item['names'] = {
                 'confirmed': [],
-                'sure': pids[:1],
-                'maybe': pids[1:2],
+                'sure': pids[:2],
+                'maybe': [],
                 'others': 0,
             }
         else:
             item['suggested'] = []
-            item['names'] = {
-                'confirmed': [],
-                'sure': [],
-                'maybe': pids[:1],
-                'others': 1 if pids else 0,
-            }
+            item['awaitPeople'] = True
+            item.pop('names', None)
 
     held_clean['unsure'] = unsure
     held_clean['members'] = [{'id': m['id'], 'name': m['name'], 'kind': m.get('kind')} for m in members]
@@ -282,7 +282,10 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
             work / 'album', family=effective_family, port=0, empty=use_csv,
             full=full and not use_csv, document_check=doc_check,
         )
-        csv_imported = import_csv_photos_dirs(server, photos_dirs) if use_csv else 0
+        if use_csv:
+            csv_imported, csv_photo_meta = import_csv_photos_dirs(server, photos_dirs)
+        else:
+            csv_imported, csv_photo_meta = 0, {}
 
         def processing_idle():
             try:
@@ -511,11 +514,14 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
             admin_held_clean = enrich_waiting_held(canon(admin_held), m_list, extras['waiting_meta'])
             waiting_count = len(admin_held_clean.get('unsure') or [])
 
-            # Build invented Recognition & Training snapshots from exported demo photos (separate module).
+            # Build invented Recognition & Training snapshots from exported demo photos (with real single-face crops).
+            canon_photo_meta = {canon(k): v for k, v in csv_photo_meta.items()}
             rec = build_demo_recognition(
                 years_clean, m_list,
                 waiting_held_count=waiting_count,
                 total_photos=library_clean.get('totalPhotos', 0),
+                photo_meta=canon_photo_meta,
+                media_dir=media_dir,
             )
             admin_inbox_clean = {
                 'held': {'copy': 0, 'frame': 0, 'unsure': waiting_count},

@@ -83,6 +83,11 @@ class ExportDemoTests(unittest.TestCase):
             assert_only_character_sheet_names(self, a)
 
             settings = json.loads((a / 'api/settings.json').read_text(encoding='utf-8'))
+            example_cfg = json.loads((ROOT / 'album/config/family.example.json').read_text(encoding='utf-8'))
+            expected_festive = bool(example_cfg['site'].get('festive'))
+            expected_design = example_cfg['site'].get('design') or ('christmas' if expected_festive else 'light')
+            self.assertEqual(settings['site']['festive'], expected_festive)
+            self.assertEqual(settings['site']['design'], expected_design)
             self.assertEqual(settings['site']['caption']['en'], "Lia's family album")
             self.assertEqual(settings['site']['caption']['uk'], 'Альбом родини Лії')
             self.assertEqual([m['id'] for m in settings['members']], ['lia', 'mum', 'dad', 'grandma', 'dog'])
@@ -93,13 +98,26 @@ class ExportDemoTests(unittest.TestCase):
                 self.assertTrue(item['thumb'].startswith('./media/h'))
                 self.assertIsInstance(item.get('sender'), dict)
                 self.assertTrue(item['sender'].get('id'))
-            self.assertTrue(any(item.get('suggested') for item in held['unsure']), 'Expected suggested names on waiting cards')
+            self.assertTrue(held['unsure'][0].get('names', {}).get('sure'), 'Expected pre-filled suggested names on first waiting card')
+            self.assertTrue(held['unsure'][-1].get('awaitPeople'), 'Expected last waiting card to prompt for a person')
 
             rec_people = json.loads((a / 'api/admin/recognition-people.json').read_text(encoding='utf-8'))
             self.assertEqual(rec_people['scan']['state'], 'done')
             self.assertTrue(rec_people['scan']['finished'])
             self.assertTrue(any(m.get('found', 0) > 0 for m in rec_people['members']))
             self.assertTrue(any(m.get('waiting', 0) > 0 for m in rec_people['members']))
+            for m in rec_people['members']:
+                audit = m.get('audit') or {}
+                self.assertGreaterEqual(audit.get('remaining', 0), audit.get('required', 100), f'{m["id"]} still needs examples')
+
+            rec_data = json.loads((a / 'api/admin/recognition-data.json').read_text(encoding='utf-8'))
+            self.assertTrue(rec_data.get('faceMedia'))
+            for fid, finfo in rec_data['faceMedia'].items():
+                self.assertTrue(finfo['crop'].startswith('./media/face-'), f'Expected cut-out face crop for {fid}')
+                crop_path = a / finfo['crop'][2:]
+                self.assertTrue(crop_path.is_file(), f'Missing face crop file {crop_path}')
+                with Image.open(crop_path) as cim:
+                    self.assertEqual(cim.size, (256, 256))
 
             people_q = json.loads((a / 'api/admin/people.json').read_text(encoding='utf-8'))
             self.assertTrue(people_q['available'])
@@ -163,7 +181,8 @@ class ExportDemoTests(unittest.TestCase):
             held = json.loads((out / 'api/admin/held.json').read_text(encoding='utf-8'))
             self.assertEqual(len(held['unsure']), 2)
             self.assertEqual(held['unsure'][0]['sender']['id'], 'mum')
-            self.assertIn('lia', held['unsure'][0]['suggested'])
+            self.assertIn('lia', held['unsure'][0]['names']['sure'])
+            self.assertTrue(held['unsure'][-1]['awaitPeople'])
 
 
 if __name__ == '__main__':

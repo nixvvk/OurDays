@@ -28,7 +28,7 @@ DEMO_FAMILY_CONFIG = {
         },
         'sourceLanguage': 'en',
         'languages': ['en', 'uk'],
-        'festive': False,
+        'festive': True,
     },
     'members': [
         {'id': 'lia', 'group': 'family', 'name': {'en': 'Lia', 'uk': 'Лія'}, 'aliases': ['Lia', 'Лія'], 'birthday': '2018-04-12'},
@@ -239,7 +239,26 @@ def _csv_event_title(city: str, country: str, place: str) -> tuple[str, str, str
     return place or country or 'Family day', place or country or 'Сімейний день', place_line
 
 
-def import_csv_photos_dirs(server, photos_dirs: list[Path]) -> int:
+def parse_csv_faces(raw_faces: str) -> dict[str, tuple[float, float, float]]:
+    """Parse optional CSV `faces` column (`lia:49,40,17; mum:31,18,13`, percent or 0..1)."""
+    out: dict[str, tuple[float, float, float]] = {}
+    for chunk in re.split(r'[;|]', raw_faces or ''):
+        chunk = chunk.strip()
+        if ':' not in chunk:
+            continue
+        who, coords = chunk.split(':', 1)
+        parts = [p.strip() for p in coords.split(',')]
+        if len(parts) != 3:
+            continue
+        try:
+            cx, cy, sz = float(parts[0]), float(parts[1]), float(parts[2])
+        except ValueError:
+            continue
+        out[who.strip().lower()] = (cx, cy, sz)
+    return out
+
+
+def import_csv_photos_dirs(server, photos_dirs: list[Path]) -> tuple[int, dict[str, dict]]:
     """Import AI-generated demo photos from folders containing photos.csv (resizing <= 1600 px)."""
     from PIL import Image, ImageOps
     import local_album
@@ -253,12 +272,13 @@ def import_csv_photos_dirs(server, photos_dirs: list[Path]) -> int:
         else:
             csv_files.extend(sorted(root.glob('*/photos.csv')))
     if not csv_files:
-        return 0
+        return 0, {}
 
     store = server.uploads
     members = server.store.site_settings()['members']
     batch = store.create_import({'source': 'local-album', 'library': 'demo-promo'})['id']
     imported: list[tuple[str, list[str], bool]] = []
+    photo_meta_by_client: dict[str, dict] = {}
     day_seq: dict[str, int] = {}
     day_titles: dict[str, tuple[str, str, str]] = {}
 
@@ -300,9 +320,13 @@ def import_csv_photos_dirs(server, photos_dirs: list[Path]) -> int:
                 hints = uploads.clean_hints(client_id, FIXED_STAMP)
                 store.receive(batch, client_id, fname, io.BytesIO(raw), len(raw), hints)
                 imported.append((client_id, people_ids, has_pet))
+                photo_meta_by_client[client_id] = {
+                    'stem': Path(fname).stem.lower(),
+                    'faces': parse_csv_faces(row.get('faces') or ''),
+                }
 
     if not imported:
-        return 0
+        return 0, {}
     local_album.wait(
         lambda: not any(f['status'] in ('queued', 'processing') for f in store.batch(batch)['files']),
         'CSV demo photos',
@@ -311,7 +335,12 @@ def import_csv_photos_dirs(server, photos_dirs: list[Path]) -> int:
         'photos': [{'id': cid, 'members': pids, 'pet': pet} for cid, pids, pet in imported],
     })
 
+    # Map upload-<hex32> IDs back to CSV source stems & optional face boxes.
+    photo_meta: dict[str, dict] = {}
     with closing(store.connect()) as db, db:
+        for row_id, client in db.execute('SELECT id, client FROM upload_files WHERE batch=?', (batch,)).fetchall():
+            if client in photo_meta_by_client:
+                photo_meta['upload-' + row_id] = photo_meta_by_client[client]
         for ev_id, raw_ev in db.execute('SELECT id, payload FROM upload_events').fetchall():
             ev = json.loads(raw_ev)
             start_day = str(ev.get('start') or '')[:10]
@@ -332,7 +361,7 @@ def import_csv_photos_dirs(server, photos_dirs: list[Path]) -> int:
                     ev['place'] = place_line
                 db.execute('UPDATE upload_events SET payload=? WHERE id=?', (json.dumps(ev), ev_id))
     store.rebuild_index()
-    return len(imported)
+    return len(imported), photo_meta
 
 
 def _waiting_sources_from_dirs(photos_dirs: list[Path] | None, members: list[dict]) -> list[tuple[str, bytes, list[str], str]]:
@@ -436,7 +465,7 @@ def seed_waiting_held_photos(server, photos_dirs: list[Path] | None = None) -> l
     for idx, (cid, raw, pids, ftime) in enumerate(sources):
         hints = {**uploads.clean_hints(cid, FIXED_STAMP), 'fileTime': ftime}
         store.receive(bid, cid, cid + '.jpg', io.BytesIO(raw), len(raw), hints)
-        meta_out.append({'client': cid, 'people': pids, 'index': idx})
+        meta_out.append({'client': cid, 'people': pids, 'day': ftime[:10], 'index': idx})
     local_album.wait(
         lambda: not any(f['status'] in ('queued', 'processing') for f in store.batch(bid)['files']),
         'demo waiting photos',
