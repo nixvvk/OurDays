@@ -199,7 +199,7 @@ class SetupChecks(Case):
         with socket.socket() as busy:
             busy.bind(("127.0.0.1", self.port))
             busy.listen()
-            with self.assertRaises(SystemExit):
+            with patch.object(preflight, "readers_fit"), self.assertRaises(SystemExit):
                 self.command(*arguments)
             self.assertIn("free --port", self.shown.getvalue())
         self.assertFalse(self.root.exists())
@@ -214,7 +214,8 @@ class SetupChecks(Case):
         self.assertEqual(run.call_count, 1)
         install.assert_not_called()
         self.assertFalse(self.root.exists())
-        with self.assertRaises(SystemExit):     # an installation from a folder nobody filled
+        # An installation from a folder nobody filled.
+        with patch.object(preflight, "readers_fit"), self.assertRaises(SystemExit):
             self.command("install", "--readers-folder", cache)
         self.assertIn("readers-only", self.shown.getvalue())
 
