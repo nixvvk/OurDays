@@ -15,7 +15,7 @@ The [base requirements](album/hosting/requirements.txt) install the two Python p
 
 ### Docker image source code
 
-Families can build the image themselves from [Dockerfile](Dockerfile). When ready-made images are published on GitHub Container Registry (`ghcr.io/nixvvk/ourdays:<version>`), each published tag will be accompanied by a companion Corresponding Source image at `ghcr.io/nixvvk/ourdays:<version>-source` containing the exact Debian source packages, CPython tarball, PyPI source distributions, `pillow-heif` native codec tarballs, Our Days source, and licence notices from the same build. Each `-source` image is published before its runtime image and kept for as long as the runtime image can be downloaded, plus three years after it is retired.
+Ready-made images are published on GitHub Container Registry (`ghcr.io/nixvvk/ourdays:<version>`), from Preview 6 on. Families can also build the image themselves from [Dockerfile](Dockerfile). Each published tag is accompanied by a companion Corresponding Source image at `ghcr.io/nixvvk/ourdays:<version>-source` containing the exact Debian source packages, CPython tarball, PyPI source distributions, `pillow-heif` native codec tarballs, Our Days source, and licence notices from the same build. Each `-source` image is published before its runtime image and kept for as long as the runtime image can be downloaded, plus three years after it is retired. The [Docker guide](docs/guides/docker.md#licences-and-source-code) has the commands that download it.
 
 ### Place names
 
