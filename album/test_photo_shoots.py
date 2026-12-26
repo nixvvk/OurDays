@@ -71,6 +71,25 @@ class PhotoShootsTests(AdminBase):
     def _event(self, event_id):
         return next(e for e in self.server.uploads.events() if e['id'] == event_id)
 
+    def test_a_home_week_that_became_something_else_does_not_stop_later_imports(self):
+        """The event of a week can be joined with a trip, or deleted. New photos from home get one week beside it."""
+        u = self.server.uploads
+        self._import_photos([('mon.jpg', photo_at(61, '2027-03-01T10:00:00', self.HOME))])
+        self._import_photos([('fri.jpg', photo_at(62, '2027-03-05T10:00:00', self.AWAY))])
+        week = next(e for e in u.events() if '-week-' in e['id'])
+        trip = next(e for e in u.events() if e['kind'] == 'trip')
+        u.merge_events(week['id'], trip['id'])
+        self.assertEqual(self._event(week['id'])['kind'], 'trip')
+        for seed, day in ((63, '02'), (64, '03')):          # the import finishes, and the second one joins the first
+            self._import_photos([('home.jpg', photo_at(seed, f'2027-03-{day}T10:00:00', self.HOME))])
+        beside = self._event(week['id'] + '-2')
+        self.assertEqual((beside['kind'], beside['title'], len(beside['photos'])), ('day', week['title'], 2))
+        self.assertEqual(len(self._event(week['id'])['photos']), 2)
+
+        self.server.store.save(week['id'] + '-2', {'revision': 0, 'deleted': True}, True)
+        self._import_photos([('home.jpg', photo_at(65, '2027-03-04T10:00:00', self.HOME))])
+        self.assertEqual(len(self._event(week['id'] + '-3')['photos']), 1)
+
     def test_shoot_single_day_order_originals_isolation_and_home_weeks(self):
         """Core cases: single day, time-of-day + filename order, untouched originals,
         same-day phone, home, and trip isolation, and home-week regroup leaving shoot untouched."""

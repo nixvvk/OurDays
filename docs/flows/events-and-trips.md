@@ -43,7 +43,7 @@ Used by an import app's finish call (`UploadStore.import_finish`). Located photo
 
 "Who travelled" (`travellers`): the members in the trip's away photos, plus anyone who shares a no-coordinate photo with one of them, repeated until no more are added.
 
-Week group (`week`): the Monday to Sunday of that date, cut at 1 January, 31 December and the home's `from` and `until` dates. Its id is `uploaded-event-week-<home id>-<first day>`. Its title is `<home name> · <days>`, for example "Porto · 6–12 July 2026". A week group never crosses a year or a change of home.
+Week group (`week`): the Monday to Sunday of that date, cut at 1 January, 31 December and the home's `from` and `until` dates. Its id is `uploaded-event-week-<home id>-<first day>`. Its title is `<home name> · <days>`, for example "Porto · 6–12 July 2026". A week group never crosses a year or a change of home. When the event with this id was joined with a trip, became a photo shoot or was deleted, new photos from home go into a week beside it, with `-2` (then `-3`) at the end of the id.
 
 New away event: becomes a trip if it has at least 3 photos, or spans more than one day. Its id is `uploaded-event-trip-<first day>-<first 8 characters of the batch id>`. Otherwise it is a day event.
 
