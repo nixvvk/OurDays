@@ -152,6 +152,8 @@ class ExportDemoTests(unittest.TestCase):
             self.assertNotIn('document.cookie', layer)
             admin_layer = (a / 'demo-admin-layer.js').read_text(encoding='utf-8')
             self.assertIn('Works in your own album.', admin_layer)
+            self.assertIn('Example numbers for this demo. Your own album measures its own.', admin_layer)
+            self.assertIn('Числа тут — приклад для демо. Ваш власний альбом вимірює свої.', admin_layer)
             self.assertNotIn('document.cookie', admin_layer)
 
     def test_csv_photos_dir_and_waiting_folder_and_character_sheet_names(self):
