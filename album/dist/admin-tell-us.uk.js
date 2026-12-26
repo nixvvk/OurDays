@@ -1,7 +1,7 @@
 /* Overview: "How did it go?" once after the first finished import, and a report to copy when an import failed. This page
    contacts nobody but the album. The links open a new tab after a click, without the address of the album. What the report
    says comes from hosting/tell_us.py, and every line is on the page before it can be copied. docs/guides/talk-to-us.md.
-   Loaded before admin.js, whose $, api, esc, toast, navigation and activeTool it uses once the page runs. */
+   Loaded by its own line in the overview, so before the deferred admin.js, whose $, api, esc, toast, navigation and activeTool it uses once the page runs. */
 const TellUs=(()=>{
  'use strict';
  const url='/api/admin/tell-us',talk='https://github.com/nixvvk/OurDays/discussions';
