@@ -345,6 +345,16 @@ def take_settings(root, folder, record):
     return db, family
 
 
+def why(child):
+    """The last words of a program that failed, and the line of our own code. `restore.py` shows them at the terminal;
+    the backup check, whose messages are fixed, does not."""
+    said = child.stderr.decode('utf-8', 'replace')
+    last = next((line.strip() for line in reversed(said.splitlines()) if line.strip()), 'It said nothing.')
+    here = str(Path(__file__).resolve().parent)
+    lines = [(Path(name).name, number) for name, number in re.findall(r'File "(.+?)", line (\d+)', said) if name.startswith(here)]
+    return f'{last[:300]} (code {child.returncode}' + (', {}, line {})'.format(*lines[-1]) if lines else ')')
+
+
 def try_copy(folder, record, catalog, source_schema, proof):
     """Open the copy as an album, on this computer only, and compare what it shows with the marker. This changes its
     database, as the first start after a restore does. Returns the counts."""
@@ -356,7 +366,7 @@ def try_copy(folder, record, catalog, source_schema, proof):
                             str(Path(__file__).resolve().parent), str(folder), catalog or '', str(source_schema if proof else 0)],
                            capture_output=True, timeout=600)
     if child.returncode:
-        raise ValueError('Restored service did not start')
+        raise ValueError(f'Restored service did not start. {why(child)}')
     try:
         result = json.loads(child.stdout)
     except ValueError:
