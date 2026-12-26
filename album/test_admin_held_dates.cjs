@@ -99,5 +99,5 @@ for(const lang of ['en','uk'])test(lang+' Sort imports keeps one focus stop per 
  assert.match(src,/if\(ev\.metaKey\|\|ev\.ctrlKey\|\|ev\.shiftKey\|\|ev\.altKey\|\|ev\.button\)return;/);
  assert.match(src,/const link=ev\.target\?\.matches\?\.\('a'\)\?ev\.target:null;/);
  // Set aside moves focus to the next card or to #admin-held h2 after heldRun clears panel.inert.
- assert.match(src,/await heldRun\(async\(\)=>\{[\s\S]*?done=true;\n \}\);\n if\(done&&\(action==='dismiss'\|\|all\)\)\{[\s\S]*?const focusTarget=targetCard\?\.querySelector\('a, \[data-held-pick\]:not\(:disabled\), button'\)\|\|\$\('#admin-held h2'\);/);
+ assert.match(src,/await heldRun\(async\(\)=>\{[\s\S]*?done=true;\n \}\);\n if\(done&&\(action==='dismiss'\|\|all\)\)\{[\s\S]*?const focusTarget=targetCard\?\.querySelector\('a:not\(\[hidden\]\), \[data-held-pick\]:not\(:disabled\), button'\)\|\|\$\('#admin-held h2'\);/);
 });

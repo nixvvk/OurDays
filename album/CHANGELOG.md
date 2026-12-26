@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — Small things from a bug hunt
+
+- An album can have a Ukrainian name only. The main language is filled from it, and Preview 5 still opens the album after going back. On Ukrainian pages the Ukrainian field comes first, and the town picker names the country in Ukrainian.
+- When two administrators change the same thing, the second one is told what was changed. A hidden photo can no longer be moved out of a photo shoot, which left an event without photos.
+- A film that is being made stops together with the album.
+- With the keyboard, the focus stays where the work is: after a new code for a computer, after a download, and in Sort imports after "Set aside". Sort imports has one stop for each picture instead of two.
+- Checked with invented data in Chrome, also at the width of a phone. Not checked: a screen reader, a real phone.
+
 ## 2026-12-26 — Updating from Preview 5, step by step
 
 - The guide for Ubuntu, Mac and Windows now has the update commands in order, and says what to do when Git answers "You are not currently on a branch". The warning about Preview 4.4 is only for people who come from 4.4.

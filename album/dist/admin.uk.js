@@ -2173,7 +2173,7 @@ async function heldStep(action,photos){
  if(done&&(action==='dismiss'||all)){
   const cards=[...document.querySelectorAll('#held-unsure .held-card')];
   const targetCard=(nextAfter&&cards.find(c=>c.dataset.held===nextAfter))||(dismissIdx>=0&&cards[dismissIdx])||null;
-  const focusTarget=targetCard?.querySelector('a, [data-held-pick]:not(:disabled), button')||$('#admin-held h2');
+  const focusTarget=targetCard?.querySelector('a:not([hidden]), [data-held-pick]:not(:disabled), button')||$('#admin-held h2');
   if(focusTarget){
    if(focusTarget.tagName==='H2'&&!focusTarget.hasAttribute?.('tabindex'))focusTarget.tabIndex=-1;
    focusTarget.focus?.();
