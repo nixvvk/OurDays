@@ -77,6 +77,11 @@ actor VideoAlbum {
     }
 }
 
+private actor MeasuredClips {
+    var ids = Set<String>()
+    func add(_ more: [String]) { ids.formUnion(more) }
+}
+
 func checkVideos() async throws {
     let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
@@ -99,7 +104,14 @@ func checkVideos() async throws {
         return Clip(id:id,revision:day,taken:taken,seconds:id == "long" ? 601 : 600,bytes:10,
                     cloud:id == "cloud",location:nil,format:format)
     }
-    let preview = try await VideoPreview.check(items,history:saved,album:album,client:client,network:false)
+    // Photos is slow to say how large a video is, so it is asked only about those that would go.
+    let measured = MeasuredClips()
+    let preview = try await VideoPreview.check(items,history:saved,album:album,client:client,network:false) { clips in
+        await measured.add(clips.map(\.sourceID))
+        return clips.map { $0.measured(bytes: 10, cloud: $0.sourceID == "cloud") }
+    }
+    let asked = await measured.ids
+    precondition(asked.isDisjoint(with: ["known","edited","bad","long","outside"]) && asked.contains("new"))
     precondition(preview.known == 2 && preview.refused == 1 && preview.long == 1 && preview.unavailable == 1)
     precondition(preview.ready.map(\.sourceID) == ["new"] && preview.otherFormats == ["avi":2,"3gp":1])
     let started = await server.started
@@ -335,7 +347,7 @@ private func checkVideoQueue(_ store: HistoryFile, _ root: URL, _ day: Date) asy
     let client = try AlbumClient("https://album.invalid") { try await server.exchange($0) }
     let album = try await client.info()
     let transfer = VideoTransfer(client:client,store:store,expected:album,update:{ _ in })
-    var clips = ["one","two","large"].map {
+    var clips = ["one","two","large","edited meanwhile"].map {
         Clip(id:$0,revision:day,taken:day,seconds:10,bytes:10,cloud:false,location:nil,format:"mp4")
     }
     let fm = FileManager.default
@@ -361,10 +373,13 @@ private func checkVideoQueue(_ store: HistoryFile, _ root: URL, _ day: Date) asy
         if pass == 3 { clips[0] = Clip(id:"one",revision:day.addingTimeInterval(60),taken:day,seconds:10,bytes:10,cloud:false,location:nil,format:"mp4") }
         do {
             let result = try await transfer.run(clips,history:store.load(),progress:TransferProgress(),
-                validate:{ clip in if pass == 2, clip.sourceID == "two" { throw ImportProblem.changed } },
+                validate:{ clip in
+                    if pass == 2, clip.sourceID == "two" { throw ImportProblem.changed }
+                    if clip.sourceID == "edited meanwhile" { throw ImportProblem.itemChanged }      // only this one waits
+                },
                 export:{ _,url in try Data(repeating:UInt8(pass),count:10).write(to:url) })
             let history = try store.load()
-            precondition(pass == 3 && result.added == 1 && result.waiting == 1 && result.failed == 1)
+            precondition(pass == 3 && result.added == 1 && result.waiting == 1 && result.failed == 1 && result.unavailable == 1 && result.edited == 1)
             precondition(history.videoResults?["one"]?.result == .confirmed && history.videoResults?["two"]?.result == .waiting)
             precondition(files("checkpoint.json").isEmpty && files("clip.mp4").isEmpty)
         } catch ImportProblem.changed {

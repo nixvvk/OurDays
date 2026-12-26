@@ -115,6 +115,10 @@ public struct TransferProgress: Sendable {
     public internal(set) var refused = 0
     var leftOut: Int { failed + unavailable - refused }
     public var leftOutOfBatch = 0, alreadyReceivedOutsideSelection = 0
+    /// Approved, but deleted, hidden or kept out by the rules before they could be sent.
+    public var gone = 0
+    /// Part of `unavailable`: edited in Photos while the import ran.
+    public internal(set) var edited = 0
     public var phase = transferText("Checking the album…", "Перевіряємо альбом…")
     public var issue: String?
     public init() {}
@@ -185,6 +189,8 @@ public struct Transfer {
     let update: Update
     var history: History
     var progress = TransferProgress()
+    /// Photos that were approved and may not go any more. Only for the page with the result.
+    public var gone: Int { get { progress.gone } set { progress.gone = newValue } }
     public var allowBackground = false
     package var now: @Sendable () -> ContinuousClock.Instant = { .now }
     package var pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -276,9 +282,9 @@ public struct Transfer {
         if let delivery = history.delivery {
             progress.received = delivery.sent.count
             let previous = work.count
-            work.removeAll { delivery.sent[$0.sourceID] == $0.revision }
+            // Also when a photo was edited since. The album works on what it got, and the edit must not stop the rest.
+            work.removeAll { delivery.sent[$0.sourceID] != nil }
             progress.total += delivery.sent.count - (previous - work.count)
-            guard !work.contains(where: { delivery.sent[$0.sourceID] != nil }) else { throw TransferError.changed }
         }
         if let pending = history.pending {
             if let safe = try await reconcile(pending, work, limits) {
@@ -409,8 +415,9 @@ public struct Transfer {
                 }
                 current.received.insert(item.id)
                 progress.received += 1
-            } catch ImportProblem.notLocal {
+            } catch let problem as ImportProblem where problem.waitsForNextImport {
                 progress.unavailable += 1
+                if case .itemChanged = problem { progress.edited += 1 }
                 current.unavailable += 1
                 current.skipped.insert(item.id)
             } catch ImportProblem.noImage {

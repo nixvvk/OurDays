@@ -4,6 +4,10 @@ import SQLite3
 
 public enum ImportProblem: LocalizedError {
     case unavailable, unsupported, access, mismatch, changed, noNames, noImage, unsafeFolder, notLocal
+    /// One photo or video was edited, hidden or deleted in Photos after it was read. It waits for the next import, the others go on.
+    case itemChanged
+    /// Somebody of the rules was renamed, merged or removed in Photos.
+    case peopleChanged
     public var errorDescription: String? {
         if Locale.preferredLanguages.first?.hasPrefix("uk") == true {
             switch self {
@@ -11,10 +15,14 @@ public enum ImportProblem: LocalizedError {
             case .unsupported: return "Індекс людей неповний або має непідтримуваний формат."
             case .access: return "Потрібен повний доступ до Фото. Перевірте Системні параметри → Приватність і безпека → Фото."
             case .mismatch: return "Виберіть активну системну медіатеку та дочекайтеся завершення індексації у Фото."
+            case .itemChanged: return "Цей файл змінено у Фото. Його можна надіслати наступного разу."
+            case .peopleChanged: return "У Фото перейменовано, об’єднано або прибрано людину, яку ви вибрали або виключили. Тому решту не надіслано. Натисніть «Прочитати Фото ще раз»: програма покаже, що змінилося."
             default: break
             }
         }
         switch self {
+        case .itemChanged: return "This file was changed in Photos. It can go with the next import."
+        case .peopleChanged: return "Somebody you chose or keep out was renamed, merged or removed in Photos, so the rest was not sent. Press “Read Photos again”: the app shows what changed."
         case .unavailable: return "Could not read the selected Photos library. Check access, close Photos and retry."
         case .unsupported: return "This People index is incomplete or has an unsupported layout. Import has stopped."
         case .access: return "Full Photos access is required. Check Privacy & Security → Photos in System Settings, or use the demo."

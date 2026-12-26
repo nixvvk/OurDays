@@ -121,6 +121,22 @@ private func renderSearch() {
         let size = small ? NSSize(width: 928, height: 678) : NSSize(width: 1000, height: 714)
         render(WizardView(model: wizard).frame(width: size.width, height: size.height), size, "search-" + name)
     }
+    func page(_ name: String, _ set: (Wizard) -> Void) {
+        let wizard = try! example.read([example.mia, example.alex], shots)
+        wizard.album = album
+        (wizard.returning, wizard.reviewed, wizard.stage) = (true, true, .preview)
+        set(wizard)
+        render(WizardView(model: wizard).frame(width: 1000, height: 714), NSSize(width: 1000, height: 714), name)
+    }
+    page("videos-01-checking") { $0.videoCheck = VideoCheck(done: 120, all: 900) }
+    page("videos-02-later") { $0.videoCheck = VideoCheck(failed: true) }
+    for again in [false, true] {
+        page("stopped-" + (again ? "people" : "resume")) {
+            var progress = TransferProgress()
+            (progress.total, progress.gone, progress.received, progress.added) = (12, again ? 0 : 2, again ? 0 : 5, again ? 0 : 5)
+            ($0.stage, $0.sending, $0.sendStopped, $0.readAgain) = (.result, progress, true, again)
+        }
+    }
     let part = FamilyLook.Progress(all: 1840, done: 312, family: 41), whole = FamilyLook.Progress(all: 1840, done: 1840, family: 129, unsure: 14)
     draw("01-learning", .learning)
     draw("02-off", .off)

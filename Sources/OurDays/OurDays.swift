@@ -104,7 +104,7 @@ struct WizardView: View {
                     Spacer()
                     if !model.readingExport.isEmpty {
                         ProgressView(model.readingExport)
-                        Button(previewText("Stop", "Зупинити")) { model.exportTask?.cancel(); model.videoScan?.cancel() }
+                        Button(previewText("Stop", "Зупинити")) { model.exportTask?.cancel() }
                     } else if model.looking { ProgressView(previewText("Looking for new photos…", "Шукаємо нові фото…")).frame(maxWidth: .infinity) }
                     else { ProgressView(previewText("Reading the local People index…", "Читання локального індексу людей…")).frame(maxWidth: .infinity) }
                     Spacer()
@@ -246,6 +246,7 @@ struct WizardView: View {
     }
 
     @ViewBuilder private var allPreview: some View {
+        if !model.returning { VideoCheckNote(model: model) }
         if let videos = model.videos { VideoSummary(preview: videos, files: model.fileVideos, model: model) }
         if !model.videoOnly { preview }
     }
@@ -738,14 +739,17 @@ struct WizardView: View {
                     Button(model.sending?.handedOff == true
                            ? previewText("Stop watching", "Припинити стежити") : previewText("Stop", "Зупинити")) { model.stop() }
                 } else if model.sendStopped && !model.history.processingOnAlbum {
-                    Button(previewText("Resume", "Продовжити")) { model.send() }.buttonStyle(.borderedProminent)
+                    if model.source != nil { Button(previewText("Back to the preview", "Назад до перегляду")) { model.backToPreview() } }
+                    if model.readAgain {
+                        Button(previewText("Read Photos again", "Прочитати Фото ще раз")) { Task { await model.readPhotosAgain() } }.buttonStyle(.borderedProminent)
+                    } else { Button(previewText("Resume", "Продовжити")) { model.send() }.buttonStyle(.borderedProminent) }
                 }
             case .preview where model.nothingNew: EmptyView()
             case .preview:
                 if model.album != nil {
                     Button(!model.history.unfinished ? (model.videos == nil ? previewText("Send to album", "Надіслати до альбому") : previewText("Start", "Почати")) : previewText("Resume import", "Продовжити імпорт")) { model.confirmSend() }
                         .buttonStyle(.borderedProminent)
-                        .disabled(model.history.processingOnAlbum || model.comparing || !model.allowed || model.memberProblem != nil || !model.hasTransfer)
+                        .disabled(model.history.processingOnAlbum || model.comparing || !model.allowed || model.memberProblem != nil || !model.hasTransfer || model.checksVideos)
                 }
                 if !model.videoOnly && !model.returning {
                     Button(model.demo ? previewText("Run simulation", "Змоделювати") : previewText("Local copies…", "Локальні копії…")) { model.startExport() }

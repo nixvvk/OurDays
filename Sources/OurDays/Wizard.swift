@@ -17,6 +17,7 @@ final class Wizard: ObservableObject {
         didSet {
             if stage != .preview {
                 stopPetSearch()
+                stopVideoCheck()
                 endSearch()
                 clearComparison()
             }
@@ -141,7 +142,8 @@ final class Wizard: ObservableObject {
     @Published var choosingMedia = false
     @Published var videoPlace: String?      // where Rules has to scroll
     @Published var videos: VideoPreview?
-    var videoScan: Task<(VideoPreview, FileVideos?), Error>?
+    var videoScan: Task<(VideoPreview, FileVideos?), Error>?, videoRun: UUID?
+    @Published var videoCheck: VideoCheck?
     var fileSource: TakeoutSource?
     var fileVideos: FileVideos?
     @Published var download = false
@@ -149,6 +151,7 @@ final class Wizard: ObservableObject {
     @Published var message: String?
     @Published var sending: TransferProgress?
     @Published var sendStopped = false
+    @Published var readAgain = false        // Send stopped, because a person of the rules changed in Photos
     @Published var notifyOnFinish = false
     var sendID = UUID()
     var sender: Task<TransferProgress, Error>?
@@ -224,6 +227,7 @@ final class Wizard: ObservableObject {
 
     func reset() {
         guard !busy && !exporting else { return }
+        rememberTicks()
         library = Catalog(people: [], shots: [])
         choosingMedia = false
         code = CodeStep()
@@ -242,6 +246,7 @@ final class Wizard: ObservableObject {
         issues = []
         sending = nil
         sendStopped = false
+        readAgain = false
         history = History()
         skippedCards = [:]
         memberLogin = false
@@ -567,10 +572,9 @@ final class Wizard: ObservableObject {
         catch { message = previewText("Your settings could not be saved. Check Application Support and try again.", "Не вдалося зберегти налаштування. Перевірте папку Application Support і повторіть спробу."); return }
         newcomers = []
         videos = nil
-        if videoEnabled && !history.unfinished {
-            guard await previewVideos() else { return }
-        }
+        fileVideos = nil
         stage = .preview
+        checkVideos()
         prepareSearch()
         guard !videoOnly, let source, policy.scansPets, plan.petCandidates > 0 else { return }
         let current = library, settings = policy, network = download

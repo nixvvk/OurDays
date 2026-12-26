@@ -171,7 +171,7 @@ Mac app:
 1. Before any bytes leave, the app saves the batch ID, the list of photos in it, and the member IDs per photo.
 2. While sending, the app records each received photo (after the first, every 16th, and after each skipped photo). It records unavailable and failed photos too.
 3. After a stop, a crash or a quit, opening the app and the same library shows "Resume import" on the preview. Pressing it:
-   - checks the album, rules and People index against the current preview
+   - checks the album and rules, reads Photos again and keeps what was approved and is still there. New photos wait for the next import
    - keeps only unchanged items with the same members and checks server receipts when anything dropped out
    - resumes the remaining files under the same upload IDs unless a dropped file reached the server. In that case the app reports it, leaves the old batch unfinished and checks the current selection afresh
    - asks `known` about the remaining choices, including edits, before sending new batches. New exclusions are never sent.

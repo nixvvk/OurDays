@@ -99,7 +99,7 @@ extension Wizard {
     func send(allowUnchecked: Bool = false) {
         guard !busy, !exporting, allowed, mapped, reviewed, let source, let store,
               let album, hasTransfer, history.address == address else { return }
-        guard !comparing, allowUnchecked || uncheckedFiles == 0 else { return }
+        guard !comparing, !checksVideos, allowUnchecked || uncheckedFiles == 0 else { return }
         guard policy == history.policy else { message = TransferError.changed.localizedDescription; return }
         let missed: [Shot], looks = store.looks
         do { missed = try takeFound() } catch { message = error.localizedDescription; return }
@@ -121,6 +121,7 @@ extension Wizard {
         stage = .result
         exporting = true
         sendStopped = false
+        readAgain = false
         let update = progressUpdate(run), keys = keys
         let work = Task.detached(priority: .utility) {
             try? looks.missed(missed)
@@ -132,13 +133,14 @@ extension Wizard {
                   saved.policy == settings, saved.sameTransfer(as: reviewed) else { throw TransferError.changed }
             var result = TransferProgress()
             if !transferSelection.isEmpty {
-                try source.verify(selection: approved, people: people, policy: settings, history: reviewed)
+                let now = try source.approved(approved, people: people, policy: settings, history: reviewed)
                 try Task.checkCancellation()
                 var session = Transfer(client: client, store: store, history: saved, read: { shot in
                     try source.image(shot, network: network, includingArchived: settings.includesArchived)
                 }, update: update)
                 session.allowBackground = clips.isEmpty
-                result = try await session.run(transferSelection, expected: album)
+                session.gone = now?.gone ?? 0
+                result = try await session.run(now?.shots ?? transferSelection, expected: album)
             }
             guard !clips.isEmpty else { return result }
             try store.photosDone(result)
@@ -151,7 +153,9 @@ extension Wizard {
                 guard clips.allSatisfy({ byID[$0.sourceID] == $0 }) else { throw TransferError.changed }
                 checkedFiles = current
             } else {
-                try AppleVideos.checkLibrary(clips.map(\.sourceID), package: source.package)
+                // One that was deleted or edited since is left out below. It must not stop the others.
+                let here = clips.filter { (try? AppleVideos.validate($0)) != nil }
+                try AppleVideos.checkLibrary(here.map(\.sourceID), package: source.package)
                 checkedFiles = nil
             }
             let transfer = VideoTransfer(client: client, store: store, expected: album, update: update)
@@ -167,6 +171,22 @@ extension Wizard {
             })
         }
         observe(work, store: store, reviewed: reviewed)
+    }
+
+    /// After a stop: People, with what changed in Photos.
+    func readPhotosAgain() async {
+        guard stage == .result, sendStopped, !exporting, source != nil else { return }
+        (sending, sendStopped, readAgain) = (nil, false, false)
+        await refresh()
+        if stage == .result { stage = .people }      // Photos could not be read: the page has a button for another try
+    }
+
+    /// After a stop: the same preview, with everything that was chosen there.
+    func backToPreview() {
+        guard stage == .result, sendStopped, !exporting, source != nil, !history.processingOnAlbum else { return }
+        (sending, sendStopped, readAgain) = (nil, false, false)
+        stage = .preview
+        prepareSearch()
     }
 
     private func progressUpdate(_ run: UUID) -> Transfer.Update {
@@ -202,6 +222,10 @@ extension Wizard {
                     exporting = false
                     reset()
                 } else if source != nil, let problem = error as? ConnectProblem { refused = problem }
+                else if case ImportProblem.peopleChanged = error {
+                    readAgain = true
+                    message = error.localizedDescription
+                }
                 else if !(error is CancellationError) { message = error.localizedDescription }
             }
         }
@@ -280,37 +304,53 @@ struct AlbumResult: View {
                                      "Зв’язок перервано. Повторимо через \(progress.retrySeconds) с…"))
                 }
             }
-            row(previewText("Received by the album", "Отримано альбомом"), progress.received)
-            row(previewText("Added", "Додано"), progress.added)
-            row(previewText("Already handled by the album", "Уже опрацьовано альбомом"), progress.already)
-            row(previewText("Waiting for a parent’s look", "Очікують на перегляд батьками"), progress.waiting)
-            if progress.waiting > 0, model.videos != nil {
-                Text(previewText("In the album, photos wait in Sort imports and videos below them, in “Videos to check”.",
-                                 "В альбомі фото чекають у розділі «Розібрати імпорт», а відео нижче, у «Відео для перевірки»."))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            row(previewText("Not on this Mac", "Немає на цьому Mac"), progress.unavailable)
-            row(previewText("Failed", "Не вдалося"), progress.failed)
-            if progress.leftOutOfBatch > 0 {
-                row(previewText("Left out of the old batch", "Пропущено в попередній партії"), progress.leftOutOfBatch)
-                if progress.alreadyReceivedOutsideSelection > 0 {
-                    row(previewText("Already received by the server", "Уже отримано сервером"), progress.alreadyReceivedOutsideSelection)
-                    Text(previewText(
-                        "The server already received files outside your current selection. The app left that batch unfinished. Ask the album administrator to check those files.",
-                        "Сервер уже отримав файли поза поточним вибором. Програма не завершила ту партію. Попросіть адміністратора альбому перевірити ці файли."))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            if model.sendStopped && !model.exporting && !model.history.processingOnAlbum && progress.received + progress.resolved == 0 {
+                Text(previewText("Nothing was sent.", "Нічого не надіслано.")).font(.headline)
+            } else { counts }
+            if progress.gone > 0 {
+                row(previewText("No longer in Photos, or kept out by your rules now", "Уже немає у Фото або тепер виключено правилами"), progress.gone)
             }
             if let issue = progress.issue { Text(issue).fixedSize(horizontal: false, vertical: true) }
+            if model.readAgain {
+                Text(ImportProblem.peopleChanged.localizedDescription).fixedSize(horizontal: false, vertical: true)
+            }
             if model.sendStopped && model.history.processingOnAlbum {
                 Text(previewText("Files have been handed to the album. Check progress again without sending more files.",
                                  "Файли передано альбому. Перевірте стан ще раз без повторного надсилання."))
             } else if model.sendStopped {
-                Text(previewText("Completed batches stay in the album. Resume rechecks your choices.",
-                                 "Завершені партії залишаються в альбомі. Перед продовженням перевіримо ваш вибір."))
+                Text(progress.received > 0
+                     ? previewText("Your choices are kept. What was sent stays in the album.", "Ваш вибір збережено. Надіслане залишається в альбомі.")
+                     : previewText("Your choices are kept.", "Ваш вибір збережено."))
             }
             if !model.exporting, let destination = try? AlbumAddress(model.history.address) {
                 Button(previewText("Open album", "Відкрити альбом")) { NSWorkspace.shared.open(destination.url) }
+            }
+        }
+    }
+
+    @ViewBuilder private var counts: some View {
+        row(previewText("Received by the album", "Отримано альбомом"), progress.received)
+        row(previewText("Added", "Додано"), progress.added)
+        row(previewText("Already handled by the album", "Уже опрацьовано альбомом"), progress.already)
+        row(previewText("Waiting for a parent’s look", "Очікують на перегляд батьками"), progress.waiting)
+        if progress.waiting > 0, model.videos != nil {
+            Text(previewText("In the album, photos wait in Sort imports and videos below them, in “Videos to check”.",
+                             "В альбомі фото чекають у розділі «Розібрати імпорт», а відео нижче, у «Відео для перевірки»."))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        row(previewText("Only in iCloud", "Лише в iCloud"), progress.unavailable - progress.edited)
+        if progress.edited > 0 {
+            row(previewText("Changed in Photos meanwhile, for the next import", "Тим часом змінено у Фото, для наступного імпорту"), progress.edited)
+        }
+        row(previewText("Failed", "Не вдалося"), progress.failed)
+        if progress.leftOutOfBatch > 0 {
+            row(previewText("Left out of the old batch", "Пропущено в попередній партії"), progress.leftOutOfBatch)
+            if progress.alreadyReceivedOutsideSelection > 0 {
+                row(previewText("Already received by the server", "Уже отримано сервером"), progress.alreadyReceivedOutsideSelection)
+                Text(previewText(
+                    "The server already received files outside your current selection. The app left that batch unfinished. Ask the album administrator to check those files.",
+                    "Сервер уже отримав файли поза поточним вибором. Програма не завершила ту партію. Попросіть адміністратора альбому перевірити ці файли."))
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

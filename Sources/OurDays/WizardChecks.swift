@@ -138,6 +138,15 @@ struct WizardChecks {
         precondition(wizard.videoHint == nil)
         wizard.stage = .preview
         precondition(wizard.videoHint == nil)
+        // The videos are looked at while the preview is open. Start waits, and leaving them for later frees it.
+        wizard.checkVideos()
+        precondition(wizard.checksVideos && wizard.videoCheck == VideoCheck() && !wizard.busy && !wizard.nothingNew)
+        wizard.stopVideoCheck(byPerson: true)
+        precondition(!wizard.checksVideos && wizard.videoCheck?.failed == true && wizard.videos == nil && wizard.message == nil)
+        wizard.checkVideos()
+        wizard.stage = .rules
+        precondition(wizard.videoCheck == nil && wizard.videoScan == nil, "Nothing goes on after the preview was left")
+        wizard.stage = .preview
         try await Wizard.checkVideoApps(wizard, album: new, at: base)
         wizard.reset()
         precondition(!wizard.videoOnly && wizard.videos == nil)

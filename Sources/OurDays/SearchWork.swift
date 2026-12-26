@@ -102,6 +102,7 @@ extension Wizard {
         guard search != nil, stage == .preview, !exporting else { return }
         var memory = history.search ?? SearchMemory()
         memory.on = on
+        if !on { memory.ticked = nil }
         var settings = policy
         settings.found = nil
         guard keep(memory, on || policy.found == nil ? nil : settings) else { return }
@@ -164,7 +165,10 @@ extension Wizard {
         case let .answers(new):
             searching.answers.merge(new) { $1 }
             let more = Set(new.filter { $0.value == .unsure }.keys)
-            if !more.isEmpty { shown.unsure += shots.lazy.map(\.id).filter(more.contains) }
+            if !more.isEmpty {
+                shown.unsure += shots.lazy.map(\.id).filter(more.contains)
+                shown.chosen.formUnion(more.intersection(history.search?.ticked ?? []))
+            }
         case let .missed(id, before): searching.missed[id] = before
         case let .end(end, broken):
             switch end {
@@ -188,8 +192,19 @@ extension Wizard {
         return memory
     }
 
+    /// Rules, Start over or another look at the album must not take the ticks away.
+    func rememberTicks() {
+        guard let shown = search, shown.isOn, !exporting, store != nil else { return }
+        var memory = history.search ?? SearchMemory()
+        let later = (memory.ticked ?? []).filter { searching.answers[$0] == nil }       // the search has not come to them yet
+        let ticked = shown.chosen.union(later)
+        memory.ticked = ticked.isEmpty ? nil : ticked
+        if memory != history.search { _ = keep(memory) }
+    }
+
     /// The preview was left, or something else was chosen.
     func endSearch() {
+        rememberTicks()
         searching.stop()
         searching.client = nil
         (searching.days, searching.all, searching.answers, searching.missed) = ([], [], [:], [:])
@@ -213,7 +228,8 @@ extension Wizard {
         work.stop()
         let family = Set(work.answers.filter { $0.value == .family }.keys).union(shown.chosen)
         let missed = shots.filter { work.answers[$0.id] == nil && work.missed[$0.id] != nil }
-        let memory = remembered(shots, whole: shown.whole)
+        var memory = remembered(shots, whole: shown.whole)
+        memory.ticked = nil         // they go now
         var settings = policy, next = history
         settings.found = family.isEmpty ? policy.found : family.union(policy.found ?? [])
         policy = settings               // knows whether the album applies the rule about two people
@@ -221,6 +237,7 @@ extension Wizard {
         next.policy = policy
         try store?.save(next)
         history = next
+        search = nil
         endSearch()
         return missed
     }

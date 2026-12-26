@@ -85,10 +85,11 @@ func checkLastImportRestart(file: CurrentFile) async throws {
         _ = try store.begin(ImportRun(read: "2026-12-15", media: .both, videosDone: false), expected: history)
         return (store, client, album)
     }
-    func photos(_ store: HistoryFile, _ client: AlbumClient, _ album: AlbumInfo, missing: Int?, closeAt: Int?) async throws -> TransferProgress {
+    func photos(_ store: HistoryFile, _ client: AlbumClient, _ album: AlbumInfo, missing: Int?, closeAt: Int?, edited: Int? = nil) async throws -> TransferProgress {
         var transfer = Transfer(client: client, store: store, history: try store.load(), read: { shot in
             if shot.id == closeAt.map({ "photo-\($0)/L0/001" }) { throw CancellationError() }
             if shot.id == missing.map({ "photo-\($0)/L0/001" }) { throw ImportProblem.notLocal }
+            if shot.id == edited.map({ "photo-\($0)/L0/001" }) { throw ImportProblem.itemChanged }
             return file
         }, update: { _ in })
         transfer.pause = { _ in }
@@ -112,6 +113,40 @@ func checkLastImportRestart(file: CurrentFile) async throws {
         try store.finish(result)
         let days = try store.load().importedDays()
         precondition(days.photos == (missing == nil ? "2026-12-15" : nil) && days.videos == nil, name)
+    }
+
+    // Somebody edits one photo in Photos while the import runs. The others still go, and the day stays, so the next import takes the edit.
+    do {
+        let (store, client, album) = try await open("edited", maxBatch: 1)
+        let result = try await photos(store, client, album, missing: nil, closeAt: nil, edited: 1)
+        precondition(result.added == 2 && result.unavailable == 1 && result.edited == 1 && result.failed == 0)
+        try store.finish(result)
+        let after = try store.load()
+        precondition(after.importedDays().photos == nil)
+    }
+
+    // Stopped after some photos were handed over, and then one of those is edited. Resume must not end there.
+    do {
+        let (store, client, album) = try await open("edited-later", maxBatch: 1)
+        func go(_ shots: [Shot], closeAt: String? = nil) async throws -> TransferProgress? {
+            var transfer = Transfer(client: client, store: store, history: try store.load(), read: { shot in
+                if shot.id == closeAt { throw CancellationError() }
+                return file
+            }, update: { _ in })
+            transfer.pause = { _ in }
+            transfer.allowBackground = true
+            do { return try await transfer.run(shots, expected: album) } catch is CancellationError { return nil }
+        }
+        let first = try await go(shots, closeAt: shots[2].id)
+        precondition(first == nil, "The app was closed")
+        let half = try store.load()
+        precondition(half.unfinished && !half.processingOnAlbum)
+        var now = shots
+        now[0].revision = taken.addingTimeInterval(60)
+        let second = try await go(now)
+        precondition(second == nil, "Closed again, but only while it waits for the album")
+        let last = try await go(now)
+        precondition(last?.added == 3 && last?.total == 3 && last?.failed == 0)
     }
 
     // The album had one of the photos before and can never use it. Sending it again changes nothing, so it must not hold the day for ever.

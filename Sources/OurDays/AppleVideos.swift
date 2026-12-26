@@ -69,11 +69,11 @@ enum AppleVideos {
     }
 
     static func validate(_ clip: Clip) throws -> PHAsset {
-        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
-              let asset = PHAsset.fetchAssets(withLocalIdentifiers: [clip.sourceID], options: nil).firstObject,
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { throw ImportProblem.access }
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [clip.sourceID], options: nil).firstObject,
               asset.mediaType == .video, !asset.isHidden,
               (asset.modificationDate ?? asset.creationDate) == clip.revision
-        else { throw TransferError.changed }
+        else { throw ImportProblem.itemChanged }
         return asset
     }
 
@@ -142,18 +142,46 @@ enum AppleVideos {
             guard !asset.isHidden, policy.includesDate(asset.creationDate),
                   !policy.favoritesOnly || asset.isFavorite,
                   let revision = asset.modificationDate ?? asset.creationDate else { continue }
-            let (bytes, cloud) = await inspect(asset)
             let location = asset.location.map { "\($0.coordinate.latitude),\($0.coordinate.longitude)" }
             let resources = PHAssetResource.assetResources(for: asset)
             // An edited video has a file with a name from Photos. The original keeps the name that it came with.
             let app = resources.first { $0.type == .video }.flatMap { VideoApp.named($0.originalFilename) }
             clips.append(Clip(id: asset.localIdentifier, revision: revision, taken: asset.creationDate,
-                              seconds: asset.duration, bytes: bytes, cloud: cloud, location: location,
+                              seconds: asset.duration, bytes: nil, cloud: nil, location: location,
                               format: format(currentResource(asset, resources)), app: app))
         }
         try Task.checkCancellation()
         try checkLibrary(clips.map(\.sourceID), package: package)
         return clips
+    }
+
+    /// Size and place of each video. Photos answers slowly, so several are asked at the same time. The order stays.
+    static func measure(_ clips: [Clip], update: @escaping @Sendable (Int, Int) -> Void) async throws -> [Clip] {
+        var result = clips, next = 0, done = 0
+        update(0, clips.count)
+        try await withThrowingTaskGroup(of: (Int, Clip).self) { group in
+            func add() {
+                guard next < clips.count else { return }
+                let index = next, clip = clips[index]
+                next += 1
+                group.addTask {
+                    try Task.checkCancellation()
+                    // Gone or edited since the list was made: it is left out when its turn comes.
+                    guard let asset = try? validate(clip) else { return (index, clip) }
+                    let (bytes, cloud) = await inspect(asset)
+                    return (index, clip.measured(bytes: bytes, cloud: cloud))
+                }
+            }
+            for _ in 0..<6 { add() }
+            while let (index, clip) = try await group.next() {
+                result[index] = clip
+                done += 1
+                if done.isMultiple(of: 5) || done == clips.count { update(done, clips.count) }
+                add()
+            }
+        }
+        try Task.checkCancellation()
+        return result
     }
 
     static func export(_ clip: Clip, to file: URL, network: Bool,

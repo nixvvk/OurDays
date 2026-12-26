@@ -47,6 +47,12 @@ public struct Clip: SourceRevision, Sendable, Equatable {
         self.cloud = cloud
         self.location = location
     }
+
+    /// The same video, after Photos was asked how large it is and whether it is on this Mac.
+    public func measured(bytes: Int?, cloud: Bool?) -> Clip {
+        Clip(id: sourceID, revision: revision, taken: taken, seconds: seconds, bytes: bytes, cloud: cloud, location: location,
+             format: format, app: app, fileTime: fileTime, unsure: unsure)
+    }
 }
 
 public struct VideoPreview: Sendable {
@@ -71,8 +77,9 @@ public struct VideoPreview: Sendable {
     public let limits: VideoLimits
     public var estimatedBytes: Int { ready.reduce(0) { $0 + ($1.bytes ?? 0) } }
 
-    public static func check(_ clips: [Clip], history: History, album: AlbumInfo,
-                             client: AlbumClient, network: Bool) async throws -> Self {
+    /// `measure` is slow in Apple Photos, so it only gets the videos that would go to the album.
+    public static func check(_ clips: [Clip], history: History, album: AlbumInfo, client: AlbumClient, network: Bool,
+                             measure: @Sendable ([Clip]) async throws -> [Clip] = { $0 }) async throws -> Self {
         guard let limits = album.video, limits.supported, history.matches(album),
               history.address == client.address.url.absoluteString else { throw TransferError.changed }
         let dated = clips.filter { history.policy.includesDate($0.taken) }
@@ -82,7 +89,7 @@ public struct VideoPreview: Sendable {
         let matches = try await client.knownDetails(history.library, source: history.source, items)
         let excluded = matches.all
         let fresh = items.filter { !excluded.contains($0.sourceID) }
-        let selected = fresh.filter { !$0.long || history.policy.longVideos == true }
+        let selected = try await measure(fresh.filter { !$0.long || history.policy.longVideos == true })
         return Self(known: matches.current.count + matches.older.count, refused: matches.refused.count,
                     long: fresh.filter { $0.seconds != nil && $0.long }.count, offered: selected, network: network,
                     leftOutApps: history.policy.leftOutApps ?? [],
@@ -400,7 +407,8 @@ public struct VideoTransfer {
                   limits.formats.contains(clip.format), saved.policy.media == .both || saved.policy.media == .videos,
                   saved.policy.leftOutApps?.contains(clip.app ?? VideoApp.unknown) != true
             else { throw TransferError.changed }
-            try validate(clip)
+            do { try validate(clip) }
+            catch ImportProblem.itemChanged { progress.unavailable += 1; progress.edited += 1; continue }
             progress.phase = transferText("Preparing video", "Підготовка відео") + " \(index + 1)/\(clips.count)"
             update(progress)
             let result: History.Result
@@ -413,6 +421,7 @@ public struct VideoTransfer {
                 result = outcome
             }
             catch ImportProblem.notLocal { progress.unavailable += 1; continue }
+            catch ImportProblem.itemChanged { progress.unavailable += 1; progress.edited += 1; continue }
             catch Restart.oversized {
                 progress.issue = transferText("Skipped a video over the album size limit.", "Пропущено відео завеликого розміру.")
                 progress.failed += 1

@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — An import goes on when Photos has changed
+
+- **The import no longer stops for a new photo:** Send compared the whole library with the one that the preview had read. A photo that arrived meanwhile, or a face that Photos found, was enough to stop everything, and **Resume** stopped in the same way. Now the app reads Photos again and sends what was approved and is still there and allowed. New photos wait for the next import. A photo or video that is edited while the import runs waits too, and the rest goes on.
+- **Keep out still counts until the last moment.** When somebody of your rules was renamed, merged or removed in Photos, nothing more is sent, and **Read Photos again** shows what changed.
+- **Nothing to choose twice:** the ticks under **Perhaps your family** stay after Rules, **Start over** and a stopped import. A stopped import has a way back to the preview.
+- **Videos are checked in the preview,** with a bar, instead of on an empty page before it. Photos is asked only about videos that the album does not have, six at a time. **Leave the videos for later** sends the photos without them.
+- **Not checked:** a real photo library.
+
 ## 2026-12-26 — “Perhaps your family” shows people who look like it, and shows them large
 
 - **Fewer strangers:** a photo came up there when its largest face was too small or blurred to compare, even if it was like nobody. So slides, screenshots and passers-by were offered. Now only a face that is like somebody in your family counts. On a public set of faces, none of 480 strangers came up, and shrunken or blurred faces of the “family” still did in 96 to 100 of 100 pictures.

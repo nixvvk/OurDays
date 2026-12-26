@@ -50,38 +50,6 @@ extension Wizard {
         proposeDates()
         return turned && !videoOnly
     }
-
-    func previewVideos() async -> Bool {
-        guard let album, let source, !busy else { return false }
-        let saved = history, network = download, input = fileSource, began = Date(), keys = keys
-        busy = true
-        readingExport = previewText("Checking local videos…", "Перевіряємо локальні відео…")
-        defer { busy = false; readingExport = ""; videoScan = nil }
-        let task = Task.detached(priority: .utility) {
-            let client = try await AlbumClient.saved(saved, keys: keys)
-            let files: FileVideos?
-            let clips: [Clip]
-            if let input {
-                files = try await FileVideos.scan(input, history: saved, album: album.video)
-                clips = files?.clips ?? []
-            } else {
-                files = nil
-                clips = try await AppleVideos.scan(saved.policy, package: source.package)
-            }
-            let result = try await VideoPreview.check(clips, history: saved, album: album, client: client, network: network)
-            return (result, files)
-        }
-        videoScan = task
-        do {
-            (videos, fileVideos) = try await task.value
-            if videoOnly { libraryRead = began }
-            return true
-        } catch {
-            if let problem = error as? ConnectProblem { refused = problem }
-            else if !(error is CancellationError) { message = error.localizedDescription }
-            return false
-        }
-    }
 }
 
 /// On top of People, before anything that depends on it.

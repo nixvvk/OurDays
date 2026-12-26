@@ -21,7 +21,7 @@ extension SourceLibrary {
                 guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized
                 else { throw ImportProblem.access }
                 guard let asset = Self.visibleAsset(item.id), asset.creationDate == item.date,
-                      asset.modificationDate == item.revision else { throw ImportProblem.changed }
+                      asset.modificationDate == item.revision else { return nil }     // changed since: not a reason to stop the others
                 let options = PHImageRequestOptions()
                 options.version = .current
                 options.deliveryMode = .highQualityFormat

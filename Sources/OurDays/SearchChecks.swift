@@ -103,19 +103,34 @@ extension WizardChecks {
         w.search?.choose("b")
         precondition(w.search?.chosen == ["c"])
         precondition(w.newTitle.contains("3"))
-        // Going to Rules and back takes the choice back, and asks about nothing twice.
+        // Going to Rules and back keeps the ticks, and asks about nothing twice.
         let asked = looking.questions
         w.stage = .rules
         precondition(w.search == nil)
         await w.preview()
         try await until("Not again") { w.search?.state == .finished }
-        precondition(looking.questions == asked && w.search?.sends == 1 && w.search?.chosen.isEmpty == true)
-        w.search?.chosen = ["c"]
+        precondition(looking.questions == asked && w.search?.sends == 2 && w.search?.chosen == ["c"])
+        // So does Start over. The app reads the library again, and everything is as it was.
+        w.reset()
+        w = try await open(one, shots)
+        try await until("Not after Start over") { w.search?.state == .finished }
+        precondition(looking.questions == asked && w.search?.chosen == ["c"])
         var missed = try w.takeFound()
         precondition(missed.map(\.id) == ["far"] && w.search == nil && Set(w.plan.ready.map(\.id)) == ["named", "a", "c"] && w.policy == w.history.policy)
         precondition(Set(w.toSend.filter(w.policy.recognizeOnAlbum).map(\.id)) == ["a", "c"], "Only these go without a name")
         var kept = try one.store.load()
         precondition(kept.policy.found == ["a", "c"] && kept.search?.since == LocalDay.date("2025-12-06")!.addingTimeInterval(36_000) && kept.search?.whole == false)
+
+        // Send stops before the first photo. The preview is one click away and still has everything.
+        (w.stage, w.sending, w.sendStopped, w.readAgain) = (.result, TransferProgress(), true, true)
+        w.backToPreview()
+        precondition(w.stage == .preview && !w.sendStopped && !w.readAgain && w.sending == nil)
+        precondition(Set(w.toSend.map(\.id)) == ["named", "a", "c"] && w.hasTransfer && w.policy == w.history.policy)
+        // After Start over, too.
+        w.reset()
+        w = try await open(one, shots)
+        precondition(Set(w.toSend.map(\.id)) == ["named", "a", "c"] && looking.questions == asked)
+        kept = try one.store.load()
 
         // "a" was sent, "c" was not. The next import takes "c" without a question, and nothing of the rest.
         kept.record(shots[0], as: .confirmed)

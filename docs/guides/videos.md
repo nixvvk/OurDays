@@ -63,7 +63,7 @@ Good to know on both apps:
   - **Date:** many old files have no date inside. From an ordinary folder the app then sends the last change of the file. That is a guess, so the video waits in **Videos to check** with this day filled in, and an administrator keeps or changes it. With a date limit in the app, such videos stay out, and the preview counts them.
   - **Album:** the album needs to be as new as the app. An older album takes only MOV, MP4 and M4V, and the preview counts the others.
 - **Formats that stay out:** VOB (the files of a DVD), FLV and OGV. The preview says how many there are. A DVD cuts its film into parts, so make one MP4 file from it with a video converter that you trust. Do the same for FLV and OGV, keep the original, put the copy into an ordinary folder and import that folder. The album then asks for the day. A video over 4 GB also stays out. On tape (DV) that is about 20 minutes, so cut it or make an MP4 copy.
-- **Preview and resume:** check the preview, then press **Start** (Mac) or **Send to album** (Windows). **Stop** pauses sending; **Resume** or **Resume import** continues one video at a time from where the album left off.
+- **Preview and resume:** on a Mac the preview opens at once and shows how far the check of your videos is. With many videos it takes a few minutes. **Leave the videos for later** sends only the photos. Check the preview, then press **Start** (Mac) or **Send to album** (Windows). **Stop** pauses sending; **Resume** or **Resume import** continues one video at a time from where the album left off.
 
 ## 4. How long it takes, and how much space
 

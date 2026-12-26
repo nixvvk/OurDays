@@ -9,6 +9,7 @@ extension SourceLibrary {
             do { return FamilyLook.Picture(file: try image(shot, network: false, includingArchived: includingArchived).bytes) }
             catch ImportProblem.notLocal { return try smallVersion(shot) }
             // Changed since the photos were read, or Photos could not give it now: the next pass tries again.
+            catch ImportProblem.itemChanged { return .later }
             catch ImportProblem.changed { return .later }
             catch ImportProblem.noImage { return takeout == nil ? .later : .nobody }
         }

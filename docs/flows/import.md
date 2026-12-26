@@ -45,7 +45,7 @@ The numbers follow the Mac photo flow. "Album" means the album service. Choose *
 7. When the album offers `backgroundImport`, the Mac sends the member choices for each batch to `/queue` and continues uploading. Once the server confirms the full file count, the Mac shows **Upload complete**. It is safe to close the app. Follow progress on the Mac or in the admin activity log. The server finishes accepted batches independently.
    On the original protocol the app polls the batch once a second until no file is queued or processing, then calls finish with the member IDs of every received photo.
    Album: at finish it places every photo that passed into an event, settles the plain repeats, and marks photos that need a parent. See [how events are formed](#how-events-are-formed) and [what is held and what is published](#what-is-held-and-what-is-published).
-8. App: shows the totals: "Added", "Already handled by the album", "Waiting for a parent's look", "Not on this Mac", "Failed". It records a receipt on the Mac for each photo. "Open album" opens the album.
+8. App: shows the totals: "Added", "Already handled by the album", "Waiting for a parent's look", "Only in iCloud", "Failed". It records a receipt on the Mac for each photo. "Open album" opens the album.
 9. Family: sees the new events in the album at once. The year list and the event cards show them.
 10. Parent: opens the admin page, "Sort imports", and decides about the held photos. See [review inbox](review-inbox.md).
 
@@ -192,7 +192,7 @@ When to use which:
 | Uploads are off or still indexing | "This album is not accepting uploads yet. Check the admin page and try again." (Windows: "Uploads are unavailable. Check album indexing, original storage and upload settings.") |
 | A card with a rule vanished from the library | The Mac pauses at **Review saved choices**. Refresh after restoring the card in Photos or replace it. Only an included choice can be removed |
 | The member list or the selection changed since the preview | "The album, member list or pending selection changed. Reconnect and review your choices." |
-| Photo only in iCloud, downloads off | Counted "Not on this Mac". Offered again next time |
+| Photo only in iCloud, downloads off | Counted "Only in iCloud". Offered again next time |
 | A file is too big or in a format the album cannot store | That photo fails with a message. The rest go on |
 | The connection drops mid-send | A message, and "Resume" (Windows: "Resume", with the same window open) |
 | Checks are slow | Mac users can close the app after the upload is confirmed and check back later. With an older server the Mac offers Resume after 10 minutes without progress. Windows: "Checks are taking longer than expected. Retry later." after 30 minutes |

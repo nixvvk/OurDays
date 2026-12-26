@@ -89,7 +89,7 @@ struct SourceLibrary: Sendable {
         else { throw ImportProblem.access }
         guard let asset = Self.visibleAsset(shot.id), !asset.mediaSubtypes.contains(.photoScreenshot),
               asset.creationDate == shot.date, asset.modificationDate == shot.revision
-        else { throw ImportProblem.changed }
+        else { throw ImportProblem.itemChanged }
         let options = PHImageRequestOptions()
         options.isSynchronous = true
         options.isNetworkAccessAllowed = network
@@ -109,8 +109,18 @@ struct SourceLibrary: Sendable {
         guard let data else { throw ImportProblem.noImage }
         // An iCloud download may outlive the user's change in Photos.
         guard let current = Self.visibleAsset(shot.id), current.modificationDate == shot.revision
-        else { throw ImportProblem.changed }
+        else { throw ImportProblem.itemChanged }
         return try CurrentFile(bytes: data, type: type)
+    }
+
+    /// The approved photos as they may go now. An export does not change by itself, so there every difference still stops the import.
+    func approved(_ selection: [Shot], people: [Person], policy: Policy, history: History) throws -> ApprovedPhotos? {
+        guard takeout == nil else {
+            try verify(selection: selection, people: people, policy: policy, history: history)
+            return nil
+        }
+        let library = try scan(savedCards: policy.included.union(policy.blocked))
+        return try ApprovedPhotos(selection, people: people, policy: policy, now: history.applying(to: library))
     }
 
     // Contract 2 has no face field. Existing callers leave positionsFor nil.
@@ -164,7 +174,7 @@ struct SourceLibrary: Sendable {
 
     func prepare(selection: [Shot], people: [Person], policy: Policy, history: History, parent: URL,
                  download: Bool, updates: @escaping @Sendable (Report) -> Void) throws -> Report {
-        try verify(selection: selection, people: people, policy: policy, history: history)
+        let selection = try approved(selection, people: people, policy: policy, history: history)?.shots ?? selection
         try Task.checkCancellation()
         let folder = try LocalCopies.destination(in: parent)
         var report = Report(folder: folder)

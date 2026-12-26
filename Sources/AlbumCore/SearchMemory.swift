@@ -8,6 +8,8 @@ public struct SearchMemory: Codable, Equatable, Sendable {
     public var whole = false
     /// The day of the oldest photo of the chosen days that a search did not get to. Only the next search goes back to it, not the import.
     public var since: Date?
+    /// Ticked under "Perhaps your family" and not sent yet, so that nobody has to look through those photos again.
+    public var ticked: Set<String>?
     public init() {}
 
     /// After this many imports a photo that is not on this Mac no longer holds the day back.
