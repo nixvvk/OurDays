@@ -182,10 +182,20 @@ class LowMemoryHelperTests(unittest.TestCase):
                 events.append(('make', slot.locked()))
                 return {'seconds': 60, 'width': 1920, 'height': 1080}
 
-            with patch.object(processing, 'low_memory', return_value=True), patch.object(video_copies, 'make', fake_make):
-                self.assertTrue(mgr.make_next())
-            self.assertEqual(events, ['close', ('make', True)])
-            self.assertFalse(slot.locked())
+            def make_with(memory):
+                events.clear()
+                with contextlib.closing(sqlite3.connect(db_path)) as db, db:
+                    db.execute("UPDATE video_files SET status='queued',details=?", (json.dumps({'seconds': 60}),))
+                with patch.object(processing, 'memory_limit', return_value=memory), patch.object(video_copies, 'make', fake_make):
+                    self.assertTrue(mgr.make_next())
+                self.assertFalse(slot.locked())
+                return list(events)
+
+            gb = 1024 ** 3
+            self.assertEqual(make_with(gb), ['close', ('make', True)])
+            # With 2 GB the check of new photos fits beside the copy, which can take hours. They must not wait for it.
+            self.assertEqual(make_with(2 * gb), ['close', ('make', False)])
+            self.assertEqual(make_with(4 * gb), [('make', False)])
 
     def test_video_people_and_import_look_close_screening_on_low_memory(self):
         closed = []

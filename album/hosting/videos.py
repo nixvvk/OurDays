@@ -663,15 +663,15 @@ class Videos:
         try:
             shutil.rmtree(work, ignore_errors=True)
             work.mkdir(parents=True)
+            # A copy can take hours. New photos must not wait for it, unless both do not fit into memory.
             held_slot = False
-            if processing.low_memory():
+            if processing.low_memory(processing.ONE_HELPER_BYTES):
                 while not self.uploads.model_slot.acquire(timeout=1):
                     if self.uploads.stop.is_set():
                         raise video_copies.Stopped
                 held_slot = True
             try:
-                if held_slot:
-                    processing.release_screening(self.uploads)
+                processing.release_screening(self.uploads)
                 made = video_copies.make(tools, self.path(ident), lambda label: work / f'done-{label}' if lost else self.target(ident, label),
                                          work, {**details, 'old': Path(row['name']).suffix.lower() in ('.3gp', '.3g2')}, dict(hint) if hint else None, self.uploads.stop)
             finally:
