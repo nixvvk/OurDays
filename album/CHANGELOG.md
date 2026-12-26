@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — Updating from Preview 5, step by step
+
+- The guide for Ubuntu, Mac and Windows now has the update commands in order, and says what to do when Git answers "You are not currently on a branch". The warning about Preview 4.4 is only for people who come from 4.4.
+- The Docker guide names port 8780 before the step that needs it, says where to click for the backup, and explains the line "pull access denied" of a first start.
+- An update no longer speaks of a download of 660 MB when nothing is downloaded, and the start log stops asking for a backup folder once there is one.
+- The box with a new code for a computer names the port when the album uses a second one for the apps.
+- Ubuntu Server without the package `dbus-user-session` can run the album as a service. When a package for Python environments is missing, the installer says which command to run before it writes anything. This second case was tried only in a test, not on a server without the package.
+
 ## 2026-12-25 — Guides and hints follow the new admin menu
 
 - Every guide, the hints on the admin page and in both apps name the places of the new menu, for example Admin → Settings → Backup and Recognition → People → Faces in videos.
