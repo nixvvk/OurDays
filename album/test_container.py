@@ -318,10 +318,57 @@ class ContainerTests(unittest.TestCase):
         self.patch(container.signal, "signal")
         with mock.patch.dict(os.environ):
             container.main(["--address", "http://localhost:8770"])
+            self.assertEqual(os.environ["HOME"], str(container.READERS))
         self.assertEqual([call[0] for call in order.mock_calls], ["prepare", "execv"])
         command = order.execv.call_args.args[1]
         self.assertEqual(command[2:], [str(home_album.ROOT / "home_album.py"), "--folder", str(container.ALBUM),
                                        "--container", "published", "--address", "http://localhost:8770"])
+
+    def test_user_owned_readers_folder_is_tightened_to_0700(self):
+        if os.name == "nt":
+            self.skipTest("POSIX permissions only")
+        readers_dir = self.folder / "readers"
+        readers_dir.mkdir(mode=0o755)
+        os.chmod(readers_dir, 0o755)
+        self.assertEqual(readers_dir.stat().st_mode & 0o777, 0o755)
+        container.private_dir(readers_dir)
+        self.assertEqual(readers_dir.stat().st_mode & 0o777, 0o700)
+
+    def test_localhost_only_container_explains_ourdays_home_address_to_other_hosts(self):
+        members, aliases = uploads.MEMBERS, uploads.ALIASES
+        self.addCleanup(lambda: (setattr(uploads, "MEMBERS", members), setattr(uploads, "ALIASES", aliases)))
+        port = self.free_port()
+        server, _ = home_album.build(self.folder / "local-hint", home_album.ROOT / "fixtures/lantern-bay-family.json",
+                                     port=port, address=f"http://localhost:{port}", container="published",
+                                     document_check=lambda path: {"suspected": False, "reason": ""})
+        thread = threading.Thread(target=server.serve_forever, args=(.02,), daemon=True)
+        thread.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            self.addCleanup(conn.close)
+            conn.request("GET", "/", headers={"Host": f"server:{port}"})
+            resp = conn.getresponse()
+            body = resp.read().decode("utf-8")
+            self.assertEqual(resp.status, 403)
+            self.assertIn("text/html", resp.getheader("Content-Type", ""))
+            self.assertIn("OURDAYS_HOME_ADDRESS", body)
+            self.assertIn("Цей альбом відкривається лише на цьому комп’ютері", body)
+
+            conn.request("GET", "/api/settings", headers={"Host": f"server:{port}"})
+            api_resp = conn.getresponse()
+            api_body = json.loads(api_resp.read().decode("utf-8"))
+            self.assertEqual(api_resp.status, 403)
+            self.assertIn("OURDAYS_HOME_ADDRESS", api_body["error"])
+
+            conn.request("GET", "/api/health", headers={"Host": f"localhost:{port}"})
+            ok_resp = conn.getresponse()
+            ok_resp.read()
+            self.assertEqual(ok_resp.status, 200)
+        finally:
+            server.shutdown()
+            server.server_close()
+            server.uploads.close()
+            thread.join()
 
     def test_welcome_mentions_data_backup_only_when_no_backup_folder_is_set(self):
         base = {"address": "http://localhost:8770", "album": "Our Days", "photos": 3, "events": 1,
