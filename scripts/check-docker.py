@@ -267,7 +267,10 @@ class Album:
             time.sleep(1)
         else:
             raise Failed("The backup did not finish in time")
-        self.python("restore_check.py", "--backup", "/data/backup/album-backup", "--scratch", "/data/readers/tmp")
+        self.python("restore_check.py", "--backup", "/data/backup/album-backup", "--scratch", "/data/readers/tmp",
+                    "--report-dir", "/data/album")
+        points = {point["id"]: point["state"] for point in self.get("/api/admin/ready")["points"]}
+        expect(points["restoreCheck"] == "done", f"The admin page does not know about the restore check: {points}")
 
     def facts(self):
         """What must be the same after an update and after a restore."""

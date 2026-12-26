@@ -117,10 +117,10 @@ The photos live in a volume of Docker, not in a folder you can see. So a backup 
 3. After the first backup, let the album check it:
 
    ```sh
-   docker compose exec album python restore_check.py --backup /data/backup/album-backup --scratch /data/readers/tmp
+   docker compose exec album python restore_check.py --backup /data/backup/album-backup --scratch /data/readers/tmp --report-dir /data/album
    ```
 
-   Six numbers mean that this backup can be restored. The check needs free space for a second copy of the album.
+   Six numbers mean that this backup can be restored. **Admin → Settings → Is everything ready?** then shows **Last restore check** as done. It counts for this one backup: after the next daily backup the page says "Check needed" again, with the day of your last check. You need not repeat it every day; do it again after an update, for example. The check needs free space for a second copy of the album.
 
 In a container, two folders of one disk can look like two disks. The album says so on the admin page. Make sure yourself that the folder is on another disk (for a computer with only one disk, see [single-disk backup advice](../flows/backup-and-restore.md#if-the-album-computer-has-only-one-disk)).
 
