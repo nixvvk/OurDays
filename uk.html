@@ -82,7 +82,7 @@
         <h1 id="headline">Два телефони.<br>Двадцять років.<br><em>Один родинний альбом.</em></h1>
         <p class="lead"><strong>Безкоштовний родинний фотоальбом із відкритим кодом для дому й телевізора.</strong> Зберіть докупи фото з телефонів, ноутбуків і старих дисків. Кожен вибирає, чим поділитися. Our Days об’єднує знімки в події та мандрівки для перегляду на телевізорі.</p>
         <div class="actions">
-          <a class="primary" href="#timeline">Переглянути приклад <span aria-hidden="true">↓</span></a>
+          <a class="primary" href="demo/uk.html">Спробувати демо <span aria-hidden="true">→</span></a>
           <a class="textlink" href="#downloads">Налаштувати вдома <span aria-hidden="true">→</span></a>
         </div>
         <a class="assistant-jump" href="#assistant">Налаштувати з ШІ-помічником <span aria-hidden="true">↓</span></a>
@@ -217,7 +217,7 @@
         </div>
         <div class="learn">
           <h3>Альбом, який вчиться у вашої родини</h3>
-          <p>Підтвердьте кілька знайомих облич разом або виправте ім’я. Ваші відповіді допоможуть із наступними підказками. Коли альбом добре вивчить когось із рідних за вашою медіатекою, він сам підпише їх на нових фото. У Фото Apple вже є ім’я собаки? Виберіть улюбленця на Mac без додаткового пошуку тварин.</p>
+          <p>Підтвердьте кілька знайомих облич разом або виправте ім’я. Ваші відповіді допоможуть із наступними підказками. Коли альбом добре вивчить когось із рідних за вашою медіатекою, він сам підпише їх на нових фото. У Preview 6 сторінка адміністратора відкривається на єдиному <strong>Огляді</strong>, де видно імпорт в очікуванні, цифри альбому, останні завантаження та стан резервної копії. У Фото Apple вже є ім’я собаки? Виберіть улюбленця на Mac без додаткового пошуку тварин.</p>
           <a class="textlink" href="features-uk.html">Усі можливості <span aria-hidden="true">→</span></a>
         </div>
       </div>
@@ -327,17 +327,17 @@
       <div class="wrap halves">
         <div class="setup-step" id="try-demo">
           <h3>1. Спробуйте демо</h3>
-          <p>Запустіть тимчасовий альбом із вигаданою родиною у своєму браузері. Він не торкається ваших фото й нічого не залишає після зупинки.</p>
+          <p><a href="demo/uk.html">Відкрийте демо у браузері</a> з вигаданою родиною або запустіть тимчасову копію на своєму комп’ютері. Воно не торкається ваших фото й нічого не залишає після зупинки.</p>
           <pre class="demo-cmd"><code>git clone https://github.com/nixvvk/OurDays.git
 cd OurDays
 python3 scripts/try-demo.py --install</code></pre>
-          <p class="preview">У Windows запустіть <code>py scripts/try-demo.py --install</code>. Потрібні Git і <a href="https://www.python.org/downloads/release/python-3140/">Python 3.14</a> (Mac з Intel: <a href="https://www.python.org/downloads/release/python-3130/">Python 3.13</a>; підходять Python 3.12, 3.13 або 3.14, Python 3.15 ще не підтримується).</p>
-          <p class="preview">У Docker (починаючи з Preview 6, щойно образ буде опубліковано): <code>docker run --rm -p 127.0.0.1:8770:8770 ghcr.io/nixvvk/ourdays:&lt;version&gt; demo</code></p>
+          <p class="preview">У Windows запустіть <code>py scripts/try-demo.py --install</code>. Потрібні Git і Python 3.12, 3.13 або 3.14 (на Python 3.15 працює демо, але власний альбом із ним ще не працює). Інсталятори: <a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg">Mac із чипом Apple</a> (3.14), <a href="https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg">Mac з Intel</a> (3.13), <a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe">Windows</a> (3.14).</p>
+          <p class="preview">У Docker (починаючи з Preview 6): <code>docker run --rm -p 127.0.0.1:8770:8770 ghcr.io/nixvvk/ourdays:&lt;version&gt; demo</code></p>
         </div>
         <div class="setup-step" id="new-album">
           <h3>2. Налаштуйте родинний альбом</h3>
-          <p>Виберіть Mac або комп’ютер з Windows чи Linux із Git, <a href="https://www.python.org/downloads/release/python-3140/">Python 3.14</a> (Mac з Intel: <a href="https://www.python.org/downloads/release/python-3130/">Python 3.13</a>; підходять версії 3.12–3.14, 3.15 ще ні) і щонайменше 2 ГБ оперативної пам’яті для локального розпізнавання. Тримайте комп’ютер увімкненим, коли користуєтеся альбомом. Підготуйте окремий диск для резервних копій.</p>
-          <p class="preview">У Preview 6 новий альбом запускається без файлу налаштувань: увійдіть за надрукованим кодом, дайте відповідь на три короткі запитання й додайте перші фото.</p>
+          <p>Виберіть Mac або комп’ютер з Windows чи Linux із Git, Python 3.12, 3.13 або 3.14 (<a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg">Mac із чипом Apple</a>, <a href="https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg">Mac з Intel</a>, <a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe">Windows</a>; Python 3.15 ще не підтримується) і щонайменше 2 ГБ оперативної пам’яті для локального розпізнавання. Тримайте комп’ютер увімкненим, коли користуєтеся альбомом. Підготуйте окремий диск для резервних копій.</p>
+          <p class="preview">У Preview 6 новий альбом запускається без файлу налаштувань: увійдіть за надрукованим кодом, дайте відповідь на три короткі запитання й відкрийте <strong>Огляд</strong> сторінки адміністратора, щоб стежити за імпортом, підсумками й резервними копіями.</p>
           <div class="assistant" id="assistant">
             <h4>Маєте ШІ-помічника?</h4>
             <p>Скопіюйте запит у чат. Помічник із доступом до термінала може запустити демо без доступу до ваших фото. У звичайному чаті ви отримаєте покрокові вказівки.</p>
@@ -351,7 +351,7 @@ python3 scripts/try-demo.py --install</code></pre>
             </details>
           </div>
           <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/album/SETUP.md">Налаштувати самостійно ↗</a>
-          <p>Уже користуєтеся Docker? <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/docs/guides/docker.md">Запустіть альбом у контейнері</a>.</p>
+          <p>Уже користуєтеся Docker? Починаючи з Preview 6, один короткий файл запускає готовий образ — <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/docs/guides/docker.md">запустіть альбом у контейнері</a>.</p>
           <p class="preview"><a href="#import-apps">Коли альбом уже працює: необов’язкові застосунки для Mac і Windows →</a></p>
         </div>
       </div>
@@ -444,7 +444,7 @@ python3 scripts/try-demo.py --install</code></pre>
 
         <details>
           <summary>Чи можна спробувати, перш ніж налаштовувати альбом?</summary>
-          <p><a href="#how">Зберіть фото з подорожі</a> або <a href="#tv">перегляньте їх у режимі ТБ</a> просто в цьому браузері. У застосунку для Mac можна вибрати <strong>«Спробувати демо» (Try the demo)</strong>, не надаючи доступу до Apple Photos. У Windows можна перевірити папку на своєму комп’ютері. Почніть із кількох знімків і збережіть резервні копії оригіналів.</p>
+          <p><a href="demo/uk.html">Відкрийте демо у браузері</a> (альбом, ТБ і сторінка адміністратора з вигаданою родиною), <a href="#how">зберіть фото з подорожі</a> або <a href="#tv">перегляньте їх у режимі ТБ</a>. У застосунку для Mac можна вибрати <strong>«Спробувати демо» (Try the demo)</strong>, не надаючи доступу до Apple Photos. У Windows можна перевірити папку на своєму комп’ютері. Почніть із кількох знімків і збережіть резервні копії оригіналів.</p>
         </details>
       </div>
     </section>

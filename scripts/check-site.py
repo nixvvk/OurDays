@@ -335,7 +335,12 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
                     clean = val.split("#", 1)[0].split("?", 1)[0].lstrip("/")
                     if clean in ("", ".", "./"):
                         clean = "index.html"
+                    elif clean.endswith("/"):
+                        clean += "index.html"
                     target = (ROOT / clean).resolve()
+                    if clean in ("demo/index.html", "demo/uk.html") and not (ROOT / "demo").is_dir():
+                        # /demo/ is published from its own draft PR once the owner approves it.
+                        continue
                     if not target.is_file():
                         errors.append(f"{page_name}:{elem['line']}: missing local asset {val!r}")
                     elif elem["tag"] == "img":

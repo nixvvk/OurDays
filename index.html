@@ -82,7 +82,7 @@
         <h1 id="headline">Two phones.<br>Twenty years.<br><em>One family album.</em></h1>
         <p class="lead"><strong>A free, open-source family photo album for your home and TV.</strong> Gather photos from phones, laptops and old drives. Each of you chooses what to share. Our Days groups them into events and trips you can watch together on TV.</p>
         <div class="actions">
-          <a class="primary" href="#timeline">Explore a sample album <span aria-hidden="true">↓</span></a>
+          <a class="primary" href="demo/">Try the demo <span aria-hidden="true">→</span></a>
           <a class="textlink" href="#downloads">Set up at home <span aria-hidden="true">→</span></a>
         </div>
         <a class="assistant-jump" href="#assistant">Set up with your AI assistant <span aria-hidden="true">↓</span></a>
@@ -217,7 +217,7 @@
         </div>
         <div class="learn">
           <h3>An album that learns from your family</h3>
-          <p>Confirm several familiar faces together or correct a name. Your answers help the album suggest names next time. Once it knows a family member well from your library, it can name them on new photos by itself. Already named the dog in Apple Photos? Select that pet on Mac and skip the extra animal scan.</p>
+          <p>Confirm several familiar faces together or correct a name. Your answers help the album suggest names next time. Once it knows a family member well from your library, it can name them on new photos by itself. In Preview 6, the admin page opens on one <strong>Overview</strong> showing waiting imports, album numbers, last imports and backup status. Already named the dog in Apple Photos? Select that pet on Mac and skip the extra animal scan.</p>
           <a class="textlink" href="features.html">All features <span aria-hidden="true">→</span></a>
         </div>
       </div>
@@ -327,17 +327,17 @@
       <div class="wrap halves">
         <div class="setup-step" id="try-demo">
           <h3>1. Try the demo</h3>
-          <p>Run a temporary album with an invented family in your browser. It never touches your photos and leaves nothing behind when you stop it.</p>
+          <p><a href="demo/">Open the live demo in your browser</a> with an invented family, or run a temporary copy on your own computer. It never touches your photos and leaves nothing behind when you stop it.</p>
           <pre class="demo-cmd"><code>git clone https://github.com/nixvvk/OurDays.git
 cd OurDays
 python3 scripts/try-demo.py --install</code></pre>
-          <p class="preview">On Windows, use <code>py scripts/try-demo.py --install</code>. Needs Git and <a href="https://www.python.org/downloads/release/python-3140/">Python 3.14</a> (Mac with Intel: <a href="https://www.python.org/downloads/release/python-3130/">Python 3.13</a>; Python 3.12, 3.13 or 3.14 work, Python 3.15 is not supported yet).</p>
-          <p class="preview">With Docker (from Preview 6, once the image is published): <code>docker run --rm -p 127.0.0.1:8770:8770 ghcr.io/nixvvk/ourdays:&lt;version&gt; demo</code></p>
+          <p class="preview">On Windows, use <code>py scripts/try-demo.py --install</code>. Needs Git and Python 3.12, 3.13 or 3.14 (Python 3.15 runs the demo, but an album of your own does not work with it yet). Installers: <a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg">Mac with an Apple chip</a> (3.14), <a href="https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg">Mac with Intel</a> (3.13), <a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe">Windows</a> (3.14).</p>
+          <p class="preview">With Docker (from Preview 6): <code>docker run --rm -p 127.0.0.1:8770:8770 ghcr.io/nixvvk/ourdays:&lt;version&gt; demo</code></p>
         </div>
         <div class="setup-step" id="new-album">
           <h3>2. Set up your family album</h3>
-          <p>Use a Mac, Windows PC or Linux computer with Git, <a href="https://www.python.org/downloads/release/python-3140/">Python 3.14</a> (Mac with Intel: <a href="https://www.python.org/downloads/release/python-3130/">Python 3.13</a>; Python 3.12–3.14 work, not 3.15 yet), and at least 2 GB of RAM for local recognition. Keep it on while using the album. Have a separate drive ready for backups.</p>
-          <p class="preview">In Preview 6, a new album starts without a settings file: sign in with the printed setup code, answer three welcome questions, and add your first photos.</p>
+          <p>Use a Mac, Windows PC or Linux computer with Git, Python 3.12, 3.13 or 3.14 (<a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg">Mac with an Apple chip</a>, <a href="https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg">Mac with Intel</a>, <a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe">Windows</a>; Python 3.15 is not supported yet), and at least 2 GB of RAM for local recognition. Keep it on while using the album. Have a separate drive ready for backups.</p>
+          <p class="preview">In Preview 6, a new album starts without a settings file: sign in with the printed setup code, answer three welcome questions, and open the admin <strong>Overview</strong> to follow imports, totals and backups.</p>
           <div class="assistant" id="assistant">
             <h4>Have an AI assistant?</h4>
             <p>Paste this into your assistant’s chat. With terminal access it can run the demo without seeing your photos. A chat-only assistant can walk you through it.</p>
@@ -351,7 +351,7 @@ python3 scripts/try-demo.py --install</code></pre>
             </details>
           </div>
           <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/album/SETUP.md">Set it up yourself ↗</a>
-          <p>Already use Docker? <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/docs/guides/docker.md">Start the album in a container</a>.</p>
+          <p>Already use Docker? From Preview 6, one short file starts the ready image — <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/docs/guides/docker.md">start the album in a container</a>.</p>
           <p class="preview"><a href="#import-apps">After the album is running: optional Mac and Windows import apps →</a></p>
         </div>
       </div>
@@ -444,7 +444,7 @@ python3 scripts/try-demo.py --install</code></pre>
 
         <details>
           <summary>Can I try it before setting up the album?</summary>
-          <p><a href="#how">Try the sample trip</a> or <a href="#tv">play the TV demo</a> in this browser. You can also choose <strong>Try the demo</strong> in the Mac app without giving it Photos access, or scan a folder locally on Windows. Start with a small test set and keep your originals backed up.</p>
+          <p><a href="demo/">Open the live demo in your browser</a> (album, TV and admin page with an invented family), <a href="#how">try the sample trip</a> or <a href="#tv">play the TV demo</a>. You can also choose <strong>Try the demo</strong> in the Mac app without giving it Photos access, or scan a folder locally on Windows. Start with a small test set and keep your originals backed up.</p>
         </details>
       </div>
     </section>
