@@ -137,6 +137,14 @@ private func renderSearch() {
     draw("10-reader", .broken, part)
     draw("11-silent", .silent, part)
     draw("12-replaces", .looking, part) { $0.replaces = true }
+    // Why there is no search: the page of a first import, without a code and without an answer.
+    for (name, code) in [("13-code", true), ("14-unanswered", false)] {
+        let wizard = try! example.read([example.mia, example.alex], shots)
+        wizard.album = try! ConnectedExample.album(nameless: true)
+        (wizard.reviewed, wizard.stage, wizard.code.offered) = (true, .preview, code)
+        if code { wizard.history.send(for: nil, in: album) } else { wizard.searchUnanswered = true }
+        render(WizardView(model: wizard).frame(width: 1000, height: 714), NSSize(width: 1000, height: 714), "search-" + name)
+    }
 }
 
 /// Run with swift run OurDays --verify-demo. No Photos authorization requests.
