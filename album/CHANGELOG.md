@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — The preview says why the search for the family is missing
+
+- The Mac app left out **Also find my family in photos without names** without a word when the Mac had no code from the album or the album did not answer. Now the preview says which of the two it is and offers the one step that helps: **I have a code from the album**, or **Try again**. While it asks the album, it says so.
+
 ## 2026-12-26 — A normal installer for the Mac app
 
 - **Mac app:** the download is now a disk image, `OurDays-macOS-arm64.dmg`. Open it and drag Our Days to Applications, as with other Mac apps. From a ZIP the app stayed wherever it was unpacked. The ZIP is still made.

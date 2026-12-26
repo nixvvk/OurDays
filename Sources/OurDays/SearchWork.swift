@@ -28,6 +28,16 @@ extension Wizard {
         history.sendsFor != nil && source != nil && source?.takeout == nil && !videoOnly && !history.unfinished && !demo && album?.unlabelledImport == true
     }
 
+    /// The album looks only for a computer with a code. Without one the preview says so, instead of leaving the search out without a word.
+    var searchNeedsCode: Bool {
+        showsCodeLine && album?.unlabelledImport == true && source != nil && source?.takeout == nil && !videoOnly
+    }
+
+    func enterCode() {
+        stage = .rules
+        code.open = true
+    }
+
     /// The preview has opened: does the album know somebody of this import, and is the box on?
     func prepareSearch() {
         endSearch()
@@ -47,7 +57,10 @@ extension Wizard {
                 return (client, true, policy.lookable(new, since: memory?.since), policy.lookable(new, whole: true))
             }.value
             guard work.run == run else { return }
-            guard let (client, learned, days, all) = found else { search = nil; return }
+            guard let (client, learned, days, all) = found else {
+                (search, searchUnanswered) = (nil, true)
+                return
+            }
             let before = policy.includeUnlabelled == true
             guard learned else {
                 search = before ? nil : FamilySearch(state: .learning)
@@ -181,6 +194,7 @@ extension Wizard {
         searching.client = nil
         (searching.days, searching.all, searching.answers, searching.missed) = ([], [], [:], [:])
         if search != nil { search = nil }
+        if searchUnanswered { searchUnanswered = false }
     }
 
     /// What an earlier import found and could not send goes with the next one, as long as the same people are chosen.

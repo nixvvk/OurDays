@@ -238,9 +238,26 @@ extension WizardChecks {
         }
         try await start(history)
         precondition(wizard.search?.state == .off && wizard.search?.inLibrary == 1 && wizard.search?.sends == 0)
+        precondition(!wizard.searchNeedsCode && !wizard.searchUnanswered)
+        // No answer: the page says so, and a second question can bring the box.
+        wizard.searching.open = { _, _ in throw TransferError.connection }
+        wizard.prepareSearch()
+        precondition(wizard.search?.state == .checking)
+        try await until("It does not give up") { wizard.search == nil }
+        precondition(wizard.searchUnanswered)
+        wizard.searching.open = { _, _ in try looking.client() }
+        wizard.prepareSearch()
+        precondition(!wizard.searchUnanswered)
+        try await until("Not asked again") { wizard.search?.state == .off }
         history.send(for: nil, in: album)
+        wizard.code.offered = true
         try await start(history)
-        precondition(wizard.search == nil)
+        precondition(wizard.search == nil && wizard.searchNeedsCode && !wizard.searchUnanswered)
+        wizard.enterCode()
+        precondition(wizard.stage == .rules && wizard.code.open)
+        // An album that takes no codes: nothing that nobody can do.
+        wizard.code.offered = false
+        precondition(!wizard.searchNeedsCode)
         print("Photos without names: the box, what it sends, the whole library, and where the next search goes on")
     }
 }

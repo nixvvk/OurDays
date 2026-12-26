@@ -614,7 +614,7 @@ struct WizardView: View {
                   model.acceptsUnlabelled || model.sendsNameless ? previewText("Photos without names go to the album for private review.", "Фото без імен надійдуть до альбому на приватну перевірку.") :
                   previewText("\(model.plan.unnamed.formatted()) contain unnamed faces detected in the index.", "Фото з обличчями без імен · \(model.plan.unnamed.formatted())"))
             if !model.demo && model.source?.takeout == nil && !model.videoOnly {
-                if model.search != nil && !model.returning { FamilySearchBox(model: model) }
+                if !model.returning { FamilySearchBox(model: model) }
                 DatedLeftOutNote(model: model)
             }
             VStack(spacing: 9) {

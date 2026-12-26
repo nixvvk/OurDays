@@ -4,7 +4,7 @@ import SwiftUI
 /// What the preview says about photos without names when this computer is connected with a code. Only values, no work.
 struct FamilySearch: Equatable {
     enum State: Equatable {
-        /// The album is asked whether it knows the family. Nothing is shown.
+        /// The album is asked whether it knows the family.
         case checking
         /// The album does not know anybody of this import yet.
         case learning
@@ -163,7 +163,28 @@ struct FamilySearchBox: View {
     @ObservedObject var model: Wizard
 
     var body: some View {
-        if let search = model.search, search.state != .checking { note }
+        if model.search?.state == .checking {
+            ProgressView(previewText("Asking the album about photos without names…", "Запитуємо альбом про фото без імен…")).controlSize(.small)
+        } else if model.search != nil { note }
+        else if model.searchUnanswered {
+            reason(previewText("The album did not say whether it can look for your family in photos without names. You can send the other photos now.",
+                               "Альбом не відповів, чи може він шукати вашу родину на фото без імен. Інші фото можна надіслати вже зараз."),
+                   previewText("Try again", "Спробувати ще раз")) { model.prepareSearch() }
+        } else if model.searchNeedsCode {
+            reason(previewText("The album can also look for your family in photos without names. This Mac needs a code from the album for that.",
+                               "Альбом може шукати вашу родину також на фото без імен. Для цього цьому Mac потрібен код від альбому."),
+                   previewText("I have a code from the album", "Я маю код від альбому")) { model.enterCode() }
+        }
+    }
+
+    /// Why there is no search, and the one thing that helps.
+    private func reason(_ text: String, _ button: String, _ action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(text).fixedSize(horizontal: false, vertical: true)
+            QuietLink(button, action: action).disabled(model.scanningPets || model.comparing || model.exporting)
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(wizardAccent.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var note: some View {

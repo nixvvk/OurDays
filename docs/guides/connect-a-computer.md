@@ -141,6 +141,8 @@ On the preview screen of an Apple Photos import:
 
 **You do not need to wait for the search to finish.** You can press **Send to album** (or **Start**) at any moment to send your named photos plus everything found so far (*"You can send now. The next import looks at the rest."*). Your Mac records which photos were already checked so the next import picks up where this one stopped.
 
+**No box on the page?** The preview says why. Without a code on this Mac it offers **I have a code from the album**. When the album did not answer, press **Try again**. While the album does not know your family well enough yet, one line says that it needs more photos with names first. If you see none of these, look in **Rules**: **Sending for** and your name means that the code works.
+
 ### 10. What comes in, and what waits in Sort imports
 
 - **Clear matches (your family):** photos that clearly show the people you included (and at least two of them if **At least two** is turned on) are added straight into the import count and sent with your other photos. Once they arrive, they go through the album's usual duplicate, document, and privacy checks and enter their events.

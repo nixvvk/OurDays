@@ -128,6 +128,7 @@ final class Wizard: ObservableObject {
     @Published var looking = false
     @Published var newcomers = Set<String>()
     @Published var search: FamilySearch?    // photos without names, see FamilySearch.swift and SearchWork.swift
+    @Published var searchUnanswered = false // the album was asked and gave no usable answer
     let searching = SearchWork()
     var datesChosen = false          // by the person, for this import
     var libraryRead: Date?           // when this library or export was read
