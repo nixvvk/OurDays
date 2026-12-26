@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — The ready Docker image starts on a home server
+
+- **Unraid, TrueNAS and others start a program with their own user, and give it folders that everybody may read.** Our Days refused such a folder for its readers, tried again for ever, and the page stayed at "still preparing". Now it makes the folder private by itself when the folder belongs to its user. It still needs no root and no extra rights. When a folder belongs to somebody else, the message says what helps: a named volume, or the right owner.
+- **A server without a screen is opened from another computer first.** As long as `OURDAYS_HOME_ADDRESS` was empty, the browser showed `{"error": "Invalid site address"}`. Now a page says in English and Ukrainian what to fill in, and the log says it once. The album stays closed for other computers until then.
+- **The backup check in Docker** now shows its result on the admin page. The command in the guide has `--report-dir /data/album`.
+- **A restore that does not work says why,** with the last message and the line of our code. Before, it said only "Restored service did not start".
+- **Going back to Preview 5:** the guide says what happens to names that the album gave by itself, and how they come back.
+
 ## 2026-12-26 — Four findings of the review of Preview 6
 
 - **Photos beside a video:** on a computer with 2 GB of memory, new photos no longer wait for the copy of a video, which can take hours. With 1 GB they still do, because both do not fit into memory.
