@@ -6,7 +6,7 @@ Everyone's photos and videos become one album, sorted into trips and events. Not
 
 <img src="docs/tv.png" width="720" alt="Our Days on a TV: events of 2026 with drawn pictures of a made-up family">
 
-**Try it with a made-up family.** You need Git and Python 3.12 or newer:
+**Try it with a made-up family.** You need Git and Python 3.12, 3.13 or 3.14. The newest one, Python 3.15, runs the demo, but an album of your own does not work with it yet. Get the right one for a [Mac with an Apple chip](https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg), a [Mac with Intel](https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg) or [Windows](https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe). Then:
 
 ```sh
 git clone https://github.com/nixvvk/OurDays
@@ -100,7 +100,7 @@ flowchart LR
 | Requirement | Details |
 | --- | --- |
 | **Home server OS** | macOS, Linux (Ubuntu/Debian/systemd and others) or Windows 10/11 (64-bit) on a computer that stays at home |
-| **Python runtime** | **64-bit CPython 3.12+** (`CPython 3.12` recommended so prebuilt `onnxruntime` wheels are available for the local ML readers; the core service is tested on Python 3.12 and 3.15) |
+| **Python runtime** | **64-bit CPython 3.12, 3.13 or 3.14** (on a Mac with Intel 3.12 or 3.13), because `onnxruntime` for the local ML readers has packages for these. The core service alone is also tested on 3.15. |
 | **Free disk space** | **~4 GB** free during setup (the service installer checks 4,224 MiB, or 640 MiB with `--manual-readers`), ~1.9 GB on disk afterwards (~660 MB of SHA-256-pinned models plus wheels in `~/.ourdays-readers`), plus room for your photos and videos (and watching copies) and a separate backup disk (full breakdown in [`album/SETUP.md`](album/SETUP.md#what-you-need)) |
 | **Document OCR** | `tesseract-ocr` with English data (`eng`, Apache-2.0): `brew install tesseract` (macOS), `sudo apt install tesseract-ocr tesseract-ocr-eng` (Ubuntu/Debian), or the Windows Tesseract installer on `PATH` |
 | **Videos & highlights (optional)** | `ffmpeg` (with `ffprobe`): `brew install ffmpeg-full` (macOS), `sudo apt install ffmpeg` (Ubuntu/Debian), or `winget install Gyan.FFmpeg` (Windows); already inside the [Docker image](docs/guides/docker.md). Photos work without it; old formats (3GP, AVI, WMV, MPEG, MTS, DV, MKV, WebM) depend on the installed FFmpeg. On slower cores one minute of 1080p takes about 1.5 to 2.5 minutes, and nobody has measured a real weak home server yet ([speed measurements](docs/reference/speed.md#on-a-slow-computer), [Videos in the album](docs/guides/videos.md)) |

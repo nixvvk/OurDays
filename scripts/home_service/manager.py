@@ -24,8 +24,12 @@ SOURCE = Path(__file__).resolve().parents[2]
 
 
 def check_python():
-    if sys.version_info < (3, 12) or sys.implementation.name != "cpython":
-        raise RuntimeError("The service installer needs CPython 3.12 or newer / Потрібен CPython 3.12 або новіший")
+    if sys.implementation.name != "cpython":
+        raise RuntimeError("The service installer needs CPython, the usual Python from python.org / Потрібен CPython, звичайний Python із python.org")
+    if sys.version_info < (3, 12):
+        preflight.album_modules()
+        import python_version
+        raise RuntimeError(python_version.wrong_python())
 
 
 def install_images(python, release):

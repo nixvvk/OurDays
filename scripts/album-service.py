@@ -156,10 +156,10 @@ def main():
     os.umask(0o077)
     if args.action in ("install", "update", "readers-only"):
         check_python()
+        preflight.readers_fit(getattr(args, "manual_readers", False))       # before any other question or download
         if args.readers_folder:
             args.readers_folder = args.readers_folder.expanduser().resolve()
     if args.action == "readers-only":
-        preflight.readers_fit(False)
         preflight.capacity((args.readers_folder, preflight.READER_CACHE))
         subprocess.run([sys.executable, "-I", "-B", SOURCE / "album/setup_readers.py",
                         "--download-only", args.readers_folder], check=True)
@@ -191,7 +191,6 @@ def act(args, parser, root):
             family = None  # the settings of the backup, or a new album with built-in settings
         backup, album = None, preflight.EMPTY_ALBUM
         if args.restore is not None:
-            preflight.readers_fit(args.manual_readers)      # quick, while the look at a large backup is not
             backup = preflight.backup_to_restore(args.restore, config)
             album += backup["mib"]
         preflight.runtime(root, args.manual_readers, (Path(config["folder"]), album))

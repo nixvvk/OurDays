@@ -20,7 +20,7 @@ A family album runs on one computer at home. You can try a disposable demo first
 
 See [What you need](../../album/SETUP.md#what-you-need) for the full table of supported computers, Python versions, download/installed/free disk sizes, and setup time. In short:
 
-- A Mac, Linux computer, or Windows PC that stays on at home, with 64-bit CPython 3.12+ (3.12 recommended), Git, and at least ~4 GB free during setup (~1.9 GB stays in use) plus room for photos.
+- A Mac, Linux computer, or Windows PC that stays on at home, with 64-bit CPython 3.12, 3.13 or 3.14 (Python 3.15 does not work yet; get 3.14 or 3.13 for: [Mac with an Apple chip](https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg), [Mac with Intel](https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg), [Windows](https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe)), Git, and at least ~4 GB free during setup (~1.9 GB stays in use) plus room for photos.
 - Your home network only, optional Tesseract (`eng`) for OCR, optional FFmpeg for highlights/music, and `openssl` for built-in HTTPS.
 
 ## What only a person does
@@ -61,7 +61,7 @@ Choose **one** startup path before creating any album folder:
 | Person does | System does |
 |---|---|
 | Clones the repository. Installs `tesseract` with English (`eng`). | Makes local OCR available before reader setup records its path. |
-| In `album/`, creates a Python 3.12+ virtual environment (`.venv`) and runs `.venv/bin/python setup_readers.py` (after reviewing [`THIRD-PARTY-NOTICES.md`](../../THIRD-PARTY-NOTICES.md); or appends `--manual-readers` to install only base image wheels without model downloads). | Installs `Pillow` and `pillow-heif` from `scripts/home_service/requirements.lock`, downloads and SHA-256-verifies the four pinned local models (~660 MB) and worker wheels (`album/workers.lock`) into `~/.ourdays-readers`, runs offline self-tests for privacy/documents and faces, says what the installed `ffmpeg` can do, and writes `<venv>/ourdays-readers.json`. Offline afterwards. |
+| In `album/`, creates a Python 3.12, 3.13 or 3.14 virtual environment (`.venv`) and runs `.venv/bin/python setup_readers.py` (after reviewing [`THIRD-PARTY-NOTICES.md`](../../THIRD-PARTY-NOTICES.md); or appends `--manual-readers` to install only base image wheels without model downloads). | Installs `Pillow` and `pillow-heif` from `scripts/home_service/requirements.lock`, downloads and SHA-256-verifies the four pinned local models (~660 MB) and worker wheels (`album/workers.lock`) into `~/.ourdays-readers`, runs offline self-tests for privacy/documents and faces, says what the installed `ffmpeg` can do, and writes `<venv>/ourdays-readers.json`. Offline afterwards. |
 | Optional: copies `config/family.example.json` to `config/family.json` and replaces the made-up family with the real one. | Git ignores `config/family.json`. Without it a new album starts as "Our Days", with no people and no homes. |
 | With a settings file: runs `.venv/bin/python album_config.py config/family.json`. | Checks the file and prints the number of members, homes and languages, or names the wrong key. |
 
@@ -148,7 +148,7 @@ flowchart TD
 | What the person sees | Cause and fix |
 |---|---|
 | `Port 8770 is taken...` | Another program or album uses the port. Stop it or pass `--port`. |
-| `Our Days needs Python 3.12 or newer...` | Install a newer Python and recreate the environment. |
+| `This is Python 3.15. Our Days needs 3.12, 3.13 or 3.14.` (Python 3.15 does not work yet) | Open the link in the message, install that Python beside the other one, and run the command below the link. Nothing was installed so far. |
 | First start stopped before it finished | Run the same command with the same settings and folder. A marked, empty setup can resume. If it refuses, keep every file and check the folder before trying a new one. Never remove a database or create a marker by hand. |
 | `... already holds other files` | `--folder` points at a folder without an album that has other content. Choose a new or empty folder. |
 | `...: not found` with the name of a settings file | The file named with `--family`, or a link at `config/family.json`, leads nowhere. Correct it. A new album also starts without `--family`. |

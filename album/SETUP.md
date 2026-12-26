@@ -10,13 +10,26 @@ Everything a family needs before starting (applies to both the automatic service
 | --- | --- |
 | **Computer & OS** | A Mac, Linux computer (x64 or arm64, glibc 2.28+), or Windows 10/11 (64-bit) PC that stays on at home. |
 | **Memory (RAM)** | At least **2 GB of RAM** is recommended when local photo and video recognition is on (the readers peak around 800–830 MB on a 5,000-photo album, so 1 GB works for photos and one video at a time with little headroom left for the system). |
-| **Python & Git** | **64-bit CPython 3.12+** and Git (`python3 --version`, or `py --version` on Windows). **CPython 3.12 is recommended:** the local readers have prebuilt packages for CPython 3.12–3.14 on Linux, Windows x64, and Apple Silicon (macOS 15+), and 3.12–3.13 on Intel Macs. On Python 3.15, setup stops before downloading and prints a working command if an older Python is installed (or pass `--manual-readers`). On Ubuntu also install `python3-venv`. On Windows, get Python from python.org and Git from git-scm.com. |
+| **Python & Git** | **64-bit CPython 3.12, 3.13 or 3.14** (on a Mac with Intel 3.12 or 3.13) and Git from git-scm.com. **The newest one, Python 3.15, does not work yet:** see [the right Python](#the-right-python). On a Mac the readers need macOS 15 or newer. On Ubuntu also install `python3-venv`. |
 | **Download size** | About **660 MB** of SHA-256-verified models plus Python wheels (roughly 800 MB–1 GB in total; about 1 GB in Docker). |
 | **Space on disk afterwards** | About **1.9 GB** in `~/.ourdays-readers` plus your photos (Docker recommends about 5 GB free for the image and models, plus photos). |
 | **Free space during setup** | At least **4 GB free** (`scripts/album-service.py install` checks **4,224 MiB**, or **640 MiB** with `--manual-readers`). |
 | **Time** | Mostly the download, so it depends on your connection. Each model has up to 30 minutes. If it stops, repeat the command: files that are complete stay. |
 | **Home network** | Your local home network only. The album answers home-network devices and refuses outside callers. Never forward a public port. |
 | **Optional tools** | Tesseract OCR (`eng`) for document text checks; FFmpeg (with `ffprobe`) for highlight videos and music; `openssl` for built-in HTTPS. |
+
+### The right Python
+
+The big button on python.org gives Python 3.15. It does not work yet, because one package for the photo checks (ONNX Runtime) is not ready for it. Take this one instead. It can stay beside another Python.
+
+| Computer | Python | How to get it |
+| --- | --- | --- |
+| Mac with an Apple chip (M1 or newer) | 3.14 | [Installer](https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg) |
+| Mac with Intel | 3.13 | [Installer](https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg) |
+| Windows 10 or 11, also with an ARM processor | 3.14 | [Installer](https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe) |
+| Linux | 3.12, 3.13 or 3.14 | From your system, such as `sudo apt install python3 python3-venv` on Ubuntu 24.04 |
+
+`python3 --version` shows the version (`py --version` on Windows). When it shows another one, write `python3.14` instead of `python3` in this guide, or `py -3.14` instead of `py`. With a Python that does not fit, every command stops before it downloads anything, and prints the link and the next command.
 
 Automated checks run on Linux, macOS, and Windows (`.github/workflows/album.yml`, `installation.yml`, `home-service.yml`, `readers.yml`, and `docker.yml`). A full manual walkthrough on a real computer at home has been done on a Mac only; on Linux and Windows, tell us how it goes.
 
@@ -31,7 +44,7 @@ Before running `setup_readers.py`, review [the component notices](../THIRD-PARTY
 ```sh
 git clone https://github.com/nixvvk/OurDays.git
 cd OurDays/album
-python3 -m venv .venv   # use python3.12 if python3 is 3.15 or newer
+python3 -m venv .venv
 .venv/bin/python setup_readers.py
 ```
 
@@ -241,7 +254,7 @@ For a standalone album, keep the same Python environment, folder, family file an
 
 ## If something goes wrong
 
-- **"The certificate of huggingface.co could not be checked":** the message says the one thing to do. Python from python.org has no certificates on a Mac, so setup takes the ones of its pip. If that fails, open `Install Certificates.command` in `/Applications/Python 3.12` (or your version), then repeat the command. The check is never switched off.
+- **"The certificate of huggingface.co could not be checked":** the message says the one thing to do. Python from python.org has no certificates on a Mac, so setup takes the ones of its pip. If that fails, open `Install Certificates.command` in the folder of your Python in `/Applications`, such as `Python 3.14`, then repeat the command. The check is never switched off.
 - **"Port 8770 is taken":** another program uses it. Add `--port 8771`. If connecting an import app reports that its port is taken, add `--apps-port 8790`.
 - **A phone or import app cannot open the address:** check that the device is on the same network (not a guest network), and that the computer's firewall lets Python accept connections (on Linux, allow `8770/tcp`, plus `8780/tcp` for connected import apps).
 - **"Invalid site address":** the album was opened by a name it does not know. Use the printed address, or list the name under `server.otherHosts` in `config/family.json` and start again.
