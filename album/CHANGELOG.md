@@ -19,9 +19,9 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 ## 2026-12-26 — The album asks once how it went
 
 - After the first finished import, Overview asks "How did it go?" once. "Tell us" opens GitHub Discussions in a new tab, "Not now" ends the question for good, for all administrators. A quiet link stays at the bottom of the admin page.
-- When an import failed, Overview offers a short report to copy: versions, the system and error codes from a fixed list. `album-service.py` prints similar lines after an error, and the demo ends with "What stopped you?".
+- When an import failed, Overview offers a short report to copy: versions, the system and error codes from a fixed list. `album-service.py` and the log in Docker print similar lines after an error, and the demo ends with "What stopped you?".
 - The album still sends nothing and contacts nobody. An album that already has photos is asked once after the update.
-- Checked with invented data in a browser, at the width of a phone too, in both languages. Not checked: Windows by hand. A failed first start in Docker prints no such lines yet.
+- Checked with invented data in a browser, at the width of a phone too, in both languages. The lines after a failed start in Docker were tried in a container without internet. Not checked: Windows by hand.
 
 ## 2026-12-26 — Small things from a bug hunt
 
