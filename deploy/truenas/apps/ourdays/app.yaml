@@ -26,11 +26,11 @@ maintainers:
     url: https://github.com/nixvvk/OurDays
 name: ourdays
 run_as_context:
-  - description: Our Days runs as the non-root user ourdays (UID 1000, GID 1000).
-    gid: 1000
-    group_name: ourdays
-    uid: 1000
-    user_name: ourdays
+  - description: Our Days runs as the TrueNAS apps user (UID 568, GID 568).
+    gid: 568
+    group_name: apps
+    uid: 568
+    user_name: apps
 screenshots:
   - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/demo.png
   - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/tv.png

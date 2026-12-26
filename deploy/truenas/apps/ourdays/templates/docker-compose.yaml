@@ -5,7 +5,7 @@
 services:
   ourdays:
     image: ghcr.io/nixvvk/ourdays:v0.1.0-preview.6
-    user: "1000:1000"
+    user: "568:568"
     restart: unless-stopped
     init: true
     read_only: true

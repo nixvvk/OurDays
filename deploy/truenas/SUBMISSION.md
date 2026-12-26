@@ -4,7 +4,7 @@
 
 ## Files in this folder
 
-- [`apps/ourdays/app.yaml`](apps/ourdays/app.yaml) — Community-train app metadata (`app_version: v0.1.0-preview.6`, `run_as_context` UID/GID 1000, categories, icon, screenshots).
+- [`apps/ourdays/app.yaml`](apps/ourdays/app.yaml) — Community-train app metadata (`app_version: v0.1.0-preview.6`, `run_as_context` UID/GID 568 `apps`, categories, icon, screenshots).
 - [`apps/ourdays/questions.yaml`](apps/ourdays/questions.yaml) — Interactive TrueNAS UI configuration schema (home address, HTTPS, host network toggle, ports `8770`/`8780`, `/data/album`, `/data/readers`, `/data/backup`, resource limits).
 - [`apps/ourdays/templates/docker-compose.yaml`](apps/ourdays/templates/docker-compose.yaml) — Reference container runtime contract matching `Dockerfile`, `compose.yaml`, and `album/container.py`.
 
@@ -19,7 +19,7 @@
 - **PR / Request description:**
   > Adds **Our Days** (`v0.1.0-preview.6`), a free, open-source (MIT) private family photo and video album built for home networks and living-room TVs (`/tv.html`).
   >
-  > - Non-root container (`ourdays`, `UID 1000`, `GID 1000`), `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, `tmpfs /tmp:size=64m`, built-in `HEALTHCHECK` (`start-period=60m` while first-start offline ML models download into `/data/readers`).
+  > - Non-root container running as TrueNAS `apps` (`UID 568`, `GID 568`), `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, `tmpfs /tmp:size=64m`, built-in `HEALTHCHECK` (`start-period=60m` while first-start offline ML models download into `/data/readers`).
   > - Three storage mounts: `/data/album` (persistent photos + SQLite DB), `/data/readers` (~1.9 GB re-downloadable ML reader cache), and `/data/backup` (recommended on a separate ZFS pool/drive).
   > - Supports both bridge mode (with `OURDAYS_HOME_ADDRESS`) and optional Linux host-network mode (`OURDAYS_NETWORK=host`) for LAN-only source-IP filtering.
   > - Never meant to be exposed to the public internet (home LAN only, zero telemetry).
@@ -37,8 +37,8 @@
 Based on `truenas/apps` (`CONTRIBUTING.md` and community-train review guidelines for TrueNAS SCALE 24.10+ Docker-based apps):
 
 1. **`ix_apps` Python renderer & generated files:** TrueNAS SCALE 24.10+ (Electric Eel / Fangtooth) renders Docker Compose manifests via `templates/docker_compose.py` using the shared `ix_apps` library (`library/base_v2_*`) and automatically computes `lib_version_hash`, `app_versions.json`, `metadata.yaml`, and `ix_values.yaml` via repo scripts. The `templates/docker-compose.yaml` in this draft captures the exact container contract so porting it into `templates/docker_compose.py` inside a fork of `truenas/apps` is mechanical.
-2. **Non-root `run_as_context`:** TrueNAS prefers non-root containers with explicit `run_as_context` (`uid: 1000`, `gid: 1000`) and zero Linux capabilities (`capabilities: []`). Our Days already satisfies this natively.
-3. **Storage & ACL permissions:** TrueNAS SCALE `ix_volume` datasets or `host_path` datasets must grant write access to `UID 1000 / GID 1000` (using TrueNAS's automatic permissions / ACL helper or manual dataset ownership) because `album/container.py` verifies `os.path.ismount` and `os.access(..., os.W_OK)` on `/data/album` and `/data/readers`.
+2. **Non-root `run_as_context` (`568:568`):** TrueNAS SCALE's built-in `apps` user is `568:568`, with zero Linux capabilities (`capabilities: []`). Verified in a real Linux container (`--user 568:568`, `--read-only`, `--cap-drop=ALL`, `no-new-privileges:true`): once `album/container.py` tightens a `568:568`-owned `0755` `/data/readers` to `0700`, first start, reader install, photo upload, restart, backup, and `restore_check.py` all pass.
+3. **Storage & ACL permissions:** TrueNAS SCALE `ix_volume` datasets (owned by `568:568` automatically) or `host_path` datasets granting write access to `UID 568 / GID 568` satisfy `album/container.py`'s `os.path.ismount` and `os.access(..., os.W_OK)` checks on `/data/album` and `/data/readers`.
 4. **No `:latest` tags & automated version bumps:** `truenas/apps` pins exact image tags (and digests via Renovate). `v0.1.0-preview.6` is pinned directly.
 5. **Healthcheck & first-start time:** First start downloads ~660 MB of offline models into `/data/readers` and returns HTTP 503 ("still preparing") until ready; the image `HEALTHCHECK` sets `start-period=60m` so TrueNAS does not restart-loop the container during initial setup.
 6. **App request / PR process:** New apps in `truenas/apps` follow the community-train contribution flow (opening an app request or PR against `truenas/apps` with unit test fixtures under `templates/test_values/`).

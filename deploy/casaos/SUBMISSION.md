@@ -19,7 +19,7 @@
   >
   > - Supports `amd64` and `arm64` via `ghcr.io/nixvvk/ourdays:v0.1.0-preview.6` (pinned release tag, no `:latest`).
   > - Runs as non-root `UID 1000 / GID 1000` with `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, and built-in `HEALTHCHECK`.
-  > - Uses `/DATA/AppData/$AppID/{album,readers,backup}` for persistent data, offline ML reader cache, and daily verified backups.
+  > - Uses named Docker volumes (`ourdays_album`, `ourdays_readers`) so first start works automatically with non-root `UID 1000` (zero `chown`, zero root), plus `/DATA/AppData/$AppID/backup` for daily verified backups.
   > - Includes both `en_US` and `uk_UA` metadata and `before_install` tips covering `OURDAYS_HOME_ADDRESS`, UID 1000 permissions, first-start model download (~660 MB), and LAN-only operation.
 
 ## Icon and pictures (invented family only)
@@ -36,9 +36,9 @@ Based on `IceWhaleTech/CasaOS-AppStore` contribution rules and ZimaOS AppStore g
 
 1. **Directory & filename convention:** Apps live in `Apps/<AppName>/docker-compose.yml` (ZimaOS reads the same `x-casaos` Compose format).
 2. **Pinned version tag:** Official store PRs reject `:latest` tags; this draft pins `ghcr.io/nixvvk/ourdays:v0.1.0-preview.6`.
-3. **Storage paths with `$AppID`:** Host bind mounts use `/DATA/AppData/$AppID/...` so CasaOS/ZimaOS manages paths per install. Users should still point `/data/backup` at a separate drive when possible.
+3. **Named volumes for `/data/album` and `/data/readers`:** Real container tests confirmed that Docker auto-creates missing host bind paths as `root:root` (`0755`), which blocks non-root `UID 1000` on first start. Using named volumes (`ourdays_album`, `ourdays_readers`) lets Docker initialize both directories from the image's `0700 1000:1000` layout so first start succeeds on the first click with `--read-only`, `--cap-drop=ALL`, and `no-new-privileges:true`. Only `/data/backup` uses a host path (`/DATA/AppData/$AppID/backup`, optional at startup and best pointed at a separate drive writable by UID 1000).
 4. **Architectures & health:** `x-casaos.architectures` lists `amd64` and `arm64` (matching the published GHCR multi-arch manifest).
-5. **Non-root UID 1000 caveat:** CasaOS/ZimaOS auto-created `/DATA/AppData/$AppID/*` folders are often created as `root:root`, which blocks non-root `ourdays` (`UID 1000`) when `album/container.py` checks `os.access(..., os.W_OK)`. This must be tested on real CasaOS/ZimaOS before opening the external PR (the `before_install` tip warns users, and if CasaOS creates root-owned bind dirs by default, either a `chown` step or host setup note will be needed).
+5. **CasaOS/ZimaOS UI check needed:** Verify during real CasaOS/ZimaOS testing that named volumes in `docker-compose.yml` are preserved cleanly by the CasaOS/ZimaOS Store importer and UI editor.
 6. **LAN address requirement:** Because CasaOS/ZimaOS launches containers in bridge mode, `OURDAYS_HOME_ADDRESS` must be set to the device's LAN IPv4 address (empty restricts access to `localhost` only).
 
 ## AI-usage disclosure

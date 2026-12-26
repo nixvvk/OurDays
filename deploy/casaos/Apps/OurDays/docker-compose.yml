@@ -26,11 +26,11 @@ services:
       OURDAYS_APPS_PORT: "8780"
       OURDAYS_HTTPS: "0"
     volumes:
-      - type: bind
-        source: /DATA/AppData/$AppID/album
+      - type: volume
+        source: ourdays_album
         target: /data/album
-      - type: bind
-        source: /DATA/AppData/$AppID/readers
+      - type: volume
+        source: ourdays_readers
         target: /data/readers
       - type: bind
         source: /DATA/AppData/$AppID/backup
@@ -65,16 +65,20 @@ services:
       volumes:
         - container: /data/album
           description:
-            en_US: Persistent album photos, videos, SQLite database, and thumbnails. Do not delete. Must be writable by UID 1000.
-            uk_UA: Постійні дані альбому — фото, відео, база SQLite і мініатюри. Не видаляйте. Потрібен доступ на запис для UID 1000.
+            en_US: Persistent Docker volume for album photos, videos, SQLite database, and thumbnails (initialized automatically for non-root UID 1000). Do not delete.
+            uk_UA: Постійний том Docker для фото, відео, бази SQLite і мініатюр (автоматично створюється для UID 1000). Не видаляйте.
         - container: /data/readers
           description:
-            en_US: Cache for downloaded offline ML reader models (~1.9 GB). Re-downloadable if cleared. Must be writable by UID 1000.
-            uk_UA: Кеш завантажених локальних моделей розпізнавання (~1,9 ГБ). За потреби завантажується повторно. Потрібен доступ на запис для UID 1000.
+            en_US: Persistent Docker volume for downloaded offline ML reader models (~1.9 GB, initialized automatically for UID 1000). Re-downloadable if cleared.
+            uk_UA: Постійний том Docker для локальних моделей розпізнавання (~1,9 ГБ, автоматично створюється для UID 1000). За потреби завантажується повторно.
         - container: /data/backup
           description:
-            en_US: Daily verified backup destination — point to a separate drive if available, then enter /data/backup on the Admin page. Must be writable by UID 1000.
-            uk_UA: Папка для щоденних перевірених резервних копій — за можливості вкажіть інший диск і пропишіть /data/backup на сторінці адміністратора. Потрібен доступ на запис для UID 1000.
+            en_US: Daily verified backup destination — point to a separate drive if available (writable by UID 1000), then enter /data/backup on the Admin page.
+            uk_UA: Папка для щоденних перевірених резервних копій — за можливості вкажіть інший диск (доступний на запис для UID 1000) і пропишіть /data/backup на сторінці адміністратора.
+
+volumes:
+  ourdays_album:
+  ourdays_readers:
 
 x-casaos:
   architectures:
@@ -105,12 +109,12 @@ x-casaos:
     before_install:
       en_US: >-
         1. Set OURDAYS_HOME_ADDRESS to your CasaOS/ZimaOS device's local IPv4 address so phones and TVs can connect.
-        2. The container runs as non-root UID 1000 (GID 1000): ensure the three mapped folders under /DATA/AppData/ourdays are writable by UID 1000.
+        2. Album data (/data/album) and models (/data/readers) use named Docker volumes so first start works automatically with non-root UID 1000 and no chown. When enabling daily backups (/data/backup), point it to a folder on a separate drive writable by UID 1000.
         3. First start downloads ~660 MB of offline ML reader models (~1.9 GB unpacked) and shows a "still preparing" page until ready, then prints a one-time setup code in the container logs. Open /admin.html to finish setup.
         4. Keep Our Days on your home network only — never port-forward 8770 or 8780 to the internet.
       uk_UA: >-
         1. Укажіть в OURDAYS_HOME_ADDRESS локальну IPv4-адресу вашого CasaOS/ZimaOS, щоб телефони й телевізори могли під’єднатися.
-        2. Контейнер працює без прав root як UID 1000 (GID 1000): переконайтеся, що три під’єднані папки в /DATA/AppData/ourdays доступні на запис для UID 1000.
+        2. Дані альбому (/data/album) і моделі (/data/readers) використовують іменовані томи Docker, тож перший запуск працює одразу без прав root і без chown. Для щоденних резервних копій (/data/backup) вкажіть папку на окремому диску з правами запису для UID 1000.
         3. Перший запуск завантажує ~660 МБ локальних моделей (~1,9 ГБ розпакованими), показує сторінку «ще готується», а потім друкує одноразовий код налаштування в журналі контейнера. Відкрийте /admin.html для завершення налаштування.
         4. Залишайте Our Days лише в домашній мережі — ніколи не прокидайте порти 8770 або 8780 в інтернет.
   port_map: "8770"

@@ -71,7 +71,7 @@ def check_unraid(errors: list[str]) -> None:
     if repo != EXPECTED_IMAGE:
         errors.append(f"unraid/templates/ourdays.xml: Repository is {repo!r}, expected {EXPECTED_IMAGE!r}")
     extra = root.findtext("ExtraParams") or ""
-    for flag in ("--read-only", "--cap-drop=ALL", "no-new-privileges:true", "--init"):
+    for flag in ("--user 99:100", "--read-only", "--cap-drop=ALL", "no-new-privileges:true", "--init"):
         if flag not in extra:
             errors.append(f"unraid/templates/ourdays.xml: ExtraParams missing {flag!r}")
     configs = root.findall("Config")
@@ -94,6 +94,10 @@ def check_casaos(errors: list[str]) -> None:
         errors.append("casaos: expected cap_drop: [ALL]")
     if "no-new-privileges:true" not in (svc.get("security_opt") or []):
         errors.append("casaos: expected security_opt: [no-new-privileges:true]")
+    vols = data.get("volumes") or {}
+    for vname in ("ourdays_album", "ourdays_readers"):
+        if vname not in vols:
+            errors.append(f"casaos: expected named volume {vname!r} to avoid root-owned auto-created bind dirs")
     xc = data.get("x-casaos") or {}
     for key in ("architectures", "main", "category", "icon", "tagline", "title", "description", "port_map"):
         if not xc.get(key):
@@ -114,8 +118,8 @@ def check_truenas(errors: list[str]) -> None:
     if app.get("train") != "community":
         errors.append(f"truenas/app.yaml: expected train 'community', got {app.get('train')!r}")
     ctx = (app.get("run_as_context") or [{}])[0]
-    if ctx.get("uid") != 1000 or ctx.get("gid") != 1000:
-        errors.append(f"truenas/app.yaml: expected run_as_context uid/gid 1000, got {ctx!r}")
+    if ctx.get("uid") != 568 or ctx.get("gid") != 568:
+        errors.append(f"truenas/app.yaml: expected run_as_context uid/gid 568 (TrueNAS apps), got {ctx!r}")
 
     questions = parse_yaml(ROOT / "truenas/apps/ourdays/questions.yaml")
     q_vars = {q.get("variable") for q in (questions.get("questions") or [])}
@@ -127,8 +131,8 @@ def check_truenas(errors: list[str]) -> None:
     svc = (compose.get("services") or {}).get("ourdays") or {}
     if svc.get("image") != EXPECTED_IMAGE:
         errors.append(f"truenas/docker-compose.yaml: image is {svc.get('image')!r}, expected {EXPECTED_IMAGE!r}")
-    if svc.get("user") != "1000:1000":
-        errors.append(f"truenas/docker-compose.yaml: user must be '1000:1000', got {svc.get('user')!r}")
+    if svc.get("user") != "568:568":
+        errors.append(f"truenas/docker-compose.yaml: user must be '568:568', got {svc.get('user')!r}")
     if svc.get("read_only") is not True or "ALL" not in (svc.get("cap_drop") or []):
         errors.append("truenas/docker-compose.yaml: missing read_only or cap_drop: [ALL]")
 

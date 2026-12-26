@@ -91,7 +91,7 @@ questions:
           label: Album Data Storage (/data/album)
           description: >-
             Persistent ZFS dataset for originals, SQLite database, and
-            thumbnails. Do not delete. Must be writable by UID 1000 / GID 1000.
+            thumbnails. Do not delete. Must be writable by UID 568 / GID 568 (apps).
           schema:
             type: dict
             attrs:
@@ -104,12 +104,12 @@ questions:
                     - value: ix_volume
                       description: iX Volume (dataset created automatically)
                     - value: host_path
-                      description: Host Path (existing dataset, owned by 1000:1000)
+                      description: Host Path (existing dataset, owned by 568:568)
         - variable: readers
           label: Local Reader Models Cache (/data/readers)
           description: >-
             Persistent cache for offline ML reader models and Python packages
-            (~1.9 GB downloaded on first start). Must be writable by UID 1000 / GID 1000.
+            (~1.9 GB downloaded on first start). Must be writable by UID 568 / GID 568 (apps).
           schema:
             type: dict
             attrs:
@@ -122,13 +122,13 @@ questions:
                     - value: ix_volume
                       description: iX Volume (dataset created automatically)
                     - value: host_path
-                      description: Host Path (existing dataset, owned by 1000:1000)
+                      description: Host Path (existing dataset, owned by 568:568)
         - variable: backup
           label: Backup Storage (/data/backup)
           description: >-
             Daily verified backup destination — strongly recommended on a
             separate pool or drive. Enter /data/backup on the Admin page.
-            Must be writable by UID 1000 / GID 1000.
+            Must be writable by UID 568 / GID 568 (apps).
           schema:
             type: dict
             attrs:
@@ -139,7 +139,7 @@ questions:
                   default: host_path
                   enum:
                     - value: host_path
-                      description: Host Path (dataset on another pool/disk, owned by 1000:1000)
+                      description: Host Path (dataset on another pool/disk, owned by 568:568)
                     - value: ix_volume
                       description: iX Volume (same pool — use only for testing)
 
