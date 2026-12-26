@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — Four findings of the review of Preview 6
+
+- **Photos beside a video:** on a computer with 2 GB of memory, new photos no longer wait for the copy of a video, which can take hours. With 1 GB they still do, because both do not fit into memory.
+- **A week joined with a trip:** a later import with photos from home in that week no longer fails at every try. These photos get a week of their own beside the trip. Preview 5 has this fault too.
+- **An import of old years** no longer makes the album say that the later years are complete for a new person. The app on a new computer offers **Everything** again.
+- **Words are kept:** when a photo is sent back, the last photo of an event with a name, a place or notes from a person stays, and so do these words.
+- Checked: each new test fails without its correction. Not checked: a real small computer, both memory needs measured together at 2 GB, Windows by hand.
+
 ## 2026-12-26 — TV: "1 group"
 
 - The hint under the years says "Trips & people (1 group)" when an album has one group of people, not "1 groups".
