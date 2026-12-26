@@ -442,7 +442,7 @@ Codes for the import apps (Preview 6; [contract](../plans/preview-6-people-contr
 
 ### POST /api/admin/import/people/code
 
-- Send `{member}`. The answer is `{code, until}`. The code is shown this once, and it ends an older code of the same person.
+- Send `{member}`. The answer is `{code, until}` (plus `port` when the album answers on its separate encrypted port for import apps). The code is shown this once, and it ends an older code of the same person.
 - 404 for somebody who is not in the album's list. 409 with `problem` and `error` when the port cannot open: then there is no code.
 - The first code opens the encrypted port. Only `/api/import/` and `/api/uploads/` answer there; everything else is 404.
 

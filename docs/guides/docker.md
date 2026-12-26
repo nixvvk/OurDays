@@ -41,7 +41,7 @@ docker compose up -d
 docker compose logs -f album
 ```
 
-The first start takes some minutes. Meanwhile the address shows "still preparing". When the album is ready, the log shows a **setup code**. Ctrl+C leaves the log; the album goes on.
+The first start takes some minutes. On the first start, Docker may print `pull access denied for ourdays-album ... may require 'docker login'` before building the image locally — this is not a login problem; wait for the build to finish. Meanwhile the address shows "still preparing". When the album is ready, the log shows a **setup code**. Ctrl+C leaves the log; the album goes on.
 
 1. On the same computer, open `http://localhost:8770/admin.html`.
 2. Enter the code, your name and a password of your own. You are now the first administrator. The code works once.
@@ -49,7 +49,7 @@ The first start takes some minutes. Meanwhile the address shows "still preparing
 
 The album starts again by itself with Docker. In Docker Desktop, switch on that it starts when you sign in.
 
-**On a Linux computer** the album runs as user 1000. When your own user has another number (`id -u` shows it), give that user the backup folder: `sudo chown 1000 backup`.
+**On a Linux computer** the album runs as user 1000. When your own user has another number (`id -u` shows it), give that user the backup folder: `sudo chown 1000 backup`. The album writes `backup/album-backup` readable only by user 1000, so on the host another user needs `sudo` to list or copy it (for example `sudo ls backup/album-backup` or `sudo cp -a backup/album-backup /path/to/copy`); `docker compose exec album python restore_check.py ...` runs inside the container as user 1000 and needs no `sudo`.
 
 ## 2. Open it on the other devices
 
@@ -90,7 +90,7 @@ The photos live in a volume of Docker, not in a folder you can see. So a backup 
    ```
 
    A path with spaces needs no quotes: `OURDAYS_BACKUP=/Volumes/My Disk/OurDays`. On Windows write it with `/`: `OURDAYS_BACKUP=D:/Backup/OurDays`. Without this line the album uses the folder `backup` in `OurDays`.
-2. On the admin page, write `/data/backup` as the backup folder. The album then copies itself there once a day.
+2. On the admin page (**Admin → Settings → Backup**), write `/data/backup` as the backup folder. The album then copies itself there once a day.
 3. After the first backup, let the album check it:
 
    ```sh
@@ -103,21 +103,13 @@ In a container, two folders of one disk can look like two disks. The album says 
 
 ## 4. Update
 
-1. Start a backup on the admin page and wait until it is done.
+1. Open **Admin → Settings → Backup** (on Preview 5: **Admin → Backup**), press **Back up now**, and wait until it is done.
 2. Write down the version you have: `git rev-parse --short HEAD`.
-3. Get the new version and start it:
 
-   ```sh
-   git pull --ff-only
-   docker compose up -d --build
-   ```
-
-4. Open the album. Photos, people and sign-ins are as before.
-
-**Updating from Preview 5 to Preview 6:** `compose.yaml` adds a second port (`8780/tcp`, `OURDAYS_APPS_PORT`) for connected Mac and Windows import apps.
+**Updating from Preview 5 to Preview 6:** `compose.yaml` adds a second port (`8780/tcp`, `OURDAYS_APPS_PORT`) for connected Mac and Windows import apps. Check these before step 3:
 - On a Linux computer with a firewall, allow `8780/tcp` from your home network alongside `8770/tcp`.
 - If another program on the computer already uses `8780`, `docker compose up -d --build` stops with `"port is already allocated"`: add `OURDAYS_APPS_PORT=8790` to `.env` and run `docker compose up -d` again.
-- If you keep your own edited `compose.yaml` instead of pulling the new one, **Computers that send photos** will say `"Docker does not open the port for the apps"`. Add **both** lines to `compose.yaml` (one under `environment:` and one under `ports:`), then run `docker compose up -d`:
+- If you keep your own edited `compose.yaml` instead of pulling the new one, **Computers that send photos** will say `"Docker does not open the port for the apps. Add both OURDAYS_APPS_PORT lines (under environment: and ports:) to compose.yaml and start the album again"`. Add **both** lines to `compose.yaml` (one under `environment:` and one under `ports:`), then run `docker compose up -d`:
 
 ```yaml
     environment:
@@ -125,6 +117,16 @@ In a container, two folders of one disk can look like two disks. The album says 
     ports:
       - "${OURDAYS_HOME_ADDRESS:-127.0.0.1}:${OURDAYS_APPS_PORT:-8780}:${OURDAYS_APPS_PORT:-8780}"
 ```
+
+3. Get the new version and start it:
+
+   ```sh
+   git pull --ff-only
+   docker compose up -d --build
+   ```
+
+   If `git pull --ff-only` says `"You are not currently on a branch"` (for example if you checked out a release tag or used `git switch --detach`), run `git switch main` first, then `git pull --ff-only`. After `docker compose up -d --build` finishes, wait a few seconds for the album to start (downloaded models stay in Docker and are not downloaded again); `docker compose logs -f album` shows when it is running.
+4. Open the album. Photos, people and sign-ins are as before.
 
 Your settings are in `.env`, which an update never touches.
 

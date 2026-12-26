@@ -159,6 +159,35 @@ class SetupTests(unittest.TestCase):
             guide.assert_called_once()
         self.assertEqual(self.marker.read_bytes(), b"existing")
 
+    def test_reusing_complete_readers_skips_download_notice_and_only_warns_for_missing_tools(self):
+        base = self.root / "models"
+        base.mkdir(mode=0o700)
+        key = setup.installation_key(())
+        existing = base / f"{key}-ready"
+        existing.mkdir()
+        (existing / ".complete").touch()
+        ready_video = {"state": "ready", "ffmpeg": "/usr/bin/ffmpeg", "missing": [], "h264Encoders": [], "h264Works": ["libx264"]}
+        buf = io.StringIO()
+        with patch.object(setup, "sources", return_value=[]), patch.object(setup, "packages"), \
+                patch.object(readers, "probe", return_value=True), patch.object(readers, "ocr", return_value="/usr/bin/tesseract"), \
+                patch.object(readers, "video", side_effect=lambda: (readers.video_guidance(ready_video), "/usr/bin/ffmpeg")[1]), \
+                patch.object(setup.sys, "stdout", buf):
+            setup.install(base, self.marker)
+        out = buf.getvalue()
+        self.assertNotIn("660 MB", out)
+        self.assertNotIn("run setup again", out)
+        self.assertIn("Offline self-tests passed.", out)
+
+        buf2 = io.StringIO()
+        with patch.object(setup, "sources", return_value=[]), patch.object(setup, "packages"), \
+                patch.object(readers, "probe", return_value=True), patch.object(readers, "ocr", return_value=None), \
+                patch.object(readers, "video", side_effect=lambda: (readers.video_guidance(ready_video), "/usr/bin/ffmpeg")[1]), \
+                patch.object(setup.sys, "stdout", buf2):
+            setup.install(base, self.marker)
+        out2 = buf2.getvalue()
+        self.assertNotIn("660 MB", out2)
+        self.assertIn("Install Tesseract", out2)
+
     def test_start_offline_and_broken_reader_is_never_an_all_clear(self):
         self.marker.write_text(json.dumps({"directory": str(self.root)}), encoding="utf-8")
         with patch.object(setup.urllib.request, "build_opener", side_effect=AssertionError), \

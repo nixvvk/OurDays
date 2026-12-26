@@ -24,7 +24,7 @@ ROUNDS = 600_000
 ROUTE = '/api/admin/import/people'
 OFFERED = True      # True when the key of a connection opens the import routes, and `info` says `people` to the apps
 REASONS = {
-    'compose': 'Docker does not open the port for the apps. Add its line to compose.yaml and start the album again',
+    'compose': 'Docker does not open the port for the apps. Add both OURDAYS_APPS_PORT lines (under environment: and ports:) to compose.yaml and start the album again',
     'port': 'The album cannot open its port for the apps. Another program may use it',
     'certificate': 'The album cannot make or read its certificate for the apps. Check the free space and the album folder',
 }
@@ -151,7 +151,10 @@ class Codes:
                 db.execute('INSERT OR REPLACE INTO import_code VALUES(?,?,?,?,?,?,NULL)',
                            (member, value, fingerprint, generation, start, start + LIFE))
             self.admin.log('import-code', member)
-            return {'code': code, 'until': moment(start + LIFE)}
+            answer = {'code': code, 'until': moment(start + LIFE)}
+            if self.port.needed and self.port.port:
+                answer['port'] = self.port.port
+            return answer
 
     def cancel(self, member):
         with self.store.lock, closing(self.store.connect()) as db, db:

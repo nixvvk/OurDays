@@ -210,8 +210,9 @@ def welcome(facts, code, kind):
                   f"    Renew before {facts['tls']['expires']}. Share only ca.crt."]
     elif not local and address.startswith("http://"):
         lines += ["  HTTP is not encrypted. OURDAYS_HTTPS=1 in the file .env turns HTTPS on."]
-    lines += [f"  Photos:      {facts['photos']} in {facts['events']} events; {facts['waiting']} waiting on the admin page",
-              "  Backup:      write /data/backup as the backup folder on the admin page"]
+    lines += [f"  Photos:      {facts['photos']} in {facts['events']} events; {facts['waiting']} waiting on the admin page"]
+    if not facts.get("backupSet"):
+        lines += ["  Backup:      write /data/backup as the backup folder on the admin page"]
     if facts["documentCheck"] == "off":
         lines += ["  Document check: limited, text recognition is unavailable. Some documents may be missed."]
     if code:

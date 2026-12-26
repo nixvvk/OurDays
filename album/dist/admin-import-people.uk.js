@@ -32,7 +32,7 @@ const ImportPeople=(()=>{
   const cls=inline?'fam-code-box':'import-code';
   if(shown.used)return `<div class="${cls}"><p><strong>${'Комп’ютер підключено'} · ${who}</strong></p></div>`;
   return `<div class="${cls}"><p><strong>${'Код для одного комп’ютера'} · ${who}</strong></p><p class="import-digits">${shown.code.match(/.{4}/g).join(' ')}</p>
-   <p>Введіть його в застосунку для імпорту на тому комп’ютері. Код діє один раз. Запишіть його зараз: альбом показує код лише раз.</p><p class="muted">${'Діє до'} ${day(shown.until)}</p>
+   <p>Введіть його в застосунку для імпорту на тому комп’ютері. Код діє один раз. Запишіть його зараз: альбом показує код лише раз.</p>${shown.port?`<p class="muted">${'Якщо брандмауер блокує з’єднання, дозвольте порт {port} із домашньої мережі.'.replace('{port}',esc(String(shown.port)))}</p>`:''}<p class="muted">${'Діє до'} ${day(shown.until)}</p>
    <div class="training-card-actions"><button type="button" class="text-button" data-code-end>Скасувати код</button></div></div>`;
  }
  function drawInline(slotList){

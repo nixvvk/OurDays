@@ -32,7 +32,7 @@ const ImportPeople=(()=>{
   const cls=inline?'fam-code-box':'import-code';
   if(shown.used)return `<div class="${cls}"><p><strong>${'A computer is connected'} · ${who}</strong></p></div>`;
   return `<div class="${cls}"><p><strong>${'Code for one computer'} · ${who}</strong></p><p class="import-digits">${shown.code.match(/.{4}/g).join(' ')}</p>
-   <p>Type it into the import app on that computer. It works once. Write it down now: the album shows it only this once.</p><p class="muted">${'Valid until'} ${day(shown.until)}</p>
+   <p>Type it into the import app on that computer. It works once. Write it down now: the album shows it only this once.</p>${shown.port?`<p class="muted">${'If a firewall blocks the connection, allow port {port} from your home network.'.replace('{port}',esc(String(shown.port)))}</p>`:''}<p class="muted">${'Valid until'} ${day(shown.until)}</p>
    <div class="training-card-actions"><button type="button" class="text-button" data-code-end>Cancel the code</button></div></div>`;
  }
  function drawInline(slotList){

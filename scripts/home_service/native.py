@@ -71,10 +71,20 @@ Start-ScheduledTask -TaskName $name -TaskPath '\'
 def user_bus():
     """The variables systemctl --user needs. An account without a desktop sign-in often lacks both."""
     directory = Path("/run/user") / str(os.getuid())
-    if not (directory / "bus").is_socket():
-        raise RuntimeError("No service manager runs for this account. Sign in to it once, or enable lingering. "
-                           "/ Для цього облікового запису не працює служба користувача. Увійдіть у нього або увімкніть linger.")
-    return dict(os.environ, XDG_RUNTIME_DIR=str(directory), DBUS_SESSION_BUS_ADDRESS=f"unix:path={directory / 'bus'}")
+    if (directory / "bus").is_socket():
+        return dict(os.environ, XDG_RUNTIME_DIR=str(directory), DBUS_SESSION_BUS_ADDRESS=f"unix:path={directory / 'bus'}")
+    if (directory / "systemd" / "private").is_socket():
+        env = {k: v for k, v in os.environ.items() if k != "DBUS_SESSION_BUS_ADDRESS"}
+        env["XDG_RUNTIME_DIR"] = str(directory)
+        return env
+    raise RuntimeError(
+        "No service manager runs for this account. Sign in to it once, or run "
+        "`sudo loginctl enable-linger $USER` (on Ubuntu/Debian without a desktop, if it still fails, run "
+        "`sudo apt install dbus-user-session` and sign in again). "
+        "/ Для цього облікового запису не працює служба користувача. Увійдіть у нього або виконайте "
+        "`sudo loginctl enable-linger $USER` (на Ubuntu/Debian без графічного інтерфейсу, якщо не допоможе, "
+        "виконайте `sudo apt install dbus-user-session` і увійдіть знову)."
+    )
 
 
 def check(root, boot):

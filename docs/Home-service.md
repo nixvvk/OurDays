@@ -95,13 +95,45 @@ The [service rehearsal](reference/checks.md) on GitHub checks the per-user job o
 
 ### Before you update
 
-1. **Make a fresh backup.** Open **Admin → Settings → Backup**, choose **Back up now** and wait until it is finished. Preview 5 changes the database, and Preview 4.4 cannot open it afterwards. The only way back is this backup, without anything that was added or changed later. With 20,000 small invented photos the way back took [half a minute](reference/speed.md#updating-a-large-album). Real photos take as long as it takes to copy the whole backup, and the disk needs room for the album a second time.
+1. **Make a fresh backup.** Open **Admin → Settings → Backup**, choose **Back up now** and wait until it is finished. Preview 6 uses the same database version as Preview 5, so you can return to Preview 5 without restoring a backup (see [Going back to Preview 5](#going-back-to-preview-5)). **If you are updating from Preview 4.4 or earlier:** Preview 5 changes the database, and Preview 4.4 cannot open it afterwards — the only way back from Preview 4.4 is this backup, without anything that was added or changed later. With 20,000 small invented photos the way back took [half a minute](reference/speed.md#updating-a-large-album). Real photos take as long as it takes to copy the whole backup, and the disk needs room for the album a second time.
 2. **Check the free space.** The update asks for 4 GB on the disk of `~/.ourdays-service`, or 512 MB with `--manual-readers`. A release keeps about 95 MB of it. The local readers take another 1.6 GB if they were not installed before.
    **A large album needs more on ext4 (most Linux computers) and on Windows,** because the update copies the smaller pictures and the database for a while. Look at the size of `uploads/images` in the album folder, for example with `du -sh ~/OurDaysAlbum/uploads/images`. Expect up to 1 MB for each photo, so about 20 GB for 20,000 photos. All of it is free again after the update. The update says how much it needs before it downloads anything, and stops there when the disk has too little. A Mac and disks with Btrfs or XFS need almost nothing for this ([why](#what-happens-during-an-update)).
 3. **Pick a quiet minute.** Stop imports first. In a rehearsal with an album of four photos the update took half a minute, and the album did not answer for 3 to 5 seconds. With 20,000 invented photos on a fast SSD the pause was about as long, but on a slow hard disk it can take minutes. Administrators stay signed in.
 4. **Use the same options as before.** If you installed with `--manual-readers`, videos stay off. To turn them on, update without this option.
 5. **Leave the computer on until the update is finished.** On macOS and Linux the terminal may close, for example when an SSH connection drops: the update goes on. Sign in again after a few minutes and run `status`. It names the result of the last update. What the update printed is in `~/.ourdays-service/last-command.txt`, which can hold private paths. While the update is still at work, `status` says so. On Windows closing the window ends the update, so keep it open. If the update was cut off anyway, see [When something goes wrong](#when-something-goes-wrong).
 6. **To stop an update press Ctrl+C once.** The version from before comes back with all photos. This can take as long as the pause so far, and a second Ctrl+C is ignored.
+
+**Connected computers (HTTPS):** Installations with `album-service.py` use HTTPS on the home network (or stay on this computer only), so connected Mac and Windows import apps use the album's own port and need no second port.
+
+### Run the update
+
+From the `OurDays` folder, run these commands in order (on Windows PowerShell use `py` instead of `python3`):
+
+1. Write down the version you have:
+
+   ```sh
+   git rev-parse --short HEAD
+   ```
+
+2. Get the new version:
+
+   ```sh
+   git pull --ff-only
+   ```
+
+   If Git says `You are not currently on a branch` (for example after checking out a release tag or going back to an earlier version), run `git switch main` first, then `git pull --ff-only`.
+
+3. Update the service (add `--manual-readers` or `--readers-folder DIR` if you installed with them):
+
+   ```sh
+   python3 scripts/album-service.py update
+   ```
+
+4. Check the result and open the printed address to confirm your photos:
+
+   ```sh
+   python3 scripts/album-service.py status
+   ```
 
 ### What happens during an update
 

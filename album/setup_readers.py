@@ -375,8 +375,10 @@ def notice():
 def download(cache):
     """Fill `cache` for a later installation on the same kind of computer. Installs and activates nothing."""
     items = list(sources())
-    check_free_space((cache, missing_download_bytes(cache, items)))
-    notice()
+    need = missing_download_bytes(cache, items)
+    check_free_space((cache, need))
+    if need > 0:
+        notice()
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     for lock in (BASE, LOCK):
         packages(sys.executable, lock, cache, download_only=True)
@@ -409,21 +411,33 @@ def install(base, marker, *, workers_only=False, manual=False, readers_folder=No
     if manual:
         readers.say("Manual readers. No model downloads.", "Моделі не завантажено.")
         return
-    notice()
+    # Do not mutate a running worker during update. Reuse an identical, healthy
+    # installation on retries or when only the application code changed.
+    key = installation_key(digest for _, _, _, digest, _ in items)
+    existing = None
+    if base.is_dir():
+        for candidate in base.glob(key + "-*"):
+            if (candidate.is_dir() and not candidate.is_symlink() and (candidate / ".complete").is_file()
+                    and readers.probe(candidate, "privacy") and readers.probe(candidate, "faces")):
+                existing = candidate
+                break
+    will_download = not offline and existing is None and (
+        any(not verified_asset(cache, limit, digest) for _, _, limit, digest, _ in items)
+        or not existing_wheels(cache, LOCK)
+    )
+    if will_download:
+        notice()
     binary = readers.ocr()
     if not binary:
         readers.guidance()
     ffmpeg = readers.video()
-    files = [(group, name, asset(cache, name, limit, digest, url, offline=offline))
-             for group, name, limit, digest, url in items]
-    # Do not mutate a running worker during update. Reuse an identical, healthy
-    # installation on retries or when only the application code changed.
-    key = installation_key(p.name for _, _, p in files)
-    for root in base.glob(key + "-*"):
-        if (root.is_dir() and not root.is_symlink() and (root / ".complete").is_file()
-                and readers.probe(root, "privacy") and readers.probe(root, "faces")):
-            break
+    if existing is not None and not offline:
+        root = existing
     else:
+        files = [(group, name, asset(cache, name, limit, digest, url, offline=offline))
+                 for group, name, limit, digest, url in items]
+        root = existing
+    if root is None:
         root = Path(tempfile.mkdtemp(prefix=key + "-", dir=base))
         try:
             clip_sources = {name: src for group, name, src in files if group == "clip"}

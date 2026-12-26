@@ -121,4 +121,18 @@ test('inline per-person slots render connected computers and 12-digit codes besi
  assert.deepEqual(ctx.calls[1],['/code',{member:'ben'}]);
  assert.match(slotB.innerHTML,/1234 5678 9012/);
  assert.doesNotMatch(slotA.innerHTML,/1234 5678 9012/);
+ assert.doesNotMatch(slotB.innerHTML,/8780|firewall/);
+});
+test('code box shows the firewall port line only when the album answers on an apps port (EN and UK)',async()=>{
+ const until='2026-12-31T10:00:00Z';
+ for(const lang of ['en','uk']){
+  const withPort=page([list(person('anna')),{code:'123456789012',until,port:8780},list(person('anna',{until}))],lang);
+  await withPort.load();await withPort.press('code-new');
+  assert.match(withPort.box.innerHTML,/8780/);
+  assert.match(withPort.box.innerHTML,lang==='uk'?/брандмауер.*8780/:(/firewall.*8780/));
+  if(lang==='uk')assert.doesNotMatch(withPort.box.innerHTML.replace(/<[^>]*>/g,' ').replace(/Anna|Mac/g,''),/[A-Za-z]{2,}/);
+  const noPort=page([list(person('anna')),{code:'123456789012',until},list(person('anna',{until}))],lang);
+  await noPort.load();await noPort.press('code-new');
+  assert.doesNotMatch(noPort.box.innerHTML,/8780|firewall|брандмауер/);
+ }
 });

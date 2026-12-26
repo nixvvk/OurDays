@@ -1937,6 +1937,7 @@ Connected a computer that sends photos	Підключено комп’ютер,
 Disconnected a computer that sends photos	Відключено комп’ютер, з якого надсилали фото
 Let a computer send again	Комп’ютеру знову дозволено надсилати фото
 Type it into the import app on that computer. It works once. Write it down now: the album shows it only this once.	Введіть його в застосунку для імпорту на тому комп’ютері. Код діє один раз. Запишіть його зараз: альбом показує код лише раз.
+If a firewall blocks the connection, allow port {port} from your home network.	Якщо брандмауер блокує з’єднання, дозвольте порт {port} із домашньої мережі.
 Photos the album added because of this name	Фото, які альбом додав через це ім’я
 No name left	Імен не залишилося
 Back to Sort imports	Повернути до розбору імпорту
