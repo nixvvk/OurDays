@@ -57,19 +57,19 @@ CITY_EN_OVERRIDES = {
     ('UA', 'Makiyivka'): 'Makiivka',
     ('UA', 'Kamyanske'): 'Kamianske',
     ('UA', 'Kamyanets-Podilskyi'): 'Kamianets-Podilskyi',
-    ('UA', 'Yevpatoriya'): 'Yevpatoria',
+    ('UA', 'Yevpatoriya'): 'Yevpatoriia',
     ('UA', 'Berdyansk'): 'Berdiansk',
     ('UA', 'Yenakiyeve'): 'Yenakiieve',
     ('UA', 'Oleksandriya'): 'Oleksandriia',
     ('UA', 'Izmayil'): 'Izmail',
-    ('UA', 'Feodosiya'): 'Feodosia',
+    ('UA', 'Feodosiya'): 'Feodosiia',
     ('UA', 'Kostyantynivka'): 'Kostiantynivka',
     ('UA', 'Chornomors’k'): 'Chornomorsk',
     ('UA', 'Zvyahel'): 'Zviahel',
     ('UA', 'Izyum'): 'Izium',
     ('UA', 'Dzhankoy'): 'Dzhankoi',
     ('UA', 'Mohyliv-Podilskyy'): 'Mohyliv-Podilskyi',
-    ('UA', "Novoyavorivs'k"): 'Novoyavorivsk',
+    ('UA', "Novoyavorivs'k"): 'Novoiavorivsk',
 }
 
 # Curated Ukrainian names (2019 orthography) keyed by (country_code, English_name) so same-name cities in
@@ -158,11 +158,12 @@ REGION_UK_OVERRIDES = {
 
 RUSSIAN = re.compile('[\u044b\u044d\u044a\u0451\u042b\u042d\u042a\u0401]')  # letters Ukrainian does not use
 CYRILLIC = re.compile('[\u0400-\u04ff]')
+APOSTROPHE = re.compile("['\u02bc`]")
 
 
 def clean_uk(name):
-    """Keep only Cyrillic Ukrainian names and drop combining stress marks."""
-    text = str(name or '').replace('\u0301', '').strip()
+    """Keep only Cyrillic Ukrainian names, drop combining stress marks, and unify apostrophes to U+2019."""
+    text = APOSTROPHE.sub('\u2019', str(name or '').replace('\u0301', '').strip())
     if not text or RUSSIAN.search(text) or not CYRILLIC.search(text):
         return ''
     return text

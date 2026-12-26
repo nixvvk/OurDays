@@ -33,8 +33,8 @@ let toastTimer,loadVersion=0,worldPromise=null,searchTimer,suppressGroupClickUnt
 const yearCache=new Map(),eventPositions=new Map();
 function toast(msg){$('#toast').textContent=msg;$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),3500)}
 function syncURL(push=false){const url=location.pathname+AlbumCore.searchState(state);if(location.search!==AlbumCore.searchState(state)||location.hash)history[push?'pushState':'replaceState'](null,'',url)}
-function matchesNonPeople(e){const q=state.query.toLocaleLowerCase(Locale.locale);const pics=FamilyFilter.unhidden(e).filter(p=>(state.place==='all'||AlbumCore.photoCountry(p,e)===state.place)&&(!state.fav||!favourites||favourites.has(p.id)));return pics.length>0&&((state.kind==='all'&&!e.shortTrip)||e.kind===state.kind)&&Locale.searchText(e).toLocaleLowerCase(Locale.locale).includes(q)}
-function filtered(){const q=state.query.toLocaleLowerCase(Locale.locale);return state.events.filter(e=>visible(e).length&&((state.kind==='all'&&!e.shortTrip)||e.kind===state.kind)&&Locale.searchText(e).toLocaleLowerCase(Locale.locale).includes(q))}
+function matchesNonPeople(e){const pics=FamilyFilter.unhidden(e).filter(p=>(state.place==='all'||AlbumCore.photoCountry(p,e)===state.place)&&(!state.fav||!favourites||favourites.has(p.id)));return pics.length>0&&((state.kind==='all'&&!e.shortTrip)||e.kind===state.kind)&&Locale.matchesSearch(e,state.query)}
+function filtered(){return state.events.filter(e=>visible(e).length&&((state.kind==='all'&&!e.shortTrip)||e.kind===state.kind)&&Locale.matchesSearch(e,state.query))}
 // Only attach network URLs when a picture is visible or close to the viewport.
 let imageObserver;
 const placeholder='data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';

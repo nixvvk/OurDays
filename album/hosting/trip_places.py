@@ -449,8 +449,21 @@ def rename(admin, db, action, body, stamp):
 
 
 # --- Display localization: coordinate-grounded Ukrainian place & automatic title names ---
+import re as _re
+
 LEGACY_TOWN_TERMS = frozenset(('Bristol', 'Kraków', 'Porto'))
 HOME_MATCH_KM = 60
+_MONTH_RE = r'(?:January|February|March|April|May|June|July|August|September|October|November|December)'
+# Exact date spans written by uploads.span() (single day, same-month, cross-month, cross-year) or ISO dates/years.
+_AUTO_SPAN_RE = _re.compile(
+    rf'^(?:'
+    rf'\d{{1,2}}(?:\u2013\d{{1,2}})? {_MONTH_RE} \d{{4}}'
+    rf'|\d{{1,2}} {_MONTH_RE} \u2014 \d{{1,2}} {_MONTH_RE} \d{{4}}'
+    rf'|\d{{1,2}} {_MONTH_RE} \d{{4}} \u2014 \d{{1,2}} {_MONTH_RE} \d{{4}}'
+    rf'|\d{{4}}-\d{{2}}-\d{{2}}(?: [\u2013\u2014-] \d{{4}}-\d{{2}}-\d{{2}})?'
+    rf'|\d{{4}}(?: [\u2013\u2014-] \d{{4}})?'
+    rf')$'
+)
 
 
 @lru_cache(maxsize=4096)
@@ -520,17 +533,20 @@ def _translate_days(days, months):
 
 
 def _localize_title_uk(title_uk, local_map, surroundings_uk=''):
-    """Update an existing automatic titleUk whose leading English town now has a Ukrainian name."""
-    seps = (' · ', ' ' + surroundings_uk) if surroundings_uk else (' · ',)
-    for en, uk in local_map.items():
-        if not uk:
-            continue
-        if title_uk == en:
-            return uk
-        for sep in seps:
-            if title_uk.startswith(en + sep):
-                return uk + title_uk[len(en):]
-    return ''
+    """Update an existing automatic titleUk whose English town segment now has a Ukrainian name."""
+    suffix = (' ' + surroundings_uk) if surroundings_uk else ''
+    parts = title_uk.split(' · ')
+    changed = False
+    for i, part in enumerate(parts):
+        if part in local_map and local_map[part]:
+            parts[i] = local_map[part]
+            changed = True
+        elif suffix and part.endswith(suffix):
+            stem = part[:-len(suffix)]
+            if stem in local_map and local_map[stem]:
+                parts[i] = local_map[stem] + suffix
+                changed = True
+    return ' · '.join(parts) if changed else ''
 
 
 def _event_local_map(gaz, pts, homes):
@@ -547,6 +563,19 @@ def _event_local_map(gaz, pts, homes):
                 for en, uk in _place_candidates(gaz, round(float(hlat), 2), round(float(hlon), 2)):
                     local_map.setdefault(en, uk)
     return local_map
+
+
+def _is_known_auto_head(head, local_map, non_town_terms):
+    """True when `head` is a town/place or generic label the album itself writes before ' · <date span>'."""
+    if head in local_map or head in non_town_terms:
+        return True
+    if head.endswith(' and surroundings') and head[:-17] in local_map:
+        return True
+    parts = head.split(', ')
+    return len(parts) > 1 and all(
+        s in local_map or s in non_town_terms or (s.endswith(' and surroundings') and s[:-17] in local_map)
+        for s in parts
+    )
 
 
 def localize_events(events, edits=None, homes=(), gaz=None):
@@ -589,27 +618,32 @@ def localize_events(events, edits=None, homes=(), gaz=None):
                 # Keep a non-matching place literal so album.tsv cannot rewrite an unrelated town word.
                 e['placeUk'] = ', '.join(non_town_terms.get(s, s) for s in place.split(', '))
 
-        # 2. Automatic event title (never touch family-typed titles).
+        # 2. Automatic event title: translate ONLY when the whole title has an exact album-generated form.
         title = str(e.get('title') or '')
         if not title_edited and title:
             existing_uk = str(e.get('titleUk') or '')
-            if existing_uk:
+            if existing_uk and e.get('titleSource') == 'auto':
                 updated = _localize_title_uk(existing_uk, local_map, non_town_terms.get('and surroundings', ''))
                 if updated:
                     e['titleUk'] = updated
-            elif ' · ' in title:
-                head, rest = title.split(' · ', 1)
-                head_uk = _translate_place_str(head, local_map, non_town_terms, town_terms)
-                if head_uk:
-                    e['titleUk'] = f'{head_uk} · {_translate_days(rest, months)}'
-                elif any(t in title for t in town_terms):
-                    e['titleUk'] = title
-            elif e.get('titleSource') == 'auto':
-                head_uk = _translate_place_str(title, local_map, non_town_terms, town_terms)
-                if head_uk:
-                    e['titleUk'] = head_uk
-            elif any(t in title for t in town_terms):
-                e['titleUk'] = title
+            elif not existing_uk:
+                matched_auto = False
+                if ' · ' in title:
+                    head, rest = title.split(' · ', 1)
+                    if _AUTO_SPAN_RE.match(rest) and _is_known_auto_head(head, local_map, non_town_terms):
+                        matched_auto = True
+                        head_uk = _translate_place_str(head, local_map, non_town_terms, town_terms)
+                        if head_uk:
+                            e['titleUk'] = f'{head_uk} · {_translate_days(rest, months)}'
+                elif e.get('titleSource') == 'auto':
+                    head_uk = _translate_place_str(title, local_map, non_town_terms, town_terms)
+                    if head_uk:
+                        matched_auto = True
+                        e['titleUk'] = head_uk
+                # An unmarked title whose whole form is not an automatic album title was typed by a person:
+                # mark it literal on display so client-side month/term replacement never half-translates it.
+                if not matched_auto and e.get('titleSource') != 'auto':
+                    e['titleSource'] = 'person'
 
         # 3. Event route stops (multi-stop trips).
         route = e.get('route')

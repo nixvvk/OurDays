@@ -59,6 +59,8 @@
   }
   return parts.join(' ');
  }
+ const foldSearch=s=>String(s??'').toLocaleLowerCase(locale).replace(/['’ʼ`]/g,"'");
+ const matchesSearch=(e,query)=>foldSearch(searchText(e)).includes(foldSearch(query));
  const names={anna:['Anna','Анна'],ben:['Ben','Бен'],mia:['Mia','Мія'],leo:['Leo','Лео'],zoe:['Zoe','Зої']};
  const live=root.AlbumSettings&&root.AlbumSettings.members;
  if(live)for(const m of live){const source=m.name[root.AlbumSettings.site.sourceLanguage]||Object.values(m.name).find(Boolean)||m.id;names[m.id]=[m.name.en||source,m.name.uk||source]}
@@ -67,7 +69,7 @@
  const messages=root.AlbumMessages||{},patterns=Object.keys(messages).filter(k=>k.includes('{}')).map(k=>[new RegExp('^'+k.split('{}').map(p=>p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('(.+?)')+'$'),messages[k]]);
  function message(s){if(messages[s])return messages[s];for(const [pattern,text] of patterns){const m=s.match(pattern);if(m){let i=0;return text.replace(/\{\}/g,()=>m[++i])}}return ''}
  function error(value){const s=String(value||'');return lang==='uk'&&message(s)||s}
- root.Locale={lang,locale,content,eventTitle,eventPlace,photoPlace,eventRoute,searchText,error,count,member:id=>names[id]?.[lang==='uk'?1:0]||id};
+ root.Locale={lang,locale,content,eventTitle,eventPlace,photoPlace,eventRoute,searchText,matchesSearch,error,count,member:id=>names[id]?.[lang==='uk'?1:0]||id};
  const path=location.pathname,pages=path.includes('admin')?['/admin.html','/admin-uk.html']:path.includes('upload')?['/upload.html','/upload-uk.html']:['/','/uk.html'];
  // Bookmarks and shared links specify their own language.
  const select=document.querySelector('#language');

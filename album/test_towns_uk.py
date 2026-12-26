@@ -55,17 +55,25 @@ class TownsUkrainianTests(unittest.TestCase):
         for en, uk in [
             ('Kyiv', 'Київ'), ('Lviv', 'Львів'), ('Odesa', 'Одеса'),
             ('Zaporizhzhia', 'Запоріжжя'), ('Mykolaiv', 'Миколаїв'), ('Vinnytsia', 'Вінниця'),
+            ('Yevpatoriia', 'Євпаторія'), ('Feodosiia', 'Феодосія'), ('Oleksandriia', 'Олександрія'),
+            ('Kamianske', 'Кам’янське'), ('Kamianets-Podilskyi', 'Кам’янець-Подільський'),
+            ('Novoiavorivsk', 'Новояворівськ'),
             ('Lutsk', 'Луцьк'), ('Sheptytskyi', 'Шептицький'), ('Siverskodonetsk', 'Сіверськодонецьк'),
             ('Chystyakove', 'Чистякове'),
         ]:
             self.assertEqual(by_cc_en[('UA', en)], uk, f'UA/{en}')
-        # No combining stress marks or Latin text in any uk field
+        self.assertEqual(by_cc_en[('IS', 'Reykjavík')], 'Рейк’явік')
+        # No combining stress marks, non-Cyrillic text, or non-standard apostrophes in any uk field
         for c in data['cities']:
             if c[1]:
                 self.assertNotIn('\u0301', c[1])
+                self.assertNotIn("'", c[1])
+                self.assertNotIn('\u02bc', c[1])
                 self.assertTrue(any('\u0400' <= ch <= '\u04ff' for ch in c[1]), c)
         for code, pair in data['regions'].items():
             if pair[1]:
+                self.assertNotIn("'", pair[1])
+                self.assertNotIn('\u02bc', pair[1])
                 self.assertTrue(any('\u0400' <= ch <= '\u04ff' for ch in pair[1]), (code, pair))
         self.assertEqual(data['regions']['UA.15'][1], 'Львівська область')
         self.assertEqual(data['regions']['UA.07'][1], 'Харківська область')
@@ -133,6 +141,36 @@ class TownsUkrainianTests(unittest.TestCase):
         # Bristol, Tennessee has no uk in GeoNames -> stays English "Bristol", not "Бристоль"
         self.assertEqual(by_id['ev-bristol-tn'].get('placeUk'), 'Bristol, США')
         self.assertNotIn('Бристоль', by_id['ev-bristol-tn'].get('titleUk', ''))
+
+    def test_strict_auto_title_forms_and_unmarked_typed_titles(self):
+        lisbon_photo = [{'id': 'p1', 'lat': 38.72, 'lon': -9.14, 'country': 'Portugal'}]
+        events = [
+            # Unmarked person-typed titles that start with "<Town> · " must stay completely untouched
+            {'id': 'typed-grandma', 'title': 'Lisbon · with Grandma', 'place': 'Lisbon, Portugal', 'photos': lisbon_photo},
+            {'id': 'typed-may', 'title': 'Lisbon · May be the best day', 'place': 'Lisbon, Portugal', 'photos': lisbon_photo},
+            # Every automatic title form the album itself writes
+            {'id': 'auto-single', 'title': 'Lisbon · 1 May 2026', 'place': 'Lisbon, Portugal', 'photos': lisbon_photo},
+            {'id': 'auto-month', 'title': 'Lisbon · 1–7 May 2026', 'place': 'Lisbon, Portugal', 'photos': lisbon_photo},
+            {'id': 'auto-cross-month', 'title': 'Lisbon and surroundings · 30 April — 6 May 2026', 'place': 'Lisbon and surroundings, Portugal', 'photos': lisbon_photo},
+            {'id': 'auto-cross-year', 'title': 'Lisbon · 28 December 2025 — 3 January 2026', 'place': 'Lisbon, Portugal', 'photos': lisbon_photo},
+            {'id': 'auto-iso', 'title': 'Lisbon · 2026-05-01', 'place': 'Lisbon, Portugal', 'photos': lisbon_photo},
+            {'id': 'auto-bare', 'title': 'Lisbon', 'titleSource': 'auto', 'place': 'Lisbon', 'photos': lisbon_photo},
+            {'id': 'auto-stale-trip', 'title': 'Lisbon · 9–15 November 2025', 'titleUk': 'Lisbon · 9–15 листопада 2025', 'titleSource': 'auto', 'place': 'Lisbon', 'photos': lisbon_photo},
+            {'id': 'auto-stale-weekend', 'title': 'Lisbon for the weekend', 'titleUk': 'Вихідні · Lisbon', 'titleSource': 'auto', 'place': 'Lisbon', 'photos': lisbon_photo},
+        ]
+        trip_places.localize_events(events)
+        by_id = {e['id']: e for e in events}
+        for tid in ('typed-grandma', 'typed-may'):
+            self.assertNotIn('titleUk', by_id[tid], tid)
+            self.assertEqual(by_id[tid].get('titleSource'), 'person', tid)
+        self.assertEqual(by_id['auto-single']['titleUk'], 'Лісабон · 1 травня 2026')
+        self.assertEqual(by_id['auto-month']['titleUk'], 'Лісабон · 1–7 травня 2026')
+        self.assertEqual(by_id['auto-cross-month']['titleUk'], 'Лісабон та околиці · 30 квітня — 6 травня 2026')
+        self.assertEqual(by_id['auto-cross-year']['titleUk'], 'Лісабон · 28 грудня 2025 — 3 січня 2026')
+        self.assertEqual(by_id['auto-iso']['titleUk'], 'Лісабон · 2026-05-01')
+        self.assertEqual(by_id['auto-bare']['titleUk'], 'Лісабон')
+        self.assertEqual(by_id['auto-stale-trip']['titleUk'], 'Лісабон · 9–15 листопада 2025')
+        self.assertEqual(by_id['auto-stale-weekend']['titleUk'], 'Вихідні · Лісабон')
 
     def test_old_album_without_db_update_and_typed_names(self):
         with tempfile.TemporaryDirectory(prefix='ourdays-towns-old-') as tmp:

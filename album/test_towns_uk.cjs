@@ -48,8 +48,13 @@ test('search matches both English and Ukrainian town names on both pages', () =>
       titleSource: 'auto', place: 'Paris, USA', placeUk: 'Перис, США',
       notes: '', photos: [{ id: 'p5', place: 'Paris', placeUk: 'Перис', country: 'USA' }],
     },
+    {
+      id: 'kamianske', title: 'Kamianske · 20–21 May 2026', titleUk: 'Кам’янське · 20–21 травня 2026',
+      titleSource: 'auto', place: 'Kamianske, Ukraine', placeUk: 'Кам’янське, Україна',
+      notes: '', photos: [{ id: 'p6', place: 'Kamianske', country: 'Ukraine' }],
+    },
   ];
-  const find = (L, q) => events.filter(e => L.searchText(e).toLocaleLowerCase(L.locale).includes(q.toLocaleLowerCase(L.locale))).map(e => e.id);
+  const find = (L, q) => events.filter(e => L.matchesSearch(e, q)).map(e => e.id);
   for (const L of [en, uk]) {
     assert.deepEqual(find(L, 'Lisbon'), ['lisbon']);
     assert.deepEqual(find(L, 'Лісабон'), ['lisbon']);
@@ -61,6 +66,11 @@ test('search matches both English and Ukrainian town names on both pages', () =>
     assert.deepEqual(find(L, 'Париж'), ['paris-fr']);
     assert.deepEqual(find(L, 'Перис'), ['paris-us']);
     assert.deepEqual(find(L, 'Paris'), ['paris-fr', 'paris-us']);
+    // Apostrophe-insensitive search matches straight ', curly ’, and modifier ʼ
+    assert.deepEqual(find(L, "Кам'янське"), ['kamianske']);
+    assert.deepEqual(find(L, 'Кам’янське'), ['kamianske']);
+    assert.deepEqual(find(L, 'Камʼянське'), ['kamianske']);
+    assert.deepEqual(find(L, 'Kamianske'), ['kamianske']);
   }
 });
 
@@ -74,6 +84,8 @@ test('typed names win over gazetteer translations for titles, places, and map la
   };
   assert.equal(uk.eventTitle(typed), 'Our Lisbon story');
   assert.equal(en.eventTitle(typed), 'Our Lisbon story');
+  assert.equal(uk.eventTitle({ title: 'Lisbon · May be the best day', titleSource: 'person' }), 'Lisbon · May be the best day');
+  assert.equal(uk.eventTitle({ title: 'Lisbon · with Grandma', titleSource: 'person' }), 'Lisbon · with Grandma');
   assert.equal(uk.eventPlace(typed), 'Porto');
   assert.equal(uk.photoPlace({ id: 'p2' }, typed), 'Porto');
   // Auto event with distinct photo place on map
