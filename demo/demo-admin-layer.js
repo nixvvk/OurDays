@@ -754,7 +754,12 @@
   }
 
   // One-sentence explanations for tools that are empty in the demo, plus server-only notes.
+  const exampleNumbersNote = isUk
+   ? 'Числа тут — приклад для демо. Ваш власний альбом вимірює свої.'
+   : 'Example numbers for this demo. Your own album measures its own.';
   const toolNotes = {
+   'people-report': exampleNumbersNote,
+   'admin-training': exampleNumbersNote,
    'admin-review': isUk
     ? 'У вашому власному альбомі цей інструмент знаходить особисті фото й дає змогу приховати їх до показу родині.'
     : 'In your own album, this checks for private or intimate photos and lets you hide them before the family sees them.',
