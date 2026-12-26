@@ -284,7 +284,8 @@ def enrich_waiting_held(held_clean: dict, members: list[dict], waiting_meta: lis
         kind = meta.get('kind') or 'photo'
         if kind in ('receipt', 'screenshot'):
             item['category'] = 'document'
-            item['document'] = {'suspected': True, 'reason': kind}
+            item['document'] = True
+            item['reason'] = kind
             item['suggested'] = []
             item['awaitPeople'] = False
             item.pop('names', None)
@@ -318,6 +319,11 @@ def enrich_waiting_held(held_clean: dict, members: list[dict], waiting_meta: lis
                 item.pop('names', None)
 
     held_clean['unsure'] = unsure
+    held_clean['totals'] = {
+        'document': sum(1 for x in unsure if x.get('document') or x.get('category') == 'document'),
+        'match': sum(1 for x in unsure if x.get('category') == 'match'),
+        'unmatched': sum(1 for x in unsure if x.get('category') == 'unmatched'),
+    }
     held_clean['members'] = [{'id': m['id'], 'name': m['name'], 'kind': m.get('kind')} for m in members]
     return held_clean
 

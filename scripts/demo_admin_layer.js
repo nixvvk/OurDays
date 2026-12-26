@@ -112,12 +112,15 @@
  } catch {}
 
  async function ensureHeld() {
-  if (!heldState) heldState = await loadStatic('held', {
-   available: true, members: [], sourceLanguage: 'en', exact: 0,
-   counts: { copy: 0, frame: 0, unsure: 0 }, total: 0, offset: 0, page: 24,
-   category: 'all', totals: { match: 0, document: 0, unmatched: 0 },
-   compared: 0, filtered: 0, ticket: 'demo-ticket-1', unsure: []
-  });
+  if (!heldState) {
+   heldState = await loadStatic('held', {
+    available: true, members: [], sourceLanguage: 'en', exact: 0,
+    counts: { copy: 0, frame: 0, unsure: 0 }, total: 0, offset: 0, page: 24,
+    category: 'all', totals: { match: 0, document: 0, unmatched: 0 },
+    compared: 0, filtered: 0, ticket: 'demo-ticket-1', unsure: []
+   });
+   recomputeHeldCounts();
+  }
   return heldState;
  }
 
