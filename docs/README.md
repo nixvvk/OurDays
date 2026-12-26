@@ -66,6 +66,7 @@ Exact facts, complete by rule: `scripts/check-docs.py` fails when a route, table
 - [Build a TV app for another brand](guides/build-a-tv-app.md)
 - [Run the long macOS checks on your own Mac](guides/home-mac-runner.md)
 - [Our Days in Docker](guides/docker.md)
+- [Try Docker for us](guides/try-docker.md)
 - [Connect a computer and find family in photos without names](guides/connect-a-computer.md)
 - [Videos in the album](guides/videos.md)
 - [Export photos from Google Photos (Google Takeout)](guides/google-takeout.md)

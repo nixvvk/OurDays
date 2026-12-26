@@ -1,4 +1,5 @@
-# Our Days in Docker. In this folder:
+# Our Days in Docker, built from the files in this folder. To start without Git and without building, copy
+# docker/compose.yaml instead. In this folder:
 #
 #   mkdir backup
 #   docker compose up -d

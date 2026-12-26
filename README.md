@@ -39,7 +39,7 @@ Open the address it prints, and add `/tv.html` for the TV view. `Ctrl+C` stops t
 ### Start here
 
 - **A computer that stays on at home (Linux, Mac or Windows):** [Start Our Days automatically](docs/Home-service.md).
-- **Already using Docker:** [Our Days in Docker](docs/guides/docker.md).
+- **Already using Docker:** [Our Days in Docker](docs/guides/docker.md): one short file, or a demo in one line.
 - **Only want a look first:** run `python3 scripts/try-demo.py --install` (shown above, with made-up photos).
 
 Want a foreground terminal run instead (or full requirements)? See [`album/SETUP.md`](album/SETUP.md). For guided setup with an AI assistant, see [`docs/Agent-setup.md`](docs/Agent-setup.md).
@@ -144,7 +144,7 @@ See [`docs/reference/checks.md`](docs/reference/checks.md) for the complete test
 ## FAQ
 
 **Can I run it in Docker?**
-Yes. `docker compose up -d` starts an album on Linux, a Mac or a Windows PC with an Intel, AMD or ARM processor: see [Our Days in Docker](docs/guides/docker.md). You do not need Docker, though. On an ordinary Mac or PC the [automatic start](docs/Home-service.md) is simpler: it uses the computer's own Python, starts with your sign-in, and goes back by itself when an update fails. In Docker on a Mac or a PC the album also cannot be sure that a caller is at home, so there the rule matters even more: never forward its port.
+Yes, with [one short file](docker/compose.yaml) and `docker compose up -d`: see [Our Days in Docker](docs/guides/docker.md). Our checks run on Linux with Intel and ARM. Docker Desktop on a Mac or a PC should work, but [nobody has told us yet](docs/guides/try-docker.md). You do not need Docker, though. On an ordinary Mac or PC the [automatic start](docs/Home-service.md) is simpler: it uses the computer's own Python, starts with your sign-in, and goes back by itself when an update fails. In Docker on a Mac or a PC the album also cannot be sure that a caller is at home, so there the rule matters even more: never forward its port.
 
 **What downloads during `setup_readers.py`, and is runtime really 100% offline?**
 Only the one-time setup step (`album/setup_readers.py`, also called by `scripts/album-service.py install` and `update`) contacts PyPI and Hugging Face over HTTPS to download pinned wheels and four SHA-256-verified models (~660 MB total: OpenCV YuNet, OpenCV SFace, Xenova CLIP ViT-B/32, and NudeNet `320n.onnx`) into `~/.ourdays-readers`. Once setup finishes, the server and reader subprocesses run with `HF_HUB_OFFLINE=1` and `ORT_DISABLE_TELEMETRY=1` and never make outbound network calls. Passing `--manual-readers` skips all model downloads and installs only the two base image wheels.

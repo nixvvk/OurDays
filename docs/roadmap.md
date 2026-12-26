@@ -40,7 +40,7 @@ See the [design](plans/preview-5-design.md) and the [import contract](plans/prev
 
 - Videos are received in pieces, checked, stored and played on the web and on the TV.
 - The import apps ask: photos, videos or both. A second import makes no second copies.
-- `docker compose up` starts an album (released in Preview 4.4). A ready image to download comes later.
+- `docker compose up` starts an album (released in Preview 4.4). The ready image and a demo in one line belong to Preview 6: see the [guide](guides/docker.md).
 
 **Later milestones stand on two parts of it.** The upload in pieces is what a phone on weak Wi-Fi needs. The container is what a hosted album would run.
 

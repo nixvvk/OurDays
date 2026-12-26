@@ -369,6 +369,11 @@ class ImageTests(unittest.TestCase):
         found = re.fullmatch(r"image: ghcr\.io/nixvvk/ourdays:v(\d+\.\d+\.\d+(?:-preview\.\d+(?:\.\d+)?)?)", image[0])
         self.assertTrue(found, "a fixed version, never one that moves")
 
+        for page in ("docker.md", "try-docker.md"):
+            text = (REPO / "docs/guides" / page).read_text(encoding="utf-8")
+            named = set(re.findall(r"(?:ourdays:|OurDays\.git#)v([\w.-]+)", text))
+            self.assertEqual(named, {found[1]}, f"{page} names the version of the short file")
+
         def order(version):
             number, _, preview = version.partition("-preview.")
             return [int(part) for part in number.split(".")], not preview, [int(part) for part in preview.split(".") if part]
