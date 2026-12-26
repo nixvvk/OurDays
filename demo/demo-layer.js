@@ -275,7 +275,7 @@
   ].join('');
   document.head.append(style);
 
-  const setupHref = uk ? 'https://ourdays.dev/uk.html#downloads' : 'https://ourdays.dev/#downloads';
+  const setupHref = uk ? 'https://ourdays.dev/uk.html#new-album' : 'https://ourdays.dev/#new-album';
   const discussHref = 'https://github.com/nixvvk/OurDays/discussions';
   const adminHref = rel(uk ? 'admin-uk.html' : 'admin.html');
   const albumHref = rel(uk ? 'uk.html' : './');
