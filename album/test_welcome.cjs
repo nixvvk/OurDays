@@ -38,7 +38,7 @@ function welcome(lang,{stored='',members=[],homes=[],title=site.title,plan={move
   const answer=url==='/api/admin/settings'?{site:{...site,title:body?.title||title},base:{title:site.title}}:
    url==='/api/admin/homes'?{homes,grouping,undo:null}:url==='/api/admin/homes/preview'?plan:
    url==='/api/admin/members'?{members:body?.members||members,revision:'r1',languages:site.languages}:
-   url.startsWith('/api/admin/places')?{places:[{kind:'city',name:'Seaside',nameUk:'Приморське',region:'Coastland',regionUk:'Узбережжя',country:'',lat:10,lon:20}]}:{ok:true};
+   url.startsWith('/api/admin/places')?{places:[{kind:'city',name:'Seaside',nameUk:'Приморське',region:'Coastland',regionUk:'Узбережжя',country:'Ukraine',lat:10,lon:20}]}:{ok:true};
   return {ok:true,status:200,json:async()=>answer};
  };
  let loads=0;ctx.load=async()=>{loads++};
@@ -79,9 +79,9 @@ for(const lang of ['en','uk']){
   assert.match(w.node('#welcome-error').textContent,uk?/зі списку/:/from the list/);
   const button={dataset:{place:'0'}};w.node('#welcome-places').querySelectorAll=()=>[button];
   w.node('#welcome-town').oninput();await w.settle();await w.settle();
-  assert.match(w.node('#welcome-places').innerHTML,uk?/Приморське/:/Seaside/);
+  assert.match(w.node('#welcome-places').innerHTML,uk?/Приморське, Узбережжя, Україна/:/Seaside, Coastland, Ukraine/);
   button.onclick();await w.submit('home');
-  const home={homes:[{id:'home-1',name:uk?'Дім':'Home',place:uk?'Приморське, Узбережжя':'Seaside, Coastland',lat:10,lon:20,from:null,until:null}],grouping};
+  const home={homes:[{id:'home-1',name:uk?'Дім':'Home',place:uk?'Приморське, Узбережжя, Україна':'Seaside, Coastland, Ukraine',lat:10,lon:20,from:null,until:null}],grouping};
   assert.deepEqual(w.sent,[['/api/admin/homes/preview',home],['/api/admin/homes/apply',{...home,ticket:'t'}]]);
   assert.equal(w.loads(),1);assert.equal(w.store['ourdays-welcome'],'done');
   assert.equal(w.node('#admin-welcome').hidden,true);assert.equal(w.node('#admin-workspace').classes.has('welcoming'),false);

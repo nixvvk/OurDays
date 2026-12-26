@@ -1132,7 +1132,7 @@ $('#home-add').onclick=()=>{
 $('#homes-list').addEventListener('paste',pasteHomeCoordinates);
 // Find a home by name: the album's own place list fills the place name and both coordinates.
 let homeFindTimer=0,homeFindAsked=0;
-function homePlaceLabel(p){const uk=document.documentElement.lang==='uk';return [uk&&p.nameUk||p.name,p.kind==='city'?(uk&&p.regionUk||p.region):'',p.country].filter((v,i,a)=>v&&a.indexOf(v)===i).join(', ')}
+function homePlaceLabel(p){const uk=(typeof Locale!=='undefined'?Locale.lang:document.documentElement?.lang)==='uk',country=typeof Locale!=='undefined'?Locale.content(p.country):p.country;return [uk&&p.nameUk||p.name,p.kind==='city'?(uk&&p.regionUk||p.region):'',country].filter((v,i,a)=>v&&a.indexOf(v)===i).join(', ')}
 async function homeFind(input){
  const row=input.closest('.home-row'),box=row?.querySelector('.home-find-options'),asked=++homeFindAsked,text=input.value.trim();
  if(!box)return;
@@ -3524,8 +3524,8 @@ function restoreSavedDesign(){
  if(saved)applyPreviewDesign(resolveSiteDesign(saved));
 }
 function renderSettings(){
- const site=settings.site,field=(lang,key,label,max)=>`<label>${label}<input name="${key}.${esc(lang)}" maxlength="${max}" value="${esc(site[key][lang]||'')}"></label>`;
- $('#settings-languages').innerHTML=site.languages.map(l=>`<fieldset class="settings-language"><legend>${esc(languageNames[l]||l)}${l===site.sourceLanguage?' · основна мова':''}</legend>${field(l,'title','Назва альбому',60)}${field(l,'caption','Підпис під назвою',80)}${field(l,'uploadNote','Пояснення на сторінці завантаження (можна залишити порожнім)',300)}</fieldset>`).join('');
+ const site=settings.site,langs=[...site.languages].sort((a,b)=>(b===Locale.lang)-(a===Locale.lang)),field=(lang,key,label,max)=>`<label>${label}<input name="${key}.${esc(lang)}" maxlength="${max}" value="${esc(site[key][lang]||'')}"></label>`;
+ $('#settings-languages').innerHTML=langs.map(l=>`<fieldset class="settings-language"><legend>${esc(languageNames[l]||l)}${l===site.sourceLanguage?' · основна мова':''}</legend>${field(l,'title','Назва альбому',60)}${field(l,'caption','Підпис під назвою',80)}${field(l,'uploadNote','Пояснення на сторінці завантаження (можна залишити порожнім)',300)}</fieldset>`).join('');
  const active=resolveSiteDesign(site);
  chosenDesign=active;
  const designsBox=$('#settings-designs');
