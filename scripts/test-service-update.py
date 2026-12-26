@@ -539,6 +539,7 @@ class UpdateSpace(unittest.TestCase):
         self.assertIn("оригінали або відео: 1", said)
         self.assertEqual((self.folder / LARGE).read_bytes(), b"broken")
 
+    @unittest.skipIf(os.name == "nt", "Windows has no user number and no systemd")
     def test_linux_user_bus_works_without_dbus_user_session_and_names_fix_when_missing(self):
         import os
         from home_service import native
