@@ -4,6 +4,10 @@
 
 Everyone's photos and videos become one album, sorted into trips and events. Nothing goes to a cloud. Free and open source, in English and Ukrainian.
 
+- **Who it is for:** a family with a computer that stays on at home, and photos spread over several phones, laptops and old drives.
+- **How it differs:** each person decides on their own computer what the family gets. Choose **Keep out** for somebody, and every photo with that person's name stays behind, group photos too. The rest becomes one timeline for the browser and the TV.
+- **What is missing:** there is no phone app yet. A phone can add photos in the browser, but new ones do not arrive by themselves. The album works only at home, not over the internet.
+
 <img src="docs/tv.png" width="720" alt="Our Days on a TV: events of 2026 with drawn pictures of a made-up family">
 
 **Try it with a made-up family.** You need Git and Python 3.12 or newer:
@@ -17,6 +21,8 @@ python3 scripts/try-demo.py --install
 Open the address it prints, and add `/tv.html` for the TV view. `Ctrl+C` stops the demo and removes its album.
 
 [Set it up at home](#quick-start) · [Known limits](album/dist/known-limits.txt) · [Roadmap](docs/roadmap.md) · [Ask or report](https://github.com/nixvvk/OurDays/issues)
+
+<!-- WHO IS BEHIND THIS: a few sentences in the owner's own words go here. They also replace the next paragraph. -->
 
 **How it is made:** people design the album, review the work and check the result. A team of AI agents writes and tests the code, by the rules in [AGENTS.md](AGENTS.md).
 
@@ -59,42 +65,6 @@ You need no sign-in to look around. Switch between English and Ukrainian, try `/
 
 ---
 
-## Architecture
-
-```mermaid
-flowchart LR
-    subgraph Senders["Devices Sending Photos & Videos"]
-        Mac["macOS App (Swift)\nApple Photos · Takeout · Folders"]
-        Win["Windows App (.NET 10 WPF)\nTakeout ZIPs/Folders · Folders"]
-        WebUp["Browser /upload.html\n& agent_upload.py"]
-    end
-
-    subgraph Home["Home Server (Home LAN / HTTPS only)"]
-        Service["Album Service (Python)\nhome_album.py / album-service.py\nalbum/hosting/"]
-        DB["Local Storage\nalbum.sqlite3 · uploads/originals/\nuploads/images/ · uploads/video/"]
-        Readers["Offline Local Readers (~/.ourdays-readers)\nCLIP + NudeNet · OpenCV YuNet + SFace\nTesseract OCR (zero network)"]
-        Backup["Daily Verified Backup\nalbum-backup/ + restore_check.py"]
-    end
-
-    subgraph Viewers["Household Viewers on LAN"]
-        Pages["Phones & Computers\nEnglish & Ukrainian Album"]
-        TV["Living-Room TV\n/tv.html & Samsung App"]
-        Admin["Admin & Training\n/admin.html (PBKDF2 auth)"]
-    end
-
-    Mac -- "Import Contract v2" --> Service
-    Win -- "Import Contract v2" --> Service
-    WebUp -- "Batched Uploads" --> Service
-    Service <--> DB
-    Service <--> Readers
-    Service --> Backup
-    Service --> Pages
-    Service --> TV
-    Service <--> Admin
-```
-
----
-
 ## System Requirements
 
 | Requirement | Details |
@@ -110,34 +80,9 @@ flowchart LR
 
 ---
 
-## Development & Verification
+## Development
 
-Every change uses **strictly fictional data** (`album/config/family.example.json` and synthetic images). Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md) before opening a pull request.
-
-```sh
-# 1. Album service & reader unit tests (from album/, with hosting/requirements.txt installed)
-cd album
-PYTHONDONTWRITEBYTECODE=1 PYTHONWARNDEFAULTENCODING=1 PYTHONWARNINGS=error::EncodingWarning \
-  python3 -B ../scripts/run-tests.py
-python3 -B -m unittest test_restore_guide
-
-# 2. Frontend, localization, TV & theme checks (from album/, Node 18+)
-node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.cjs
-
-# 3. macOS importer checks & local app bundle (from repo root, macOS 14+ with Command Line Tools)
-cd ..
-swift run ImportChecks
-bash scripts/build-app.sh
-
-# 4. Windows importer engine checks (from repo root, .NET 10 SDK; set TMPDIR=/private/tmp on macOS)
-TMPDIR=/private/tmp dotnet run --project windows/Checks
-
-# 5. Documentation & reference coverage check (from repo root, full git clone)
-python3 -B scripts/check-docs.py
-python3 -B scripts/test_check_docs.py
-```
-
-See [`docs/reference/checks.md`](docs/reference/checks.md) for the complete test matrix and [`Fixtures/Import-Cases.json`](Fixtures/Import-Cases.json) / [`Fixtures/Series-Cases.json`](Fixtures/Series-Cases.json) for cross-platform selection scenarios.
+How it is built: [Architecture](docs/architecture.md). How to run the tests: [Checks](docs/reference/checks.md#all-suites-in-one-place). Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md) before you open a pull request, and use only made-up data (`album/config/family.example.json` and drawn pictures).
 
 ---
 
