@@ -25,10 +25,10 @@
 ## Icon and pictures (invented family only)
 
 - **Icon (256x256 PNG):** `https://ourdays.dev/icon.png` (or copy into `Apps/OurDays/icon.png` if submitting directly to `CasaOS-AppStore` where local CDN-mirrored assets are preferred).
-- **Thumbnail & screenshots (invented family only):**
-  - `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/demo.png` (2000x1428 PNG — web album timeline)
+- **Thumbnail & screenshots (invented family, AI-generated photos):**
+  - `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.png` (web album timeline)
   - `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/tv.png` (1280x720 PNG — living-room TV view)
-  - Optional third screenshot once Preview 6 ships: `https://ourdays.dev/admin-overview.png` (1280x967 PNG — Admin Overview)
+  - `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/admin-overview.png` (Admin Overview)
 
 ## What CasaOS / ZimaOS AppStore rules ask
 
@@ -45,7 +45,7 @@ Based on `IceWhaleTech/CasaOS-AppStore` contribution rules and ZimaOS AppStore g
 
 CasaOS / ZimaOS AppStore PR templates do not require a separate AI-disclosure field today. If asked by a store reviewer, include:
 
-> People design Our Days, review every change, and test the result. A team of AI agents writes and tests the code under `AGENTS.md`. Sample screenshots show an invented family generated with AI; the container runs locally with offline models and sends no telemetry.
+> **How it is made:** people design the album, review the work and check the result. A team of AI agents writes and tests the code, by the rules in `AGENTS.md`. Sample screenshots show an invented family generated with AI; the container runs locally with offline models and sends no telemetry.
 
 ## Validated locally vs. untested without real CasaOS / ZimaOS
 

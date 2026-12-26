@@ -23,10 +23,10 @@
 ## Icon and pictures (invented family only)
 
 - **Template `<Icon>` (256x256 PNG):** `https://ourdays.dev/icon.png` (Unraid CA requires a direct PNG/JPG/WebP image URL, ideally square 256x256–512x512, not SVG).
-- **Forum support thread screenshots (invented family only):**
-  - Album timeline: `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/demo.png`
+- **Forum support thread screenshots (invented family, AI-generated photos):**
+  - Album timeline: `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.png`
   - TV slideshow view: `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/tv.png`
-  - Admin overview (available once Preview 6 ships): `https://ourdays.dev/admin-overview.png`
+  - Admin overview: `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/admin-overview.png`
 
 ## What Unraid Community Applications rules ask
 
@@ -43,7 +43,7 @@ Based on the Unraid Community Applications submission guidelines (`forums.unraid
 
 Unraid Community Applications does not currently have a mandatory AI-disclosure checkbox, though forum reviewers appreciate transparency in the support thread. Include this note in the Unraid Forum post if asked:
 
-> People design Our Days, review every change, and test the result. A team of AI agents writes and tests the code under repository instructions (`AGENTS.md`). Sample screenshots show an invented family generated with AI; the app itself runs locally on your home network with offline models and sends no telemetry.
+> **How it is made:** people design the album, review the work and check the result. A team of AI agents writes and tests the code, by the rules in `AGENTS.md`. Sample screenshots show an invented family generated with AI; the app itself runs locally on your home network with offline models and sends no telemetry.
 
 ## Validated locally vs. untested without real Unraid
 

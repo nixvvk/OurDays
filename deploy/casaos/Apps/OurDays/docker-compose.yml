@@ -90,10 +90,11 @@ x-casaos:
   developer: Our Days
   category: Gallery
   icon: https://ourdays.dev/icon.png
-  thumbnail: https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/demo.png
+  thumbnail: https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.png
   screenshot_link:
-    - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/demo.png
+    - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.png
     - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/tv.png
+    - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/admin-overview.png
   tagline:
     en_US: Free, open-source family photo and video album for your home and TV.
     uk_UA: Безкоштовний родинний фото- та відеоальбом із відкритим кодом для дому й ТБ.

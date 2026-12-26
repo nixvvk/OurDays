@@ -35,15 +35,15 @@ All three drafts target the same release image and match [Dockerfile](../Dockerf
 Every graphic referenced by these drafts uses the project icon or the invented fictional family from the public site and repository — never real family photos:
 
 - **Icon (256x256 PNG):** `https://ourdays.dev/icon.png` (512x512 PNG also at `https://raw.githubusercontent.com/nixvvk/OurDays/main/tv/icon.png`)
-- **Web album view (2000x1428 PNG):** `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/demo.png`
+- **Web album view (PNG):** `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.png`
 - **Living-room TV view (1280x720 PNG):** `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/tv.png`
-- **Admin overview (1280x967 PNG, live after Preview 6 ships):** `https://ourdays.dev/admin-overview.png` (and `docs/admin-overview.png` once `release/preview-6` merges to `main`)
+- **Admin overview (PNG):** `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/admin-overview.png`
 
 ## Honest AI-usage disclosure
 
-If a catalogue form, reviewer, or PR template asks how AI was used in building Our Days or these templates, use the same plain disclosure we publish on [ourdays.dev/llms.txt](https://ourdays.dev/llms.txt):
+If a catalogue form, reviewer, or PR template asks how AI was used in building Our Days or these templates, answer openly using the exact wording from [README.md](../README.md):
 
-> People design Our Days, review every change, and test the result. A team of AI agents writes and tests the code under repository rules (`AGENTS.md`). Sample photos on the website and in screenshots are AI-generated of an invented family; the app itself runs offline at home with local face, document, screenshot, and privacy models and sends no telemetry.
+> **How it is made:** people design the album, review the work and check the result. A team of AI agents writes and tests the code, by the rules in `AGENTS.md`. Sample photos on the website and in screenshots are AI-generated of an invented family; the app itself runs offline at home with local face, document, screenshot, and privacy models and sends no telemetry.
 
 ## Validation status
 
