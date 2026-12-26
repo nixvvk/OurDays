@@ -164,7 +164,11 @@
   const list=(years||[]).map(y=>y.year);
   return list.length>1?['*',...list]:list;
  }
- const core={translatePlace,yearTabs,memoryCard,coverPosition,tvLanguage,eventName,selectedLabel,visibleEvents,moveInGrid,stepFilterNav,initialFocus,statusCounts,cardBadge,dateRange,keyName};
+ function groupsGuide(count,uk=false){
+  if(uk)return `▲ Поїздки й люди · групи (${count})`;
+  return `▲ Trips & people (${count} ${count===1?'group':'groups'})`;
+ }
+ const core={translatePlace,yearTabs,groupsGuide,memoryCard,coverPosition,tvLanguage,eventName,selectedLabel,visibleEvents,moveInGrid,stepFilterNav,initialFocus,statusCounts,cardBadge,dateRange,keyName};
  if(typeof module==='object'&&module.exports){module.exports=core;return}
  root.TvCore=core;
 
@@ -490,7 +494,7 @@
     curTool&&curTool.kind==='view'?t('OK to change view · ▼ Years','OK змінити вигляд · ▼ Роки'):
     state.mode==='groups'?t('OK to change filter · ▼ Years','OK змінити фільтр · ▼ Роки'):
     state.mode==='all'?t('Only these people together, no other tagged family members','Лише вибрані разом, без інших позначених людей'):t('Match any selected person · Everyone clears the filter','Будь-хто з вибраних · «Усі» знімає фільтр')):
-    state.zone==='years'?t(`▲ Trips & people (${family.nonEmptyGroups().length} groups)`,`▲ Поїздки й люди · групи (${family.nonEmptyGroups().length})`):t('▲ Years & filters','▲ Роки та фільтри');
+    state.zone==='years'?groupsGuide(family.nonEmptyGroups().length,uk):t('▲ Years & filters','▲ Роки та фільтри');
   if(state.zone==='highlights')$('guide').textContent=t('OK Watch · Play Screensaver · ▲ Years','OK Дивитися · Play Заставка · ▲ Роки');
   const active=inMembers?$('group-members').querySelector(`[data-member-index="${state.memberIndex}"]`):
    $(state.zone).children[tool?state.tool+1:state.zone==='years'?state.strip:state.zone==='highlights'?state.showIndex:state.eventIndex];
