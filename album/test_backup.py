@@ -1,5 +1,5 @@
 """The backup: what a copy holds, when it stops, what it never removes, and the backup part of the admin page."""
-import io,json,os,shutil,sqlite3,tempfile,threading,time,urllib.request
+import datetime,io,json,os,shutil,sqlite3,tempfile,threading,time,urllib.request
 from pathlib import Path
 from unittest.mock import patch
 from hosting.shared_edits import serve,opened
@@ -46,6 +46,20 @@ class BackupTests(BackupBase):
    rows=points()
    self.assertEqual(rows['backupDisk']['state'],'done')
    self.assertEqual(rows['restoreCheck']['state'],'needs')
+   # A passed check stays done for 90 days while the newest backup succeeds, and shows the check day.
+   now_utc=datetime.datetime.now(datetime.timezone.utc)
+   recent_at=(now_utc-datetime.timedelta(days=10)).isoformat(timespec='seconds')
+   old_at=(now_utc-datetime.timedelta(days=91)).isoformat(timespec='seconds')
+   report.update(at=recent_at,state='passed',current=False)
+   self.assertEqual(points()['restoreCheck'],{'id':'restoreCheck','state':'done','at':recent_at})
+   # A failed or missing newest backup shows as needing attention at once.
+   self.keeper.write('backup.last',{'ok':False,'error':'disk full'})
+   self.assertEqual(points()['restoreCheck']['state'],'needs')
+   self.keeper.write('backup.last',{'ok':True,'drillProof':'b'*64})
+   report.update(at=old_at,state='passed',current=False)
+   self.assertEqual(points()['restoreCheck'],{'id':'restoreCheck','state':'needs','at':old_at})
+   report.update(at=recent_at,state='failed',current=False)
+   self.assertEqual(points()['restoreCheck']['state'],'needs')
   from hosting.uploads import PrivacyGate
   u.screening=PrivacyGate(self.root/'disabled')
   u.document_failed=True

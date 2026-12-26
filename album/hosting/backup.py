@@ -7,6 +7,7 @@ else:from database import now,opened
 BAD_CATALOG='The album catalog or a year file is missing or unreadable. Check the album files and try again'
 OUTSIDE_ASSETS='The catalog and its year files must be regular JSON files inside the album assets folder'
 CHANGED_CATALOG='The album catalog or a year file changed during backup. Pause updates and try again'
+DRILL_VALID_DAYS=90
 
 def catalog_file(web,url):
  # Only local URLs suitable for a generated data-album-url attribute on every platform.

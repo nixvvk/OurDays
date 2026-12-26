@@ -372,6 +372,11 @@ for(const lang of ['en','uk']){
   assert.match(drillSummary({drill}),lang==='uk'?/не завершено.*ще раз/:/did not finish.*again/);
   drill.current=false;
   assert.ok(drillSummary({drill}).startsWith(pending));
+  const recentPassed={at:new Date(Date.now()-10*86400e3).toISOString(),current:false,state:'passed',checks:[]};
+  assert.ok(!drillSummary({last:{ok:true},drill:recentPassed}).includes(pending));
+  assert.ok(drillSummary({last:{ok:false},drill:recentPassed}).startsWith(pending));
+  const oldPassed={at:new Date(Date.now()-91*86400e3).toISOString(),current:false,state:'passed',checks:[]};
+  assert.ok(drillSummary({last:{ok:true},drill:oldPassed}).startsWith(pending));
   drill.current=true;drill.state='failed';drill.checks=['totalEvents','hidden photos'];
   assert.match(drillSummary({drill}),lang==='uk'?/Кількість подій, Приховані фото/:/Event count, Hidden photos/);
  });
