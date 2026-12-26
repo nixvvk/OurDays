@@ -69,6 +69,7 @@ Exact facts, complete by rule: `scripts/check-docs.py` fails when a route, table
 - [Try Docker for us](guides/try-docker.md)
 - [Connect a computer and find family in photos without names](guides/connect-a-computer.md)
 - [Videos in the album](guides/videos.md)
+- [Talk to the people who make Our Days](guides/talk-to-us.md)
 - [Export photos from Google Photos (Google Takeout)](guides/google-takeout.md)
 - [Fresh-agent rehearsal and owner test script](guides/rehearsal-and-test.md)
 

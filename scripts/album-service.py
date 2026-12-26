@@ -14,6 +14,7 @@ from home_service.erase import console_output, erase as erase_retired
 from home_service.host import read
 from home_service.manager import Manager, SOURCE, check_python, exclusive, install, probe, stage, update_checkout
 from home_service.native import register
+import tell_us
 
 
 def checked_status(manager):
@@ -275,6 +276,6 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, RuntimeError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as exc:
-        sys.exit(f"{exc}\nSee docs/Home-service.md for recovery.")
+        sys.exit(f"{exc}\nSee docs/Home-service.md for recovery.\n{tell_us.after_failure(exc, sys.argv[1:2])}")
     except KeyboardInterrupt:
         sys.exit("Stopped. / Зупинено.")

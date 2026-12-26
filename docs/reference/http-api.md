@@ -775,6 +775,12 @@ Administrator only. Lists uploaded photos (`upload_files`) and videos (`video_fi
 #### POST /api/admin/unreadable/done
 Request `{"kind": "photo" | "video", "id": "<id>"}` or `{"all": true}`. Marks one or all listed unreadable files done for all administrators in `settings` without deleting any file or row. Returns the updated `{"items", "total"}` list.
 
+#### GET /api/admin/tell-us
+Administrator only. Response `{"ask": true | false, "report": [<line>, ...]}`. `ask` is `true` when an import has finished, none is running and nobody has answered the question on the overview yet. `report` is empty unless something failed. Its lines hold the versions, the system and error codes from fixed lists, never the text of an error, a name, a number of photos, an address or a file name. The album sends neither anywhere. See [Talk to the people who make Our Days](../guides/talk-to-us.md).
+
+#### POST /api/admin/tell-us
+Request `{}`, after "Tell us" as after "Not now". Ends the question for good for all administrators. Returns `{"ask": false}`.
+
 ### Hidden photos and removed events
 
 #### GET /api/admin/hidden

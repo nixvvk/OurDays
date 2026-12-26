@@ -146,4 +146,5 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Rehearse a restore from a backup | Assistant | `restore_check.py` | [Backup and restore](flows/backup-and-restore.md) | none |
 | Restore a backup into a new album | Parent or assistant | `home_album.py --restore`, `album-service.py install --restore` | [Backup and restore](flows/backup-and-restore.md#restore-for-real) | none |
 | See what was done and when | Parent | "Settings" → "Activity log" | [Admin page](parts/admin-page.md) | `GET /api/admin/hidden` |
+| Say how it went, or copy a report without family details | Parent | "Overview" → "How did it go?" or "Copy a report" | [Talk to us](guides/talk-to-us.md) | `GET`, `POST /api/admin/tell-us` |
 | Report a problem without family details | Parent or assistant | `scripts/support-report.py` | [Commands](reference/commands.md) | none |

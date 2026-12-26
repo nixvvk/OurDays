@@ -64,7 +64,16 @@ def main():
 
 
 if __name__ == '__main__':
+    sys.path.append(str(ROOT / 'scripts'))
+    from tell_us import AFTER_DEMO
+    code = 0
     try:
-        sys.exit(main())
+        code = main()
     except KeyboardInterrupt:
         pass
+    except SystemExit as stopped:       # an option that does not fit, --help, or a Python that is too old
+        code = stopped.code
+    # A person has looked at the demo, or it did not start. --check is for programs.
+    if not {'--check', '-h', '--help'} & set(sys.argv):
+        print(AFTER_DEMO, flush=True)
+    sys.exit(code)
