@@ -238,6 +238,25 @@ extension WizardChecks {
         precondition(w.chosenDays.isEmpty)
         w.policy.startDate = Date(timeIntervalSince1970: 1_700_000_000)
         precondition(w.chosenDays.contains("2023"))
+        try await checkLibraryButton(folder)
+    }
+
+    /// “Use this library” is still busy with finding the library when it goes on to People. It must get there.
+    @MainActor static func checkLibraryButton(_ base: URL) async throws {
+        let package = base.appendingPathComponent("Pressed.photoslibrary")
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+        for choice in [MediaChoice.both, .videos] {
+            let root = base.appendingPathComponent("pressed \(choice)"), store = try HistoryFile(package: package, root: root)
+            var saved = History()
+            saved.policy.media = choice
+            try store.save(saved)
+            let w = Wizard()
+            w.busy = true
+            await w.openLibrary(at: package, root: root)
+            precondition(w.stage == (choice == .videos ? .rules : .people), "The button must lead to the next page")
+            precondition(!w.busy, "The next page must not start blocked")
+            precondition(choice == .videos || w.choosingMedia && w.message != nil, "An unreadable library must say so")
+        }
     }
 }
 #endif

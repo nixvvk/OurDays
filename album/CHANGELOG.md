@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — Preview 5.1: “Use this library” opens the library again
+
+- **Mac app:** in Preview 5 a new import from Apple Photos did not start. “Use this library” did nothing and said nothing. The app was still marked as busy with finding the library, and the next page refuses to open while the app is busy. A test now goes through this button, for photos and for videos only.
+- Photo folders, Google Takeout and an import that was stopped halfway were not affected.
+- **Album:** only the version number is new. An album of Preview 5 does not need this update.
+
 ## 2026-12-23 — Ready for a release with a signed Mac app only
 
 - **Why:** the Windows app of Preview 5 comes through the Microsoft Store, after Microsoft's review. The album and the Mac app do not wait for it.
