@@ -66,6 +66,16 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(h.after(kept, body, set(), h.told(0))['members'], ['anna'])
         self.assertEqual(h.after(kept, {**body, 'start': None}, set(), h.told(0))['members'], ['anna', 'leo'])
 
+    def test_an_import_of_old_years_does_not_add_a_person_to_the_years_after(self):
+        body = {'start': None, 'reach': '2015-12-31', 'photos': True, 'videos': False, 'members': ['anna', 'leo'], 'minimum': 1}
+        for first in (None, '2010-01-01', '2024-01-01'):
+            kept = {**h.empty(), 'photos': {'from': first, 'to': '2026-12-01'}, 'members': ['anna'], 'minimum': 2}
+            with self.subTest(first):
+                said = h.after(kept, body, set(), h.told(0))
+                self.assertEqual((said['members'], said['minimum']), (['anna'], 2))
+                said = h.after(kept, {**body, 'reach': '2026-12-01'}, set(), h.told(0))
+                self.assertEqual((said['members'], said['minimum']), (['anna', 'leo'], 1))
+
 
 class HistoryTests(test_import_connect.KeyTests):
     def setUp(self):

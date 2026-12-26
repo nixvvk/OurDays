@@ -139,7 +139,7 @@ After an import, also when there was nothing new to send:
 - A `reach` later than tomorrow is refused with `400`: a wrong clock must not hide photos.
 - The same run sent again changes nothing.
 - When a later import is checked before an earlier one of the same library and only the earlier one can close a gap, it waits for it.
-- `members` in the kept entry are those for whom the whole range is complete. An import of the last days cannot add a person to the years before.
+- `members` in the kept entry are those for whom the whole range is complete. An import of the last days cannot add a person to the years before, and an import of old years cannot add one to the years after.
 - When a `start` lies after `reach`, or after the kept day, the day stays.
 
 ### A new computer
