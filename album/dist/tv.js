@@ -12,7 +12,10 @@
   const activeFilter=filter||family;
   const out=[];
   for(const source of events||[]){
-   const e=Object.assign({},source,(edits||{})[source.id]||{});
+   const edit=(edits||{})[source.id];
+   const e=Object.assign({},source,edit||{});
+   if(edit&&'place' in edit){e.placeSource='person';delete e.placeUk}
+   if(edit&&'title' in edit&&edit.titleSource!=='auto'){e.titleSource='person';delete e.titleUk}
    if(e.deleted||e.shortTrip||(trips&&e.kind!=='trip'))continue;
    // Filter before choosing the series tile. A different frame may match
    // even when the chosen cover is hidden or shows someone else.
@@ -136,7 +139,7 @@
   return [request,saved,source].find(v=>v==='en'||v==='uk')||'en';
  }
  function eventName(event,uk){
-  if(uk&&event.titleSource==='auto'&&event.titleUk)return event.titleUk;
+  if(uk&&event.titleSource!=='person'&&event.titleUk)return event.titleUk;
   return String(event.title||'');
  }
  function coverPosition(p,img){
@@ -160,6 +163,12 @@
   if(Object.prototype.hasOwnProperty.call(terms,s))return terms[s];
   return s.split(', ').map(p=>Object.prototype.hasOwnProperty.call(terms,p)?terms[p]:p).join(', ');
  }
+ function eventPlace(event,uk,terms){
+  if(!event)return '';
+  if(event.placeSource==='person')return String(event.place||'');
+  if(uk&&event.placeUk)return event.placeUk;
+  return translatePlace(event.place||'',uk,terms);
+ }
  function yearTabs(years){
   const list=(years||[]).map(y=>y.year);
   return list.length>1?['*',...list]:list;
@@ -168,7 +177,7 @@
   if(uk)return `▲ Поїздки й люди · групи (${count})`;
   return `▲ Trips & people (${count} ${count===1?'group':'groups'})`;
  }
- const core={translatePlace,yearTabs,groupsGuide,memoryCard,coverPosition,tvLanguage,eventName,selectedLabel,visibleEvents,moveInGrid,stepFilterNav,initialFocus,statusCounts,cardBadge,dateRange,keyName};
+ const core={translatePlace,eventPlace,yearTabs,groupsGuide,memoryCard,coverPosition,tvLanguage,eventName,selectedLabel,visibleEvents,moveInGrid,stepFilterNav,initialFocus,statusCounts,cardBadge,dateRange,keyName};
  if(typeof module==='object'&&module.exports){module.exports=core;return}
  root.TvCore=core;
 
@@ -181,7 +190,6 @@
  let uk=false,LOCALE='en-GB',GROUP_LABELS;
  const SLIDE_MS=6000,CARD_MS=3500,BROKEN_MS=4000,STALE_MS=10*60*1000;
  const t=(en,ua)=>uk?ua:en;
- const text=value=>translatePlace(value,uk,root.AlbumEnglish?.terms);
  function applyLanguage(settings){
   const lang=tvLanguage(preferred,saved,settings?.site.sourceLanguage);
   uk=lang==='uk';LOCALE=t('en-GB','uk-UA');document.documentElement.lang=lang;
@@ -436,7 +444,7 @@
  function renderEvents(){
   const list=state.events;
   $('events').innerHTML=list.map((e,i)=>{
-   const c=e.coverPhoto,place=text(e.place||''),title=eventName(e,uk)||t('Untitled','Без назви');
+   const c=e.coverPhoto,place=eventPlace(e,uk,root.AlbumEnglish?.terms),title=eventName(e,uk)||t('Untitled','Без назви');
    // Archive titles often already carry their dates; do not repeat them underneath.
    const yr=String(e.start||'').slice(0,4);
    const line=[yr&&title.includes(yr)?'':dateRange(e.start,e.end,LOCALE,e.datePrecision),place].filter(Boolean).join(' · ');
@@ -630,7 +638,7 @@
    caption(e,p);sign(videos.is(p)?p:null);
    if(withCard){
     const ey=String(e.start||'').slice(0,4);
-    $('card-title').textContent=eventName(e,uk)||'';$('card-date').textContent=ey&&(eventName(e,uk)||'').includes(ey)?'':dateRange(e.start,e.end,LOCALE,e.datePrecision);$('card-place').textContent=text(e.place||'');
+    $('card-title').textContent=eventName(e,uk)||'';$('card-date').textContent=ey&&(eventName(e,uk)||'').includes(ey)?'':dateRange(e.start,e.end,LOCALE,e.datePrecision);$('card-place').textContent=eventPlace(e,uk,root.AlbumEnglish?.terms);
     $('title-card').classList.add('show');setTimeout(()=>{if(token===player.token)$('title-card').classList.remove('show')},CARD_MS);
    }else $('title-card').classList.remove('show');
    preload(1);schedule(withCard?SLIDE_MS+1500:SLIDE_MS);

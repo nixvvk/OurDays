@@ -79,7 +79,7 @@ jobs:
         run: python ../scripts/test-support-report.py
       - name: Page and script tests
         if: matrix.suite != 'installer'
-        run: node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_setup_code.cjs test_welcome.cjs test_admin_videos.cjs test_admin_space.cjs test_admin_held_dates.cjs test_admin_held_names.cjs test_admin_own_adds.cjs test_tell_us.cjs test_admin_counts.cjs test_on_this_day.cjs test_album_video.cjs test_album_download.cjs test_highlight_film.cjs test_tv.cjs test_tv_video.cjs test_admin_tokens.cjs test_theme_tokens.cjs test_dark_theme.cjs test_christmas_theme.cjs test_tv_themes.cjs
+        run: node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_towns_uk.cjs test_setup_code.cjs test_welcome.cjs test_admin_videos.cjs test_admin_space.cjs test_admin_held_dates.cjs test_admin_held_names.cjs test_admin_own_adds.cjs test_tell_us.cjs test_admin_counts.cjs test_on_this_day.cjs test_album_video.cjs test_album_download.cjs test_highlight_film.cjs test_tv.cjs test_tv_video.cjs test_admin_tokens.cjs test_theme_tokens.cjs test_dark_theme.cjs test_christmas_theme.cjs test_tv_themes.cjs
       - name: The TV page and its launcher in a real Chrome, on one job
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.suite != 'installer'
         timeout-minutes: 2

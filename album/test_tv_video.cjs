@@ -24,7 +24,7 @@ function screen(lang='en',{tv=false,events=[]}={}){
  if(tv){
   Object.assign(ctx,{$,state:{events},Image:class{set src(v){loaded.push(v)}}});
   const source=read('tv.js'),cut=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b));
-  vm.runInContext(`const root=window,uk=${lang==='uk'},LOCALE='en-GB',t=(a,b)=>uk?b:a,text=s=>s,eventName=e=>e.title,dateRange=()=>'4 July',keepAwake=()=>{},paintFocus=()=>{};`
+  vm.runInContext(`const root=window,uk=${lang==='uk'},LOCALE='en-GB',t=(a,b)=>uk?b:a,text=s=>s,eventName=e=>e.title,eventPlace=e=>e?.place||'',dateRange=()=>'4 July',keepAwake=()=>{},paintFocus=()=>{};`
    +cut(' const SLIDE_MS',' const t=')+cut(' const videos=root',' function filterTools')+cut(' // ---- Slideshow',' // ---- TV integration')+';window.play=play;window.key=playerKey;window.player=player',ctx);
  }
  const pass=ms=>{clock+=ms;for(;;){const next=timers.filter(t=>t.at<=clock).sort((a,b)=>a.at-b.at)[0];if(!next)return;timers=timers.filter(t=>t!==next);next.f()}};

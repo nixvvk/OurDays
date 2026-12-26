@@ -446,3 +446,253 @@ def rename(admin, db, action, body, stamp):
                (stamp, 'trip-names-'+action, '', '', '', getattr(admin.actor, 'name', '') or ''))
     admin.cache_key = None
     return result
+
+
+# --- Display localization: coordinate-grounded Ukrainian place & automatic title names ---
+import re as _re
+
+LEGACY_TOWN_TERMS = frozenset(('Bristol', 'Kraków', 'Porto'))
+HOME_MATCH_KM = 60
+_MONTH_RE = r'(?:January|February|March|April|May|June|July|August|September|October|November|December)'
+# Exact date spans written by uploads.span() (single day, same-month, cross-month, cross-year) or ISO dates/years.
+_AUTO_SPAN_RE = _re.compile(
+    rf'^(?:'
+    rf'\d{{1,2}}(?:\u2013\d{{1,2}})? {_MONTH_RE} \d{{4}}'
+    rf'|\d{{1,2}} {_MONTH_RE} \u2014 \d{{1,2}} {_MONTH_RE} \d{{4}}'
+    rf'|\d{{1,2}} {_MONTH_RE} \d{{4}} \u2014 \d{{1,2}} {_MONTH_RE} \d{{4}}'
+    rf'|{_MONTH_RE}(?: \d{{4}})?'
+    rf'|\d{{4}}-\d{{2}}-\d{{2}}(?: [\u2013\u2014-] \d{{4}}-\d{{2}}-\d{{2}})?'
+    rf'|\d{{4}}(?: [\u2013\u2014-] \d{{4}})?'
+    rf')$'
+)
+_AUTO_ARCHIVE_RE = _re.compile(r'^Photo archive · batch \d+$')
+
+
+@lru_cache(maxsize=4096)
+def _place_candidates(gaz, lat2, lon2):
+    """Valid (English, Ukrainian) place pairs that belong to (lat2, lon2) in the gazetteer."""
+    pairs = {}
+    near = sorted(gaz.near(lat2, lon2, CITY_KM), key=lambda pair: (pair[0], -pair[1][6]))
+    for _, c in near:
+        pairs.setdefault(c[0], c[1])
+        m = gaz.metro(c)
+        pairs.setdefault(m[0], m[1])
+    nearest_hits = near or sorted(gaz.near(lat2, lon2, REGION_KM), key=lambda pair: pair[0])
+    nearest = nearest_hits[0][1] if nearest_hits else None
+    if nearest is not None:
+        for island in gaz.islands:
+            s, w, n, e = island['box']
+            if s <= lat2 <= n and w <= lon2 <= e and nearest[4] == island['country']:
+                pairs.setdefault(island['name'], island.get('uk', ''))
+        region = gaz.regions.get(nearest[4] + '.' + nearest[5])
+        if region:
+            pairs.setdefault(region[0], region[1])
+    return tuple(pairs.items())
+
+
+def _translate_segment(seg, local_map, non_town_terms, town_terms):
+    """Return (translated, matched_local_or_pinned) for one comma-separated place segment."""
+    if seg in local_map:
+        uk = local_map[seg]
+        if uk:
+            return uk, True
+        return seg, seg in town_terms
+    if seg.endswith(' and surroundings'):
+        stem = seg[:-17]
+        if stem in local_map:
+            uk = local_map[stem]
+            suffix = non_town_terms.get('and surroundings', 'and surroundings')
+            return f'{uk or stem} {suffix}', bool(uk) or stem in town_terms
+        return seg, False
+    if seg in non_town_terms:
+        return non_town_terms[seg], False
+    return seg, False
+
+
+def _translate_place_str(text, local_map, non_town_terms, town_terms):
+    """Translate a place string using only coordinate-grounded towns plus country terms, else ''."""
+    raw = str(text or '').strip()
+    if not raw:
+        return ''
+    parts = raw.split(', ')
+    out, touched_local = [], False
+    for seg in parts:
+        tr, local = _translate_segment(seg, local_map, non_town_terms, town_terms)
+        out.append(tr)
+        touched_local = touched_local or local
+    joined = ', '.join(out)
+    return joined if touched_local or (joined != raw and len(parts) > 1 and any(p in local_map for p in parts)) else ''
+
+
+def _translate_days(days, months):
+    out = days
+    for en, uk in months.items():
+        if en in out:
+            out = out.replace(' ' + en, ' ' + uk)
+            if out.startswith(en + ' ') or out == en:
+                out = uk + out[len(en):]
+    return out
+
+
+def _localize_title_uk(title_uk, local_map, surroundings_uk=''):
+    """Update an existing automatic titleUk whose English town segment now has a Ukrainian name."""
+    suffix = (' ' + surroundings_uk) if surroundings_uk else ''
+    parts = title_uk.split(' · ')
+    changed = False
+    for i, part in enumerate(parts):
+        if part in local_map and local_map[part]:
+            parts[i] = local_map[part]
+            changed = True
+        elif suffix and part.endswith(suffix):
+            stem = part[:-len(suffix)]
+            if stem in local_map and local_map[stem]:
+                parts[i] = local_map[stem] + suffix
+                changed = True
+    return ' · '.join(parts) if changed else ''
+
+
+def _event_local_map(gaz, pts, homes):
+    local_map = {}
+    for lat2, lon2 in pts:
+        for en, uk in _place_candidates(gaz, lat2, lon2):
+            local_map.setdefault(en, uk)
+    if homes and pts:
+        for h in homes:
+            hlat, hlon = h.get('lat'), h.get('lon')
+            if hlat is None or hlon is None:
+                continue
+            if any(km((lat2, lon2), (hlat, hlon)) <= HOME_MATCH_KM for lat2, lon2 in pts):
+                for en, uk in _place_candidates(gaz, round(float(hlat), 2), round(float(hlon), 2)):
+                    local_map.setdefault(en, uk)
+    return local_map
+
+
+def _is_known_auto_head(head, local_map, non_town_terms):
+    """True when `head` is a town/place or generic label the album itself writes before ' · <date span>'."""
+    if head in local_map or head in non_town_terms:
+        return True
+    if head.endswith(' and surroundings') and head[:-17] in local_map:
+        return True
+    if ' and ' in head:
+        left, right = head.split(' and ', 1)
+        if left in non_town_terms and right in non_town_terms:
+            return True
+    parts = head.split(', ')
+    return len(parts) > 1 and all(
+        s in local_map or s in non_town_terms or (s.endswith(' and surroundings') and s[:-17] in local_map)
+        for s in parts
+    )
+
+
+def _is_bare_auto_title(title, non_town_terms):
+    """True when a whole unmarked title without ' · ' is an album term, country pair, or date span."""
+    if title in non_town_terms or _AUTO_SPAN_RE.match(title):
+        return True
+    if ' and ' in title:
+        left, right = title.split(' and ', 1)
+        if left in non_town_terms and right in non_town_terms:
+            return True
+    return False
+
+
+def localize_events(events, edits=None, homes=(), gaz=None):
+    """Attach coordinate-grounded Ukrainian placeUk, titleUk, routeUk and photo placeUk to public events.
+
+    Never translates a family-edited title or place, never translates arbitrary words inside custom titles,
+    and resolves same-name towns (e.g. Paris FR vs Paris US, Lagos PT vs Lagos NG) by each event's own coordinates.
+    """
+    gaz = gaz if gaz is not None else gazetteer()
+    if gaz is None or not events:
+        return events
+    pairs, months = terms()
+    town_terms = {k: v for k, v in pairs.items() if k in LEGACY_TOWN_TERMS}
+    non_town_terms = {k: v for k, v in pairs.items() if k not in LEGACY_TOWN_TERMS}
+    edits = edits or {}
+    for e in events:
+        if e.get('deleted'):
+            continue
+        photos = e.get('photos') or ()
+        pts = tuple(dict.fromkeys(
+            (round(float(p['lat']), 2), round(float(p['lon']), 2))
+            for p in photos if 'lat' in p and 'lon' in p
+        ))
+        if not pts:
+            continue
+        local_map = _event_local_map(gaz, pts, homes)
+        if not local_map:
+            continue
+        edit = edits.get(e['id']) or {}
+        place_edited = e.get('placeSource') == 'person' or 'place' in edit
+        title_edited = e.get('titleSource') == 'person' or ('title' in edit and edit.get('titleSource') != 'auto')
+
+        # 1. Event place (only when not edited by a person, and only for towns matching this location).
+        place = str(e.get('place') or '')
+        if not place_edited and place:
+            place_uk = _translate_place_str(place, local_map, non_town_terms, town_terms)
+            if place_uk:
+                e['placeUk'] = place_uk
+            elif any(t in place for t in town_terms):
+                # Keep a non-matching place literal so album.tsv cannot rewrite an unrelated town word.
+                e['placeUk'] = ', '.join(non_town_terms.get(s, s) for s in place.split(', '))
+
+        # 2. Automatic event title: translate ONLY when the whole title has an exact album-generated form.
+        title = str(e.get('title') or '')
+        if not title_edited and title:
+            existing_uk = str(e.get('titleUk') or '')
+            if existing_uk and e.get('titleSource') == 'auto':
+                updated = _localize_title_uk(existing_uk, local_map, non_town_terms.get('and surroundings', ''))
+                if updated:
+                    e['titleUk'] = updated
+            elif not existing_uk:
+                matched_auto = False
+                if _AUTO_ARCHIVE_RE.match(title):
+                    matched_auto = True
+                elif ' · ' in title:
+                    head, rest = title.split(' · ', 1)
+                    if _AUTO_SPAN_RE.match(rest) and _is_known_auto_head(head, local_map, non_town_terms):
+                        matched_auto = True
+                        head_uk = _translate_place_str(head, local_map, non_town_terms, town_terms)
+                        if head_uk:
+                            e['titleUk'] = f'{head_uk} · {_translate_days(rest, months)}'
+                elif e.get('titleSource') == 'auto':
+                    head_uk = _translate_place_str(title, local_map, non_town_terms, town_terms)
+                    if head_uk:
+                        matched_auto = True
+                        e['titleUk'] = head_uk
+                elif _is_bare_auto_title(title, non_town_terms):
+                    matched_auto = True
+                # An unmarked title whose whole form is not an automatic album title was typed by a person:
+                # mark it literal on display so client-side month/term replacement never half-translates it.
+                if not matched_auto and e.get('titleSource') != 'auto':
+                    e['titleSource'] = 'person'
+
+        # 3. Event route stops (multi-stop trips).
+        route = e.get('route')
+        if isinstance(route, list) and route:
+            route_uk = [
+                _translate_place_str(stop, local_map, non_town_terms, town_terms) or non_town_terms.get(stop, stop)
+                for stop in route
+            ]
+            if route_uk != route:
+                e['routeUk'] = route_uk
+
+        # 4. Individual photo places (for map pins & labels when a photo carries a town distinct from the event's).
+        seen_p = {}
+        new_photos = None
+        event_head = place.split(', ', 1)[0] if e.get('placeUk') else ''
+        for idx, p in enumerate(photos):
+            pp = p.get('place')
+            if not pp or pp in ('Location on the map', place, event_head) or 'lat' not in p or 'lon' not in p:
+                continue
+            key = (round(float(p['lat']), 2), round(float(p['lon']), 2), pp)
+            if key not in seen_p:
+                pmap = dict(_place_candidates(gaz, key[0], key[1]))
+                seen_p[key] = _translate_place_str(pp, pmap, non_town_terms, town_terms)
+            p_uk = seen_p[key]
+            if p_uk:
+                if new_photos is None:
+                    new_photos = list(photos)
+                new_photos[idx] = {**p, 'placeUk': p_uk}
+        if new_photos is not None:
+            e['photos'] = new_photos
+    return events
