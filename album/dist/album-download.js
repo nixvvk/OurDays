@@ -35,6 +35,7 @@
  }
  async function start(photos,title,button,toast){
   if(!photos.length||button.disabled)return;
+  const hadFocus=typeof document!=='undefined'&&document.activeElement===button;
   button.disabled=true;
   try{
    // The first answer already holds everything, so only "Photos only" asks again.
@@ -48,6 +49,7 @@
    }
   }catch(error){toast(error.message)}
   button.disabled=false;
+  if(hadFocus&&(typeof document==='undefined'||!document.activeElement||document.activeElement===document.body||document.activeElement===button))button.focus?.();
  }
  const api={size,words,start};
  if(typeof module==='object'&&module.exports)module.exports=api;else root.AlbumDownload=api;

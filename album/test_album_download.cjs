@@ -10,12 +10,12 @@ function page(lang,answers,press){
    showModal(){boxes.push(el);setImmediate(()=>{const b=press===undefined?null:el.buttons.find(b=>b.dataset.take===press);if(b)b.onclick();else el.close()})}};
   return el;
  }
- const ctx={console,Intl,document:{documentElement:{lang},querySelector:()=>null,createElement:element,body:{append(){}}},location:{pathname:'/'},JSON,Error,
+ const ctx={console,Intl,document:{documentElement:{lang},querySelector:()=>null,createElement:element,body:{append(){}},activeElement:null},location:{pathname:'/'},JSON,Error,
   fetch:async(path,options)=>{asked.push(JSON.parse(options.body));const a=answers.shift();return {ok:!a.error,json:async()=>a}}};
  ctx.window=ctx;vm.createContext(ctx);
  for(const name of ['locale-data.js','locale.js','album-download.js'])vm.runInContext(fs.readFileSync('dist/'+name,'utf8'),ctx);
- const button={disabled:false};
- return {asked,saved,toasts,boxes,button,D:ctx.AlbumDownload,start:ids=>ctx.AlbumDownload.start(ids,'Seaside',button,t=>toasts.push(t))};
+ const button={disabled:false,focused:0,focus(){this.focused++;ctx.document.activeElement=this}};
+ return {asked,saved,toasts,boxes,button,ctx,D:ctx.AlbumDownload,start:ids=>ctx.AlbumDownload.start(ids,'Seaside',button,t=>toasts.push(t))};
 }
 const mixed={url:'/all',photos:12,bytes:9,videos:2,videoBytes:1.3*1024**3};
 
@@ -53,4 +53,16 @@ test('a refusal is shown in the language of the page',async()=>{
  const p=page('uk',[{error:'Too many photos for one download'}]);await p.start(['a']);
  assert.deepEqual([p.toasts,p.saved,p.button.disabled],[['Забагато фото для одного завантаження'],[],false]);
  const nothing=page('en',[]);await nothing.start([]);assert.equal(nothing.asked.length,0);
+});
+test('focus returns to the Download button after downloading or closing the video choice dialog',async()=>{
+ for(const [answers,press] of [[[{url:'/a',photos:2,videos:0}],undefined],[[{...mixed}],undefined],[[{...mixed}],''],[[{...mixed}],'all']]){
+  const p=page('en',answers,press);
+  p.ctx.document.activeElement=p.button;
+  // Simulate the browser dropping focus to body when the button is disabled.
+  Object.defineProperty(p.button,'disabled',{get(){return this._d||false},set(v){this._d=v;if(v)p.ctx.document.activeElement=p.ctx.document.body}});
+  await p.start(['a','v']);
+  assert.equal(p.button.disabled,false);
+  assert.equal(p.ctx.document.activeElement,p.button);
+  assert.equal(p.button.focused,1);
+ }
 });
