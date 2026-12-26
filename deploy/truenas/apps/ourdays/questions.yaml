@@ -11,7 +11,7 @@ groups:
 portals:
   web_portal:
     protocols:
-      - "$variable-network.https_protocol"
+      - http
     host:
       - "$node_ip"
     ports:

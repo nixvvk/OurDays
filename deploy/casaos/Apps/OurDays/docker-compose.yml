@@ -90,9 +90,9 @@ x-casaos:
   developer: Our Days
   category: Gallery
   icon: https://ourdays.dev/icon.png
-  thumbnail: https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.png
+  thumbnail: https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.jpg
   screenshot_link:
-    - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.png
+    - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.jpg
     - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/tv.png
     - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/admin-overview.png
   tagline:

@@ -32,7 +32,7 @@ run_as_context:
     uid: 568
     user_name: apps
 screenshots:
-  - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.png
+  - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.jpg
   - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/tv.png
   - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/admin-overview.png
 sources:

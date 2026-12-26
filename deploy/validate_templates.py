@@ -122,10 +122,45 @@ def check_truenas(errors: list[str]) -> None:
         errors.append(f"truenas/app.yaml: expected run_as_context uid/gid 568 (TrueNAS apps), got {ctx!r}")
 
     questions = parse_yaml(ROOT / "truenas/apps/ourdays/questions.yaml")
-    q_vars = {q.get("variable") for q in (questions.get("questions") or [])}
+    q_list = questions.get("questions") or []
+    q_vars = {q.get("variable") for q in q_list}
     for req in ("ourdays", "network", "storage", "resources"):
         if req not in q_vars:
             errors.append(f"truenas/questions.yaml: missing question group {req!r}")
+
+    defined_vars: set[str] = set()
+
+    def collect_vars(items: list, prefix: str = "") -> None:
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("variable")
+            if not name:
+                continue
+            full = f"{prefix}.{name}" if prefix else str(name)
+            defined_vars.add(full)
+            attrs = (item.get("schema") or {}).get("attrs")
+            if isinstance(attrs, list):
+                collect_vars(attrs, full)
+
+    collect_vars(q_list)
+
+    def check_portal_refs(node: object, where: str) -> None:
+        if isinstance(node, dict):
+            for k, v in node.items():
+                check_portal_refs(v, f"{where}.{k}")
+        elif isinstance(node, list):
+            for idx, v in enumerate(node):
+                check_portal_refs(v, f"{where}[{idx}]")
+        elif isinstance(node, str) and node.startswith("$variable-"):
+            ref = node[len("$variable-"):]
+            if ref not in defined_vars:
+                errors.append(
+                    f"truenas/questions.yaml: {where} references undefined variable {node!r} "
+                    f"(not found in questions)"
+                )
+
+    check_portal_refs(questions.get("portals") or {}, "portals")
 
     compose = parse_yaml(ROOT / "truenas/apps/ourdays/templates/docker-compose.yaml")
     svc = (compose.get("services") or {}).get("ourdays") or {}

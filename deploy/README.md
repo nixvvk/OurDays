@@ -35,7 +35,7 @@ All three drafts target the same release image and match [Dockerfile](../Dockerf
 Every graphic referenced by these drafts uses the project icon or the invented fictional family from the public site and repository — never real family photos:
 
 - **Icon (256x256 PNG):** `https://ourdays.dev/icon.png` (512x512 PNG also at `https://raw.githubusercontent.com/nixvvk/OurDays/main/tv/icon.png`)
-- **Web album view (PNG):** `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.png`
+- **Web album view (JPEG):** `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.jpg`
 - **Living-room TV view (1280x720 PNG):** `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/tv.png`
 - **Admin overview (PNG):** `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/admin-overview.png`
 

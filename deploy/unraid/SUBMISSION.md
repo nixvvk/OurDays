@@ -24,7 +24,7 @@
 
 - **Template `<Icon>` (256x256 PNG):** `https://ourdays.dev/icon.png` (Unraid CA requires a direct PNG/JPG/WebP image URL, ideally square 256x256–512x512, not SVG).
 - **Forum support thread screenshots (invented family, AI-generated photos):**
-  - Album timeline: `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.png`
+  - Album timeline: `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.jpg`
   - TV slideshow view: `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/tv.png`
   - Admin overview: `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/admin-overview.png`
 

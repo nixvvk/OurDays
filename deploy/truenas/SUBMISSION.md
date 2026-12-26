@@ -28,7 +28,7 @@
 
 - **Icon (256x256 PNG):** `https://ourdays.dev/icon.png` (TrueNAS Apps recommends square PNG or SVG icons hosted on a stable URL; `icon.png` is 256x256 PNG).
 - **Screenshots (invented family, AI-generated photos):**
-  - `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.png` (web album timeline)
+  - `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.jpg` (web album timeline)
   - `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/tv.png` (1280x720 PNG — living-room TV view)
   - `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/admin-overview.png` (Admin Overview)
 

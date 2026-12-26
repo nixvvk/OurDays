@@ -26,7 +26,7 @@
 
 - **Icon (256x256 PNG):** `https://ourdays.dev/icon.png` (or copy into `Apps/OurDays/icon.png` if submitting directly to `CasaOS-AppStore` where local CDN-mirrored assets are preferred).
 - **Thumbnail & screenshots (invented family, AI-generated photos):**
-  - `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.png` (web album timeline)
+  - `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/album.jpg` (web album timeline)
   - `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/tv.png` (1280x720 PNG — living-room TV view)
   - `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/admin-overview.png` (Admin Overview)
 
