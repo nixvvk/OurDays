@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — TV: "1 group"
+
+- The hint under the years says "Trips & people (1 group)" when an album has one group of people, not "1 groups".
+
 ## 2026-12-26 — The newest Python: a clear answer at the first step
 
 - The big button on python.org gives Python 3.15, and an album does not work with it yet, because ONNX Runtime has no package for it. Every start now says so before it installs anything, with the link of the right installer for this computer and the command to run after it.
