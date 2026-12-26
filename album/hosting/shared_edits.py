@@ -93,6 +93,11 @@ def family_file(webroot):
  if not path:raise RuntimeError('Family settings not found: expected '+' or '.join(map(str,places)))
  return json.loads(path.read_text(encoding='utf-8'))
 
+def conflict_message(error):
+ """Only our own conflict text: a FileExistsError from the file system keeps the general sentence."""
+ text=str(error) if error.errno is None and error.filename is None else ''
+ return text or 'The event has just been changed. Refresh the page and try again.'
+
 def public_edit(payload):
  """A stored recipe is internal. Clients need only the two display strings."""
  return {k:v for k,v in payload.items() if k!='titleRecipe'}
@@ -2072,14 +2077,14 @@ class Admin:
  def _save_members(self,wanted,revision=None):
   live,old,prior,birthdays,members=self.validate_members(wanted)
   # A correction or its inverse must still describe the family and tags reviewed.
-  if revision is not None and revision!=self.members()['revision']:raise FileExistsError()
+  if revision is not None and revision!=self.members()['revision']:raise FileExistsError('Family or photo tags changed. Reload and check again.')
   source=live['site']['sourceLanguage']
   if members==live['members'] and prior==birthdays:return {'ok':True,'changed':[],**self.members()}
   new={m['id']:m for m in members};changed=[('added: '+i) for i in new if i not in old]+[('removed: '+i) for i in old if i not in new]+[('changed: '+i) for i in new if i in old and (new[i]!=old[i] or prior.get(i)!=birthdays.get(i))]
   if [m['id'] for m in members]!=[m['id'] for m in live['members']] and not changed:changed=['order']
   with self.store.lock,opened(self.store.db,timeout=10) as db:
    db.execute('BEGIN IMMEDIATE')
-   if prior!=dict(db.execute('SELECT member,born FROM person_birthday')) or self.store.site_settings()['members']!=live['members']:raise FileExistsError()
+   if prior!=dict(db.execute('SELECT member,born FROM person_birthday')) or self.store.site_settings()['members']!=live['members']:raise FileExistsError('Family or photo tags changed. Reload and check again.')
    self.check_links(db,members,live['members'])
    if members!=live['members']:
     db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",(json.dumps(members,ensure_ascii=False),now()))
@@ -4965,7 +4970,7 @@ class Handler(BaseHTTPRequestHandler):
   except RuntimeError as e:self.reply(503,{'error':str(e)},robots)
   except TimeoutError as e:self.reply(429,{'error':str(e)},robots)
   except PermissionError as e:self.reply(403,{'error':str(e)},robots)
-  except FileExistsError:self.reply(409,{'error':'The event has just been changed. Refresh the page and try again.'},robots)
+  except FileExistsError as e:self.reply(409,{'error':conflict_message(e)},robots)
   except LookupError as e:self.reply(404,{'error':str(e)},robots)
   except (ValueError,TypeError) as e:self.reply(400,{'error':str(e)},robots)
   except Exception as e:
@@ -5018,7 +5023,7 @@ class Handler(BaseHTTPRequestHandler):
    match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/publish',path)
    if match:return self.reply(200,uploads.publish(match[1],payload,browser=True))
    return self.reply(404,{'error':'Not found'})
-  except FileExistsError as e:self.reply(409,{'error':str(e) or 'The event has just been changed. Refresh the page and try again.'})
+  except FileExistsError as e:self.reply(409,{'error':conflict_message(e)})
   except LookupError as e:self.reply(404,{'error':str(e)})
   # A refusal by the trip rule names the photos, so the upload page can ask about each of them.
   except (ValueError,TypeError) as e:self.reply(getattr(e,'status',400),{'error':str(e),**getattr(e,'answer',{}),**({'tripDoubt':e.photos} if hasattr(e,'photos') else {})})

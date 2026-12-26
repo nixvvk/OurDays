@@ -300,4 +300,30 @@ class FocusTests(AdminBase):
   self.assertEqual(full_status,200)
   self.assertGreater(len(full_body['points']),1)
 
+ def test_conflict_error_returns_own_message_and_hides_filesystem_paths(self):
+  import errno
+  from unittest.mock import patch
+  from hosting import shared_edits
+  self.login()
+  # Event conflict returns our own message instead of the generic fallback.
+  st,first=self.request('/api/admin/events/event',{'title':'First edit','revision':0})
+  self.assertEqual(st,200,first)
+  st,conflict=self.request('/api/admin/events/event',{'title':'Stale edit','revision':0})
+  self.assertEqual((st,conflict['error']),(409,'Someone else changed this event. Copy your text, close the editor and open it again.'))
+  # Family conflict returns the family conflict message.
+  _,fam=self.request('/api/admin/members')
+  members=[{k:v for k,v in m.items() if k not in ('use','counts','linked')} for m in fam['members']]
+  st,_=self.request('/api/admin/members',{'members':[*members,{'id':'marta','name':{'en':'Marta'},'aliases':[],'group':'family'}],'revision':fam['revision']})
+  self.assertEqual(st,200)
+  st,fam_conflict=self.request('/api/admin/members',{'members':members,'revision':fam['revision']})
+  self.assertEqual((st,fam_conflict['error']),(409,'Family or photo tags changed. Reload and check again.'))
+  # A FileExistsError raised by the OS never leaks raw errno text or a file path.
+  os_err=FileExistsError(errno.EEXIST,'File exists','/private/album/secret.jpg')
+  self.assertEqual(shared_edits.conflict_message(os_err),'The event has just been changed. Refresh the page and try again.')
+  with patch.object(self.server.admin,'save_settings',side_effect=os_err):
+   st,leaked=self.request('/api/admin/settings',{'design':'dark'})
+  self.assertEqual(st,409)
+  self.assertEqual(leaked['error'],'The event has just been changed. Refresh the page and try again.')
+  self.assertNotIn('/private',leaked['error'])
+
 if __name__=='__main__':unittest.main()
