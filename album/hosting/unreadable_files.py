@@ -289,17 +289,8 @@ def readiness(admin, secure, only=None):
             **({'container': True} if bk.get('container') else {}),
             **({'missingVideos': left, 'missingSpace': gone['space']} if left else {}))
         report = bk.get('drill') or {}
-        recent = False
-        if report.get('at'):
-            try:
-                checked_at = datetime.datetime.fromisoformat(report['at'])
-                if checked_at.tzinfo:
-                    age = (datetime.datetime.now(datetime.timezone.utc) - checked_at.astimezone(datetime.timezone.utc)).total_seconds()
-                    recent = -300 <= age <= backup_mod.DRILL_VALID_DAYS * 86400
-            except ValueError:
-                pass
-        passed = bool(last.get('ok')) and not bk.get('stalled') and report.get('state') == 'passed' and (
-            bool(report.get('current')) or recent)
+        passed = bool(last.get('ok')) and not bk.get('stalled') and report.get('state') == 'passed' and bool(
+            report.get('fresh') if 'fresh' in report else report.get('current'))
         add('restoreCheck', 'done' if passed else 'needs', **({'at': report['at']} if report else {}))
     if not uploads:
         for key in ('waiting', 'originals', 'documents', 'privacy', 'faces'):

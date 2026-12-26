@@ -4002,9 +4002,7 @@ function drillSummary(b){
   report.state==='passed'?'Passed':report.state==='failed'?'Failed':'Unverified';
  const details=report.checks.map(key=>labels[key]).filter(Boolean).join(', ');
  const last='Last restore check'+' · '+new Date(report.at).toLocaleString(Locale.locale)+' · '+state+(details?' · '+details:'')+(report.state==='incomplete'?'':'.');
- const age=Date.now()-Date.parse(report.at);
- const recent=report.state==='passed'&&b.last?.ok!==false&&!b.stalled&&Number.isFinite(age)&&age>=-300e3&&age<=90*86400e3;
- return (report.current||recent)?last:pending+' '+last;
+ return (report.current||report.fresh)?last:pending+' '+last;
 }
 function renderBackup(){
  const f=$('#backup-form'),b=backup,last=b.last,at=last?new Date(last.at).toLocaleString(Locale.locale):'';
