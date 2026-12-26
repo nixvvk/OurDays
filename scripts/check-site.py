@@ -36,8 +36,9 @@ NOTES = ("notes.html", "notes-uk.html")
 POLICY = ("privacy.html", "privacy-uk.html")
 TEXTS = NOTES + POLICY
 ALLOWED_HOSTS = {"github.com", "raw.githubusercontent.com", "ourdays.dev",
-                 # The privacy policy links to the policies of the services that setup downloads from.
-                 "docs.github.com", "huggingface.co", "policies.python.org", "www.docker.com"}
+                 # The privacy policy links to the policies of the services that setup downloads from,
+                 # and Get started links directly to supported Python downloads.
+                 "docs.github.com", "huggingface.co", "policies.python.org", "www.python.org", "www.docker.com"}
 # Follow links in the footer: plain links to the project's own accounts, never loaded by the page.
 FOLLOW_HOSTS = {"x.com", "mastodon.social"}
 MAX_IMAGE_BYTES = 200 * 1024
@@ -382,7 +383,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
             continue
         if page_name in HOME:
             setup = raw_html.partition('id="import-apps"')[2].partition('class="downloads"')[0]
-            if not all(word in setup for word in ("Git", "Python 3.12+", label)):
+            if not all(word in setup for word in ("Git", "Python 3.12–3.14", label)):
                 errors.append(f"{page_name}: missing album requirements beside downloads")
             terms = ("Під’єднатися" if uk else "Connect",
                      "Необов’язкові застосунки для імпорту" if uk else "Optional importers")
