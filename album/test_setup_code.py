@@ -125,7 +125,10 @@ class SetupCodeTests(unittest.TestCase):
    def send(path,payload):
     status,body,_=self.post(server,path,payload,Cookie=cookie);self.assertEqual(status,200,body);return body
    start=read('/api/admin/settings');self.assertEqual(start['site']['title'],start['base']['title']);self.assertEqual(start['site']['languages'],['en','uk'])
-   self.assertEqual(self.post(server,'/api/admin/settings',{'title':{'en':'','uk':'Дні біля моря'}},Cookie=cookie)[0],400,'English is required')
+   empty_status,empty_body,_=self.post(server,'/api/admin/settings',{'title':{'en':'','uk':''}},Cookie=cookie)
+   self.assertEqual((empty_status,empty_body.get('error')),(400,'Enter the album name and caption in at least one language'))
+   uk_only=send('/api/admin/settings',{'title':{'en':'','uk':'Дні біля моря'}})
+   self.assertEqual(uk_only['site']['title'],{'en':'Дні біля моря','uk':'Дні біля моря'})
    send('/api/admin/settings',{'title':{'en':'Seaside days','uk':'Дні біля моря'}})
    family=read('/api/admin/members');self.assertEqual(family['members'],[])
    send('/api/admin/members',{'members':[{'id':'lia','name':{'en':'Lia','uk':'Лія'},'aliases':[],'group':'family'},{'id':'rex','name':{'en':'Rex'},'aliases':[],'kind':'pet','group':'pets'}],'revision':family['revision']})

@@ -45,7 +45,10 @@ const Welcome=(()=>{
   $('#welcome-step').textContent=`Step ${STEPS.indexOf(name)+1} of ${STEPS.length}`;
   for(const other of STEPS)form(other).hidden=other!==name;
   $('#welcome-error').textContent='';
-  if(name==='name')$('#welcome-names').innerHTML=site.languages.map(l=>`<label>${esc(languageNames[l]||l)}<input name="${esc(l)}" lang="${esc(l)}" maxlength="60" value="${esc(site.title[l]||'')}"${l===site.sourceLanguage?' required':''}></label>`).join('');
+  if(name==='name'){
+   const langs=[...site.languages].sort((a,b)=>(b===Locale.lang)-(a===Locale.lang));
+   $('#welcome-names').innerHTML=langs.map(l=>`<label>${esc(languageNames[l]||l)}<input name="${esc(l)}" lang="${esc(l)}" maxlength="60" value="${esc(site.title[l]||'')}"${langs.length===1?' required':''}></label>`).join('');
+  }
   if(name==='people'&&!$('#welcome-rows').children.length)addRow('person');
   form(name).querySelector('input')?.focus();
  }

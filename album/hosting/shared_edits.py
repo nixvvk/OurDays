@@ -1874,7 +1874,9 @@ class Admin:
    if not isinstance(value,dict) or set(value)-set(languages) or not all(isinstance(t,str) for t in value.values()):raise ValueError('Invalid setting text')
    value={l:' '.join(t.split()) for l,t in value.items() if t.strip()}
    if any(len(t)>limit or re.search(r'[\x00-\x1f\x7f<>]',t) for t in value.values()):raise ValueError(f'The text is too long (up to {limit} characters) or contains < >')
-   if key!='uploadNote' and not value.get(source):raise ValueError('The name and caption cannot be empty in the album’s main language')
+   if key!='uploadNote':
+    if not value:raise ValueError('Enter the album name and caption in at least one language')
+    if source not in value:value[source]=home_rules.primary_name(value,source)
    if value!=site[key]:self.store.set_setting('site.'+key,value);changed.append(key)
   design=site['design']
   if 'design' in payload:

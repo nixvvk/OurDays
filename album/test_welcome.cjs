@@ -55,8 +55,11 @@ for(const lang of ['en','uk']){
   assert.equal(w.node('#admin-workspace').classes.has('welcoming'),true);
   assert.equal(w.node('#admin-welcome').hidden,false);
   assert.equal(w.node('#welcome-step').textContent,uk?'Крок 1 з 3':'Step 1 of 3');
-  assert.match(w.node('#welcome-names').innerHTML,/name="en"[^>]*value="Our Days" required>/);
-  assert.match(w.node('#welcome-names').innerHTML,/name="uk"[^>]*value="Наші дні">/);
+  const namesHtml=w.node('#welcome-names').innerHTML;
+  assert.match(namesHtml,/name="en"[^>]*value="Our Days">/);
+  assert.match(namesHtml,/name="uk"[^>]*value="Наші дні">/);
+  assert.ok(!/required/.test(namesHtml),'neither language field forces English when both are offered');
+  assert.equal(namesHtml.indexOf('name="uk"')<namesHtml.indexOf('name="en"'),uk,'Ukrainian field comes first on /admin-uk.html');
   w.node('#welcome-name').elements={en:{value:'Seaside days'},uk:{value:'Дні біля моря'}};
   await w.submit('name');
   assert.deepEqual(w.sent.pop(),['/api/admin/settings',{title:{en:'Seaside days',uk:'Дні біля моря'}}]);
