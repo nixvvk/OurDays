@@ -4,7 +4,7 @@
 
 Everyone's photos and videos become one album, sorted into trips and events. Nothing goes to a cloud. Free and open source, in English and Ukrainian.
 
-<img src="docs/tv.png" width="720" alt="Our Days on a TV: events of 2026 with drawn pictures of a made-up family">
+<img src="docs/tv.png" width="720" alt="Our Days on a TV: 2026 events for an invented family, AI-generated photos">
 
 **Try it with a made-up family.** You need Git and Python 3.12 or newer:
 
@@ -31,6 +31,10 @@ Open the address it prints, and add `/tv.html` for the TV view. `Ctrl+C` stops t
 - **Sorts without the internet:** A one-time setup downloads models with pinned checksums into `~/.ourdays-readers`. After that, local workers hold documents, screenshots and private pictures (including still pictures from videos) for you to check, stack near-identical shots, and suggest who is in a photo or video (suggestions are questions, not names). Names are added by themselves only when an administrator has tested that for a person and switches it on, separately for photos and videos.
 - **Made for the sofa:** `/tv.html` works with a TV remote, and there is a [launcher for Samsung TVs](tv/README.md) and a [guide for other TVs](docs/guides/build-a-tv-app.md). The album has Light, Dark and Christmas themes.
 - **Looks after the photos and videos:** Copies for printing and watching carry no location or camera data, and every daily backup (photos, finished videos and database) is checked by `restore_check.py`.
+
+<img src="docs/album.png" width="720" alt="Our Days web album: 2026 timeline for an invented family, AI-generated photos">
+
+<img src="docs/admin-overview.png" width="720" alt="Our Days admin overview for an invented family, AI-generated photos">
 
 ---
 
