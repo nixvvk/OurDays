@@ -641,4 +641,5 @@ footer{flex-wrap:wrap}
 .note-links{font-size:.95rem}
 .notes section+section{border-top:1px solid var(--rule)}
 .rules h2{margin-bottom:.55em}
-#code-signing{scroll-margin-top:6rem}
+#code-signing,#python-installers{scroll-margin-top:6rem}
+#try-demo p+p{margin-top:.7rem}

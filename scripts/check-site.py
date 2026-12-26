@@ -51,6 +51,7 @@ TRACKING_PATTERNS = (
     "umami.", "mixpanel", "segment.com", "fonts.googleapis.com",
     "cdnjs.cloudflare.com", "unpkg.com", "jsdelivr.net",
 )
+PENDING_MAC_SHA256 = "REPLACE_WITH_PREVIEW_6_MAC_ZIP_SHA256"
 
 
 def image_dimensions(path: Path) -> tuple[int, int]:
@@ -239,12 +240,16 @@ def check_search() -> list[str]:
     return errors
 
 
-def check_site(online: bool = False, agent_setup_path: str | None = None) -> list[str]:
+def check_site(
+    online: bool = False,
+    agent_setup_path: str | None = None,
+    allow_pending_checksum: bool = False,
+) -> list[str]:
     errors: list[str] = []
     parsed: dict[str, SiteHTMLParser] = {}
     external_urls: set[str] = set()
     referenced_images: set[Path] = set()
-    release = "v0.1.0-preview.5"
+    release = "v0.1.0-preview.6"
     windows = "v0.1.0-preview.4.4"  # until the next Windows app is in the Microsoft Store
     label = "Preview " + release.split("-preview.")[-1]
 
@@ -421,6 +426,21 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
                 url = f"https://github.com/nixvvk/OurDays/releases/download/{of}/{asset}"
                 if not any(el["attrs"].get("href") == url for el in p.elements):
                     errors.append(f"{page_name}: missing {asset} for {of}")
+            if "&lt;version&gt;" in raw_html or "<version>" in raw_html:
+                errors.append(f"{page_name}: command still contains <version> placeholder")
+            sha_match = re.search(r'id="mac-sha256">([^<]+)</code>', raw_html)
+            if not sha_match:
+                errors.append(f"{page_name}: missing #mac-sha256 checksum element in #install")
+            else:
+                sha_val = sha_match.group(1).strip()
+                if sha_val == PENDING_MAC_SHA256:
+                    if not allow_pending_checksum:
+                        errors.append(
+                            f"{page_name}: Mac ZIP SHA-256 placeholder ({PENDING_MAC_SHA256}) "
+                            "must be replaced before release"
+                        )
+                elif not re.fullmatch(r"[0-9a-fA-F]{64}", sha_val):
+                    errors.append(f"{page_name}: #mac-sha256 must be a 64-character hex SHA-256 (got {sha_val!r})")
 
     # JS checks (local assets, lazy loading, no third-party/tracking)
     for js_name in ("trip.js", "tv-demo.js", "story.js", "assistant.js", "language.js"):
@@ -521,6 +541,12 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
             prompt = parsed[page_name].text_by_id.get("setup-prompt", "")
             if "https://ourdays.dev/llms.txt" not in prompt:
                 errors.append(f"{page_name}: #setup-prompt missing https://ourdays.dev/llms.txt")
+        sha_vals = {
+            page_name: (re.search(r'id="mac-sha256">([^<]+)</code>', (ROOT / page_name).read_text(encoding="utf-8")) or [None, ""])[1].strip()
+            for page_name in HOME
+        }
+        if len(set(sha_vals.values())) > 1:
+            errors.append(f"EN/UK #mac-sha256 mismatch: {sha_vals}")
 
     for name, page in parsed.items():
         for element in page.elements:
@@ -663,9 +689,18 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Verify the Our Days static website (gh-pages).")
     ap.add_argument("--online", action="store_true", help="Also verify external HTTPS links with HTTP HEAD.")
     ap.add_argument("--agent-setup", help="Path to docs/Agent-setup.md from main for alignment checks.")
+    ap.add_argument(
+        "--allow-pending-checksum",
+        action="store_true",
+        help="Allow the pre-release Mac ZIP SHA-256 placeholder (for pre-release verification only).",
+    )
     args = ap.parse_args()
 
-    errors = check_site(online=args.online, agent_setup_path=args.agent_setup)
+    errors = check_site(
+        online=args.online,
+        agent_setup_path=args.agent_setup,
+        allow_pending_checksum=args.allow_pending_checksum,
+    )
     if errors:
         print(f"FAIL ({len(errors)} issue(s)):", file=sys.stderr)
         for err in errors:

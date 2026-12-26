@@ -25,7 +25,7 @@
  "description": "Безкоштовний родинний фотоальбом із відкритим кодом для дому й телевізора.",
  "applicationCategory": "MultimediaApplication",
  "operatingSystem": "macOS, Windows, Linux",
- "softwareVersion": "0.1.0-preview.5",
+ "softwareVersion": "0.1.0-preview.6",
  "isAccessibleForFree": true,
  "offers": {
   "@type": "Offer",
@@ -78,7 +78,7 @@
   <main id="main">
     <section class="intro wrap" aria-labelledby="headline">
       <div>
-        <p class="kicker">Безкоштовно · MIT · Preview 5 <small>Альбом удома на Mac, Windows або Linux</small></p>
+        <p class="kicker">Безкоштовно · MIT · Preview 6 <small>Альбом удома на Mac, Windows або Linux</small></p>
         <h1 id="headline">Два телефони.<br>Двадцять років.<br><em>Один родинний альбом.</em></h1>
         <p class="lead"><strong>Безкоштовний родинний фотоальбом із відкритим кодом для дому й телевізора.</strong> Зберіть докупи фото з телефонів, ноутбуків і старих дисків. Кожен вибирає, чим поділитися. Our Days об’єднує знімки в події та мандрівки для перегляду на телевізорі.</p>
         <div class="actions">
@@ -199,7 +199,7 @@
             </details>
             <details>
               <summary>Цілий диск фото без імен</summary>
-              <p>З Preview 5 на Mac і на комп’ютері з альбомом можна додати фото без імен із папок чи Takeout. Альбом шукає знайомі обличчя. Нерозпізнані фото чекають на приватний перегляд. У Preview 6 під’єднаний Mac також сам знаходить родину на фото без імен і залишає решту на комп’ютері.</p>
+              <p>На Mac і на комп’ютері з альбомом можна додати фото без імен із папок чи Takeout. Альбом шукає знайомі обличчя й тримає нерозпізнані фото на приватному перегляді. Під’єднаний Mac із Фото Apple також сам знаходить родину на фото без імен і залишає решту на комп’ютері.</p>
             </details>
             <details>
               <summary>Те саме фото на новому комп’ютері</summary>
@@ -217,7 +217,7 @@
         </div>
         <div class="learn">
           <h3>Альбом, який вчиться у вашої родини</h3>
-          <p>Підтвердьте кілька знайомих облич разом або виправте ім’я. Ваші відповіді допоможуть із наступними підказками. Коли альбом добре вивчить когось із рідних за вашою медіатекою, він сам підпише їх на нових фото. У Preview 6 сторінка адміністратора відкривається на єдиному <strong>Огляді</strong>, де видно імпорт в очікуванні, цифри альбому, останні завантаження та стан резервної копії. У Фото Apple вже є ім’я собаки? Виберіть улюбленця на Mac без додаткового пошуку тварин.</p>
+          <p>Підтвердьте кілька знайомих облич разом або виправте ім’я. Ваші відповіді допоможуть із наступними підказками. Коли альбом добре вивчить когось із рідних за вашою медіатекою, він сам підпише їх на нових фото. У Фото Apple вже є ім’я собаки? Виберіть улюбленця на Mac без додаткового пошуку тварин.</p>
           <a class="textlink" href="features-uk.html">Усі можливості <span aria-hidden="true">→</span></a>
         </div>
       </div>
@@ -327,17 +327,18 @@
       <div class="wrap halves">
         <div class="setup-step" id="try-demo">
           <h3>1. Спробуйте демо</h3>
-          <p><a href="demo/uk.html">Відкрийте демо у браузері</a> з вигаданою родиною або запустіть тимчасову копію на своєму комп’ютері. Воно не торкається ваших фото й нічого не залишає після зупинки.</p>
+          <p>Показує вигадану родину, не торкається ваших фото й нічого не залишає після зупинки.</p>
+          <p><strong>У браузері:</strong> <a href="demo/uk.html">відкрийте живе демо</a> просто тут.</p>
+          <p><strong>У Docker:</strong> <code>docker run --rm -p 127.0.0.1:8770:8770 ghcr.io/nixvvk/ourdays:v0.1.0-preview.6 demo</code></p>
+          <p><strong>З Python</strong> (потрібні Git і <a href="#python-installers">Python 3.12–3.14</a>; у Windows запустіть <code>py</code>):</p>
           <pre class="demo-cmd"><code>git clone https://github.com/nixvvk/OurDays.git
 cd OurDays
 python3 scripts/try-demo.py --install</code></pre>
-          <p class="preview">У Windows запустіть <code>py scripts/try-demo.py --install</code>. Потрібні Git і Python 3.12, 3.13 або 3.14 (на Python 3.15 працює демо, але власний альбом із ним ще не працює). Інсталятори: <a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg">Mac із чипом Apple</a> (3.14), <a href="https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg">Mac з Intel</a> (3.13), <a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe">Windows</a> (3.14).</p>
-          <p class="preview">У Docker (починаючи з Preview 6): <code>docker run --rm -p 127.0.0.1:8770:8770 ghcr.io/nixvvk/ourdays:&lt;version&gt; demo</code></p>
         </div>
         <div class="setup-step" id="new-album">
           <h3>2. Налаштуйте родинний альбом</h3>
-          <p>Виберіть Mac або комп’ютер з Windows чи Linux із Git, Python 3.12, 3.13 або 3.14 (<a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg">Mac із чипом Apple</a>, <a href="https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg">Mac з Intel</a>, <a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe">Windows</a>; Python 3.15 ще не підтримується) і щонайменше 2 ГБ оперативної пам’яті для локального розпізнавання. Тримайте комп’ютер увімкненим, коли користуєтеся альбомом. Підготуйте окремий диск для резервних копій.</p>
-          <p class="preview">У Preview 6 новий альбом запускається без файлу налаштувань: увійдіть за надрукованим кодом, дайте відповідь на три короткі запитання й відкрийте <strong>Огляд</strong> сторінки адміністратора, щоб стежити за імпортом, підсумками й резервними копіями.</p>
+          <p id="python-installers">Виберіть Mac або комп’ютер з Windows чи Linux із Git, Python 3.12, 3.13 або 3.14 (<a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg">Mac із чипом Apple</a> 3.14, <a href="https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg">Mac з Intel</a> 3.13, <a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe">Windows</a> 3.14; на Python 3.15 працює лише демо) і щонайменше 2 ГБ оперативної пам’яті для локального розпізнавання. Тримайте комп’ютер увімкненим, коли користуєтеся альбомом. Підготуйте окремий диск для резервних копій.</p>
+          <p class="preview">Новий альбом запускається без файлу налаштувань: увійдіть за надрукованим кодом, дайте відповідь на три короткі запитання й відкрийте <strong>Огляд</strong> сторінки адміністратора, щоб стежити за імпортом, підсумками й резервними копіями.</p>
           <div class="assistant" id="assistant">
             <h4>Маєте ШІ-помічника?</h4>
             <p>Скопіюйте запит у чат. Помічник із доступом до термінала може запустити демо без доступу до ваших фото. У звичайному чаті ви отримаєте покрокові вказівки.</p>
@@ -350,8 +351,8 @@ python3 scripts/try-demo.py --install</code></pre>
               <blockquote id="setup-prompt">Допоможи мені налаштувати Our Days удома. Прочитай https://ourdays.dev/llms.txt та інструкцію на GitHub за посиланням. Спочатку перевір, чи вже є альбом. Якщо немає, покажи демонстрацію з вигаданими даними. Став запитання по одному. Паролі, підпис і вибір фото залиш мені. Збережи альбом приватним. Перевір резервну копію, перезапуск, невеликий імпорт за моєю згодою та доступ із ТБ. Скажи, що вдалося перевірити, що не перевірено і що потребує моєї участі.</blockquote>
             </details>
           </div>
-          <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/album/SETUP.md">Налаштувати самостійно ↗</a>
-          <p>Уже користуєтеся Docker? Починаючи з Preview 6, один короткий файл запускає готовий образ — <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/docs/guides/docker.md">запустіть альбом у контейнері</a>.</p>
+          <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.6/album/SETUP.md">Налаштувати самостійно ↗</a>
+          <p>Уже користуєтеся Docker? Один короткий файл запускає готовий образ — <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.6/docs/guides/docker.md">запустіть альбом у контейнері</a>.</p>
           <p class="preview"><a href="#import-apps">Коли альбом уже працює: необов’язкові застосунки для Mac і Windows →</a></p>
         </div>
       </div>
@@ -359,11 +360,11 @@ python3 scripts/try-demo.py --install</code></pre>
         <div class="setup-step setup-step-wide" id="join-album">
           <h3>3. Додайте фото й необов’язкові застосунки</h3>
           <p>Коли родинний альбом уже працює, кожен у домашній мережі Wi-Fi може відкрити його адресу й вибрати <strong>Додати фото</strong> у браузері — без окремого застосунку. Спробуйте кілька знімків за один день із двох пристроїв. Перевірте їх перед надсиланням, адже вони можуть одразу з’явитися в альбомі.</p>
-          <p class="setup-platform" id="import-apps" tabindex="-1">Необов’язкові застосунки для імпорту · Preview 5 (коли альбом уже працює)</p>
+          <p class="setup-platform" id="import-apps" tabindex="-1">Необов’язкові застосунки для імпорту · Preview 6 (коли альбом уже працює)</p>
           <p>Обидва застосунки надсилають фото до вже запущеного альбому з Google Takeout і звичайних папок. На Mac можна також імпортувати з Фото Apple, надсилати відео й фото без імен на приватний перегляд. На комп’ютері з альбомом використовуйте ту саму версію. Застосунок для Windows поки що з Preview 4.4: він надсилає до цього альбому фото, але не відео. Новий з’явиться в Microsoft Store після перевірки. Коли застосунок на Mac повідомить, що його можна закрити, альбом завершить обробку самостійно.</p>
           <p class="preview">Git і Python 3.12–3.14 потрібні лише на комп’ютері з альбомом. Обидва застосунки працюють без них і надсилають фото до вже запущеного альбому.</p>
           <div class="downloads">
-          <a class="download mac" href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.5/OurDays-macOS-arm64.zip">
+          <a class="download mac" href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.6/OurDays-macOS-arm64.zip">
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.1.5c.1 1.3-.5 2.7-1.3 3.7-.85.98-2.2 1.76-3.54 1.65-.18-1.29.49-2.71 1.24-3.57A5.2 5.2 0 0 1 17.1.5ZM20.9 8.3c-.1.06-2.8 1.62-2.77 4.83.03 3.8 3.32 5.03 3.36 5.05a12.1 12.1 0 0 1-1.72 3.49c-1.03 1.42-2.06 2.72-3.7 2.67-1.59-.04-2.19-1-4.02-1-1.84 0-2.5 1-4.02 1.04-1.58.07-2.78-1.42-3.81-2.83-2.09-2.91-3.7-8.3-1.53-12.05A6 6 0 0 1 7.8 6.4c1.6-.03 3.13 1.1 4.08 1.1.94 0 2.74-1.36 4.62-1.16a5.68 5.68 0 0 1 4.4 1.96Z" transform="scale(.97)"/></svg>
             Завантажити для Mac
           </a>
@@ -376,7 +377,7 @@ python3 scripts/try-demo.py --install</code></pre>
         </div>
 
           <p class="preview">Застосунок для Mac підписано й перевірено Apple. Windows попередить, бо її застосунок ще не підписано. <a href="#install">Встановлення й контрольні суми</a></p>
-          <p class="preview"><a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/album/dist/known-limits.txt">Що перевірено та які є обмеження ↗</a></p>
+          <p class="preview"><a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.6/album/dist/known-limits.txt">Що перевірено та які є обмеження ↗</a></p>
           <p class="new-code">На Mac введіть адресу альбому в розділі <strong>Rules</strong>. У Windows після вибору папки натисніть <strong>Під’єднатися</strong>. Перед надсиланням перевірте назву альбому й вибрані фото. <a href="features-uk.html#versions">Порівняти варіанти імпорту →</a></p>
           <p class="setup-sofa">Хочете дивитися на ТБ? Додайте <code>/tv.html</code> до адреси альбому й відкрийте її у браузері телевізора.</p>
         </div>
@@ -426,18 +427,19 @@ python3 scripts/try-demo.py --install</code></pre>
         </details>
         <details>
           <summary>А якщо на моїх фото нікого не позначено?</summary>
-          <p>Укажіть імена вручну в браузері чи під час імпорту папки у Windows. У Preview 5 для Mac і сервера можна надіслати фото без імен на приватний перегляд. Вони можуть потрапити до альбому після підтвердження або надійного збігу, якщо ввімкнено автоматичне розпізнавання.</p>
+          <p>Укажіть імена вручну в браузері чи під час імпорту папки у Windows. На Mac і сервері можна надіслати фото без імен на приватний перегляд. Вони можуть потрапити до альбому після підтвердження або надійного збігу, якщо ввімкнено автоматичне розпізнавання.</p>
           <p>Позначки бувають неповними або помилковими. Перевірте їх, перш ніж покладатися на правило «Виключити». У прикладі вище ми показали вибір обох батьків на одному екрані. У вашій родині кожен вибирає фото на своєму пристрої.</p>
         </details>
         <details id="install">
-          <summary>Як установити застосунок Preview 5?</summary>
-          <p>Завантажте відповідний ZIP-архів вище, <a href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.5/SHA256SUMS.txt">перевірте контрольну суму</a> архіву для Mac і розпакуйте його. На Mac відкрийте Our Days, у Windows — OurDays.exe. Застосунок для Mac підписано сертифікатом Apple Developer ID і перевірено Apple. Застосунок для Windows залишився з Preview 4.4 і не має підпису, тому Windows попередить. Його контрольна сума є на <a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.4.4">сторінці того випуску</a>.</p>
-          <p>Не вимикайте системний захист. Ви також можете <a href="https://github.com/nixvvk/OurDays/tree/v0.1.0-preview.5">зібрати застосунок із вихідного коду</a>. Що вже перевірено і які є обмеження, читайте в <a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.5">описі Preview 5</a>.</p>
+          <summary>Як установити застосунок Preview 6?</summary>
+          <p>Завантажте відповідний ZIP-архів вище, <a href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.6/SHA256SUMS.txt">перевірте контрольну суму</a> архіву для Mac і розпакуйте його. На Mac відкрийте Our Days, у Windows — OurDays.exe. Застосунок для Mac підписано сертифікатом Apple Developer ID і перевірено Apple. Застосунок для Windows залишився з Preview 4.4 і не має підпису, тому Windows попередить. Його контрольна сума є на <a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.4.4">сторінці того випуску</a>.</p>
+          <p>SHA-256 архіву для Mac: <code id="mac-sha256">REPLACE_WITH_PREVIEW_6_MAC_ZIP_SHA256</code></p>
+          <p>Не вимикайте системний захист. Ви також можете <a href="https://github.com/nixvvk/OurDays/tree/v0.1.0-preview.6">зібрати застосунок із вихідного коду</a>. Що вже перевірено і які є обмеження, читайте в <a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.6">описі Preview 6</a>.</p>
         </details>
 
         <details>
           <summary>Політика підпису коду (Code signing policy)</summary>
-          <p id="code-signing">Застосунок для Mac підписано, починаючи з Preview 5. Застосунок для Windows ще не підписано.</p>
+          <p id="code-signing">Застосунок для Mac підписано сертифікатом Apple Developer ID і перевірено Apple. Застосунок для Windows ще не підписано.</p>
           <p><strong>Mac:</strong> застосунок підписує автор проєкту сертифікатом Apple, а Apple його перевіряє. <strong>Windows:</strong> застосунок Preview 4.4 не підписано, тому Windows попереджає про невідомого видавця. Наступний з’явиться в Microsoft Store, його підписує Microsoft. А поки звіряйте контрольну суму SHA-256 на сторінці випуску із завантаженим файлом.</p>
           <p>Застосунки надсилають фото лише на адресу альбому, яку ви ввели, і лише тоді, коли ви самі вирішите їх надіслати. <a href="https://github.com/nixvvk/OurDays/blob/main/docs/code-signing.md">Повна політика (англійською)</a>: хто схвалює випуск, що надсилають застосунки і як їх видалити. Що відбувається з вашими даними, пояснює <a href="privacy-uk.html">політика приватності</a>.</p>
         </details>

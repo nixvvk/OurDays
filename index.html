@@ -25,7 +25,7 @@
  "description": "Free, open-source family photo album for your home and TV.",
  "applicationCategory": "MultimediaApplication",
  "operatingSystem": "macOS, Windows, Linux",
- "softwareVersion": "0.1.0-preview.5",
+ "softwareVersion": "0.1.0-preview.6",
  "isAccessibleForFree": true,
  "offers": {
   "@type": "Offer",
@@ -78,7 +78,7 @@
   <main id="main">
     <section class="intro wrap" aria-labelledby="headline">
       <div>
-        <p class="kicker">Free · MIT · Preview 5 <small>Host at home on Mac, Windows or Linux</small></p>
+        <p class="kicker">Free · MIT · Preview 6 <small>Host at home on Mac, Windows or Linux</small></p>
         <h1 id="headline">Two phones.<br>Twenty years.<br><em>One family album.</em></h1>
         <p class="lead"><strong>A free, open-source family photo album for your home and TV.</strong> Gather photos from phones, laptops and old drives. Each of you chooses what to share. Our Days groups them into events and trips you can watch together on TV.</p>
         <div class="actions">
@@ -199,7 +199,7 @@
             </details>
             <details>
               <summary>A drive full of unlabelled photos</summary>
-              <p>With Preview 5 on Mac and the album computer, bring in folders or Takeout photos without names. The album looks for familiar faces. Unresolved pictures wait for private review. In Preview 6, a connected Mac can also find your family in photos without names and leave the rest behind.</p>
+              <p>On Mac and the album computer, bring in folders or Takeout photos without names. The album looks for familiar faces and holds unresolved pictures for private review. A connected Mac with Apple Photos can also find your family in photos without names and leave the rest behind.</p>
             </details>
             <details>
               <summary>The same photo on a new computer</summary>
@@ -217,7 +217,7 @@
         </div>
         <div class="learn">
           <h3>An album that learns from your family</h3>
-          <p>Confirm several familiar faces together or correct a name. Your answers help the album suggest names next time. Once it knows a family member well from your library, it can name them on new photos by itself. In Preview 6, the admin page opens on one <strong>Overview</strong> showing waiting imports, album numbers, last imports and backup status. Already named the dog in Apple Photos? Select that pet on Mac and skip the extra animal scan.</p>
+          <p>Confirm several familiar faces together or correct a name. Your answers help the album suggest names next time. Once it knows a family member well from your library, it can name them on new photos by itself. Already named the dog in Apple Photos? Select that pet on Mac and skip the extra animal scan.</p>
           <a class="textlink" href="features.html">All features <span aria-hidden="true">→</span></a>
         </div>
       </div>
@@ -327,17 +327,18 @@
       <div class="wrap halves">
         <div class="setup-step" id="try-demo">
           <h3>1. Try the demo</h3>
-          <p><a href="demo/">Open the live demo in your browser</a> with an invented family, or run a temporary copy on your own computer. It never touches your photos and leaves nothing behind when you stop it.</p>
+          <p>Uses an invented family, never touches your photos and leaves nothing behind when you stop it.</p>
+          <p><strong>In your browser:</strong> <a href="demo/">open the live demo</a> right here.</p>
+          <p><strong>With Docker:</strong> <code>docker run --rm -p 127.0.0.1:8770:8770 ghcr.io/nixvvk/ourdays:v0.1.0-preview.6 demo</code></p>
+          <p><strong>With Python</strong> (needs Git and <a href="#python-installers">Python 3.12–3.14</a>; on Windows use <code>py</code>):</p>
           <pre class="demo-cmd"><code>git clone https://github.com/nixvvk/OurDays.git
 cd OurDays
 python3 scripts/try-demo.py --install</code></pre>
-          <p class="preview">On Windows, use <code>py scripts/try-demo.py --install</code>. Needs Git and Python 3.12, 3.13 or 3.14 (Python 3.15 runs the demo, but an album of your own does not work with it yet). Installers: <a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg">Mac with an Apple chip</a> (3.14), <a href="https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg">Mac with Intel</a> (3.13), <a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe">Windows</a> (3.14).</p>
-          <p class="preview">With Docker (from Preview 6): <code>docker run --rm -p 127.0.0.1:8770:8770 ghcr.io/nixvvk/ourdays:&lt;version&gt; demo</code></p>
         </div>
         <div class="setup-step" id="new-album">
           <h3>2. Set up your family album</h3>
-          <p>Use a Mac, Windows PC or Linux computer with Git, Python 3.12, 3.13 or 3.14 (<a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg">Mac with an Apple chip</a>, <a href="https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg">Mac with Intel</a>, <a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe">Windows</a>; Python 3.15 is not supported yet), and at least 2 GB of RAM for local recognition. Keep it on while using the album. Have a separate drive ready for backups.</p>
-          <p class="preview">In Preview 6, a new album starts without a settings file: sign in with the printed setup code, answer three welcome questions, and open the admin <strong>Overview</strong> to follow imports, totals and backups.</p>
+          <p id="python-installers">Use a Mac, Windows PC or Linux computer with Git, Python 3.12, 3.13 or 3.14 (<a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg">Mac with an Apple chip</a> 3.14, <a href="https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg">Mac with Intel</a> 3.13, <a href="https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe">Windows</a> 3.14; Python 3.15 runs the demo only), and at least 2 GB of RAM for local recognition. Keep it on while using the album. Have a separate drive ready for backups.</p>
+          <p class="preview">A new album starts without a settings file: sign in with the printed setup code, answer three welcome questions, and open the admin <strong>Overview</strong> to follow imports, totals and backups.</p>
           <div class="assistant" id="assistant">
             <h4>Have an AI assistant?</h4>
             <p>Paste this into your assistant’s chat. With terminal access it can run the demo without seeing your photos. A chat-only assistant can walk you through it.</p>
@@ -350,8 +351,8 @@ python3 scripts/try-demo.py --install</code></pre>
               <blockquote id="setup-prompt">Help me set up Our Days at home. Read https://ourdays.dev/llms.txt and the linked GitHub setup guide. Check for an existing album first. If I’m new, show me the fictional demo. Ask one question at a time. Leave passwords, signing and photo selection to me. Keep my album private. Verify backup, restart, a small import I approve and TV access. Tell me what you verified, what is untested and what still needs me.</blockquote>
             </details>
           </div>
-          <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/album/SETUP.md">Set it up yourself ↗</a>
-          <p>Already use Docker? From Preview 6, one short file starts the ready image — <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/docs/guides/docker.md">start the album in a container</a>.</p>
+          <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.6/album/SETUP.md">Set it up yourself ↗</a>
+          <p>Already use Docker? One short file starts the ready image — <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.6/docs/guides/docker.md">start the album in a container</a>.</p>
           <p class="preview"><a href="#import-apps">After the album is running: optional Mac and Windows import apps →</a></p>
         </div>
       </div>
@@ -359,11 +360,11 @@ python3 scripts/try-demo.py --install</code></pre>
         <div class="setup-step setup-step-wide" id="join-album">
           <h3>3. Add photos and optional import apps</h3>
           <p>Once your family album is running, anyone on the home Wi-Fi can open its address and choose <strong>Add photos</strong> in the browser — no app required. Try a few photos from the same day on two devices. Check before sending because photos can appear immediately.</p>
-          <p class="setup-platform" id="import-apps" tabindex="-1">Optional importers · Preview 5 (after your album is running)</p>
+          <p class="setup-platform" id="import-apps" tabindex="-1">Optional importers · Preview 6 (after your album is running)</p>
           <p>Both apps send photos to an existing album from Google Takeout and ordinary folders. Mac also reads Apple Photos, sends videos and can send photos without names for private review. Use the same version on the album computer. The Windows app is still the one of Preview 4.4: it sends photos to this album, but no videos. The new one comes through the Microsoft Store after their review. Once the Mac app says you can close it, the album finishes sorting on its own.</p>
           <p class="preview">Only the album computer needs Git and Python 3.12–3.14. Both importers run without them, and need a running album to send to.</p>
           <div class="downloads">
-          <a class="download mac" href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.5/OurDays-macOS-arm64.zip">
+          <a class="download mac" href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.6/OurDays-macOS-arm64.zip">
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.1.5c.1 1.3-.5 2.7-1.3 3.7-.85.98-2.2 1.76-3.54 1.65-.18-1.29.49-2.71 1.24-3.57A5.2 5.2 0 0 1 17.1.5ZM20.9 8.3c-.1.06-2.8 1.62-2.77 4.83.03 3.8 3.32 5.03 3.36 5.05a12.1 12.1 0 0 1-1.72 3.49c-1.03 1.42-2.06 2.72-3.7 2.67-1.59-.04-2.19-1-4.02-1-1.84 0-2.5 1-4.02 1.04-1.58.07-2.78-1.42-3.81-2.83-2.09-2.91-3.7-8.3-1.53-12.05A6 6 0 0 1 7.8 6.4c1.6-.03 3.13 1.1 4.08 1.1.94 0 2.74-1.36 4.62-1.16a5.68 5.68 0 0 1 4.4 1.96Z" transform="scale(.97)"/></svg>
             Download for Mac
           </a>
@@ -376,7 +377,7 @@ python3 scripts/try-demo.py --install</code></pre>
         </div>
 
           <p class="preview">The Mac app is signed and checked by Apple. Windows warns, because its app is not signed yet. <a href="#install">Installation &amp; checksums</a></p>
-          <p class="preview"><a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/album/dist/known-limits.txt">What’s been tested and known limits ↗</a></p>
+          <p class="preview"><a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.6/album/dist/known-limits.txt">What’s been tested and known limits ↗</a></p>
           <p class="new-code">On Mac, enter the album address in <strong>Rules</strong>. On Windows, use <strong>Connect</strong> after choosing a folder. Check the album name and your selection before sending. <a href="features.html#versions">Compare import options →</a></p>
           <p class="setup-sofa">Ready to watch? Open your album address followed by <code>/tv.html</code> in the TV browser.</p>
         </div>
@@ -426,18 +427,19 @@ python3 scripts/try-demo.py --install</code></pre>
         </details>
         <details>
           <summary>What if my pictures don’t have names?</summary>
-          <p>Add names in the browser or in the Windows folder importer. With Preview 5 on Mac and the server, you can send unlabelled photos for private review. They can enter the album after confirmation or a verified match if automatic matching is enabled.</p>
+          <p>Add names in the browser or in the Windows folder importer. On Mac and the album computer, you can send unlabelled photos for private review. They can enter the album after confirmation or a verified match if automatic matching is enabled.</p>
           <p>Labels can be wrong or missing. Check them before relying on “Keep out”. The sample above illustrates both parents’ choices together. With your own photos, each person works on their own device.</p>
         </details>
         <details id="install">
-          <summary>How do I install a Preview 5 app?</summary>
-          <p>Choose your ZIP above, <a href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.5/SHA256SUMS.txt">verify the checksum</a> of the Mac ZIP and extract it. Open Our Days on Mac or OurDays.exe on Windows. The Mac app is signed with an Apple Developer ID and checked by Apple. The Windows app is the one of Preview 4.4 and is not signed, so Windows warns. Its checksum is on the <a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.4.4">page of that release</a>.</p>
-          <p>Keep system protections enabled. You can also <a href="https://github.com/nixvvk/OurDays/tree/v0.1.0-preview.5">build from source</a>. See the <a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.5">preview notes</a> for test coverage and limitations.</p>
+          <summary>How do I install a Preview 6 app?</summary>
+          <p>Choose your ZIP above, <a href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.6/SHA256SUMS.txt">verify the checksum</a> of the Mac ZIP and extract it. Open Our Days on Mac or OurDays.exe on Windows. The Mac app is signed with an Apple Developer ID and checked by Apple. The Windows app is the one of Preview 4.4 and is not signed, so Windows warns. Its checksum is on the <a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.4.4">page of that release</a>.</p>
+          <p>Mac ZIP SHA-256: <code id="mac-sha256">REPLACE_WITH_PREVIEW_6_MAC_ZIP_SHA256</code></p>
+          <p>Keep system protections enabled. You can also <a href="https://github.com/nixvvk/OurDays/tree/v0.1.0-preview.6">build from source</a>. See the <a href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.6">preview notes</a> for test coverage and limitations.</p>
         </details>
 
         <details>
           <summary>Code signing policy</summary>
-          <p id="code-signing">The Mac app is signed from Preview 5 on. The Windows app is not signed yet.</p>
+          <p id="code-signing">The Mac app is signed with an Apple Developer ID and checked by Apple. The Windows app is not signed yet.</p>
           <p><strong>Mac:</strong> the maintainer signs the app with an Apple certificate, and Apple checks it. <strong>Windows:</strong> the app of Preview 4.4 is not signed, so Windows warns about an unknown publisher. The next one comes through the Microsoft Store, which signs it. Until then, compare the SHA-256 checksum on the release page with your download.</p>
           <p>The apps send photos only to the album address you enter, and only when you choose to send. <a href="https://github.com/nixvvk/OurDays/blob/main/docs/code-signing.md">Read the full policy</a>: who approves a release, what the apps send and how to remove them. Our <a href="privacy.html">privacy policy</a> says what happens to your data.</p>
         </details>
