@@ -403,6 +403,8 @@ def run_ffmpeg(cmd, seconds, job, tick):
     with open(log, 'ab') as err:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err, stdin=subprocess.DEVNULL, creationflags=flags)
         job['proc'] = proc
+        if job['stop'].is_set():
+            proc.kill()
         try:
             with proc.stdout:
                 for line in proc.stdout:
@@ -681,6 +683,12 @@ class Renderer:
                     pass
             if thread:
                 thread.join(wait)
+
+    def close(self, wait=3):
+        """Stop any video being made when the album stops, without holding shutdown for long."""
+        job = self.job
+        if job:
+            self._halt(job['id'], wait=wait)
 
     def stop(self, ident, body):
         self._checked(ident, body, {'revision'})

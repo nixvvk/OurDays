@@ -208,6 +208,48 @@ class AlbumTests(VideoAlbum):
             made = highlight_video.plan(self.admin, highlights._row(db, h['id']), '1080p')
         self.assertEqual([round(n, 3) for n in (page, made['seconds'], h['summary']['seconds'])], [show['seconds']] * 3)
 
+    def test_closing_the_album_stops_an_active_video_render_promptly(self):
+        """Renderer.close() kills the active child process and returns within its short time limit."""
+        import sys, threading, time
+        started = threading.Event()
+        child = []
+        def slow_run(_cmd, _seconds, job, _tick):
+            proc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+            child.append(proc)
+            job['proc'] = proc
+            started.set()
+            try:
+                proc.wait()
+            finally:
+                job['proc'] = None
+            if job['stop'].is_set():
+                raise highlight_video.Stopped
+        self.put(self.stills)
+        h = self.change(self.make(minutes=1, yearCards=False, zoom=False), '/approve')
+        r = self.admin.highlight_video = highlight_video.Renderer(self.admin, run=slow_run, ffmpeg='ffmpeg')
+        st, _ = self.request(f"{self.api}/{h['id']}/render", {'revision': h['revision'], 'quality': '1080p'})
+        self.assertEqual(st, 200)
+        self.assertTrue(started.wait(10), 'render child did not start')
+        t0 = time.monotonic()
+        r.close(wait=2)
+        elapsed = time.monotonic() - t0
+        self.assertLess(elapsed, 2.0)
+        self.assertIsNotNone(child[0].poll(), 'active render subprocess must be terminated on close')
+        self.assertIsNone(r.job)
+        # Even if a worker ignores stop, close(wait=...) bounds shutdown time.
+        stuck = threading.Event()
+        r.job = {'id': 'stuck', 'stop': threading.Event(), 'proc': None}
+        r.thread = threading.Thread(target=stuck.wait, args=(5,), daemon=True)
+        r.thread.start()
+        try:
+            t1 = time.monotonic()
+            r.close(wait=0.15)
+            self.assertLess(time.monotonic() - t1, 1.0)
+        finally:
+            stuck.set()
+            r.thread.join(2)
+            r.job = None
+
 
 if __name__ == '__main__':
     unittest.main()

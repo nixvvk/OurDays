@@ -455,7 +455,10 @@ def main():
             print(line, flush=True)
         try: server.serve_forever()
         except KeyboardInterrupt: print()
-        finally: server.server_close(); server.uploads.close()
+        finally:
+            video = getattr(getattr(server, 'admin', None), 'highlight_video', None)
+            if video: video.close()
+            server.server_close(); server.uploads.close()
     finally:
         if not a.folder: shutil.rmtree(folder, ignore_errors=True)
 

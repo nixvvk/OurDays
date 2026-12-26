@@ -474,6 +474,8 @@ def main():
         serve(server)
     finally:
         server.backup.stop.set()
+        video = getattr(server.admin, 'highlight_video', None)
+        if video: video.close()
         server.server_close()
         server.uploads.close()
 
