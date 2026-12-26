@@ -2664,8 +2664,10 @@ class UploadStore:
    for field in ('renditions','duplicateBatch','held','suggestedNames','ownStep','sentBack','duplicateOf','removedAs'):f.pop(field,None)
    if 'similar' in f:f['similar']=[]
    if state['published'] or f.get('petFound') or f['status'] in ('dismissed','removed','deleted','duplicate'):
+    waiting_other=bool(f.get('waitingBatch')) and f['status']=='duplicate' and 'import' not in state and not state['published']
     for field in list(f):
      if field not in ('id','upload','status','reason') and not (field=='members' and 'import' in state):f.pop(field)
+    if waiting_other:f['waitingBatch']=True
    else:
     for size in ('src','preview','thumb'):
      if f.get(size):f[size]+='?batch='+ident

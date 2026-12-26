@@ -901,6 +901,10 @@ class UploadTests(unittest.TestCase):
   b=self.batch();i=self.add(b);b2=self.batch();j=self.add(b2)
   dup=self.store.batch(b2)['files'][0]
   self.assertEqual(dup['status'],'duplicate');self.assertEqual(dup.get('waitingBatch'),b);self.assertIn('Continue an upload',dup['reason'])
+  # The upload page reads sender_view without sign-in: keep a boolean waiting flag without leaking the other batch id.
+  view=self.store.sender_view(b2)
+  self.assertIs(view['files'][0].get('waitingBatch'),True)
+  self.assertNotIn(b,json.dumps(view))
   im=Image.open(io.BytesIO(photo(1)));out=io.BytesIO();im.save(out,'JPEG',quality=60);b3=self.batch();k=self.add(b3,out.getvalue());self.assertEqual(self.store.batch(b3)['files'][0]['status'],'similar')
   with self.assertRaises(ValueError):self.store.publish(b3,{'photos':[self.selection(k)]})
   # Once batch 1 is published, a later duplicate is an ordinary duplicate, not an unfinished upload.
@@ -908,6 +912,7 @@ class UploadTests(unittest.TestCase):
   b4=self.batch();self.add(b4)
   after=self.store.batch(b4)['files'][0]
   self.assertEqual(after['status'],'duplicate');self.assertNotIn('waitingBatch',after);self.assertEqual(after['reason'],'This file has already been uploaded')
+  self.assertNotIn('waitingBatch',self.store.sender_view(b4)['files'][0])
  def test_document_signals_require_independent_fields_or_readable_lines(self):
   self.assertFalse(document_signals('TAX INVOICE')['suspected'])
   self.assertFalse(document_signals('snowboarding overflight')['suspected'])
