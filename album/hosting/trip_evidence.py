@@ -31,8 +31,9 @@ def capture(image):
 def metadata(db):
     return {'upload-'+key:(camera,error) for key,camera,error in db.execute("""
         SELECT id,json_extract(payload,'$.cameraKey'),json_extract(payload,'$.gpsErrorM')
-          FROM upload_files WHERE (payload LIKE '%"cameraKey"%' OR payload LIKE '%"gpsErrorM"%')
-          AND status IN ('published','ready','similar','document')""")}
+          FROM upload_files
+         WHERE status IN ('published','ready','similar','document')
+           AND (json_extract(payload,'$.cameraKey') IS NOT NULL OR json_extract(payload,'$.gpsErrorM') IS NOT NULL)""")}
 
 
 def moment(p):

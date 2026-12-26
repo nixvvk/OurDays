@@ -2668,11 +2668,9 @@ class Admin:
  # --- the inbox: what waits for an administrator ----------------------------------------------------------------
  def album_index(self):
   """{photo id: (event, photo, hidden)} for the photos of events that are in the album."""
-  hidden=self.hidden_ids();index={}
-  for e in self.store.events():
-   if e.get('deleted'):continue
-   for p in e['photos']:index.setdefault(p['id'],(e,p,p['id'] in hidden))
-  return index
+  try:from . import inbox_fast
+  except ImportError:import inbox_fast
+  return inbox_fast.album_index(self)
  # --- favourites: a heart on a photo, one list for the whole family ------------------------------------------
  def focus_points(self,db):
   """{photo id: [x, y]}: where crops should stay, read again only when the table changed."""
@@ -2805,41 +2803,9 @@ class Admin:
   """The import retained only three neighbours, which can disappear.
   Recheck unresolved look-alikes against visible, fingerprinted photos.
   The result is a comparison only. Never promote it to a bulk action."""
-  missing=[i['id'] for i in rows if i['status']=='similar' and (i['twin'] not in index or index[i['twin']][2])]
-  if not missing:return {},0
-  key=(self.held_key(),tuple(missing))
-  cache=getattr(self,'match_cache',None)
-  if cache and cache[0]==key:return cache[1]
-  try:from .uploads import similarity
-  except ImportError:from uploads import similarity
-  # The import allows eight differing hash bits. With nine disjoint
-  # pieces at least one must match exactly. Only compare those pairs.
-  def bands(bits):
-   for j in range(9):yield (j,(bits>>(7*j))&(255 if j==8 else 127))
-  seen=set();matches={};queries={};buckets={}
-  with contextlib.closing(self.store.uploads.connect()) as db:
-   for ident in missing:
-    row=db.execute("SELECT json_extract(payload,'$.fingerprint') FROM upload_files WHERE id=? AND status='similar'",(ident,)).fetchone()
-    if not row or not row[0]:continue
-    fp=json.loads(row[0]);bits=int(fp['hash'],16)
-    queries[ident]=(bits,fp)
-    for part in bands(bits):buckets.setdefault(part,[]).append(ident)
-   rows=db.execute("""SELECT id,json_extract(payload,'$.hash'),payload FROM photo_fingerprints
-    UNION ALL SELECT 'upload-'||id,json_extract(payload,'$.fingerprint.hash'),json_extract(payload,'$.fingerprint')
-    FROM upload_files WHERE status='published'""")
-   for other,h,body in rows:
-    if not h or other not in index or index[other][2]:continue
-    seen.add(other)
-    bits=int(h,16);candidate=None
-    for ident in {i for part in bands(bits) for i in buckets.get(part,())}:
-     code,q=queries[ident]
-     if (bits^code).bit_count()>8:continue
-     if candidate is None:candidate=json.loads(body)
-     score=similarity(q,candidate)
-     if score is not None and (ident not in matches or score<matches[ident][0]):matches[ident]=(score,other)
-  result=({k:p for k,(_,p) in matches.items()},len(seen))
-  self.match_cache=key,result
-  return result
+  try:from . import inbox_fast
+  except ImportError:import inbox_fast
+  return inbox_fast.current_matches(self,rows,index)
 
  def import_history(self,limit=None,offset=0):
   uploads=getattr(self.store,'uploads',None)
@@ -3147,7 +3113,7 @@ class Admin:
     e,p,_=index[i['twin']];card['twin']={'photo':p['id'],'thumb':p.get('thumb') or p['src'],'full':p.get('preview') or p['src'],'date':p.get('date',''),'event':e['id'],'eventTitle':edits.get(e['id'],{}).get('title') or e.get('title','')}
    cards.append(card)
   with contextlib.closing(self.store.uploads.connect()) as con:
-   row=con.execute("SELECT json_extract(payload,'$.held.batch') AS step,count(*),sum(status='published'),max(json_extract(payload,'$.held.manual')) FROM upload_files WHERE status IN ('dismissed','removed','published') AND json_extract(payload,'$.held.batch') IS NOT NULL GROUP BY step ORDER BY step DESC LIMIT 1").fetchone()
+   row=con.execute("SELECT json_extract(payload,'$.held.batch') AS step,count(*),sum(status='published'),max(json_extract(payload,'$.held.manual')) FROM upload_files WHERE json_extract(payload,'$.held.batch') IS NOT NULL AND +status IN ('dismissed','removed','published') GROUP BY step ORDER BY step DESC LIMIT 1").fetchone()
   last=None
   if row:
    b=row[0];last={'batch':b,'at':f'{b[5:9]}-{b[9:11]}-{b[11:13]}T{b[14:16]}:{b[16:18]}:{b[18:20]}+00:00','photos':row[1],'added':row[2]}
@@ -4800,7 +4766,12 @@ class Handler(BaseHTTPRequestHandler):
       return self.reply(200,training.filter_holds.page(admin,db,parse_qs(urlsplit(self.path).query)),robots)
      status,result=training.request(admin,db,route,method=='POST',payload)
     return self.reply(status,result,robots)
-   if method=='GET' and path=='/api/admin/inbox':return self.reply(200,admin.inbox(),robots)
+   if method=='GET' and path=='/api/admin/inbox':
+    if parse_qs(urlsplit(self.path).query).get('part')==['new']:
+     try:from . import inbox_fast
+     except ImportError:import inbox_fast
+     return self.reply(200,inbox_fast.inbox_new(admin),robots)
+    return self.reply(200,admin.inbox(),robots)
    if (method=='GET' and path=='/api/admin/dates') or (method=='POST' and path in ('/api/admin/dates/preview','/api/admin/dates/apply','/api/admin/dates/undo')):
     try:from . import date_edits
     except ImportError:import date_edits

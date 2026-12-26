@@ -905,7 +905,7 @@ Reverse actions that still belong to this completed or superseded run and whose 
 ### Held uploads (inbox)
 
 #### GET /api/admin/inbox
-Response `{"review", "held": {"copy", "frame", "unsure", "video"?}, "total", "training"?, "backupFailed"?, "people"?, "peopleReady"?, "peopleChecks"?, "videoFaces"?, "tripQuestions"?, "tripQuestionsUnavailable"?}`. Visible trip questions, including deferred ones, count towards `total`. `videoFaces` is the number of faces in videos that wait for a name. Naming them is optional, so they do not count towards `total`. The service omits empty counts and reports `tripQuestionsUnavailable` if it could not refresh the list.
+Response `{"review", "held": {"copy", "frame", "unsure", "video"?}, "total", "training"?, "backupFailed"?, "people"?, "peopleReady"?, "peopleChecks"?, "videoFaces"?, "tripQuestions"?, "tripQuestionsUnavailable"?}`. Visible trip questions, including deferred ones, count towards `total`. `videoFaces` is the number of faces in videos that wait for a name. Naming them is optional, so they do not count towards `total`. The service omits empty counts and reports `tripQuestionsUnavailable` if it could not refresh the list. Optional query `part=new` returns only `{"review", "held", "total"}` for the New photos badge without refreshing trip, face, or training counters.
 
 #### GET /api/admin/optional-tools
 Response `{"people": "off" | "indexed" | "empty" | "unavailable", "screening": "off" | "configured" | "incomplete"}`. It reads configuration only.

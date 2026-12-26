@@ -24,7 +24,7 @@ const AdminOverview=(()=>{
 
  async function refreshNewBadge(){
   try{
-   const raw=await api('/api/admin/inbox');
+   const raw=await api('/api/admin/inbox?part=new');
    if([raw?.review,raw?.held?.copy,raw?.held?.frame,raw?.held?.unsure].every(Number.isInteger))setNewBadge(raw);
   }catch{}
  }

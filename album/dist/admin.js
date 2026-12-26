@@ -2121,8 +2121,10 @@ async function loadHeld(){
  renderHeld();
  renderHeldDrafts();
  if(held.unsure?.length)updateHeld();
- await OwnAdds.load().catch(err=>toast(err.message));
- await HeldVideos.load().catch(err=>toast(err.message));
+ await Promise.all([
+  OwnAdds.load().catch(err=>toast(err.message)),
+  HeldVideos.load().catch(err=>toast(err.message)),
+ ]);
  if(version===navigation)window.AdminOverview?.refreshNewBadge?.();
 }
 async function heldRun(fn){

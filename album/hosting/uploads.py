@@ -644,9 +644,10 @@ def capture_date(value):
  except ValueError:return ''
 
 def distance(a,b):
- if not all(k in p for p in (a,b) for k in ('lat','lon')):return None
- x,y=map(math.radians,(a['lat'],b['lat']));dl=math.radians(b['lon']-a['lon'])
- return 6371*2*math.asin(min(1,math.sqrt(math.sin((y-x)/2)**2+math.cos(x)*math.cos(y)*math.sin(dl/2)**2)))
+ if 'lat' not in a or 'lon' not in a or 'lat' not in b or 'lon' not in b:return None
+ x=math.radians(a['lat']);y=math.radians(b['lat']);dl=math.radians(b['lon']-a['lon'])
+ s1=math.sin((y-x)*0.5);s2=math.sin(dl*0.5)
+ return 12742*math.asin(min(1,math.sqrt(s1*s1+math.cos(x)*math.cos(y)*s2*s2)))
 
 def clean_homes(homes):
  """Check the homes of a family settings file and return them in the form the trip rule uses."""
@@ -667,10 +668,13 @@ def clean_homes(homes):
 # With coordinates, the place decides: farther than `away_km` from the home of that day is "away". Without
 # coordinates, a name alone never places the photo on a trip.
 def located(photo):
- return (all(type(photo.get(k)) in (int,float) and abs(photo[k])<=limit for k,limit in (('lat',90),('lon',180)))
-         and (photo['lat']!=0 or photo['lon']!=0))
+ lat=photo.get('lat');lon=photo.get('lon')
+ return (type(lat) in (int,float) and type(lon) in (int,float) and -90<=lat<=90 and -180<=lon<=180 and (lat!=0 or lon!=0))
 def home_on(day,homes):
- return next((h for h in homes if h['from']<=str(day)[:10]<=h['until']),None)
+ d=str(day)[:10]
+ for h in homes:
+  if h['from']<=d<=h['until']:return h
+ return None
 def whereabouts(photo,homes,away_km):
  """'away' or 'home' for a photo with coordinates; '' when it has none or no home is known for its day."""
  home=home_on(photo.get('date',''),homes)
@@ -1049,8 +1053,9 @@ class UploadStore:
     CREATE INDEX IF NOT EXISTS idx_upload_files_sha ON upload_files(sha);
     CREATE INDEX IF NOT EXISTS idx_removed_photos_sha ON removed_photos(sha);
    ''')
-   try:from . import processing
-   except ImportError:import processing
+   try:from . import inbox_fast,processing
+   except ImportError:import inbox_fast,processing
+   inbox_fast.ensure_indexes(con)
    self.dispatch.initialize(con)
    videos.create_table(con)
    processing.observe(con)
@@ -2377,34 +2382,9 @@ class UploadStore:
     return [dict(id=i,batch=b,status=status,date=date or '',group='unsure',twin='',score=None,
                  private=verdict!='clear',unavailable=verdict not in ('hold','clear'),petFound=bool(pet),needPeople=need or 0,
                  **({'guess':guess} if guess and not date else {})) for i,b,status,date,verdict,pet,need,guess in rows]
-  def moment(value):
-   try:return dt.datetime.fromisoformat(str(value)[:19])
-   except ValueError:return None
-  out=[];prints={}
-  with closing(self.connect()) as con:
-   def print_of(key):
-    if key not in prints:
-     r=con.execute("SELECT json_extract(payload,'$.fingerprint') FROM upload_files WHERE id=? AND status='published'",(key[7:],)).fetchone() if key.startswith('upload-') else con.execute('SELECT payload FROM photo_fingerprints WHERE id=?',(key,)).fetchone()
-     prints[key]=json.loads(r[0]) if r and r[0] else None
-    return prints[key]
-   rows=con.execute("SELECT id,batch,status,json_extract(payload,'$.fingerprint'),json_extract(payload,'$.similar'),json_extract(payload,'$.date'),json_extract(payload,'$.petFound'),json_extract(payload,'$.awaitPeople'),json_extract(payload,'$.guess') FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid").fetchall()
-   for ident,batch,status,fp,similar,date,pet,awaiting,guess in rows:
-    if pet or awaiting or (guess and not date):
-     out.append(dict(id=ident,batch=batch,status=status,date=date or '',group='unsure',twin='',score=None,petFound=bool(pet),**({'guess':guess} if guess and not date else {})))
-     continue
-    fp=json.loads(fp) if fp else None;taken=moment(date);near=[]
-    for c in json.loads(similar) if fp and similar else []:
-     key='upload-'+c['id'] if 'batch' in c else c['id']
-     if key not in album or not print_of(key):continue
-     score=similarity(fp,prints[key])
-     if score is None:continue
-     other=moment(album[key][1].get('date'));near.append((score,abs((taken-other).total_seconds()) if taken and other else None,key,album[key][2]))
-    near.sort(key=lambda n:n[0])
-    copy=next((n for n in near if n[0]<COPY_SCORE),None)
-    frame=next((n for n in near if not n[3] and n[1] is not None and n[1]<=FRAME_SECONDS),None)
-    twin=copy or frame or next((n for n in near if not n[3]),None)
-    out.append({'id':ident,'batch':batch,'status':status,'date':date or '','group':'copy' if copy else 'frame' if frame else 'unsure','twin':twin[2] if twin else '','score':round(twin[0],2) if twin else None})
-  return out
+  try:from . import inbox_fast
+  except ImportError:import inbox_fast
+  with closing(self.connect()) as con:return inbox_fast.held_unsorted(con,album)
  def held_dismiss(self,ids,batch,strict=False):
   """Set held uploads aside: not wanted in the album. Their files stay, and held_return(batch) puts them back on the list."""
   mark=json.dumps({'batch':batch});done=0
