@@ -65,9 +65,10 @@ def together(one, two):
 
 def chosen(kept, body):
     """For whom all photos of the kept range were chosen. An import of the last days only cannot add a person to the years
-    before it."""
+    before it, and an import of old years only cannot add one to the years after it."""
     range_ = kept['photos']
-    if kept['members'] is None or range_ is None or body['start'] is None or (range_['from'] is not None and body['start'] <= range_['from']):
+    if kept['members'] is None or range_ is None or body['reach'] >= range_['to'] and (
+            body['start'] is None or range_['from'] is not None and body['start'] <= range_['from']):
         return body['members'], body['minimum']
     return [m for m in kept['members'] if m in body['members']], max(kept['minimum'], body['minimum'])
 
