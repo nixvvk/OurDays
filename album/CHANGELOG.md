@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — The roadmap shows what is finished
+
+- The [roadmap](../docs/roadmap.md) and the milestones on GitHub say what is done, what is being worked on now and what comes later. Easy start and Preview 5 are closed. What was left of them is a small task of its own.
+- "First families" has two steps: 10 families, then 30. Phone apps, more TVs and a hosted album wait for them.
+
 ## 2026-12-25 — An easier first start
 
 - The README recommends one way to start for each kind of computer. Warnings that matter only later stand where they matter.
