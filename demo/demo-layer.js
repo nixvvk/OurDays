@@ -164,10 +164,10 @@
    const r = await nativeFetch(rel('api/settings.json'));
    if (!r.ok) return r;
    const data = await r.json();
-   const savedDesign = store && store.getItem(THEME_KEY);
-   if (savedDesign && data.site) {
-    data.site.design = savedDesign;
-    data.site.festive = savedDesign === 'christmas';
+   const design = effectiveDesign();
+   if (data.site) {
+    data.site.design = design;
+    data.site.festive = design === 'christmas';
    }
    return jsonResponse(data);
   }
@@ -213,9 +213,39 @@
   return nativeFetch(input, init);
  };
 
- function applyTheme(design) {
+ function seasonalDesign(now) {
+  const d = now instanceof Date ? now : new Date();
+  const m = d.getMonth() + 1;
+  const day = d.getDate();
+  return (m === 12 && day >= 15) || (m === 1 && day <= 10) ? 'christmas' : 'light';
+ }
+
+ function effectiveDesign(now) {
+  const saved = store && store.getItem(THEME_KEY);
+  if (saved && ['light', 'dark', 'christmas'].includes(saved)) return saved;
+  return seasonalDesign(now);
+ }
+
+ root.__demoSeasonalDesign = seasonalDesign;
+ root.__demoEffectiveDesign = effectiveDesign;
+
+ function setDocumentDesign(design) {
+  const html = document.documentElement;
+  if (!html || !html.dataset) return;
+  html.dataset.design = design;
+  if (design === 'christmas') html.dataset.festive = 'christmas';
+  else delete html.dataset.festive;
+ }
+
+ // Apply visitor-date seasonal theme (or saved visitor choice) before first paint.
+ setDocumentDesign(effectiveDesign());
+
+ function applyTheme(design, persist = true) {
   if (!['light', 'dark', 'christmas'].includes(design)) return;
-  try { if (store) store.setItem(THEME_KEY, design); } catch {}
+  if (persist) {
+   try { if (store) store.setItem(THEME_KEY, design); } catch {}
+  }
+  setDocumentDesign(design);
   if (root.AlbumSettings && root.AlbumSettings.site) {
    root.AlbumSettings.site.design = design;
    root.AlbumSettings.site.festive = design === 'christmas';
@@ -234,8 +264,7 @@
   const langParam = new URLSearchParams(location.search).get('lang');
   const uk = document.documentElement.lang === 'uk' || (isTv && langParam === 'uk');
 
-  const savedTheme = store && store.getItem(THEME_KEY);
-  if (savedTheme && ['light', 'dark', 'christmas'].includes(savedTheme)) applyTheme(savedTheme);
+  applyTheme(effectiveDesign(), false);
 
   const langSelect = document.getElementById('language');
   if (langSelect && !isAdmin) {
