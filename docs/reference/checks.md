@@ -31,6 +31,33 @@ Rules that go with it:
 
 To repeat the Linux documentation checks locally, use a checkout with full Git history. From the repository root run `python3 -B scripts/check-docs.py` and `python3 -B scripts/test_check_docs.py`. Then run `python3 -B -m unittest test_restore_guide` in `album/`. The suites of other areas (Mac importer, Windows importer, journey, installation, home service) run in GitHub on a pull request that changes their files; run them locally when you change those files.
 
+## All suites in one place
+
+```sh
+# 1. Album service & reader unit tests (from album/, with hosting/requirements.txt installed)
+cd album
+PYTHONDONTWRITEBYTECODE=1 PYTHONWARNDEFAULTENCODING=1 PYTHONWARNINGS=error::EncodingWarning \
+  python3 -B ../scripts/run-tests.py
+python3 -B -m unittest test_restore_guide
+
+# 2. Frontend, localization, TV & theme checks (from album/, Node 18+)
+node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_tv.cjs
+
+# 3. macOS importer checks & local app bundle (from repo root, macOS 14+ with Command Line Tools)
+cd ..
+swift run ImportChecks
+bash scripts/build-app.sh
+
+# 4. Windows importer engine checks (from repo root, .NET 10 SDK; set TMPDIR=/private/tmp on macOS)
+TMPDIR=/private/tmp dotnet run --project windows/Checks
+
+# 5. Documentation & reference coverage check (from repo root, full git clone)
+python3 -B scripts/check-docs.py
+python3 -B scripts/test_check_docs.py
+```
+
+[`Fixtures/Import-Cases.json`](../../Fixtures/Import-Cases.json) and [`Fixtures/Series-Cases.json`](../../Fixtures/Series-Cases.json) hold the cases that the Mac app, the Windows app and the album share.
+
 ## Workflows
 
 All thirteen workflows default to read-only permissions (`contents: read`); only the gated `publish` job in `docker-image.yml` receives `packages: write`. Code workflows exclude Markdown-only edits (`!**/*.md`), while `docs.yml` runs specifically when Markdown files or the documentation checker change. The table shows when each runs.
