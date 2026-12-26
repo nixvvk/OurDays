@@ -2,12 +2,16 @@
 
     python container.py [options of home_album.py]    fetch the readers when they are missing, then start the album
     python container.py --health                      exit code 0 when the album answers (the image's health check)
+    python container.py demo                          a made-up family to look at, gone when the container stops
 
 The image holds no recognition models. The first start downloads them into the `readers` volume with the checksums of
 setup_readers.py, and a page says that the album is still preparing. The album itself starts only when they work, so no
 photo arrives before the privacy check can look at it.
 
-compose.yaml passes three settings on, from the file `.env` beside it:
+The demo needs no volumes and downloads nothing. It makes a new album of drawn pictures in a temporary folder, the way
+local_album.py does on a computer, and has no way to name another folder: it cannot open the album of a family.
+
+compose.yaml passes these settings on, from the file `.env` beside it:
     OURDAYS_HOME_ADDRESS    this computer's address at home, such as 192.168.1.20 (empty: this computer only)
     OURDAYS_PORT            the port, the same inside and outside (empty: 8770)
     OURDAYS_APPS_PORT       the encrypted port for the import apps, the same inside and outside. Without it the album says
@@ -33,6 +37,7 @@ from urllib.parse import urlsplit
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import home_album
+import local_album
 import readers
 import setup_readers
 
@@ -238,31 +243,53 @@ def page_port(args):
     return None if known.https else home_album.listener_port(known.port, known.address, False)
 
 
-def healthy(folder):
-    """Ask the album the way a browser at home would, at the address it recorded when it started."""
+def answers(address):
+    """Ask the album the way a browser at home would."""
+    url = urlsplit(address)
+    port = url.port or (443 if url.scheme == "https" else 80)
+    if url.scheme == "https":
+        # Only this container is asked, so the certificate proves nothing here.
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        connection = http.client.HTTPSConnection("127.0.0.1", port, timeout=8, context=context)
+    else:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=8)
     try:
-        url = urlsplit(json.loads((folder / "family.json").read_text(encoding="utf-8"))["server"]["url"])
-        port = url.port or (443 if url.scheme == "https" else 80)
-        if url.scheme == "https":
-            # Only this container is asked, so the certificate proves nothing here.
-            context = ssl.create_default_context()
-            context.check_hostname = False
-            context.verify_mode = ssl.CERT_NONE
-            connection = http.client.HTTPSConnection("127.0.0.1", port, timeout=8, context=context)
-        else:
-            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=8)
-        try:
-            connection.request("GET", "/api/health", headers={"Host": url.netloc})
-            return connection.getresponse().status == 200
-        finally:
-            connection.close()
+        connection.request("GET", "/api/health", headers={"Host": url.netloc})
+        return connection.getresponse().status == 200
+    finally:
+        connection.close()
+
+
+def healthy(folder):
+    """Whether the album answers at the address it recorded in `folder` when it started, or the demo at its own (None)."""
+    try:
+        return answers(json.loads((folder / "family.json").read_text(encoding="utf-8"))["server"]["url"] if folder
+                       else f"http://localhost:{local_album.PORT}")
     except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
         return False
 
 
+def demo(args):
+    """The made-up family. Behind the published port every caller comes from outside the container, so the demo listens on
+    all of the container's addresses. It still answers only to the names localhost and 127.0.0.1."""
+    if args:
+        raise SystemExit("The demo takes no options. / Демо не має параметрів.")
+    if any(os.path.ismount(folder) for folder in (ALBUM.parent, ALBUM, READERS)):
+        raise SystemExit("The demo shows a made-up family and never opens an album of yours. Start it without volumes: "
+                         "docker run --rm -p 127.0.0.1:8770:8770 IMAGE demo / Демо показує вигадану родину й ніколи не "
+                         "відкриває ваш альбом. Запустіть його без томів.")
+    print("The demo draws its pictures first. This takes a moment. / Демо спершу малює свої фото. Це триває недовго.", flush=True)
+    local_album.main([], bind="0.0.0.0")
+    return 0
+
+
 def main(args):
     if args == ["--health"]:
-        return 0 if healthy(ALBUM) else 1
+        return 0 if healthy(ALBUM if os.path.ismount(ALBUM) else None) else 1       # only the demo has no volume
+    if args[:1] == ["demo"]:
+        return demo(args[1:])
     if args == ["--fetch"]:
         setup_readers.check_platform()
         setup_readers.install(READERS, READERS / MARKER, workers_only=True)

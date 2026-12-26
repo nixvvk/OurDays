@@ -3,7 +3,9 @@
     python3 scripts/check-docker.py
 
 It starts the previous version, adds photos, makes a backup, updates to this commit, and restores the backup into a new,
-empty album. Everything it makes has its own names and is removed at the end. It never touches the album of a family.
+empty album. It also starts an album from docker/compose.yaml alone, as a person without Git does, updates it by writing
+another version into that file, and looks at the demo. Everything it makes has its own names and is removed at the end. It
+never touches the album of a family, and it downloads no image of Our Days: the ready image is the one built here.
 """
 import argparse
 import base64
@@ -27,6 +29,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MEMBER = "anna"                             # of config/family.example.json, the made-up family
 KEPT = ("backup", "family.json", "check.yaml")      # what an update of the code leaves alone
+SHORT = ROOT / "docker/compose.yaml"          # the file for the ready image
+READY = re.compile(r"(?m)^(    image: )(ghcr\.io/nixvvk/ourdays):(\S+)$")
 START, WORK = 1200, 300                     # seconds: the first start downloads the readers
 
 # Runs in the container, which has Pillow. Prints {name: picture}. The days are far apart, so they are separate events.
@@ -211,6 +215,13 @@ class Album:
         for name in ("documents", "privacy", "faces"):
             expect(points.get(name) == "done", f"The reader \"{name}\" is {points.get(name)}")
 
+    def name_the_family(self):
+        """One person, as the welcome page of a new album saves it."""
+        now = self.get("/api/admin/members")
+        members = [{key: value for key, value in one.items() if key not in ("use", "counts", "linked")} for one in now["members"]]
+        members.append({"id": MEMBER, "name": {"en": MEMBER.title()}, "aliases": [], "group": "family"})
+        self.get("/api/admin/members", {"members": members, "revision": now["revision"]})
+
     def add_photos(self, work):
         photos = work / "photos" / MEMBER
         photos.mkdir(parents=True)
@@ -279,9 +290,84 @@ class Album:
         self.compose("down", "-v", "--remove-orphans", "--timeout", "20")
 
 
+class Ready(Album):
+    """The folder of a person without Git: docker/compose.yaml, the folder `backup`, and nothing else."""
+
+    def __init__(self, folder, project, port, version):
+        super().__init__(folder, project, port, image="none yet")
+        self.version(version)
+
+    def settings(self):
+        pass                                # no second file
+
+    def version(self, name):
+        """Write another version into the file, as an update and going back do."""
+        text, count = READY.subn(rf"\g<1>\g<2>:{name}", SHORT.read_text(encoding="utf-8"))
+        expect(count == 1, "docker/compose.yaml does not name the ready image once")
+        (self.folder / "compose.yaml").write_text(text, encoding="utf-8")
+        self.image = ready(name)
+
+    def compose(self, *args, **more):
+        return run(["docker", "compose", "-p", self.project, *args], folder=self.folder, **more)
+
+
+def ready(version):
+    """The full name of the ready image, from the file that people copy."""
+    return READY.search(SHORT.read_text(encoding="utf-8"))[2] + ":" + version
+
+
+def give_readers(name, album):
+    """The readers are not part of a backup. A copy saves another download; the first album has tried that."""
+    album.compose("create", *(("--no-build", "--pull", "never") if album.prebuilt else ()))
+    run(["docker", "run", "--rm", "--network", "none", "-v", f"{name}_readers:/old:ro", "-v", f"{album.project}_readers:/data/readers",
+         "--entrypoint", "cp", album.image, "-a", "/old/.", "/data/readers/"])
+
+
+def look_at_the_demo(image, name, port):
+    """`docker run … demo`: a made-up family, closed to strange names, and no way into a real album."""
+    def ask(path, host="localhost"):
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=60)) as connection:
+            connection.request("GET", path, headers={"Host": f"{host}:{port}"})
+            answer = connection.getresponse()
+            return answer.status, answer.read()
+
+    begun = time.monotonic()
+    run(["docker", "run", "-d", "--rm", "--pull", "never", "--name", name, "-p", f"127.0.0.1:{port}:8770", image, "demo"])
+    try:
+        while True:
+            with contextlib.suppress(OSError, http.client.HTTPException):
+                if ask("/api/health")[0] == 200:
+                    break
+            expect(time.monotonic() - begun < WORK, "The demo did not open in time")
+            time.sleep(1)
+        say(f"The demo is open after {time.monotonic() - begun:.0f} s.")
+        expect(json.loads(ask("/api/library")[1])["totalPhotos"] > 20, "The demo shows too few photos")
+        for page in ("/", "/tv.html", "/admin.html"):
+            expect(ask(page)[0] == 200, f"The demo has no page {page}")
+        expect(ask("/api/admin/settings")[0] == 401, "The admin page of the demo opens without a password")
+        expect(ask("/", outward_address())[0] == 403, "The demo answers to another name than localhost")
+        run(["docker", "exec", name, "python", "container.py", "--health"])
+    finally:
+        with contextlib.suppress(Failed):
+            run(["docker", "stop", "--timeout", "20", name])
+    for folder in ("/data/album", "/data"):
+        try:
+            run(["docker", "run", "--rm", "--pull", "never", "--network", "none", "-v", f"{name}:{folder}", image, "demo"], limit=60)
+        except Failed as refused:
+            expect("never opens an album" in str(refused), f"The demo with a volume: {refused}")
+        else:
+            raise Failed("The demo started with a volume")
+        finally:
+            run(["docker", "volume", "rm", "-f", name])
+
+
 def same(before, after, when):
     for name in before:
         expect(before[name] == after[name], f"{when}: \"{name}\" is not what it was before")
+
+
+def ready_versions(name):
+    return name + "-1", name + "-2"
 
 
 def journey(work, name, port, old, linux, outside, made, image=None, keep_image=None):
@@ -295,6 +381,9 @@ def journey(work, name, port, old, linux, outside, made, image=None, keep_image=
         say(f"1. A new album with the previous version ({old}, {git('rev-parse', '--short', old)})")
         first.code(old)
         first.start("--build")
+    # The two versions of the ready image: the previous one and this commit. With --image both are the given one.
+    versions = ready_versions(name)
+    run(["docker", "tag", first.image, ready(versions[0])])
     person, password = "Mum", secrets.token_urlsafe(18)
     first.sign_up(person, password)
     first.readers()
@@ -320,18 +409,57 @@ def journey(work, name, port, old, linux, outside, made, image=None, keep_image=
         first.backup()
         if keep_image:
             run(["docker", "tag", first.image, keep_image])
-    first.compose("down")
+    run(["docker", "tag", first.image, ready(versions[1])])
 
-    say("6. The restore into a new, empty album")
+    say("6. The same album, moved to the ready image: docker/compose.yaml alone, in a folder of its own")
+    first.compose("down")
+    moved = Ready(work / "ready", name, port, versions[1])
+    (moved.folder / ".env").write_text(f"OURDAYS_BACKUP={first.folder / 'backup'}\n", encoding="utf-8")
+    moved.cookie = first.cookie
+    moved.start()
+    same(facts, moved.facts(), "With the ready image")
+    moved.closed(hidden)
+    moved.readers()
+    moved.backup()
+    moved.compose("down")
+
+    say("7. A new album from docker/compose.yaml alone, and its update to another version")
+    fresh = Ready(work / "no-git", name + "-ready", port, versions[0])
+    made.append(fresh)
+    give_readers(name, fresh)
+    before = fresh.start()
+    fresh.sign_up(person, password)
+    fresh.name_the_family()
+    (work / "fresh").mkdir()
+    fresh.add_photos(work / "fresh")
+    kept = fresh.hide_one()
+    shown = fresh.facts()
+    expect(shown["photos"] == count - 1, f"{shown['photos']} photos in the new album")
+    fresh.backup()
+    fresh.compose("stop")
+    fresh.version(versions[1])
+    after = fresh.start()
+    same(shown, fresh.facts(), "After the update of the ready image")
+    fresh.closed(kept)
+    if before["schema"] == after["schema"]:
+        fresh.version(versions[0])
+        fresh.start()
+        same(shown, fresh.facts(), "After going back")
+        say("The same photos after the update, and after going back to the version before.")
+    else:
+        say("The same photos after the update. The database is newer now, so the version before cannot open it.")
+    fresh.compose("down")
+
+    say("8. The demo")
+    look_at_the_demo(ready(versions[1]), name + "-demo", port)
+
+    say("9. The restore into a new, empty album")
     second = Album(work / "new-computer", name + "-new", port, image=image)
     made.append(second)
     second.code("HEAD")
     if not image:
         run(["docker", "tag", name, second.project])
-    # The readers are not part of a backup. A copy saves the second download; the first start above has tried it.
-    second.compose("create", *(("--no-build", "--pull", "never") if second.prebuilt else ()))
-    run(["docker", "run", "--rm", "--network", "none", "-v", f"{name}_readers:/old:ro", "-v", f"{second.project}_readers:/data/readers",
-         "--entrypoint", "cp", second.image, "-a", "/old/.", "/data/readers/"])
+    give_readers(name, second)
     # The disk with the backup, now connected to the new computer: one line in .env, as a family writes it.
     (second.folder / ".env").write_text(f"OURDAYS_BACKUP={first.folder / 'backup'}\n", encoding="utf-8")
     restore = ("run", "--rm", "-T", "album", "--restore", "/data/backup")
@@ -358,7 +486,7 @@ def journey(work, name, port, old, linux, outside, made, image=None, keep_image=
     same(facts, second.facts(), "After a second restore was refused")
     second.backup()
 
-    say(f"7. Another port ({port + 1})")
+    say(f"10. Another port ({port + 1})")
     second.port = port + 1
     os.environ["OURDAYS_PORT"] = str(second.port)
     second.start()
@@ -366,7 +494,7 @@ def journey(work, name, port, old, linux, outside, made, image=None, keep_image=
     same(facts, second.facts(), "On another port")
 
     if linux:
-        say("8. The network of a Linux computer (compose.linux.yaml)")
+        say("11. The network of a Linux computer (compose.linux.yaml)")
         second.compose("down")
         second.extra, second.host = ["compose.linux.yaml"], outward_address()
         second.start()
@@ -378,7 +506,7 @@ def journey(work, name, port, old, linux, outside, made, image=None, keep_image=
         second.compose("down")
         second.extra, second.host = [], "localhost"
 
-    say("9. HTTPS")                          # the last step, because an album keeps it
+    say("12. HTTPS")                         # the last step, because an album keeps it
     os.environ["OURDAYS_HTTPS"] = "1"
     second.compose("up", "-d", *(("--no-build", "--pull", "never") if second.prebuilt else ()), quiet=False)
     second.healthy()
@@ -433,6 +561,9 @@ def main():
                 if not album.prebuilt:
                     with contextlib.suppress(Exception):
                         run(["docker", "image", "rm", "-f", album.project])
+            for version in ready_versions(name):
+                with contextlib.suppress(Exception):
+                    run(["docker", "image", "rm", ready(version)])
     say(f"Everything worked. {time.monotonic() - begun:.0f} s")
     return 0
 
