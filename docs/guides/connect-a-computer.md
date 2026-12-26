@@ -150,7 +150,7 @@ On the preview screen of an Apple Photos import:
 
 ### 11. What stays out
 
-- **Photos only in iCloud:** the Mac app never downloads photos from iCloud just to search them. If Apple Photos already has a local preview on your Mac with its longer side at least 1,000 pixels, the app checks that copy. Otherwise it leaves the photo out (*"Only in iCloud and not looked at: N. An import looks at them once Photos has them on this Mac."*) and tries again in a later import once Photos has downloaded it.
+- **Photos only in iCloud:** the Mac app does not download photos from iCloud just to search them, unless you tick **Also look at photos that are only in iCloud**. If Apple Photos already has a local preview on your Mac with its longer side at least 1,000 pixels, the app checks that copy. Otherwise it says *"Only in iCloud and not looked at: N."* and offers the tick. With it the app loads small copies through Photos, which uses the internet and can take long, and the photos that will be sent are loaded in full. The tick starts off and is asked for again when you choose **In the whole library**.
 - **Keep out:** if someone you marked **Keep out** is recognised in an unnamed photo, the photo stays on your Mac and is not sent.
 - **Hidden photos, screenshots, and excluded rules:** photos already excluded by your import rules are never checked or sent.
 - **Daily limit (10,000 copies in 24 hours):** each connected computer can ask the album about at most **10,000 small copies in 24 hours**. When you reach that limit, the search pauses with the time it can resume (*"That is enough for one day. An import after \<day, time\> looks at the rest."*). You can still send what was already found, and the next import after that time continues automatically.

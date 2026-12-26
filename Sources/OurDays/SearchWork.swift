@@ -6,7 +6,9 @@ import Foundation
 final class SearchWork {
     /// How the album is reached and how a photo is read. The checks put invented ones here. nil: no album is asked.
     var open: (@Sendable (History, any AlbumKeys) async throws -> AlbumClient)? = { try await AlbumClient.saved($0, keys: $1) }
-    var read: @Sendable (SourceLibrary, Shot, Bool) throws -> FamilyLook.Picture = { try $0.look(at: $1, includingArchived: $2) }
+    var read: @Sendable (SourceLibrary, Shot, Bool, CloudCopies?) async throws -> FamilyLook.Picture = {
+        try await $0.look(at: $1, includingArchived: $2, cloud: $3)
+    }
 
     fileprivate var run: UUID?
     fileprivate var task: Task<Void, Never>?
@@ -73,7 +75,7 @@ extension Wizard {
             settings.includeUnlabelled = nil
             guard keep(next, before ? settings : nil) else { search = nil; return }
             let on = next.on ?? (history.nextStart(for: .photos) != nil)
-            search = FamilySearch(state: .off, whole: next.whole, inDays: days.count, inLibrary: all.count, replaces: before)
+            search = FamilySearch(state: .off, whole: next.whole, fromCloud: next.cloud == true, inDays: days.count, inLibrary: all.count, replaces: before)
             if on { startSearch() }
         }
     }
@@ -116,10 +118,23 @@ extension Wizard {
 
     func searchWhole(_ whole: Bool) {
         guard search?.isOn == true, search?.whole != whole, stage == .preview, !exporting else { return }
+        rememberTicks()
         var memory = history.search ?? SearchMemory()
         memory.whole = whole
+        if whole { memory.cloud = nil }         // thousands of downloads need a tick of their own
         guard keep(memory) else { return }
         search?.whole = whole
+        search?.fromCloud = memory.cloud == true
+        startSearch()
+    }
+
+    func searchCloud(_ on: Bool) {
+        guard search?.isOn == true, search?.fromCloud != on, stage == .preview, !exporting else { return }
+        rememberTicks()
+        var memory = history.search ?? SearchMemory()
+        memory.cloud = on ? true : nil
+        guard keep(memory) else { return }
+        search?.fromCloud = on
         startSearch()
     }
 
@@ -128,6 +143,7 @@ extension Wizard {
         work.stop()
         guard var shown = search, let client = work.client, let source, let store, let album else { return }
         let run = UUID(), shots = shown.whole ? work.all : work.days, archived = policy.includesArchived, read = work.read
+        let cloud = shown.fromCloud ? CloudCopies() : nil
         let people = policy.lookFor(in: library, album: album)
         work.run = run
         (work.answers, work.missed) = ([:], [:])
@@ -138,7 +154,8 @@ extension Wizard {
         // One line of news after the other, in the order in which they came.
         let (news, tell) = AsyncStream.makeStream(of: SearchNews.self)
         guard var look = FamilyLook(client: client, album: album, people: people, list: store.looks,
-                                    read: { try read(source, $0, archived) }, update: { tell.yield(.progress($0)) }) else { search = nil; return }
+                                    read: { try await read(source, $0, archived, cloud) }, update: { tell.yield(.progress($0)) }) else { search = nil; return }
+        if cloud != nil { look.readers = CloudCopies.atOnce }
         look.noted = { tell.yield(.answers($0)) }
         look.missed = { tell.yield(.missed($0, $1)) }
         let pass = look
@@ -192,11 +209,14 @@ extension Wizard {
         return memory
     }
 
+    /// Ticked before, and this search has not come to them yet.
+    private var ticksToCome: Set<String> { (history.search?.ticked ?? []).filter { searching.answers[$0] == nil } }
+
     /// Rules, Start over or another look at the album must not take the ticks away.
     func rememberTicks() {
         guard let shown = search, shown.isOn, !exporting, store != nil else { return }
         var memory = history.search ?? SearchMemory()
-        let later = (memory.ticked ?? []).filter { searching.answers[$0] == nil }       // the search has not come to them yet
+        let later = ticksToCome
         let ticked = shown.chosen.union(later)
         memory.ticked = ticked.isEmpty ? nil : ticked
         if memory != history.search { _ = keep(memory) }
@@ -229,7 +249,8 @@ extension Wizard {
         let family = Set(work.answers.filter { $0.value == .family }.keys).union(shown.chosen)
         let missed = shots.filter { work.answers[$0.id] == nil && work.missed[$0.id] != nil }
         var memory = remembered(shots, whole: shown.whole)
-        memory.ticked = nil         // they go now
+        let later = ticksToCome.intersection(work.all.map(\.id))
+        memory.ticked = later.isEmpty ? nil : later         // the others go now
         var settings = policy, next = history
         settings.found = family.isEmpty ? policy.found : family.union(policy.found ?? [])
         policy = settings               // knows whether the album applies the rule about two people

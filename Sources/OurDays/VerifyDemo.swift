@@ -151,6 +151,7 @@ private func renderSearch() {
     (large.unsure, large.chosen) = (perhaps, [perhaps[1]])
     render(FamilyPhoto(search: .constant(large), id: perhaps[1]) { LocalPhoto(id: $0) }, NSSize(width: 880, height: 640), "search-15-large")
     draw("08-icloud", .finished, .init(all: 1840, done: 1817, family: 122, notHere: 23))
+    draw("16-from-icloud", .looking, .init(all: 1840, done: 1320, family: 98)) { $0.fromCloud = true }
     draw("09-limit", .tomorrow(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 14, minute: 20))!),
          .init(all: 12_640, done: 10_000, family: 731)) { $0.whole = true }
     draw("10-reader", .broken, part)

@@ -817,7 +817,7 @@ struct LocalThumbnail: View {
     let since: Date?
     var takeout: TakeoutLibrary?
     var includingArchived = false
-    var side: CGFloat = 72
+    var side: CGFloat = 72, cloud = false
     @StateObject private var thumbnail = Thumbnail()
     /// For pictures of the window with invented photos.
     @MainActor static var drawn: ((String) -> NSImage?)?
@@ -839,7 +839,7 @@ struct LocalThumbnail: View {
             guard let asset = SourceLibrary.visibleAsset(id) else { return }
             if let since, asset.creationDate.map({ $0 >= since }) != true { return }
             let options = PHImageRequestOptions()
-            options.isNetworkAccessAllowed = false
+            options.isNetworkAccessAllowed = cloud
             let size: CGFloat = region == nil ? side * 2 + 16 : 960
             PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: size, height: size),
                                                   contentMode: region == nil ? .aspectFill : .aspectFit, options: options) { item, _ in

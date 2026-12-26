@@ -2,6 +2,11 @@
 import AlbumCore
 import Foundation
 
+private actor Counter {
+    var count = 0
+    func add() { count += 1 }
+}
+
 /// An invented album that looks at copies. A copy is only a word here, and the album answers with it.
 private final class LookingAlbum: @unchecked Sendable {
     private let lock = NSLock()
@@ -65,8 +70,9 @@ extension WizardChecks {
         func open(_ example: ConnectedExample, _ shots: [Shot], line: UInt = #line, _ change: (Wizard) -> Void = { _ in }) async throws -> Wizard {
             let wizard = try example.read([example.mia, example.alex], shots)
             wizard.searching.open = { _, _ in try looking.client() }
-            wizard.searching.read = { _, shot, _ in
+            wizard.searching.read = { _, shot, _, cloud in
                 let word = looking.word(shot.id)
+                if word == "cloud", cloud != nil { return .copy(Data("unsure".utf8), guess: false) }
                 return word == "cloud" ? .notHere : .copy(Data(word.utf8), guess: false)
             }
             change(wizard)
@@ -138,7 +144,47 @@ extension WizardChecks {
         try one.store.save(kept)
         w = try await open(one, shots)
         precondition(w.policy.found == ["c"] && w.newPhotos.map(\.id) == ["c"])
+        // Photos only in iCloud: nothing is loaded before the person ticks it. The tick stays, and so do those under "Perhaps".
+        let sky = try example("sky")
+        try sky.imported(on: "2025-12-01")
+        let clouds = [nameless(sky, "here", "2025-12-03"), nameless(sky, "far", "2025-12-04"), nameless(sky, "older", "2024-05-01")]
+        looking.set(words: ["here": "unsure", "far": "cloud", "older": "cloud"])
+        w = try await open(sky, clouds)
+        try await until("It does not end") { w.search?.state == .finished }
+        precondition(w.search?.fromCloud == false && w.search?.progress.notHere == 1 && w.search?.unsure == ["here"])
+        w.search?.choose("here")
+        w.searchCloud(true)
+        try await until("It does not look at iCloud") { w.search?.state == .finished }
+        precondition(w.search?.progress.notHere == 0 && Set(w.search?.unsure ?? []) == ["here", "far"] && w.search?.chosen == ["here"])
+        kept = try sky.store.load()
+        precondition(kept.search?.cloud == true)
+        w = try await open(sky, clouds)
+        try await until("It does not end") { w.search?.state == .finished }
+        precondition(w.search?.fromCloud == true && w.search?.whole == false && w.search?.chosen == ["here"])
+        // The whole library can mean thousands of downloads, so it needs a tick of its own.
+        w.searchWhole(true)
+        try await until("It does not end") { w.search?.state == .finished }
+        precondition(w.search?.fromCloud == false && w.search?.progress.notHere == 1 && w.search?.chosen == ["here"])
+        w.searchCloud(true)
+        try await until("It does not end") { w.search?.state == .finished }
+        precondition(w.search?.progress.notHere == 0 && w.search?.unsure.contains("older") == true)
+        w.searchCloud(false)
+        precondition(w.search?.fromCloud == false)
+        try await until("It does not end") { w.search?.state == .finished }
+
+        // iCloud cannot be reached: after eight failures one after the other nobody waits for it any more. One success begins anew.
+        let tries = Counter()
+        let copies = CloudCopies { shot in
+            await tries.add()
+            return shot.id == "good" ? .copy(Data(), guess: false) : .notHere
+        }
+        for id in (0..<7).map({ "\($0)" }) + ["good"] + (0..<20).map({ "\($0)" }) { _ = try await copies.picture(nameless(sky, id, "2025-12-03")) }
+        let count = await tries.count
+        precondition(count == 16, "\(count)")
+
         // Off is off, also for what was left. The choice stays.
+        looking.set(words: ["a": "family", "b": "unsure", "c": "unsure", "far": "cloud", "old": "family"])
+        w = try await open(one, shots)
         w.searchFamily(false)
         precondition(w.search?.state == .off && w.newPhotos.isEmpty && w.nothingNew)
         try saved()

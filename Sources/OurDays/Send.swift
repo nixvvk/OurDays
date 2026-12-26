@@ -114,6 +114,8 @@ extension Wizard {
             }
         } catch { message = error.localizedDescription; return }
         let reviewed = history
+        // The search looked at small copies from iCloud, so the photos that it found may come from there too.
+        let cloud = reviewed.search?.cloud == true
         let run = UUID()
         sendID = run
         notifyOnFinish = false
@@ -136,7 +138,7 @@ extension Wizard {
                 let now = try source.approved(approved, people: people, policy: settings, history: reviewed)
                 try Task.checkCancellation()
                 var session = Transfer(client: client, store: store, history: saved, read: { shot in
-                    try source.image(shot, network: network, includingArchived: settings.includesArchived)
+                    try source.image(shot, network: network || cloud && settings.isFound(shot), includingArchived: settings.includesArchived)
                 }, update: update)
                 session.allowBackground = clips.isEmpty
                 session.gone = now?.gone ?? 0

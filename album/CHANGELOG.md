@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — The search for the family can look at photos that are only in iCloud
+
+- **A tick in the preview:** a Mac that saves space keeps most originals in iCloud, and the search left those photos out. When it finds such photos it now offers **Also look at photos that are only in iCloud**. The tick starts off. The app then loads small copies, four at a time, and loads in full only the photos that will be sent.
+- **In the whole library** needs the tick again, because that can mean thousands of downloads. When iCloud does not answer, the app stops trying after a few photos, says how many are missing, and tries again at the next import.
+- Ticks under **Perhaps your family** also stay when you change between the chosen days and the whole library.
+- **Not checked:** real downloads from iCloud, and how long thousands of them take.
+
 ## 2026-12-26 — An import goes on when Photos has changed
 
 - **The import no longer stops for a new photo:** Send compared the whole library with the one that the preview had read. A photo that arrived meanwhile, or a face that Photos found, was enough to stop everything, and **Resume** stopped in the same way. Now the app reads Photos again and sends what was approved and is still there and allowed. New photos wait for the next import. A photo or video that is edited while the import runs waits too, and the rest goes on.

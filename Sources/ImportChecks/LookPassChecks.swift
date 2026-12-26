@@ -4,7 +4,7 @@ import Foundation
 /// An album that looks at small copies. A copy here is only a word, and the album answers by it.
 private final class LookAlbum: @unchecked Sendable {
     struct Question { let head: [String: Any]; let words: [String] }
-    let album = CodeAlbum(), keys = MemoryKeys()
+    let album = CodeAlbum(), keys = MemoryKeys(), lock = NSLock()
     var members = ["anna"], left = 10_000
     /// Not every album says it.
     var rule: Int?
@@ -46,13 +46,15 @@ private final class LookAlbum: @unchecked Sendable {
     }
 
     func pass(_ shots: [Shot], _ list: LookList, people: LookFor = LookFor(members: ["anna", "ben"], keepOut: ["zoe"], minimum: 1),
-              words: [String: String] = [:], notes: Notes = Notes(), whole: Bool = false) async throws -> FamilyLook.Result {
+              words: [String: String] = [:], notes: Notes = Notes(), whole: Bool = false, readers: Int = 1) async throws -> FamilyLook.Result {
         (questions, reads, sleeps, seen) = ([], [], [], [])
         album.usedBy = nil
         let open = try album.open()
         let (client, info) = try await open.connect(code: album.code, computer: "", info: try await open.info(), keys: keys, wire: album.wire)
         var look = FamilyLook(client: client, album: info, people: people, list: list, read: { [self] shot in
-            reads.append(shot.id)
+            lock.withLock { reads.append(shot.id) }
+            // With several readers the first ones are the slowest, so that a wrong order shows.
+            if readers > 1 { try await Task.sleep(for: .milliseconds([15, 10, 5, 0][lock.withLock { reads.count } % 4])) }
             switch words[shot.id] ?? "no" {
             case "nobody": return .nobody
             case "cloud": return .notHere
@@ -60,6 +62,7 @@ private final class LookAlbum: @unchecked Sendable {
             case let word: return .copy(Data(word.utf8), guess: word == "unsure")
             }
         }, update: { [self] in seen.append($0) })!
+        look.readers = readers
         look.sleep = { [self] in sleeps.append($0) }
         look.now = { Date(timeIntervalSince1970: 1_000_000) }
         look.noted = { notes.answers.merge($0) { $1 } }
@@ -224,6 +227,16 @@ func checkFamilyLook() async throws {
         }
         // As soon as it is here, it is looked at like any other.
         holds(try await album.pass(two, answers, words: [two[0].id: "family"]).family == [two[0].id])
+    }
+
+    // Four at a time: every answer belongs to its photo, and the album still gets eight at a time.
+    do {
+        let album = LookAlbum(), twenty = (0..<20).map { shot($0) }, notes = Notes()
+        let words = [twenty[19].id: "cloud", twenty[17].id: "family", twenty[16].id: "nobody", twenty[9].id: "unsure", twenty[2].id: "family", twenty[0].id: "changed"]
+        let result = try await album.pass(twenty, try list("four").0, words: words, notes: notes, readers: 4)
+        holds(result.family == [twenty[17].id, twenty[2].id] && result.unsure == [twenty[9].id] && result.unanswered == [twenty[19].id, twenty[0].id])
+        holds(album.reads.count == 20 && album.questions.map(\.words.count) == [8, 8, 1] && result.progress.notHere == 1, "\(album.questions.map(\.words.count))")
+        holds(notes.missed == [twenty[19].id + " 0", twenty[0].id + " 0"], "\(notes.missed)")
     }
 
     // Busy: the same copies once more, after the time the album asked for. They are not read again.

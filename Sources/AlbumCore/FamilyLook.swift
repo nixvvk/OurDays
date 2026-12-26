@@ -109,7 +109,7 @@ public struct FamilyLook: Sendable {
         case copy(Data, guess: Bool)
         /// No face, or no picture.
         case nobody
-        /// Only in iCloud, and Photos has no small version here. Nothing is downloaded for a question.
+        /// Only in iCloud, and Photos has no small version here. It is loaded only when the person ticked that.
         case notHere
         /// Changed since this Mac read the photos, or not readable at this moment. The next pass tries again.
         case later
@@ -162,6 +162,8 @@ public struct FamilyLook: Sendable {
     public var noted: @Sendable ([String: LookAnswer]) -> Void = { _ in }
     /// Photos of which this Mac has no picture now, and how many imports missed them before.
     public var missed: @Sendable (String, Int) -> Void = { _, _ in }
+    /// How many photos are read at the same time. More than one helps when they come from iCloud.
+    public var readers = 1
     package var sleep: @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
     package var now: @Sendable () -> Date = { Date() }
 
@@ -179,6 +181,17 @@ public struct FamilyLook: Sendable {
         let result = try await pass(shots)
         if let error = result.error { throw error }
         return result
+    }
+
+    /// In the order of `shots`.
+    private func pictures(_ shots: [Shot]) async throws -> [Picture] {
+        if shots.count == 1 { return [try await read(shots[0])] }
+        return try await withThrowingTaskGroup(of: (Int, Picture).self) { group in
+            for (i, shot) in shots.enumerated() { group.addTask { (i, try await read(shot)) } }
+            var found = [Int: Picture]()
+            for try await (i, picture) in group { found[i] = picture }
+            return shots.indices.compactMap { found[$0] }
+        }
     }
 
     /// Like `run`, and a pass that breaks off still says what it found.
@@ -219,14 +232,20 @@ public struct FamilyLook: Sendable {
             asking: while !queue.isEmpty || !waiting.isEmpty {
                 let asksAgain = !waiting.isEmpty        // the same copies, after the album was busy
                 let alone = queue.last?.1 == true, size = alone ? 1 : max(1, min(AlbumClient.lookCopies, left))
-                while !asksAgain, waiting.count < size, let (shot, single) = queue.last, single == alone {
+                while !asksAgain, waiting.count < size, queue.last?.1 == alone {
                     try Task.checkCancellation()
-                    queue.removeLast()
-                    switch try await read(shot) {
-                    case let .copy(jpeg, guess): waiting.append((shot, LookCopy(jpeg: jpeg, date: shot.date, guess: guess)))
-                    case .nobody: try note([(shot, .nobody)])
-                    case .notHere: progress.notHere += 1; missed(shot.id, answers.misses(shot))
-                    case .later: missed(shot.id, answers.misses(shot))
+                    var next = [Shot]()
+                    while next.count < min(max(1, readers), size - waiting.count), let (shot, single) = queue.last, single == alone {
+                        next.append(shot)
+                        queue.removeLast()
+                    }
+                    for (shot, picture) in zip(next, try await pictures(next)) {
+                        switch picture {
+                        case let .copy(jpeg, guess): waiting.append((shot, LookCopy(jpeg: jpeg, date: shot.date, guess: guess)))
+                        case .nobody: try note([(shot, .nobody)])
+                        case .notHere: progress.notHere += 1; missed(shot.id, answers.misses(shot))
+                        case .later: missed(shot.id, answers.misses(shot))
+                        }
                     }
                     update(progress)
                 }

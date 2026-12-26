@@ -10,6 +10,8 @@ public struct SearchMemory: Codable, Equatable, Sendable {
     public var since: Date?
     /// Ticked under "Perhaps your family" and not sent yet, so that nobody has to look through those photos again.
     public var ticked: Set<String>?
+    /// Small copies of photos that are only in iCloud may be loaded for the search. Only the person ticks this.
+    public var cloud: Bool?
     public init() {}
 
     /// After this many imports a photo that is not on this Mac no longer holds the day back.

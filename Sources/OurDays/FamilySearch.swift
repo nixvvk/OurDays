@@ -17,6 +17,8 @@ struct FamilySearch: Equatable {
 
     var state = State.off
     var whole = false
+    /// Small copies may be loaded from iCloud.
+    var fromCloud = false
     /// Photos without names in the chosen days and in the whole library.
     var inDays = 0, inLibrary = 0
     /// This box has just taken the place of "Also send the photos without a name".
@@ -84,9 +86,10 @@ struct FamilySearch: Equatable {
 
     var cloud: String? {
         guard isOn, progress.notHere > 0 else { return nil }
-        let one = progress.notHere == 1
-        return previewText("Only in iCloud and not looked at: \(progress.notHere.formatted()). An import looks at \(one ? "it" : "them") once Photos has \(one ? "it" : "them") on this Mac.",
-                           "Лише в iCloud, тому не переглянуто: \(progress.notHere.formatted()). Імпорт перегляне \(one ? "це фото" : "їх"), коли програма «Фотографії» завантажить \(one ? "його" : "їх") на цей Mac.")
+        let count = progress.notHere.formatted()
+        return fromCloud
+            ? previewText("Could not be loaded from iCloud: \(count). The next import tries again.", "Не вдалося завантажити з iCloud: \(count). Наступний імпорт спробує ще раз.")
+            : previewText("Only in iCloud and not looked at: \(count).", "Лише в iCloud, тому не переглянуто: \(count).")
     }
 }
 
@@ -95,7 +98,7 @@ private let familyTile: CGFloat = 150
 /// The box "Also find my family in photos without names" and everything that belongs to it.
 struct FamilySearchNote<Picture: View>: View {
     @Binding var search: FamilySearch
-    let turn: (Bool) -> Void, look: (_ inWholeLibrary: Bool) -> Void
+    let turn: (Bool) -> Void, look: (_ inWholeLibrary: Bool) -> Void, load: (_ fromCloud: Bool) -> Void
     /// A picture of a photo on this Mac: a tile, or as large as there is room.
     @ViewBuilder let picture: (_ id: String, _ large: Bool) -> Picture
 
@@ -133,6 +136,12 @@ struct FamilySearchNote<Picture: View>: View {
         Text(search.status).fixedSize(horizontal: false, vertical: true)
         if let next = search.next { quiet(next) }
         if let cloud = search.cloud { quiet(cloud) }
+        if search.fromCloud || search.progress.notHere > 0 {
+            Toggle(previewText("Also look at photos that are only in iCloud", "Переглядати також фото, які є лише в iCloud"),
+                   isOn: Binding(get: { search.fromCloud }, set: { load($0) }))
+            quiet(previewText("The app loads small copies. This uses the internet and can take long. Photos that will be sent are loaded in full.",
+                              "Програма завантажує зменшені копії. Для цього потрібен інтернет, і це може тривати довго. Фото для надсилання завантажуються повністю."))
+        }
         if !search.unsure.isEmpty { perhaps }
     }
 
@@ -222,9 +231,10 @@ private final class LargePicture: ObservableObject {
     @Published var missing = false
 }
 
-/// A photo of this Mac without its edges cut off. Nothing is downloaded.
+/// A photo without its edges cut off. Downloaded only when the search may use iCloud.
 struct LocalPhoto: View {
     let id: String
+    var cloud = false
     @StateObject private var shown = LargePicture()
 
     var body: some View {
@@ -237,7 +247,7 @@ struct LocalPhoto: View {
             guard LocalThumbnail.drawn == nil else { return }
             guard let asset = SourceLibrary.visibleAsset(id) else { shown.missing = true; return }
             let options = PHImageRequestOptions()
-            options.isNetworkAccessAllowed = false
+            options.isNetworkAccessAllowed = cloud
             // First the small one at once, then the sharp one.
             options.deliveryMode = .opportunistic
             PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 1800, height: 1800), contentMode: .aspectFit, options: options) { item, info in
@@ -280,9 +290,10 @@ struct FamilySearchBox: View {
 
     private var note: some View {
         FamilySearchNote(search: Binding(get: { model.search ?? FamilySearch() }, set: { if model.search != nil { model.search = $0 } }),
-                         turn: model.searchFamily, look: model.searchWhole) { id, large in
-            if large { LocalPhoto(id: id) }
-            else { LocalThumbnail(id: id, since: nil, takeout: model.source?.takeout, includingArchived: model.policy.includesArchived, side: familyTile) }
+                         turn: model.searchFamily, look: model.searchWhole, load: model.searchCloud) { id, large in
+            let cloud = model.search?.fromCloud == true
+            if large { LocalPhoto(id: id, cloud: cloud) }
+            else { LocalThumbnail(id: id, since: nil, takeout: model.source?.takeout, includingArchived: model.policy.includesArchived, side: familyTile, cloud: cloud) }
         }
     }
 }
