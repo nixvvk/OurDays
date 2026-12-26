@@ -9,7 +9,7 @@ verified: bdb664e
 
 # Privacy check (picture screening)
 
-The privacy check is a local program that looks at each new upload before it can enter the album. Standard setup (`album/setup_readers.py` or `scripts/album-service.py install` on macOS, Linux and Windows with 64-bit CPython 3.12+) provisions it automatically unless `--manual-readers` is chosen. If it thinks a picture may be private, a document or a screenshot, the picture is held back and only a signed-in administrator can release it. Once the check is switched on, it can never fail open: if the worker is missing or breaks, uploads are held, not published.
+The privacy check is a local program that looks at each new upload before it can enter the album. Standard setup (`album/setup_readers.py` or `scripts/album-service.py install` on macOS, Linux and Windows with 64-bit CPython 3.12, 3.13 or 3.14) provisions it automatically unless `--manual-readers` is chosen. If it thinks a picture may be private, a document or a screenshot, the picture is held back and only a signed-in administrator can release it. Once the check is switched on, it can never fail open: if the worker is missing or breaks, uploads are held, not published.
 
 ## What it does
 
@@ -19,7 +19,7 @@ The privacy check is a local program that looks at each new upload before it can
 
 ## Check the entire album
 
-Open **Admin → New photos → Privacy check**. Set **Exposure threshold** between 0.01 and 1.00 and confirm **Check entire album**. This changes only this pass. A lower value can catch weaker signals and also hide ordinary photos. The starting value is 0.25. The private-scene check at 0.40 always applies, too. Scores are detector signals, not measured probabilities. No threshold catches everything. Hide a known miss immediately using the event editor.
+Open **Admin → Recognition → Privacy check**. Set **Exposure threshold** between 0.01 and 1.00 and confirm **Check entire album**. This changes only this pass. A lower value can catch weaker signals and also hide ordinary photos. The starting value is 0.25. The private-scene check at 0.40 always applies, too. Scores are detector signals, not measured probabilities. No threshold catches everything. Hide a known miss immediately using the event editor.
 
 The server checks each distinct visible picture at the start, including earlier **Keep** decisions, stack frames and resumed imports. It reads the full album image afresh and also checks a saved display rotation if needed. Direct exposure signals and the private-scene score count. No names are used. Previously hidden pictures stay hidden. A match is hidden immediately and listed here. Choose **Keep it hidden** or **Keep for this check**. The latter clears only the exposure hold.
 
@@ -60,7 +60,7 @@ On a standard installation (`album/setup_readers.py` or `scripts/album-service.p
 | Path inside it | What |
 |---|---|
 | `privacy_worker.py` | The worker script. |
-| `venv/bin/python` (`venv\Scripts\python.exe` on Windows) | An isolated Python environment (macOS, Linux or Windows, 64-bit CPython 3.12+) with NumPy, OpenCV headless, ONNX Runtime (CPU), Tokenizers and NudeNet 3.4.2 (`album/workers.lock`). |
+| `venv/bin/python` (`venv\Scripts\python.exe` on Windows) | An isolated Python environment (macOS, Linux or Windows, 64-bit CPython 3.12, 3.13 or 3.14) with NumPy, OpenCV headless, ONNX Runtime (CPU), Tokenizers and NudeNet 3.4.2 (`album/workers.lock`). |
 | `clip/vision_model.onnx`, plus either `clip/prompts.f32` or `clip/text_model.onnx` + `clip/tokenizer.json` | CLIP ViT-B/32 files pinned to `CLIP_REVISION` (`CLIP_FILES`). Setup can precompute the fixed prompt vectors offline into `clip/prompts.f32` alongside `vision_model.onnx` so runtime workers do not load the 254 MB `text_model.onnx` or `tokenizer.json`; both layouts are verified by `privacy_worker.py` and `Admin.optional_tools`. |
 
 The detector file `320n.onnx` comes inside the NudeNet wheel and is also pinned (`REGION_FILE`). The worker verifies its model files before each start. About 620 MB of downloaded screening files are verified during setup (or ~364 MB in the active runtime folder when `clip/prompts.f32` replaces `text_model.onnx` and `tokenizer.json`). ONNX Runtime telemetry is switched off before import. Manual install, recovery and verify commands are in [hosting README](../../album/hosting/README.md#restore-or-install-local-upload-screening). Worker verification commands:
@@ -149,7 +149,7 @@ The admin page shows the kind of hold: `unavailable` pictures are marked so the 
 
 ## Limits
 
-- Cross-platform on macOS, Linux and Windows with **64-bit CPython 3.12+** (use CPython 3.12 where prebuilt `onnxruntime` wheels are not yet published for newer Python versions such as 3.15).
+- Cross-platform on macOS, Linux and Windows with **64-bit CPython 3.12, 3.13 or 3.14** (on a Mac with Intel 3.12 or 3.13; `onnxruntime` has no package for 3.15 yet, so that version does not work).
 - One picture at a time per worker. Each check is limited to 30 seconds, and the first of a worker to 120, because the models load then.
 - The model can flag ordinary swimwear and miss private moments. A person must look at holds.
 - It reads the album-sized "full" copy (up to 2000 pixels), not the original.

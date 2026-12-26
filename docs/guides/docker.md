@@ -54,7 +54,7 @@ docker compose logs -f album
 On Windows write `curl.exe` instead of `curl`.
 
 > [!NOTE]
-> **"manifest unknown", "denied" or "unauthorized"?** Then the ready image of this version is not published yet. This command builds the same image on your computer, under the same name, and needs no Git. Afterwards the demo and `docker compose up -d` work as written here:
+> **"manifest unknown", "denied" or "unauthorized"?** Then Docker cannot get the ready image of this version. First compare the version in your `compose.yaml` with the [releases](https://github.com/nixvvk/OurDays/releases): a new image can come some hours after its release. You need not wait. This command builds the image on your computer, under the same name, and needs no Git. Afterwards the demo and `docker compose up -d` work as written here:
 >
 > ```sh
 > docker build -t ghcr.io/nixvvk/ourdays:v0.1.0-preview.6 "https://github.com/nixvvk/OurDays.git#v0.1.0-preview.6"
@@ -169,9 +169,9 @@ Commands that clean up Docker, such as `docker volume prune -a` or "Clean / Purg
 
 | What you see | What to do |
 |---|---|
-| "manifest unknown", "denied" or "unauthorized" for `ghcr.io/nixvvk/ourdays` | The ready image of this version is not published yet, or the version in `compose.yaml` has a typing mistake. See the note in [step 1](#1-start-the-album). |
+| "manifest unknown", "denied" or "unauthorized" for `ghcr.io/nixvvk/ourdays` | The version in `compose.yaml` has a typing mistake, or the ready image of a new release is not there yet. You can build it yourself: see the note in [step 1](#1-start-the-album). |
 | "bind source path does not exist" | The backup folder is missing. Make it (`mkdir backup`), or correct `OURDAYS_BACKUP` in `.env`. |
-| The page says "still preparing" for more than half an hour | `docker compose logs album` shows why. After a failed download the album tries again by itself. |
+| The page says "still preparing" for more than half an hour | `docker compose logs album` shows why. After a failed download the album tries again by itself. When you [ask us](talk-to-us.md), copy only the lines that the log offers for it. |
 | "port is already allocated" or "address already in use" | Another program uses 8770 or 8780. Write `OURDAYS_PORT=8771` (for the album) or `OURDAYS_APPS_PORT=8790` (for connected import apps) into `.env` and start again. |
 | "Docker does not open the port for the apps" | Your `compose.yaml` is missing the two `OURDAYS_APPS_PORT` lines (under `environment:` and under `ports:`, see [update your own build](#update-your-own-build)). Fetch the current `compose.yaml` (or add both lines) and run `docker compose up -d`. |
 | `http://localhost:8770` does not open any more | After [step 2](#2-open-it-on-the-other-devices) the album answers only at its home address. Use that one on this computer too. |
@@ -234,6 +234,16 @@ The album stays where it is: both files use the same volumes of Docker.
 
 Our Days is MIT-licensed; the Docker image also contains Debian, Python, FFmpeg (GPL), Tesseract (Apache-2.0), Pillow (MIT-CMU and FreeType), and `pillow-heif` (BSD-3-Clause wrapper with LGPLv3 `libheif`/`libde265` and GPL-2.0-or-later `libx265`). Inside the image, you can read `/opt/ourdays/LICENSE`, `/opt/ourdays/THIRD-PARTY-NOTICES.md`, `/usr/share/common-licenses/`, `/usr/share/doc/*/copyright`, and the `.dist-info/licenses/` directories under `/usr/local/lib/python3.12/site-packages/`. See [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) for the full list.
 
-Ready images are published on GitHub Container Registry (`ghcr.io/nixvvk/ourdays:<version>`). Each tag has a matching companion source image at `ghcr.io/nixvvk/ourdays:<version>-source` containing the exact matching source code and licence notices. Keep each `<version>-source` image available for as long as the matching runtime image can be downloaded, and for three years after the runtime image is retired.
+Ready images are published on GitHub Container Registry (`ghcr.io/nixvvk/ourdays:<version>`). Each tag has a matching companion source image at `ghcr.io/nixvvk/ourdays:<version>-source` with the exact matching source code and licence notices. It stays available for as long as the image itself can be downloaded, and for three years after that.
+
+You do not need the source code to use the album. To get it into a folder `ourdays-source` (about 1.5 GB):
+
+```sh
+docker create --platform linux/amd64 --name ourdays-source ghcr.io/nixvvk/ourdays:v0.1.0-preview.6-source -
+docker cp ourdays-source:/ ourdays-source
+docker rm ourdays-source
+```
+
+The source code is the same for every processor, so `linux/amd64` is right on an ARM computer too.
 
 Related: [commands](../reference/commands.md#albumcontainerpy-dockerfile-and-composeyaml), [set up without Docker](../../album/SETUP.md), [backup and restore](../flows/backup-and-restore.md), [first import](../flows/import.md), [connect a computer](connect-a-computer.md), [try Docker for us](try-docker.md).

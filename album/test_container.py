@@ -284,6 +284,25 @@ class ContainerTests(unittest.TestCase):
         self.assertIn("hosts={'127.0.0.1', 'localhost'}, uploads=True, bind=bind)", text)
         self.assertNotIn("'--bind'", text, "on a computer the demo listens on 127.0.0.1 only")
 
+    def test_a_start_that_fails_ends_with_lines_to_copy(self):
+        """In the log, after the error itself. They name no folder, and `docker compose logs` shows them."""
+        import runpy
+        import shutil
+        import sys
+        self.patch(shutil, "disk_usage", side_effect=OSError(28, "No space left", "/data/readers/private"))
+        self.patch(setup_readers, "install", side_effect=lambda *_, **__: shutil.disk_usage("/data/readers/private"))
+        self.patch(setup_readers, "check_platform")
+        with mock.patch.object(sys, "argv", ["container.py", "--fetch"]), self.assertRaises(SystemExit) as stopped:
+            runpy.run_path(str(home_album.ROOT / "container.py"), run_name="__main__")
+        lines = stopped.exception.code.splitlines()
+        self.assertIn("No space left", lines[0])
+        self.assertEqual(lines[-1], "https://github.com/nixvvk/OurDays/discussions")
+        copied = lines[lines.index(next(line for line in lines if line.startswith("  Our Days"))):-1]
+        self.assertEqual(len(copied), 4)
+        self.assertTrue(copied[1].endswith(", Docker"))
+        self.assertRegex(copied[3], r"^  Error: start, \S+, OSError ENOSPC$")
+        self.assertNotIn("private", "\n".join(copied))
+
     def test_the_health_check_knows_the_demo(self):
         asked = self.patch(container, "answers", return_value=True)
         with mock.patch.object(container.os.path, "ismount", return_value=False):
@@ -322,6 +341,8 @@ class ImageTests(unittest.TestCase):
         lines = self.lines(".dockerignore")
         self.assertEqual(lines[0], "*")
         self.assertIn("album/test_*", lines)
+        self.assertEqual([line for line in lines if line.startswith("!scripts")],
+                         ["!scripts/home_service/requirements.lock", "!scripts/tell_us.py"])
         config = [line for line in lines if line.startswith("!album/config")]
         self.assertEqual(config, ["!album/config/family.example.json"], "never a family's own settings")
         self.assertNotIn("!album", lines)
@@ -371,7 +392,8 @@ class ImageTests(unittest.TestCase):
 
         for page in ("docker.md", "try-docker.md"):
             text = (REPO / "docs/guides" / page).read_text(encoding="utf-8")
-            named = set(re.findall(r"(?:ourdays:|OurDays\.git#)v([\w.-]+)", text))
+            named = {name.removesuffix("-source")      # the image with the source code has the same version
+                     for name in re.findall(r"(?:ourdays:|OurDays\.git#)v([\w.-]+)", text)}
             self.assertEqual(named, {found[1]}, f"{page} names the version of the short file")
 
         def order(version):

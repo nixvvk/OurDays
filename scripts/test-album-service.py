@@ -84,7 +84,7 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
 
     def test_installer_requires_supported_python_before_writing(self):
         with patch.object(manager.sys, "version_info", (3, 11, 0)), patch.object(manager, "stage") as prepare:
-            with self.assertRaisesRegex(RuntimeError, "CPython 3.12"):
+            with self.assertRaisesRegex(RuntimeError, "This is Python 3.11. Our Days needs 3.12"):
                 manager.install(self.root, self.config, FAMILY, False, prepare, Mock())
         prepare.assert_not_called()
         self.assertFalse(self.root.exists())

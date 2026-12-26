@@ -3,6 +3,7 @@
 !LICENSE
 !THIRD-PARTY-NOTICES.md
 !scripts/home_service/requirements.lock
+!scripts/tell_us.py
 !album/*.py
 !album/workers.lock
 !album/dist/*.*

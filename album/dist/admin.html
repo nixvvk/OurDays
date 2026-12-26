@@ -26,8 +26,7 @@
 <aside id="care-rail">
  <div class="care-mobile"><a href="#admin-overview">Overview</a><button type="button" aria-controls="care-tools" aria-expanded="false" id="care-menu"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg>All tools</button></div>
  <nav id="care-tools" aria-label="Album tools">
- <a href="#admin-overview" data-area="overview"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg><span>Overview</span></a>
- <a href="#admin-held" data-area="new"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3z M3 13h5l1 3h6l1-3h5 M12 6v5m-2-2 2 2 2-2"/></svg><span>New photos</span><span id="nav-new-count" class="nav-badge" hidden></span></a>
+ <a href="#admin-overview" data-area="overview"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg><span>Overview</span><span id="nav-new-count" class="nav-badge" hidden></span></a>
  <a href="#admin-members" data-area="family"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M15 20v-1a6 5 0 0 0-12 0v1M9 4a3.5 3.5 0 1 0 .1 0zM16 5a3 3 0 0 1 0 6M18 14q4 1 3 6"/></svg><span>Family</span></a>
  <a href="?people=1" data-area="recognition"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>Recognition</span></a>
  <a href="#admin-homes" data-area="events"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Events & trips</span></a>
@@ -39,11 +38,7 @@
 <div id="care-content">
  <nav class="tool-links" data-topics="overview" aria-label="Section tools" hidden>
 <a href="#admin-overview" data-tool="overview"><span>Overview</span></a>
- </nav>
- <nav class="tool-links" data-topics="new" aria-label="Section tools" hidden>
 <a href="#admin-held" data-tool="held"><span>Sort imports</span></a>
-<a href="#admin-review" data-tool="review"><span>Privacy check</span></a>
-<a href="#admin-documents" data-tool="documents"><span>Documents</span></a>
  </nav>
  <nav class="tool-links" data-topics="family" aria-label="Section tools" hidden>
 <a href="#admin-members" data-tool="members"><span>Family</span></a>
@@ -52,6 +47,8 @@
 <a href="?people=1" data-tool="people" hidden><span>People</span></a>
 <a href="#admin-pets" data-tool="pets">Pets</a>
 <a href="#admin-training" data-tool="training"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5z M6 10.5v5.5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5.5"/></svg><span>Training</span></a>
+<a href="#admin-review" data-tool="review"><span>Privacy check</span></a>
+<a href="#admin-documents" data-tool="documents"><span>Documents</span></a>
 <a href="?people=discover" data-tool="discover" hidden><span>People</span></a>
  </nav>
  <nav class="tool-links" data-topics="events" aria-label="Section tools" hidden>
@@ -256,12 +253,22 @@
   </section>
   <div class="care-list-head" hidden><h3>Waiting for your decision</h3><button class="text-button" type="button" id="care-refresh">Refresh</button></div>
   <div id="care-tasks"></div><template id="care-upload-icon"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 15v4q0 2 2 2h14q2 0 2-2v-4M12 16V3M7 8l5-5 5 5"/></svg></template>
-  <div id="care-calm" class="ov-calm" hidden><p>Everything is up to date. Your album is ready to enjoy.</p><a class="ov-open" href="/">Open album</a></div>
+  <div id="care-calm" class="ov-calm" hidden><p>Everything is up to date. Your album is ready to enjoy.</p></div>
   <section id="care-unreadable" class="ov-block" hidden aria-labelledby="unreadable-heading">
    <div class="err-head"><h3 id="unreadable-heading">Unreadable files <span id="unreadable-count" class="mock-badge"></span></h3><button type="button" class="text-button" id="unreadable-done-all">Mark all done</button></div>
    <div id="unreadable-list" class="ov-list"></div>
   </section>
   <div id="care-notices" class="ov-notices" hidden></div>
+  <section id="care-numbers" class="ov-block" hidden aria-labelledby="numbers-heading">
+   <div class="err-head"><h3 id="numbers-heading">The album in numbers</h3></div>
+   <div id="ov-stats" class="ov-stats"></div>
+   <div id="ov-people" class="ov-people" hidden></div>
+  </section>
+  <section id="care-imports" class="ov-block" hidden aria-labelledby="imports-heading">
+   <div class="err-head"><h3 id="imports-heading">Last imports</h3><a class="text-button" href="#admin-history">All imports</a></div>
+   <div id="ov-imports-list" class="ov-list"></div>
+  </section>
+  <p id="care-backup-line" class="ov-backup-line" hidden></p>
   <p id="care-optional" hidden>You can enjoy the album while you work through these suggestions.</p>
   <div id="tell-us-report" class="training-summary" hidden></div><div id="tell-us" class="training-summary" hidden></div><script src="/admin-tell-us.js"></script>
  </section>
@@ -337,7 +344,7 @@
 <section class="admin-review" id="admin-held" hidden><h2>Sort imports</h2><p class="muted">Open and check each private photo. Confirmed photos can be added together. Set aside keeps a photo out of the album. Videos have a list of their own below.</p>
 <details class="task-help"><summary>Which queue should I use?</summary>
 <p>Sort imports is for new photos. Open Private review to see flagged pictures. For photos already checked in the album, see <a href="#admin-hidden">Hidden photos and videos</a>.</p></details>
-<div class="task-links"><a href="#admin-members">Match library names</a><a href="#admin-review">Check privacy in the album</a><a href="/upload.html">Fix missing dates</a><a id="name-old-photos" hidden href="#admin-old-photos">Names and dates in Old photos</a></div>
+<div class="task-links"><a href="#admin-overview">Back to overview</a><a href="#admin-members">Match library names</a><a href="#admin-review">Check privacy in the album</a><a href="/upload.html">Fix missing dates</a><a id="name-old-photos" hidden href="#admin-old-photos">Names and dates in Old photos</a></div>
 <a id="held-trips" href="#admin-homes" hidden></a>
 <p id="held-guidance" class="muted" hidden></p>
 <div id="held-tabs" class="people-tabs"></div><div id="held-groups"></div><p id="held-last" hidden></p><section id="held-own" hidden></section><div id="held-unsure"></div><section id="held-videos" hidden></section>

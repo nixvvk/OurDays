@@ -82,7 +82,7 @@ Largest memory used (one video at a time): 370 to 385 MB for FFmpeg (with 4K), 3
 
 ## 5. Videos to check
 
-Open **Admin → New photos** (it opens on **Sort imports**). **Videos to check** appears below the photos whenever videos are waiting.
+Open **Admin → Overview** and choose **Sort imports** (or open `#admin-held`). **Videos to check** appears below the photos whenever videos are waiting.
 
 Videos wait here for four reasons: the picture check flagged a moment (these come first), the video looks like a copy of a hidden video ("Looks the same as a hidden video"), it has no date, or no one is named in it yet ("Nobody is named in this video yet").
 

@@ -37,7 +37,7 @@ It prints an address on `127.0.0.1`. Open it in a browser: an album of a made-up
 
 ## Try the tests
 
-Python 3.12 or newer and Node 18 or newer. From this folder:
+Python 3.12, 3.13 or 3.14 and Node 18 or newer. From this folder:
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r hosting/requirements.txt

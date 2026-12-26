@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — The newest Python: a clear answer at the first step
+
+- The big button on python.org gives Python 3.15, and an album does not work with it yet, because ONNX Runtime has no package for it. Every start now says so before it installs anything, with the link of the right installer for this computer and the command to run after it.
+- The guides name 3.12, 3.13 or 3.14 with the three links (3.13 for a Mac with Intel), and `SETUP.md` has a section "The right Python". A test fails when a guide names another version than the code.
+- The demo runs on 3.15 and says that an album of your own needs another version.
+- Checked: the four starts on a Mac with Python 3.15 only and with the Python 3.9 that a Mac brings along, and that the three links exist. Not checked: a real installation with the Python from python.org, a Windows computer, a Mac with Intel.
+
+## 2026-12-26 — Overview shows the whole album at a glance
+
+- Overview and "New photos" are one page. Photos that wait stand first as "Sort imports" with their number; otherwise the page says that everything is up to date. The menu has seven entries, and "Privacy check" and "Documents" are in Recognition. Every old address still works.
+- New on the page: photos, videos, events, trips and years, the people of the album by group with the pets, the last three imports with their sender, and the time of the last backup. Each number leads to its place. "Open album" is there once.
+- The list of the last imports is found by an index, so it stays quick with 20,000 photos on one processor core.
+- Checked with invented data in Chrome, in both languages, at the width of a phone too. Not checked: a real phone, a screen reader.
+
 ## 2026-12-26 — Docker: one short file, and a demo in one line
 
 - `docker/compose.yaml` starts the album from a ready image, without Git and without building. To update or go back, a person changes the version in it. `compose.yaml` in the main folder still builds from the source.
@@ -12,9 +26,9 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 ## 2026-12-26 — The album asks once how it went
 
 - After the first finished import, Overview asks "How did it go?" once. "Tell us" opens GitHub Discussions in a new tab, "Not now" ends the question for good, for all administrators. A quiet link stays at the bottom of the admin page.
-- When an import failed, Overview offers a short report to copy: versions, the system and error codes from a fixed list. `album-service.py` prints similar lines after an error, and the demo ends with "What stopped you?".
+- When an import failed, Overview offers a short report to copy: versions, the system and error codes from a fixed list. `album-service.py` and the log in Docker print similar lines after an error, and the demo ends with "What stopped you?".
 - The album still sends nothing and contacts nobody. An album that already has photos is asked once after the update.
-- Checked with invented data in a browser, at the width of a phone too, in both languages. Not checked: Windows by hand. A failed first start in Docker prints no such lines yet.
+- Checked with invented data in a browser, at the width of a phone too, in both languages. The lines after a failed start in Docker were tried in a container without internet. Not checked: Windows by hand.
 
 ## 2026-12-26 — Small things from a bug hunt
 

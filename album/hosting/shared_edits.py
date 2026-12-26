@@ -2866,9 +2866,10 @@ class Admin:
    rows=db.execute("SELECT id,created,json_extract(payload,'$.import') FROM upload_batches WHERE "+where+" ORDER BY created DESC,id LIMIT ? OFFSET ?",(limit,offset)).fetchall()
    batch_ids=[b for b,_,_ in rows]
    if batch_ids:
-    encoded=json.dumps(batch_ids)
-    undo=dict(db.execute("SELECT DISTINCT batch,token FROM import_hidden WHERE batch IN (SELECT value FROM json_each(?))",(encoded,)))
-    counts=dict(db.execute("SELECT batch,count(*) FROM upload_files WHERE status='published' AND batch IN (SELECT value FROM json_each(?)) GROUP BY batch",(encoded,)))
+    placeholders=','.join('?' for _ in batch_ids)
+    undo=dict(db.execute(f"SELECT DISTINCT batch,token FROM import_hidden WHERE batch IN ({placeholders})",batch_ids))
+    # +status forces SQLite to seek UNIQUE(batch,client) instead of scanning all published rows via idx_upload_files_status.
+    counts=dict(db.execute(f"SELECT batch,count(*) FROM upload_files WHERE batch IN ({placeholders}) AND +status='published' GROUP BY batch",batch_ids))
    else:
     undo={};counts={}
    page=[{'batch':b,'created':at,'sender':uploads.import_sender(json.loads(spec),members),
@@ -2877,9 +2878,9 @@ class Admin:
    return {**({'background':runs} if runs else {}),'imports':page,'total':total,'hasMore':end<total,'nextOffset':end}
  @staticmethod
  def import_videos(db,batch):
-  try:from . import video_places
-  except ImportError:import video_places
-  count=len(video_places.imported(db,batch)[0]);return {'videos':count} if count else {}
+  try:count=db.execute("SELECT count(*) FROM video_files WHERE batch=? AND status='published'",(batch,)).fetchone()[0]
+  except sqlite3.OperationalError:count=0
+  return {'videos':count} if count else {}
  def change_import(self,action,body):
   if action=='preview':return self._change_import(action,body)
   with self.import_review_lock:return self._change_import(action,body)

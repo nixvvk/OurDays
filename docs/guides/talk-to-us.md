@@ -33,7 +33,8 @@ flowchart LR
 | **The bottom of Admin** | One quiet link | It stays |
 | **Admin → Overview**, when an import failed | "Copy a report" | When the failed files are marked done, or the check succeeded |
 | **The terminal**, when `scripts/album-service.py` stopped with an error | The lines of the report, and the link | It is only printed |
-| **The terminal**, at the end of the demo | "What stopped you?" with the link | It is only printed |
+| **The log in Docker**, when the start or its downloads stopped with an error | The lines of the report, and the link | It is only printed |
+| **The terminal**, at the end of the demo, also in Docker | "What stopped you?" with the link | It is only printed |
 
 The album, the page for adding photos and the TV never ask. Nothing depends on an answer.
 
