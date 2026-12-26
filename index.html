@@ -47,7 +47,7 @@
   <link rel="alternate" type="text/plain" title="Setup for AI assistants" href="/llms.txt">
   <script defer src="assistant.js?v=3"></script>
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="style.css?v=notes1">
+  <link rel="stylesheet" href="style.css?v=talk1">
   <link rel="canonical" href="https://ourdays.dev/">
   <link rel="alternate" hreflang="en" href="https://ourdays.dev/">
   <link rel="alternate" hreflang="uk" href="https://ourdays.dev/uk.html">
@@ -257,6 +257,7 @@
             <button type="button" id="surprise">Surprise me</button>
           </fieldset>
           <a href="#tv-setup" class="textlink">How to watch on your TV <span aria-hidden="true">↓</span></a>
+          <a href="#other-tvs" class="textlink">Not a Samsung? Build it with us <span aria-hidden="true">↓</span></a>
         </div>
       </div>
     </section>
@@ -377,11 +378,21 @@
           <p>Our Days is a self-hosted family album for photos and videos: it runs on a Mac, Windows or Linux computer in your home, not in a cloud. Each of you chooses photos from your own library. The album sorts them into events and trips, and you watch them together on TV.</p>
           <p>It is free and open source under the MIT license. It is also an early preview: it works only on your home network and does not replace a backup.</p>
         </details>
+        <details id="talk">
+          <summary>Where can we ask, or tell you how it went?</summary>
+          <p>In <a href="https://github.com/nixvvk/OurDays/discussions">Discussions on GitHub</a>. Questions, ideas and “I stopped at this step” are all welcome. You need a free GitHub account.</p>
+          <p>We are looking for the first families who run Our Days at home. The album sends us nothing, so we only know what you tell us.</p>
+        </details>
         <details id="tv-setup">
           <summary>How do we watch on our TV?</summary>
           <p>Once you’ve <a href="#downloads">set up the album</a>, keep the computer running and connect the TV to the same home network. In the TV’s browser, try opening your home album address with <code>/tv.html</code> at the end. Browser and remote support vary by model.</p>
           <p>On Samsung, you can also <a href="https://github.com/nixvvk/OurDays/blob/main/tv/README.md">build and install the TV launcher</a>. It’s a developer preview tested on one Tizen 10 TV. It requires Developer Mode, a computer and a Samsung signing certificate.</p>
           <p>From the year row, press <strong>Up</strong> then <strong>OK</strong> for Trips. Select names to filter. Press <strong>Down</strong> twice to reach the pictures, <strong>OK</strong> to play or pause and <strong>Back</strong> to return.</p>
+        </details>
+        <details id="other-tvs">
+          <summary>We have an LG, Google TV, Fire TV or Hisense. Is there an app?</summary>
+          <p>Not yet, and this is where you can help. The album’s TV view is an ordinary web page, so an app is only a thin wrapper that opens it full screen. Almost any TV that can show web pages should be able to run one. We have a Samsung, so that is the one we made first.</p>
+          <p>Our Days is open source. There is a <a href="https://github.com/nixvvk/OurDays/blob/main/docs/guides/build-a-tv-app.md">step-by-step guide for other TVs</a>, and you can give it to an AI assistant too. Nobody has tried it on a real TV yet. <a href="https://github.com/nixvvk/OurDays/discussions">Tell us which TV you have</a>, and let’s make the app for it together.</p>
         </details>
         <details open>
           <summary>Can I send a trip to relatives who live elsewhere?</summary>
@@ -436,6 +447,7 @@
     <a href="privacy.html">Privacy policy</a>
     <a href="https://github.com/nixvvk/OurDays/blob/main/LICENSE">MIT license</a>
     <a href="https://github.com/nixvvk/OurDays">GitHub</a>
+    <a href="https://github.com/nixvvk/OurDays/discussions">Ask or tell us</a>
     <div class="follow" role="group" aria-label="Follow updates"><span>Follow updates</span>
       <a href="https://x.com/vvkey_dreamer" rel="noopener" aria-label="Follow Our Days updates on X" title="X"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.9 1.15h3.68l-8.04 9.19L24 22.85h-7.4l-5.8-7.59-6.64 7.59H.47l8.6-9.83L0 1.15h7.59l5.25 6.93zm-1.29 19.5h2.04L6.49 3.24H4.3z"/></svg></a>
       <a href="https://mastodon.social/@ourdays" rel="me noopener" aria-label="Our Days on Mastodon" title="Mastodon"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.27 5.31c-.35-2.58-2.62-4.61-5.31-5C17.51.24 15.79 0 11.81 0h-.03C7.8 0 6.95.24 6.5.31 3.88.69 1.5 2.52.92 5.13.64 6.41.61 7.84.66 9.14c.07 1.87.09 3.75.26 5.61.12 1.24.33 2.47.62 3.68.55 2.24 2.78 4.1 4.96 4.86 2.34.79 4.85.92 7.26.38.27-.06.53-.13.79-.21.58-.18 1.27-.39 1.77-.75a.06.06 0 0 0 .02-.04v-1.81a.05.05 0 0 0-.07-.05 20.3 20.3 0 0 1-4.71.55c-2.73 0-3.46-1.29-3.67-1.82a5.6 5.6 0 0 1-.32-1.43.05.05 0 0 1 .07-.05c1.52.36 3.07.54 4.63.54.38 0 .75 0 1.13-.01 1.57-.04 3.22-.12 4.77-.42l.11-.02c2.43-.47 4.75-1.92 4.99-5.61.01-.14.03-1.52.03-1.67 0-.51.17-3.63-.02-5.54zm-3.75 9.2h-2.56V8.29c0-1.31-.55-1.98-1.67-1.98-1.23 0-1.85.79-1.85 2.35v3.4H10.9V8.66c0-1.56-.62-2.35-1.85-2.35-1.11 0-1.67.67-1.67 1.98v6.22H4.82V8.1c0-1.31.34-2.35 1.01-3.12.7-.77 1.61-1.16 2.74-1.16 1.31 0 2.3.5 2.96 1.5l.64 1.06.64-1.06c.66-1 1.65-1.5 2.96-1.5 1.13 0 2.04.39 2.74 1.16.68.77 1.01 1.81 1.01 3.12z"/></svg></a>
