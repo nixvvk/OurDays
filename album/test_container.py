@@ -13,6 +13,8 @@ from unittest import mock
 
 import container
 import home_album
+import local_album
+import hosting.shared_edits as shared_edits
 import hosting.uploads as uploads
 import setup_readers
 
@@ -246,6 +248,48 @@ class ContainerTests(unittest.TestCase):
         run.assert_not_called()
         prepare.assert_not_called()
 
+    def test_the_demo_never_opens_an_album(self):
+        run, start = self.patch(container.os, "execv"), self.patch(container.local_album, "main")
+        with mock.patch.object(container.os.path, "ismount", return_value=False):
+            self.assertEqual(container.main(["demo"]), 0)
+            start.assert_called_once_with([], bind="0.0.0.0")
+            for more in (["--folder", "/data/album"], ["--family", "x"], ["--port", "9000"]):
+                with self.assertRaisesRegex(SystemExit, "takes no options"):
+                    container.main(["demo", *more])
+        for volume in ("/data", "/data/album", "/data/readers"):
+            with mock.patch.object(container.os.path, "ismount", side_effect=lambda path: path == Path(volume)):
+                with self.assertRaisesRegex(SystemExit, "never opens an album of yours"):
+                    container.main(["demo"])
+        start.assert_called_once()
+        run.assert_not_called()
+
+    def test_the_demo_makes_a_new_album_every_time_and_answers_only_as_this_computer(self):
+        made = []
+
+        def build(folder, family, empty, port, **options):
+            made.append((Path(folder), options))
+            self.assertEqual((family, empty, port, list(Path(folder).iterdir())), (None, False, 8770, []))
+            raise RuntimeError("far enough")
+
+        self.patch(local_album.signal, "signal")
+        self.patch(local_album, "build", side_effect=build)
+        self.patch(container.os.path, "ismount", return_value=False)
+        for _ in range(2):
+            with self.assertRaisesRegex(RuntimeError, "far enough"):
+                container.main(["demo"])
+        self.assertNotEqual(made[0][0], made[1][0])
+        self.assertFalse(any(folder.exists() for folder, _ in made), "nothing is kept")
+        self.assertEqual(made[0][1], {"full": True, "bind": "0.0.0.0"})
+        text = (home_album.ROOT / "local_album.py").read_text(encoding="utf-8")
+        self.assertIn("hosts={'127.0.0.1', 'localhost'}, uploads=True, bind=bind)", text)
+        self.assertNotIn("'--bind'", text, "on a computer the demo listens on 127.0.0.1 only")
+
+    def test_the_health_check_knows_the_demo(self):
+        asked = self.patch(container, "answers", return_value=True)
+        with mock.patch.object(container.os.path, "ismount", return_value=False):
+            self.assertEqual(container.main(["--health"]), 0)
+        asked.assert_called_once_with("http://localhost:8770")
+
     def test_the_album_starts_after_the_readers_with_the_given_options(self):
         order = mock.Mock()
         self.patch(container, "prepare", order.prepare)
@@ -314,6 +358,27 @@ class ImageTests(unittest.TestCase):
         self.assertIn('- type: bind\nsource: "${OURDAYS_BACKUP:-./backup}"\ntarget: /data/backup', text)     # nobody edits this file
         for refused in ("privileged: true", "network_mode", "docker.sock", "cap_add"):
             self.assertNotIn(refused, text)
+
+    def test_the_short_file_starts_the_same_album_from_the_ready_image(self):
+        """Only the image differs, so the volumes, the ports and the rights stay when a family changes from one to the other."""
+        built, ready = self.lines("compose.yaml"), self.lines("docker/compose.yaml")
+        image = [line for line in ready if line.startswith("image:")]
+        self.assertEqual(len(image), 1)
+        self.assertEqual([line for line in ready if line not in image],
+                         [line for line in built if line not in ("build: .", "image: ourdays-album:local")])
+        found = re.fullmatch(r"image: ghcr\.io/nixvvk/ourdays:v(\d+\.\d+\.\d+(?:-preview\.\d+(?:\.\d+)?)?)", image[0])
+        self.assertTrue(found, "a fixed version, never one that moves")
+
+        for page in ("docker.md", "try-docker.md"):
+            text = (REPO / "docs/guides" / page).read_text(encoding="utf-8")
+            named = set(re.findall(r"(?:ourdays:|OurDays\.git#)v([\w.-]+)", text))
+            self.assertEqual(named, {found[1]}, f"{page} names the version of the short file")
+
+        def order(version):
+            number, _, preview = version.partition("-preview.")
+            return [int(part) for part in number.split(".")], not preview, [int(part) for part in preview.split(".") if part]
+        self.assertGreaterEqual(order(found[1]), order(shared_edits.ALBUM_VERSION),
+                                "write the version of this release into docker/compose.yaml")
 
     def test_the_linux_file_changes_the_network_and_nothing_else(self):
         self.assertEqual(self.lines("compose.linux.yaml"), ["services:", "album:", "network_mode: host", "ports: !reset []",

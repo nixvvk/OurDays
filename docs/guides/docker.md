@@ -1,10 +1,10 @@
 ---
 title: Our Days in Docker
-summary: Step-by-step family guide to the album in a container, from the first start to the other devices at home, backups, updates, going back and moving to another computer.
+summary: Step-by-step family guide to the album in a container, from a demo in one line and the first start to the other devices at home, backups, updates, going back and moving to another computer.
 type: flow
 audience: [family, admin, agent]
-sources: [Dockerfile, compose.yaml, compose.linux.yaml, album/container.py, docs/reference/commands.md, docs/flows/backup-and-restore.md]
-verified: 24e7c0af
+sources: [Dockerfile, docker/compose.yaml, compose.yaml, compose.linux.yaml, album/container.py, docs/reference/commands.md, docs/flows/backup-and-restore.md]
+verified: 29b163a5
 ---
 
 # Our Days in Docker
@@ -12,14 +12,22 @@ verified: 24e7c0af
 > [!WARNING]
 > **Never forward the album's port on your router, and never put it behind a public tunnel.** The album is for your home only. In Docker on a Mac or a Windows PC it cannot even be sure that a caller is at home.
 
+**Only want a look first?** This one line shows an album of a made-up family. Open `http://localhost:8770` when it says that it is running, and stop it with Ctrl+C. It downloads about 250 MB and keeps nothing. If Docker does not find the image, see the note in [step 1](#1-start-the-album).
+
+```sh
+docker run --rm -p 127.0.0.1:8770:8770 ghcr.io/nixvvk/ourdays:v0.1.0-preview.6 demo
+```
+
+**Want your own album?** One short file and three commands: [start the album](#1-start-the-album).
+
 Docker is one of three ways to run the album. Choose it when Docker is already part of your home, for example on a small Linux server. On an ordinary Mac or PC the [automatic start](../Home-service.md) needs less: no Docker, and it goes back by itself when an update fails.
 
 | | |
 |---|---|
 | **Works on** | Docker on Linux, and Docker Desktop on a Mac or a Windows PC, with an Intel, AMD or ARM processor of 64 bits. |
-| **Tried by our checks** | Linux on Intel and ARM, at every change of these files. Docker Desktop has not been tried yet: [tell us how it goes](../../album/SETUP.md#tell-us-how-it-went). |
-| **You need** | Docker with Compose (`docker compose version` shows 2.24 or newer), Git, at least **2 GB of memory** for local recognition (1 GB works for photos and one video at a time, with little headroom left; see [speed measurements](../reference/speed.md#on-a-small-computer-with-recognition-on)), and about 5 GB of free disk for the program and its models (FFmpeg and Tesseract are already inside the image). Your photos come on top. For non-Docker requirements see [What you need](../../album/SETUP.md#what-you-need). |
-| **Downloads** | About 1 GB in all for the first start: some 220 MB for the program itself, then 800 MB of models and their packages. Read [what the models are and their licences](../../album/SETUP.md#what-setup-downloads) first. In Docker the album does not start without them, because they check every photo for private pictures and documents. |
+| **Tried by our checks** | Linux on Intel and ARM, at every change of these files. **Not tried yet:** Docker Desktop on a Mac or a PC, and a NAS. [Five minutes of yours help](try-docker.md). |
+| **You need** | Docker with Compose (`docker compose version` shows 2.24 or newer), at least **2 GB of memory** for local recognition (1 GB works for photos and one video at a time, with little headroom left; see [speed measurements](../reference/speed.md#on-a-small-computer-with-recognition-on)), and about 5 GB of free disk for the program and its models (FFmpeg and Tesseract are already inside the image). Your photos come on top. For non-Docker requirements see [What you need](../../album/SETUP.md#what-you-need). |
+| **Downloads** | About 1 GB in all for the first start: some 250 MB for the program itself, then 800 MB of models and their packages. Read [what the models are and their licences](../../album/SETUP.md#what-setup-downloads) first. In Docker the album does not start without them, because they check every photo for private pictures and documents. |
 
 ```mermaid
 flowchart LR
@@ -33,15 +41,26 @@ flowchart LR
 
 ## 1. Start the album
 
+You need one file, [`docker/compose.yaml`](../../docker/compose.yaml), in a folder of its own, and beside it an empty folder `backup`:
+
 ```sh
-git clone https://github.com/nixvvk/OurDays.git
-cd OurDays
-mkdir backup
+mkdir -p ourdays/backup
+cd ourdays
+curl -fLO https://raw.githubusercontent.com/nixvvk/OurDays/main/docker/compose.yaml
 docker compose up -d
 docker compose logs -f album
 ```
 
-The first start takes some minutes. On the first start, Docker may print `pull access denied for ourdays-album ... may require 'docker login'` before building the image locally — this is not a login problem; wait for the build to finish. Meanwhile the address shows "still preparing". When the album is ready, the log shows a **setup code**. Ctrl+C leaves the log; the album goes on.
+On Windows write `curl.exe` instead of `curl`.
+
+> [!NOTE]
+> **"manifest unknown", "denied" or "unauthorized"?** Then the ready image of this version is not published yet. This command builds the same image on your computer, under the same name, and needs no Git. Afterwards the demo and `docker compose up -d` work as written here:
+>
+> ```sh
+> docker build -t ghcr.io/nixvvk/ourdays:v0.1.0-preview.6 "https://github.com/nixvvk/OurDays.git#v0.1.0-preview.6"
+> ```
+
+The first start takes some minutes, because the album downloads its models. Meanwhile the address shows "still preparing". When the album is ready, the log shows a **setup code**. Ctrl+C leaves the log; the album goes on.
 
 1. On the same computer, open `http://localhost:8770/admin.html`.
 2. Enter the code, your name and a password of your own. You are now the first administrator. The code works once.
@@ -56,13 +75,17 @@ The album starts again by itself with Docker. In Docker Desktop, switch on that 
 So far only this computer can open the album.
 
 1. Find this computer's address at home, for example 192.168.1.20. Tell the router to keep it the same.
-2. In the folder `OurDays`, make a file named `.env` with this line, and your own address:
+2. Beside `compose.yaml`, make a file named `.env` with this line, and your own address:
 
    ```
    OURDAYS_HOME_ADDRESS=192.168.1.20
    ```
 
-3. **Docker on a Linux computer:** add a second line. The album then sees who calls it and answers only your home.
+3. **Docker on a Linux computer:** fetch a second file, and add a second line to `.env`. The album then sees who calls it and answers only your home.
+
+   ```sh
+   curl -fLO https://raw.githubusercontent.com/nixvvk/OurDays/main/compose.linux.yaml
+   ```
 
    ```
    COMPOSE_FILE=compose.yaml:compose.linux.yaml
@@ -89,7 +112,7 @@ The photos live in a volume of Docker, not in a folder you can see. So a backup 
    OURDAYS_BACKUP=/Volumes/Disk/OurDays
    ```
 
-   A path with spaces needs no quotes: `OURDAYS_BACKUP=/Volumes/My Disk/OurDays`. On Windows write it with `/`: `OURDAYS_BACKUP=D:/Backup/OurDays`. Without this line the album uses the folder `backup` in `OurDays`.
+   A path with spaces needs no quotes: `OURDAYS_BACKUP=/Volumes/My Disk/OurDays`. On Windows write it with `/`: `OURDAYS_BACKUP=D:/Backup/OurDays`. Without this line the album uses the folder `backup` beside `compose.yaml`.
 2. On the admin page (**Admin → Settings → Backup**), write `/data/backup` as the backup folder. The album then copies itself there once a day.
 3. After the first backup, let the album check it:
 
@@ -103,42 +126,20 @@ In a container, two folders of one disk can look like two disks. The album says 
 
 ## 4. Update
 
-1. Open **Admin → Settings → Backup** (on Preview 5: **Admin → Backup**), press **Back up now**, and wait until it is done.
-2. Write down the version you have: `git rev-parse --short HEAD`.
-
-**Updating from Preview 5 to Preview 6:** `compose.yaml` adds a second port (`8780/tcp`, `OURDAYS_APPS_PORT`) for connected Mac and Windows import apps. Check these before step 3:
-- On a Linux computer with a firewall, allow `8780/tcp` from your home network alongside `8770/tcp`.
-- If another program on the computer already uses `8780`, `docker compose up -d --build` stops with `"port is already allocated"`: add `OURDAYS_APPS_PORT=8790` to `.env` and run `docker compose up -d` again.
-- If you keep your own edited `compose.yaml` instead of pulling the new one, **Computers that send photos** will say `"Docker does not open the port for the apps. Add both OURDAYS_APPS_PORT lines (under environment: and ports:) to compose.yaml and start the album again"`. Add **both** lines to `compose.yaml` (one under `environment:` and one under `ports:`), then run `docker compose up -d`:
-
-```yaml
-    environment:
-      OURDAYS_APPS_PORT: "${OURDAYS_APPS_PORT:-8780}"
-    ports:
-      - "${OURDAYS_HOME_ADDRESS:-127.0.0.1}:${OURDAYS_APPS_PORT:-8780}:${OURDAYS_APPS_PORT:-8780}"
-```
-
-3. Get the new version and start it:
-
-   ```sh
-   git pull --ff-only
-   docker compose up -d --build
-   ```
-
-   If `git pull --ff-only` says `"You are not currently on a branch"` (for example if you checked out a release tag or used `git switch --detach`), run `git switch main` first, then `git pull --ff-only`. After `docker compose up -d --build` finishes, wait a few seconds for the album to start (downloaded models stay in Docker and are not downloaded again); `docker compose logs -f album` shows when it is running.
+1. Open **Admin → Settings → Backup**, press **Back up now**, and wait until it is done.
+2. In `compose.yaml`, write the new version behind the last colon of the line `image:`. The versions are on the [releases page](https://github.com/nixvvk/OurDays/releases). Remember the old one.
+3. Run `docker compose up -d`. Docker downloads the new version and starts it. Models that did not change are not downloaded again.
 4. Open the album. Photos, people and sign-ins are as before.
 
-Your settings are in `.env`, which an update never touches.
+When the release notes say that `compose.yaml` itself has changed, download the file again instead of step 2. Your settings are in `.env`, which an update never touches. The album never updates itself.
 
-The album never updates itself.
-
-**To go back:** run `git switch --detach` with the version you wrote down, then `docker compose up -d --build`. When the newer version has already changed the database, the older one refuses to open it and says so in the log. Then restore the backup from before the update, as [below](#5-restore-a-backup-or-move-the-album). To follow new versions again later, run `git switch main`.
+**To go back:** write the old version into the line `image:` and run `docker compose up -d`. When the newer version has already changed the database, the older one refuses to open it and says so in the log. Then restore the backup from before the update, as [below](#5-restore-a-backup-or-move-the-album). Preview 6 is the first version with a ready image.
 
 ## 5. Restore a backup, or move the album
 
 The same steps bring an album back after a loss, move it to a new computer, and move an album from outside Docker into Docker. You need the backup folder, with `album-backup` inside.
 
-1. On a new computer, do the first three commands of [step 1](#1-start-the-album). Do not start the album yet. Write the file `.env` again, as in [step 2](#2-open-it-on-the-other-devices), with the address of the new computer. An album that used HTTPS needs `OURDAYS_HTTPS=1` there too.
+1. On a new computer, make the folder and fetch `compose.yaml` as in [step 1](#1-start-the-album), also `compose.linux.yaml` if you used it. Do not start the album yet. Write the file `.env` again, as in [step 2](#2-open-it-on-the-other-devices), with the address of the new computer. An album that used HTTPS needs `OURDAYS_HTTPS=1` there too.
 2. Write the folder that holds the backup into `.env`, as in [step 3](#3-switch-the-backup-on): `OURDAYS_BACKUP=` and its path. On Linux, a backup that another user made, for example an album outside Docker, must belong to user 1000 first: `sudo chown -R 1000` on its `album-backup`.
 3. Restore it, then start the album:
 
@@ -168,20 +169,71 @@ Commands that clean up Docker, such as `docker volume prune -a` or "Clean / Purg
 
 | What you see | What to do |
 |---|---|
+| "manifest unknown", "denied" or "unauthorized" for `ghcr.io/nixvvk/ourdays` | The ready image of this version is not published yet, or the version in `compose.yaml` has a typing mistake. See the note in [step 1](#1-start-the-album). |
 | "bind source path does not exist" | The backup folder is missing. Make it (`mkdir backup`), or correct `OURDAYS_BACKUP` in `.env`. |
 | The page says "still preparing" for more than half an hour | `docker compose logs album` shows why. After a failed download the album tries again by itself. |
 | "port is already allocated" or "address already in use" | Another program uses 8770 or 8780. Write `OURDAYS_PORT=8771` (for the album) or `OURDAYS_APPS_PORT=8790` (for connected import apps) into `.env` and start again. |
-| "Docker does not open the port for the apps" | Your `compose.yaml` is missing the two `OURDAYS_APPS_PORT` lines (under `environment:` and under `ports:`, see [step 4](#4-update)). Update `compose.yaml` from the current release (or add both lines) and run `docker compose up -d`. |
+| "Docker does not open the port for the apps" | Your `compose.yaml` is missing the two `OURDAYS_APPS_PORT` lines (under `environment:` and under `ports:`, see [update your own build](#update-your-own-build)). Fetch the current `compose.yaml` (or add both lines) and run `docker compose up -d`. |
 | `http://localhost:8770` does not open any more | After [step 2](#2-open-it-on-the-other-devices) the album answers only at its home address. Use that one on this computer too. |
 | A phone cannot open the album | Check `OURDAYS_HOME_ADDRESS`, that the phone is in the same Wi-Fi and not in the guest network, and the firewall of the computer. |
 | "cannot assign requested address" | The computer has another address now. Correct `.env`. |
 | The backup folder cannot be written | On Linux: `sudo chown 1000` on that folder. In Docker Desktop: share the folder in its settings. |
 | You forgot the password | `docker compose exec album python home_album.py add-admin NAME --folder /data/album` sets a new one. |
 
+## Build it yourself, with Git
+
+For developers, and for albums that started before the ready image. The [`compose.yaml`](../../compose.yaml) in the repository builds the image from the files around it:
+
+```sh
+git clone https://github.com/nixvvk/OurDays.git
+cd OurDays
+mkdir backup
+docker compose up -d
+docker compose logs -f album
+```
+
+Docker may print `pull access denied for ourdays-album ... may require 'docker login'` before it builds. This is not a login problem; wait for the build to finish. Everything else in this guide is the same, except the update.
+
+### Update your own build
+
+1. Back up, as in [step 4](#4-update), and write down the version you have: `git rev-parse --short HEAD`.
+2. Get the new version and start it:
+
+   ```sh
+   git pull --ff-only
+   docker compose up -d --build
+   ```
+
+   If `git pull --ff-only` says `"You are not currently on a branch"` (for example if you checked out a release tag or used `git switch --detach`), run `git switch main` first, then `git pull --ff-only`. After `docker compose up -d --build` finishes, wait a few seconds for the album to start (downloaded models stay in Docker and are not downloaded again); `docker compose logs -f album` shows when it is running.
+
+**Updating from Preview 5 to Preview 6:** `compose.yaml` adds a second port (`8780/tcp`, `OURDAYS_APPS_PORT`) for connected Mac and Windows import apps. Check these first:
+- On a Linux computer with a firewall, allow `8780/tcp` from your home network alongside `8770/tcp`.
+- If another program on the computer already uses `8780`, `docker compose up -d --build` stops with `"port is already allocated"`: add `OURDAYS_APPS_PORT=8790` to `.env` and run `docker compose up -d` again.
+- If you keep your own edited `compose.yaml` instead of pulling the new one, **Computers that send photos** will say `"Docker does not open the port for the apps. Add both OURDAYS_APPS_PORT lines (under environment: and ports:) to compose.yaml and start the album again"`. Add **both** lines to `compose.yaml` (one under `environment:` and one under `ports:`), then run `docker compose up -d`:
+
+```yaml
+    environment:
+      OURDAYS_APPS_PORT: "${OURDAYS_APPS_PORT:-8780}"
+    ports:
+      - "${OURDAYS_HOME_ADDRESS:-127.0.0.1}:${OURDAYS_APPS_PORT:-8780}:${OURDAYS_APPS_PORT:-8780}"
+```
+
+**To go back:** run `git switch --detach` with the version you wrote down, then `docker compose up -d --build`. When the newer version has already changed the database, the older one refuses to open it and says so in the log. Then restore the backup from before the update, as in [step 5](#5-restore-a-backup-or-move-the-album). To follow new versions again later, run `git switch main`.
+
+### Change to the ready image
+
+The album stays where it is: both files use the same volumes of Docker.
+
+1. Back up, as in [step 4](#4-update). The ready image must not be older than your own build, otherwise it may refuse the database. If you follow `main`, wait for the next release.
+2. Make a new folder and fetch `compose.yaml`, as in [step 1](#1-start-the-album). Do not start it yet.
+3. Copy your `.env` into the new folder. If it has no line `OURDAYS_BACKUP=`, add one with the full path of your folder `backup`. If it names `compose.linux.yaml`, fetch that file too. If you use a `family.json` of your own, copy it and its line in `compose.yaml` too.
+4. In the old folder run `docker compose down`, **never with `-v`**. In the new folder run `docker compose up -d`.
+5. Open the album. When everything is there, the old folder is no longer needed, except for the backups in it.
+
 ## Licences and source code
 
 Our Days is MIT-licensed; the Docker image also contains Debian, Python, FFmpeg (GPL), Tesseract (Apache-2.0), Pillow (MIT-CMU and FreeType), and `pillow-heif` (BSD-3-Clause wrapper with LGPLv3 `libheif`/`libde265` and GPL-2.0-or-later `libx265`). Inside the image, you can read `/opt/ourdays/LICENSE`, `/opt/ourdays/THIRD-PARTY-NOTICES.md`, `/usr/share/common-licenses/`, `/usr/share/doc/*/copyright`, and the `.dist-info/licenses/` directories under `/usr/local/lib/python3.12/site-packages/`. See [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) for the full list.
 
-When ready-made images are published on GitHub Container Registry (`ghcr.io/nixvvk/ourdays:<version>`), each tag has a matching companion source image at `ghcr.io/nixvvk/ourdays:<version>-source` containing the exact matching source code and licence notices. Keep each `<version>-source` image available for as long as the matching runtime image can be downloaded, and for three years after the runtime image is retired.
+Ready images are published on GitHub Container Registry (`ghcr.io/nixvvk/ourdays:<version>`). Each tag has a matching companion source image at `ghcr.io/nixvvk/ourdays:<version>-source` containing the exact matching source code and licence notices. Keep each `<version>-source` image available for as long as the matching runtime image can be downloaded, and for three years after the runtime image is retired.
 
-Related: [commands](../reference/commands.md#albumcontainerpy-dockerfile-and-composeyaml), [set up without Docker](../../album/SETUP.md), [backup and restore](../flows/backup-and-restore.md), [first import](../flows/import.md), [connect a computer](connect-a-computer.md).
+Related: [commands](../reference/commands.md#albumcontainerpy-dockerfile-and-composeyaml), [set up without Docker](../../album/SETUP.md), [backup and restore](../flows/backup-and-restore.md), [first import](../flows/import.md), [connect a computer](connect-a-computer.md), [try Docker for us](try-docker.md).

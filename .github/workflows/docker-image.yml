@@ -71,6 +71,10 @@ jobs:
               echo "Tag $TAG does not match ALBUM_VERSION ($ALBUM_VER)" >&2
               exit 1
             fi
+            if ! grep -qxF "    image: ghcr.io/nixvvk/ourdays:$TAG" docker/compose.yaml; then
+              echo "docker/compose.yaml, the file that people copy, does not name $TAG" >&2
+              exit 1
+            fi
             VERSION="$TAG"
           else
             VERSION="dryrun-$(git rev-parse --short HEAD)"
@@ -301,3 +305,19 @@ jobs:
             echo "| linux/amd64 | \`${REPO_REF}:${TAG}-amd64\` | \`${AMD64_DIGEST}\` |"
             echo "| linux/arm64 | \`${REPO_REF}:${TAG}-arm64\` | \`${ARM64_DIGEST}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
+      # The first package of an account can start as private. Then the push works, but nobody else can download the image.
+      - name: Look whether everybody can download it
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG=$(mktemp -d)      # no sign-in from here on
+          REPO_REF="ghcr.io/${IMAGE_REPO}"
+          for name in "${TAG}" "${TAG}-source"; do
+            if docker manifest inspect "${REPO_REF}:${name}" >/dev/null 2>&1; then
+              echo "Everybody can download \`${REPO_REF}:${name}\`." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "**Not public yet:** \`${REPO_REF}:${name}\`. Open the package on GitHub, then Package settings, Change visibility, Public." >> "$GITHUB_STEP_SUMMARY"
+              echo "::warning::${REPO_REF}:${name} cannot be downloaded without a sign-in. Make the package public in its settings."
+            fi
+          done

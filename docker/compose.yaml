@@ -1,0 +1,62 @@
+# Our Days in Docker with the ready image: no Git, no building. This file is all you need. In the folder it is in:
+#
+#   mkdir backup
+#   docker compose up -d
+#   docker compose logs -f album      the first start takes a while, then shows the setup code
+#
+# Then open http://localhost:8770/admin.html on this computer and enter the code.
+#
+# NEVER FORWARD THESE PORTS ON YOUR ROUTER: the album is for your home only.
+#
+# To update, make a backup, write the new version after "image:" below, and run "docker compose up -d" again.
+#
+# For the other devices at home, make a file named .env beside this one, and start again:
+#
+#   OURDAYS_HOME_ADDRESS=192.168.1.20      this computer's address at home. Let the router keep it the same.
+#   OURDAYS_HTTPS=1                        optional: encrypted, with a certificate that the album makes itself
+#   OURDAYS_PORT=8771                      optional: when another program already uses 8770
+#   OURDAYS_APPS_PORT=8790                 optional: when another program already uses 8780
+#   OURDAYS_BACKUP=/Volumes/Disk/OurDays   the folder for the backups, better on another disk. It must exist.
+#
+# Docker on a Linux computer also needs compose.linux.yaml. The guide says how, and has everything else:
+# https://github.com/nixvvk/OurDays/blob/main/docs/guides/docker.md
+name: ourdays
+
+services:
+  album:
+    image: ghcr.io/nixvvk/ourdays:v0.1.0-preview.6
+    restart: unless-stopped
+    # One address for the port and for the album. Without .env only this computer can open it.
+    environment:
+      OURDAYS_HOME_ADDRESS: "${OURDAYS_HOME_ADDRESS:-}"
+      OURDAYS_PORT: "${OURDAYS_PORT:-8770}"
+      OURDAYS_APPS_PORT: "${OURDAYS_APPS_PORT:-8780}"
+      OURDAYS_HTTPS: "${OURDAYS_HTTPS:-0}"
+    ports:
+      - "${OURDAYS_HOME_ADDRESS:-127.0.0.1}:${OURDAYS_PORT:-8770}:${OURDAYS_PORT:-8770}"
+      # Encrypted, for the import apps only. Nothing answers there before an administrator makes the first code.
+      - "${OURDAYS_HOME_ADDRESS:-127.0.0.1}:${OURDAYS_APPS_PORT:-8780}:${OURDAYS_APPS_PORT:-8780}"
+    volumes:
+      - album:/data/album
+      - readers:/data/readers
+      # Copies of the album, better on another disk: OURDAYS_BACKUP in .env. On the admin page write /data/backup.
+      - type: bind
+        source: "${OURDAYS_BACKUP:-./backup}"
+        target: /data/backup
+        bind:
+          create_host_path: false
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 1m
+
+volumes:
+  # The originals, the database and the pictures. "docker compose down -v" deletes them for good. Plain "down" keeps them.
+  album:
+  # Models and their packages. The album downloads them again when they are missing.
+  readers:

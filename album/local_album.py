@@ -350,11 +350,12 @@ def build_pages(work, web, family, catalog='/assets/manifest.json'):
     shutil.rmtree(work, ignore_errors=True)
 
 
-def build(folder, family=None, empty=False, port=PORT, document_check=None, full=False):
+def build(folder, family=None, empty=False, port=PORT, document_check=None, full=False, bind='127.0.0.1'):
     """Build the album in `folder` (pages, settings, database, starting photos) and return (server, facts). The server
     is ready but not yet serving: call serve_forever(). `document_check`: a stand-in for text recognition, given a
     picture's path; left out, the album uses tesseract, or holds nothing back as a document where it is not installed.
-    `full`: also the invented years of demo_photos.py, for people who look at the demo; tests start with the short set."""
+    `full`: also the invented years of demo_photos.py, for people who look at the demo; tests start with the short set.
+    `bind`: only the demo in a container (container.py) listens elsewhere, because its callers come through a published port."""
     folder = Path(folder); web = folder / 'web'; db = folder / 'album.sqlite3'
     family = Path(family).resolve() if family else ROOT / 'config/family.example.json'
     sys.path.insert(0, str(ROOT))
@@ -364,7 +365,7 @@ def build(folder, family=None, empty=False, port=PORT, document_check=None, full
     (web / 'assets').mkdir(parents=True, exist_ok=True); (web / 'media').mkdir(exist_ok=True)
     if not (web / 'assets/manifest.json').exists(): (web / 'assets/manifest.json').write_text(json.dumps({'schema': 2, 'years': []}), encoding='utf-8')
     build_pages(folder / 'pages-build', web, family)
-    server = shared_edits.serve(web, db, port, hosts={'127.0.0.1', 'localhost'}, uploads=True)
+    server = shared_edits.serve(web, db, port, hosts={'127.0.0.1', 'localhost'}, uploads=True, bind=bind)
     server.RequestHandlerClass = local_handler(shared_edits.Handler, web)
     store = server.uploads; uploads.save_homes(db, raw, startup=True)
     checks = 'a stand-in' if document_check else 'on (tesseract)' if store.available else 'off (optional; the demo works without it, and documents are not held back in the demo)'
@@ -425,7 +426,7 @@ def startup_lines(facts, folder, kept=False):
     ]
 
 
-def main():
+def main(argv=None, bind='127.0.0.1'):
     plain_output()
     p = argparse.ArgumentParser(description='A local album to try things on, with a made-up family. 127.0.0.1 only.')
     p.add_argument('--family', help='a family settings file; default: the example family')
@@ -433,7 +434,7 @@ def main():
     p.add_argument('--empty', action='store_true', help='start without photos')
     p.add_argument('--port', type=int, default=PORT)
     p.add_argument('--demo-positions', type=Path, help='write the fictional geometry only, without starting a server')
-    a = p.parse_args()
+    a = p.parse_args(argv)
     if a.demo_positions:
         import album_config
         if a.family or a.folder or a.empty: p.error('Choose the built-in demo only')
@@ -447,7 +448,7 @@ def main():
     def stop(*_): raise KeyboardInterrupt      # a plain stop request ends it as Ctrl+C does, so the folder is removed
     signal.signal(signal.SIGTERM, stop)
     try:
-        try: server, facts = build(folder, a.family, a.empty, a.port, full=True)
+        try: server, facts = build(folder, a.family, a.empty, a.port, full=True, bind=bind)
         except OSError as e:
             if e.errno in (48, 98): sys.exit(f'Port {a.port} is taken. Stop the other album, or pass --port with another number.')
             raise

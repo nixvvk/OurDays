@@ -262,3 +262,13 @@ The following decisions are now implemented in `scripts/collect-image-sources.py
    - **Pull requests (`.github/workflows/docker.yml`):** Runs `scripts/collect-image-sources.py check --offline` so no external server outage can block a merge. It still fails if any Debian package lacks a named source or `/usr/share/doc/*/copyright`, any `Built-Using` / `Static-Built-Using` field is invalid, any required file in `/usr/share/common-licenses/` or `/opt/ourdays/` is missing, any Python package lacks licence files, any wheel bundles an unreviewed native `.so` library, or `pillow-heif`'s `LICENSES_bundled.txt` versions differ from the reviewed list.
    - **Manual image build (`.github/workflows/docker-image.yml`):** Runs the full online `check` (verifying every direct and `Built-Using` / `Static-Built-Using` Debian source, CPython tarball, PyPI sdist, and `pillow-heif` `build_libs.py` URLs) on both `amd64` and `arm64`, then runs `build-source-image` (`collect-image-sources.py collect` + `docker build -f Dockerfile.source`) to download, SHA-256-verify, and build the layered companion source image on every dry run and release run.
 5. **Before the owner turns publishing on:** Review every lawyer question in Section 1 — above all **H.264 / H.265 codec patent exposure** from redistributing `ffmpeg` (`libx264`, `libx265`) and `libde265` binaries. That question stays open for the owner's decision before anything is published.
+
+## 6. The one button
+
+Everything is built and rehearsed. After the owner's word, and after the release tag exists:
+
+1. GitHub → **Actions → Build Docker image → Run workflow**. Branch `main`, `tag` = the release tag, tick `publish`, and write `PUBLISH`. It builds and checks everything again before it pushes. It stops before the build when `docker/compose.yaml` of that tag names another version.
+2. Read the summary of the run. It says whether everybody can download both images. A first package can start as private; then make it public once, in the settings of the package on GitHub.
+3. Write into the release notes that the image contains GPL, LGPL, MPL, Apache-2.0, PSF and permissive software, with links to `THIRD-PARTY-NOTICES.md` and to the image `<version>-source`.
+
+Until then the note in [step 1 of the guide](../guides/docker.md#1-start-the-album) holds: one command builds the same image on the family's own computer.
