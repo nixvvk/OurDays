@@ -288,12 +288,26 @@ def demo(args):
     return 0
 
 
+def private_dir(folder):
+    """Tighten a mount owned by this container's account (such as a 0755 NAS folder) to 0700 without root."""
+    if os.name == "nt":
+        return
+    try:
+        info = folder.stat()
+        if not folder.is_symlink() and info.st_uid == os.getuid() and info.st_mode & 0o077:
+            os.chmod(folder, 0o700)
+    except OSError:
+        pass
+
+
 def main(args):
     if args == ["--health"]:
         return 0 if healthy(ALBUM if os.path.ismount(ALBUM) else None) else 1       # only the demo has no volume
     if args[:1] == ["demo"]:
         return demo(args[1:])
     if args == ["--fetch"]:
+        os.environ["HOME"] = str(READERS)
+        private_dir(READERS)
         setup_readers.check_platform()
         setup_readers.install(READERS, READERS / MARKER, workers_only=True)
         return 0
@@ -305,8 +319,12 @@ def main(args):
             raise SystemExit(f"Mount a volume at {folder}: see compose.yaml. / Під'єднайте том до {folder}: див. compose.yaml.")
         if not os.access(folder, os.W_OK):
             raise SystemExit(f"This container's user (uid {os.getuid()}) cannot write to {folder}. "
-                             f"/ Користувач контейнера (uid {os.getuid()}) не може писати в {folder}.")
+                             f"Use a named volume or give uid {os.getuid()} ownership of this folder. "
+                             f"/ Користувач контейнера (uid {os.getuid()}) не може писати в {folder}. "
+                             f"Використайте іменований том або надайте права uid {os.getuid()}.")
+    private_dir(READERS)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    os.environ["HOME"] = str(READERS)               # arbitrary --user UIDs have no /etc/passwd entry and default to read-only /
     os.environ["TMPDIR"] = str(READERS / "tmp")     # on the disk: /tmp of the container is memory
     if restoring:
         (READERS / "tmp").mkdir(mode=0o700, exist_ok=True)
