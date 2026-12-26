@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — A demo album that opens in the browser, without an installation
+
+- **`scripts/export-demo.py` turns an album with an invented family into plain files** for a website: the album, the TV page and the admin page, in English and Ukrainian. A visitor can look at events, play a video and a highlight, sort waiting photos, answer "Is this Lia?" and undo it. Changes stay in the open tab; nothing is sent anywhere.
+- **The demo says what it is:** an invented family, AI-generated photos, example numbers for recognition. Tools that need a server say "Works in your own album".
+- **The command deletes only its own earlier export,** never another folder.
+- The photos are not in this repository. Nothing is published by this change.
+- Checked in Chrome at 1280 and 390 px. Not checked: Safari, a real phone and a real TV.
+
 ## 2026-12-26 — The ready Docker image starts on a home server
 
 - **Unraid, TrueNAS and others start a program with their own user, and give it folders that everybody may read.** Our Days refused such a folder for its readers, tried again for ever, and the page stayed at "still preparing". Now it makes the folder private by itself when the folder belongs to its user. It still needs no root and no extra rights. When a folder belongs to somebody else, the message says what helps: a named volume, or the right owner.
