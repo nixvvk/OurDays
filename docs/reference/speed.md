@@ -1,10 +1,10 @@
 ---
 title: Speed measurements
-summary: Measured timings for a home album at 1,000, 10,000 and 50,000 made-up photos, compared against the 10,000-photo target limits, the time and memory that a video needs, updating an album with 20,000 photos, and looking for the family in photos without names (`POST /api/import/look`) on 1 and 2 cores.
+summary: Measured timings for a home album at 1,000, 10,000 and 50,000 made-up photos, compared against the 10,000-photo target limits, the time and memory that a video needs, updating an album with 20,000 photos, looking for the family in photos without names (`POST /api/import/look`) on 1 and 2 cores, and running with approved recognition models on 1 GB and 2 GB small-computer limits (1 and 0.25 CPU).
 type: reference
 audience: [developer, agent]
-sources: [scripts/measure-speed.py, scripts/check-videos.py, album/home_album.py, album/hosting/uploads.py, album/hosting/people_worker.py, album/hosting/import_look.py, album/hosting/people_look.py, album/recognition/look.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/shared_edits.py]
-verified: 096af35d
+sources: [scripts/measure-speed.py, scripts/check-videos.py, album/home_album.py, album/hosting/uploads.py, album/hosting/processing.py, album/hosting/people_worker.py, album/hosting/import_look.py, album/hosting/people_look.py, album/recognition/look.py, album/hosting/videos.py, album/hosting/video_people.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/shared_edits.py]
+verified: df731ecd
 ---
 
 # Speed measurements
@@ -212,6 +212,41 @@ Measured on 25 December 2026 against the code at `096af35d` (`POST /api/import/l
 - **Client disconnects mid-request:** when the client closed its socket 0.20 s into a request, the in-flight 8-copy child finished and freed `Looks.turn` (~1.1 s in Linux, ~2.9 s on slower cores), after which the next request succeeded (`200`). Because the Mac app appends each answered batch to its local look list immediately (`FamilyLook`), stopping at any time resumes on the next import without re-asking answered photos.
 - **Idle video checks:** in an album with no videos, `video_people.read_next` runs every second and briefly takes `uploads.model_slot` while checking the empty video tables; during measurement this occasionally caused a spurious `503 busy` (about once per 100–200 requests). `import_look.py` now waits up to 2 seconds for `uploads.model_slot` and checks `busy()` again after the wait, so idle checks no longer interrupt a search while new photos and active video scans still take priority.
 
+## On a small computer with recognition on
+
+Measured on 25 December 2026 against the code at `df731ecd` inside a Linux `arm64` Docker container (`--memory` equal to `--memory-swap`, so no swap hides memory peaks) on the Mac named above, with all approved local readers enabled (YuNet, SFace, CLIP ViT-B/32, NudeNet 3.4.2, Tesseract, and FFmpeg):
+
+- **Album:** 5,000 invented photos (200 events across 2017–2026, `26.6 MB` SQLite database) with drawn faces (`scripts/drawn_people.py`) and an existing 5,000-photo face index (`10.1 MB` readings file).
+- **100-photo import:** 100 distinct `1200x900` camera-grain drawn-face JPEGs (~438 KB each, 100/100 passing CLIP as `ready`) imported with `recognize=True` so screening (Tesseract + NudeNet/CLIP), background face reading (YuNet + SFace), and the full 5,100-photo `plan()` all run while a background loop continuously browses `/`, `/api/library`, `/api/library/year/2026`, and `/api/on-this-day`.
+- **Two 60-second videos at 1 GB RAM (`1 CPU`):** one 60-second old SD film (`720x576` PAL MPEG-2, 5.9 MB) and one 60-second 4K film (`3840x2160` H.264, 58.7 MB), each with a drawn face overlay, cleared after screening so background video face scanning (`video_people`) also runs.
+- **CPU limit note:** `--cpus=0.25` approximates a slow home-server CPU budget on a fast Apple Silicon core, while SSD disk I/O remains fast; a real single-board or older x86 server with spinning disk can take longer.
+
+**100-photo import with recognition on (5,000-photo album):**
+
+| Limit | Alive / OOM kills | Peak memory (cgroup) | Screening / background face rate | 100 photos ready (upload + screen + faces/names) | Album browse p95 (median / max, errors) |
+| --- | --- | --- | --- | --- | --- |
+| 1 GB, 1 CPU | Alive / 0 | 808 MB (980 MB before fix) | ~5,770 / ~37,000 photos/hr | 73.2s (62.4s screen + 9.7s faces/plan) | 15 ms (3 ms / 104 ms, 0 errors) |
+| 1 GB, 0.25 CPU | Alive / 0 | 989 MB (before fix) | ~689 / ~5,070 photos/hr | 609.3s / 10.2 min (522.5s screen + 70.9s faces/plan) | 306 ms (75 ms / 994 ms, 0 errors) |
+| 2 GB, 1 CPU | Alive / 0 | 979 MB (before fix) | ~5,770 / ~37,000 photos/hr | 73.2s (62.4s screen + 9.7s faces/plan) | 18 ms (3 ms / 79 ms, 0 errors) |
+| 2 GB, 0.25 CPU | Alive / 0 | 987 MB (before fix) | ~688 / ~5,120 photos/hr | 608.7s / 10.1 min (522.9s screen + 70.3s faces/plan) | 292 ms (74 ms / 883 ms, 0 errors) |
+
+All four cells stayed alive with zero failed jobs, zero retries, zero browse errors, and updated the live face generation (`5,098` detected faces across the 5,100 photos).
+
+**60-second videos at 1 GB RAM (`1 CPU`):**
+
+| 60-second video at 1 GB RAM | State | Alive / OOM kills | Peak memory (cgroup) | Copy + frame check | Total with face scan |
+| --- | --- | --- | --- | --- | --- |
+| Old SD (`720x576` PAL MPEG-2, 5.9 MB) | Cold privacy worker (before fix) | Alive / 0 | 829 MB | 16.4s | 23.0s (1 face found) |
+| Old SD (`720x576` PAL MPEG-2, 5.9 MB) | Warm privacy worker (after fix) | Alive / 0 | 707 MB | 15.2s | 21.7s (1 face found) |
+| 4K (`3840x2160` H.264, 58.7 MB) | Cold privacy worker (before fix) | Alive / 0 | 974 MB | 72.5s | 83.2s (1 face found) |
+| 4K (`3840x2160` H.264, 58.7 MB) | Warm privacy worker (before fix) | **Child OOM-killed (`oom_kill=1`)** | **1,024 MB** | 132.8s (stalled & retried) | 143.6s (1 face found) |
+| 4K (`3840x2160` H.264, 58.7 MB) | Warm privacy worker (after fix) | Alive / 0 | 816 MB | 71.3s | 82.1s (1 face found) |
+| 4K + 10 photos uploaded mid-transcode | Warm privacy worker (after fix) | Alive / 0 | 824 MB | — | 132.1s (both finished) |
+
+**What failed at 1 GB before the fix, and the change made.** After checking even one photo, `PrivacyGate` kept its CLIP/NudeNet child resident (~650–675 MB). When a 4K video later started FFmpeg (~400 MB) on a 1 GB container, the two helpers together exceeded 1,024 MB and triggered the kernel OOM killer (`oom_kill=1`, Docker `OOMKilled=true`), stalling the video until its retry. Photo face jobs and video face scans also peaked at 974–989 MB while the idle privacy worker stayed in RAM. When the effective memory limit (smallest of OS RAM and Linux cgroup limit, `processing.low_memory()`) is **2 GiB or less**, the album now closes the idle privacy worker before face jobs, video face scans, look requests, and video copying, and holds `model_slot` while copying a video so only one heavy helper lives in memory at once. At 1 GB this lowered peaks to **707–824 MB** with zero OOM kills and no slowdown on 100-photo batches. On 4 GB+ computers behavior is unchanged.
+
+Because the readers alone peak around **808–824 MB** even with serialized helpers (leaving under 200 MB at 1 GB for the OS, container overhead, and larger albums), **2 GB of RAM or more** is recommended when recognition is on.
+
 ## Comparison with 10,000-photo target limits
 
 | Operation | Proposed 10,000-photo limit | Measured at 10,000, without the text check | Result |
@@ -229,7 +264,7 @@ Measured on 25 December 2026 against the code at `096af35d` (`POST /api/import/l
 
 ## Limits of this measurement
 
-- Measured on a fast Mac on loopback, not on a slower home server or over Wi-Fi. A small home server takes longer. For videos see [On a slow computer](#on-a-slow-computer); a real small computer is still not measured. The [update of a large album](#updating-a-large-album) ran with 2 processors and 4 GB of memory, and the [photos-without-names search](#looking-for-the-family-in-photos-without-names) ran with 1 and 2 processors and 2 GB of memory, all on the same fast processor (plus `taskpolicy -b` slower cores).
+- Measured on a fast Mac on loopback, not on a slower home server or over Wi-Fi. A small home server takes longer. For videos see [On a slow computer](#on-a-slow-computer), and for 1 GB and 2 GB containers with all recognition models on see [On a small computer with recognition on](#on-a-small-computer-with-recognition-on); a real low-power home server with a spinning disk is still not measured. The [update of a large album](#updating-a-large-album) ran with 2 processors and 4 GB of memory, and the [photos-without-names search](#looking-for-the-family-in-photos-without-names) ran with 1 and 2 processors and 2 GB of memory, all on the same fast processor (plus `taskpolicy -b` slower cores).
 - TV timings cover server responses and preview image transfer, not JavaScript parsing or image decoding inside a television browser.
 - The admin inbox had zero pending held items during the run.
 

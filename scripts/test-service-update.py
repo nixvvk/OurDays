@@ -539,6 +539,35 @@ class UpdateSpace(unittest.TestCase):
         self.assertIn("оригінали або відео: 1", said)
         self.assertEqual((self.folder / LARGE).read_bytes(), b"broken")
 
+    def test_linux_user_bus_works_without_dbus_user_session_and_names_fix_when_missing(self):
+        import os
+        from home_service import native
+        runtime_dir = self.base / "run-user" / "1000"
+        private = runtime_dir / "systemd" / "private"
+        bus = runtime_dir / "bus"
+        with patch.object(native.os, "getuid", return_value=1000), \
+                patch.object(native, "Path", side_effect=lambda p: self.base / "run-user" if p == "/run/user" else Path(p)):
+            with self.assertRaisesRegex(RuntimeError, r"loginctl enable-linger.*dbus-user-session"):
+                native.user_bus()
+            with patch.object(Path, "is_socket", autospec=True, side_effect=lambda p: p == private), \
+                    patch.dict(os.environ, {"DBUS_SESSION_BUS_ADDRESS": "unix:path=/stale"}):
+                env = native.user_bus()
+                self.assertEqual(env["XDG_RUNTIME_DIR"], str(runtime_dir))
+                self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", env)
+            with patch.object(Path, "is_socket", autospec=True, side_effect=lambda p: p == bus):
+                env = native.user_bus()
+                self.assertEqual(env["XDG_RUNTIME_DIR"], str(runtime_dir))
+                self.assertEqual(env["DBUS_SESSION_BUS_ADDRESS"], f"unix:path={bus}")
+
+    def test_preflight_venv_ready_catches_missing_ensurepip_with_exact_apt_command(self):
+        from home_service import preflight
+        with patch.object(preflight.importlib.util, "find_spec", side_effect=lambda name: None if name == "ensurepip" else object()), \
+                patch.object(preflight.sys, "platform", "linux"), \
+                patch.object(preflight.shutil, "which", return_value="/usr/bin/apt-get"):
+            minor = f"{sys.version_info.major}.{sys.version_info.minor}"
+            with self.assertRaisesRegex(RuntimeError, rf"sudo apt install python{minor}-venv"):
+                preflight.venv_ready()
+
 
 if __name__ == "__main__":
     unittest.main()

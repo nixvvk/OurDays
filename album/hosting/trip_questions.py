@@ -242,10 +242,10 @@ def short_home_offer(admin, db):
     if not getattr(admin.store, 'uploads', None):
         return 0
     if __package__:
-        from . import home_refs
+        from . import inbox_fast
     else:
-        import home_refs
-    return home_refs.short_home_offer(db, admin.store.uploads, admin.hidden_ids())
+        import inbox_fast
+    return inbox_fast.short_home_offer_cached(admin, db)
 
 
 def route(handler, admin, method, path, payload, robots, opened, stamp):

@@ -11,12 +11,13 @@ from .indexer import link, scan
 
 def collect(admin):
     """Use the same visibility boundary as browsing. Keep original photo tags separate."""
+    from hosting.home_rules import primary_name
     from hosting.shared_edits import person_key
     config = admin.store.site_settings()
     source = config["site"]["sourceLanguage"]
     owners = {person_key(a): i for i, member in enumerate(config["members"], 1)
               if member.get("kind") != "pet"
-              for a in member["aliases"] + [member["name"][source]]}
+              for a in member["aliases"] + [primary_name(member["name"], source)]}
     images, info, events = {}, {}, {}
     for key, (event, photo, hidden) in admin.album_index().items():
         if hidden:

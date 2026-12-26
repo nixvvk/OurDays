@@ -162,7 +162,7 @@ def request(admin, action, member, payload=None, *, offset=0):
                             recent.append(item(i,p))
                         total += 1
                     learned = library_names.row(db,m)
-                    rows.append(dict(member=m,name=profile['name'][language],controls=controls,
+                    rows.append(dict(member=m,name=profile['name'].get(language) or next((v for v in profile['name'].values() if v), ''),controls=controls,
                                      total=total,nextOffset=offset+50 if total>offset+50 else None,
                                      enabled=audit.enabled(db,m,rules.get(m,'')) or bool(learned and learned['enabled']),
                                      paused=info['state']=='paused' or bool(learned and learned['state']=='paused' and not audit.enabled(db,m,rules.get(m,''))),audit=info,recent=recent,

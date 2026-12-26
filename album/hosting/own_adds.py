@@ -37,7 +37,13 @@ def has_uploads(db):
 
 def steps(db, member=''):
     """{photo: step} for photos in the album, newest first. With `member`: only those that have a name of the album for them."""
-    if not has_uploads(db):
+    if not has_uploads(db) or not started(db):
+        return {}
+    if member:
+        if not db.execute('SELECT 1 FROM person_system WHERE member=? LIMIT 1', (member,)).fetchone():
+            return {}
+    elif (not db.execute('SELECT 1 FROM person_system LIMIT 1').fetchone()
+          and not db.execute("SELECT 1 FROM person_choice WHERE action='confirm' LIMIT 1").fetchone()):
         return {}
     rows = db.execute("""SELECT 'upload-'||id,json_extract(payload,'$.ownStep') FROM upload_files
         WHERE status='published' AND json_type(payload,'$.ownStep')='object'

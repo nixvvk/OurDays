@@ -12,11 +12,11 @@ def js(text):
 def family_sources(cfg,filter_js,locale_js):
  """Write the family from the settings file into the two page scripts that name its members:
  the people filter (ids, source-language names, photo-library aliases) and the translated names (English, Ukrainian)."""
- source=cfg.source_language
- members=',\n'.join(f"  {{id:{js(m['id'])},label:{js(m['name'][source])},aliases:[{','.join(js(a) for a in m['aliases'])}]}}" for m in cfg.members)
+ source=cfg.source_language;pick=album_config.primary_name
+ members=',\n'.join(f"  {{id:{js(m['id'])},label:{js(pick(m['name'],source))},aliases:[{','.join(js(a) for a in m['aliases'])}]}}" for m in cfg.members)
  filter_js,n=re.subn(r" const members=\[\n.*?\n \];",lambda _:" const members=[\n"+members+"\n ];",filter_js,count=1,flags=re.S)
  if n!=1:raise ValueError('dist/family-filter.js: the members list was not found')
- names=','.join(f"{m['id']}:[{js(m['name'].get('en',m['name'][source]))},{js(m['name'].get('uk',m['name'][source]))}]" for m in cfg.members)
+ names=','.join(f"{m['id']}:[{js(pick(m['name'],source,'en'))},{js(pick(m['name'],source,'uk'))}]" for m in cfg.members)
  locale_js,n=re.subn(r" const names=\{.*?\};",lambda _:" const names={"+names+"};",locale_js,count=1)
  if n!=1:raise ValueError('dist/locale.js: the member names were not found')
  return filter_js,locale_js
@@ -152,7 +152,7 @@ def build(report=False):
   PARTS={
    'app':('event-shoot',),
    'upload':('upload-shoot',),
-   'admin':('highlight-editor','admin-setup','admin-welcome','admin-videos','admin-video-people','admin-held-names','admin-own-adds','admin-short-home','admin-held-dates','admin-import-people'),
+   'admin':('highlight-editor','admin-setup','admin-welcome','admin-overview','admin-family','admin-videos','admin-video-people','admin-held-names','admin-own-adds','admin-short-home','admin-held-dates','admin-import-people'),
   }
   for part in PARTS.get(script,()):
    text=(ROOT/f'dist/{part}.js').read_text(encoding='utf-8')

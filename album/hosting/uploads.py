@@ -6,8 +6,8 @@ from pathlib import Path
 from PIL import Image, ImageFilter, ImageOps, ImageStat, IptcImagePlugin
 from pillow_heif import register_heif_opener
 
-try:from .home_rules import MAX_AWAY_KM
-except ImportError:from home_rules import MAX_AWAY_KM
+try:from .home_rules import MAX_AWAY_KM,primary_name
+except ImportError:from home_rules import MAX_AWAY_KM,primary_name
 if __package__:from . import error_log, guessed_dates, photo_shoots, stills, trip_evidence, trip_places
 else:import error_log, guessed_dates, photo_shoots, stills, trip_evidence, trip_places
 register_heif_opener()
@@ -61,7 +61,7 @@ def set_members(members,source):
  """Use this list of family members from now on: at start from the family settings file, and again whenever
  the administrator changes the members on the admin page."""
  global MEMBERS,ALIASES
- MEMBERS={m['id']:m['name'][source] for m in members}
+ MEMBERS={m['id']:primary_name(m['name'],source) for m in members}
  ALIASES={person_key(a):m['id'] for m in members for a in m['aliases']}
 
 def family(photo):
@@ -644,9 +644,10 @@ def capture_date(value):
  except ValueError:return ''
 
 def distance(a,b):
- if not all(k in p for p in (a,b) for k in ('lat','lon')):return None
- x,y=map(math.radians,(a['lat'],b['lat']));dl=math.radians(b['lon']-a['lon'])
- return 6371*2*math.asin(min(1,math.sqrt(math.sin((y-x)/2)**2+math.cos(x)*math.cos(y)*math.sin(dl/2)**2)))
+ if 'lat' not in a or 'lon' not in a or 'lat' not in b or 'lon' not in b:return None
+ x=math.radians(a['lat']);y=math.radians(b['lat']);dl=math.radians(b['lon']-a['lon'])
+ s1=math.sin((y-x)*0.5);s2=math.sin(dl*0.5)
+ return 12742*math.asin(min(1,math.sqrt(s1*s1+math.cos(x)*math.cos(y)*s2*s2)))
 
 def clean_homes(homes):
  """Check the homes of a family settings file and return them in the form the trip rule uses."""
@@ -667,10 +668,13 @@ def clean_homes(homes):
 # With coordinates, the place decides: farther than `away_km` from the home of that day is "away". Without
 # coordinates, a name alone never places the photo on a trip.
 def located(photo):
- return (all(type(photo.get(k)) in (int,float) and abs(photo[k])<=limit for k,limit in (('lat',90),('lon',180)))
-         and (photo['lat']!=0 or photo['lon']!=0))
+ lat=photo.get('lat');lon=photo.get('lon')
+ return (type(lat) in (int,float) and type(lon) in (int,float) and -90<=lat<=90 and -180<=lon<=180 and (lat!=0 or lon!=0))
 def home_on(day,homes):
- return next((h for h in homes if h['from']<=str(day)[:10]<=h['until']),None)
+ d=str(day)[:10]
+ for h in homes:
+  if h['from']<=d<=h['until']:return h
+ return None
 def whereabouts(photo,homes,away_km):
  """'away' or 'home' for a photo with coordinates; '' when it has none or no home is known for its day."""
  home=home_on(photo.get('date',''),homes)
@@ -1049,8 +1053,9 @@ class UploadStore:
     CREATE INDEX IF NOT EXISTS idx_upload_files_sha ON upload_files(sha);
     CREATE INDEX IF NOT EXISTS idx_removed_photos_sha ON removed_photos(sha);
    ''')
-   try:from . import processing
-   except ImportError:import processing
+   try:from . import inbox_fast,processing
+   except ImportError:import inbox_fast,processing
+   inbox_fast.ensure_indexes(con)
    self.dispatch.initialize(con)
    videos.create_table(con)
    processing.observe(con)
@@ -1221,7 +1226,7 @@ class UploadStore:
     with closing(connect()) as db:
      poll=getattr(self.processing_handlers.get('faces'),'poll',None)
      if self.index_ready and poll:poll(db)
-     more=self.index_ready and processing.work(db,self.processing_handlers,self.processing_commit,admission=self.available,model_slot=self.model_slot,rates=self.processing_rates)
+     more=self.index_ready and processing.work(db,self.processing_handlers,self.processing_commit,admission=self.available,model_slot=self.model_slot,rates=self.processing_rates,screening=self.screening)
      self.processing_error=False
      if more:continue
     faces=self.processing_handlers.get('faces');reader=getattr(faces,'reader',None)
@@ -1575,10 +1580,11 @@ class UploadStore:
    with closing(self.connect()) as con:
     removed=con.execute('SELECT id FROM removed_photos WHERE sha=? LIMIT 1',(row['sha'],)).fetchone()
     match=con.execute("SELECT id,batch,payload FROM upload_files WHERE sha=? AND id!=? AND status IN ('ready','document','similar','published','dismissed') ORDER BY rowid LIMIT 1",(row['sha'],ident)).fetchone()
+    waiting=bool(match and match['batch']!=row['batch'] and con.execute("SELECT 1 FROM upload_batches WHERE id=? AND published=0 AND json_extract(payload,'$.import') IS NULL",(match['batch'],)).fetchone())
    if removed:
     data={'reason':REMOVED_REASON,'removedAs':removed['id']};status='removed'
    elif match:
-    data={'reason':'This file has already been uploaded','duplicateOf':match['id'],'duplicateBatch':match['batch']};status='duplicate'
+    data={'reason':'Already waiting in an unfinished upload — open it under Continue an upload' if waiting else 'This file has already been uploaded','duplicateOf':match['id'],'duplicateBatch':match['batch'],**({'waitingBatch':match['batch']} if waiting else {})};status='duplicate'
    else:
     with warnings.catch_warnings():
      warnings.simplefilter('error',Image.DecompressionBombWarning)
@@ -1635,7 +1641,10 @@ class UploadStore:
     if removed:
      status='removed';data={'reason':REMOVED_REASON,'removedAs':removed}
      for size in ('full','preview','thumb'):(self.root/'images'/f'{ident}-{size}.jpg').unlink(missing_ok=True)
-    elif exact:status='duplicate';data['duplicateOf']=exact['id'];data['reason']='This image is already in the album or uploads'
+    elif exact:
+     with closing(self.connect()) as con:waiting=bool(exact.get('batch') and exact['batch']!=row['batch'] and con.execute("SELECT 1 FROM upload_batches WHERE id=? AND published=0 AND json_extract(payload,'$.import') IS NULL",(exact['batch'],)).fetchone())
+     status='duplicate';data['duplicateOf']=exact['id'];data['reason']='Already waiting in an unfinished upload — open it under Continue an upload' if waiting else 'This image is already in the album or uploads'
+     if waiting:data['waitingBatch']=exact['batch']
     elif doc['suspected']:status='document'
     elif candidates:status='similar'
     elif data.get('guess') and not data.get('date'):status='similar'
@@ -2373,34 +2382,9 @@ class UploadStore:
     return [dict(id=i,batch=b,status=status,date=date or '',group='unsure',twin='',score=None,
                  private=verdict!='clear',unavailable=verdict not in ('hold','clear'),petFound=bool(pet),needPeople=need or 0,
                  **({'guess':guess} if guess and not date else {})) for i,b,status,date,verdict,pet,need,guess in rows]
-  def moment(value):
-   try:return dt.datetime.fromisoformat(str(value)[:19])
-   except ValueError:return None
-  out=[];prints={}
-  with closing(self.connect()) as con:
-   def print_of(key):
-    if key not in prints:
-     r=con.execute("SELECT json_extract(payload,'$.fingerprint') FROM upload_files WHERE id=? AND status='published'",(key[7:],)).fetchone() if key.startswith('upload-') else con.execute('SELECT payload FROM photo_fingerprints WHERE id=?',(key,)).fetchone()
-     prints[key]=json.loads(r[0]) if r and r[0] else None
-    return prints[key]
-   rows=con.execute("SELECT id,batch,status,json_extract(payload,'$.fingerprint'),json_extract(payload,'$.similar'),json_extract(payload,'$.date'),json_extract(payload,'$.petFound'),json_extract(payload,'$.awaitPeople'),json_extract(payload,'$.guess') FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid").fetchall()
-   for ident,batch,status,fp,similar,date,pet,awaiting,guess in rows:
-    if pet or awaiting or (guess and not date):
-     out.append(dict(id=ident,batch=batch,status=status,date=date or '',group='unsure',twin='',score=None,petFound=bool(pet),**({'guess':guess} if guess and not date else {})))
-     continue
-    fp=json.loads(fp) if fp else None;taken=moment(date);near=[]
-    for c in json.loads(similar) if fp and similar else []:
-     key='upload-'+c['id'] if 'batch' in c else c['id']
-     if key not in album or not print_of(key):continue
-     score=similarity(fp,prints[key])
-     if score is None:continue
-     other=moment(album[key][1].get('date'));near.append((score,abs((taken-other).total_seconds()) if taken and other else None,key,album[key][2]))
-    near.sort(key=lambda n:n[0])
-    copy=next((n for n in near if n[0]<COPY_SCORE),None)
-    frame=next((n for n in near if not n[3] and n[1] is not None and n[1]<=FRAME_SECONDS),None)
-    twin=copy or frame or next((n for n in near if not n[3]),None)
-    out.append({'id':ident,'batch':batch,'status':status,'date':date or '','group':'copy' if copy else 'frame' if frame else 'unsure','twin':twin[2] if twin else '','score':round(twin[0],2) if twin else None})
-  return out
+  try:from . import inbox_fast
+  except ImportError:import inbox_fast
+  with closing(self.connect()) as con:return inbox_fast.held_unsorted(con,album)
  def held_dismiss(self,ids,batch,strict=False):
   """Set held uploads aside: not wanted in the album. Their files stay, and held_return(batch) puts them back on the list."""
   mark=json.dumps({'batch':batch});done=0

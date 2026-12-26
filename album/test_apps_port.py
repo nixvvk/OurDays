@@ -150,10 +150,11 @@ class PortTests(unittest.TestCase):
         self.assertFalse(kept.exists())
         first, second = self.people(server)[:2]
         status, made = self.code(server, first)
-        self.assertEqual((status, set(made)), (200, {'code', 'until'}))
+        self.assertEqual((status, set(made)), (200, {'code', 'until', 'port'}))
         self.assertRegex(made['code'], r'\A[0-9]{12}\Z')
         port = server.apps.port
         self.assertTrue(port)
+        self.assertEqual(made['port'], port)
         self.assertTrue(kept.exists())
         self.code(server, second)
         self.assertEqual(server.apps.port, port)
@@ -320,6 +321,9 @@ class PortTests(unittest.TestCase):
         status, answer = self.code(server)
         self.assertEqual((status, answer['problem']), (409, 'compose'))
         self.assertIn('compose.yaml', answer['error'])
+        self.assertIn('OURDAYS_APPS_PORT', answer['error'])
+        self.assertIn('environment:', answer['error'])
+        self.assertIn('ports:', answer['error'])
         self.assertEqual(server.apps.codes.waiting(), {})
 
     def test_a_port_in_use(self):

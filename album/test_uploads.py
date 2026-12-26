@@ -898,9 +898,16 @@ class UploadTests(unittest.TestCase):
   with self.assertRaises(ValueError):self.store.publish(b,{'photos':[self.selection(i)]})
   answer=self.store.receive(b,hashlib.sha256(photo(1)).hexdigest(),'same.jpg',io.BytesIO(photo(1)),len(photo(1)));self.assertEqual(answer['id'],i);self.assertEqual(len(self.store.batch(b)['files']),1)
  def test_duplicate_between_batches_and_recompressed_candidate(self):
-  b=self.batch();i=self.add(b);b2=self.batch();j=self.add(b2);self.assertEqual(self.store.batch(b2)['files'][0]['status'],'duplicate')
+  b=self.batch();i=self.add(b);b2=self.batch();j=self.add(b2)
+  dup=self.store.batch(b2)['files'][0]
+  self.assertEqual(dup['status'],'duplicate');self.assertEqual(dup.get('waitingBatch'),b);self.assertIn('Continue an upload',dup['reason'])
   im=Image.open(io.BytesIO(photo(1)));out=io.BytesIO();im.save(out,'JPEG',quality=60);b3=self.batch();k=self.add(b3,out.getvalue());self.assertEqual(self.store.batch(b3)['files'][0]['status'],'similar')
   with self.assertRaises(ValueError):self.store.publish(b3,{'photos':[self.selection(k)]})
+  # Once batch 1 is published, a later duplicate is an ordinary duplicate, not an unfinished upload.
+  self.assertTrue(self.store.publish(b,{'photos':[self.selection(i)]})['ok'])
+  b4=self.batch();self.add(b4)
+  after=self.store.batch(b4)['files'][0]
+  self.assertEqual(after['status'],'duplicate');self.assertNotIn('waitingBatch',after);self.assertEqual(after['reason'],'This file has already been uploaded')
  def test_document_signals_require_independent_fields_or_readable_lines(self):
   self.assertFalse(document_signals('TAX INVOICE')['suspected'])
   self.assertFalse(document_signals('snowboarding overflight')['suspected'])

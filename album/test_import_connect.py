@@ -300,7 +300,8 @@ class KeyTests(ConnectTests):
         server = self.start()
         told = lambda: {k: v for k, v in self.ask(server, '/api/import/info', admin=False)[1].items() if k in ('people', 'secure')}
         self.code(server)
-        self.assertEqual(told(), {})
+        with mock.patch.object(import_codes, 'OFFERED', False):
+            self.assertEqual(told(), {})
         with mock.patch.object(import_codes, 'OFFERED', True):
             self.assertEqual(told(), {})        # no administrator
             server.admin.configured = lambda: True

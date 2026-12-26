@@ -102,7 +102,7 @@ In a second terminal at the repository root run the included [read-only check](.
 python3 scripts/check-install.py http://127.0.0.1:8770
 ```
 
-On Windows use `py scripts\check-install.py http://127.0.0.1:8770`. The script takes no credentials. It does not follow redirects, accept invalid certificates, read media or print response bodies. It checks the service, [import contract 2](../album/IMPORT.md), upload readiness, signed-out administrator status, album pages, admin, upload and TV. Exit 0 means every check passed. Exit 2 means the service answered but reported failed background work. Check **Admin → Training** before retrying. Other failed checks take precedence and exit 1. Older servers may omit the background signal.
+On Windows use `py scripts\check-install.py http://127.0.0.1:8770`. The script takes no credentials. It does not follow redirects, accept invalid certificates, read media or print response bodies. It checks the service, [import contract 2](../album/IMPORT.md), upload readiness, signed-out administrator status, album pages, admin, upload and TV. Exit 0 means every check passed. Exit 2 means the service answered but reported failed background work. Check **Admin → Recognition → Training** before retrying. Other failed checks take precedence and exit 1. Older servers may omit the background signal.
 
 | Symptom | Next check |
 | --- | --- |
@@ -113,7 +113,7 @@ On Windows use `py scripts\check-install.py http://127.0.0.1:8770`. The script t
 | Admin session is not ready | Verify that an administrator was created for the correct data folder. Ask the owner to sign in on their own device. |
 | The server restarted | Reopen the same address and sign in again. An unexpectedly empty album usually warrants checking the folder and startup arguments first. |
 
-Open the site from a second device on home Wi-Fi. Have the owner verify the displayed family, then configure a backup on a separate private disk from **Just for us → Backup**. Check one completed backup before importing a large library.
+Open the site from a second device on home Wi-Fi. Have the owner verify the displayed family, then configure a backup on a separate private disk from **Just for us → Settings → Backup**. Check one completed backup before importing a large library.
 
 ## 4. Test one small import
 
@@ -135,7 +135,7 @@ Open `build/windows-x64/OurDays.exe` on Windows. Extract all Takeout parts and k
 1. Connect to the approved origin, without a path. Confirm destination and person mappings. Use a short date range or a few non-sensitive test pictures. Include a known duplicate if possible. Verify excluded people stay out even in group shots. Missing or mistaken library labels can defeat an exclusion.
 2. Pause at Preview for the owner to check the selected pictures. Explain that sending transfers originals including any embedded metadata, and completed batches may immediately become visible to the household. Send only when authorized.
 3. Check dates, people filters, event placement, held items and counts. A repeat of the same completed selection should recognize existing items. Resolve differences before widening the date range. Each contributor can keep separate private source libraries.
-4. **Local readers and People review** — Standard setup (`setup_readers.py` or `scripts/album-service.py install`) already provisions offline privacy/document screening and the live background face reader (`~/.ourdays-readers`). Open **Admin → Is everything ready?** to confirm **Documents**, **Privacy** and **Faces** report `done`. Never use a face suggestion to bypass exclusions, and leave all person confirmations and optional per-person automatic naming checks to the family. If the server was installed with `--manual-readers`, follow [`album/recognition/README.md`](../album/recognition/README.md) only with the owner's consent to persist a local biometric index.
+4. **Local readers and People review** — Standard setup (`setup_readers.py` or `scripts/album-service.py install`) already provisions offline privacy/document screening and the live background face reader (`~/.ourdays-readers`). Open **Admin → Settings → Is everything ready?** to confirm **Documents**, **Privacy** and **Faces** report `done`. Never use a face suggestion to bypass exclusions, and leave all person confirmations and optional per-person automatic naming checks to the family. If the server was installed with `--manual-readers`, follow [`album/recognition/README.md`](../album/recognition/README.md) only with the owner's consent to persist a local biometric index.
 
 ## 5. Set up the TV
 

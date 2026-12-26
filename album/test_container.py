@@ -260,6 +260,12 @@ class ContainerTests(unittest.TestCase):
         self.assertEqual(command[2:], [str(home_album.ROOT / "home_album.py"), "--folder", str(container.ALBUM),
                                        "--container", "published", "--address", "http://localhost:8770"])
 
+    def test_welcome_mentions_data_backup_only_when_no_backup_folder_is_set(self):
+        base = {"address": "http://localhost:8770", "album": "Our Days", "photos": 3, "events": 1,
+                "waiting": 0, "documentCheck": "on", "admins": ["Parent"], "backupSet": False}
+        self.assertIn("/data/backup", container.welcome(base, None, "published"))
+        self.assertNotIn("/data/backup", container.welcome({**base, "backupSet": True}, None, "published"))
+
 
 class ImageTests(unittest.TestCase):
     """Promises of the files around the image. That they work is checked with Docker itself."""

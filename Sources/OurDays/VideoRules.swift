@@ -131,8 +131,8 @@ struct VideoRules: View {
                 Toggle(previewText("Include videos longer than 10 minutes", "Додати відео довші за 10 хвилин"),
                        isOn: Binding(get: { model.policy.longVideos == true }, set: { model.policy.longVideos = $0 }))
                 Text(model.policy.minimum > 1
-                     ? previewText("These videos wait in the album until an administrator names two people in them, in People & pets under “Faces in videos”. An administrator can also add them by hand in “Videos to check”: choose “Show them”.",
-                                   "Ці відео чекатимуть в альбомі, доки адміністратор не назве на них двох людей: «Люди й тварини», розділ «Обличчя у відео». Адміністратор може й додати їх вручну в розділі «Відео для перевірки»: натисніть «Показати їх».")
+                     ? previewText("These videos wait in the album until an administrator names two people in them, in Recognition → People under “Faces in videos”. An administrator can also add them by hand in “Videos to check”: choose “Show them”.",
+                                   "Ці відео чекатимуть в альбомі, доки адміністратор не назве на них двох людей: «Розпізнавання» → «Люди», розділ «Обличчя у відео». Адміністратор може й додати їх вручну в розділі «Відео для перевірки»: натисніть «Показати їх».")
                      : previewText("Videos then wait in the album under “Videos to check”. An administrator adds them there.",
                                    "Потім відео чекатимуть в альбомі в розділі «Відео для перевірки». Їх додає там адміністратор."))
             } else if !model.videoOnly || model.album != nil || model.history.unfinished {

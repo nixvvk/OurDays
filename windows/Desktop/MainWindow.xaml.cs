@@ -303,8 +303,8 @@ public partial class MainWindow : Window
                             "No usable people labels here. Check the photos yourself and tag the people or pets shown on the next screen.",
                             "Тут немає придатних підписів людей. Перегляньте фото й позначте людей або улюбленців на наступному кроці.");
                     LabelsNote.Text += Strings.T(
-                        " Missing or incorrect labels can let someone through. Add missing members in the album settings.",
-                        " Відсутні або помилкові підписи можуть пропустити зайві фото. Додайте відсутніх членів сім’ї в налаштуваннях альбому.");
+                        " Missing or incorrect labels can let someone through. Add missing members in Admin → Family.",
+                        " Відсутні або помилкові підписи можуть пропустити зайві фото. Додайте відсутніх членів сім’ї в розділі «Родина» сторінки адміністратора.");
                 }
                 SyncUnlabelledControls();
                 SyncCreateMemberControls();

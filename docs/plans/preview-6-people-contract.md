@@ -1,15 +1,15 @@
 ---
 title: "Preview 6 plan: import contract for people of the album"
-summary: The planned additions to the import contract, so that a computer sends for one person and the album keeps up to which day this person's library is complete. Nothing is built.
+summary: The Preview 6 additions to the import contract, so that a computer sends for one person, the album keeps up to which day this person's library is complete, and a Mac can ask whether photos without names show the family.
 type: reference
 audience: [developer, agent]
 sources: [album/IMPORT.md, album/hosting/uploads.py, album/hosting/import_queue.py, album/hosting/shared_edits.py, Fixtures/LastImport.json]
-verified: 5413db4f
+verified: 8aacec4d
 ---
 
 # Preview 6 plan: import contract for people of the album
 
-**Planned.** Built so far: the encrypted port of section 1, `connect` of section 2, the key of section 3, the days of section 4 in the album and the codes and computers of section 5 with their page, without `people` in `info`, and the question of section 10 in the album. The engine of the Mac app can connect with a code, send with the key, report an import and go on from the days of an older computer. It has no screen for that yet. The page stays hidden until `info` has it. [album/IMPORT.md](../../album/IMPORT.md) describes what the album does now. The reasons and the owner's decisions are in [issue 630](https://github.com/nixvvk/OurDays/issues/630).
+**Built for Preview 6.** The encrypted port (section 1), `connect` (section 2), the key (section 3), the days of a person's libraries (section 4), the codes and computers page (section 5), `people` in `info`, the Mac and Windows screens, and the Mac small-copy search (section 10) are in place. See [Connect a computer](../guides/connect-a-computer.md) for the family guide, [album/IMPORT.md](../../album/IMPORT.md) for the import contract, and [issue 630](https://github.com/nixvvk/OurDays/issues/630) for the design decisions.
 
 An administrator makes a code for Anna. She enters it once in the import app. From then on this computer sends for Anna, and the album keeps up to which day her library is complete. On a new computer the app goes on from there.
 

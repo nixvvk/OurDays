@@ -408,7 +408,7 @@ test('a video among the results of a person plays there, and loads nothing befor
   assert.ok(film.includes(`<small>${lang==='uk'?'Відео':'Video'} 0:08 · 2003 · Hill &lt;b&gt;</small>`));
   assert.doesNotMatch(film,/<img|data-full|Teach|Навчити/);
   assert.ok(film.endsWith(`<button type="button" class="text-button" data-video-correct="${ID}">${lang==='uk'?'Виправити імена':'Correct names'}</button>`));
-  assert.match(ctx.videoResult({photo:'upload-'+ID,thumb:'/a',play:'/p',seconds:8,fixIn:'videos'},'2003'),lang==='uk'?/<small>Виправте це ім’я в розділі «Навчити»/:/<small>Correct this name under Teach → Faces in videos/);
+  assert.match(ctx.videoResult({photo:'upload-'+ID,thumb:'/a',play:'/p',seconds:8,fixIn:'videos'},'2003'),lang==='uk'?/<small>Виправте це ім’я в розділі «Розпізнавання»/:/<small>Correct this name under Recognition → People → Faces in videos/);
   assert.match(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),/if\(p\.media==='video'\)return `<article>\$\{videoResult\(p,label\)\}/);
  }
 });

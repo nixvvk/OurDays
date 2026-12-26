@@ -34,11 +34,11 @@ If a check fails, nothing was written: correct it and repeat the same command. O
   ```
 
   Match the port to `--port`. There is no fallback to plain HTTP on Wi-Fi, and never forward this port. If an administrator already runs the album behind a custom web server or reverse proxy (see [`album/hosting/README.md`](../album/hosting/README.md)), keep that setup instead.
-- **Album folder and earlier manual runs:** The album is created in `OurDaysAlbum` under your home folder (change it with `--folder DIR`; keep it out of synced folders and readable only by your account). `install` refuses a folder that already exists (such as `~/OurDaysAlbum` from a manual `home_album.py` run). To go on with that album, back it up in **Admin → Backup**, stop it and run `install --restore BACKUP --folder NEW-FOLDER`; for a new, empty album `--folder NEW-FOLDER` is enough.
+- **Album folder and earlier manual runs:** The album is created in `OurDaysAlbum` under your home folder (change it with `--folder DIR`; keep it out of synced folders and readable only by your account). `install` refuses a folder that already exists (such as `~/OurDaysAlbum` from a manual `home_album.py` run). To go on with that album, back it up in **Admin → Settings → Backup**, stop it and run `install --restore BACKUP --folder NEW-FOLDER`; for a new, empty album `--folder NEW-FOLDER` is enough.
 - **Family settings (`family.json`):** Optional. Without `album/config/family.json` (or `--family FILE`), the album starts as "Our Days" and the welcome page asks for the album name, family members and home town ([what can be set later in Admin](../album/SETUP.md#2-describe-your-family)).
 - **Unattended install:** Add `--admin NAME --password-stdin` and pipe the password as one line from a secret manager. Never put a password in a command, a chat, a log or shell history.
-- **Backup folder at install time:** Optional — you can set this later in **Admin → Backup**, or pass `--backup-folder DIR` with an existing writable folder on another disk (for a single-disk computer, see [single-disk backup advice](flows/backup-and-restore.md#if-the-album-computer-has-only-one-disk)). It must not be a link or hold another album's backup; on the album's own disk it only warns. If the disk is unplugged by the time setup finishes, the install still completes and tells you to pick the folder in **Admin → Backup**. Check the first backup there and [rehearse a restore](flows/backup-and-restore.md).
-- **Readers and offline installs:** Both `install` and `update` provision the pinned readers before switching the service unless you pass `--manual-readers` or [prepare the reader files in advance](#prepare-the-reader-files-for-later). Check all three reader states in **Admin → Is everything ready?** before adding photos.
+- **Backup folder at install time:** Optional — you can set this later in **Admin → Settings → Backup**, or pass `--backup-folder DIR` with an existing writable folder on another disk (for a single-disk computer, see [single-disk backup advice](flows/backup-and-restore.md#if-the-album-computer-has-only-one-disk)). It must not be a link or hold another album's backup; on the album's own disk it only warns. If the disk is unplugged by the time setup finishes, the install still completes and tells you to pick the folder in **Admin → Settings → Backup**. Check the first backup there and [rehearse a restore](flows/backup-and-restore.md).
+- **Readers and offline installs:** Both `install` and `update` provision the pinned readers before switching the service unless you pass `--manual-readers` or [prepare the reader files in advance](#prepare-the-reader-files-for-later). Check all three reader states in **Admin → Settings → Is everything ready?** before adding photos.
 
 The installer stages committed files in `~/.ourdays-service/releases`, installs the pinned image wheels (`scripts/home_service/requirements.lock`, verified by SHA-256) into an isolated environment, and runs `album/setup_readers.py` unless `--manual-readers` is passed (see [What setup downloads](../album/SETUP.md#what-setup-downloads) and [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)). If a compatible wheel is missing or its SHA-256 digest differs, stop and keep any existing service running while checking the Python version, processor architecture, and package index. The service runs the same `home_album.py` code as the foreground setup, reads the album's private copy of `family.json` on restart, and runs **offline after setup**. Check Tesseract OCR (`eng`) availability from the service account.
 
@@ -87,7 +87,7 @@ This is the folder chosen on the admin page, or `album-backup` inside it. The co
 
 ## Verify
 
-Run `python3 scripts/album-service.py status`. Open the printed address, sign in privately, open **Admin → Is everything ready?** to confirm **Documents**, **Privacy** and **Faces** are active (**Done**), and check a fictional upload and the TV page. Verify a restart in the chosen startup mode. On HTTPS, follow [the certificate steps](../album/SETUP.md) including the fingerprint check. Transfer only the public `https/ca.crt` from the album folder using a trusted method. Never trust a certificate sent in chat. Check on a second home device. Set a private off-computer backup destination and verify a restore before importing a real library.
+Run `python3 scripts/album-service.py status`. Open the printed address, sign in privately, open **Admin → Settings → Is everything ready?** to confirm **Documents**, **Privacy** and **Faces** are active (**Done**), and check a fictional upload and the TV page. Verify a restart in the chosen startup mode. On HTTPS, follow [the certificate steps](../album/SETUP.md) including the fingerprint check. Transfer only the public `https/ca.crt` from the album folder using a trusted method. Never trust a certificate sent in chat. Check on a second home device. Set a private off-computer backup destination and verify a restore before importing a real library.
 
 The [service rehearsal](reference/checks.md) on GitHub checks the per-user job on a disposable Mac and Linux runner. It reloads the job through the operating system. Still verify a real reboot, sign-in or pre-login mode, drive access and device trust on the computer that will host the album.
 
@@ -95,13 +95,45 @@ The [service rehearsal](reference/checks.md) on GitHub checks the per-user job o
 
 ### Before you update
 
-1. **Make a fresh backup.** Open **Admin → Backup**, choose **Back up now** and wait until it is finished. Preview 5 changes the database, and Preview 4.4 cannot open it afterwards. The only way back is this backup, without anything that was added or changed later. With 20,000 small invented photos the way back took [half a minute](reference/speed.md#updating-a-large-album). Real photos take as long as it takes to copy the whole backup, and the disk needs room for the album a second time.
+1. **Make a fresh backup.** Open **Admin → Settings → Backup**, choose **Back up now** and wait until it is finished. Preview 6 uses the same database version as Preview 5, so you can return to Preview 5 without restoring a backup (see [Going back to Preview 5](#going-back-to-preview-5)). **If you are updating from Preview 4.4 or earlier:** Preview 5 changes the database, and Preview 4.4 cannot open it afterwards — the only way back from Preview 4.4 is this backup, without anything that was added or changed later. With 20,000 small invented photos the way back took [half a minute](reference/speed.md#updating-a-large-album). Real photos take as long as it takes to copy the whole backup, and the disk needs room for the album a second time.
 2. **Check the free space.** The update asks for 4 GB on the disk of `~/.ourdays-service`, or 512 MB with `--manual-readers`. A release keeps about 95 MB of it. The local readers take another 1.6 GB if they were not installed before.
    **A large album needs more on ext4 (most Linux computers) and on Windows,** because the update copies the smaller pictures and the database for a while. Look at the size of `uploads/images` in the album folder, for example with `du -sh ~/OurDaysAlbum/uploads/images`. Expect up to 1 MB for each photo, so about 20 GB for 20,000 photos. All of it is free again after the update. The update says how much it needs before it downloads anything, and stops there when the disk has too little. A Mac and disks with Btrfs or XFS need almost nothing for this ([why](#what-happens-during-an-update)).
 3. **Pick a quiet minute.** Stop imports first. In a rehearsal with an album of four photos the update took half a minute, and the album did not answer for 3 to 5 seconds. With 20,000 invented photos on a fast SSD the pause was about as long, but on a slow hard disk it can take minutes. Administrators stay signed in.
 4. **Use the same options as before.** If you installed with `--manual-readers`, videos stay off. To turn them on, update without this option.
 5. **Leave the computer on until the update is finished.** On macOS and Linux the terminal may close, for example when an SSH connection drops: the update goes on. Sign in again after a few minutes and run `status`. It names the result of the last update. What the update printed is in `~/.ourdays-service/last-command.txt`, which can hold private paths. While the update is still at work, `status` says so. On Windows closing the window ends the update, so keep it open. If the update was cut off anyway, see [When something goes wrong](#when-something-goes-wrong).
 6. **To stop an update press Ctrl+C once.** The version from before comes back with all photos. This can take as long as the pause so far, and a second Ctrl+C is ignored.
+
+**Connected computers (HTTPS):** Installations with `album-service.py` use HTTPS on the home network (or stay on this computer only), so connected Mac and Windows import apps use the album's own port and need no second port.
+
+### Run the update
+
+From the `OurDays` folder, run these commands in order (on Windows PowerShell use `py` instead of `python3`):
+
+1. Write down the version you have:
+
+   ```sh
+   git rev-parse --short HEAD
+   ```
+
+2. Get the new version:
+
+   ```sh
+   git pull --ff-only
+   ```
+
+   If Git says `You are not currently on a branch` (for example after checking out a release tag or going back to an earlier version), run `git switch main` first, then `git pull --ff-only`.
+
+3. Update the service (add `--manual-readers` or `--readers-folder DIR` if you installed with them):
+
+   ```sh
+   python3 scripts/album-service.py update
+   ```
+
+4. Check the result and open the printed address to confirm your photos:
+
+   ```sh
+   python3 scripts/album-service.py status
+   ```
 
 ### What happens during an update
 
@@ -145,7 +177,18 @@ Arrange an idle period. Verify a separate restorable backup. Check out the revie
 - On failed startup or health check the supervisor stops the candidate, restores the previous files and restarts the previous release. The command reports a failed update even after a successful recovery. A successful switch or verified rollback removes temporary private copies. Prior code environments remain for recovery.
 - Recheck the devices and backup job. Updates change the album and its runner. The original boot supervisor and OS registration stay in place. Check release notes for changes to either.
 
-If the service answers but a background job failed, `status` and `check-install.py` warn and exit 2. Open **Admin → Training → Retry failed jobs** to retry all failed work when ready. Check again afterwards. A failure does not trigger an automatic retry or a rollback. Older servers may omit this signal.
+If the service answers but a background job failed, `status` and `check-install.py` warn and exit 2. Open **Admin → Recognition → Training → Retry failed jobs** to retry all failed work when ready. Check again afterwards. A failure does not trigger an automatic retry or a rollback. Older servers may omit this signal.
+
+### Going back to Preview 5
+
+Preview 6 uses the same database version as Preview 5, so you can return to Preview 5 on the same album folder without losing photos added since the update (check out `v0.1.0-preview.5` and run `update`, or restore a Preview 6 backup into Preview 5). Four things behave differently after going back:
+
+- **Photo shoots.** Existing photo shoots and their pictures stay in the album, and their separate mark stays saved in the database, but Preview 5 shows them as everyday moments instead of photo shoots. New photos imported in Preview 5 on the same day can merge into that event. **What to do:** avoid importing photos from the same day while on Preview 5, or split them back out after returning to Preview 6.
+- **Home weeks.** Merged home weeks stay readable with all their photos, and the grouping switch stays on, but **Undo last grouping change** stops working in Preview 5 (it reports that an event has changed). **What to do:** leave the grouped weeks as they are until you return to Preview 6, or change the rules in **Admin → Events & trips** and preview again.
+- **Unreadable files marked Done.** Preview 5 does not read the Done list, so files you dismissed in Preview 6 appear again under unreadable-file errors on the overview. **What to do:** ignore them while on Preview 5; your Done marks stay saved and hide those files again when you return to Preview 6.
+- **Computers connected with a 12-digit code.** Preview 5 has no encrypted port for paired import apps, so those computers stop reaching the album. **What to do:** pause imports from paired apps while on Preview 5, or reconnect when you return to Preview 6 — your paired computer list stays saved in the database.
+
+If you want the exact album from before the update instead, [restore the backup you made before updating](#restore-a-backup) (everything added or changed after that backup is then missing).
 
 ## When something goes wrong
 

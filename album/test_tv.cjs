@@ -277,3 +277,14 @@ test('TV fits the loaded cover to the actual frame, including an off-centre focu
  image.getBoundingClientRect=()=>({width:400,height:300});
  assert.equal(coverPosition(p,image),'50.0% 50.0%');
 });
+
+test('TV translates countries in Ukrainian places and hides All years when only one year exists',()=>{
+ const {translatePlace,yearTabs}=require('./dist/tv.js');
+ const terms={Portugal:'Португалія','United Kingdom':'Велика Британія',Switzerland:'Швейцарія'};
+ assert.equal(translatePlace('Lisbon, Portugal',true,terms),'Lisbon, Португалія');
+ assert.equal(translatePlace('Bristol, United Kingdom',true,terms),'Bristol, Велика Британія');
+ assert.equal(translatePlace('Portugal',true,terms),'Португалія');
+ assert.equal(translatePlace('Lisbon, Portugal',false,terms),'Lisbon, Portugal');
+ assert.deepEqual(yearTabs([{year:'2026'}]),['2026']);
+ assert.deepEqual(yearTabs([{year:'2026'},{year:'2025'}]),['*','2026','2025']);
+});

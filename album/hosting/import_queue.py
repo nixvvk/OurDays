@@ -21,6 +21,14 @@ def _processing():
     return processing
 
 
+def _unreadable_files():
+    try:
+        from . import unreadable_files
+    except ImportError:
+        import unreadable_files
+    return unreadable_files
+
+
 def _has_dispatch_error_table(db):
     return bool(db.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='import_dispatch_error'").fetchone())
@@ -266,7 +274,7 @@ def processing_status(db, store, run=None):
             FROM import_dispatch WHERE result IS NULL""").fetchone()
         receiving = bool(db.execute("""SELECT 1 FROM import_runs WHERE sealed=0 LIMIT 1""").fetchone())
         result.update(received=sum(files.values()), checking=pending, placing=placing,
-                      receiving=receiving, fileErrors=files.get('error', 0),
+                      receiving=receiving, fileErrors=_unreadable_files().count(db),
                       waitingReview=files.get('similar', 0) + files.get('document', 0))
         failed_jobs = proc.failures(db)
         if failed_jobs:

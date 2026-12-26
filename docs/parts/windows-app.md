@@ -167,7 +167,7 @@ Address rules (`AlbumClient.Origin`): `https` with any host, or `http` only for 
 
 ### Connect with a code (hidden)
 
-This PC can be connected to an album with the 12 digits of an administrator, by the same contract as the Mac app ([people of the album](../plans/preview-6-people-contract.md)). The People step shows the field only when the album says `people: 1`. No released album does so yet.
+This PC can be connected to an album with the 12 digits of an administrator, by the same contract as the Mac app ([Connect a computer](../guides/connect-a-computer.md), [people of the album](../plans/preview-6-people-contract.md)). The People step shows the link "I have a code from the album" whenever the album advertises `people: 1`.
 
 - The app looks at the certificate of the album's encrypted port, proves that it knows the code, and keeps the key only after the album has proved the same.
 - From then on everything except `GET /api/import/info` goes over the encrypted port, and only to that certificate. The app never goes back to plain HTTP by itself.
@@ -190,7 +190,7 @@ The engine finds and sends videos by the rules of [album/IMPORT.md](../../album/
 5. Photos go first. When the album finishes them in the background, the videos do not wait for that. The page shows the bytes of the current video. "Safe to close" appears only when everything has arrived.
 6. An unfinished photo import has to be finished before videos can be chosen. An unfinished video goes on when the same folder and videos are chosen again.
 
-Videos without names wait in the album under "Videos to check", where an administrator adds them. With "At least two" they wait until two people are named in them, in People & pets under "Faces in videos", or until an administrator adds them by hand after "Show them".
+Videos without names wait in the album under "Videos to check", where an administrator adds them. With "At least two" they wait until two people are named in them, in Recognition → People under "Faces in videos", or until an administrator adds them by hand after "Show them".
 
 
 - **Finding.** `Library.Scan(…, videos: true)` gives a library of its own that holds only MOV, MP4 and M4V files. Labels, sidecar dates, places, copies and Keep out follow the same rules as for photos. The scan for photos does not change. The moving part of a Live Photo is left out: a video of at most 10 seconds with the name of a photo in the same folder, and its copies in other folders. A longer one is a video of its own, because some cameras number photos and videos together. When the length cannot be read, as in a packed ZIP entry with its index at the end, a file of at most 40 MB counts as a moving part.

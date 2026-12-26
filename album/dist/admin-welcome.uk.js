@@ -57,9 +57,11 @@ const Welcome=(()=>{
   await load();
  }
  function addRow(kind){
-  const pet=kind==='pet',main=site.sourceLanguage;
+  const pet=kind==='pet';
+  const langs=[...site.languages].sort((a,b)=>(b===Locale.lang)-(a===Locale.lang));
+  const label=l=>l==='en'?'Ім’я англійською':l==='uk'?'Ім’я українською':'Ім’я · '+(languageNames[l]||l);
   $('#welcome-rows').insertAdjacentHTML('beforeend',`<fieldset data-kind="${kind}"><legend>${pet?'Улюбленець':'Людина'}</legend>`+
-   site.languages.map(l=>`<label>${'Ім’я'} · ${esc(languageNames[l]||l)}${l===main?'':' (необов’язково)'}<input data-language="${esc(l)}" lang="${esc(l)}" maxlength="40" autocomplete="off"></label>`).join('')+'</fieldset>');
+   langs.map((l,i)=>`<label>${esc(label(l))}${i?' (необов’язково)':''}<input data-language="${esc(l)}" lang="${esc(l)}" maxlength="40" autocomplete="off"></label>`).join('')+'</fieldset>');
   $('#welcome-rows').lastElementChild?.querySelector('input')?.focus();
  }
  async function submit(name){
@@ -79,14 +81,13 @@ const Welcome=(()=>{
   for(const row of $('#welcome-rows').querySelectorAll('fieldset')){
    const name=Object.fromEntries([...row.querySelectorAll('input')].map(i=>[i.dataset.language,i.value.trim()]).filter(([,v])=>v));
    if(!Object.keys(name).length)continue;
-   if(!name[main])throw Error('Введіть кожне ім’я також основною мовою альбому.');
    added.push({name,pet:row.dataset.kind==='pet'});
   }
   if(!added.length)return;
   const family=await api('/api/admin/members'),taken=new Set(family.members.map(m=>m.id));
   const members=family.members.map(({use,counts,linked,...m})=>m);
   for(const {name,pet} of added){
-   const id=suggestedCode(name[main],taken);taken.add(id);
+   const id=suggestedCode(name[main]||Object.values(name)[0],taken);taken.add(id);
    members.push({id,name,aliases:[],...(pet?{kind:'pet',group:'pets'}:{group:'family'})});
   }
   const saved=await api('/api/admin/members',{members,revision:family.revision});
