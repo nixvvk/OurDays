@@ -59,64 +59,100 @@ def write_bytes(path: Path, data: bytes) -> None:
     path.write_bytes(data)
 
 
-def seed_demo_extras(server, work: Path, photos_dirs: list[Path] | None = None) -> dict:
-    """Seed one short video, one approved highlight with music, waiting Sort imports photos, and starter favourites."""
+def seed_demo_extras(
+    server,
+    work: Path,
+    photos_dirs: list[Path] | None = None,
+    csv_videos: list[dict] | None = None,
+) -> dict:
+    """Seed demo video (real CSV clip when provided, else drawn fallback), highlight with music, waiting photos, and favourites."""
     from hosting import highlights
     store = server.uploads
-    extras = {'audio_ext': 'm4a', 'track_id': TRACK_ID, 'video_seeded': False, 'waiting_meta': []}
+    extras = {'audio_ext': 'm4a', 'track_id': TRACK_ID, 'video_seeded': False, 'video_count': 0, 'waiting_meta': []}
 
-    # 1. Seed one short playable video into a 2026 event.
-    vid_pack = make_short_video(work)
-    if vid_pack is not None:
-        mp4_bytes, posters, seconds = vid_pack
+    # 1. Seed real CSV video(s) when provided; otherwise fall back to the short drawn clip.
+    video_specs: list[dict] = list(csv_videos or [])
+    if not video_specs:
+        vid_pack = make_short_video(work)
+        if vid_pack is not None:
+            mp4_bytes, posters, seconds = vid_pack
+            members = server.store.site_settings()['members']
+            video_specs.append({
+                'name': 'seaside-clip.mp4',
+                'day': '2026-08-15',
+                'date': '2026-08-15T16:15:00',
+                'mp4_bytes': mp4_bytes,
+                'posters': posters,
+                'width': 640,
+                'height': 360,
+                'seconds': int(round(seconds)),
+                'people': [m['name'].get('en') or m['id'] for m in members[:2]],
+                'pet': False,
+                'country': 'Portugal',
+                'place': '',
+                'coords': None,
+            })
+
+    if video_specs:
         (store.root / 'images').mkdir(parents=True, exist_ok=True)
         (store.root / 'video').mkdir(parents=True, exist_ok=True)
-        for sz, raw in posters.items():
-            (store.root / f'images/{VIDEO_ID}-{sz}.jpg').write_bytes(raw)
-        (store.root / f'video/{VIDEO_ID}.mp4').write_bytes(mp4_bytes)
         with closing(store.connect()) as db, db:
-            row = db.execute(
-                "SELECT id, payload FROM upload_events WHERE id LIKE '%2026-08-15%' ORDER BY id LIMIT 1"
-            ).fetchone()
-            if not row:
-                row = db.execute('SELECT id, payload FROM upload_events ORDER BY id DESC LIMIT 1').fetchone()
-            if row:
-                ev_id, ev = row[0], json.loads(row[1])
-                base = f'/api/upload-media/{VIDEO_ID}/'
-                first_p = ev['photos'][0] if ev.get('photos') else {}
-                members = server.store.site_settings()['members']
-                vid_people = [m['name'].get('en') or m['id'] for m in members[:2]]
-                vid_item = {
-                    'id': 'upload-' + VIDEO_ID,
-                    'src': base + 'full',
-                    'preview': base + 'preview',
-                    'thumb': base + 'thumb',
-                    'media': 'video',
-                    'seconds': seconds,
-                    'play': base + 'play',
-                    'width': 640,
-                    'height': 360,
-                    'date': str(ev.get('start') or '2026-08-15')[:10] + 'T16:15:00',
-                    'people': vid_people,
-                    'selections': [],
-                    'country': first_p.get('country') or 'Portugal',
-                    'place': first_p.get('place') or ev.get('place') or '',
-                }
-                if first_p.get('lat') is not None and first_p.get('lon') is not None:
-                    vid_item['lat'] = first_p['lat']
-                    vid_item['lon'] = first_p['lon']
-                ev['photos'].append(vid_item)
-                db.execute('UPDATE upload_events SET payload=? WHERE id=?', (json.dumps(ev), ev_id))
-                batch_row = db.execute('SELECT id FROM upload_batches ORDER BY created DESC LIMIT 1').fetchone()
-                batch_id = batch_row[0] if batch_row else 'demo-video-batch'
-                db.execute(
-                    'INSERT OR REPLACE INTO video_files(id,batch,client,name,sha256,size,offset,status,details,created,touched) '
-                    'VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-                    (VIDEO_ID, batch_id, 'demo-clip-1', 'seaside-clip.mp4',
-                     hashlib.sha256(mp4_bytes).hexdigest(), len(mp4_bytes), len(mp4_bytes),
-                     'published', json.dumps({'made': 1, 'seconds': seconds}), FIXED_STAMP, 0.0),
-                )
-                extras['video_seeded'] = True
+            batch_row = db.execute('SELECT id FROM upload_batches ORDER BY created DESC LIMIT 1').fetchone()
+            batch_id = batch_row[0] if batch_row else 'demo-video-batch'
+            for v_idx, vspec in enumerate(video_specs):
+                vid_id = VIDEO_ID if v_idx == 0 else f'{v_idx:032x}'
+                for sz, raw in vspec['posters'].items():
+                    (store.root / f'images/{vid_id}-{sz}.jpg').write_bytes(raw)
+                (store.root / f'video/{vid_id}.mp4').write_bytes(vspec['mp4_bytes'])
+                row = None
+                target_day = vspec.get('day') or ''
+                if target_day:
+                    for cand_id, cand_raw in db.execute('SELECT id, payload FROM upload_events ORDER BY id DESC').fetchall():
+                        cand = json.loads(cand_raw)
+                        sday = str(cand.get('start') or '')[:10]
+                        eday = str(cand.get('end') or sday)[:10]
+                        if sday <= target_day <= eday:
+                            row = (cand_id, cand_raw)
+                            break
+                if not row:
+                    row = db.execute('SELECT id, payload FROM upload_events ORDER BY id DESC LIMIT 1').fetchone()
+                if row:
+                    ev_id, ev = row[0], json.loads(row[1])
+                    base = f'/api/upload-media/{vid_id}/'
+                    first_p = ev['photos'][0] if ev.get('photos') else {}
+                    vid_item = {
+                        'id': 'upload-' + vid_id,
+                        'src': base + 'full',
+                        'preview': base + 'preview',
+                        'thumb': base + 'thumb',
+                        'media': 'video',
+                        'seconds': vspec['seconds'],
+                        'play': base + 'play',
+                        'width': vspec['width'],
+                        'height': vspec['height'],
+                        'date': vspec.get('date') or (str(ev.get('start') or '2026-06-13')[:10] + 'T16:15:00'),
+                        'people': vspec['people'],
+                        'selections': [],
+                        'country': vspec.get('country') or first_p.get('country') or 'Portugal',
+                        'place': vspec.get('place') or first_p.get('place') or ev.get('place') or '',
+                    }
+                    coords = vspec.get('coords')
+                    if coords:
+                        vid_item['lat'], vid_item['lon'] = coords
+                    elif first_p.get('lat') is not None and first_p.get('lon') is not None:
+                        vid_item['lat'] = first_p['lat']
+                        vid_item['lon'] = first_p['lon']
+                    ev['photos'].append(vid_item)
+                    db.execute('UPDATE upload_events SET payload=? WHERE id=?', (json.dumps(ev), ev_id))
+                    db.execute(
+                        'INSERT OR REPLACE INTO video_files(id,batch,client,name,sha256,size,offset,status,details,created,touched) '
+                        'VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                        (vid_id, batch_id, f'demo-clip-{v_idx + 1}', vspec['name'],
+                         hashlib.sha256(vspec['mp4_bytes']).hexdigest(), len(vspec['mp4_bytes']), len(vspec['mp4_bytes']),
+                         'published', json.dumps({'made': 1, 'seconds': vspec['seconds']}), FIXED_STAMP, 0.0),
+                    )
+                    extras['video_seeded'] = True
+                    extras['video_count'] += 1
         store.rebuild_index()
 
     # 2. Seed real family waiting photos for Sort imports in the Admin demo.
@@ -137,14 +173,17 @@ def seed_demo_extras(server, work: Path, photos_dirs: list[Path] | None = None) 
             (TRACK_ID, 'Quiet morning', 'Demo melody', int(dur), len(music_bytes), ext, 0),
         )
     all_ids = [m['id'] for m in server.store.site_settings()['members'] if m.get('kind') != 'pet']
+    ev_years = sorted({int(str(e.get('start') or '')[:4]) for e in server.uploads._events_readonly() if str(e.get('start') or '')[:4].isdigit()})
+    yr_span = f'{ev_years[0]}–{ev_years[-1]}' if len(ev_years) >= 2 else (str(ev_years[0]) if ev_years else '2024–2026')
+    extras['highlight_title'] = f'Best moments · {yr_span}'
     created = highlights.create(server.admin, {
         'people': all_ids,
         'minutes': 1,
         'yearCards': True,
         'ageCaptions': False,
         'tracks': [TRACK_ID],
-        'title': 'Best moments · 2018–2026',
-        'titleUk': 'Найкращі миті · 2018–2026',
+        'title': extras['highlight_title'],
+        'titleUk': f'Найкращі миті · {yr_span}',
     })
     approved = highlights.approve(server.admin, created['id'], {'revision': created['revision']})
     extras['highlight_id'] = approved['id']
@@ -219,7 +258,7 @@ def sanitize_ready(ready_raw: dict) -> dict:
 
 
 def enrich_waiting_held(held_clean: dict, members: list[dict], waiting_meta: list[dict]) -> dict:
-    """Give every waiting Sort-imports card a known family sender and album-suggested names on starter cards."""
+    """Give every waiting Sort-imports card its real family sender and album-suggested names."""
     unsure = list(held_clean.get('unsure') or [])
     unsure.sort(key=lambda x: str(x.get('id') or ''))
     humans = [m for m in members if m.get('kind') != 'pet']
@@ -229,30 +268,54 @@ def enrich_waiting_held(held_clean: dict, members: list[dict], waiting_meta: lis
     valid_ids = {m['id'] for m in members}
     human_ids = [m['id'] for m in humans]
 
-    meta_by_day = {m['day']: m['people'] for m in waiting_meta if m.get('day')}
+    meta_by_ftime = {m['ftime']: m for m in waiting_meta if m.get('ftime')}
+    meta_by_day = {m['day']: m for m in waiting_meta if m.get('day')}
+    has_explicit_csv = any(m.get('sender') or m.get('kind') in ('receipt', 'screenshot') or m.get('unsure') for m in waiting_meta)
+
     for idx, item in enumerate(unsure):
-        if sender_objs:
+        item_ftime = str(item.get('guess') or item.get('date') or '')
+        meta = meta_by_ftime.get(item_ftime) or meta_by_day.get(item_ftime[:10]) or (waiting_meta[idx] if idx < len(waiting_meta) else {})
+        sid = meta.get('sender') or ''
+        if sid and sid in by_id:
+            item['sender'] = {'id': sid, 'name': by_id[sid]['name']}
+        elif sender_objs:
             item['sender'] = sender_objs[idx % len(sender_objs)]
-        item_day = str(item.get('guess') or item.get('date') or '')[:10]
-        meta_people = meta_by_day.get(item_day) or (waiting_meta[idx]['people'] if idx < len(waiting_meta) else [])
-        pids = [p for p in meta_people if p in valid_ids and by_id.get(p, {}).get('kind') != 'pet']
-        if not pids and human_ids:
-            pids = [human_ids[0], human_ids[min(idx + 1, len(human_ids) - 1)]]
-        # Give the first cards album-suggested names (so "Add to the album" and "Select photos with suggested names"
-        # work right away); put the untagged card last with `awaitPeople: True` so its prompt explains what to do.
-        if idx < max(1, len(unsure) - 1):
+
+        kind = meta.get('kind') or 'photo'
+        if kind in ('receipt', 'screenshot'):
+            item['category'] = 'document'
+            item['document'] = {'suspected': True, 'reason': kind}
             item['suggested'] = []
             item['awaitPeople'] = False
-            item['names'] = {
-                'confirmed': [],
-                'sure': pids[:2],
-                'maybe': [],
-                'others': 0,
-            }
-        else:
+            item.pop('names', None)
+            continue
+
+        sug_raw = meta.get('suggested') if meta.get('suggested') is not None else meta.get('people', [])
+        pids = [p for p in (sug_raw or []) if p in valid_ids and by_id.get(p, {}).get('kind') != 'pet']
+        if meta.get('unsure'):
             item['suggested'] = []
             item['awaitPeople'] = True
-            item.pop('names', None)
+            item['names'] = {'confirmed': [], 'sure': [], 'maybe': pids[:2], 'others': 0}
+        elif has_explicit_csv:
+            if pids:
+                item['suggested'] = []
+                item['awaitPeople'] = False
+                item['names'] = {'confirmed': [], 'sure': pids[:3], 'maybe': [], 'others': 0}
+            else:
+                item['suggested'] = []
+                item['awaitPeople'] = True
+                item.pop('names', None)
+        else:
+            if not pids and human_ids:
+                pids = [human_ids[0], human_ids[min(idx + 1, len(human_ids) - 1)]]
+            if idx < max(1, len(unsure) - 1):
+                item['suggested'] = []
+                item['awaitPeople'] = False
+                item['names'] = {'confirmed': [], 'sure': pids[:2], 'maybe': [], 'others': 0}
+            else:
+                item['suggested'] = []
+                item['awaitPeople'] = True
+                item.pop('names', None)
 
     held_clean['unsure'] = unsure
     held_clean['members'] = [{'id': m['id'], 'name': m['name'], 'kind': m.get('kind')} for m in members]
@@ -283,9 +346,9 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
             full=full and not use_csv, document_check=doc_check,
         )
         if use_csv:
-            csv_imported, csv_photo_meta = import_csv_photos_dirs(server, photos_dirs)
+            csv_imported, csv_photo_meta, csv_videos = import_csv_photos_dirs(server, photos_dirs, work=work)
         else:
-            csv_imported, csv_photo_meta = 0, {}
+            csv_imported, csv_photo_meta, csv_videos = 0, {}, []
 
         def processing_idle():
             try:
@@ -295,7 +358,7 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
             except sqlite3.OperationalError:
                 return True
         local_album.wait(processing_idle, 'background processing', seconds=30)
-        extras = seed_demo_extras(server, work, photos_dirs=photos_dirs)
+        extras = seed_demo_extras(server, work, photos_dirs=photos_dirs, csv_videos=csv_videos)
         local_album.wait(processing_idle, 'post-seed processing', seconds=30)
 
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -500,7 +563,7 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
             sender_1 = {'id': sender_1_m['id'], 'name': sender_1_m['name']} if sender_1_m else None
             demo_imports = {
                 'imports': [
-                    {'batch': 'demo-batch-1', 'created': '2026-12-24T16:20:00Z', 'sender': sender_0, 'photos': max(1, library_clean.get('totalPhotos', 6) - 2), 'videos': 1 if extras['video_seeded'] else 0, 'undo': None},
+                    {'batch': 'demo-batch-1', 'created': '2026-12-24T16:20:00Z', 'sender': sender_0, 'photos': max(1, library_clean.get('totalPhotos', 6) - extras.get('video_count', 0) - 2), 'videos': extras.get('video_count', 0), 'undo': None},
                     {'batch': 'demo-batch-2', 'created': '2026-11-18T11:05:00Z', 'sender': sender_1, 'photos': 2, 'undo': None},
                 ],
                 'total': 2, 'hasMore': False, 'nextOffset': 2,
@@ -540,7 +603,7 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
                 'years': [],
                 'removedEvents': [],
                 'log': [
-                    {'at': '2026-12-24T16:22:00Z', 'admin': 'Demo', 'action': 'highlight-approve', 'event': '', 'eventTitle': 'Best moments · 2018–2026', 'photo': ''},
+                    {'at': '2026-12-24T16:22:00Z', 'admin': 'Demo', 'action': 'highlight-approve', 'event': '', 'eventTitle': extras.get('highlight_title', 'Best moments · 2024–2026'), 'photo': ''},
                     {'at': '2026-12-24T16:20:00Z', 'admin': 'Demo', 'action': 'person-confirm', 'event': '', 'eventTitle': '', 'photo': 'Lia, Mum'},
                     {'at': '2026-11-18T11:10:00Z', 'admin': 'Demo', 'action': 'held-add', 'event': '', 'eventTitle': 'Cascais', 'photo': '2'},
                 ],

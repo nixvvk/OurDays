@@ -13,7 +13,7 @@ from PIL import Image
 FIXED_STAMP = '2026-12-26T12:00:00Z'
 CROP_SIZE = 256
 
-# Integer percentages (cx%, cy%, face_size% of width) for real promo demo photos (part-0).
+# Integer percentages (cx%, cy%, face_size% of width) for real promo demo photos (part-0 & part-1).
 # Optional `faces` column in photos.csv overrides or extends these entries for future batches.
 KNOWN_FACE_BOXES: dict[str, dict[str, tuple[float, float, float]]] = {
     '01-cascais-beach': {
@@ -42,6 +42,58 @@ KNOWN_FACE_BOXES: dict[str, dict[str, tuple[float, float, float]]] = {
         'dad': (66, 29, 20),
         'lia': (84, 47, 19),
         'dog': (76, 68, 24),
+    },
+    # part-1 filenames (including Grandpa and regenerated 2024 Sintra shots)
+    '01-sintra-garden-planting': {
+        'grandma': (30, 32, 23),
+        'lia': (47, 40, 17),
+        'dog': (75, 73, 24),
+    },
+    '02-sintra-garden-lunch': {
+        'grandma': (20, 34, 19),
+        'mum': (37, 30, 17),
+        'dad': (66, 28, 18),
+        'lia': (84, 48, 17),
+        'dog': (76, 69, 23),
+    },
+    '04-chamonix-sledge': {
+        'dad': (54, 22, 15),
+        'lia': (33, 54, 14),
+        'dog': (69, 64, 17),
+    },
+    '12-christmas-grandpa-dog': {
+        'grandpa': (30, 16, 18),
+        'dog': (46, 84, 24),
+    },
+    '15-cascais-beach': {
+        'lia': (49, 40, 17),
+        'mum': (31, 18, 13),
+        'dog': (73, 73, 22),
+    },
+    '16-cascais-beach-dup': {
+        'lia': (52, 39, 17),
+        'mum': (29, 16, 13),
+        'dog': (79, 77, 22),
+    },
+    '17-cascais-lunch': {
+        'mum': (28, 19, 16),
+        'dad': (47, 16, 16),
+        'grandma': (70, 20, 17),
+        'grandpa': (87, 19, 19),
+        'dog': (60, 88, 20),
+    },
+    '21-cascais-group': {
+        'mum': (26, 16, 14),
+        'dad': (41, 12, 15),
+        'grandma': (59, 20, 15),
+        'grandpa': (76, 16, 16),
+        'lia': (45, 59, 14),
+        'dog': (56, 77, 17),
+    },
+    '22-cascais-icecream': {
+        'lia': (27, 38, 17),
+        'grandpa': (68, 14, 18),
+        'dog': (58, 76, 24),
     },
 }
 
@@ -116,7 +168,7 @@ def _photos_for_member(photos: list[dict], member: dict, fallback_offset: int) -
         box = (p.get('faces') or {}).get(mid)
         has_box = 0 if box else 1
         # Prefer larger face size, with Lia's beach photo first when present.
-        beach_boost = 0 if (mid == 'lia' and '01-cascais-beach' in stem) else 1
+        beach_boost = 0 if (mid == 'lia' and ('01-cascais-beach' in stem or '15-cascais-beach' in stem)) else 1
         face_sz = -(box[2] if box else 0.0)
         return (bad, has_box, beach_boost, face_sz, p['id'])
     return sorted(matched, key=rank)

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Tests for scripts/export-demo.py, scripts/demo_recognition.py, scripts/demo_layer.js, and scripts/demo_admin_layer.js:
 determinism (same input -> identical output bytes), size budgets, character-sheet-only family names
-(zero legacy Anna/Ben/Mia/Leo/Zoe/Smith/Rex/Grandpa leaks), Sort imports waiting/ folder + known senders +
-suggested names, invented Recognition/Training snapshots, CSV photos import (<= 1600 px, natural titles,
+(Lia, Mum, Dad, Grandma, Grandpa, Dog; zero legacy Anna/Ben/Mia/Leo/Zoe/Smith/Rex leaks), Sort imports
+waiting/ folder + known senders + suggested names, invented Recognition/Training snapshots, CSV photos &
+video import (<= 1600 px, real video replacing drawn clip, no-people & dog-alone photos, natural titles,
 skipping 00-character-sheet), and zero cookies."""
 from __future__ import annotations
 
@@ -24,8 +25,8 @@ SPEC.loader.exec_module(EXPORT)
 # Names from the legacy example family (family.example.json) or outside Lia's character sheet.
 FORBIDDEN_NAMES_RE = re.compile(
     r'(?<![A-Za-zА-Яа-яІіЇїЄєҐґ])('
-    r'Smith|Anna|Ben|Mia|Leo|Zoe|Hanna|Mimi|Rex|Grandpa|'
-    r'Сміт|Анна|Ганна|Бен|Бенджамін|Мія|Лео|Зої|Рекс|Дідусь'
+    r'Smith|Anna|Ben|Mia|Leo|Zoe|Hanna|Mimi|Rex|'
+    r'Сміт|Анна|Ганна|Бен|Бенджамін|Мія|Лео|Зої|Рекс'
     r')(?![A-Za-zА-Яа-яІіЇїЄєҐґ])',
     re.IGNORECASE,
 )
@@ -90,7 +91,7 @@ class ExportDemoTests(unittest.TestCase):
             self.assertEqual(settings['site']['design'], expected_design)
             self.assertEqual(settings['site']['caption']['en'], "Lia's family album")
             self.assertEqual(settings['site']['caption']['uk'], 'Альбом родини Лії')
-            self.assertEqual([m['id'] for m in settings['members']], ['lia', 'mum', 'dad', 'grandma', 'dog'])
+            self.assertEqual([m['id'] for m in settings['members']], ['lia', 'mum', 'dad', 'grandma', 'grandpa', 'dog'])
 
             held = json.loads((a / 'api/admin/held.json').read_text(encoding='utf-8'))
             self.assertGreaterEqual(len(held.get('unsure', [])), 2)
@@ -144,12 +145,20 @@ class ExportDemoTests(unittest.TestCase):
             Image.new('RGB', (1600, 1067), (70, 135, 185)).save(src / '02-cascais-beach-dup.jpg', 'JPEG')
             Image.new('RGB', (1400, 933), (220, 230, 240)).save(src / '03-chamonix-sledge.jpg', 'JPEG')
             Image.new('RGB', (1400, 933), (90, 160, 100)).save(src / '05-sintra-garden.jpg', 'JPEG')
+            Image.new('RGB', (1152, 864), (160, 140, 110)).save(src / '12-christmas-grandpa-dog.jpg', 'JPEG')
+            Image.new('RGB', (1152, 864), (200, 180, 150)).save(src / '13-christmas-table-no-people.jpg', 'JPEG')
+            Image.new('RGB', (864, 1152), (180, 160, 130)).save(src / '24-cascais-dog-alone.jpg', 'JPEG')
+            (src / '25-cascais-dog-clip.mp4').write_bytes(b'\x00\x00\x00\x18ftypmp42' + b'\x00' * 128)
             (src / 'photos.csv').write_text(
-                'file,date,city,country,place,people,notes\n'
-                '01-cascais-beach.jpg,2026-06-13,Cascais,Portugal,Beach (praia),"Lia; Mum; dog","First shot"\n'
-                '02-cascais-beach-dup.jpg,2026-06-13,Cascais,Portugal,Beach (praia),"Lia; Mum; dog","Near-duplicate"\n'
-                '03-chamonix-sledge.jpg,2025-02-15,Chamonix,France,Snowy path,"Lia; Dad; dog","Winter afternoon"\n'
-                '05-sintra-garden.jpg,2024-04-20,Sintra,Portugal,"Grandma\'s back garden","Lia; Grandma; dog","Spring afternoon"\n',
+                'file,type,date,city,country,place,people,dimensions,bytes,notes\n'
+                '01-cascais-beach.jpg,photo,2026-06-13,Cascais,Portugal,Beach (praia),"Lia; Mum; dog",2400x1600,1000,"First shot"\n'
+                '02-cascais-beach-dup.jpg,photo,2026-06-13,Cascais,Portugal,Beach (praia),"Lia; Mum; dog",1600x1067,1000,"Near-duplicate"\n'
+                '24-cascais-dog-alone.jpg,photo,2026-06-13,Cascais,Portugal,Beach (praia),dog,864x1152,1000,"Dog alone"\n'
+                '25-cascais-dog-clip.mp4,video,2026-06-13,Cascais,Portugal,Beach (praia),dog,480x640,152,"6 s clip"\n'
+                '03-chamonix-sledge.jpg,photo,2025-02-15,Chamonix,France,Snowy path,"Lia; Dad; dog",1400x933,1000,"Winter afternoon"\n'
+                '12-christmas-grandpa-dog.jpg,photo,2025-12-25,Sintra,Portugal,"Grandma\'s living room","Grandpa; dog",1152x864,1000,"Grandpa"\n'
+                '13-christmas-table-no-people.jpg,photo,2025-12-25,Sintra,Portugal,"Grandma\'s dining room",,1152x864,1000,"No people"\n'
+                '05-sintra-garden.jpg,photo,2024-04-20,Sintra,Portugal,"Grandma\'s back garden","Lia; Grandma; dog",1400x933,1000,"Spring afternoon"\n',
                 encoding='utf-8',
             )
             # Sibling waiting/ folder with its own photos.csv.
@@ -166,7 +175,8 @@ class ExportDemoTests(unittest.TestCase):
 
             out = Path(tmp) / 'out'
             summary = EXPORT.export_demo(out, full=False, photos_dirs=[src])
-            self.assertEqual(summary['csvImported'], 4)
+            self.assertEqual(summary['csvImported'], 7)
+            self.assertTrue(summary['videoSeeded'])
             self.assertEqual(summary['waitingHeld'], 2)
             assert_only_character_sheet_names(self, out)
             for fp in (out / 'media').glob('*-full.jpg'):
@@ -176,7 +186,14 @@ class ExportDemoTests(unittest.TestCase):
             y25 = json.loads((out / 'api/years/2025.json').read_text(encoding='utf-8'))
             y24 = json.loads((out / 'api/years/2024.json').read_text(encoding='utf-8'))
             self.assertEqual(y26['events'][0]['title'], 'Cascais')
-            self.assertEqual(y25['events'][0]['title'], 'Chamonix')
+            vids = [p for p in y26['events'][0]['photos'] if p.get('media') == 'video']
+            self.assertEqual(len(vids), 1)
+            self.assertEqual((vids[0]['width'], vids[0]['height']), (480, 640))
+            self.assertEqual(vids[0]['people'], ['Dog'])
+            self.assertEqual(sorted(e['title'] for e in y25['events']), ['Chamonix', 'Christmas in Sintra'])
+            xmas = next(e for e in y25['events'] if e['title'] == 'Christmas in Sintra')
+            self.assertTrue(any(p.get('people') == [] for p in xmas['photos']), 'Expected no-people photo to keep empty people list')
+            self.assertTrue(any('Grandpa' in (p.get('people') or []) for p in xmas['photos']), 'Expected Grandpa photo in Christmas event')
             self.assertEqual(y24['events'][0]['title'], "Grandma's garden")
             held = json.loads((out / 'api/admin/held.json').read_text(encoding='utf-8'))
             self.assertEqual(len(held['unsure']), 2)

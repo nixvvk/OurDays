@@ -16,15 +16,15 @@ import wave
 FIXED_STAMP = '2026-12-26T12:00:00Z'
 MAX_PHOTO_WIDTH = 1600
 
-# Character-sheet demo family (Lia, Mum, Dad, Grandma, and Dog) — no legacy example names anywhere.
+# Character-sheet demo family (Lia, Mum, Dad, Grandma, Grandpa, and Dog) — no legacy example names anywhere.
 DEMO_FAMILY_CONFIG = {
     'site': {
         'title': {'en': 'Our Days', 'uk': 'Наші дні'},
         'oldPhotosTitle': {'en': 'Old photos', 'uk': 'Старі фото'},
         'caption': {'en': "Lia's family album", 'uk': 'Альбом родини Лії'},
         'uploadNote': {
-            'en': 'Lia, Mum, Dad, Grandma and their dog.',
-            'uk': 'Лія, Мама, Тато, Бабуся та їхній собака.',
+            'en': 'Lia, Mum, Dad, Grandma, Grandpa and their dog.',
+            'uk': 'Лія, Мама, Тато, Бабуся, Дідусь та їхній собака.',
         },
         'sourceLanguage': 'en',
         'languages': ['en', 'uk'],
@@ -35,6 +35,7 @@ DEMO_FAMILY_CONFIG = {
         {'id': 'mum', 'group': 'family', 'name': {'en': 'Mum', 'uk': 'Мама'}, 'aliases': ['Mum', 'Мама'], 'birthday': '1987-09-05'},
         {'id': 'dad', 'group': 'family', 'name': {'en': 'Dad', 'uk': 'Тато'}, 'aliases': ['Dad', 'Тато'], 'birthday': '1985-11-18'},
         {'id': 'grandma', 'group': 'relatives', 'name': {'en': 'Grandma', 'uk': 'Бабуся'}, 'aliases': ['Grandma', 'Бабуся'], 'birthday': '1958-03-22'},
+        {'id': 'grandpa', 'group': 'relatives', 'name': {'en': 'Grandpa', 'uk': 'Дідусь'}, 'aliases': ['Grandpa', 'Дідусь'], 'birthday': '1956-08-14'},
         {'id': 'dog', 'kind': 'pet', 'group': 'pets', 'name': {'en': 'Dog', 'uk': 'Собака'}, 'aliases': ['Dog', 'Собака']},
     ],
     'homes': [
@@ -72,6 +73,11 @@ CITY_UK = {
     'innsbruck': 'Інсбрук', 'lucerne': 'Люцерн', 'bergen': 'Берген', 'chania': 'Ханья',
     'marrakesh': 'Марракеш',
 }
+CITY_UK_IN = {
+    'sintra': 'Сінтрі', 'cascais': 'Кашкайші', 'porto': 'Порту', 'lisbon': 'Лісабоні',
+    'chamonix': 'Шамоні', 'bristol': 'Брістолі',
+}
+VIDEO_EXTS = {'.mp4', '.mov', '.m4v', '.webm'}
 
 
 def generate_music_wav(seconds: float = 20.0, rate: int = 22050) -> bytes:
@@ -227,11 +233,105 @@ def map_csv_people(raw_people: str, members: list[dict]) -> tuple[list[str], boo
     return out_ids, has_pet
 
 
-def _csv_event_title(city: str, country: str, place: str) -> tuple[str, str, str]:
+def _is_video_row(row: dict, path: Path) -> bool:
+    kind = (row.get('type') or '').strip().lower()
+    return kind == 'video' or path.suffix.lower() in VIDEO_EXTS
+
+
+def extract_video_asset(video_path: Path, work: Path, row: dict, members: list[dict]) -> dict:
+    """Prepare a real CSV-supplied MP4 clip + poster JPEGs + dimensions/duration for static export."""
+    from PIL import Image
+    mp4_bytes = video_path.read_bytes()
+    w, h, seconds = 480, 640, 6.0
+    dim_m = re.fullmatch(r'(\d+)x(\d+)', (row.get('dimensions') or '').strip().lower())
+    if dim_m:
+        w, h = int(dim_m.group(1)), int(dim_m.group(2))
+    ffprobe = shutil.which('ffprobe')
+    if ffprobe:
+        probe = subprocess.run(
+            [
+                ffprobe, '-v', 'error', '-select_streams', 'v:0',
+                '-show_entries', 'stream=width,height,duration',
+                '-show_entries', 'format=duration', '-of', 'json', str(video_path),
+            ],
+            capture_output=True, text=True, encoding='utf-8', errors='replace',
+        )
+        if probe.returncode == 0:
+            try:
+                info = json.loads(probe.stdout)
+                st = (info.get('streams') or [{}])[0]
+                if st.get('width') and st.get('height'):
+                    w, h = int(st['width']), int(st['height'])
+                dur = st.get('duration') or (info.get('format') or {}).get('duration')
+                if dur:
+                    seconds = max(1.0, round(float(dur)))
+            except (ValueError, TypeError, KeyError):
+                pass
+
+    poster_im = None
+    ffmpeg = shutil.which('ffmpeg')
+    if ffmpeg:
+        poster_path = work / f'poster-{video_path.stem}.jpg'
+        for seek in ('0.5', '0'):
+            done = subprocess.run(
+                [
+                    ffmpeg, '-y', '-hide_banner', '-loglevel', 'error',
+                    '-ss', seek, '-i', str(video_path), '-frames:v', '1', '-q:v', '3', str(poster_path),
+                ],
+                capture_output=True, text=True, encoding='utf-8', errors='replace',
+            )
+            if done.returncode == 0 and poster_path.is_file() and poster_path.stat().st_size > 0:
+                with Image.open(poster_path) as pim:
+                    poster_im = pim.convert('RGB')
+                    w, h = poster_im.size
+                break
+    if poster_im is None:
+        poster_im = Image.new('RGB', (w, h), (72, 128, 152))
+
+    posters: dict[str, bytes] = {}
+    for size_name, max_w in (('full', max(w, 640)), ('preview', 640), ('thumb', 400)):
+        im_out = poster_im if max_w >= poster_im.width else poster_im.resize(
+            (max_w, max(1, round(poster_im.height * max_w / poster_im.width))),
+            Image.Resampling.LANCZOS,
+        )
+        buf = io.BytesIO()
+        im_out.save(buf, 'JPEG', quality=85)
+        posters[size_name] = buf.getvalue()
+
+    people_ids, has_pet = map_csv_people(row.get('people') or '', members)
+    by_id = {m['id']: m for m in members}
+    people_names = [(by_id[pid]['name'].get('en') or pid) for pid in people_ids if pid in by_id]
+    city = (row.get('city') or '').strip()
+    country = (row.get('country') or '').strip()
+    place = (row.get('place') or '').strip()
+    day = (row.get('date') or '').strip()[:10]
+    return {
+        'name': video_path.name,
+        'day': day,
+        'date': f'{day}T16:15:00' if re.fullmatch(r'\d{4}-\d{2}-\d{2}', day) else '2026-06-13T16:15:00',
+        'mp4_bytes': mp4_bytes,
+        'posters': posters,
+        'width': w,
+        'height': h,
+        'seconds': int(round(seconds)),
+        'people': people_names,
+        'pet': has_pet,
+        'city': city,
+        'country': country,
+        'place': ', '.join(part for part in (city, country) if part) or place,
+        'coords': CITY_COORDS.get((city.lower(), country.lower())),
+    }
+
+
+def _csv_event_title(city: str, country: str, place: str, day: str = '', fname: str = '') -> tuple[str, str, str]:
     """Build a natural person-style event title (EN & UK) and place string from photos.csv."""
     low_place = place.lower()
     low_city = city.lower()
     place_line = ', '.join(part for part in (city, country) if part)
+    if day[5:] in ('12-24', '12-25') or 'christmas' in fname.lower():
+        if city:
+            return f'Christmas in {city}', f'Різдво в {CITY_UK_IN.get(low_city, CITY_UK.get(low_city, city))}', place_line
+        return 'Christmas', 'Різдво', place_line
     if 'grandma' in low_place and 'garden' in low_place:
         return "Grandma's garden", 'Бабусин сад', place_line
     if city:
@@ -258,8 +358,8 @@ def parse_csv_faces(raw_faces: str) -> dict[str, tuple[float, float, float]]:
     return out
 
 
-def import_csv_photos_dirs(server, photos_dirs: list[Path]) -> tuple[int, dict[str, dict]]:
-    """Import AI-generated demo photos from folders containing photos.csv (resizing <= 1600 px)."""
+def import_csv_photos_dirs(server, photos_dirs: list[Path], work: Path | None = None) -> tuple[int, dict[str, dict], list[dict]]:
+    """Import AI-generated demo photos & videos from folders containing photos.csv (resizing photos <= 1600 px)."""
     from PIL import Image, ImageOps
     import local_album
     from hosting import uploads
@@ -272,14 +372,17 @@ def import_csv_photos_dirs(server, photos_dirs: list[Path]) -> tuple[int, dict[s
         else:
             csv_files.extend(sorted(root.glob('*/photos.csv')))
     if not csv_files:
-        return 0, {}
+        return 0, {}, []
 
     store = server.uploads
     members = server.store.site_settings()['members']
     batch = store.create_import({'source': 'local-album', 'library': 'demo-promo'})['id']
     imported: list[tuple[str, list[str], bool]] = []
+    no_people_clients: set[str] = set()
+    csv_videos: list[dict] = []
     photo_meta_by_client: dict[str, dict] = {}
     day_seq: dict[str, int] = {}
+    day_prev_sec: dict[str, int] = {}
     day_titles: dict[str, tuple[str, str, str]] = {}
 
     for csv_path in csv_files:
@@ -292,20 +395,28 @@ def import_csv_photos_dirs(server, photos_dirs: list[Path]) -> tuple[int, dict[s
                 img_path = folder / fname
                 if not img_path.is_file():
                     continue
+                if _is_video_row(row, img_path):
+                    csv_videos.append(extract_video_asset(img_path, work or folder, row, members))
+                    continue
                 day = (row.get('date') or '').strip()[:10]
                 if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day):
                     continue
                 seq = day_seq.get(day, 0)
                 day_seq[day] = seq + 1
-                is_dup = 'dup' in fname.lower() or 'near-duplicate' in (row.get('notes') or '').lower()
-                if is_dup and seq > 0:
-                    when = f'{day}T14:00:{min(59, seq * 3):02d}'
+                notes_low = (row.get('notes') or '').lower()
+                is_dup = 'dup' in fname.lower() or 'near-duplicate' in notes_low or 'second shot' in notes_low
+                if is_dup and day in day_prev_sec:
+                    sec = day_prev_sec[day] + 2
                 else:
-                    when = f'{day}T{10 + (seq % 9):02d}:{(seq * 15) % 60:02d}:00'
+                    sec = (10 + (seq % 9)) * 3600 + ((seq * 15) % 60) * 60
+                day_prev_sec[day] = sec
+                hh, rem = divmod(sec, 3600)
+                mm, ss = divmod(rem, 60)
+                when = f'{day}T{hh:02d}:{mm:02d}:{ss:02d}'
                 city = (row.get('city') or '').strip()
                 country = (row.get('country') or '').strip()
                 place = (row.get('place') or '').strip()
-                day_titles.setdefault(day, _csv_event_title(city, country, place))
+                day_titles.setdefault(day, _csv_event_title(city, country, place, day=day, fname=fname))
                 coords = CITY_COORDS.get((city.lower(), country.lower()))
                 with Image.open(img_path) as im:
                     im = ImageOps.exif_transpose(im).convert('RGB')
@@ -317,6 +428,8 @@ def import_csv_photos_dirs(server, photos_dirs: list[Path]) -> tuple[int, dict[s
                     raw = local_album.jpeg(im, when, coords)
                 people_ids, has_pet = map_csv_people(row.get('people') or '', members)
                 client_id = re.sub(r'[^a-zA-Z0-9_-]', '-', f'csv-{folder.name}-{Path(fname).stem}')[:100]
+                if not people_ids and not has_pet:
+                    no_people_clients.add(client_id)
                 hints = uploads.clean_hints(client_id, FIXED_STAMP)
                 store.receive(batch, client_id, fname, io.BytesIO(raw), len(raw), hints)
                 imported.append((client_id, people_ids, has_pet))
@@ -326,23 +439,37 @@ def import_csv_photos_dirs(server, photos_dirs: list[Path]) -> tuple[int, dict[s
                 }
 
     if not imported:
-        return 0, {}
+        return 0, {}, csv_videos
     local_album.wait(
         lambda: not any(f['status'] in ('queued', 'processing') for f in store.batch(batch)['files']),
         'CSV demo photos',
     )
     server.admin.import_finish(batch, {
-        'photos': [{'id': cid, 'members': pids, 'pet': pet} for cid, pids, pet in imported],
+        'photos': [
+            {'id': cid, 'members': pids, 'pet': (True if cid in no_people_clients else pet)}
+            for cid, pids, pet in imported
+        ],
     })
 
-    # Map upload-<hex32> IDs back to CSV source stems & optional face boxes.
+    # Map upload-<hex32> IDs back to CSV source stems & optional face boxes, and clean no-people flags.
     photo_meta: dict[str, dict] = {}
+    no_people_photo_ids: set[str] = set()
     with closing(store.connect()) as db, db:
         for row_id, client in db.execute('SELECT id, client FROM upload_files WHERE batch=?', (batch,)).fetchall():
+            pid = 'upload-' + row_id
             if client in photo_meta_by_client:
-                photo_meta['upload-' + row_id] = photo_meta_by_client[client]
+                photo_meta[pid] = photo_meta_by_client[client]
+            if client in no_people_clients:
+                no_people_photo_ids.add(pid)
         for ev_id, raw_ev in db.execute('SELECT id, payload FROM upload_events').fetchall():
             ev = json.loads(raw_ev)
+            changed = False
+            if no_people_photo_ids:
+                for p in ev.get('photos', []):
+                    if p.get('id') in no_people_photo_ids:
+                        p['people'] = []
+                        p.pop('pet', None)
+                        changed = True
             start_day = str(ev.get('start') or '')[:10]
             end_day = str(ev.get('end') or '')[:10]
             chosen = day_titles.get(start_day) or day_titles.get(end_day)
@@ -359,12 +486,14 @@ def import_csv_photos_dirs(server, photos_dirs: list[Path]) -> tuple[int, dict[s
                 ev['titleSource'] = 'auto'
                 if place_line:
                     ev['place'] = place_line
+                changed = True
+            if changed:
                 db.execute('UPDATE upload_events SET payload=? WHERE id=?', (json.dumps(ev), ev_id))
     store.rebuild_index()
-    return len(imported), photo_meta
+    return len(imported), photo_meta, csv_videos
 
 
-def _waiting_sources_from_dirs(photos_dirs: list[Path] | None, members: list[dict]) -> list[tuple[str, bytes, list[str], str]]:
+def _waiting_sources_from_dirs(photos_dirs: list[Path] | None, members: list[dict]) -> list[dict]:
     """Collect waiting Sort-imports photos from a sibling `waiting/` folder, or copies from `--photos-dir`."""
     from PIL import Image, ImageOps
     if not photos_dirs:
@@ -378,27 +507,44 @@ def _waiting_sources_from_dirs(photos_dirs: list[Path] | None, members: list[dic
                 seen_dirs.add(cand)
                 waiting_dirs.append(cand)
 
-    entries: list[tuple[Path, str, list[str], str]] = []
+    entries: list[dict] = []
     for wdir in waiting_dirs:
         csv_file = wdir / 'photos.csv'
         if csv_file.is_file():
             with csv_file.open(encoding='utf-8-sig', newline='') as fh:
-                for row in csv.DictReader(fh):
+                for row_idx, row in enumerate(csv.DictReader(fh)):
                     fname = (row.get('file') or '').strip()
                     if not fname or fname.lower().startswith('00-character-sheet'):
                         continue
                     img_path = wdir / fname
-                    if not img_path.is_file():
+                    if not img_path.is_file() or _is_video_row(row, img_path):
                         continue
                     pids, _ = map_csv_people(row.get('people') or '', members)
+                    raw_sug = (row.get('suggested') or '').strip()
+                    unsure_sug = raw_sug.startswith('?')
+                    sug_ids, _ = map_csv_people(raw_sug.lstrip('? '), members)
+                    sender_ids, _ = map_csv_people(row.get('sender') or '', members)
                     day = (row.get('date') or '').strip()[:10]
-                    ftime = f'{day}T11:30:00' if re.fullmatch(r'\d{4}-\d{2}-\d{2}', day) else '2026-09-12T11:30:00'
-                    entries.append((img_path, f'wait-{img_path.stem}', pids, ftime))
+                    ftime = f'{day}T{11 + (row_idx % 8):02d}:30:00' if re.fullmatch(r'\d{4}-\d{2}-\d{2}', day) else f'2026-09-{10 + row_idx:02d}T11:30:00'
+                    entries.append({
+                        'path': img_path,
+                        'client': f'wait-{img_path.stem}',
+                        'people': pids,
+                        'suggested': sug_ids,
+                        'unsure': unsure_sug,
+                        'sender': sender_ids[0] if sender_ids else '',
+                        'kind': (row.get('type') or 'photo').strip().lower(),
+                        'ftime': ftime,
+                    })
         else:
-            for img_path in sorted(wdir.glob('*.jpg')) + sorted(wdir.glob('*.jpeg')) + sorted(wdir.glob('*.png')):
+            for row_idx, img_path in enumerate(sorted(wdir.glob('*.jpg')) + sorted(wdir.glob('*.jpeg')) + sorted(wdir.glob('*.png'))):
                 if img_path.name.lower().startswith('00-character-sheet'):
                     continue
-                entries.append((img_path, f'wait-{img_path.stem}', [], '2026-09-12T11:30:00'))
+                entries.append({
+                    'path': img_path, 'client': f'wait-{img_path.stem}', 'people': [],
+                    'suggested': [], 'unsure': False, 'sender': '', 'kind': 'photo',
+                    'ftime': f'2026-09-{10 + row_idx:02d}T11:30:00',
+                })
 
     if not entries:
         csv_rows: list[tuple[Path, list[str], str]] = []
@@ -412,19 +558,25 @@ def _waiting_sources_from_dirs(photos_dirs: list[Path] | None, members: list[dic
                         if not fname or fname.lower().startswith('00-character-sheet'):
                             continue
                         img_path = csv_path.parent / fname
-                        if not img_path.is_file():
+                        if not img_path.is_file() or _is_video_row(row, img_path):
                             continue
                         pids, _ = map_csv_people(row.get('people') or '', members)
+                        if not [p for p in pids if p != 'dog']:
+                            continue
                         day = (row.get('date') or '').strip()[:10]
                         ftime = f'{day}T15:20:00' if re.fullmatch(r'\d{4}-\d{2}-\d{2}', day) else '2026-09-12T15:20:00'
                         csv_rows.append((img_path, pids, ftime))
         picked = [csv_rows[i] for i in (1, 3, 5) if i < len(csv_rows)] or csv_rows[:3]
         for idx, (img_path, pids, ftime) in enumerate(picked, 1):
-            entries.append((img_path, f'wait-sample-{idx}', pids, ftime))
+            entries.append({
+                'path': img_path, 'client': f'wait-sample-{idx}', 'people': pids,
+                'suggested': pids, 'unsure': False, 'sender': '', 'kind': 'photo',
+                'ftime': f'2026-09-{10 + idx:02d}T15:20:00',
+            })
 
-    out: list[tuple[str, bytes, list[str], str]] = []
-    for img_path, cid, pids, ftime in entries[:6]:
-        with Image.open(img_path) as im:
+    out: list[dict] = []
+    for entry in entries[:6]:
+        with Image.open(entry['path']) as im:
             im = ImageOps.exif_transpose(im).convert('RGB')
             if im.width > MAX_PHOTO_WIDTH:
                 im = im.resize(
@@ -433,7 +585,11 @@ def _waiting_sources_from_dirs(photos_dirs: list[Path] | None, members: list[dic
                 )
             buf = io.BytesIO()
             im.save(buf, 'JPEG', quality=87)
-            out.append((re.sub(r'[^a-zA-Z0-9_-]', '-', cid)[:80], buf.getvalue(), pids, ftime))
+            out.append({
+                **entry,
+                'client': re.sub(r'[^a-zA-Z0-9_-]', '-', entry['client'])[:80],
+                'raw': buf.getvalue(),
+            })
     return out
 
 
@@ -459,18 +615,36 @@ def seed_waiting_held_photos(server, photos_dirs: list[Path] | None = None) -> l
             im = demo_photos.photo(scene_name, seed, slots, 0)
             buf = io.BytesIO()
             im.save(buf, 'JPEG', quality=87)
-            sources.append((cid, buf.getvalue(), pids, ftime))
+            sources.append({
+                'client': cid, 'raw': buf.getvalue(), 'people': pids,
+                'suggested': pids, 'unsure': False, 'sender': '', 'kind': 'photo', 'ftime': ftime,
+            })
 
     meta_out: list[dict] = []
-    for idx, (cid, raw, pids, ftime) in enumerate(sources):
+    for idx, src in enumerate(sources):
+        cid, raw, ftime = src['client'], src['raw'], src['ftime']
         hints = {**uploads.clean_hints(cid, FIXED_STAMP), 'fileTime': ftime}
         store.receive(bid, cid, cid + '.jpg', io.BytesIO(raw), len(raw), hints)
-        meta_out.append({'client': cid, 'people': pids, 'day': ftime[:10], 'index': idx})
+        meta_out.append({
+            'client': cid,
+            'people': src['people'],
+            'suggested': src['suggested'],
+            'unsure': src['unsure'],
+            'sender': src['sender'],
+            'kind': src['kind'],
+            'ftime': ftime,
+            'day': ftime[:10],
+            'index': idx,
+        })
     local_album.wait(
         lambda: not any(f['status'] in ('queued', 'processing') for f in store.batch(bid)['files']),
         'demo waiting photos',
     )
     server.admin.import_finish(bid, {
-        'photos': [{'id': cid, 'members': pids[:1], 'pet': False} for cid, _, pids, _ in sources],
+        'photos': [
+            ({'id': s['client'], 'members': s['people'][:1], 'pet': False}
+             if s['people'] else {'id': s['client'], 'members': [], 'pet': False, 'recognize': True})
+            for s in sources
+        ],
     })
     return meta_out
