@@ -76,6 +76,23 @@ class RuleTests(unittest.TestCase):
                 said = h.after(kept, {**body, 'reach': '2026-12-01'}, set(), h.told(0))
                 self.assertEqual((said['members'], said['minimum']), (['anna', 'leo'], 1))
 
+    def test_a_videos_only_import_for_fewer_people_narrows_the_member_list(self):
+        # Library already has photos for anna & leo; a videos-only import for anna alone must narrow members.
+        kept = {**h.empty(), 'photos': {'from': None, 'to': '2026-12-01'}, 'members': ['anna', 'leo'], 'minimum': 1}
+        body = {'start': None, 'reach': '2026-12-01', 'photos': False, 'videos': True, 'members': ['anna'], 'minimum': 1}
+        said = h.after(kept, body, set(), h.told(0))
+        self.assertEqual((said['members'], said['minimum']), (['anna'], 1))
+        # Videos-only with a wider member list must not claim the earlier photos covered the extra person.
+        wider = h.after(kept, {**body, 'members': ['anna', 'leo', 'max']}, set(), h.told(0))
+        self.assertEqual((wider['members'], wider['minimum']), (['anna', 'leo'], 1))
+        # Stricter minimum on a videos-only import raises minimum.
+        stricter = h.after(kept, {**body, 'members': ['anna', 'leo'], 'minimum': 2}, set(), h.told(0))
+        self.assertEqual((stricter['members'], stricter['minimum']), (['anna', 'leo'], 2))
+        # Library with only videos: full-range videos-only can replace members; partial range narrows only.
+        only_v = {**h.empty(), 'videos': {'from': None, 'to': '2026-12-01'}, 'members': ['anna'], 'minimum': 1}
+        self.assertEqual(h.after(only_v, {**body, 'start': '2026-11-01', 'reach': '2026-12-15', 'members': ['anna', 'leo']}, set(), h.told(0))['members'], ['anna'])
+        self.assertEqual(h.after(only_v, {**body, 'start': None, 'reach': '2026-12-15', 'members': ['anna', 'leo']}, set(), h.told(0))['members'], ['anna', 'leo'])
+
 
 class HistoryTests(test_import_connect.KeyTests):
     def setUp(self):
