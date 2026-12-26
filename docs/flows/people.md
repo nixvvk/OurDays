@@ -101,7 +101,7 @@ One wrong name pauses the person, and so does a "No" in a blind check. If automa
 
 When you say "This isn't Ben" on such a photo, it also goes back, even if another name on it is right. A person then looks at the whole photo. Automatic naming pauses for Ben, and the answer leads to the other photos the album added because of his name. They stay until you send them back. **Undo** gives the permission back, but the photo keeps waiting with the name filled in.
 
-A photo that somebody has worked on since stays in the album: it was edited, dated, hidden, put into a series or got a confirmed face. The page says so.
+A photo that somebody has worked on since stays in the album: it was edited, dated, hidden, put into a series or got a confirmed face. So does the last photo of an event to which somebody gave a name, a place or notes, because the event would end with it. The page says so.
 
 ### Forget a person
 
