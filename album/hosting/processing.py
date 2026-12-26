@@ -722,6 +722,7 @@ def work(db, handlers, guard=None, *, admission=True, model_slot=None, rates=Non
 
 
 LOW_MEMORY_BYTES = 2 * 1024 ** 3
+ONE_HELPER_BYTES = 3 * 1024 ** 3 // 2       # below this the check of a photo does not fit beside FFmpeg
 
 
 def memory_limit():
