@@ -181,12 +181,13 @@ If the service answers but a background job failed, `status` and `check-install.
 
 ### Going back to Preview 5
 
-Preview 6 uses the same database version as Preview 5, so you can return to Preview 5 on the same album folder without losing photos added since the update (check out `v0.1.0-preview.5` and run `update`, or restore a Preview 6 backup into Preview 5). Four things behave differently after going back:
+Preview 6 uses the same database version as Preview 5, so you can return to Preview 5 on the same album folder without losing photos added since the update (check out `v0.1.0-preview.5` and run `update`, or restore a Preview 6 backup into Preview 5). Five things behave differently after going back:
 
 - **Photo shoots.** Existing photo shoots and their pictures stay in the album, and their separate mark stays saved in the database, but Preview 5 shows them as everyday moments instead of photo shoots. New photos imported in Preview 5 on the same day can merge into that event. **What to do:** avoid importing photos from the same day while on Preview 5, or split them back out after returning to Preview 6.
 - **Home weeks.** Merged home weeks stay readable with all their photos, and the grouping switch stays on, but **Undo last grouping change** stops working in Preview 5 (it reports that an event has changed). **What to do:** leave the grouped weeks as they are until you return to Preview 6, or change the rules in **Admin → Events & trips** and preview again.
 - **Unreadable files marked Done.** Preview 5 does not read the Done list, so files you dismissed in Preview 6 appear again under unreadable-file errors on the overview. **What to do:** ignore them while on Preview 5; your Done marks stay saved and hide those files again when you return to Preview 6.
 - **Computers connected with a 12-digit code.** Preview 5 has no encrypted port for paired import apps, so those computers stop reaching the album. **What to do:** pause imports from paired apps while on Preview 5, or reconnect when you return to Preview 6 — your paired computer list stays saved in the database.
+- **Names the album gave by itself.** Preview 6 can give names because it passed a test with your library's own names. Preview 5 does not know that test. After its next look at the faces these names disappear from the photos, and the photos stay in the album. The names also stay away after you return to Preview 6, until you switch them on. **What to do:** back on Preview 6, turn [automatic naming](flows/people.md#qualification-for-automatic-names) on again for each person. The same names come back, and names that you gave yourself never disappear.
 
 If you want the exact album from before the update instead, [restore the backup you made before updating](#restore-a-backup) (everything added or changed after that backup is then missing).
 
