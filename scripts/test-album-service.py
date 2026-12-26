@@ -108,7 +108,8 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
                   patch.object(Path, "home", return_value=self.base),
                   patch.object(sys, "argv", [str(cli), "install", "--family", str(FAMILY),
                                              "--port", str(self.port), *flags]),
-                  patch.object(manager.preflight, "runtime"), patch("os.umask"), patch("os.geteuid", return_value=1000, create=True),
+                  patch.object(manager.preflight, "runtime"), patch.object(manager.preflight, "readers_fit"),
+                  patch("os.umask"), patch("os.geteuid", return_value=1000, create=True),
                   patch.object(sys, "path", sys.path.copy())):
                 with self.assertRaises(StopIteration):
                     runpy.run_path(str(cli))["main"]()
@@ -850,7 +851,7 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
         def chosen(*flags):
             with (patch.object(manager, "install", side_effect=StopIteration) as install,
                   patch.object(Path, "home", return_value=self.base),
-                  patch.object(sys, "argv", [str(cli), "install", "--port", str(self.port), *flags]),
+                  patch.object(sys, "argv", [str(cli), "install", "--port", str(self.port), "--manual-readers", *flags]),
                   patch.object(manager.preflight, "runtime"), patch("os.umask"), patch("os.geteuid", return_value=1000, create=True),
                   patch.object(sys, "path", sys.path.copy())):
                 main = runpy.run_path(str(cli))["main"]
@@ -1135,14 +1136,15 @@ def build(*args, **kwargs):
                 "--key-file", str(self.base / "missing.key")]
         out = io.StringIO()
         with patch.object(home_album, "network_address", return_value="10.0.0.8"), \
-                patch.object(sys, "argv", args), patch("os.umask"), contextlib.redirect_stderr(out):
+                patch.object(sys, "argv", [*args, "--manual-readers"]), patch("os.umask"), contextlib.redirect_stderr(out):
             with self.assertRaises(SystemExit):
                 cli["main"]()
         self.assertIn("PEM files", out.getvalue())
 
     def test_https_443_explains_both_choices_before_installation(self):
         result = subprocess.run([sys.executable, ROOT / "scripts/album-service.py", "install",
-                                 "--lan", "--https", "--address", "https://photos.example.org"],
+                                 "--lan", "--https", "--address", "https://photos.example.org",
+                                 "--manual-readers"],        # the tests also run on a Python without readers
                                 capture_output=True, timeout=15)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b"--proxy-url", result.stderr)
