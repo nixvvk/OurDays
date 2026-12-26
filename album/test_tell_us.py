@@ -14,7 +14,7 @@ from test_admin_base import AdminBase, HAVE_IMAGES
 ROOT = Path(__file__).resolve().parent
 URL = '/api/admin/tell-us'
 TALK = 'https://github.com/nixvvk/OurDays/discussions'
-SECRETS = ('Grandma', 'lake.heic', '/Users/anna', '192.168.1.20', 'ben')
+SECRETS = ('Grandma', 'lake.heic', '/Users/family', '192.168.1.20', 'ben')
 
 spec = importlib.util.spec_from_file_location('scripts_tell_us', ROOT.parent / 'scripts/tell_us.py')
 terminal = importlib.util.module_from_spec(spec)
@@ -91,8 +91,8 @@ class TellUs(AdminBase):
         self.file('ok', 'published')
         self.assertEqual(self.answer()['report'], [])
         self.file('a', 'error', 'Only JPEG, PNG, HEIC and WebP are supported')
-        self.file('b', 'error', "Grandma at /Users/anna/lake.heic on 192.168.1.20, 48123 photos")
-        self.file('c', 'error', "[Errno 13] Permission denied: '/Users/anna/lake.heic'")
+        self.file('b', 'error', "Grandma at /Users/family/lake.heic on 192.168.1.20, 48123 photos")
+        self.file('c', 'error', "[Errno 13] Permission denied: '/Users/family/lake.heic'")
         self.video('v', 'error', json.dumps({'code': 'too_large'}))
         self.video('w', 'error', json.dumps({'reason': 'ben 48123'}))
         self.sql("INSERT INTO processing_job(module,kind,retry,version,digest,state,total) VALUES('faces','index-new','r','v','d','failed',48123)")
@@ -158,12 +158,12 @@ class Terminal(unittest.TestCase):
 
         def terminal_error(error):
             raise error
-        for error, end in ((RuntimeError("Grandma at /Users/anna/lake.heic, ben, 192.168.1.20"), 'RuntimeError'),
-                           (OSError(28, 'No space left', '/Users/anna/lake.heic'), 'OSError ENOSPC'),
+        for error, end in ((RuntimeError("Grandma at /Users/family/lake.heic, ben, 192.168.1.20"), 'RuntimeError'),
+                           (OSError(28, 'No space left', '/Users/family/lake.heic'), 'OSError ENOSPC'),
                            (type('Grandma', (Exception,), {})('ben'), 'other')):
-            lines = terminal.report(failing(error), ['install', '--folder', '/Users/anna'])
+            lines = terminal.report(failing(error), ['install', '--folder', '/Users/family'])
             self.assertEqual(lines[-1], 'Error: install, test_tell_us.terminal_error, ' + end)
-            text = terminal.after_failure(failing(error), ['install', '--folder', '/Users/anna'])
+            text = terminal.after_failure(failing(error), ['install', '--folder', '/Users/family'])
             for line in lines:
                 self.assertIn(line, text)
             for secret in (*SECRETS, str(Path.home())):
