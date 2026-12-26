@@ -1,5 +1,5 @@
 """The backup: what a copy holds, when it stops, what it never removes, and the backup part of the admin page."""
-import io,json,os,shutil,sqlite3,tempfile,threading,time,urllib.request
+import datetime,io,json,os,shutil,sqlite3,tempfile,threading,time,urllib.request
 from pathlib import Path
 from unittest.mock import patch
 from hosting.shared_edits import serve,opened
@@ -46,6 +46,20 @@ class BackupTests(BackupBase):
    rows=points()
    self.assertEqual(rows['backupDisk']['state'],'done')
    self.assertEqual(rows['restoreCheck']['state'],'needs')
+   # Server decides `fresh` once: stays done while fresh, needs attention on failed backup or stale/failed check.
+   now_utc=datetime.datetime.now(datetime.timezone.utc)
+   recent_at=(now_utc-datetime.timedelta(days=10)).isoformat(timespec='seconds')
+   old_at=(now_utc-datetime.timedelta(days=91)).isoformat(timespec='seconds')
+   report.update(at=recent_at,state='passed',current=False,fresh=True)
+   self.assertEqual(points()['restoreCheck'],{'id':'restoreCheck','state':'done','at':recent_at})
+   # A failed or missing newest backup shows as needing attention at once.
+   self.keeper.write('backup.last',{'ok':False,'error':'disk full'})
+   self.assertEqual(points()['restoreCheck']['state'],'needs')
+   self.keeper.write('backup.last',{'ok':True,'drillProof':'b'*64})
+   report.update(at=old_at,state='passed',current=False,fresh=False)
+   self.assertEqual(points()['restoreCheck'],{'id':'restoreCheck','state':'needs','at':old_at})
+   report.update(at=recent_at,state='failed',current=False,fresh=False)
+   self.assertEqual(points()['restoreCheck']['state'],'needs')
   from hosting.uploads import PrivacyGate
   u.screening=PrivacyGate(self.root/'disabled')
   u.document_failed=True
@@ -452,7 +466,30 @@ class BackupTests(BackupBase):
     self.assertTrue(read()['current'])
    if os.name!='nt':self.assertEqual(path.stat().st_mode&0o077,0)
    self.assertTrue(self.keeper.run()['ok'])
-   self.assertFalse(read()['current'])
+   after=read()
+   self.assertFalse(after['current'])
+   self.assertTrue(after['fresh'])
+   ready_pts={r['id']:r for r in self.request('/api/admin/ready')[1]['points']}
+   self.assertEqual(ready_pts['restoreCheck'],{'id':'restoreCheck','state':'done','at':after['at']})
+   # After 90 days the passed check expires to Check needed.
+   aged=json.loads(path.read_bytes())
+   aged['at']=(datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(days=91)).isoformat()
+   path.write_bytes(json.dumps(aged).encode())
+   self.assertFalse(read()['fresh'])
+   self.assertEqual({r['id']:r for r in self.request('/api/admin/ready')[1]['points']}['restoreCheck']['state'],'needs')
+   path.write_bytes(json.dumps(result).encode())
+   # Choosing a new backup folder invalidates the earlier folder's passed check even after a backup there works.
+   other_folder=self.folder/'second-drive';other_folder.mkdir()
+   self.keeper.set_folder(str(other_folder))
+   self.assertTrue(self.keeper.run()['ok'])
+   after_new=read()
+   self.assertFalse(after_new['current'])
+   self.assertFalse(after_new['fresh'])
+   ready_new={r['id']:r for r in self.request('/api/admin/ready')[1]['points']}
+   self.assertEqual(ready_new['restoreCheck']['state'],'needs')
+   # Restore the first folder so the rest of the test inspects `self.copy()` as before.
+   self.keeper.set_folder(str(self.folder))
+   self.assertTrue(self.keeper.run()['ok'])
    rec=json.loads(marker.read_bytes());rec['counts']['totalEvents']+=1
    marker.write_text(json.dumps(rec),encoding='utf-8')
    with self.assertRaises(rc.Mismatch):rc.rehearse(self.copy(),private,report_dir=private)
@@ -705,7 +742,7 @@ class BackupTests(BackupBase):
      public=self.keeper.status()['drill']
      self.assertTrue(public['current'])
      self.assertEqual(public['state'],'passed')
-     self.assertEqual(set(public),{'at','current','state','checks'})
+     self.assertEqual(set(public),{'at','current','fresh','state','checks'})
     for part in ('uploads/originals','uploads/images'):
      target=next((self.copy()/part).iterdir());saved=target.read_bytes()
      target.write_bytes(bytes([saved[0]^1])+saved[1:])

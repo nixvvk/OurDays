@@ -63,11 +63,15 @@ def together(one, two):
     return {'from': None if None in (one['from'], two['from']) else min(one['from'], two['from']), 'to': late['to']}
 
 
-def chosen(kept, body):
-    """For whom all photos of the kept range were chosen. An import of the last days only cannot add a person to the years
+def chosen(kept, body, photos_ok=True):
+    """For whom all items of the kept range were chosen. An import of the last days only cannot add a person to the years
     before it, and an import of old years only cannot add one to the years after it."""
-    range_ = kept['photos']
-    if kept['members'] is None or range_ is None or body['reach'] >= range_['to'] and (
+    if kept['members'] is None:
+        return body['members'], body['minimum']
+    if not photos_ok and kept['photos'] is not None:
+        return [m for m in kept['members'] if m in body['members']], max(kept['minimum'], body['minimum'])
+    range_ = kept['photos'] if photos_ok else kept['videos']
+    if range_ is None or body['reach'] >= range_['to'] and (
             body['start'] is None or range_['from'] is not None and body['start'] <= range_['from']):
         return body['members'], body['minimum']
     return [m for m in kept['members'] if m in body['members']], max(kept['minimum'], body['minimum'])
@@ -165,8 +169,9 @@ def told(seconds, state=None):
 def after(days, body, failed, last):
     """The entry after one import. `failed`: kinds of which a file did not arrive whole."""
     result = {**days, 'last': max(filter(None, (days['last'], last)), key=lambda said: said['at'])}
-    if body['photos'] and 'photos' not in failed or body['videos'] and days['members'] is None and 'videos' not in failed:
-        result['members'], result['minimum'] = chosen(days, body)
+    photos_ok = body['photos'] and 'photos' not in failed
+    if photos_ok or body['videos'] and 'videos' not in failed:
+        result['members'], result['minimum'] = chosen(days, body, photos_ok)
     for kind in KINDS:
         if body[kind] and kind not in failed:
             result[kind] = moved(days[kind], body['start'], body['reach'])

@@ -28,6 +28,7 @@ TAKEN = {errno.EADDRINUSE, errno.EACCES, 10048, 10013}
 OPEN = '/api/import/info', '/api/import/connect'       # no key belongs to these
 LOOK_AGAIN = 60
 UNREAD = 1 << 20
+UNAUTH_TIMEOUT = 5.0    # seconds for a whole request from a caller without a key
 
 
 class AppsServer(AlbumHTTPServer):
@@ -68,11 +69,29 @@ class AppsServer(AlbumHTTPServer):
 
 def handler(base):
     class Apps(base):
+        @property
+        def header_timeout(self):
+            return UNAUTH_TIMEOUT
+
+        def parse_request(self):
+            self._req_start = time.monotonic()
+            return super().parse_request()
+
+        def _cap_unauth(self):
+            raw_io = getattr(self, '_raw_io', None)
+            if raw_io is not None:
+                limit = getattr(self, '_req_start', time.monotonic()) + UNAUTH_TIMEOUT
+                raw_io.deadline = min(raw_io.deadline, limit) if raw_io.deadline is not None else limit
+
         def allowed(self):
             if not urlsplit(self.path).path.startswith(ROUTES):
+                self._cap_unauth()
                 self.reply(404, {'error': 'Not found'})
                 return False
-            return super().allowed()
+            ok = super().allowed()
+            if not ok or not getattr(self, 'sending', None):
+                self._cap_unauth()
+            return ok
 
         def admin_request(self, method, path):
             return self.reply(404, {'error': 'Not found'})
@@ -80,10 +99,20 @@ def handler(base):
         def finish(self):
             # A connection that closes with an unread body can take the answer with it. The app has to see a refusal.
             left = min(max(getattr(self, '_body_left', 0), 0), UNREAD)
-            with contextlib.suppress(OSError):
-                self.connection.settimeout(2)
-                while left and (part := self.rfile.read1(min(left, 65536))):
-                    left -= len(part)
+            if left:
+                raw_io = getattr(self, '_raw_io', None)
+                prev = getattr(raw_io, 'deadline', None) if raw_io is not None else None
+                deadline = min(prev, time.monotonic() + 2) if prev is not None else time.monotonic() + 2
+                with contextlib.suppress(OSError):
+                    while left:
+                        rem = deadline - time.monotonic()
+                        if rem <= 0:
+                            break
+                        self.connection.settimeout(rem)
+                        part = self.rfile.read1(min(left, 65536))
+                        if not part:
+                            break
+                        left -= len(part)
             super().finish()
     return Apps
 
@@ -212,7 +241,21 @@ class AppsPort:
             size = int(request.headers.get('Content-Length', '0')) if body else 0
             if body and not 0 < size <= 4096:
                 raise ValueError('Invalid request size')
-            answer = work(json.loads(request._read_body(size))) if body else work()
+            raw_io = getattr(request, '_raw_io', None)
+            prev = getattr(raw_io, 'deadline', None) if raw_io is not None else None
+            cap = body and not getattr(request, 'sending', None) and raw_io is not None
+            if cap:
+                limit = time.monotonic() + UNAUTH_TIMEOUT
+                raw_io.deadline = min(prev, limit) if prev is not None else limit
+            try:
+                raw_body = request._read_body(size) if body else None
+            finally:
+                if cap:
+                    raw_io.deadline = prev
+                    if prev is None:
+                        with contextlib.suppress(OSError):
+                            request.connection.settimeout(getattr(request, '_io_timeout', 30))
+            answer = work(json.loads(raw_body)) if body else work()
         except import_history.Unknown as error:
             answer = 404, {'error': str(error)}
         except (ValueError, TypeError):

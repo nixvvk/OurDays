@@ -4002,7 +4002,7 @@ function drillSummary(b){
   report.state==='passed'?'Passed':report.state==='failed'?'Failed':'Unverified';
  const details=report.checks.map(key=>labels[key]).filter(Boolean).join(', ');
  const last='Last restore check'+' · '+new Date(report.at).toLocaleString(Locale.locale)+' · '+state+(details?' · '+details:'')+(report.state==='incomplete'?'':'.');
- return report.current?last:pending+' '+last;
+ return (report.current||report.fresh)?last:pending+' '+last;
 }
 function renderBackup(){
  const f=$('#backup-form'),b=backup,last=b.last,at=last?new Date(last.at).toLocaleString(Locale.locale):'';

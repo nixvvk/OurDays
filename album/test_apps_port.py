@@ -368,6 +368,78 @@ class PortTests(unittest.TestCase):
         self.assertIsNone(server.apps.port)
         self.assertFalse(server.apps.open())
 
+    def test_a_slow_caller_without_a_key_cannot_hold_a_thread(self):
+        server = self.start()
+        self.code(server)
+        limit = getattr(apps_port, 'UNAUTH_TIMEOUT', 5.0)
+        self.assertLessEqual(limit, 6.0)
+        with mock.patch.object(apps_port, 'UNAUTH_TIMEOUT', 0.4, create=True):
+            # 1) Slow body trickle on /api/import/connect (no key).
+            ctx = ssl._create_unverified_context()
+            sock = ctx.wrap_socket(socket.create_connection(('127.0.0.1', server.apps.port), timeout=5))
+            self.addCleanup(sock.close)
+            sock.sendall(
+                f'POST /api/import/connect HTTP/1.1\r\n'
+                f'Host: 127.0.0.1:{server.apps.port}\r\n'
+                f'Content-Type: application/json\r\n'
+                f'Content-Length: 200\r\n\r\n'.encode('ascii')
+            )
+            t0 = time.monotonic()
+            closed = False
+            sock.settimeout(0.15)
+            for _ in range(25):
+                try:
+                    sock.sendall(b' ')
+                    data = sock.recv(1024)
+                    if data == b'':
+                        closed = True
+                        break
+                except TimeoutError:
+                    pass
+                except OSError:
+                    closed = True
+                    break
+                time.sleep(0.08)
+                if time.monotonic() - t0 > 1.8:
+                    break
+            elapsed = time.monotonic() - t0
+            self.assertTrue(closed, f'slow caller without key stayed open for {elapsed:.2f}s')
+            self.assertLess(elapsed, 1.8)
+
+            # 2) Slow unread-body trickle after 401 refusal (finish() drain).
+            sock2 = ctx.wrap_socket(socket.create_connection(('127.0.0.1', server.apps.port), timeout=5))
+            self.addCleanup(sock2.close)
+            sock2.sendall(
+                f'POST /api/import/look HTTP/1.1\r\n'
+                f'Host: 127.0.0.1:{server.apps.port}\r\n'
+                f'Content-Type: application/octet-stream\r\n'
+                f'Content-Length: 50000\r\n\r\n'.encode('ascii')
+            )
+            sock2.settimeout(2.0)
+            resp = sock2.recv(4096)
+            self.assertIn(b'401', resp)
+            t1 = time.monotonic()
+            closed2 = False
+            sock2.settimeout(0.15)
+            for _ in range(25):
+                try:
+                    sock2.sendall(b'x')
+                    more = sock2.recv(1024)
+                    if more == b'':
+                        closed2 = True
+                        break
+                except TimeoutError:
+                    pass
+                except OSError:
+                    closed2 = True
+                    break
+                time.sleep(0.08)
+                if time.monotonic() - t1 > 1.8:
+                    break
+            elapsed2 = time.monotonic() - t1
+            self.assertTrue(closed2, f'finish() drain stayed open for {elapsed2:.2f}s')
+            self.assertLess(elapsed2, 1.8)
+
 
 if __name__ == '__main__':
     unittest.main()

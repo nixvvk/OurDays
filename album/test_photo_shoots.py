@@ -402,6 +402,28 @@ class PhotoShootsTests(AdminBase):
         status, err2 = self.request(f'/api/admin/events/{dest_ev["id"]}/move-out', {'photos': [stray_id]})
         self.assertEqual(status, 400)
 
+    def test_move_out_logs_each_photo_so_own_adds_sees_it_was_worked_on(self):
+        from hosting import own_adds
+        u = self.server.uploads
+        _, _, res = self._upload_shoot([
+            ('keep.jpg', photo_at(91, '2027-09-12T10:00:00', self.HOME)),
+            ('m1.jpg', photo_at(92, '2027-09-12T11:00:00', self.HOME)),
+            ('m2.jpg', photo_at(93, '2027-09-12T12:00:00', self.HOME)),
+        ], shoot_date='2027-09-12', title='Photo shoot · 12 September 2027')
+        shoot_id = res['eventId']
+        ids = [p['id'] for p in self._event(shoot_id)['photos']]
+        moved = ids[1:]
+        with opened(u.db) as db:
+            db.execute('BEGIN IMMEDIATE')
+            for pid in moved:
+                own_adds.mark(db, pid.removeprefix('upload-'))
+            db.commit()
+            steps = {pid: json.loads(db.execute("SELECT json_extract(payload,'$.ownStep') FROM upload_files WHERE id=?", (pid[7:],)).fetchone()[0]) for pid in moved}
+        status, out = self.request(f'/api/admin/events/{shoot_id}/move-out', {'photos': moved})
+        self.assertEqual(status, 200, out)
+        with opened(u.db) as db:
+            self.assertEqual(own_adds.worked_on(db, steps), set(moved))
+
     def test_preview5_compatibility_no_schema_step(self):
         """No schema bump (SCHEMA_VERSION stays 18) and Preview 5 reads/edits a shoot without losing separate."""
         u = self.server.uploads

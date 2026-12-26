@@ -290,7 +290,7 @@ for(const lang of ['en','uk']){
    '/api/admin/imports?limit=3':{imports:[
     {batch:'b1',created:'2026-07-14T10:00:00Z',sender:{id:'anna',name:{en:'Anna',uk:'Анна'}},photos:12},
     {batch:'b2',created:'2026-07-10T09:00:00Z',sender:null,photos:0,videos:2},
-    {batch:'b3',created:'2026-07-01T08:00:00Z',sender:{removed:true},photos:5,videos:1},
+    {batch:'b3',created:'2026-07-01T08:00:00Z',sender:{removed:true},photos:0,waiting:4},
    ],total:5,hasMore:true,nextOffset:3},
    '/api/admin/training':{modules:[],jobs:{ready:120,waiting:0,background:0,failed:0,fileErrors:1}},
   };
@@ -318,10 +318,12 @@ for(const lang of ['en','uk']){
   assert.match(node('#ov-people').innerHTML,uk?/Родичі/:/Relatives/);
   assert.match(node('#ov-people').innerHTML,uk?/Тварини/:/Pets/);
   assert.doesNotMatch(node('#ov-people').innerHTML,uk?/Друзі/:/Friends/);
-  // Last 3 imports rendered with known name and "Not named" fallback.
+  // Last 3 imports rendered with known name, "Not named" fallback, and waiting count when all wait in Sort imports.
   assert.equal(node('#care-imports').hidden,false);
   assert.match(node('#ov-imports-list').innerHTML,uk?/Анна/:/Anna/);
   assert.match(node('#ov-imports-list').innerHTML,uk?/Не вказано/:/Not named/);
+  assert.match(node('#ov-imports-list').innerHTML,uk?/4.*на перевірці/:/4 photos · waiting/);
+  assert.doesNotMatch(node('#ov-imports-list').innerHTML,/0 photos/);
   assert.equal(node('#care-unreadable').hidden,false);
   assert.match(node('#unreadable-list').innerHTML,/IMG_1\.HEIC/);
   // Date is localized (not raw YYYY-MM-DD).

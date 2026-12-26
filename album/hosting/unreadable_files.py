@@ -289,7 +289,8 @@ def readiness(admin, secure, only=None):
             **({'container': True} if bk.get('container') else {}),
             **({'missingVideos': left, 'missingSpace': gone['space']} if left else {}))
         report = bk.get('drill') or {}
-        passed = last.get('ok') and report.get('current') and report.get('state') == 'passed'
+        passed = bool(last.get('ok')) and not bk.get('stalled') and report.get('state') == 'passed' and bool(
+            report.get('fresh') if 'fresh' in report else report.get('current'))
         add('restoreCheck', 'done' if passed else 'needs', **({'at': report['at']} if report else {}))
     if not uploads:
         for key in ('waiting', 'originals', 'documents', 'privacy', 'faces'):

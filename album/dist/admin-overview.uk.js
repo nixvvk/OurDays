@@ -194,7 +194,9 @@ const AdminOverview=(()=>{
    const day=formatDay(imp.created);
    const who=importWho(imp.sender);
    const photos=Number(imp.photos)||0,videos=Number(imp.videos)||0;
-   const count=typeof AdminCounts!=='undefined'&&typeof AdminCounts.words==='function'?AdminCounts.words(photos,videos):String(photos+videos);
+   const waitingPhotos=Number(imp.waiting)||0,waitingVideos=Number(imp.waitingVideos)||0;
+   const words=(p,v)=>typeof AdminCounts!=='undefined'&&typeof AdminCounts.words==='function'?AdminCounts.words(p,v):String(p+v);
+   const count=photos||videos?words(photos,videos):(waitingPhotos||waitingVideos?words(waitingPhotos,waitingVideos)+' · на перевірці':words(0,0));
    const left=[day,who].filter(Boolean).join(' · ');
    return `<div class="ov-row ov-import-row"><div class="ov-row-text"><strong>${esc(left)}</strong></div><span class="ov-import-count">${esc(count)}</span></div>`;
   }).join('');

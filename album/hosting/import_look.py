@@ -1,7 +1,7 @@
 """A connected computer asks whether photos without names show the family (docs/plans/preview-6-people-contract.md, section 10).
 
 The copies stay in memory: people_look.py passes them on to the face reader. No answer is kept and none is written to a log."""
-from contextlib import closing
+from contextlib import closing, contextmanager, suppress
 import json
 import sqlite3
 import threading
@@ -21,6 +21,31 @@ HEAD = 16384
 DAY = 10_000            # copies of one computer in 24 hours, so that nobody can try faces for long
 SOON, BROKEN = 10, 60   # seconds until the app may ask again
 SLOT = 2                # seconds to wait for a brief idle check on model_slot
+IDLE_TIMEOUT = 10       # seconds without a single byte before dropping a silent computer
+BODY_TIMEOUT = 120      # seconds in all for reading one request body (up to 16 MB on slow Wi-Fi)
+
+
+@contextmanager
+def _body_deadline(request, total, idle):
+    raw_io = getattr(request, '_raw_io', None)
+    deadline = time.monotonic() + total
+    prev_deadline = getattr(raw_io, 'deadline', None) if raw_io is not None else None
+    prev_step = getattr(raw_io, 'step_timeout', None) if raw_io is not None else None
+    if raw_io is not None:
+        raw_io.deadline = min(prev_deadline, deadline) if prev_deadline is not None else deadline
+        raw_io.step_timeout = min(prev_step, idle) if prev_step is not None else idle
+    else:
+        with suppress(OSError, AttributeError):
+            request.connection.settimeout(min(total, idle))
+    try:
+        yield
+    finally:
+        if raw_io is not None:
+            raw_io.deadline = prev_deadline
+            raw_io.step_timeout = prev_step
+        if prev_deadline is None:
+            with suppress(OSError, AttributeError):
+                request.connection.settimeout(getattr(request, '_io_timeout', 30))
 
 
 class Problem(Exception):
@@ -175,11 +200,14 @@ class Looks:
             if not 0 < size <= HEAD + people_look.PICTURES * people_look.BYTES:
                 raise ValueError('Invalid request size')
             if not self.turn.acquire(blocking=False):       # one question at a time, so that few copies are in memory
-                while size > 0 and (part := request._read_body(min(size, 65536))):
-                    size -= len(part)
+                with _body_deadline(request, BODY_TIMEOUT, IDLE_TIMEOUT):
+                    while size > 0 and (part := request._read_body(min(size, 65536))):
+                        size -= len(part)
                 raise Problem(503, SOON, code='busy', error='The album answers another computer. Try again')
             try:
-                answer = 200, self.ask(connection, request._read_body(size)), ()
+                with _body_deadline(request, BODY_TIMEOUT, IDLE_TIMEOUT):
+                    data = request._read_body(size)
+                answer = 200, self.ask(connection, data), ()
             finally:
                 self.turn.release()
         except Problem as problem:

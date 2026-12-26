@@ -3,6 +3,7 @@ import contextlib
 import http.client
 import json
 from pathlib import Path
+import socket
 import ssl
 import subprocess
 import sys
@@ -201,6 +202,104 @@ class LookTests(test_import_connect.KeyTests):
             go.set()
             thread.join()
         self.assertEqual(first[0][0], 200)
+
+    def test_a_silent_or_slow_computer_does_not_hold_the_turn(self):
+        server, key = self.ready()
+        _, other = self.joined(server, self.second)
+        self.assertEqual((import_look.IDLE_TIMEOUT, import_look.BODY_TIMEOUT), (10, 120))
+        ctx = ssl._create_unverified_context()
+
+        # 1) Silent caller: sends headers and goes silent -> cut off after IDLE_TIMEOUT, freeing the turn.
+        with mock.patch.object(import_look, 'IDLE_TIMEOUT', 0.3), mock.patch.object(import_look, 'BODY_TIMEOUT', 5.0):
+            silent = ctx.wrap_socket(socket.create_connection(('127.0.0.1', server.apps.port), timeout=5))
+            self.addCleanup(silent.close)
+            silent.sendall(
+                f'POST {ROUTE} HTTP/1.1\r\n'
+                f'Host: 127.0.0.1:{server.apps.port}\r\n'
+                f'Authorization: Bearer {key}\r\n'
+                f'Content-Type: application/octet-stream\r\n'
+                f'Content-Length: 500\r\n\r\n'.encode('ascii')
+            )
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline and not server.apps.looks.turn.locked():
+                time.sleep(0.02)
+            self.assertTrue(server.apps.looks.turn.locked())
+            t0 = time.monotonic()
+            got_200 = False
+            while time.monotonic() - t0 < 2.0:
+                status, _, _ = self.look(server, other)
+                if status == 200:
+                    got_200 = True
+                    break
+                time.sleep(0.05)
+            self.assertTrue(got_200, 'silent caller held import_look turn past IDLE_TIMEOUT')
+            silent.close()
+
+        # 2) Slow caller that keeps sending bytes (total longer than IDLE_TIMEOUT, under BODY_TIMEOUT) gets its 200 answer.
+        with mock.patch.object(import_look, 'IDLE_TIMEOUT', 0.35), mock.patch.object(import_look, 'BODY_TIMEOUT', 5.0):
+            scope = self.ask(server, '/api/import/info', admin=False)[1]
+            head = {'albumId': scope['albumId'], 'generation': scope['generation'], 'members': [self.first], 'keepOut': [],
+                    'minimum': 1, 'pictures': [{'bytes': len(COPY), 'date': '2024-05-03', 'guess': False}]}
+            payload = json.dumps(head).encode() + b'\n' + COPY
+            slow = ctx.wrap_socket(socket.create_connection(('127.0.0.1', server.apps.port), timeout=5))
+            self.addCleanup(slow.close)
+            slow.sendall(
+                f'POST {ROUTE} HTTP/1.1\r\n'
+                f'Host: 127.0.0.1:{server.apps.port}\r\n'
+                f'Authorization: Bearer {key}\r\n'
+                f'Content-Type: application/octet-stream\r\n'
+                f'Content-Length: {len(payload)}\r\n'
+                f'Connection: close\r\n\r\n'.encode('ascii')
+            )
+            step = max(1, len(payload) // 6)
+            for i in range(0, len(payload), step):
+                time.sleep(0.12)
+                slow.sendall(payload[i:i + step])
+            chunks = []
+            while part := slow.recv(4096):
+                chunks.append(part)
+            slow.close()
+            raw_resp = b''.join(chunks)
+            header_part, _, body_part = raw_resp.partition(b'\r\n\r\n')
+            self.assertIn(b' 200 ', header_part)
+            self.assertEqual(json.loads(body_part)['answers'], ['family'])
+
+        # 3) Endless trickle past BODY_TIMEOUT is cut off and releases the turn.
+        with mock.patch.object(import_look, 'IDLE_TIMEOUT', 0.5), mock.patch.object(import_look, 'BODY_TIMEOUT', 0.4):
+            trickler = ctx.wrap_socket(socket.create_connection(('127.0.0.1', server.apps.port), timeout=5))
+            self.addCleanup(trickler.close)
+            trickler.sendall(
+                f'POST {ROUTE} HTTP/1.1\r\n'
+                f'Host: 127.0.0.1:{server.apps.port}\r\n'
+                f'Authorization: Bearer {key}\r\n'
+                f'Content-Type: application/octet-stream\r\n'
+                f'Content-Length: 500\r\n\r\n'.encode('ascii')
+            )
+            stop = threading.Event()
+            def trickle():
+                for _ in range(30):
+                    if stop.wait(0.08):
+                        break
+                    try:
+                        trickler.sendall(b'x')
+                    except OSError:
+                        break
+            sender = threading.Thread(target=trickle, daemon=True)
+            sender.start()
+            try:
+                t1 = time.monotonic()
+                got_200 = False
+                while time.monotonic() - t1 < 2.0:
+                    status, _, _ = self.look(server, other)
+                    if status == 200:
+                        got_200 = True
+                        break
+                    time.sleep(0.05)
+                self.assertTrue(got_200, 'trickling caller held import_look turn past BODY_TIMEOUT')
+            finally:
+                stop.set()
+                trickler.close()
+                sender.join(timeout=2)
 
     def test_the_limit_of_a_day(self):
         server, key = self.ready()

@@ -7,6 +7,7 @@ else:from database import now,opened
 BAD_CATALOG='The album catalog or a year file is missing or unreadable. Check the album files and try again'
 OUTSIDE_ASSETS='The catalog and its year files must be regular JSON files inside the album assets folder'
 CHANGED_CATALOG='The album catalog or a year file changed during backup. Pause updates and try again'
+DRILL_VALID_DAYS=90
 
 def catalog_file(web,url):
  # Only local URLs suitable for a generated data-album-url attribute on every platform.
@@ -279,8 +280,10 @@ class Backup:
     json.dump({'album':'family photo album backup','albumId':self.album_id(),'at':now(),'files':0,'bytes':0},out)
   # Keep the original database-disk guard separate from the wider warning.
   with self.store.lock,contextlib.closing(self.store.connect()) as db,db:
-   for key,value in [('backup.folder',str(path)),('backup.home',home),('backup.shared',shared)]:
+   for key,value in [('backup.home',home),('backup.shared',shared)]:
     db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',(key,json.dumps(value),now()))
+   if self.read('backup.folder')!=str(path):
+    db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('backup.folder',json.dumps(str(path)),now()))
   return str(path)
  def shared_disk(self):
   home=self.read('backup.home')
@@ -335,6 +338,14 @@ class Backup:
      raise ValueError('Photo files in the backup differ from the album. Check both drives and try again')
     entries.append(media_entry(prefix+'/'+f,file_sha256(copy,self.advance)))
   return media_list(entries)
+ def folder_since(self):
+  with contextlib.closing(self.store.connect()) as db:
+   row=db.execute("SELECT updated_at FROM settings WHERE key='backup.folder'").fetchone()
+  if not row or not row[0]:return None
+  try:
+   since=datetime.datetime.fromisoformat(row[0])
+   return since.astimezone(datetime.timezone.utc) if since.tzinfo else None
+  except ValueError:return None
  def drill_status(self,proof):
   # Read only a small local file beside the database, never on a backup share.
   # For managed layouts with a web-accessible database choose a private folder.
@@ -356,7 +367,12 @@ class Backup:
    at=datetime.datetime.fromisoformat(row['at'])
    if not at.tzinfo or not re.fullmatch('[a-f0-9]{64}',row['proof']):return None
    current=row['proof']==proof
-   return {'at':at.isoformat(),'state':row['state'],'checks':checks,'current':current}
+   at_utc=at.astimezone(datetime.timezone.utc)
+   since=self.folder_since()
+   age=(datetime.datetime.now(datetime.timezone.utc)-at_utc).total_seconds()
+   fresh=bool(proof) and row['state']=='passed' and (
+    current or (-300<=age<=DRILL_VALID_DAYS*86400 and (since is None or at_utc>=since)))
+   return {'at':at.isoformat(),'state':row['state'],'checks':checks,'current':current,'fresh':fresh}
   except (OSError,ValueError,TypeError,KeyError,RuntimeError):return None
  def first_videos(self,last):
   """{'count','bytes'} of the videos while no backup in this folder holds any: the first one can take hours and much space."""
@@ -369,10 +385,11 @@ class Backup:
   # Never stat the destination from a status request. A stalled network
   # mount can block that call just as long as it blocks the copy.
   folder=self.folder();current=self.activity;last=self.read('backup.last');first=self.first_videos(last) if folder else None
+  stalled=self.stalled()
   proof=last.pop('drillProof',None) if last else None
   note=getattr(self.store,'recognition_block',None) or getattr(self.store,'recognition_note',None)
-  return {**({'recovery':note} if note else {}),**({'firstVideos':first} if first else {}),'folder':folder,'drill':self.drill_status(proof if last and last.get('ok') else None) if folder else None,
-          'running':self.lock.locked(),'startedAt':current[0] if current else None,'stalled':self.stalled(),
+  return {**({'recovery':note} if note else {}),**({'firstVideos':first} if first else {}),'folder':folder,'drill':self.drill_status(proof if last and last.get('ok') and not stalled else None) if folder else None,
+          'running':self.lock.locked(),'startedAt':current[0] if current else None,'stalled':stalled,
           'progress':self.progress,'last':last,'sameDisk':self.shared_disk() if folder else False,**({'container':True} if self.container else {}),'everyHours':BACKUP_EVERY//3600}
  # --- one run ------------------------------------------------------------------------------------------------
  def check_sources(self,root):
