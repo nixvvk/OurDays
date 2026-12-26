@@ -33,6 +33,7 @@
  }
 
  const nativeFetch = root.fetch.bind(root);
+ root.__demoNativeFetch = nativeFetch;
  let favSeedPromise = null;
  let otdEventsPromise = null;
 
@@ -121,6 +122,13 @@
    const ext = map[trackId] || AUDIO_EXT;
    return rel('api/highlights/' + encodeURIComponent(showId) + '/audio/' + encodeURIComponent(trackId) + ext);
   }
+  const adminAudio = p.match(/^\/api\/admin\/music\/([^/]+)\/audio$/);
+  if (adminAudio) {
+   const trackId = decodeURIComponent(adminAudio[1]);
+   const map = root.__demoAudioMap || {};
+   const ext = map[trackId] || AUDIO_EXT;
+   return rel('api/highlights/demo-show-1/audio/' + encodeURIComponent(trackId) + ext);
+  }
   if (p.startsWith('/media/')) return rel(p.slice(1));
   return urlStr;
  }
@@ -200,6 +208,7 @@
   if (p.startsWith('/api/highlights/') && p.includes('/audio/')) return nativeFetch(rewriteMediaPath(rawUrl));
   if (p.startsWith('/media/')) return nativeFetch(rel(p.slice(1)));
 
+  if (p.startsWith('/api/') && p.endsWith('.json')) return nativeFetch(rel(p.slice(1)));
   if (p.startsWith('/api/')) return jsonResponse({ error: 'Works in your own album' }, 404);
   return nativeFetch(input, init);
  };
@@ -262,49 +271,56 @@
    '.demo-bar a{color:inherit;text-decoration:underline;text-underline-offset:3px}',
    '.demo-bar-links,.demo-bar-themes{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}',
    '.demo-bar-themes button{border:1px solid var(--line,rgba(128,128,128,.35));background:transparent;color:inherit;border-radius:999px;padding:3px 10px;font:inherit;font-size:12.5px;cursor:pointer}',
-   '.demo-bar-themes button[aria-pressed="true"]{background:var(--accent,#1f513f);border-color:var(--accent,#1f513f);color:#fff}',
-   '.demo-bar-tv{margin:8px 0 0;padding:8px 0 0;font-size:12px;opacity:.82}'
+   '.demo-bar-themes button[aria-pressed="true"]{background:var(--accent,#1f513f);border-color:var(--accent,#1f513f);color:#fff}'
   ].join('');
   document.head.append(style);
 
   const setupHref = uk ? 'https://ourdays.dev/uk.html#downloads' : 'https://ourdays.dev/#downloads';
   const discussHref = 'https://github.com/nixvvk/OurDays/discussions';
+  const adminHref = rel(uk ? 'admin-uk.html' : 'admin.html');
+  const albumHref = rel(uk ? 'uk.html' : './');
 
-  // Thin line right at the top, above the header, so strangers immediately see this is a demo.
+  // Thin line right at the top: links to Admin from album/TV, and back to the album from Admin.
   const topBar = document.createElement('div');
   topBar.className = isTv ? 'demo-top-bar demo-top-bar-tv' : 'demo-top-bar';
   topBar.setAttribute('role', 'note');
+  const sep = '<span aria-hidden="true">·</span>';
+  const switchLinks = isAdmin
+   ? '<a href="' + albumHref + '">' + (uk ? 'Повернутися до альбому' : 'Back to the album') + '</a>'
+   : isTv
+    ? '<a href="' + albumHref + '">' + (uk ? 'Повернутися до альбому' : 'Back to the album') + '</a>' + sep +
+      '<a href="' + adminHref + '">' + (uk ? 'Відкрити сторінку адміністратора' : 'See the admin page') + '</a>'
+    : '<a href="' + adminHref + '">' + (uk ? 'Відкрити сторінку адміністратора' : 'See the admin page') + '</a>';
+
   topBar.innerHTML =
    '<span>' + (uk ? 'Демо з вигаданою родиною.' : 'Demo with an invented family.') + '</span>' +
-   '<a href="' + setupHref + '">' + (uk ? 'Налаштувати вдома' : 'Set it up at home') + '</a>' +
-   '<span aria-hidden="true">·</span>' +
+   switchLinks + sep +
+   '<a href="' + setupHref + '">' + (uk ? 'Налаштувати вдома' : 'Set it up at home') + '</a>' + sep +
    '<a href="' + discussHref + '" target="_blank" rel="noopener noreferrer">' + (uk ? 'Запитати або розповісти' : 'Ask or tell us') + '</a>';
   if (isTv) {
    const browse = document.getElementById('browse') || document.body;
    browse.prepend(topBar);
-  } else {
-   document.body.prepend(topBar);
+   return; // On TV, keep only the top demo line.
   }
+  document.body.prepend(topBar);
 
-  // Quiet bottom line + themes at the bottom.
+  // Quiet bottom line + theme switcher on album pages (and quiet footer on Admin).
   const currentDesign = (root.AlbumSettings && root.AlbumSettings.site && root.AlbumSettings.site.design) || 'light';
   const bar = document.createElement('aside');
-  bar.className = isTv ? 'demo-bar demo-bar-tv' : 'demo-bar';
+  bar.className = 'demo-bar';
   bar.setAttribute('aria-label', uk ? 'Демоверсія' : 'Demo notice');
 
-  const themesHtml = (isTv || isAdmin) ? '' : (
+  const themesHtml = isAdmin ? '' : (
    '<div class="demo-bar-themes" role="group" aria-label="' + (uk ? 'Оформлення' : 'Theme') + '">' +
    [['light', uk ? 'Світла' : 'Light'], ['dark', uk ? 'Темна' : 'Dark'], ['christmas', uk ? 'Різдвяна' : 'Christmas']]
     .map(([id, label]) => '<button type="button" data-demo-theme="' + id + '" aria-pressed="' + String(currentDesign === id) + '">' + label + '</button>')
     .join('') +
    '</div>'
   );
-  const backHtml = isTv ? '<a href="' + rel(uk ? 'uk.html' : './') + '">' + (uk ? '← До альбому' : '← Back to album') + '</a>' : '';
 
   bar.innerHTML =
    '<div class="demo-bar-links">' +
     '<span>' + (uk ? 'Демо. Вигадана родина, згенеровані ШІ фото.' : 'Demo. An invented family, AI-generated photos.') + '</span>' +
-    backHtml +
     '<a href="' + setupHref + '">' + (uk ? 'Налаштувати вдома' : 'Set it up at home') + '</a>' +
     '<a href="' + discussHref + '" target="_blank" rel="noopener noreferrer">' + (uk ? 'Запитати або розповісти' : 'Ask or tell us') + '</a>' +
    '</div>' + themesHtml;
@@ -314,13 +330,8 @@
    if (btn) applyTheme(btn.dataset.demoTheme);
   });
 
-  if (isTv) {
-   const browse = document.getElementById('browse') || document.body;
-   browse.append(bar);
-  } else {
-   const main = document.getElementById('main') || document.body;
-   main.append(bar);
-  }
+  const main = document.getElementById('main') || document.querySelector('main') || document.body;
+  main.append(bar);
  }
 
  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', installDemoUi);

@@ -2,8 +2,9 @@
 """Export a self-contained static Our Days demo folder (plain files, no server needed).
 
 Runs the real local album (`album/local_album.py`) with the invented demo family, seeds one short
-demo video, one approved highlight with gentle music, waiting Sort imports photos, and starter
-favourites, then saves every API response and referenced media file into one deterministic folder.
+demo video, one approved highlight with gentle music, waiting Sort imports photos, starter
+favourites, and invented Recognition/Training snapshots, then saves every API response and
+referenced media file into one deterministic folder.
 
     python3 scripts/export-demo.py --out ./demo-out
     python3 scripts/export-demo.py --photos-dir /path/to/demo/part-0 --out ./demo-out
@@ -12,65 +13,41 @@ from __future__ import annotations
 
 import argparse
 from contextlib import closing
-import csv
 import hashlib
-import io
 import json
-import math
 from pathlib import Path
 import re
 import shutil
 import sqlite3
-import struct
-import subprocess
 import sys
 import tempfile
 import threading
 from urllib.parse import quote
 import urllib.request
-import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 ALBUM = ROOT / 'album'
-DEMO_LAYER = Path(__file__).resolve().parent / 'demo_layer.js'
-DEMO_ADMIN_LAYER = Path(__file__).resolve().parent / 'demo_admin_layer.js'
+SCRIPTS = Path(__file__).resolve().parent
+DEMO_LAYER = SCRIPTS / 'demo_layer.js'
+DEMO_ADMIN_LAYER = SCRIPTS / 'demo_admin_layer.js'
+
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+from demo_media import (  # noqa: E402
+    DEMO_FAMILY_CONFIG,
+    FIXED_STAMP,
+    import_csv_photos_dirs,
+    make_music_asset,
+    make_short_video,
+    seed_waiting_held_photos,
+)
+from demo_recognition import build_demo_recognition  # noqa: E402
 
 VIDEO_ID = '5' * 32
 TRACK_ID = 'a' * 32
-FIXED_STAMP = '2026-12-26T12:00:00Z'
-MAX_PHOTO_WIDTH = 1600
 
 HTML_REWRITE_RE = re.compile(r'((?:src|href)=["\'])/(?!/)([^"\']*)')
 ASSET_REF_RE = re.compile(r'(?:src|href)=["\']\./(assets/[^"\'?#]+)["\']')
-
-# City-center coordinates (2-decimal precision, matching demo_photos.py) for CSV-supplied demo photos.
-CITY_COORDS = {
-    ('cascais', 'portugal'): (38.70, -9.42),
-    ('sintra', 'portugal'): (38.80, -9.39),
-    ('porto', 'portugal'): (41.16, -8.63),
-    ('lisbon', 'portugal'): (38.72, -9.14),
-    ('chamonix', 'france'): (45.92, 6.87),
-    ('annecy', 'france'): (45.90, 6.13),
-    ('bordeaux', 'france'): (44.84, -0.58),
-    ('amsterdam', 'netherlands'): (52.37, 4.90),
-    ('edinburgh', 'united kingdom'): (55.95, -3.19),
-    ('london', 'united kingdom'): (51.51, -0.13),
-    ('bristol', 'united kingdom'): (51.45, -2.59),
-    ('rome', 'italy'): (41.90, 12.50),
-    ('innsbruck', 'austria'): (47.27, 11.40),
-    ('lucerne', 'switzerland'): (47.05, 8.31),
-    ('bergen', 'norway'): (60.39, 5.32),
-    ('chania', 'greece'): (35.51, 24.02),
-    ('marrakesh', 'morocco'): (31.63, -8.00),
-}
-
-CITY_UK = {
-    'cascais': 'Кашкайш', 'sintra': 'Сінтра', 'porto': 'Порту', 'lisbon': 'Лісабон',
-    'chamonix': 'Шамоні', 'annecy': 'Ансі', 'bordeaux': 'Бордо', 'amsterdam': 'Амстердам',
-    'edinburgh': 'Единбург', 'london': 'Лондон', 'bristol': 'Брістоль', 'rome': 'Рим',
-    'innsbruck': 'Інсбрук', 'lucerne': 'Люцерн', 'bergen': 'Берген', 'chania': 'Ханья',
-    'marrakesh': 'Марракеш',
-}
 
 
 def dump_json(obj) -> bytes:
@@ -82,170 +59,13 @@ def write_bytes(path: Path, data: bytes) -> None:
     path.write_bytes(data)
 
 
-def generate_music_wav(seconds: float = 20.0, rate: int = 22050) -> bytes:
-    """Synthesize a gentle deterministic acoustic chord progression (pure stdlib math)."""
-    chords = (
-        (261.63, 329.63, 392.00, 523.25),
-        (220.00, 261.63, 329.63, 440.00),
-        (174.61, 220.00, 261.63, 349.23),
-        (196.00, 246.94, 293.66, 392.00),
-    )
-    total = int(seconds * rate)
-    bar_samples = total // len(chords)
-    samples = bytearray()
-    for i in range(total):
-        t = i / rate
-        bar = min(len(chords) - 1, i // bar_samples)
-        pos = (i % bar_samples) / bar_samples
-        env = math.sin(math.pi * min(1.0, pos / 0.08)) if pos < 0.08 else max(0.25, 1.0 - 0.55 * pos)
-        if i < rate:
-            env *= i / rate
-        elif total - i < rate:
-            env *= (total - i) / rate
-        val = 0.0
-        for k, freq in enumerate(chords[bar]):
-            pluck = math.exp(-((pos * 4.0) - k * 0.12) * 1.4) if pos * 4.0 >= k * 0.12 else 0.0
-            val += (0.45 + 0.55 * pluck) * math.sin(2.0 * math.pi * freq * t)
-        val = max(-0.9, min(0.9, val * 0.12 * env))
-        samples += struct.pack('<h', int(val * 32767))
-    buf = io.BytesIO()
-    with wave.open(buf, 'wb') as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(rate)
-        w.writeframes(bytes(samples))
-    return buf.getvalue()
-
-
-def make_music_asset(work: Path) -> tuple[bytes, str, float]:
-    """Return deterministic (bytes, ext_without_dot, seconds) for the highlight soundtrack."""
-    seconds = 20.0
-    wav_bytes = generate_music_wav(seconds)
-    ffmpeg = shutil.which('ffmpeg')
-    if not ffmpeg:
-        return wav_bytes, 'wav', seconds
-    wav_path = work / 'demo-music.wav'
-    m4a_path = work / 'demo-music.m4a'
-    wav_path.write_bytes(wav_bytes)
-    done = subprocess.run(
-        [
-            ffmpeg, '-y', '-hide_banner', '-loglevel', 'error',
-            '-i', str(wav_path),
-            '-c:a', 'aac', '-b:a', '64k', '-movflags', '+faststart',
-            '-fflags', '+bitexact', '-flags:a', '+bitexact',
-            '-metadata', f'creation_time={FIXED_STAMP}',
-            str(m4a_path),
-        ],
-        capture_output=True, text=True, encoding='utf-8', errors='replace',
-    )
-    if done.returncode == 0 and m4a_path.is_file():
-        return m4a_path.read_bytes(), 'm4a', seconds
-    return wav_bytes, 'wav', seconds
-
-
-def make_short_video(work: Path) -> tuple[bytes, dict[str, bytes], float] | None:
-    """Create a deterministic ~4s 640x360 H.264 MP4 clip and its poster JPEGs."""
-    ffmpeg = shutil.which('ffmpeg')
-    if not ffmpeg:
-        return None
-    from PIL import Image, ImageDraw
-    w, h, fps, seconds = 640, 360, 12, 4.0
-    frames_dir = work / 'vid_frames'
-    frames_dir.mkdir(parents=True, exist_ok=True)
-    poster_im = None
-    for idx in range(int(fps * seconds)):
-        t = idx / (fps * seconds)
-        im = Image.new('RGB', (w, h))
-        d = ImageDraw.Draw(im)
-        for y in range(180):
-            r = int(85 + 115 * y / 180)
-            g = int(160 + 65 * y / 180)
-            b = int(225 + 20 * y / 180)
-            d.line((0, y, w, y), fill=(r, g, b))
-        sun_y = int(58 + 4 * math.sin(2 * math.pi * t))
-        d.ellipse((490 - 28, sun_y - 28, 490 + 28, sun_y + 28), fill=(255, 236, 170))
-        d.rectangle((0, 175, w, 255), fill=(48, 140, 180))
-        d.rectangle((0, 215, w, 255), fill=(86, 182, 200))
-        d.ellipse((-120, 240, w + 120, 480), fill=(240, 216, 164))
-        bx = int(170 + 180 * t)
-        by = int(198 + 4 * math.sin(4 * math.pi * t))
-        d.polygon((bx - 32, by, bx + 32, by, bx + 20, by + 14, bx - 20, by + 14), fill=(200, 70, 60))
-        d.rectangle((bx - 1, by - 52, bx + 1, by), fill=(90, 70, 54))
-        d.polygon((bx + 3, by - 50, bx + 3, by - 6, bx + 30, by - 6), fill=(248, 246, 238))
-        for px, tall, col in ((220, 115, (196, 70, 84)), (285, 86, (240, 178, 60))):
-            d.rectangle((px - 18, h - tall, px + 18, h - 10), fill=col)
-            d.ellipse((px - 16, h - tall - 34, px + 16, h - tall - 2), fill=(235, 200, 170))
-        im.save(frames_dir / f'f{idx:03d}.png')
-        if idx == int(fps * seconds // 2):
-            poster_im = im.copy()
-
-    mp4_path = work / 'demo-clip.mp4'
-    done = subprocess.run(
-        [
-            ffmpeg, '-y', '-hide_banner', '-loglevel', 'error',
-            '-framerate', str(fps), '-i', str(frames_dir / 'f%03d.png'),
-            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '26', '-preset', 'veryfast',
-            '-movflags', '+faststart', '-threads', '1',
-            '-fflags', '+bitexact', '-flags:v', '+bitexact',
-            '-metadata', f'creation_time={FIXED_STAMP}',
-            str(mp4_path),
-        ],
-        capture_output=True, text=True, encoding='utf-8', errors='replace',
-    )
-    if done.returncode != 0 or not mp4_path.is_file():
-        return None
-
-    posters = {}
-    for size_name, max_w in (('full', 640), ('preview', 640), ('thumb', 400)):
-        im_out = poster_im if max_w >= poster_im.width else poster_im.resize(
-            (max_w, round(poster_im.height * max_w / poster_im.width))
-        )
-        buf = io.BytesIO()
-        im_out.save(buf, 'JPEG', quality=85)
-        posters[size_name] = buf.getvalue()
-    return mp4_path.read_bytes(), posters, seconds
-
-
-def seed_waiting_held_photos(server) -> None:
-    """Seed two guessed-date photos into Sort imports so the Admin demo has waiting items to decide on."""
-    from PIL import Image, ImageDraw
-    import local_album
-    from hosting import uploads
-
-    store = server.uploads
-    members = server.store.site_settings()['members']
-    first_member = members[0]['id'] if members else 'anna'
-    bid = store.create_import({'source': 'local-album', 'library': 'demo-waiting'})['id']
-    specs = (
-        ('demo-wait-1', (78, 138, 186), (234, 198, 86), '2026-09-12T11:30:00'),
-        ('demo-wait-2', (168, 122, 88), (82, 168, 124), '2026-09-14T16:45:00'),
-    )
-    for cid, bg, fg, ftime in specs:
-        im = Image.new('RGB', (640, 420), bg)
-        d = ImageDraw.Draw(im)
-        d.ellipse((460, 40, 560, 140), fill=(252, 232, 164))
-        d.rectangle((0, 260, 640, 420), fill=fg)
-        buf = io.BytesIO()
-        im.save(buf, 'JPEG', quality=86)
-        raw = buf.getvalue()
-        hints = {**uploads.clean_hints(cid, FIXED_STAMP), 'fileTime': ftime}
-        store.receive(bid, cid, cid + '.jpg', io.BytesIO(raw), len(raw), hints)
-    local_album.wait(
-        lambda: not any(f['status'] in ('queued', 'processing') for f in store.batch(bid)['files']),
-        'demo waiting photos',
-    )
-    server.admin.import_finish(bid, {
-        'photos': [{'id': cid, 'members': [first_member], 'pet': False} for cid, *_ in specs],
-    })
-
-
-def seed_demo_extras(server, work: Path) -> dict:
+def seed_demo_extras(server, work: Path, photos_dirs: list[Path] | None = None) -> dict:
     """Seed one short video, one approved highlight with music, waiting Sort imports photos, and starter favourites."""
     from hosting import highlights
     store = server.uploads
-    extras = {'audio_ext': 'm4a', 'track_id': TRACK_ID, 'video_seeded': False}
+    extras = {'audio_ext': 'm4a', 'track_id': TRACK_ID, 'video_seeded': False, 'waiting_meta': []}
 
-    # 1. Seed one short playable video into a 2026 trip event.
+    # 1. Seed one short playable video into a 2026 event.
     vid_pack = make_short_video(work)
     if vid_pack is not None:
         mp4_bytes, posters, seconds = vid_pack
@@ -259,7 +79,7 @@ def seed_demo_extras(server, work: Path) -> dict:
                 "SELECT id, payload FROM upload_events WHERE id LIKE '%2026-08-15%' ORDER BY id LIMIT 1"
             ).fetchone()
             if not row:
-                row = db.execute("SELECT id, payload FROM upload_events ORDER BY id DESC LIMIT 1").fetchone()
+                row = db.execute('SELECT id, payload FROM upload_events ORDER BY id DESC LIMIT 1').fetchone()
             if row:
                 ev_id, ev = row[0], json.loads(row[1])
                 base = f'/api/upload-media/{VIDEO_ID}/'
@@ -279,7 +99,7 @@ def seed_demo_extras(server, work: Path) -> dict:
                     'date': str(ev.get('start') or '2026-08-15')[:10] + 'T16:15:00',
                     'people': vid_people,
                     'selections': [],
-                    'country': first_p.get('country') or 'France',
+                    'country': first_p.get('country') or 'Portugal',
                     'place': first_p.get('place') or ev.get('place') or '',
                 }
                 if first_p.get('lat') is not None and first_p.get('lon') is not None:
@@ -299,13 +119,14 @@ def seed_demo_extras(server, work: Path) -> dict:
                 extras['video_seeded'] = True
         store.rebuild_index()
 
-    # 2. Seed waiting photos for Sort imports in the Admin demo.
-    seed_waiting_held_photos(server)
+    # 2. Seed real family waiting photos for Sort imports in the Admin demo.
+    extras['waiting_meta'] = seed_waiting_held_photos(server, photos_dirs)
 
     # 3. Seed gentle original music track and create + approve one family highlight with year cards.
     music_bytes, ext, dur = make_music_asset(work)
     extras['audio_ext'] = ext
     extras['music_bytes'] = music_bytes
+    extras['music_seconds'] = int(dur)
     music_dir = highlights.music_root(store)
     music_dir.mkdir(parents=True, exist_ok=True)
     (music_dir / f'{TRACK_ID}.{ext}').write_bytes(music_bytes)
@@ -379,178 +200,6 @@ def rewrite_html(raw: str, audio_ext: str, *, is_admin: bool = False) -> str:
     return out
 
 
-def _map_csv_people(raw_people: str, members: list[dict]) -> tuple[list[str], bool]:
-    """Map semicolon/comma-separated CSV names (e.g. 'Lia; Mum; dog') to family member IDs + pet flag."""
-    tokens = [t.strip() for t in re.split(r'[;,]', raw_people or '') if t.strip()]
-    by_alias: dict[str, str] = {}
-    ordered_ids = [m['id'] for m in members if m.get('kind') != 'pet']
-    for m in members:
-        mid = m['id']
-        by_alias[mid.lower()] = mid
-        for v in (m.get('name') or {}).values():
-            if v:
-                by_alias[str(v).strip().lower()] = mid
-        for a in (m.get('aliases') or []):
-            if a:
-                by_alias[str(a).strip().lower()] = mid
-    role_slots = {'mum': 0, 'mom': 0, 'dad': 1, 'lia': 2, 'grandma': 3, 'grandpa': 4}
-    out_ids: list[str] = []
-    has_pet = False
-    for tok in tokens:
-        low = tok.lower()
-        if low in ('dog', 'cat', 'pet'):
-            has_pet = True
-            continue
-        mid = by_alias.get(low)
-        if not mid and low in role_slots and ordered_ids:
-            mid = ordered_ids[role_slots[low] % len(ordered_ids)]
-        if mid and mid not in out_ids:
-            out_ids.append(mid)
-    return out_ids, has_pet
-
-
-def _csv_event_title(city: str, country: str, place: str) -> tuple[str, str, str]:
-    """Build a natural person-style event title (EN & UK) and place string from photos.csv."""
-    low_place = place.lower()
-    low_city = city.lower()
-    place_line = ', '.join(part for part in (city, country) if part)
-    if 'grandma' in low_place and 'garden' in low_place:
-        return "Grandma's garden", 'Бабусин сад', place_line
-    if city:
-        return city, CITY_UK.get(low_city, city), place_line
-    return place or country or 'Family day', place or country or 'Сімейний день', place_line
-
-
-def import_csv_photos_dirs(server, photos_dirs: list[Path]) -> int:
-    """Import AI-generated demo photos from folders containing photos.csv (resizing <= 1600 px).
-
-    Skips `00-character-sheet.*`. Reads date, city, country, place, people from photos.csv,
-    injects EXIF DateTimeOriginal + city GPS coordinates, and gives each event a natural title
-    from photos.csv (e.g. 'Cascais', 'Chamonix', "Grandma's garden").
-    """
-    from PIL import Image, ImageOps
-    import local_album
-    from hosting import uploads
-
-    csv_files: list[Path] = []
-    for root in photos_dirs:
-        root = Path(root)
-        if (root / 'photos.csv').is_file():
-            csv_files.append(root / 'photos.csv')
-        else:
-            csv_files.extend(sorted(root.glob('*/photos.csv')))
-    if not csv_files:
-        return 0
-
-    store = server.uploads
-    members = server.store.site_settings()['members']
-    batch = store.create_import({'source': 'local-album', 'library': 'demo-promo'})['id']
-    imported: list[tuple[str, list[str], bool]] = []
-    day_seq: dict[str, int] = {}
-    day_titles: dict[str, tuple[str, str, str]] = {}
-
-    for csv_path in csv_files:
-        folder = csv_path.parent
-        with csv_path.open(encoding='utf-8-sig', newline='') as fh:
-            for row in csv.DictReader(fh):
-                fname = (row.get('file') or '').strip()
-                if not fname or fname.lower().startswith('00-character-sheet'):
-                    continue
-                img_path = folder / fname
-                if not img_path.is_file():
-                    continue
-                day = (row.get('date') or '').strip()[:10]
-                if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day):
-                    continue
-                seq = day_seq.get(day, 0)
-                day_seq[day] = seq + 1
-                is_dup = 'dup' in fname.lower() or 'near-duplicate' in (row.get('notes') or '').lower()
-                if is_dup and seq > 0:
-                    when = f'{day}T14:00:{min(59, seq * 3):02d}'
-                else:
-                    when = f'{day}T{10 + (seq % 9):02d}:{(seq * 15) % 60:02d}:00'
-                city = (row.get('city') or '').strip()
-                country = (row.get('country') or '').strip()
-                place = (row.get('place') or '').strip()
-                day_titles.setdefault(day, _csv_event_title(city, country, place))
-                coords = CITY_COORDS.get((city.lower(), country.lower()))
-                with Image.open(img_path) as im:
-                    im = ImageOps.exif_transpose(im).convert('RGB')
-                    if im.width > MAX_PHOTO_WIDTH:
-                        im = im.resize(
-                            (MAX_PHOTO_WIDTH, round(im.height * MAX_PHOTO_WIDTH / im.width)),
-                            Image.Resampling.LANCZOS,
-                        )
-                    raw = local_album.jpeg(im, when, coords)
-                people_ids, has_pet = _map_csv_people(row.get('people') or '', members)
-                client_id = re.sub(r'[^a-zA-Z0-9_-]', '-', f'csv-{folder.name}-{Path(fname).stem}')[:100]
-                hints = uploads.clean_hints(client_id, FIXED_STAMP)
-                store.receive(batch, client_id, fname, io.BytesIO(raw), len(raw), hints)
-                imported.append((client_id, people_ids, has_pet))
-
-    if not imported:
-        return 0
-    local_album.wait(
-        lambda: not any(f['status'] in ('queued', 'processing') for f in store.batch(batch)['files']),
-        'CSV demo photos',
-    )
-    server.admin.import_finish(batch, {
-        'photos': [{'id': cid, 'members': pids, 'pet': pet} for cid, pids, pet in imported],
-    })
-
-    # Apply natural person-style titles from photos.csv (e.g. "Cascais", "Chamonix", "Grandma's garden").
-    with closing(store.connect()) as db, db:
-        for ev_id, raw_ev in db.execute('SELECT id, payload FROM upload_events').fetchall():
-            ev = json.loads(raw_ev)
-            start_day = str(ev.get('start') or '')[:10]
-            end_day = str(ev.get('end') or '')[:10]
-            chosen = day_titles.get(start_day) or day_titles.get(end_day)
-            if not chosen:
-                for p in ev.get('photos', []):
-                    d = str(p.get('date') or '')[:10]
-                    if d in day_titles:
-                        chosen = day_titles[d]
-                        break
-            if chosen:
-                title_en, title_uk, place_line = chosen
-                ev['title'] = title_en
-                ev['titleUk'] = title_uk
-                ev['titleSource'] = 'auto'
-                if place_line:
-                    ev['place'] = place_line
-                db.execute('UPDATE upload_events SET payload=? WHERE id=?', (json.dumps(ev), ev_id))
-    store.rebuild_index()
-    return len(imported)
-
-
-def configure_demo_family(server, use_csv: bool) -> None:
-    """Set the demo album caption to Lia's family album (EN/UK) and tidy demo member groups."""
-    server.admin.save_settings({
-        'caption': {'en': "Lia's family album", 'uk': 'Альбом родини Лії'},
-    })
-    cur = server.admin.members()
-    members = [dict(m) for m in cur.get('members', [])]
-    if use_csv:
-        # Align member names to the site & photos.csv story (Mum, Dad, Lia, Grandma, Grandpa, and family dog).
-        demo_members = [
-            {'id': 'anna', 'group': 'family', 'name': {'en': 'Mum', 'uk': 'Мама'}, 'aliases': ['Anna', 'Mum']},
-            {'id': 'ben', 'group': 'family', 'name': {'en': 'Dad', 'uk': 'Тато'}, 'aliases': ['Ben', 'Dad']},
-            {'id': 'mia', 'group': 'family', 'name': {'en': 'Lia', 'uk': 'Лія'}, 'aliases': ['Lia', 'Mia']},
-            {'id': 'leo', 'group': 'relatives', 'name': {'en': 'Grandma', 'uk': 'Бабуся'}, 'aliases': ['Grandma']},
-            {'id': 'zoe', 'group': 'relatives', 'name': {'en': 'Grandpa', 'uk': 'Дідусь'}, 'aliases': ['Grandpa']},
-            {'id': 'rex', 'kind': 'pet', 'group': 'pets', 'name': {'en': 'Rex', 'uk': 'Рекс'}},
-        ]
-        server.admin.save_members(demo_members, revision=cur.get('revision'))
-    else:
-        if len(members) >= 4:
-            members[3]['group'] = 'relatives'
-        if len(members) >= 5:
-            members[4]['group'] = 'relatives'
-        if not any(m.get('kind') == 'pet' for m in members):
-            members.append({'id': 'rex', 'kind': 'pet', 'group': 'pets', 'name': {'en': 'Rex', 'uk': 'Рекс'}})
-        server.admin.save_members(members, revision=cur.get('revision'))
-
-
 def sanitize_ready(ready_raw: dict) -> dict:
     """Remove host-specific disk sizes and force HTTPS ready=done so the demo looks clean & deterministic."""
     points = []
@@ -569,6 +218,47 @@ def sanitize_ready(ready_raw: dict) -> dict:
     return {'points': points}
 
 
+def enrich_waiting_held(held_clean: dict, members: list[dict], waiting_meta: list[dict]) -> dict:
+    """Give every waiting Sort-imports card a known family sender and album-suggested names on starter cards."""
+    unsure = list(held_clean.get('unsure') or [])
+    unsure.sort(key=lambda x: str(x.get('id') or ''))
+    humans = [m for m in members if m.get('kind') != 'pet']
+    by_id = {m['id']: m for m in members}
+    senders = [by_id[k] for k in ('mum', 'dad') if k in by_id] or humans[:2]
+    sender_objs = [{'id': m['id'], 'name': m['name']} for m in senders]
+    valid_ids = {m['id'] for m in members}
+    human_ids = [m['id'] for m in humans]
+
+    for idx, item in enumerate(unsure):
+        if sender_objs:
+            item['sender'] = sender_objs[idx % len(sender_objs)]
+        meta_people = waiting_meta[idx]['people'] if idx < len(waiting_meta) else []
+        pids = [p for p in meta_people if p in valid_ids and by_id.get(p, {}).get('kind') != 'pet']
+        if not pids and human_ids:
+            pids = [human_ids[0], human_ids[min(idx + 1, len(human_ids) - 1)]]
+        # Give the first cards clear album suggestions; leave the last card open for manual tagging.
+        if idx < max(1, len(unsure) - 1):
+            item['suggested'] = pids[:2]
+            item['names'] = {
+                'confirmed': [],
+                'sure': pids[:1],
+                'maybe': pids[1:2],
+                'others': 0,
+            }
+        else:
+            item['suggested'] = []
+            item['names'] = {
+                'confirmed': [],
+                'sure': [],
+                'maybe': pids[:1],
+                'others': 1 if pids else 0,
+            }
+
+    held_clean['unsure'] = unsure
+    held_clean['members'] = [{'id': m['id'], 'name': m['name'], 'kind': m.get('kind')} for m in members]
+    return held_clean
+
+
 def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
                 photos_dirs: list[Path] | None = None) -> dict:
     """Build the local demo album and export a deterministic static folder to `out_dir`."""
@@ -583,13 +273,15 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
     with tempfile.TemporaryDirectory(prefix='ourdays-export-demo-', ignore_cleanup_errors=True) as tmp_str:
         work = Path(tmp_str)
         use_csv = bool(photos_dirs)
+        effective_family = family
+        if effective_family is None:
+            effective_family = work / 'demo-family.json'
+            effective_family.write_text(json.dumps(DEMO_FAMILY_CONFIG, ensure_ascii=False, indent=2), encoding='utf-8')
         doc_check = lambda path: {'suspected': 'paper' in Path(path).stem.lower(), 'reason': 'document'}
         server, facts = local_album.build(
-            work / 'album', family=family, port=0, empty=use_csv,
+            work / 'album', family=effective_family, port=0, empty=use_csv,
             full=full and not use_csv, document_check=doc_check,
         )
-        if family is None:
-            configure_demo_family(server, use_csv)
         csv_imported = import_csv_photos_dirs(server, photos_dirs) if use_csv else 0
 
         def processing_idle():
@@ -600,7 +292,7 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
             except sqlite3.OperationalError:
                 return True
         local_album.wait(processing_idle, 'background processing', seconds=30)
-        extras = seed_demo_extras(server, work)
+        extras = seed_demo_extras(server, work, photos_dirs=photos_dirs)
         local_album.wait(processing_idle, 'post-seed processing', seconds=30)
 
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -620,7 +312,7 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
             for h in highlights_list_raw.get('highlights', []):
                 highlights_full_raw[h['id']] = http_get_json(base, '/api/highlights/' + quote(h['id'], safe=''))
 
-            # Admin API snapshots for Step 4.
+            # Admin API snapshots.
             login_req = urllib.request.Request(
                 base + '/api/admin/login',
                 data=json.dumps({'name': facts['admin'], 'password': facts['password']}).encode('utf-8'),
@@ -639,11 +331,6 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
             admin_inbox = admin_get('/api/admin/inbox', {'review': 0, 'held': {'copy': 0, 'frame': 0, 'unsure': 0}, 'total': 0})
             admin_held = admin_get('/api/admin/held?category=all&limit=24', {'available': True, 'unsure': []})
             admin_members = admin_get('/api/admin/members', {'languages': ['en', 'uk'], 'sourceLanguage': 'en', 'revision': 'demo-rev-1', 'members': []})
-            admin_people = admin_get('/api/admin/people', {'available': False})
-            admin_pets = admin_get('/api/admin/pets', {'revision': 'demo-1', 'photos': {}, 'pets': [], 'unavailable': {}, 'imports': [], 'groups': []})
-            admin_rec_people = admin_get('/api/admin/recognition/results?kind=people', {'revision': 'demo-1', 'scan': {'state': 'done', 'done': 0, 'total': 0, 'finished': True, 'job': ''}, 'members': [], 'folds': {}})
-            admin_rec_pets = admin_get('/api/admin/recognition/results?kind=pets', {'revision': 'demo-1', 'scan': {'state': 'done', 'done': 0, 'total': 0, 'finished': True, 'job': ''}, 'members': [], 'folds': {}})
-            admin_training = admin_get('/api/admin/training', {'jobs': [], 'modules': []})
             admin_review = admin_get('/api/admin/review', {'kinds': {'document': {'total': 0, 'items': []}, 'sensitive': {'total': 0, 'items': []}}, 'page': 120})
             admin_settings = admin_get('/api/admin/settings', {'site': settings_json.get('site', {}), 'base': {}})
             if isinstance(admin_settings.get('base'), dict) and isinstance(settings_json.get('site'), dict):
@@ -651,6 +338,7 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
             admin_ready = sanitize_ready(admin_get('/api/admin/ready', {'points': []}))
             admin_homes = admin_get('/api/admin/homes', {'homes': [], 'grouping': {}})
             admin_counts = admin_get('/api/admin/photo-counts', {'total': library.get('totalPhotos', 0), 'breakdown': []})
+            admin_highlights = admin_get('/api/admin/highlights', {'highlights': []})
 
             # Canonicalize all upload/held/event/stack/highlight IDs and export referenced media once.
             media_cache: dict[str, bytes] = {}
@@ -742,6 +430,9 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
                     mh = re.fullmatch(r'/api/admin/held-media/([^/]+)/(thumb|preview|full)', obj)
                     if mh and mh.group(1) in held_map:
                         return f'./media/{held_map[mh.group(1)]}-{mh.group(2)}.jpg'
+                    ma = re.fullmatch(r'/api/admin/media/upload-([a-f0-9]{32})/(thumb|preview|full)', obj)
+                    if ma and ma.group(1) in id_map:
+                        return f'./media/{id_map[ma.group(1)]}-{ma.group(2)}.jpg'
                     m2 = re.fullmatch(r'upload-([a-f0-9]{32})', obj)
                     if m2 and m2.group(1) in id_map:
                         return f'upload-{id_map[m2.group(1)]}'
@@ -764,6 +455,8 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
                         nk = canon(k) if isinstance(k, str) else k
                         if k in ('createdAt', 'updatedAt', 'approvedAt', 'renderedAt', 'at') and isinstance(v, str) and 'T' in v:
                             out[nk] = FIXED_STAMP
+                        elif k in ('created', 'approved', 'updated') and isinstance(v, (int, float)) and v > 1_000_000_000:
+                            out[nk] = 1798286400
                         elif k == 'watch' and isinstance(v, str):
                             out[nk] = 'demo-watch-1'
                         elif k in ('ticket', 'revision') and isinstance(v, str) and len(v) >= 16:
@@ -777,6 +470,11 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
 
             years_clean = {yr: canon(yobj) for yr, yobj in years_data.items()}
             trips_clean = canon(trips_raw)
+            for container in list(years_clean.values()) + [trips_clean]:
+                for ev in container.get('events', []):
+                    stills = [p['id'] for p in ev.get('photos', []) if p.get('media') != 'video' and p.get('id')]
+                    if stills:
+                        ev['cover'] = stills[0]
             hl_list_clean = canon(highlights_list_raw)
             hl_full_clean = {hl_map[old_id]: canon(val) for old_id, val in highlights_full_raw.items()}
             fav_clean = canon(favourites_raw)
@@ -791,14 +489,16 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
                         continue
                     otd_events.append({k: v for k, v in ev.items() if k != 'hiddenPhotos'})
 
-            # Build clean deterministic recent imports for Overview (using demo member names).
             m_list = admin_members.get('members', [])
-            sender_0 = {'id': m_list[0]['id'], 'name': m_list[0]['name']} if len(m_list) > 0 else None
-            sender_1 = {'id': m_list[1]['id'], 'name': m_list[1]['name']} if len(m_list) > 1 else None
+            by_id = {m['id']: m for m in m_list}
+            sender_0_m = by_id.get('mum') or (m_list[0] if m_list else None)
+            sender_1_m = by_id.get('dad') or (m_list[1] if len(m_list) > 1 else sender_0_m)
+            sender_0 = {'id': sender_0_m['id'], 'name': sender_0_m['name']} if sender_0_m else None
+            sender_1 = {'id': sender_1_m['id'], 'name': sender_1_m['name']} if sender_1_m else None
             demo_imports = {
                 'imports': [
-                    {'batch': 'demo-batch-1', 'created': '2026-12-24T16:20:00Z', 'sender': sender_0, 'photos': max(1, library_clean.get('totalPhotos', 6) - 4), 'videos': 1 if extras['video_seeded'] else 0, 'undo': None},
-                    {'batch': 'demo-batch-2', 'created': '2026-11-18T11:05:00Z', 'sender': sender_1, 'photos': 4, 'undo': None},
+                    {'batch': 'demo-batch-1', 'created': '2026-12-24T16:20:00Z', 'sender': sender_0, 'photos': max(1, library_clean.get('totalPhotos', 6) - 2), 'videos': 1 if extras['video_seeded'] else 0, 'undo': None},
+                    {'batch': 'demo-batch-2', 'created': '2026-11-18T11:05:00Z', 'sender': sender_1, 'photos': 2, 'undo': None},
                 ],
                 'total': 2, 'hasMore': False, 'nextOffset': 2,
             }
@@ -806,6 +506,38 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
                 'folder': '', 'otherCopy': True, 'running': False, 'startedAt': None,
                 'stalled': False, 'progress': None, 'sameDisk': False, 'everyHours': 24,
                 'last': {'ok': True, 'at': FIXED_STAMP},
+            }
+
+            admin_held_clean = enrich_waiting_held(canon(admin_held), m_list, extras['waiting_meta'])
+            waiting_count = len(admin_held_clean.get('unsure') or [])
+
+            # Build invented Recognition & Training snapshots from exported demo photos (separate module).
+            rec = build_demo_recognition(
+                years_clean, m_list,
+                waiting_held_count=waiting_count,
+                total_photos=library_clean.get('totalPhotos', 0),
+            )
+            admin_inbox_clean = {
+                'held': {'copy': 0, 'frame': 0, 'unsure': waiting_count},
+                'people': rec['waiting_people_count'],
+                'review': admin_inbox.get('review') or 0,
+                'total': (admin_inbox.get('review') or 0) + waiting_count,
+            }
+
+            demo_music = {
+                'tracks': [{
+                    'id': 'demo-track-1', 'title': 'Quiet morning', 'artist': 'Demo melody',
+                    'seconds': extras.get('music_seconds', 20), 'format': extras['audio_ext'],
+                }],
+            }
+            demo_activity = {
+                'years': [],
+                'removedEvents': [],
+                'log': [
+                    {'at': '2026-12-24T16:22:00Z', 'admin': 'Demo', 'action': 'highlight-approve', 'event': '', 'eventTitle': 'Best moments · 2018–2026', 'photo': ''},
+                    {'at': '2026-12-24T16:20:00Z', 'admin': 'Demo', 'action': 'person-confirm', 'event': '', 'eventTitle': '', 'photo': 'Lia, Mum'},
+                    {'at': '2026-11-18T11:10:00Z', 'admin': 'Demo', 'action': 'held-add', 'event': '', 'eventTitle': 'Cascais', 'photo': '2'},
+                ],
             }
 
             # Write public API JSON & JS files.
@@ -827,17 +559,17 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
 
             # Write Admin demo API snapshots under api/admin/.
             adm_dir = api_dir / 'admin'
-            admin_held_clean = canon(admin_held)
-            if isinstance(admin_held_clean.get('unsure'), list):
-                admin_held_clean['unsure'].sort(key=lambda x: str(x.get('id') or ''))
-            write_bytes(adm_dir / 'inbox.json', dump_json(canon(admin_inbox)))
+            write_bytes(adm_dir / 'inbox.json', dump_json(admin_inbox_clean))
             write_bytes(adm_dir / 'held.json', dump_json(admin_held_clean))
             write_bytes(adm_dir / 'members.json', dump_json(canon(admin_members)))
-            write_bytes(adm_dir / 'people.json', dump_json(canon(admin_people)))
-            write_bytes(adm_dir / 'pets.json', dump_json(canon(admin_pets)))
-            write_bytes(adm_dir / 'recognition-people.json', dump_json(canon(admin_rec_people)))
-            write_bytes(adm_dir / 'recognition-pets.json', dump_json(canon(admin_rec_pets)))
-            write_bytes(adm_dir / 'training.json', dump_json(canon(admin_training)))
+            write_bytes(adm_dir / 'people.json', dump_json(rec['people']))
+            write_bytes(adm_dir / 'pets.json', dump_json(rec['pets']))
+            write_bytes(adm_dir / 'recognition-people.json', dump_json(rec['recognition_people']))
+            write_bytes(adm_dir / 'recognition-pets.json', dump_json(rec['recognition_pets']))
+            write_bytes(adm_dir / 'recognition-data.json', dump_json(rec['recognition_data']))
+            write_bytes(adm_dir / 'auto-name.json', dump_json(rec['auto_name']))
+            write_bytes(adm_dir / 'own-adds.json', dump_json(rec['own_adds']))
+            write_bytes(adm_dir / 'training.json', dump_json(rec['training']))
             write_bytes(adm_dir / 'review.json', dump_json(canon(admin_review)))
             write_bytes(adm_dir / 'settings.json', dump_json(canon(admin_settings)))
             write_bytes(adm_dir / 'imports.json', dump_json(demo_imports))
@@ -846,6 +578,9 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
             write_bytes(adm_dir / 'unreadable.json', dump_json({'items': []}))
             write_bytes(adm_dir / 'homes.json', dump_json(canon(admin_homes)))
             write_bytes(adm_dir / 'photo-counts.json', dump_json(canon(admin_counts)))
+            write_bytes(adm_dir / 'music.json', dump_json(demo_music))
+            write_bytes(adm_dir / 'highlights.json', dump_json(canon(admin_highlights)))
+            write_bytes(adm_dir / 'activity.json', dump_json(demo_activity))
 
             # Copy built assets referenced by all exported HTML pages + world.json.
             web_dir = work / 'album/web'
@@ -905,7 +640,8 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
         'photos': library_clean.get('totalPhotos', 0),
         'events': library_clean.get('totalEvents', 0),
         'years': len(library_clean.get('years', [])),
-        'waitingHeld': len(admin_held_clean.get('unsure', [])),
+        'waitingHeld': waiting_count,
+        'waitingPeople': rec['waiting_people_count'],
         'videoSeeded': extras['video_seeded'],
         'audioExt': extras['audio_ext'],
         'csvImported': csv_imported,
