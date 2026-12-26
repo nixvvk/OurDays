@@ -233,7 +233,7 @@ def enrich_waiting_held(held_clean: dict, members: list[dict], waiting_meta: lis
     for idx, item in enumerate(unsure):
         if sender_objs:
             item['sender'] = sender_objs[idx % len(sender_objs)]
-        item_day = str(item.get('date') or item.get('guessedDate') or '')[:10]
+        item_day = str(item.get('guess') or item.get('date') or '')[:10]
         meta_people = meta_by_day.get(item_day) or (waiting_meta[idx]['people'] if idx < len(waiting_meta) else [])
         pids = [p for p in meta_people if p in valid_ids and by_id.get(p, {}).get('kind') != 'pet']
         if not pids and human_ids:
