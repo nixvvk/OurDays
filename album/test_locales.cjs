@@ -76,7 +76,7 @@ function adminPage(lang,search=''){
  };
  const L=load(lang).L,ctx={document,Locale:L,AdminCounts:vm.runInNewContext(fs.readFileSync('dist/admin-counts.js','utf8')+'AdminCounts',{Locale:L}),window:{addEventListener(){}},location:{hash:'',search},URLSearchParams,
   fetch:async()=>({ok:true,json:async()=>({configured:false})})};
- vm.runInNewContext(script('admin-family',lang)+script('admin-held-names',lang)+script('admin-own-adds',lang)+script('admin-short-home',lang)+script('admin-held-dates',lang)+script('admin',lang),ctx);
+ vm.runInNewContext(script('admin-family',lang)+script('admin-held-names',lang)+script('admin-own-adds',lang)+script('admin-tell-us',lang)+script('admin-short-home',lang)+script('admin-held-dates',lang)+script('admin',lang),ctx);
  return {ctx,html,links,docListeners};
 }
 for(const lang of ['en','uk']){

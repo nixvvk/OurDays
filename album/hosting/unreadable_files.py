@@ -310,11 +310,17 @@ def readiness(admin, secure, only=None):
 
 
 def route(admin, method, path, payload):
-    """Handle overview unreadable-files and backup other-copy routes, or return None."""
+    """Handle the routes of the overview: unreadable files, the other backup copy, and tell-us. Otherwise return None."""
     if method == 'GET' and path == '/api/admin/unreadable':
         return get_list(admin)
     if method == 'POST' and path == '/api/admin/unreadable/done':
         return post_done(admin, payload)
     if method == 'POST' and path == '/api/admin/backup/other-copy':
         return post_other_copy(admin, payload)
+    if path == '/api/admin/tell-us':
+        try:
+            from . import shared_edits, tell_us
+        except ImportError:
+            import shared_edits, tell_us
+        return tell_us.done(admin, payload) if method == 'POST' else tell_us.state(admin, shared_edits.ALBUM_VERSION, shared_edits.SCHEMA_VERSION)
     return None

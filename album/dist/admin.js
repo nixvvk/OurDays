@@ -59,7 +59,7 @@ function showLogin(message=''){
  }
  clearTimeout(importPoll);importSession++;processingFailures=[];renderRunProgress([]);renderProcessing(null);window.AdminOverview?.clear?.();
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);clearTimeout(overviewScanTimer);
- savedForm=null;peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();HeldNames.clear();HeldDates.clear();OwnAdds.clear();ImportPeople.clear();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
+ savedForm=null;peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();HeldNames.clear();HeldDates.clear();OwnAdds.clear();TellUs.clear();ImportPeople.clear();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
  resetCoversTraining();
  heldOffset=0;heldKind='all';coverState=null;coverOpen=0;seriesContinue=0;seriesShown='';seriesKeep.clear();held=null;review=null;data=null;
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
@@ -453,6 +453,7 @@ async function watchImports(session){
   if(session!==importSession||workspace.hidden)return;
   const rows=result.background||[];
   active=result.processing?.state==='processing'||rows.some(r=>r.state==='processing'||r.state==='receiving');
+  TellUs.progress(active);
   renderRunProgress(rows);
   renderProcessing(result.processing);
   if(activeTool==='history'&&importsData&&JSON.stringify(importsData.background||[])!==JSON.stringify(rows)){
@@ -5994,7 +5995,7 @@ async function overviewScans(version){
  if(states.some(s=>['queued','running'].includes(s?.state)))overviewScanTimer=setTimeout(()=>overviewScans(version),5000);
 }
 async function overview(version){
- OwnAdds.news(version);
+ OwnAdds.news(version);TellUs.load(version);
  const signal=tabSignal();
  if(window.AdminOverview)return AdminOverview.load(version,{
   signal,current:()=>version===navigation,

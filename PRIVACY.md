@@ -30,6 +30,8 @@ In **Admin → Training**, short rounds ask up to ten questions at a time to tun
 
 ## Reporting a problem
 
+Questions, ideas and how it went belong in [GitHub Discussions](docs/guides/talk-to-us.md); the album sends nothing there by itself. When an import or a setup failed, it shows a few lines without personal details that you can copy.
+
 GitHub issues are public. Use the fictional demo when possible. Keep screenshots, logs, names, locations, dates of birth, addresses, identifiers, private paths, files and credentials out of issues. For a security concern follow [the private reporting guide](SECURITY.md).
 
 Run the following from the repository root using the same Python environment as the server. On Windows use `python` if needed.

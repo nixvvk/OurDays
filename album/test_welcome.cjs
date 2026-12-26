@@ -189,7 +189,7 @@ for(const lang of ['en','uk']){
   ctx.document.createElement=tag=>node('el-'+tag);
   ctx.clearTimeout=()=>{};ctx.setTimeout=fn=>{fn();return 1};
   ctx.window.AlbumSettings={site,members:[{id:'maya',name:{uk:'Майя'},aliases:['Майя'],group:'family'}]};
-  ctx.OwnAdds={news(){}};ctx.AdminCounts={total:()=>'0 photos',videos:()=>0};
+  ctx.OwnAdds={news(){}};ctx.TellUs={load(){},progress(){},clear(){}};ctx.AdminCounts={total:()=>'0 photos',videos:()=>0};
   ctx.drawTrainingSummary=()=>{};ctx.drawReady=()=>{};
   const toolMap=vm.runInContext('tools',ctx);
   for(const k of ['people','members','backup','held','review','series','covers','discover','homes'])toolMap.set(k,node(k));
@@ -253,7 +253,7 @@ for(const lang of ['en','uk']){
   for(const f of ['locale-data.js','locale.js',uk?'admin-overview.uk.js':'admin-overview.js','admin-setup'+(uk?'.uk.js':'.js'),'admin-welcome'+(uk?'.uk.js':'.js'),'admin-videos'+(uk?'.uk.js':'.js'),'admin'+(uk?'.uk.js':'.js')])
    vm.runInContext(fs.readFileSync('dist/'+f,'utf8'),ctx);
   await new Promise(r=>setImmediate(r));
-  ctx.OwnAdds={news(){}};ctx.AdminCounts={total:l=>`${l.totalPhotos} photos`,videos:()=>0};
+  ctx.OwnAdds={news(){}};ctx.TellUs={load(){},progress(){},clear(){}};ctx.AdminCounts={total:l=>`${l.totalPhotos} photos`,videos:()=>0};
   ctx.drawTrainingSummary=()=>{};
   const toolMap=vm.runInContext('tools',ctx);
   for(const k of ['people','members','backup','held','review','series','covers','discover','homes'])toolMap.set(k,node(k));

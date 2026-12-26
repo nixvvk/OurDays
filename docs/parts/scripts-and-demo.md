@@ -58,6 +58,7 @@ The demo households:
 | File | What it gives |
 |---|---|
 | `scripts/check-install.py` | Nine read-only route checks of a running album. |
+| `scripts/tell_us.py` | The last line of the demo and the lines to copy after a failed `album-service.py` command. It opens no connection. |
 | `scripts/support-report.py` | Versions and, with `--database`, upload counts as JSON. No names, paths or logs. |
 | `scripts/rehearse-install.py` | Demo, empty home album, administrator, restart and sign-in in a temporary directory. |
 | `scripts/rehearse-update.py` | Upgrade from the Preview 2 tag and back, comparing originals, decisions and counts. |

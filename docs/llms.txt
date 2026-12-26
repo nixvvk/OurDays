@@ -34,6 +34,7 @@ Rules for changing this repository: ../AGENTS.md. Setting up an album for a fami
 - [Our Days in Docker](guides/docker.md): Step-by-step family guide to the album in a container, from the first start to the other devices at home, backups, updates, going back and moving to another computer.
 - [Export your photos from Google Photos (Google Takeout)](guides/google-takeout.md): Step-by-step family guide to requesting a Google Photos export through Google Takeout, downloading the 50 GB ZIP archives, and importing them into Our Days without sharing your Google account.
 - [Fresh-agent rehearsal and owner test script](guides/rehearsal-and-test.md): Rehearsal script for a fresh assistant on a made-up family (including degraded and interrupted modes) and a draft fresh-start test script for the household owner covering one import, Takeout preview, Training rounds and restore.
+- [Talk to the people who make Our Days](guides/talk-to-us.md): Where the album and the demo ask how it went, what the links send (nothing), and what the report holds that you can copy when an import or a setup failed.
 - [Videos in the album](guides/videos.md): Family guide to videos in Our Days (Preview 5): FFmpeg setup, sending videos from Mac or Windows, processing time and space, Videos to check, Faces in videos, backups, and current limits.
 
 ## Parts
