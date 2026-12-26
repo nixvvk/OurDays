@@ -2859,9 +2859,10 @@ class Admin:
    if limit is None:
     undo=dict(db.execute("SELECT DISTINCT batch,token FROM import_hidden"))
     counts=dict(db.execute("SELECT batch,count(*) FROM upload_files WHERE status='published' GROUP BY batch"))
+    waiting=dict(db.execute("SELECT batch,count(*) FROM upload_files WHERE status IN ('similar','document') GROUP BY batch"))
     rows=db.execute("SELECT id,created,json_extract(payload,'$.import') FROM upload_batches WHERE "+where+" ORDER BY created DESC,id").fetchall()
     return {**({'background':runs} if runs else {}),'imports':[{'batch':b,'created':at,'sender':uploads.import_sender(json.loads(spec),members),
-                        'photos':counts.get(b,0),'undo':undo.get(b),**self.import_videos(db,b)} for b,at,spec in rows]}
+                        'photos':counts.get(b,0),**({'waiting':waiting[b]} if waiting.get(b) else {}),'undo':undo.get(b),**self.import_videos(db,b)} for b,at,spec in rows]}
    total=db.execute("SELECT count(*) FROM upload_batches WHERE "+where).fetchone()[0]
    rows=db.execute("SELECT id,created,json_extract(payload,'$.import') FROM upload_batches WHERE "+where+" ORDER BY created DESC,id LIMIT ? OFFSET ?",(limit,offset)).fetchall()
    batch_ids=[b for b,_,_ in rows]
@@ -2870,17 +2871,21 @@ class Admin:
     undo=dict(db.execute(f"SELECT DISTINCT batch,token FROM import_hidden WHERE batch IN ({placeholders})",batch_ids))
     # +status forces SQLite to seek UNIQUE(batch,client) instead of scanning all published rows via idx_upload_files_status.
     counts=dict(db.execute(f"SELECT batch,count(*) FROM upload_files WHERE batch IN ({placeholders}) AND +status='published' GROUP BY batch",batch_ids))
+    waiting=dict(db.execute(f"SELECT batch,count(*) FROM upload_files WHERE batch IN ({placeholders}) AND +status IN ('similar','document') GROUP BY batch",batch_ids))
    else:
-    undo={};counts={}
+    undo={};counts={};waiting={}
    page=[{'batch':b,'created':at,'sender':uploads.import_sender(json.loads(spec),members),
-          'photos':counts.get(b,0),'undo':undo.get(b),**self.import_videos(db,b)} for b,at,spec in rows]
+          'photos':counts.get(b,0),**({'waiting':waiting[b]} if waiting.get(b) else {}),'undo':undo.get(b),**self.import_videos(db,b)} for b,at,spec in rows]
    end=offset+len(page)
    return {**({'background':runs} if runs else {}),'imports':page,'total':total,'hasMore':end<total,'nextOffset':end}
  @staticmethod
  def import_videos(db,batch):
-  try:count=db.execute("SELECT count(*) FROM video_files WHERE batch=? AND status='published'",(batch,)).fetchone()[0]
-  except sqlite3.OperationalError:count=0
-  return {'videos':count} if count else {}
+  try:
+   rows=dict(db.execute("SELECT status,count(*) FROM video_files WHERE batch=? AND status IN ('published','similar','document') GROUP BY status",(batch,)))
+  except sqlite3.OperationalError:return {}
+  count=rows.get('published',0)
+  waiting=rows.get('similar',0)+rows.get('document',0)
+  return {**({'videos':count} if count else {}),**({'waitingVideos':waiting} if waiting else {})}
  def change_import(self,action,body):
   if action=='preview':return self._change_import(action,body)
   with self.import_review_lock:return self._change_import(action,body)

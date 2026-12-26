@@ -2684,6 +2684,11 @@ class HeldInboxTests(AdminBase):
    return {item['batch']:item for item in body['imports']}
   entry=log()[b]
   self.assertEqual((entry['sender']['id'],entry['photos'],entry['undo']),('ben',3,None))
+  self.assertEqual(entry.get('waiting'),1)
+  all_wait,_=self.finished_import([held_scene(46,paper=True),held_scene(47,paper=True)])
+  for url in (api,api+'?limit=10&offset=0'):
+   items={item['batch']:item for item in self.request(url)[1]['imports']}
+   self.assertEqual((items[all_wait]['photos'],items[all_wait].get('waiting')),(0,2))
   self.assertNotIn('sender',store.sender_view(b)['import'])
   card=self.request('/api/admin/held?category=document')[1]['unsure'][0]
   self.assertEqual((card['batch'],card['sender']),(b,entry['sender']))
