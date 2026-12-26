@@ -3,6 +3,7 @@ import contextlib
 import http.client
 import json
 from pathlib import Path
+import socket
 import ssl
 import subprocess
 import sys
@@ -201,6 +202,56 @@ class LookTests(test_import_connect.KeyTests):
             go.set()
             thread.join()
         self.assertEqual(first[0][0], 200)
+
+    def test_a_silent_or_slow_computer_does_not_hold_the_turn(self):
+        server, key = self.ready()
+        _, other = self.joined(server, self.second)
+        limit = getattr(import_look, 'BODY_TIMEOUT', 30)
+        self.assertLessEqual(limit, 35)
+        with mock.patch.object(import_look, 'BODY_TIMEOUT', 0.4, create=True):
+            ctx = ssl._create_unverified_context()
+            raw_sock = ctx.wrap_socket(socket.create_connection(('127.0.0.1', server.apps.port), timeout=5))
+            self.addCleanup(raw_sock.close)
+            raw_sock.sendall(
+                f'POST {ROUTE} HTTP/1.1\r\n'
+                f'Host: 127.0.0.1:{server.apps.port}\r\n'
+                f'Authorization: Bearer {key}\r\n'
+                f'Content-Type: application/octet-stream\r\n'
+                f'Content-Length: 500\r\n\r\n'.encode('ascii')
+            )
+            # Dribble bytes slowly so per-read timeout would keep resetting forever without a whole-request limit.
+            stop = threading.Event()
+            def trickle():
+                for _ in range(40):
+                    if stop.wait(0.1):
+                        break
+                    try:
+                        raw_sock.sendall(b'x')
+                    except OSError:
+                        break
+            sender = threading.Thread(target=trickle, daemon=True)
+            sender.start()
+            try:
+                # Wait until the slow client holds the turn, then confirm it is cut off within the whole-request limit.
+                deadline = time.monotonic() + 2.0
+                got_200 = False
+                while time.monotonic() < deadline:
+                    if server.apps.looks.turn.locked():
+                        break
+                    time.sleep(0.02)
+                self.assertTrue(server.apps.looks.turn.locked(), 'slow client never entered import_look')
+                t0 = time.monotonic()
+                while time.monotonic() - t0 < 2.0:
+                    status, _, _ = self.look(server, other)
+                    if status == 200:
+                        got_200 = True
+                        break
+                    time.sleep(0.05)
+                self.assertTrue(got_200, 'slow client kept holding import_look turn past BODY_TIMEOUT')
+            finally:
+                stop.set()
+                raw_sock.close()
+                sender.join(timeout=2)
 
     def test_the_limit_of_a_day(self):
         server, key = self.ready()
