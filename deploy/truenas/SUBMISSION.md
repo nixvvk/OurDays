@@ -1,0 +1,61 @@
+# TrueNAS Apps (Community Train) — Draft Submission
+
+> **Status: Draft only.** Do not open a PR or GitHub Discussion in `truenas/apps` until the project owner approves.
+
+## Files in this folder
+
+- [`apps/ourdays/app.yaml`](apps/ourdays/app.yaml) — Community-train app metadata (`app_version: v0.1.0-preview.6`, `run_as_context` UID/GID 1000, categories, icon, screenshots).
+- [`apps/ourdays/questions.yaml`](apps/ourdays/questions.yaml) — Interactive TrueNAS UI configuration schema (home address, HTTPS, host network toggle, ports `8770`/`8780`, `/data/album`, `/data/readers`, `/data/backup`, resource limits).
+- [`apps/ourdays/templates/docker-compose.yaml`](apps/ourdays/templates/docker-compose.yaml) — Reference container runtime contract matching `Dockerfile`, `compose.yaml`, and `album/container.py`.
+
+## Form / PR text (for `truenas/apps` community train)
+
+- **Train:** `community` (`trains/community/ourdays/`)
+- **App Name:** `ourdays` (`Our Days`)
+- **App Version:** `v0.1.0-preview.6`
+- **Image:** `ghcr.io/nixvvk/ourdays:v0.1.0-preview.6` (`linux/amd64`, `linux/arm64`)
+- **Category:** `media`
+- **Home / Source:** `https://ourdays.dev/` · `https://github.com/nixvvk/OurDays`
+- **PR / Request description:**
+  > Adds **Our Days** (`v0.1.0-preview.6`), a free, open-source (MIT) private family photo and video album built for home networks and living-room TVs (`/tv.html`).
+  >
+  > - Non-root container (`ourdays`, `UID 1000`, `GID 1000`), `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, `tmpfs /tmp:size=64m`, built-in `HEALTHCHECK` (`start-period=60m` while first-start offline ML models download into `/data/readers`).
+  > - Three storage mounts: `/data/album` (persistent photos + SQLite DB), `/data/readers` (~1.9 GB re-downloadable ML reader cache), and `/data/backup` (recommended on a separate ZFS pool/drive).
+  > - Supports both bridge mode (with `OURDAYS_HOME_ADDRESS`) and optional Linux host-network mode (`OURDAYS_NETWORK=host`) for LAN-only source-IP filtering.
+  > - Never meant to be exposed to the public internet (home LAN only, zero telemetry).
+
+## Icon and pictures (invented family only)
+
+- **Icon (256x256 PNG):** `https://ourdays.dev/icon.png` (TrueNAS Apps recommends square PNG or SVG icons hosted on a stable URL; `icon.png` is 256x256 PNG).
+- **Screenshots (invented family only):**
+  - `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/demo.png` (2000x1428 PNG — web album timeline)
+  - `https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/tv.png` (1280x720 PNG — living-room TV view)
+  - Optional third screenshot once Preview 6 ships: `https://ourdays.dev/admin-overview.png` (1280x967 PNG — Admin Overview)
+
+## What TrueNAS Apps rules ask
+
+Based on `truenas/apps` (`CONTRIBUTING.md` and community-train review guidelines for TrueNAS SCALE 24.10+ Docker-based apps):
+
+1. **`ix_apps` Python renderer & generated files:** TrueNAS SCALE 24.10+ (Electric Eel / Fangtooth) renders Docker Compose manifests via `templates/docker_compose.py` using the shared `ix_apps` library (`library/base_v2_*`) and automatically computes `lib_version_hash`, `app_versions.json`, `metadata.yaml`, and `ix_values.yaml` via repo scripts. The `templates/docker-compose.yaml` in this draft captures the exact container contract so porting it into `templates/docker_compose.py` inside a fork of `truenas/apps` is mechanical.
+2. **Non-root `run_as_context`:** TrueNAS prefers non-root containers with explicit `run_as_context` (`uid: 1000`, `gid: 1000`) and zero Linux capabilities (`capabilities: []`). Our Days already satisfies this natively.
+3. **Storage & ACL permissions:** TrueNAS SCALE `ix_volume` datasets or `host_path` datasets must grant write access to `UID 1000 / GID 1000` (using TrueNAS's automatic permissions / ACL helper or manual dataset ownership) because `album/container.py` verifies `os.path.ismount` and `os.access(..., os.W_OK)` on `/data/album` and `/data/readers`.
+4. **No `:latest` tags & automated version bumps:** `truenas/apps` pins exact image tags (and digests via Renovate). `v0.1.0-preview.6` is pinned directly.
+5. **Healthcheck & first-start time:** First start downloads ~660 MB of offline models into `/data/readers` and returns HTTP 503 ("still preparing") until ready; the image `HEALTHCHECK` sets `start-period=60m` so TrueNAS does not restart-loop the container during initial setup.
+6. **App request / PR process:** New apps in `truenas/apps` follow the community-train contribution flow (opening an app request or PR against `truenas/apps` with unit test fixtures under `templates/test_values/`).
+
+## AI-usage disclosure
+
+TrueNAS Apps (`truenas/apps`) does not currently require a separate AI-disclosure field in `app.yaml`, though reviewers expect contributors to disclose AI assistance if asked in PR review. Answer honestly:
+
+> People design Our Days, review every change, and test the result. A team of AI agents writes and tests the code under repository instructions (`AGENTS.md`). Sample screenshots show an invented family generated with AI; the app itself runs locally on your home network with offline models and sends no telemetry.
+
+## Validated locally vs. untested without real TrueNAS SCALE
+
+- **Validated locally:**
+  - `app.yaml`, `questions.yaml`, and `templates/docker-compose.yaml` parse cleanly with Ruby `Psych` YAML parser and pass `deploy/validate_templates.py`.
+  - Required container settings (`ghcr.io/nixvvk/ourdays:v0.1.0-preview.6`, UID/GID `1000`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, ports `8770`/`8780`, volumes `/data/album`, `/data/readers`, `/data/backup`) cross-checked against `Dockerfile`, `compose.yaml`, and `album/container.py`.
+  - Icon and screenshot URLs verified HTTP 200.
+- **Not tested (requires `truenas/apps` repo tooling & real TrueNAS SCALE):**
+  - Porting `templates/docker-compose.yaml` into `truenas/apps`'s `ix_apps` Python renderer (`templates/docker_compose.py`) and generating `lib_version_hash` / `app_versions.json` / `metadata.yaml` via TrueNAS's CI scripts.
+  - Running TrueNAS's `ci.py` schema validation and `templates/test_values/` test suite.
+  - Deploying on a real TrueNAS SCALE (24.10+) host, verifying ZFS dataset ACLs for UID 1000, `OURDAYS_NETWORK=host` detection on a TrueNAS NIC, and portal URL rendering.

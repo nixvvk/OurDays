@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Maintainer>
+  <Icon>https://ourdays.dev/icon.png</Icon>
+  <Profile>
+    Our Days — free, open-source (MIT) family photo and video album that runs on your home network and shows memories on your TV. People design and review the project; a team of AI agents writes and tests the code.
+  </Profile>
+  <Forum>https://github.com/nixvvk/OurDays/discussions</Forum>
+  <WebPage>https://ourdays.dev/</WebPage>
+</Maintainer>

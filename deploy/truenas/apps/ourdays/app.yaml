@@ -1,0 +1,42 @@
+app_version: v0.1.0-preview.6
+capabilities: []
+categories:
+  - media
+description: >-
+  Our Days is a free, open-source (MIT) family photo and video album for your
+  home network and TV. Each person chooses what to share from Apple Photos,
+  Google Takeout, folders, or the browser; Our Days groups memories into events
+  and trips with offline face, document, screenshot, and privacy checks (no
+  cloud, no telemetry). Keep it on your home network only — never port-forward
+  it to the internet.
+home: https://ourdays.dev/
+host_mounts: []
+icon: https://ourdays.dev/icon.png
+keywords:
+  - photos
+  - family
+  - album
+  - gallery
+  - tv
+lib_version: 2.1.0
+lib_version_hash: PLACEHOLDER_COMPUTED_BY_TRUENAS_APPS_CI
+maintainers:
+  - email: ""
+    name: nixvvk
+    url: https://github.com/nixvvk/OurDays
+name: ourdays
+run_as_context:
+  - description: Our Days runs as the non-root user ourdays (UID 1000, GID 1000).
+    gid: 1000
+    group_name: ourdays
+    uid: 1000
+    user_name: ourdays
+screenshots:
+  - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/demo.png
+  - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/tv.png
+sources:
+  - https://github.com/nixvvk/OurDays
+  - https://github.com/nixvvk/OurDays/pkgs/container/ourdays
+title: Our Days
+train: community
+version: 1.0.0

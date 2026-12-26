@@ -1,0 +1,168 @@
+groups:
+  - name: Our Days Configuration
+    description: Configure home-network access and optional built-in HTTPS.
+  - name: Network Configuration
+    description: Configure ports and host networking (LAN-only — never port-forward).
+  - name: Storage Configuration
+    description: Persistent datasets for album data, offline ML readers, and daily backups.
+  - name: Resources Configuration
+    description: CPU and memory limits (at least 2 GB RAM recommended for local recognition).
+
+portals:
+  web_portal:
+    protocols:
+      - "$variable-network.https_protocol"
+    host:
+      - "$node_ip"
+    ports:
+      - "$variable-network.web_port"
+    path: /
+
+questions:
+  - variable: ourdays
+    label: Our Days Configuration
+    group: Our Days Configuration
+    schema:
+      type: dict
+      attrs:
+        - variable: home_address
+          label: Home Server IPv4 Address (OURDAYS_HOME_ADDRESS)
+          description: >-
+            Your TrueNAS server's private LAN IPv4 address (no http:// or port).
+            Required in bridge mode so phones, laptops, and TVs on your home
+            network can reach the album. Leave empty when Host Network is enabled
+            so the album detects the address automatically.
+          schema:
+            type: string
+            default: ""
+        - variable: enable_https
+          label: Enable Built-in Self-Signed HTTPS (OURDAYS_HTTPS)
+          description: >-
+            Enable built-in HTTPS using a self-signed CA stored in
+            /data/album/https/ca.crt. Each device must trust ca.crt.
+          schema:
+            type: boolean
+            default: false
+
+  - variable: network
+    label: Network Configuration
+    group: Network Configuration
+    schema:
+      type: dict
+      attrs:
+        - variable: host_network
+          label: Host Network (Linux LAN-only mode)
+          description: >-
+            Use the TrueNAS host network (sets OURDAYS_NETWORK=host) so Our Days
+            sees real caller IPs and answers only devices on your home network.
+          schema:
+            type: boolean
+            default: false
+        - variable: web_port
+          label: Web, TV & Admin Port (OURDAYS_PORT)
+          description: >-
+            Port for the web album (/), TV view (/tv.html), and Admin page
+            (/admin.html). Kept identical inside and outside the container.
+          schema:
+            type: int
+            min: 1024
+            max: 65535
+            default: 8770
+            required: true
+        - variable: apps_port
+          label: Encrypted Import Apps Port (OURDAYS_APPS_PORT)
+          description: >-
+            Encrypted port for connected desktop import apps (12-digit codes).
+            Stays closed until an admin creates the first code.
+          schema:
+            type: int
+            min: 1024
+            max: 65535
+            default: 8780
+            required: true
+
+  - variable: storage
+    label: Storage Configuration
+    group: Storage Configuration
+    schema:
+      type: dict
+      attrs:
+        - variable: album
+          label: Album Data Storage (/data/album)
+          description: >-
+            Persistent ZFS dataset for originals, SQLite database, and
+            thumbnails. Do not delete. Must be writable by UID 1000 / GID 1000.
+          schema:
+            type: dict
+            attrs:
+              - variable: type
+                label: Storage Type
+                schema:
+                  type: string
+                  default: ix_volume
+                  enum:
+                    - value: ix_volume
+                      description: iX Volume (dataset created automatically)
+                    - value: host_path
+                      description: Host Path (existing dataset, owned by 1000:1000)
+        - variable: readers
+          label: Local Reader Models Cache (/data/readers)
+          description: >-
+            Persistent cache for offline ML reader models and Python packages
+            (~1.9 GB downloaded on first start). Must be writable by UID 1000 / GID 1000.
+          schema:
+            type: dict
+            attrs:
+              - variable: type
+                label: Storage Type
+                schema:
+                  type: string
+                  default: ix_volume
+                  enum:
+                    - value: ix_volume
+                      description: iX Volume (dataset created automatically)
+                    - value: host_path
+                      description: Host Path (existing dataset, owned by 1000:1000)
+        - variable: backup
+          label: Backup Storage (/data/backup)
+          description: >-
+            Daily verified backup destination — strongly recommended on a
+            separate pool or drive. Enter /data/backup on the Admin page.
+            Must be writable by UID 1000 / GID 1000.
+          schema:
+            type: dict
+            attrs:
+              - variable: type
+                label: Storage Type
+                schema:
+                  type: string
+                  default: host_path
+                  enum:
+                    - value: host_path
+                      description: Host Path (dataset on another pool/disk, owned by 1000:1000)
+                    - value: ix_volume
+                      description: iX Volume (same pool — use only for testing)
+
+  - variable: resources
+    label: Resources Configuration
+    group: Resources Configuration
+    schema:
+      type: dict
+      attrs:
+        - variable: limits
+          label: Limits
+          schema:
+            type: dict
+            attrs:
+              - variable: cpus
+                label: CPUs
+                schema:
+                  type: int
+                  min: 1
+                  default: 2
+              - variable: memory
+                label: Memory (MB)
+                schema:
+                  type: int
+                  min: 1024
+                  default: 2048

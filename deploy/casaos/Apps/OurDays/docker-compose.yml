@@ -1,0 +1,118 @@
+name: ourdays
+services:
+  album:
+    image: ghcr.io/nixvvk/ourdays:v0.1.0-preview.6
+    container_name: ourdays
+    restart: unless-stopped
+    init: true
+    read_only: true
+    stop_grace_period: 1m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=64m
+    ports:
+      - target: 8770
+        published: "8770"
+        protocol: tcp
+      - target: 8780
+        published: "8780"
+        protocol: tcp
+    environment:
+      OURDAYS_HOME_ADDRESS: ""
+      OURDAYS_PORT: "8770"
+      OURDAYS_APPS_PORT: "8780"
+      OURDAYS_HTTPS: "0"
+    volumes:
+      - type: bind
+        source: /DATA/AppData/$AppID/album
+        target: /data/album
+      - type: bind
+        source: /DATA/AppData/$AppID/readers
+        target: /data/readers
+      - type: bind
+        source: /DATA/AppData/$AppID/backup
+        target: /data/backup
+    x-casaos:
+      envs:
+        - container: OURDAYS_HOME_ADDRESS
+          description:
+            en_US: Your home server's private LAN IPv4 address (no http:// or port). Required so phones, laptops, and TVs on your Wi-Fi can reach the album; leave empty for localhost only.
+            uk_UA: Приватна локальна IPv4-адреса вашого сервера (без http:// і порту). Потрібна, щоб телефони, ноутбуки й телевізори у вашій мережі Wi-Fi могли відкривати альбом; порожнє значення — лише цей комп’ютер.
+        - container: OURDAYS_PORT
+          description:
+            en_US: Web, TV, and Admin port inside the container (must match published port, default 8770).
+            uk_UA: Порт вебальбому, ТБ і сторінки адміністратора в контейнері (має збігатися з опублікованим портом, типово 8770).
+        - container: OURDAYS_APPS_PORT
+          description:
+            en_US: Encrypted port for connected desktop import apps (must match published port, default 8780). Stays closed until an admin creates the first 12-digit code.
+            uk_UA: Шифрований порт для під’єднаних застосунків імпорту (має збігатися з опублікованим портом, типово 8780). Не слухає, доки адміністратор не створить перший 12-значний код.
+        - container: OURDAYS_HTTPS
+          description:
+            en_US: Set to 1 for built-in self-signed HTTPS (devices must trust /data/album/https/ca.crt). Leave 0 for plain HTTP on a trusted home network.
+            uk_UA: Укажіть 1 для вбудованого самопідписаного HTTPS (пристрої мають довіряти /data/album/https/ca.crt). Залиште 0 для звичайного HTTP у надійній домашній мережі.
+      ports:
+        - container: "8770"
+          description:
+            en_US: Web album (/), TV view (/tv.html), and Admin page (/admin.html). Never port-forward to the internet.
+            uk_UA: Вебальбом (/), перегляд на ТБ (/tv.html) і сторінка адміністратора (/admin.html). Ніколи не прокидайте порт в інтернет.
+        - container: "8780"
+          description:
+            en_US: Encrypted port for desktop import apps (12-digit codes). Never port-forward to the internet.
+            uk_UA: Шифрований порт для застосунків імпорту (12-значні коди). Ніколи не прокидайте порт в інтернет.
+      volumes:
+        - container: /data/album
+          description:
+            en_US: Persistent album photos, videos, SQLite database, and thumbnails. Do not delete. Must be writable by UID 1000.
+            uk_UA: Постійні дані альбому — фото, відео, база SQLite і мініатюри. Не видаляйте. Потрібен доступ на запис для UID 1000.
+        - container: /data/readers
+          description:
+            en_US: Cache for downloaded offline ML reader models (~1.9 GB). Re-downloadable if cleared. Must be writable by UID 1000.
+            uk_UA: Кеш завантажених локальних моделей розпізнавання (~1,9 ГБ). За потреби завантажується повторно. Потрібен доступ на запис для UID 1000.
+        - container: /data/backup
+          description:
+            en_US: Daily verified backup destination — point to a separate drive if available, then enter /data/backup on the Admin page. Must be writable by UID 1000.
+            uk_UA: Папка для щоденних перевірених резервних копій — за можливості вкажіть інший диск і пропишіть /data/backup на сторінці адміністратора. Потрібен доступ на запис для UID 1000.
+
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: album
+  store_app_id: ourdays
+  author: nixvvk
+  developer: Our Days
+  category: Gallery
+  icon: https://ourdays.dev/icon.png
+  thumbnail: https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/demo.png
+  screenshot_link:
+    - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/demo.png
+    - https://raw.githubusercontent.com/nixvvk/OurDays/main/docs/tv.png
+  tagline:
+    en_US: Free, open-source family photo and video album for your home and TV.
+    uk_UA: Безкоштовний родинний фото- та відеоальбом із відкритим кодом для дому й ТБ.
+  title:
+    en_US: Our Days
+    uk_UA: Our Days
+  description:
+    en_US: >-
+      Our Days is a private, open-source (MIT) family photo and video album that runs on your home network with no cloud account and no telemetry. Gather photos from Apple Photos, Google Takeout, old folders, or the browser; each person chooses what to share. Our Days organizes memories into events and trips, runs offline face, document, screenshot, and privacy checks, and shows them together on your living-room TV (/tv.html).
+    uk_UA: >-
+      Our Days — приватний родинний фото- та відеоальбом із відкритим кодом (MIT) для домашньої мережі без хмарних акаунтів і телеметрії. Збирайте фото з Фото Apple, Google Takeout, старих папок чи браузера — кожен вибирає, чим поділитися. Альбом впорядковує спогади в події й подорожі, локально перевіряє обличчя, документи, знімки екрана й приватні фото та показує їх на телевізорі (/tv.html).
+  tips:
+    before_install:
+      en_US: >-
+        1. Set OURDAYS_HOME_ADDRESS to your CasaOS/ZimaOS device's local IPv4 address so phones and TVs can connect.
+        2. The container runs as non-root UID 1000 (GID 1000): ensure the three mapped folders under /DATA/AppData/ourdays are writable by UID 1000.
+        3. First start downloads ~660 MB of offline ML reader models (~1.9 GB unpacked) and shows a "still preparing" page until ready, then prints a one-time setup code in the container logs. Open /admin.html to finish setup.
+        4. Keep Our Days on your home network only — never port-forward 8770 or 8780 to the internet.
+      uk_UA: >-
+        1. Укажіть в OURDAYS_HOME_ADDRESS локальну IPv4-адресу вашого CasaOS/ZimaOS, щоб телефони й телевізори могли під’єднатися.
+        2. Контейнер працює без прав root як UID 1000 (GID 1000): переконайтеся, що три під’єднані папки в /DATA/AppData/ourdays доступні на запис для UID 1000.
+        3. Перший запуск завантажує ~660 МБ локальних моделей (~1,9 ГБ розпакованими), показує сторінку «ще готується», а потім друкує одноразовий код налаштування в журналі контейнера. Відкрийте /admin.html для завершення налаштування.
+        4. Залишайте Our Days лише в домашній мережі — ніколи не прокидайте порти 8770 або 8780 в інтернет.
+  port_map: "8770"
+  scheme: http
+  index: /

@@ -1,0 +1,41 @@
+# Draft rendered Docker Compose specification for TrueNAS SCALE Apps (Electric Eel / Fangtooth).
+# Note: truenas/apps generates the live compose file via its ix_apps Python library
+# (templates/docker_compose.py + library/base_v2_*). This reference compose file records
+# the exact runtime contract that the ix_apps renderer must emit for Our Days.
+services:
+  ourdays:
+    image: ghcr.io/nixvvk/ourdays:v0.1.0-preview.6
+    user: "1000:1000"
+    restart: unless-stopped
+    init: true
+    read_only: true
+    stop_grace_period: 1m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=64m
+    ports:
+      - "8770:8770/tcp"
+      - "8780:8780/tcp"
+    environment:
+      OURDAYS_HOME_ADDRESS: ""
+      OURDAYS_PORT: "8770"
+      OURDAYS_APPS_PORT: "8780"
+      OURDAYS_HTTPS: "0"
+    volumes:
+      - type: bind
+        source: /mnt/tank/apps/ourdays/album
+        target: /data/album
+      - type: bind
+        source: /mnt/tank/apps/ourdays/readers
+        target: /data/readers
+      - type: bind
+        source: /mnt/backup/ourdays
+        target: /data/backup
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 2048M
