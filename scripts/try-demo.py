@@ -41,10 +41,14 @@ def main():
     parser.add_argument('--check', action='store_true', help='verify the demo on a spare port, print no login and exit')
     parser.add_argument('--port', type=int, default=8770, help='loopback port for the interactive demo')
     args = parser.parse_args()
+    sys.path.insert(0, str(ALBUM))
+    import python_version
     if sys.version_info < (3, 12):
-        parser.error('Please use Python 3.12 or later')
+        parser.exit(2, python_version.wrong_python() + '\n')
     if not 1024 <= args.port <= 65535:
         parser.error('Choose a port between 1024 and 65535')
+    if not args.check and (later := python_version.for_your_own_album()):
+        print(later, flush=True)
     if args.install:
         with tempfile.TemporaryDirectory(prefix='ourdays-environment-') as folder:
             python = Path(folder) / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')

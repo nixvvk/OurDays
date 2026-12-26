@@ -37,7 +37,7 @@ This page lists every command line program of the repository. Each entry gives i
 
 `--download-only DIR` saves the verified files in DIR and installs nothing; `--readers-folder DIR` installs from such a folder without a download. An unsupported computer or Python version stops before any download.
 
-Provisions the base image dependencies (`scripts/home_service/requirements.lock`) into the active Python 3.12+ virtual environment and, unless `--manual-readers` is passed, downloads and SHA-256-verifies the pinned worker wheels (`album/workers.lock`) and four local ML models (~660 MB: OpenCV YuNet, OpenCV SFace, Xenova CLIP ViT-B/32, and NudeNet `320n.onnx`) into `~/.ourdays-readers`, runs offline synthetic self-tests for faces and privacy, checks what the installed ffmpeg can do (`hosting/ffmpeg_tools.py`) and says the result in English and Ukrainian, and records the verified paths, the Tesseract OCR executable and ffmpeg in `<venv>/ourdays-readers.json`. A missing ffmpeg does not stop setup. Run inside a virtual environment (`64-bit CPython 3.12` recommended for prebuilt ONNX Runtime wheel coverage).
+Provisions the base image dependencies (`scripts/home_service/requirements.lock`) into the active Python 3.12, 3.13 or 3.14 virtual environment and, unless `--manual-readers` is passed, downloads and SHA-256-verifies the pinned worker wheels (`album/workers.lock`) and four local ML models (~660 MB: OpenCV YuNet, OpenCV SFace, Xenova CLIP ViT-B/32, and NudeNet `320n.onnx`) into `~/.ourdays-readers`, runs offline synthetic self-tests for faces and privacy, checks what the installed ffmpeg can do (`hosting/ffmpeg_tools.py`) and says the result in English and Ukrainian, and records the verified paths, the Tesseract OCR executable and ffmpeg in `<venv>/ourdays-readers.json`. A missing ffmpeg does not stop setup. Run inside a virtual environment. `python_version.py` holds the versions that work (3.12, 3.13 or 3.14, on a Mac with Intel 3.12 or 3.13) and the links to their installers. With another one it stops before any download and prints the link and the next command.
 
 | Option | Meaning |
 |---|---|
@@ -47,12 +47,12 @@ Provisions the base image dependencies (`scripts/home_service/requirements.lock`
 - Changes data: yes (installs wheels into the active venv and writes `~/.ourdays-readers` and `<venv>/ourdays-readers.json`).
 - Dry run: none.
 - Undo: delete `<venv>/ourdays-readers.json` (and any unused `~/.ourdays-readers` folder when no album service uses it; note an album whose `privacy_gate` was already activated still requires a working privacy reader).
-- Exit codes: 0 on success; 1 (`SystemExit` message) if run outside a Python 3.12+ virtual environment, on a network/space/hash/wheel error, or if an offline self-test fails; 2 for an unknown option.
+- Exit codes: 0 on success; 1 (`SystemExit` message) if run outside a virtual environment or with a Python that does not fit, on a network/space/hash/wheel error, or if an offline self-test fails; 2 for an unknown option.
 - Certificates: every download checks them. A Python without a certificate list of its own (python.org on a Mac) uses the one of its pip. A refused certificate ends with one sentence that says what to do.
 
 ### album/home_album.py
 
-Starts the lasting family album on this computer: the service and the pages, kept in a folder, answering the home network only. Run from `album/` with the setup Python. Python 3.12 or newer is required.
+Starts the lasting family album on this computer: the service and the pages, kept in a folder, answering the home network only. Run from `album/` with the setup Python. The readers need Python 3.12, 3.13 or 3.14. With another one the album starts, but says that these checks are missing. Without Pillow it names step 1 of the setup.
 
 | Form or option | Meaning |
 |---|---|

@@ -3,6 +3,7 @@ the downloads. No network."""
 import hashlib,json,os,ssl,subprocess,sys,tempfile,unittest,urllib.error
 from pathlib import Path
 from unittest.mock import Mock, patch
+import python_version
 import setup_readers as setup
 
 
@@ -54,8 +55,8 @@ class SetupPlatformTests(unittest.TestCase):
             with self.assertRaises(ValueError) as stopped:
                 setup.check_platform()
         text = str(stopped.exception)
-        self.assertTrue(text.startswith("This is Python 3.15. The readers need 3.12, 3.13 or 3.14."), text)
-        self.assertGreater(text.index("--manual-readers"), text.index("Зчитувачам потрібен 3.12, 3.13 або 3.14."))
+        self.assertTrue(text.startswith("This is Python 3.15. Our Days needs 3.12, 3.13 or 3.14."), text)
+        self.assertGreater(text.index("--manual-readers"), text.index("Для «Наших днів» потрібен 3.12, 3.13 або 3.14."))
         return text
 
     def test_a_wrong_python_version_gives_the_same_command_with_one_that_works(self):
@@ -71,14 +72,17 @@ class SetupPlatformTests(unittest.TestCase):
                       self.refusal(argv=["setup_readers.py"], prefix="/made-up/.venv", path=("python3.12",)))
 
     def test_a_wrong_python_version_says_where_to_get_one_that_works(self):
-        for text in (self.refusal("darwin"),
-                     self.refusal("win32", listed=" -V:3.15 *  Python 3.15\n -V:3.14-32  Python 3.14 (32-bit)\n")):
-            self.assertIn("https://www.python.org/downloads/", text)
-            self.assertNotIn("\n    ", text)
+        install = ["scripts/album-service.py", "install"]
+        address = "https://www.python.org/ftp/python/3.14.11/python-3.14.11-"
+        self.assertIn(f"\n    {address}macos11.pkg\n    python3.14 scripts/album-service.py install\n", self.refusal("darwin", install))
+        self.assertIn(f"\n    {address}amd64.exe\n    py -3.14 scripts/album-service.py install\n",
+                      self.refusal("win32", install, listed=" -V:3.15 *  Python 3.15\n -V:3.14-32  Python 3.14 (32-bit)\n"))
+        self.assertIn(f"\n    {address}macos11.pkg\n    python3.14 -m venv --clear /made-up/.venv\n",
+                      self.refusal("darwin", ["setup_readers.py"], prefix="/made-up/.venv"))
         # On Linux without a distro package for 3.12-3.14 (such as Ubuntu 22.04 or Debian 12), point to the package manager.
         linux_fallback = self.refusal("linux")
-        self.assertIn("Install Python 3.12 to 3.14 with your system's package manager", linux_fallback)
-        self.assertNotIn("python.org/downloads", linux_fallback)
+        self.assertIn("Install one of them with your system's package manager", linux_fallback)
+        self.assertNotIn("python.org", linux_fallback)
         self.assertNotIn("\n    ", linux_fallback)
 
     def test_linux_wrong_python_names_distro_package_only_when_offered(self):
@@ -87,7 +91,7 @@ class SetupPlatformTests(unittest.TestCase):
         with patch.object(setup.sys, "platform", "linux"), \
                 patch.object(setup.shutil, "which", side_effect=lambda name: "/usr/bin/dnf" if name == "dnf" else None), \
                 patch.object(subprocess, "run", return_value=dnf_ok):
-            self.assertEqual(setup.linux_python_package(setup.PYTHONS), "sudo dnf install python3.14")
+            self.assertEqual(python_version.linux_python_package(setup.PYTHONS), "sudo dnf install python3.14")
         # Ubuntu 24.04: apt-cache offers python3.12 + python3.12-venv
         apt_ok = subprocess.CompletedProcess([], 0, stdout="python3.12:\n  Candidate: 3.12.3-0ubuntu2\npython3.12-venv:\n  Candidate: 3.12.3-0ubuntu2\n")
         apt_none = subprocess.CompletedProcess([], 0, stdout="python3.14:\n  Candidate: (none)\n")
@@ -96,12 +100,12 @@ class SetupPlatformTests(unittest.TestCase):
         with patch.object(setup.sys, "platform", "linux"), \
                 patch.object(setup.shutil, "which", side_effect=lambda name: "/usr/bin/apt-cache" if name == "apt-cache" else None), \
                 patch.object(subprocess, "run", side_effect=fake_apt):
-            self.assertEqual(setup.linux_python_package(setup.PYTHONS), "sudo apt install python3.12 python3.12-venv")
+            self.assertEqual(python_version.linux_python_package(setup.PYTHONS), "sudo apt install python3.12 python3.12-venv")
         # Ubuntu 22.04 / Debian 12: apt-cache has no 3.12-3.14 candidate
         with patch.object(setup.sys, "platform", "linux"), \
                 patch.object(setup.shutil, "which", side_effect=lambda name: "/usr/bin/apt-cache" if name == "apt-cache" else None), \
                 patch.object(subprocess, "run", return_value=apt_none):
-            self.assertIsNone(setup.linux_python_package(setup.PYTHONS))
+            self.assertIsNone(python_version.linux_python_package(setup.PYTHONS))
 
     def test_python_older_than_312_in_venv_gets_clear_version_guidance(self):
         with patch.object(setup.sys, "version_info", (3, 11, 18)), patch.object(setup.sys, "platform", "linux"), \

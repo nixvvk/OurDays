@@ -13,7 +13,7 @@ Preview for a **new album on one computer**, starting at sign-in or boot. One in
 
 ## First install
 
-1. Use a regular user account with private local storage, Git, and 64-bit CPython 3.12+ with `venv` and `pip` (see [What you need](../album/SETUP.md#what-you-need) for disk space, Tesseract and FFmpeg). Run commands from the repository root of a reviewed checkout (`git status --short --branch` and `git rev-parse --short HEAD`).
+1. Use a regular user account with private local storage, Git, and 64-bit CPython 3.12, 3.13 or 3.14 with `venv` and `pip`. **Python 3.15 does not work yet.** Python 3.14 or 3.13 for this computer: [Mac with an Apple chip](https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg), [Mac with Intel](https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg), [Windows](https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe). When `python3 --version` shows another version, write `python3.14` instead of `python3`, or `py -3.14` instead of `py` on Windows (see [What you need](../album/SETUP.md#what-you-need) for disk space, Tesseract and FFmpeg). Run commands from the repository root of a reviewed checkout (`git status --short --branch` and `git rev-parse --short HEAD`).
 2. Before downloading, note that first setup fetches about 660 MB of local reader models, including NudeNet 3.4.2 whose upstream licence is unclear (MIT on PyPI, AGPL-3 in its repository; see [the component notices](../THIRD-PARTY-NOTICES.md#screening-detector)) — pass `--manual-readers` to skip model downloads.
 3. Run **one** command below (with the computer owner's permission, as this registers a startup job). It checks disk space (4,224 MiB, or 640 MiB with `--manual-readers`), port `8770`, and service permissions before downloading, asks for an administrator name and password in the terminal, and opens only on this computer at `http://127.0.0.1:8770`:
 
@@ -220,7 +220,7 @@ While the album runs, an error nobody expected adds one line with its time to `~
 
 An update keeps the original supervisor, so an album installed before this change does not write this file.
 
-If the Python used for the job disappears after an upgrade, use a working CPython 3.12 or newer to run the status command from the original checkout. Leave the existing album in place.
+If the Python used for the job disappears after an upgrade, use a working CPython 3.12, 3.13 or 3.14 to run the status command from the original checkout. Leave the existing album in place.
 
 1. Pause imports. Preserve the private service folder, the album and any recovery folder. Check the last independent backup. Never run another installation into the same folder.
 2. On this computer only, read the `python` path in `~/.ourdays-service/registration.json`. Read the active release from `job.json`, then check `releases/<release>/python.json` and the base interpreter in `releases/<release>/runtime/pyvenv.cfg`. A paused job lists its previous release in `resume.json`.

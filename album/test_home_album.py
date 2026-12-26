@@ -677,7 +677,7 @@ class PythonVersionTests(unittest.TestCase):
   from unittest.mock import patch
   root=home_album.ROOT
   with patch.object(sys,'version_info',(3,11,0)):
-   with self.assertRaisesRegex(SystemExit,'Python 3[.]12'):
+   with self.assertRaisesRegex(SystemExit,'This is Python 3[.]11[.] Our Days needs 3[.]12'):
     runpy.run_path(str(root/'home_album.py'))
    demo=root.parent/'scripts/try-demo.py'
    errors=io.StringIO()
