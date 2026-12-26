@@ -22,12 +22,16 @@ xcrun strip -S "$app/Contents/MacOS/OurDays"
 package_mac "$app" "$root"
 test -s "$root/assets/OurDays-macOS-arm64.zip"
 codesign -dvv "$root/unpacked/Our Days.app" 2>&1 | grep 'flags=.*runtime' >/dev/null
-echo 'Ad hoc packaging passed'
+disk_image "$app" "$root"
+hdiutil verify -quiet "$root/assets/OurDays-macOS-arm64.dmg"
+[[ ! -e "$root/mounted/Our Days.app" ]]
+echo 'Ad hoc packaging and disk image passed'
 
 # No certificate, keychain or network. A synthetic ticket tests ZIP ordering.
 codesign() {
     if [[ $1 == --verify ]]; then return 0; fi
     echo "$identity" >&2
+    if [[ "$*" == *.dmg ]]; then [[ "$*" == "--timestamp --sign $identity "* && $scenario != image-signing ]]; return; fi
     [[ "$*" == *"--options runtime"* && "$*" == *"--timestamp"* &&
        "$*" == *"--sign $identity "* && $scenario != signing ]]
 }
@@ -35,15 +39,20 @@ xcrun() {
     case "$1 $2" in
         'notarytool submit')
             [[ -s "$3" && "$*" == *"--keychain-profile ourdays-notary --wait --output-format json" ]] || return 1
-            if [[ $scenario == rejected ]]; then echo '{"status":"Invalid"}'
+            if [[ $scenario == rejected || $scenario == image-rejected && $3 == *.dmg ]]; then echo '{"status":"Invalid"}'
             else echo '{"status":"Accepted"}'; fi
             [[ $scenario != network ]] ;;
-        'stapler staple') [[ $scenario != staple ]] && touch "$3/ticket" ;;
+        'stapler staple')
+            if [[ $3 == *.dmg ]]; then [[ $scenario != image-staple ]] && touch "$3.ticket"
+            else [[ $scenario != staple ]] && touch "$3/ticket"; fi ;;
         'stapler validate') [[ $scenario != validate && -f "$3/ticket" ]] ;;
         *) return 1 ;;
     esac
 }
-spctl() { [[ $scenario != gatekeeper && -f "$4/ticket" ]]; }
+spctl() {
+    if [[ "$*" == *.dmg ]]; then [[ $scenario != image-gatekeeper && "$3" == open && -f "$6.ticket" ]]
+    else [[ $scenario != gatekeeper && -f "$4/ticket" ]]; fi
+}
 export OURDAYS_SIGN_IDENTITY='Developer ID Application: Example'
 if (configure_signing example) 2>/dev/null; then exit 1; fi
 export OURDAYS_NOTARY_PROFILE=ourdays-notary
@@ -56,6 +65,17 @@ for scenario in signing network rejected staple validate gatekeeper success; do
         [[ $scenario == success && -s "$work/assets/OurDays-macOS-arm64.zip" ]]
     else
         [[ $scenario != success && ! -e "$work/assets/OurDays-macOS-arm64.zip" ]]
+    fi
+    [[ "$output" != *"$identity"* ]]
+done
+for scenario in image-signing image-rejected image-staple image-gatekeeper image-success; do
+    work="$root/$scenario"
+    mkdir -p "$work/assets" "$work/Our Days.app"
+    package_mac "$work/Our Days.app" "$work" >/dev/null 2>&1
+    if output=$(disk_image "$work/Our Days.app" "$work" 2>&1); then
+        [[ $scenario == image-success && -s "$work/assets/OurDays-macOS-arm64.dmg" ]]
+    else
+        [[ $scenario != image-success && ! -e "$work/assets/OurDays-macOS-arm64.dmg" ]]
     fi
     [[ "$output" != *"$identity"* ]]
 done

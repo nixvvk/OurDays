@@ -184,7 +184,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `swift run ImportChecks` | Mac importer: selection, SQLite compatibility, images. | in the repository root | Swift |
 | `dotnet run --project windows/Checks` | Windows importer engine checks plus (on Windows) automated 5-step WPF `OurDays.exe` UI walk-through (`DesktopUiCheck`: mid-import close, Resume, repeat, Ukrainian, scans panel gating). | in the repository root | .NET 10 |
 | `windows/check_service.py` / `windows/check_ui.py` | The .NET engine (`check_service.py`) or real WPF window (`check_ui.py`, Windows) against a temporary live album. | `python3 windows/check_service.py` | .NET, Node, tesseract, album environment |
-| `bash scripts/test-app-signing.sh` | Hardened runtime, Photos entitlement, ZIP and simulated signing service. | after build-app.sh | Mac |
+| `bash scripts/test-app-signing.sh` | Hardened runtime, Photos entitlement, ZIP, installer and simulated signing service. | after build-app.sh | Mac |
 | `scripts/package-preview.sh --rehearse` | Packaging of the committed HEAD in isolation. | in the repository root | Apple Silicon Mac, Swift, .NET |
 
 Not run in any workflow: `demo/test.mjs`, `demo/test_scans.mjs`, `demo/test_scans.py`, `scripts/check-videos.py` (needs the readers and more than two minutes), `scripts/check-weekend.sh`, `scripts/test-stage-album.py`, `scripts/test-tv-stage.py`, `scripts/test-tv-launch.cjs`, `scripts/rehearse-update.py`, `scripts/package-preview.sh --rehearse`, `windows/check_service.py`.

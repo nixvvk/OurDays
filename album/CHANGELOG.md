@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — A normal installer for the Mac app
+
+- **Mac app:** the download is now a disk image, `OurDays-macOS-arm64.dmg`. Open it and drag Our Days to Applications, as with other Mac apps. From a ZIP the app stayed wherever it was unpacked. The ZIP is still made.
+
 ## 2026-12-26 — “Use this library” opens the library again
 
 - **Mac app:** “Use this library” did nothing and said nothing, unless an earlier import was unfinished. The app was still marked as busy with finding the library, and the next page refuses to open while the app is busy. This was a fault in our app and not a missing permission of macOS. It is in the released Preview 5 as well. A test now goes through this button, for photos and for videos only.

@@ -70,6 +70,7 @@ if any(bytes(path) in content for path in (Path.home(), Path.cwd())):
     raise SystemExit('Local user paths found in the Mac executable')
 CHECK_PATHS
 package_mac "$app" "$work"
+disk_image "$app" "$work"
 if [[ -n "$ready" ]]; then
     cp "$ready/OurDays-Windows-x64.zip" "$work/assets/"
 elif [[ -z "$mac_only" ]]; then
@@ -81,7 +82,7 @@ elif [[ -z "$mac_only" ]]; then
 fi
 cd "$work/assets"
 [[ -n "$mac_only" ]] || unzip -tq OurDays-Windows-x64.zip
-shasum -a 256 ./*.zip > SHA256SUMS.txt
+shasum -a 256 ./*.dmg ./*.zip > SHA256SUMS.txt
 shasum -a 256 -c SHA256SUMS.txt
 printf '%s %s\n' "$label" "$rev" > ../revision.txt
 echo "$label packages at $work/assets"
