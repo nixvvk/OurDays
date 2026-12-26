@@ -77,6 +77,7 @@ Not in the album yet. Each page says so at the top, and shrinks as its parts are
 
 - [Roadmap: from a home album to an album for every family](roadmap.md)
 - [Ready Docker image: licences and source code](plans/docker-image-licences.md)
+- [Proposal: a friend who may send photos without being recognised](plans/friend-sender-proposal.md)
 
 ## Guides and plans written earlier
 
