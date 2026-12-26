@@ -426,7 +426,7 @@ On the original synchronous path an import app calls, in order: `GET /api/import
 ### GET /api/import/info
 
 - Who: anyone. Needs uploads.
-- Response: `{"contract": 2, "albumId", "generation", "recordsSenders": true, "backgroundImport": <bool>, "processingProgress": <bool>, "scans": true, "petScanReview": true, "unlabelledImport": true, "minimumMembers": true, "fileTime": true, "faceReader": <bool>, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "group": "family" | "relatives" | "friends" | "pets", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates.
+- Response: `{"contract": 2, "albumId", "generation", "people": 1, "secure": {"port": 8780}?, "recordsSenders": true, "backgroundImport": <bool>, "processingProgress": <bool>, "scans": true, "petScanReview": true, "unlabelledImport": true, "minimumMembers": true, "fileTime": true, "faceReader": <bool>, "album": "<name in the main language>", "members": [{"id", "name", "aliases", "group": "family" | "relatives" | "friends" | "pets", "kind": "person" | "pet"}], "photos": <count of distinct visible photos>, "newest": "<YYYY-MM-DD>"?}`. `newest` is left out when the album has no usable dates. `secure` is present when the album runs on the home network without HTTPS and at least one code waits or computer is connected.
 
 Discovery includes `albumId` and `generation` over both transports. A new album has a new ID even at the same address. Starting a restored copy changes its generation. Always ask which photos the album has in this run.
 
@@ -434,15 +434,15 @@ On HTTPS (including an explicitly trusted local proxy), discovery also returns `
 
 ### GET /api/admin/import/people
 
-Codes for the import apps, planned for Preview 6 ([contract](../plans/preview-6-people-contract.md)). An administrator makes a code, and one computer connects with it. `GET /api/import/info` does not offer this yet.
+Codes for the import apps (Preview 6; [contract](../plans/preview-6-people-contract.md)). An administrator makes a code, and one computer connects with it. `GET /api/import/info` advertises `people: 1` together with `secure: {"port": <number>}` when the album runs on the home network without HTTPS and the apps port is open.
 
-- Response: `{offered, unnamed, people: [{member, code, connections, libraries}]}`, without pets. `libraries` are as in `GET /api/import/history`, and `unnamed` is the number of imports that came without a connected computer. `offered` is `false` so far, and the admin page then hides this part. `code` is `{until}` while a code waits, otherwise `null`.
+- Response: `{offered, unnamed, people: [{member, code, connections, libraries}]}`, without pets. `libraries` are as in `GET /api/import/history`, and `unnamed` is the number of imports that came without a connected computer. `offered` is `true` when the album offers codes (the admin page hides this part only when `offered` is `false`). `code` is `{until}` while a code waits, otherwise `null`.
 - Each of `connections` has `id`, `app` (`mac`, `windows` or `phone`), `name` (the computer's name, may be empty), `created`, `used` (`null` so far) and `state`: `active`, `waiting` after a restore until an administrator confirms it, or `renew`: made for another certificate, so this computer cannot reach the album and needs a new code.
 - `problem` and `error` are there when the album cannot offer codes: `compose` (Docker does not publish the port), `port` (no free port) or `certificate`.
 
 ### POST /api/admin/import/people/code
 
-- Send `{member}`. The answer is `{code, until}`. The code is shown this once, and it ends an older code of the same person.
+- Send `{member}`. The answer is `{code, until}` (plus `port` when the album answers on its separate encrypted port for import apps). The code is shown this once, and it ends an older code of the same person.
 - 404 for somebody who is not in the album's list. 409 with `problem` and `error` when the port cannot open: then there is no code.
 - The first code opens the encrypted port. Only `/api/import/` and `/api/uploads/` answer there; everything else is 404.
 
@@ -492,7 +492,7 @@ After an import, up to 4,096 bytes: `{albumId, generation, source, library, star
 
 ### GET /api/import/look
 
-Only with the key of a connected computer. `{members, left}`: the people the album can find on photos without names, and how many copies this computer may still ask about today. No app uses it yet. The [contract](../plans/preview-6-people-contract.md), section 10, has the fields and rules.
+Only with the key of a connected computer. `{members, left}`: the people the album can find on photos without names, and how many copies this computer may still ask about today. Used by the Mac import app for Apple Photos. The [contract](../plans/preview-6-people-contract.md), section 10, has the fields and rules.
 
 ### POST /api/import/look
 
@@ -765,6 +765,15 @@ Request `{"folder": "<absolute path>"}`. An empty or `null` folder clears the se
 
 #### POST /api/admin/backup/run
 Request `{"removals": true?}`. `removals: true` confirms pending removals. A missing source folder or required photo always stops the run. Starts a run in the background. Response `{"ok", ...status}`. In the status of a completed copy, `last.pendingUploads` counts unfinished transfers to resend after restoring. `last.missingOriginals` counts published uploads without a recorded original. A missing recorded file stops the backup.
+
+#### POST /api/admin/backup/other-copy
+Request `{"accepted": true | false}`. Records for all administrators whether the family keeps another copy outside the album, suppressing only the same-disk reminder on the overview (failed, stalled or old backups still show). Returns the updated backup status (including `otherCopy: true` when enabled).
+
+#### GET /api/admin/unreadable
+Administrator only. Lists uploaded photos (`upload_files`) and videos (`video_files`) with `status = 'error'` whose content hash is not already published in the album and that have not been marked done. Response `{"items": [{"id", "kind": "photo" | "video", "name", "day", "reason", "advice"}], "total"}`.
+
+#### POST /api/admin/unreadable/done
+Request `{"kind": "photo" | "video", "id": "<id>"}` or `{"all": true}`. Marks one or all listed unreadable files done for all administrators in `settings` without deleting any file or row. Returns the updated `{"items", "total"}` list.
 
 ### Hidden photos and removed events
 

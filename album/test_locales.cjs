@@ -76,7 +76,7 @@ function adminPage(lang,search=''){
  };
  const L=load(lang).L,ctx={document,Locale:L,AdminCounts:vm.runInNewContext(fs.readFileSync('dist/admin-counts.js','utf8')+'AdminCounts',{Locale:L}),window:{addEventListener(){}},location:{hash:'',search},URLSearchParams,
   fetch:async()=>({ok:true,json:async()=>({configured:false})})};
- vm.runInNewContext(script('admin-held-names',lang)+script('admin-own-adds',lang)+script('admin-short-home',lang)+script('admin-held-dates',lang)+script('admin',lang),ctx);
+ vm.runInNewContext(script('admin-family',lang)+script('admin-held-names',lang)+script('admin-own-adds',lang)+script('admin-short-home',lang)+script('admin-held-dates',lang)+script('admin',lang),ctx);
  return {ctx,html,links,docListeners};
 }
 for(const lang of ['en','uk']){
@@ -104,9 +104,11 @@ for(const lang of ['en','uk']){
  });
  test(lang+' recognition routes, scan completion, distinct counts, groups and the server audit size',()=>{
   const {ctx,html}=adminPage(lang);
+  const recNav=html.match(/data-topics="recognition"[\s\S]*?<\/nav>/)?.[0]||'';
+  assert.ok(recNav.includes('data-tool="training"'));
   for(const kind of ['people','pets']){
    assert.match(html,new RegExp('id="'+kind+'-recognition"'));
-   assert.ok(html.indexOf('data-tool="training"')<html.indexOf('data-tool="'+kind+'"'));
+   assert.ok(recNav.includes('data-tool="'+kind+'"'));
   }
   assert.equal((html.match(/data-rec-tab="results"/g)||[]).length,2);
   const m={id:'a',name:'A <name>',group:'family',confirmed:4,waiting:0,found:3,tagged:2,checked:true};
@@ -1010,13 +1012,10 @@ for(const lang of ['en','uk']){
   ctx.renderProcessing(album);
   await node('#processing-notify').onclick();
   for(let i=0;i<2;i++)ctx.renderProcessing({...album,state:'complete'});
-  ctx.renderProcessing({...album,state:'complete',fileErrors:2,waitingReview:4});
+  ctx.renderProcessing({...album,state:'complete',stages:[],fileErrors:2,waitingReview:4});
+  assert.ok(node('#album-processing').hidden&&node('#processing-outcome').hidden);
   assert.equal(node('#processing-stages').innerHTML,'');
   assert.equal(node('#processing-scope').hidden,true);
-  assert.match(node('#processing-outcome').innerHTML,/#admin-held[^<]*4/);
-  assert.match(node('#processing-outcome').innerHTML,/#admin-history[^<]*2/);
-  ctx.renderProcessing({...album,state:'complete',stages:[],waitingReview:0,fileErrors:0});
-  assert.equal(node('#processing-outcome').hidden,true);
   assert.equal(notices.length,1);
   assert.match(notices[0],lang==='uk'?/Обробку альбому завершено/:/Album processing complete/);
   ctx.renderProcessing(null);
@@ -4747,11 +4746,10 @@ for(const lang of ['en','uk'])test(lang+' highlight video progress names the sta
 });
 
 for(const lang of ['en','uk']){
- test(lang+' the seven admin destinations keep direct links and contextual tools',()=>{
+ test(lang+' the eight admin destinations keep direct links and contextual tools',()=>{
   const {ctx,html,links}=adminPage(lang);
   assert.deepEqual(Array.from(html.matchAll(/data-area="(\w+)"/g),m=>m[1]),
-   ['review','people','events','shows','hidden','more','history']);
-  assert.match(html,/data-area="hidden"/);
+   ['overview','new','family','recognition','events','photos','shows','settings']);
   assert.equal(links.length,23);
   assert.equal(new Set(links.map(l=>l.dataset.tool)).size,23);
   for(const {dataset,href} of links){
@@ -4760,7 +4758,7 @@ for(const lang of ['en','uk']){
    vm.runInContext('reviewParams=new URLSearchParams('+JSON.stringify(url.search)+')',ctx);
    assert.equal(ctx.destination(),dataset.tool==='discover'?'people':dataset.tool);
   }
-  for(const [hash,tool] of Object.entries({'#admin-old-photos':'dates','#admin-places':'homes','#admin-log':'history','#admin-years':'hidden','#admin-tools':'tools','#unknown':'overview','#admin-pets':'pets'})){
+  for(const [hash,tool] of Object.entries({'#admin-old-photos':'dates','#admin-places':'homes','#admin-log':'history','#admin-years':'hidden','#admin-ready':'settings','#admin-tools':'tools','#unknown':'overview','#admin-pets':'pets'})){
    ctx.location.hash=hash;
    assert.equal(ctx.destination(),tool);
   }

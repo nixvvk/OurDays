@@ -6,6 +6,7 @@ import threading
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import secrets
 import subprocess
@@ -662,7 +663,7 @@ def scope_events(db, part, handler):
     return replace(part, scope=scope, inputs=(part.inputs, event_inputs(db, scope)))
 
 
-def work(db, handlers, guard=None, *, admission=True, model_slot=None, rates=None):
+def work(db, handlers, guard=None, *, admission=True, model_slot=None, rates=None, screening=None):
     """Handlers compute outside the lock and return a small database callback.
 
     Series and cover handlers must return a no-op until the final portion.
@@ -687,6 +688,8 @@ def work(db, handlers, guard=None, *, admission=True, model_slot=None, rates=Non
                               WHERE id=? AND token=? AND state='working'""", (part.job, part.token))
             return False
         try:
+            if part.module == 'faces' and screening is not None and low_memory():
+                screening.close()
             part = replace(part, deadline=time.monotonic()+MAX_SECONDS)
             with heartbeat(db, part, guard):
                 part = scope_events(db, part, handler)
@@ -716,6 +719,46 @@ def work(db, handlers, guard=None, *, admission=True, model_slot=None, rates=Non
         reason = classify_exception(exc)
         with guard:
             return finish(db, part, None, reason=reason)
+
+
+LOW_MEMORY_BYTES = 2 * 1024 ** 3
+
+
+def memory_limit():
+    """Effective memory limit in bytes (smallest of OS RAM and Linux cgroup limit), or None if unknown."""
+    limits = []
+    for path in ('/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes'):
+        try:
+            raw = Path(path).read_text(encoding='ascii').strip()
+            if raw.isdigit():
+                value = int(raw)
+                if 0 < value < (1 << 60):
+                    limits.append(value)
+        except OSError:
+            pass
+    try:
+        if hasattr(os, 'sysconf'):
+            pages = os.sysconf('SC_PHYS_PAGES')
+            size = os.sysconf('SC_PAGE_SIZE')
+            if pages > 0 and size > 0:
+                limits.append(pages * size)
+    except (OSError, ValueError):
+        pass
+    return min(limits) if limits else None
+
+
+def low_memory(threshold=LOW_MEMORY_BYTES):
+    limit = memory_limit()
+    return limit is not None and limit <= threshold
+
+
+def release_screening(store):
+    """Close an idle privacy worker before another heavy helper runs on a low-memory computer."""
+    if not low_memory():
+        return
+    gate = getattr(store, 'screening', None)
+    if gate is not None and hasattr(gate, 'close'):
+        gate.close()
 
 
 def worker_command(args):

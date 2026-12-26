@@ -8,10 +8,11 @@ import threading
 import time
 
 if __package__:
-    from . import people_look
+    from . import people_look, processing
     from .people_input import month
 else:
     import people_look
+    import processing
     from people_input import month
 
 ROUTE = '/api/import/look'
@@ -144,6 +145,7 @@ class Looks:
                 raise busy
             hour = self.count(connection, len(copies))
             try:
+                processing.release_screening(self.uploads)
                 answers = people_look.ask(self.admin, reader, copies, wanted=body['members'], keep_out=body['keepOut'], need=body['minimum'],
                                           stopped=self.stopped, found=self.known())
             except BaseException as error:

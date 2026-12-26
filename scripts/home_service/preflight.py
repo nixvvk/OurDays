@@ -1,5 +1,6 @@
 """What an installation needs, asked before anything is downloaded, registered or written."""
 import getpass
+import importlib.util
 import os
 from pathlib import Path
 import re
@@ -41,7 +42,25 @@ def readers_fit(manual):
         setup_readers.check_platform()
 
 
+def venv_ready():
+    """Creating a release runtime needs both venv and ensurepip (on Debian/Ubuntu, python3.X-venv)."""
+    if importlib.util.find_spec("venv") is not None and importlib.util.find_spec("ensurepip") is not None:
+        return
+    minor = f"{sys.version_info.major}.{sys.version_info.minor}"
+    if sys.platform.startswith("linux") and shutil.which("apt-get"):
+        cmd = f"sudo apt install python{minor}-venv"
+        raise RuntimeError(
+            f"Python virtual environments cannot be created here (ensurepip is missing). Run `{cmd}` and repeat this command. "
+            f"/ Тут не можна створити віртуальне середовище Python (бракує ensurepip). Виконайте `{cmd}` і повторіть цю команду."
+        )
+    raise RuntimeError(
+        f"Python {minor} here is missing venv or ensurepip. Install the venv package for Python {minor} and repeat this command. "
+        f"/ У цьому Python {minor} бракує venv або ensurepip. Встановіть пакет venv для Python {minor} і повторіть цю команду."
+    )
+
+
 def runtime(root, manual, *others):
+    venv_ready()
     readers_fit(manual)
     capacity((root, IMAGES if manual else READERS), *others)
 

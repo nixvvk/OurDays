@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from hosting import people_worker, screening, uploads, video_copies, video_frames
+from hosting import import_look, people_look, people_worker, processing, screening, uploads, video_copies, video_frames, video_people, videos
 
 # A privacy worker that needs a moment to load, and answers each picture. A picture of the byte `s` takes long.
 WORKER = '''
@@ -87,6 +87,124 @@ class TimeLimitTests(unittest.TestCase):
         with patch.object(uploads.subprocess, 'run', run), self.assertRaises(subprocess.TimeoutExpired):
             uploads.ocr(self.root / 'page.jpg', 'eng')
         self.assertEqual(given['timeout'], uploads.OCR_SECONDS)
+
+
+class LowMemoryHelperTests(unittest.TestCase):
+    def test_memory_limit_uses_smallest_cgroup_and_ram(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cg = Path(tmp) / 'memory.max'
+            cg.write_text(str(1024 ** 3), encoding='ascii')
+            real_path = processing.Path
+
+            def fake_path(value):
+                if value == '/sys/fs/cgroup/memory.max':
+                    return cg
+                if value == '/sys/fs/cgroup/memory/memory.limit_in_bytes':
+                    return Path(tmp) / 'missing'
+                return real_path(value)
+
+            with patch.object(processing, 'Path', fake_path), patch.object(processing.os, 'sysconf', lambda k: 4 * 1024 * 1024 if k == 'SC_PHYS_PAGES' else 4096, create=True):
+                self.assertEqual(processing.memory_limit(), 1024 ** 3)
+                self.assertTrue(processing.low_memory())
+            cg.write_text('max\n', encoding='ascii')
+            with patch.object(processing, 'Path', fake_path), patch.object(processing.os, 'sysconf', lambda k: 1024 * 1024 if k == 'SC_PHYS_PAGES' else 4096, create=True):
+                self.assertEqual(processing.memory_limit(), 4 * 1024 ** 3)
+                self.assertFalse(processing.low_memory())
+
+    def test_faces_job_closes_idle_screening_only_on_low_memory(self):
+        import sqlite3
+        with contextlib.closing(sqlite3.connect(':memory:', isolation_level=None, check_same_thread=False)) as db:
+            db.execute("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)")
+            db.execute("CREATE TABLE admin_purged(photo TEXT PRIMARY KEY)")
+            processing.migrate(db)
+            db.execute("ALTER TABLE processing_job ADD COLUMN resume_after REAL NOT NULL DEFAULT 0")
+            db.execute("ALTER TABLE processing_job ADD COLUMN revision_retries INTEGER NOT NULL DEFAULT 0")
+            db.execute('BEGIN')
+            processing.enqueue(db, 'index-new', 'faces', 'r1', '1', ['upload-a'])
+            db.execute('COMMIT')
+            closed = []
+            gate = SimpleNamespace(close=lambda: closed.append('closed'))
+            slot = threading.Lock()
+            seen = []
+
+            def face_handler(part):
+                seen.append(('faces', list(closed)))
+                return lambda _: None
+
+            with patch.object(processing, 'low_memory', return_value=True):
+                self.assertTrue(processing.work(db, {'faces': face_handler}, model_slot=slot, screening=gate))
+            self.assertEqual(seen, [('faces', ['closed'])])
+
+            closed.clear()
+            seen.clear()
+            db.execute('BEGIN')
+            processing.enqueue(db, 'index-new', 'faces', 'r2', '2', ['upload-b'])
+            db.execute('COMMIT')
+            with patch.object(processing, 'low_memory', return_value=False):
+                self.assertTrue(processing.work(db, {'faces': face_handler}, model_slot=slot, screening=gate))
+            self.assertEqual(seen, [('faces', [])])
+
+    def test_video_make_serializes_and_closes_screening_on_low_memory(self):
+        import json, sqlite3
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db_path = root / 'album.sqlite3'
+            with contextlib.closing(sqlite3.connect(db_path)) as db, db:
+                db.execute('CREATE TABLE video_files(id TEXT PRIMARY KEY, batch TEXT, client TEXT, name TEXT, size INTEGER, sha256 TEXT, status TEXT, details TEXT)')
+                db.execute('CREATE TABLE upload_hints(file TEXT PRIMARY KEY, lat REAL, lon REAL)')
+                db.execute('CREATE TABLE upload_files(id TEXT PRIMARY KEY, status TEXT)')
+                db.execute("INSERT INTO video_files VALUES('v1','b1','c1','clip.mp4',100,'abc','queued',?)",
+                           (json.dumps({'seconds': 60}),))
+            (root / 'uploads' / 'raw').mkdir(parents=True)
+            (root / 'uploads' / 'originals').mkdir(parents=True)
+            (root / 'uploads' / 'video').mkdir(parents=True)
+            (root / 'uploads' / 'raw' / 'v1.video').write_bytes(b'0' * 16)
+
+            events = []
+            gate = SimpleNamespace(close=lambda: events.append('close'))
+            slot = threading.Lock()
+            store = SimpleNamespace(
+                root=root / 'uploads',
+                stop=threading.Event(),
+                model_slot=slot,
+                screening=gate,
+                unlink_deleted_files=lambda: contextlib.nullcontext(),
+                processing_rates=SimpleNamespace(record=lambda *a: None),
+                connect=lambda: self._row_db(db_path),
+            )
+            mgr = videos.Videos(store)
+            mgr.tools = lambda: {'state': 'ready', 'ffmpeg': 'ffmpeg'}
+            mgr.known_copy = lambda db, row: (False, {})
+            mgr.lost_copy = lambda db, row: False
+            mgr.keep_original = lambda ident: None
+
+            def fake_make(*args, **kwargs):
+                events.append(('make', slot.locked()))
+                return {'seconds': 60, 'width': 1920, 'height': 1080}
+
+            with patch.object(processing, 'low_memory', return_value=True), patch.object(video_copies, 'make', fake_make):
+                self.assertTrue(mgr.make_next())
+            self.assertEqual(events, ['close', ('make', True)])
+            self.assertFalse(slot.locked())
+
+    def test_video_people_and_import_look_close_screening_on_low_memory(self):
+        closed = []
+        gate = SimpleNamespace(close=lambda: closed.append('closed'))
+        store = SimpleNamespace(screening=gate)
+        with patch.object(processing, 'low_memory', return_value=True):
+            processing.release_screening(store)
+        self.assertEqual(closed, ['closed'])
+        closed.clear()
+        with patch.object(processing, 'low_memory', return_value=False):
+            processing.release_screening(store)
+        self.assertEqual(closed, [])
+
+    @staticmethod
+    def _row_db(path):
+        import sqlite3
+        con = sqlite3.connect(path)
+        con.row_factory = sqlite3.Row
+        return con
 
 
 if __name__ == '__main__':

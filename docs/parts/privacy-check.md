@@ -19,7 +19,7 @@ The privacy check is a local program that looks at each new upload before it can
 
 ## Check the entire album
 
-Open **Admin → Privacy check**. Set **Exposure threshold** between 0.01 and 1.00 and confirm **Check entire album**. This changes only this pass. A lower value can catch weaker signals and also hide ordinary photos. The starting value is 0.25. The private-scene check at 0.40 always applies, too. Scores are detector signals, not measured probabilities. No threshold catches everything. Hide a known miss immediately using the event editor.
+Open **Admin → New photos → Privacy check**. Set **Exposure threshold** between 0.01 and 1.00 and confirm **Check entire album**. This changes only this pass. A lower value can catch weaker signals and also hide ordinary photos. The starting value is 0.25. The private-scene check at 0.40 always applies, too. Scores are detector signals, not measured probabilities. No threshold catches everything. Hide a known miss immediately using the event editor.
 
 The server checks each distinct visible picture at the start, including earlier **Keep** decisions, stack frames and resumed imports. It reads the full album image afresh and also checks a saved display rotation if needed. Direct exposure signals and the private-scene score count. No names are used. Previously hidden pictures stay hidden. A match is hidden immediately and listed here. Choose **Keep it hidden** or **Keep for this check**. The latter clears only the exposure hold.
 
@@ -121,7 +121,7 @@ The admin section "Privacy check" lists proposals from the table `review_items` 
 | File is empty or larger than 40 MiB | `unavailable`, held. |
 | Worker replaced or repaired | Future checks use it. Held pictures stay held until an administrator decides. Nothing is re-checked automatically. |
 
-The admin page shows the kind of hold: `unavailable` pictures are marked so the administrator knows the check did not run. The "Experimental tools" panel reports the worker as `off`, `configured` (required worker, `vision_model.onnx`, and either `prompts.f32` or `text_model.onnx` + `tokenizer.json` present) or `incomplete` (`Admin.optional_tools`). That is a file check; **Admin → Is everything ready?** (`GET /api/admin/ready`) reflects the startup self-test and live worker health.
+The admin page shows the kind of hold: `unavailable` pictures are marked so the administrator knows the check did not run. The "Experimental tools" panel reports the worker as `off`, `configured` (required worker, `vision_model.onnx`, and either `prompts.f32` or `text_model.onnx` + `tokenizer.json` present) or `incomplete` (`Admin.optional_tools`). That is a file check; **Admin → Settings → Is everything ready?** (`GET /api/admin/ready`) reflects the startup self-test and live worker health.
 
 ## Its functions
 

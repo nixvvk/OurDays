@@ -53,7 +53,7 @@ def frontend(album_url):
  from build_locales import build as build_languages
  build_languages()
  assets={name:hashed_copy(ROOT/'dist'/name,OUT/'assets') for name in ('site-settings.js','style.css','seasonal.css','family-filter.js','album-core.js','locale-data.js','locale.js','app.js','app.uk.js','event-shoot.js','event-shoot.uk.js','upload.js','upload.uk.js','upload-shoot.js','upload-shoot.uk.js','admin.js','admin.uk.js','admin.css',
-     'highlight-editor.js','highlight-editor.uk.js','admin-setup.js','admin-setup.uk.js','admin-import-people.js','admin-import-people.uk.js','admin-welcome.js','admin-welcome.uk.js','admin-videos.css','admin-videos.js','admin-videos.uk.js','admin-video-people.js','admin-video-people.uk.js','admin-space.js','admin-counts.js','admin-held-names.js','admin-held-names.uk.js','admin-own-adds.js','admin-own-adds.uk.js','admin-short-home.js','admin-short-home.uk.js','admin-held-dates.js','admin-held-dates.uk.js','highlight-player.css','highlight-film.js','highlight-player.js','on-this-day.js','album-video.js','album-download.js','tv.css','tv-video.js','tv.js')}
+     'highlight-editor.js','highlight-editor.uk.js','admin-setup.js','admin-setup.uk.js','admin-import-people.js','admin-import-people.uk.js','admin-welcome.js','admin-welcome.uk.js','admin-overview.css','admin-overview.js','admin-overview.uk.js','admin-family.css','admin-family.js','admin-family.uk.js','admin-videos.css','admin-videos.js','admin-videos.uk.js','admin-video-people.js','admin-video-people.uk.js','admin-space.js','admin-counts.js','admin-held-names.js','admin-held-names.uk.js','admin-own-adds.js','admin-own-adds.uk.js','admin-short-home.js','admin-short-home.uk.js','admin-held-dates.js','admin-held-dates.uk.js','highlight-player.css','highlight-film.js','highlight-player.js','on-this-day.js','album-video.js','album-download.js','tv.css','tv-video.js','tv.js')}
  for sheet in sorted((ROOT/'dist').glob('theme-*.css')):
   if sheet.is_file() and not sheet.is_symlink():assets[sheet.name]=hashed_copy(sheet,OUT/'assets')
  # The service reads who is in the family from this file; a bad settings file stops the build before anything changes.
@@ -76,6 +76,8 @@ def frontend(album_url):
  # The map of countries: the upload service names a photo's country from it, so it must travel with every site build.
  shutil.copy2(ROOT/'dist/world.json',OUT/'world.json')
  shutil.copy2(ROOT/'dist/known-limits.txt',OUT/'known-limits.txt')
+ shutil.copy2(ROOT/'dist/favicon.ico',OUT/'favicon.ico')
+ shutil.copy2(ROOT/'dist/favicon.svg',OUT/'favicon.svg')
  (OUT/'https-guide.txt').write_text(guide_for(family,(ROOT/'dist/https-guide.txt').read_text(encoding='utf-8')),encoding='utf-8')
  (OUT/'agent_upload.py').write_text(agent_upload_for(family,(ROOT/'hosting/agent_upload.py').read_text(encoding='utf-8')),encoding='utf-8')
  used=set(assets.values())

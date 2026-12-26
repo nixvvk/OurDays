@@ -25,8 +25,8 @@ The album copies its photos and its database into a folder the family chooses, o
 
 ### If the album computer has only one disk
 
-- **Use an external drive or another computer:** plug in a separate USB/external drive, or mount a private shared folder on another computer or NAS on your home network, and choose that folder in **Admin → Backup** (or `--backup-folder` during install).
-- **What is lost on a single disk:** Our Days lets you save a backup folder on the album's own disk, but warns you in **Admin → Backup** and during `album-service.py install`. A same-disk copy protects against accidental deletion or a bad edit, **not** against a disk failure or a broken computer — if that disk fails, both the album and its backup are lost. Keep your original photo libraries until you have a tested backup on a separate disk or computer.
+- **Use an external drive or another computer:** plug in a separate USB/external drive, or mount a private shared folder on another computer or NAS on your home network, and choose that folder in **Admin → Settings → Backup** (or `--backup-folder` during install).
+- **What is lost on a single disk:** Our Days lets you save a backup folder on the album's own disk, but warns you in **Admin → Settings → Backup** and during `album-service.py install`. A same-disk copy protects against accidental deletion or a bad edit, **not** against a disk failure or a broken computer — if that disk fails, both the album and its backup are lost. Keep your original photo libraries until you have a tested backup on a separate disk or computer.
 
 ## What a backup holds and leaves out
 

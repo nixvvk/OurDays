@@ -196,6 +196,8 @@ class Album(BaseHTTPRequestHandler):
             respond(self, (view / self.path[1:]).read_bytes(), mime)
         elif self.path == '/api/settings.js':
             respond(self, '', 'application/javascript')
+        elif self.path in ['/favicon.ico', '/favicon.svg']:
+            respond(self, (view / self.path[1:]).read_bytes(), 'image/svg+xml' if self.path.endswith('.svg') else 'image/x-icon')
         elif self.path in ['/art.png', '/pair.png']:
             respond(self, (widget_dir / 'icon.png').read_bytes(), 'image/png')
         else:

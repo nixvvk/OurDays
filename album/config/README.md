@@ -18,7 +18,7 @@ Passing the file path prevents `album_config.py` from falling back to `family.ex
 | `site.sourceLanguage` | The language titles and names are stored in. Must be one of `languages`. |
 | `site.title`, `site.caption` | Album name and the line under it, per language. The source language is required; the others fall back to it. |
 | `site.uploadNote` | Optional line shown on the upload page next to the people tags, per language. Useful when two family members share a name. |
-| `site.design` | Optional: `"light"`, `"dark"`, or `"christmas"`. Also editable on the admin page under **Album settings**. |
+| `site.design` | Optional: `"light"`, `"dark"`, or `"christmas"`. Also editable on the admin page under **Settings → Album settings**. |
 | `site.festive` | Older switch: `true` shows the Christmas decoration when `site.design` is omitted. |
 | `members[].id` | Short permanent id in small latin letters. Do not change it once photos are uploaded. |
 | `members[].name` | Display name per language. Photos store the source-language name, so changing that one needs a data migration. |

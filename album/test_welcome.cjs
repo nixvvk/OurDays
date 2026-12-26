@@ -2,12 +2,14 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),test=require('node:test');
 function adminPage(lang){
  const uk=lang==='uk',html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');
- const scripts=['admin-setup','admin-welcome','admin-videos','admin'].map(name=>name+(uk?'.uk.js':'.js'));
+ const scripts=['admin-setup','admin-welcome','admin-videos','admin-family','admin'].map(name=>name+(uk?'.uk.js':'.js'));
  const at=scripts.map(name=>html.indexOf(`src="/${name}"`));
  assert.ok(at.every((n,i)=>n>(at[i-1]||0)),'the form scripts are loaded before the admin page script');
+ const qNodes=new Map();
+ const qNode=s=>{if(!qNodes.has(s))qNodes.set(s,{listeners:{},addEventListener(e,fn){(this.listeners[e]??=[]).push(fn)}});return qNodes.get(s)};
  const ctx={window:{addEventListener(){}},location:{hash:'',search:'',pathname:'/',replace(){},assign(){}},URLSearchParams,
   localStorage:{getItem(){return null},setItem(){}},
-  document:{documentElement:{lang},addEventListener(){},querySelector(){return {addEventListener(){}}},querySelectorAll(){return []}},
+  document:{documentElement:{lang},addEventListener(){},querySelector:qNode,querySelectorAll(){return []}},
   fetch:async()=>({ok:true,json:async()=>({configured:false})})};
  vm.createContext(ctx);
  const run=name=>vm.runInContext(fs.readFileSync('dist/'+name,'utf8'),ctx);
@@ -59,17 +61,14 @@ for(const lang of ['en','uk']){
   await w.submit('name');
   assert.deepEqual(w.sent.pop(),['/api/admin/settings',{title:{en:'Seaside days',uk:'Дні біля моря'}}]);
   assert.equal(w.node('#welcome-people').hidden,false);assert.equal(w.node('#welcome-name').hidden,true);
-  assert.match(w.node('#welcome-rows').innerHTML,uk?/Українська|необов’язково/:/\(optional\)/);
+  assert.match(w.node('#welcome-rows').innerHTML,uk?/Ім’я українською.*Ім’я англійською \(необов’язково\)/:/Name in English.*Name in Ukrainian \(optional\)/);
   const row=(kind,en,ukName)=>({dataset:{kind},querySelectorAll:()=>[{dataset:{language:'en'},value:en},{dataset:{language:'uk'},value:ukName}]});
-  let rows=[row('person','','Лія')];
+  let rows=[row('person','','Лія'),row('person',' ',''),row('pet','Rex','')];
   w.node('#welcome-rows').querySelectorAll=()=>rows;
-  await w.submit('people');
-  assert.match(w.node('#welcome-error').textContent,uk?/основною мовою/:/main language/);assert.equal(w.sent.length,0);
-  rows=[row('person','Lia','Лія'),row('person',' ',''),row('pet','Rex','')];
   await w.submit('people');
   const [url,body]=w.sent.pop();
   assert.equal(url,'/api/admin/members');assert.equal(body.revision,'r1');
-  assert.deepEqual(body.members.map(({id,...m})=>m),[{name:{en:'Lia',uk:'Лія'},aliases:[],group:'family'},{name:{en:'Rex'},aliases:[],kind:'pet',group:'pets'}]);
+  assert.deepEqual(body.members.map(({id,...m})=>m),[{name:{uk:'Лія'},aliases:[],group:'family'},{name:{en:'Rex'},aliases:[],kind:'pet',group:'pets'}]);
   assert.equal(new Set(body.members.map(m=>m.id)).size,2);for(const m of body.members)assert.match(m.id,/^[a-z][a-z0-9-]{0,30}$/);
   // The home needs a place from the list, not only typed text.
   w.node('#welcome-town').value='Seas';
@@ -114,3 +113,373 @@ test('a restart in the middle continues at the same step and keeps the people al
  await w.submit('people');
  assert.deepEqual(w.sent[0][1].members.map(m=>[m.name.en,'use' in m]),[['Lia',false],['Maya',false]]);
 });
+
+for(const lang of ['en','uk']){
+ const uk=lang==='uk';
+ test(lang+' empty album before setup shows only one setup prompt without leaking setup instructions',async()=>{
+  for(const configured of [false,true]){
+   const nodes=new Map(),classes=new Set();
+   const node=k=>{if(!nodes.has(k))nodes.set(k,{textContent:'',innerHTML:'',value:'',hidden:false,open:false,disabled:false,children:[],style:{},dataset:{},
+    addEventListener(){},setAttribute(){},getAttribute(a){return a==='href'?(k.includes('private')?(uk?'/admin-uk.html':'/admin.html'):(uk?'/upload-uk.html':'/upload.html')):''},
+    querySelector:()=>node(k+' child'),querySelectorAll:()=>[]});return nodes.get(k)};
+   const ctx={addEventListener(){},location:{hash:'',search:'',pathname:uk?'/uk.html':'/',replace(){},assign(){}},
+    history:{replaceState(){},pushState(){}},URLSearchParams,localStorage:{getItem(){return null},setItem(){}},
+    matchMedia:()=>({matches:false,addEventListener(){}}),setInterval(){},setTimeout,clearTimeout,
+    AlbumVideo:{owns:()=>false,is:()=>false},AlbumDownload:{},
+    document:{visibilityState:'visible',documentElement:{lang,dataset:{readOnly:'true'},classList:{add(c){classes.add(c)}}},
+     querySelector:node,querySelectorAll:()=>[],addEventListener(){},createElement:()=>node('el')},
+    fetch:async url=>({ok:true,status:200,json:async()=>url==='/api/admin/session'?{configured,authenticated:false}:url==='/api/library'?{years:[]}:{}})};
+   ctx.window=ctx;
+   vm.createContext(ctx);
+   for(const f of ['family-filter.js','album-core.js','locale-data.js','locale.js',uk?'app.uk.js':'app.js'])
+    vm.runInContext(fs.readFileSync('dist/'+f,'utf8'),ctx);
+   await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+   const timeline=node('#timeline').innerHTML;
+   if(!configured){
+    assert.match(timeline,uk?/Завершіть налаштування цього альбому/:/Finish setting up this album/);
+    assert.ok(timeline.includes(uk?'href="/admin-uk.html"':'href="/admin.html"'));
+    assert.doesNotMatch(timeline,/setup code|terminal|log|docker|password|код налаштування|термінал|журнал|пароль/i);
+    assert.equal(node('#year-stats').textContent,uk?'Ще не налаштовано':'Not set up yet');
+   }else{
+    assert.match(timeline,uk?/Альбом порожній/:/The album is empty/);
+    assert.ok(timeline.includes(uk?'href="/upload-uk.html"':'href="/upload.html"'));
+   }
+  }
+ });
+ test(lang+' upload page warns when no people exist, puts local assistant at bottom, and points unfinished-batch duplicates to Continue upload',async()=>{
+  const html=fs.readFileSync(uk?'dist/upload-uk.html':'dist/upload.html','utf8');
+  assert.ok(html.indexOf('id="upload-review"')<html.indexOf('class="upload-help"'),'local assistant sits below step 3');
+  assert.ok(html.includes(uk?'href="/admin-uk.html"':'href="/admin.html"'));
+  const runUpload=async members=>{
+   const nodes=new Map();
+   const node=k=>{if(!nodes.has(k))nodes.set(k,{textContent:'',innerHTML:'',value:'',hidden:true,disabled:false,children:[],elements:{},
+    addEventListener(){},querySelector:()=>node(k+' child'),querySelectorAll:()=>[]});return nodes.get(k)};
+   const ctx={window:{addEventListener(){}},location:{hash:'',search:'',pathname:uk?'/upload-uk.html':'/upload.html',assign(){}},
+    localStorage:{getItem(){return null},setItem(){},removeItem(){}},setTimeout,clearTimeout,
+    document:{documentElement:{lang},querySelector:node,querySelectorAll:()=>[],createElement:()=>node('el')},
+    fetch:async url=>({ok:true,status:200,json:async()=>url==='/api/uploads/status'?{enabled:true,indexReady:true,maxBatch:300,maxFileBytes:40e6}:url==='/api/uploads/events'?{events:[]}:{}})};
+   ctx.window=ctx;ctx.AlbumSettings={site,members};
+   vm.createContext(ctx);
+   for(const f of ['family-filter.js','locale-data.js','locale.js',uk?'upload.uk.js':'upload.js'])
+    vm.runInContext(fs.readFileSync('dist/'+f,'utf8'),ctx);
+   await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+   return {ctx,node};
+  };
+  const empty=await runUpload([]);
+  assert.equal(empty.node('#upload-no-people').hidden,false);
+  const ready=await runUpload([{id:'maya',name:{uk:'Майя'},aliases:['Майя'],group:'family'}]);
+  assert.equal(ready.node('#upload-no-people').hidden,true);
+  // Render a duplicate waiting in another unfinished batch vs an ordinary duplicate.
+  vm.runInContext("batch={id:'b2',published:false,files:[{id:'f1',name:'a.jpg',status:'duplicate',waitingBatch:'b1',reason:'Already waiting in an unfinished upload — open it under Continue an upload'},{id:'f2',name:'b.jpg',status:'duplicate',reason:'This file has already been uploaded'}]};renderReview(true);",ready.ctx);
+  const cards=ready.node('#review-photos').innerHTML;
+  assert.match(cards,uk?/Чекає в іншому завантаженні/:/Waiting in another upload/);
+  assert.match(cards,uk?/Продовжити завантаження/:/Continue an upload/);
+  assert.match(cards,uk?/Дублікат — пропущено/:/Duplicate — skipped/);
+ });
+ test(lang+' admin overview after welcome points to Add your first photos and omits scanning line on 0 photos',async()=>{
+  const {ctx}=adminPage(lang);
+  const nodes=new Map();
+  const node=k=>{if(!nodes.has(k))nodes.set(k,{textContent:'',innerHTML:'',value:'',href:'',hidden:false,open:false,disabled:false,dataset:{},
+   classList:{add(){},remove(){},toggle(){}},replaceChildren(){this.children=[]},append(){},firstElementChild:{append(){}},content:{firstElementChild:{cloneNode:()=>({})}},
+   querySelector:()=>({textContent:'',append(){},cloneNode:()=>({})}),querySelectorAll:()=>[],getAttribute:a=>a==='href'?(k==='.care-add'?(uk?'/upload-uk.html':'/upload.html'):'#admin-'+k):'',addEventListener(){}});return nodes.get(k)};
+  ctx.document.querySelector=node;
+  ctx.document.createElement=tag=>node('el-'+tag);
+  ctx.clearTimeout=()=>{};ctx.setTimeout=fn=>{fn();return 1};
+  ctx.window.AlbumSettings={site,members:[{id:'maya',name:{uk:'Майя'},aliases:['Майя'],group:'family'}]};
+  ctx.OwnAdds={news(){}};ctx.AdminCounts={total:()=>'0 photos',videos:()=>0};
+  ctx.drawTrainingSummary=()=>{};ctx.drawReady=()=>{};
+  const toolMap=vm.runInContext('tools',ctx);
+  for(const k of ['people','members','backup','held','review','series','covers','discover','homes'])toolMap.set(k,node(k));
+  let scanCalls=0;
+  ctx.fetch=async url=>{
+   if(url.includes('results?kind=')){scanCalls++;return {ok:true,status:200,json:async()=>({scan:{state:'queued'}})}}
+   const body=url==='/api/library'?{totalPhotos:0,totalEvents:0}:url==='/api/admin/inbox'?{review:0,held:{copy:0,frame:0,unsure:0}}:
+    url.includes('series')?{available:true,open:0}:url==='/api/admin/backup'?{running:false}:{};
+   return {ok:true,status:200,json:async()=>body};
+  };
+  await vm.runInContext('activeTool="overview";navigation=1;overview(1);',ctx);
+  assert.equal(node('#care-action').textContent,uk?'Додати перші фото':'Add your first photos');
+  assert.equal(node('#care-go').href,uk?'/upload-uk.html':'/upload.html');
+  assert.equal(node('#care-scans').innerHTML,'');
+  assert.equal(scanCalls,0);
+ });
+ test(lang+' Ukrainian-only member name never renders empty in Locale, FamilyFilter, TV or Admin',()=>{
+  const members=[{id:'maya',name:{uk:'Майя'},aliases:['Майя'],group:'family'},{id:'anna',name:{en:'Anna',uk:'Анна'},aliases:['Anna'],group:'family'}];
+  const ctx={window:{addEventListener(){}},location:{pathname:uk?'/uk.html':'/',search:'',hash:'',assign(){}},
+   document:{documentElement:{lang},querySelector:()=>null}};
+  ctx.window=ctx;ctx.AlbumSettings={site,members};
+  vm.createContext(ctx);
+  for(const f of ['family-filter.js','locale-data.js','locale.js'])vm.runInContext(fs.readFileSync('dist/'+f,'utf8'),ctx);
+  assert.equal(ctx.Locale.member('maya'),'Майя');
+  assert.equal(ctx.Locale.member('anna'),uk?'Анна':'Anna');
+  assert.equal(ctx.FamilyFilter.members.find(m=>m.id==='maya').label,'Майя');
+  assert.equal(ctx.FamilyFilter.fromSettings({site,members}).members.find(m=>m.id==='maya').label,'Майя');
+  assert.deepEqual([...ctx.FamilyFilter.people({people:['Майя']})],['maya']);
+  // Admin member editor omits required on name.en and renders non-empty legend and suggested code.
+  const adm=adminPage(lang).ctx;
+  vm.runInContext('family={languages:["en","uk"],sourceLanguage:"en",members:[{id:"maya",name:{uk:"Майя"},aliases:["Майя"],group:"family"}]};',adm);
+  const block=vm.runInContext('memberBlock(family.members[0],false)',adm);
+  assert.doesNotMatch(block,/required/);
+  assert.match(block,/<legend>Майя<\/legend>/);
+  assert.equal(vm.runInContext('correctedMembers([{id:"maya",name:{uk:"Майя"},aliases:["Майя","M"],group:"family"},{id:"anna",name:{en:"Anna",uk:"Анна"},aliases:["Anna"],group:"family"}],"en","maya","anna","Майя")',adm),null);
+ });
+ test(lang+' C1 overview fills progressively, lists unreadable files with Done, and shows backup/HTTPS only when needed',async()=>{
+  const html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');
+  assert.ok(html.includes(uk?'src="/admin-overview.uk.js"':'src="/admin-overview.js"'));
+  assert.ok(html.includes('href="/admin-overview.css"'));
+  // Overview does not hold training-summary, care-scans, or photo-counts; each lives in its own section.
+  const overviewChunk=html.slice(html.indexOf('id="admin-overview"'),html.indexOf('id="admin-training"'));
+  assert.doesNotMatch(overviewChunk,/id="training-summary"|id="care-scans"|id="photo-counts"/);
+  assert.match(html,/id="admin-training"[\s\S]*id="training-summary"/);
+  assert.match(html,/id="admin-people"[\s\S]*id="care-scans"[\s\S]*id="admin-overview"/);
+  assert.match(html,/id="admin-settings"[\s\S]*id="photo-counts"[\s\S]*id="care-ready"/);
+  // New photos menu badge starts hidden in HTML.
+  assert.match(html,/data-area="new"[\s\S]*id="nav-new-count"[^>]*hidden/);
+  const nodes=new Map(),sent=[];
+  const makeNode=k=>({textContent:'',innerHTML:'',value:'',href:'',hidden:true,open:false,disabled:false,dataset:{},children:[],
+   classList:{add(){},remove(){},toggle(){}},replaceChildren(){this.children=[];this.innerHTML=''},append(x){this.children.push(x)},
+   addEventListener(ev,fn){this['on_'+ev]=fn},querySelector:()=>makeNode(k+'-child'),querySelectorAll:()=>[],
+   getAttribute:a=>a==='href'?(k==='.care-add'?(uk?'/upload-uk.html':'/upload.html'):'#admin-'+k):''});
+  const node=k=>{if(!nodes.has(k))nodes.set(k,makeNode(k));return nodes.get(k)};
+  const ctx={addEventListener(){},location:{hash:'',search:'',pathname:uk?'/admin-uk.html':'/admin.html',replace(){},assign(){}},URLSearchParams,
+   localStorage:{getItem(){return null},setItem(){}},setTimeout:fn=>{fn();return 1},clearTimeout(){},
+   document:{documentElement:{lang},addEventListener(){},querySelector:node,querySelectorAll:()=>[],createElement:tag=>makeNode(tag)},
+   fetch:async()=>({ok:true,json:async()=>({configured:true})})};
+  ctx.window=ctx;
+  vm.createContext(ctx);
+  for(const f of ['locale-data.js','locale.js',uk?'admin-overview.uk.js':'admin-overview.js','admin-setup'+(uk?'.uk.js':'.js'),'admin-welcome'+(uk?'.uk.js':'.js'),'admin-videos'+(uk?'.uk.js':'.js'),'admin'+(uk?'.uk.js':'.js')])
+   vm.runInContext(fs.readFileSync('dist/'+f,'utf8'),ctx);
+  await new Promise(r=>setImmediate(r));
+  ctx.OwnAdds={news(){}};ctx.AdminCounts={total:l=>`${l.totalPhotos} photos`,videos:()=>0};
+  ctx.drawTrainingSummary=()=>{};
+  const toolMap=vm.runInContext('tools',ctx);
+  for(const k of ['people','members','backup','held','review','series','covers','discover','homes'])toolMap.set(k,node(k));
+  // A question before leaving or deleting opens for a tool that has no icon of its own.
+  const dialog=node('#admin-confirm'),form=makeNode('confirm-form');
+  Object.assign(form,{elements:{current:makeNode('current')},setAttribute(){}});
+  Object.assign(dialog,{classList:{toggle(){}},querySelector:s=>s==='form'?form:makeNode(s),showModal(){this.open=true},close(){this.open=false;this.onclose?.()}});
+  toolMap.set('members',{textContent:'Family',querySelector:()=>null,closest:()=>({dataset:{topics:'family'}})});
+  node('#care-tools a[data-area="family"] svg').cloneNode=()=>'icon';node('#confirm-image').removeAttribute=()=>{};
+  const question=vm.runInContext("askAdmin('members','Discard?','Discard','Cancel to stay.')",ctx);
+  assert.equal(dialog.open,true);dialog.close();assert.equal(await question,false);
+  toolMap.set('members',node('members'));
+  // Delay inbox deliberately so library resolves first (proves non-blocking progressive fill).
+  let releaseInbox;
+  const inboxGate=new Promise(r=>{releaseInbox=r});
+  const responses={
+   '/api/library':{totalPhotos:120,totalEvents:10},
+   '/api/admin/unreadable':{items:[{id:'p1',kind:'photo',name:'IMG_1.HEIC',day:'2026-07-14',reason:'Could not read this file',advice:'Export this picture as JPEG in Photos and upload again, or press Done if you do not need it.'}],total:1},
+   '/api/admin/backup':{folder:'/mnt/bk',running:false,sameDisk:true,last:{ok:true,at:new Date().toISOString()}},
+   '/api/admin/ready?point=secure':{points:[{id:'secure',state:'done'}]},
+   '/api/admin/training':{modules:[],jobs:{ready:120,waiting:0,background:0,failed:0,fileErrors:1}},
+  };
+  ctx.fetch=async(url,opts)=>{
+   if(opts?.body){
+    const body=JSON.parse(opts.body);sent.push([url,body]);
+    if(url==='/api/admin/unreadable/done')return {ok:true,status:200,json:async()=>({items:[],total:0})};
+    if(url==='/api/admin/backup/other-copy')return {ok:true,status:200,json:async()=>({...responses['/api/admin/backup'],otherCopy:body.accepted})};
+   }
+   if(url==='/api/admin/inbox'){await inboxGate;return {ok:true,status:200,json:async()=>({review:0,held:{copy:0,frame:0,unsure:0},total:0})}}
+   if(url.includes('series'))throw new Error('Overview must not fetch unused series/wider');
+   return {ok:true,status:200,json:async()=>responses[url]||{}};
+  };
+  const run=vm.runInContext('activeTool="overview";navigation++;overview(navigation);',ctx);
+  await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+  // Library already filled totals BEFORE inbox even resolved!
+  assert.match(node('#care-totals').textContent,/120/);
+  assert.equal(node('#care-unreadable').hidden,false);
+  assert.match(node('#unreadable-list').innerHTML,/IMG_1\.HEIC/);
+  // Date is localized (not raw YYYY-MM-DD).
+  assert.doesNotMatch(node('#unreadable-list').innerHTML,/2026-07-14/);
+  assert.match(node('#unreadable-list').innerHTML,/2026/);
+  assert.equal(node('#care-notices').hidden,false);
+  assert.match(node('#care-notices').innerHTML,uk?/Резервна копія на тому ж диску/:/Backup is on the same disk/);
+  // HTTPS is 'done', so no secure-connection notice appears on Overview.
+  assert.doesNotMatch(node('#care-notices').innerHTML,/data-notice="secure"/);
+  releaseInbox();
+  await run;
+  assert.equal(node('#care-calm').hidden,true);
+  // No flicker on periodic reload: existing files & notices stay visible while new requests are still pending!
+  let releaseReload;
+  const reloadGate=new Promise(r=>{releaseReload=r});
+  const origFetch=ctx.fetch;
+  ctx.fetch=async(url,opts)=>{
+   if(!opts?.body&&(url==='/api/admin/unreadable'||url==='/api/admin/backup')){await reloadGate}
+   return origFetch(url,opts);
+  };
+  const reloadRun=vm.runInContext('navigation++;overview(navigation);',ctx);
+  await new Promise(r=>setImmediate(r));
+  assert.equal(node('#care-unreadable').hidden,false);
+  assert.equal(node('#care-notices').hidden,false);
+  assert.match(node('#unreadable-list').innerHTML,/IMG_1\.HEIC/);
+  releaseReload();
+  await reloadRun;
+  ctx.fetch=origFetch;
+  // Backup problems: no backup yet + sameDisk + failed/stalled/old; "I keep another copy" stops none and sameDisk only.
+  const ov=ctx.window.AdminOverview;
+  const noBk=ov.backupProblem({folder:'',running:false});
+  assert.equal(noBk?.kind,'none');
+  assert.match(noBk?.title||'',uk?/Резервної копії ще немає/:/There is no backup yet/);
+  assert.match(noBk?.action||'',uk?/Вибрати теку/:/Choose a folder/);
+  assert.equal(ov.backupProblem({folder:'',running:false,otherCopy:true}),null);
+  assert.ok(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,last:{ok:false,at:new Date().toISOString(),error:'fail'}}));
+  assert.ok(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,stalled:true,startedAt:new Date().toISOString()}));
+  assert.ok(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,last:{ok:true,at:'2020-01-01T00:00:00Z'}}));
+  assert.equal(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,last:{ok:true,at:new Date().toISOString()}}),null);
+  // Point 3: New photos menu badge shows waiting count (>0) and hides when 0 or cleared.
+  ov.setNewBadge({held:{copy:2,frame:1,unsure:4,video:1},review:3});
+  assert.equal(node('#nav-new-count').hidden,false);
+  assert.equal(node('#nav-new-count').textContent,'11');
+  ov.setNewBadge({held:{copy:0,frame:0,unsure:0,video:0},review:0});
+  assert.equal(node('#nav-new-count').hidden,true);
+  assert.equal(node('#nav-new-count').textContent,'');
+  // Point 1: #album-processing hides when state==='complete' with no running stages/failures (even if waitingReview/fileErrors > 0).
+  ctx.renderProcessing({state:'complete',stages:[],waitingReview:5,fileErrors:2,failures:[]});
+  assert.equal(node('#album-processing').hidden,true);
+  assert.equal(node('#processing-outcome').hidden,true);
+  ctx.renderProcessing({state:'processing',stages:[{module:'faces',done:2,total:10}],received:10});
+  assert.equal(node('#album-processing').hidden,false);
+  ctx.renderProcessing({state:'complete',stages:[],waitingReview:0,fileErrors:0,failures:[{stage:'faces',code:'timeout',count:1}]});
+  assert.equal(node('#album-processing').hidden,false);
+  ctx.renderProcessing({state:'complete',stages:[],failures:[]});
+  // Clear unreadable & accept otherCopy -> calm state appears, zero empty boxes!
+  node('#care-unreadable').on_click({target:{closest:s=>s==='#unreadable-done-all'?{disabled:false}:null}});
+  node('#care-notices').on_click({target:{closest:s=>s==='[data-backup-other-copy]'?{disabled:false}:null}});
+  await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
+  assert.equal(node('#care-unreadable').hidden,true);
+  assert.equal(node('#care-notices').hidden,true);
+  assert.equal(node('#care-calm').hidden,false);
+  assert.equal(node('#backup-other-copy').hidden,false);
+  // Failed or running work stands in its own box, so nothing says "up to date" beside it.
+  ctx.renderProcessing({state:'complete',stages:[],failures:[{module:'faces',photo:'p1',error:'boom'}]});
+  assert.deepEqual([node('#album-processing').hidden,node('#care-calm').hidden],[false,true]);
+  ctx.renderProcessing({state:'complete',stages:[],failures:[]});
+  assert.deepEqual([node('#album-processing').hidden,node('#care-calm').hidden],[true,false]);
+  assert.deepEqual(sent,[['/api/admin/unreadable/done',{all:true}],['/api/admin/backup/other-copy',{accepted:true}]]);
+  // A failed request must NEVER look like "Everything is up to date" — shows error line instead.
+  ctx.fetch=async url=>{
+   if(url==='/api/admin/inbox'||url==='/api/admin/backup')return {ok:false,status:500,json:async()=>({error:'boom'})};
+   if(url==='/api/admin/unreadable')return {ok:true,status:200,json:async()=>({items:[],total:0})};
+   if(url==='/api/admin/ready?point=secure')return {ok:true,status:200,json:async()=>({points:[{id:'secure',state:'done'}]})};
+   if(url==='/api/library')return {ok:true,status:200,json:async()=>({totalPhotos:120,totalEvents:10})};
+   return {ok:true,status:200,json:async()=>({})};
+  };
+  await vm.runInContext('navigation++;overview(navigation);',ctx);
+  assert.equal(node('#care-calm').hidden,true);
+  const failMsg=uk?/Не вдалося перевірити\. Оновіть сторінку, щоб спробувати ще раз\./:/Could not check this\. Refresh to try again\./;
+  assert.equal(node('#care-tasks').hidden,false);
+  assert.match(node('#care-tasks').children.map(c=>c.innerHTML).join(''),failMsg);
+  assert.equal(node('#care-notices').hidden,false);
+  assert.match(node('#care-notices').innerHTML,failMsg);
+  // No backup configured on live Overview shows "There is no backup yet" + "Choose a folder" + "I keep another copy" (never calm).
+  ctx.fetch=async url=>{
+   if(url==='/api/admin/backup')return {ok:true,status:200,json:async()=>({folder:'',running:false})};
+   if(url==='/api/admin/inbox')return {ok:true,status:200,json:async()=>({review:0,held:{copy:0,frame:0,unsure:0},total:0})};
+   if(url==='/api/admin/unreadable')return {ok:true,status:200,json:async()=>({items:[],total:0})};
+   if(url==='/api/admin/ready?point=secure')return {ok:true,status:200,json:async()=>({points:[{id:'secure',state:'done'}]})};
+   if(url==='/api/library')return {ok:true,status:200,json:async()=>({totalPhotos:120,totalEvents:10})};
+   return {ok:true,status:200,json:async()=>({})};
+  };
+  await vm.runInContext('navigation++;overview(navigation);',ctx);
+  assert.equal(node('#care-calm').hidden,true);
+  assert.equal(node('#care-notices').hidden,false);
+  assert.match(node('#care-notices').innerHTML,uk?/Резервної копії ще немає/:/There is no backup yet/);
+  assert.match(node('#care-notices').innerHTML,uk?/Вибрати теку/:/Choose a folder/);
+  assert.match(node('#care-notices').innerHTML,/data-backup-other-copy/);
+ });
+ test(lang+' C3 family page puts people first with inline Edit, conditional Save changes, and no future-friends note',()=>{
+  const html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');
+  assert.ok(html.includes('href="/admin-family.css"'));
+  assert.ok(html.includes(uk?'src="/admin-family.uk.js"':'src="/admin-family.js"'));
+  // Fixed bottom Save/Cancel bar starts hidden until something changes.
+  assert.match(html,/id="members-save-bar"[^>]*hidden/);
+  assert.match(html,/id="members-save-bar"[\s\S]*id="members-cancel"[\s\S]*id="members-save"/);
+  // No placeholder note about future sender-only friends, and no bottom-of-page birth-help paragraph.
+  assert.doesNotMatch(html,/sender-only|without being searched for in pictures|з’являться тут пізніше/i);
+  assert.doesNotMatch(html,/class="birth-help muted"/);
+  const {ctx}=adminPage(lang);
+  vm.runInContext(`family={languages:['en','uk'],sourceLanguage:'en',members:[
+   {id:'maya',name:{en:'Maya',uk:'Майя'},aliases:['Maya','May'],birthday:'1988-04-12',group:'family',counts:{tagged:40,confirmed:12,found:0,waiting:0}},
+   {id:'rex',name:{en:'Rex',uk:'Рекс'},aliases:['Rex'],kind:'pet',group:'pets',counts:{tagged:0,confirmed:5,found:0,waiting:0}}
+  ]};`,ctx);
+  const mayaCard=vm.runInContext('memberBlock(family.members[0],false)',ctx);
+  assert.match(mayaCard,/data-member-edit/);
+  assert.match(mayaCard,/data-import-slot="maya"/);
+  assert.match(mayaCard,/class="fam-fields" hidden/);
+  assert.match(mayaCard,/Maya/);assert.match(mayaCard,/Майя/);
+  assert.match(mayaCard,uk?/Імена у фототеках:/:/Names in photo libraries:/);
+  // Point 4: read-only card shows Birthday: without (optional).
+  assert.match(mayaCard,uk?/День народження: <strong>/:/Birthday: <strong>/);
+  assert.doesNotMatch(mayaCard,uk?/День народження \(необов’язково\):/:/Birthday \(optional\):/);
+  // Point 6: birth-year help sentence sits directly under Birthday field inside .fam-fields.
+  assert.match(mayaCard,/name="birthday"[\s\S]*class="birth-help muted"/);
+  // Pet cards have Edit button, no birthday, and no computer slot.
+  const rexCard=vm.runInContext('memberBlock(family.members[1],false)',ctx);
+  assert.match(rexCard,/data-member-edit/);
+  assert.doesNotMatch(rexCard,/data-import-slot/);
+  assert.doesNotMatch(rexCard,/name="birthday"/);
+  // Inline Edit opens fields and toggles button label; setDirty toggles bottom Save/Cancel bar; Cancel restores saved values.
+  const fields={hidden:true},sum={hidden:false};
+  const editBtn={textContent:uk?'Редагувати':'Edit',attrs:{'aria-expanded':'false'},getAttribute(k){return this.attrs[k]},setAttribute(k,v){this.attrs[k]=v}};
+  const card={dataset:{memberKind:'person'},querySelector:s=>s==='.fam-fields'?fields:s==='.fam-summary'?sum:s==='[data-member-edit]'?editBtn:null,querySelectorAll:()=>[],addEventListener(){}};
+  const prevQsa=ctx.document.querySelectorAll,prevQs=ctx.document.querySelector;
+  const saveBar={hidden:true},sectionEl={dirty:false,classList:{toggle(cls,on){if(cls==='is-dirty')sectionEl.dirty=!!on}}};
+  ctx.document.querySelectorAll=s=>s==='#members-list .member'?[card]:prevQsa(s);
+  ctx.document.querySelector=s=>s==='#members-save-bar'?saveBar:s==='#admin-members'?sectionEl:prevQs(s);
+  ctx.window.AdminFamily.setup();
+  assert.equal(fields.hidden,true);assert.equal(sum.hidden,false);
+  editBtn.onclick();
+  assert.equal(fields.hidden,false);assert.equal(sum.hidden,true);
+  assert.equal(editBtn.textContent,uk?'Закрити':'Close');
+  editBtn.onclick();
+  assert.equal(fields.hidden,true);assert.equal(sum.hidden,false);
+  assert.equal(editBtn.textContent,uk?'Редагувати':'Edit');
+  ctx.window.AdminFamily.setDirty(false);assert.equal(saveBar.hidden,true);assert.equal(sectionEl.dirty,false);
+  ctx.window.AdminFamily.setDirty(true);assert.equal(saveBar.hidden,false);assert.equal(sectionEl.dirty,true);
+  // Clicking Cancel restores saved member list and hides the bar.
+  const listNode=prevQs('#members-list');
+  const cancelBtn=prevQs('#members-cancel');
+  listNode.innerHTML='unsaved-edit';
+  vm.runInContext('editingFamily=true;',ctx);
+  cancelBtn.listeners?.click?.forEach(fn=>fn());
+  assert.equal(vm.runInContext('editingFamily',ctx),false);
+  assert.equal(saveBar.hidden,true);
+  assert.equal(sectionEl.dirty,false);
+  assert.match(listNode.innerHTML,/Maya/);
+ });
+ test(lang+' C2 eight-entry menu keeps every old address working and moves Is everything ready? into Settings',()=>{
+  const html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');
+  // Exact 8-entry menu order.
+  assert.deepEqual(Array.from(html.matchAll(/data-area="(\w+)"/g),m=>m[1]),
+   ['overview','new','family','recognition','events','photos','shows','settings']);
+  const areaLabels=Array.from(html.matchAll(/data-area="\w+"[^>]*>[\s\S]*?<span>([^<]+)<\/span>/g),m=>m[1]);
+  assert.deepEqual(areaLabels,uk
+   ?['Огляд','Нові фото','Родина','Розпізнавання','Події та поїздки','Інструменти для фото','Добірки','Налаштування']
+   :['Overview','New photos','Family','Recognition','Events & trips','Photo tools','Highlights','Settings']);
+  // "Is everything ready?" lives in Settings (#admin-settings), not Overview.
+  assert.match(html,/id="admin-settings"[\s\S]*id="care-ready"/);
+  assert.doesNotMatch(html,/id="admin-overview"[\s\S]*id="care-ready"[\s\S]*id="admin-training"/);
+  // Every direct and legacy address resolves to its expected tool.
+  const {ctx}=adminPage(lang);
+  const toolsMap=vm.runInContext('tools',ctx);
+  for(const [,href,tool] of html.matchAll(/href="([^"]+)" data-tool="([^"]+)"/g))toolsMap.set(tool,{dataset:{tool},href});
+  for(const [hash,tool] of Object.entries({
+   '#admin-overview':'overview','#admin-held':'held','#admin-review':'review','#admin-documents':'documents',
+   '#admin-members':'members','#admin-pets':'pets','#admin-training':'training',
+   '#admin-homes':'homes','#admin-places':'homes','#admin-covers':'covers','#admin-removed':'removed',
+   '#admin-series':'series','#admin-turns':'turns','#admin-dates':'dates','#admin-old-photos':'dates',
+   '#admin-hidden':'hidden','#admin-years':'hidden','#admin-highlights':'highlights','#admin-music':'music',
+   '#admin-settings':'settings','#admin-ready':'settings','#admin-backup':'backup','#admin-accounts':'accounts',
+   '#admin-history':'history','#admin-log':'history','#admin-tools':'tools','#unknown':'overview'
+  })){
+   ctx.location.hash=hash;
+   vm.runInContext('reviewParams=new URLSearchParams("")',ctx);
+   assert.equal(vm.runInContext('destination()',ctx),tool,hash);
+  }
+  for(const [search,tool] of [['?people=1','people'],['?people=guided','people'],['?people=discover','people'],['?stack=s1','stacks']]){
+   ctx.location.hash='';
+   vm.runInContext('reviewParams=new URLSearchParams('+JSON.stringify(search)+')',ctx);
+   assert.equal(vm.runInContext('destination()',ctx),tool,search);
+  }
+ });
+}

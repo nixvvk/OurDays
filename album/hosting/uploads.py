@@ -6,8 +6,8 @@ from pathlib import Path
 from PIL import Image, ImageFilter, ImageOps, ImageStat, IptcImagePlugin
 from pillow_heif import register_heif_opener
 
-try:from .home_rules import MAX_AWAY_KM
-except ImportError:from home_rules import MAX_AWAY_KM
+try:from .home_rules import MAX_AWAY_KM,primary_name
+except ImportError:from home_rules import MAX_AWAY_KM,primary_name
 if __package__:from . import error_log, guessed_dates, photo_shoots, stills, trip_evidence, trip_places
 else:import error_log, guessed_dates, photo_shoots, stills, trip_evidence, trip_places
 register_heif_opener()
@@ -61,7 +61,7 @@ def set_members(members,source):
  """Use this list of family members from now on: at start from the family settings file, and again whenever
  the administrator changes the members on the admin page."""
  global MEMBERS,ALIASES
- MEMBERS={m['id']:m['name'][source] for m in members}
+ MEMBERS={m['id']:primary_name(m['name'],source) for m in members}
  ALIASES={person_key(a):m['id'] for m in members for a in m['aliases']}
 
 def family(photo):
@@ -1221,7 +1221,7 @@ class UploadStore:
     with closing(connect()) as db:
      poll=getattr(self.processing_handlers.get('faces'),'poll',None)
      if self.index_ready and poll:poll(db)
-     more=self.index_ready and processing.work(db,self.processing_handlers,self.processing_commit,admission=self.available,model_slot=self.model_slot,rates=self.processing_rates)
+     more=self.index_ready and processing.work(db,self.processing_handlers,self.processing_commit,admission=self.available,model_slot=self.model_slot,rates=self.processing_rates,screening=self.screening)
      self.processing_error=False
      if more:continue
     faces=self.processing_handlers.get('faces');reader=getattr(faces,'reader',None)
@@ -1575,10 +1575,11 @@ class UploadStore:
    with closing(self.connect()) as con:
     removed=con.execute('SELECT id FROM removed_photos WHERE sha=? LIMIT 1',(row['sha'],)).fetchone()
     match=con.execute("SELECT id,batch,payload FROM upload_files WHERE sha=? AND id!=? AND status IN ('ready','document','similar','published','dismissed') ORDER BY rowid LIMIT 1",(row['sha'],ident)).fetchone()
+    waiting=bool(match and match['batch']!=row['batch'] and con.execute("SELECT 1 FROM upload_batches WHERE id=? AND published=0 AND json_extract(payload,'$.import') IS NULL",(match['batch'],)).fetchone())
    if removed:
     data={'reason':REMOVED_REASON,'removedAs':removed['id']};status='removed'
    elif match:
-    data={'reason':'This file has already been uploaded','duplicateOf':match['id'],'duplicateBatch':match['batch']};status='duplicate'
+    data={'reason':'Already waiting in an unfinished upload — open it under Continue an upload' if waiting else 'This file has already been uploaded','duplicateOf':match['id'],'duplicateBatch':match['batch'],**({'waitingBatch':match['batch']} if waiting else {})};status='duplicate'
    else:
     with warnings.catch_warnings():
      warnings.simplefilter('error',Image.DecompressionBombWarning)
@@ -1635,7 +1636,10 @@ class UploadStore:
     if removed:
      status='removed';data={'reason':REMOVED_REASON,'removedAs':removed}
      for size in ('full','preview','thumb'):(self.root/'images'/f'{ident}-{size}.jpg').unlink(missing_ok=True)
-    elif exact:status='duplicate';data['duplicateOf']=exact['id'];data['reason']='This image is already in the album or uploads'
+    elif exact:
+     with closing(self.connect()) as con:waiting=bool(exact.get('batch') and exact['batch']!=row['batch'] and con.execute("SELECT 1 FROM upload_batches WHERE id=? AND published=0 AND json_extract(payload,'$.import') IS NULL",(exact['batch'],)).fetchone())
+     status='duplicate';data['duplicateOf']=exact['id'];data['reason']='Already waiting in an unfinished upload — open it under Continue an upload' if waiting else 'This image is already in the album or uploads'
+     if waiting:data['waitingBatch']=exact['batch']
     elif doc['suspected']:status='document'
     elif candidates:status='similar'
     elif data.get('guess') and not data.get('date'):status='similar'

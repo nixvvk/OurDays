@@ -3041,13 +3041,26 @@ class HeldInboxTests(AdminBase):
   status,r=self.request('/api/admin/held/add',{'photo':paper,'members':['ben']});self.assertEqual((status,r.get('eventTitle'),r.get('year')),(200,'Family day · 3 June 2020','2020'),r)
   self.assertEqual([p['id'] for p in self.album(r['event'])['photos']],['upload-'+paper])
   self.assertEqual(self.request('/api/admin/held/add',{'photo':paper,'members':['ben']})[0],404)
-  # A cover question may arrive before this read. It counts in the inbox,
-  # independently of the two resolved uploads.
+  # An optional cover question may arrive before this read. It stays visible
+  # in Admin (`training`) without adding to the badge total (`total`).
   inbox=self.request('/api/admin/inbox')[1]
   self.assertEqual(inbox['held'],{'copy':0,'frame':0,'unsure':0})
   self.assertEqual(inbox['review'],0)
-  self.assertEqual(inbox['total'],inbox.get('training',0))
+  self.assertEqual(inbox['total'],0)
   self.assertEqual([(row['action'],row['photo']) for row in self.held_log()],[('held-add','upload-'+paper),('held-add','upload-'+afternoon)])
+ def test_optional_training_rounds_stay_visible_in_admin_without_red_badge(self):
+  from hosting import training
+  self.login()
+  with opened(self.server.store.db) as db:
+   cards=[training.Card((f'p{n}',),'border',n,f'day-{n}') for n in range(3)]
+   training.open_round(db,'documents',1,'Sky',cards)
+  inbox=self.request('/api/admin/inbox')[1]
+  self.assertGreaterEqual(inbox.get('training',0),2)
+  self.assertEqual(inbox['total'],0)
+  self.assertEqual(self.request('/api/admin/session')[1]['waiting'],0)
+  # Decisions that actually need attention still show on the badge.
+  _,paper=self.send(held_scene(7,0,'2020-06-03T09:00:00',paper=True))
+  self.assertEqual(self.request('/api/admin/session')[1]['waiting'],1)
  def test_bulk_add_is_explicit_atomic_and_reversible_across_batches(self):
   event,original=self.publish(held_scene(1))
   _,late=self.send(held_scene(1,12,'2020-06-01T15:00:00'))

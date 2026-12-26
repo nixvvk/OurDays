@@ -283,3 +283,23 @@ test('tv.css default Dark palette meets WCAG AA (>= 4.5:1) for normal text', () 
     );
   }
 });
+
+test('mobile header gives album name full room, footer updates with site name, mobile event bar uses short labels, and pages ship favicon', () => {
+  const css = fs.readFileSync(path.join(DIST, 'style.css'), 'utf8');
+  assert.match(css, /\.topbar \.brand\{grid-column:1 \/ 3;grid-row:1;/);
+  assert.match(css, /\.topbar \.upload-link\{grid-column:2;grid-row:2;/);
+  assert.match(css, /\.dialog-nav \.nav-short\{display:none\}/);
+  assert.match(css, /\.dialog-nav \.nav-full\{display:none\}\.dialog-nav \.nav-short\{display:inline\}/);
+  for (const page of ['index.html', 'uk.html']) {
+    const html = fs.readFileSync(path.join(DIST, page), 'utf8');
+    assert.match(html, /<span class="brand-small" data-site="name">/);
+  }
+  const ukHtml = fs.readFileSync(path.join(DIST, 'uk.html'), 'utf8');
+  assert.ok(ukHtml.includes('<span class="nav-short">Закрити</span>'));
+  assert.ok(ukHtml.includes('<span class="nav-short">Схожі фото</span>'));
+  for (const page of ['index.html', 'uk.html', 'upload.html', 'upload-uk.html', 'admin.html', 'admin-uk.html', 'tv.html']) {
+    const html = fs.readFileSync(path.join(DIST, page), 'utf8');
+    assert.ok(html.includes('href="/favicon.ico"'), `${page} missing favicon.ico`);
+    assert.ok(html.includes('href="/favicon.svg"'), `${page} missing favicon.svg`);
+  }
+});

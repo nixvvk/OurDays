@@ -2,6 +2,71 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — Updating from Preview 5, step by step
+
+- The guide for Ubuntu, Mac and Windows now has the update commands in order, and says what to do when Git answers "You are not currently on a branch". The warning about Preview 4.4 is only for people who come from 4.4.
+- The Docker guide names port 8780 before the step that needs it, says where to click for the backup, and explains the line "pull access denied" of a first start.
+- An update no longer speaks of a download of 660 MB when nothing is downloaded, and the start log stops asking for a backup folder once there is one.
+- The box with a new code for a computer names the port when the album uses a second one for the apps.
+- Ubuntu Server without the package `dbus-user-session` can run the album as a service. When a package for Python environments is missing, the installer says which command to run before it writes anything. This second case was tried only in a test, not on a server without the package.
+
+## 2026-12-25 — Guides and hints follow the new admin menu
+
+- Every guide, the hints on the admin page and in both apps name the places of the new menu, for example Admin → Settings → Backup and Recognition → People → Faces in videos.
+- The description of the admin page has new pictures with an invented family.
+- The words of the Windows app were not looked at on a Windows computer. The version in the Microsoft Store still has the old ones.
+- The page check of the invented weekend waits for the words on the page and gives Chrome a home folder of its own. On our CI Mac Chrome had stopped while it made a folder, and the check failed without any change of the code.
+
+## 2026-12-25 — Recognition on a computer with little memory
+
+- **The problem:** with 1 GB of memory a 4K video could end the program that made its copies, because the photo check stayed in memory beside it. The video came through at the second try, in twice the time.
+- **Now**, with 2 GB of memory or less, the album unloads the idle photo check before it reads faces or makes the copies of a video, and does one heavy task at a time. New photos then wait until the copies of the video are made. Computers with more memory work as before.
+- **Recommended:** 2 GB of memory or more with recognition on. 1 GB works, with little room left.
+- **Measured** with 5,000 invented photos and all readers on, at 1 and 2 GB, with one processor and with a quarter of one: [the numbers](../docs/reference/speed.md#on-a-small-computer-with-recognition-on).
+- Not measured: a real small server with a slow disk, and a long film on it.
+
+## 2026-12-25 — The admin overview is quicker on a small server
+
+- The overview no longer asks for groups of similar photos, which it does not show, and asks only for the secure connection instead of every point of "Is everything ready?". Settings still shows every point.
+- The list of photos that the album added by itself answers at once while there are none.
+- **Measured** with 20,000 invented photos in Docker with 1 processor and 1 GB of memory, without face recognition: the whole overview took 3.1 seconds before and 1.3 seconds with the first of these changes. The useful part is there after half a second in both cases.
+- Not measured: a slow processor, and an album with face recognition on.
+
+## 2026-12-25 — Preview 5 starts again after going back
+
+- **The problem:** a person without a name in the main language stopped Preview 5 from starting, on the same album folder and with a restored backup of Preview 6.
+- **Now** a missing name in the main language is filled with the first name there is. The page shows it once. An album saved earlier is completed at the next start, with one line in the activity log.
+- Tried with an invented album that used every new thing once: Preview 5 to Preview 6 and back, on the same folder and from a backup.
+- [Going back to Preview 5](../docs/Home-service.md#going-back-to-preview-5) says what behaves differently there: photo shoots, home weeks, files marked "Done", computers connected with a code.
+
+## 2026-12-25 — The pages are checked in a real browser
+
+- CI opens the album, one event, the upload page and every tool of the admin page in Chrome, in English and Ukrainian, at desktop and phone width. It opens the question of every tool, and edits, cancels and saves on the Family page.
+- It fails on any JavaScript error, an empty page, sideways scrolling or an English sentence on a Ukrainian page. It takes about half a minute.
+- **Why:** a name used in the code but declared nowhere kept questions from opening, and no other test saw it.
+
+## 2026-12-25 — The admin page in the order a family thinks
+
+- **A new menu:** Overview, New photos, Family, Recognition, Events & trips, Photo tools, Highlights, Settings. Old addresses still open the right page. "New photos" shows how many wait for a decision.
+- **Overview** appears at once and fills in part by part. It shows only what needs a decision, the files that could not be read and a backup that needs attention.
+- **Files that could not be read** are listed by name, with the reason and what to do. "Done" takes one off the list for every administrator. It deletes nothing.
+- **"I keep another copy"** stops the reminder about a missing backup or one on the same disk. A failed, stalled or old backup still shows. Settings → Backup brings the reminder back.
+- **Family** is a page of its own: names, library names and birthday of each person, and beside them the computers that send photos. "Edit" opens the fields. "Save changes" and "Cancel" stay in sight at the bottom edge.
+- "Is everything ready?" and "How photos are counted" are in Settings. Training results are in Recognition.
+- Checked with an invented family in a real browser, English and Ukrainian, at desktop and phone width. Not checked: a real phone, an album with tens of thousands of photos on a weak server.
+
+## 2026-12-25 — The first photos of a new family
+
+- An album that is not set up yet says "Finish setting up this album", with one button. Before, it offered to add photos that nobody could publish.
+- After the first people are entered, the admin page goes straight to "Add your first photos".
+- A name in Ukrainian alone is enough for a person or a pet. An album with both names looks as before.
+- Files that wait in an unfinished browser upload say so and point to "Continue an upload". They used to be called duplicates.
+- On a phone the name of the album has more room, and the buttons of an event are shorter in Ukrainian. The footer shows the album's own name.
+- The red number beside "Just for us" counts only what needs a decision. Optional rounds stay on the admin page.
+- The Ukrainian TV page translates the country. With photos of one year there is no "All years".
+- **Going back to Preview 5:** see the entry "Preview 5 starts again after going back". The album fills in a missing name by itself.
+- Checked with an invented family of three and 30 photos, in a real browser at phone and desktop width. Not checked: a real phone.
+
 ## 2026-12-25 — An easier first start
 
 - The README recommends one way to start for each kind of computer. Warnings that matter only later stand where they matter.

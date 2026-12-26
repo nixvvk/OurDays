@@ -7,13 +7,13 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import admin_cookies,document_scan,downloads,error_log,held_names,photo_shoots,photo_turns,privacy_scan,space,stills
+ from . import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,space,stills,unreadable_files
  from .database import _readonly_db,_writable_db,now,opened
  from .backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 else:
- import admin_cookies,document_scan,downloads,error_log,held_names,photo_shoots,photo_turns,privacy_scan,space,stills
+ import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,space,stills,unreadable_files
  from database import _readonly_db,_writable_db,now,opened
  from backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
@@ -83,10 +83,7 @@ def apply_design(site,changed):
   design=legacy_design(changed['site.festive'])
  site['design']=design if design in DESIGNS else 'light'
  site['festive']=site['design']=='christmas'
-def member_group(member,previous=None):
- try:from . import home_rules
- except ImportError:import home_rules
- return home_rules.member_group(member,previous)
+member_group=home_rules.member_group
 
 def family_file(webroot):
  """The family settings the site was built from: `<webroot>/family-settings.json` on the server (written by the site
@@ -509,7 +506,7 @@ class Store:
     existing={person_key(a) for a in photo.get('people',[])+photo.get('selections',[])}
     for m in additions[photo['id']]:
      if not any(person_key(a) in existing for a in m['aliases']):
-      photo['people']=photo.get('people',[])+[m['name'][source]]
+      photo['people']=photo.get('people',[])+[home_rules.primary_name(m['name'],source)]
   return events
  def set_setting(self,key,value):
   if key not in SETTING_KEYS:raise ValueError('Unknown setting')
@@ -1100,7 +1097,7 @@ class PeopleReview:
   self.members={m['id']:m for m in settings['members'] if m.get('kind')!='pet'}
   self.pets={m['id']:m for m in settings['members'] if m.get('kind')=='pet'}
   source=settings['site']['sourceLanguage']
-  aliases={person_key(a):m['id'] for m in self.members.values() for a in m['aliases']+[m['name'][source]]}
+  aliases={person_key(a):m['id'] for m in self.members.values() for a in m['aliases']+[home_rules.primary_name(m['name'],source)]}
   visible={k:(e,p) for k,(e,p,hidden) in self.admin.album_index().items() if not hidden and stills.is_still(p)}
   # Only the authenticated People view may see these private imports.
   if self.path!=self.original:
@@ -1899,45 +1896,8 @@ class Admin:
   keeper=getattr(self.store,'backup',None)
   if not keeper:raise ValueError('Backups are not available in this installation')
   return keeper
- def readiness(self,secure):
-  try:from . import training
-  except ImportError:import training
-  # Read only local state. Never probe a backup destination or launch
-  # recognition just to draw the overview.
-  rows=[]
-  def add(key,state,**facts):rows.append({'id':key,'state':state,**facts})
-  add('signIn','done' if self.configured() else 'needs')
-  ends=getattr(self,'certificate_ends',None)      # only of a certificate that the album itself serves
-  if secure=='done' and ends is not None and ends-time.time()<=30*86400:add('secure','needs',expires=datetime.datetime.fromtimestamp(ends,datetime.timezone.utc).isoformat())
-  else:add('secure',secure)
-  if getattr(self,'callers_unknown',False):add('callers','unknown')
-  uploads=getattr(self.store,'uploads',None)
-  state,sizes=self.space.point();add('space',state,**sizes)
-  backup=self.backup_status() if getattr(self.store,'backup',None) else {}
-  if not backup.get('folder'):
-   add('backupDisk','off');add('restoreCheck','off')
-  else:
-   same=backup.get('sameDisk')
-   last=backup.get('last') or {}
-   bad=backup.get('stalled') or last.get('ok') is False;gone=last.get('videosMissing') or {};left=gone.get('count',0)
-   add('backupDisk','needs' if bad or same or left else 'unknown' if same is None else 'done',**({'container':True} if backup.get('container') else {}),**({'missingVideos':left,'missingSpace':gone['space']} if left else {}))
-   report=backup.get('drill') or {}
-   passed=last.get('ok') and report.get('current') and report.get('state')=='passed'
-   add('restoreCheck','done' if passed else 'needs',**({'at':report['at']} if report else {}))
-  if not uploads:
-   for key in ('waiting','originals','documents','privacy','faces'):add(key,'off')
-   return {'points':rows}
-  with contextlib.closing(self.store.connect()) as db:
-   waiting=db.execute('SELECT count(*) FROM upload_files WHERE '+PENDING_UPLOADS).fetchone()[0]+uploads.videos.unfinished(db)
-   gaps=missing_originals(db)
-  for key,count in (('waiting',waiting),('originals',gaps)):
-   add(key,'needs' if count else 'done',count=count)
-  if uploads.index_skipped:add('archive','needs',count=uploads.index_skipped,**({'waiting':True} if uploads.index_held else {}))
-  for key in ('documents','privacy','faces'):
-   add(key,training.reader_state(uploads,key))
-  state,facts=uploads.videos.point();add('videos',state,**facts)
-  return {'points':rows}
- def backup_status(self):return self.backup().status()
+ def readiness(self,secure,only=None):return unreadable_files.readiness(self,secure,only)
+ def backup_status(self):return unreadable_files.backup_status(self)
  def backup_set(self,payload):
   """Choose, change or clear the backup folder. The log records that it changed, never the folder itself."""
   keeper=self.backup();before=keeper.folder();after=keeper.set_folder(payload.get('folder'))
@@ -2040,13 +2000,14 @@ class Admin:
    name=m.get('name')
    if not isinstance(name,dict) or set(name)-set(languages):raise ValueError('Invalid name')
    name={l:clean(t,40) for l,t in name.items() if not isinstance(t,str) or t.strip()}
-   if None in name.values() or not name.get(source):raise ValueError('A name in the album’s main language is required (up to 40 characters, no commas or < >)')
+   if None in name.values() or not name:raise ValueError('Enter a name in at least one language (up to 40 characters, no commas or < >)')
+   if source not in name:name[source]=home_rules.primary_name(name,source)
    aliases=m.get('aliases',[])
    if not isinstance(aliases,list) or len(aliases)>30:raise ValueError('Invalid list of photo-library names')
    aliases=[clean(a,60) for a in aliases if not isinstance(a,str) or a.strip()]
    if None in aliases:raise ValueError('Photo-library name: up to 60 characters, no commas or < >')
    # Photos keep the name they were tagged with, so the display name, and the one it replaces, stay known names.
-   for extra in (name[source],old.get(m['id'],{}).get('name',{}).get(source)):
+   for extra in (home_rules.primary_name(name,source),home_rules.primary_name(old.get(m['id'],{}).get('name',{}),source)):
     if extra and person_key(extra) not in {person_key(a) for a in aliases}:aliases.append(extra)
    aliases=list({person_key(a):a for a in aliases}.values())
    for a in aliases:
@@ -2802,7 +2763,7 @@ class Admin:
   with opened(self.store.db,timeout=10) as db:
    waiting=db.execute('''SELECT count(*) FROM training_question q JOIN training_round r ON q.round=r.id
     WHERE r.closed IS NULL AND NOT EXISTS(SELECT 1 FROM training_answer a WHERE a.question=q.id AND a.undone IS NULL)''').fetchone()[0]
-  if waiting:result['training']=waiting;result['total']+=waiting
+  if waiting:result['training']=waiting
   if getattr(self.store,'uploads',None):
    try:from . import trip_questions
    except ImportError:import trip_questions
@@ -4548,7 +4509,7 @@ class Handler(BaseHTTPRequestHandler):
      # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
      live=self.server.store.site_settings();source=live['site']['sourceLanguage']
      extra=self.server.name_checks.info(secure=self.secure_request())
-     return self.reply(200,{**extra,**uploads.videos.info(),**self.server.store.import_dates(),'contract':2,'knownDetails':True,'recordsSenders':True,'backgroundImport':bool(uploads.finish_in_background),'processingProgress':bool(uploads.finish_in_background),'scans':True,'petScanReview':True,'unlabelledImport':True,'minimumMembers':True,'fileTime':True,'faceReader':bool(getattr(uploads.processing_handlers.get('faces'),'reader',None) and uploads.screening and not getattr(self.server.store,'recognition_block',None)),'album':live['site']['title'][source],'members':[{'id':m['id'],'name':m['name'][source],'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
+     return self.reply(200,{**extra,**uploads.videos.info(),**self.server.store.import_dates(),'contract':2,'knownDetails':True,'recordsSenders':True,'backgroundImport':bool(uploads.finish_in_background),'processingProgress':bool(uploads.finish_in_background),'scans':True,'petScanReview':True,'unlabelledImport':True,'minimumMembers':True,'fileTime':True,'faceReader':bool(getattr(uploads.processing_handlers.get('faces'),'reader',None) and uploads.screening and not getattr(self.server.store,'recognition_block',None)),'album':live['site']['title'][source],'members':[{'id':m['id'],'name':home_rules.primary_name(m['name'],source),'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
     if path=='/api/uploads/batches':return self.admin_request('GET','/api/admin/uploads/batches')
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
     if match:return self.reply(200,uploads.plan(match[1]))
@@ -4790,8 +4751,9 @@ class Handler(BaseHTTPRequestHandler):
    if method=='POST' and path=='/api/admin/settings':return self.reply(200,admin.save_settings(payload),robots)
    if method=='POST' and path=='/api/admin/settings/reset':return self.reply(200,admin.reset_settings(),robots)
    if method=='GET' and path=='/api/admin/ready':
-    secure='done' if self.secure_request() else 'needs'
-    return self.reply(200,admin.readiness(secure),robots)
+    only=parse_qs(urlsplit(self.path).query).get('point',[''])[0]
+    if only and only!='secure':raise ValueError('Invalid request')
+    return self.reply(200,admin.readiness('done' if self.secure_request() else 'needs',only or None),robots)
    if method=='POST' and path=='/api/admin/processing/retry':
     try:from . import processing
     except ImportError:import processing
@@ -4811,6 +4773,8 @@ class Handler(BaseHTTPRequestHandler):
    if method=='GET' and path=='/api/admin/backup':return self.reply(200,admin.backup_status(),robots)
    if method=='POST' and path=='/api/admin/backup':return self.reply(200,admin.backup_set(payload),robots)
    if method=='POST' and path=='/api/admin/backup/run':return self.reply(200,admin.backup_run(payload),robots)
+   extra=unreadable_files.route(admin,method,path,payload)
+   if extra is not None:return self.reply(200,extra,robots)
    if method=='GET' and path=='/api/admin/accounts':return self.reply(200,admin.account_list(),robots)
    if method=='POST' and path=='/api/admin/accounts/add':return self.reply(200,admin.add_account(payload.get('name'),payload.get('password'),payload.get('current')),robots)
    if method=='POST' and path=='/api/admin/accounts/password':return self.reply(200,admin.change_password(payload.get('current'),payload.get('password'),token),robots)
@@ -5096,6 +5060,7 @@ def serve(webroot,db,port=8767,hosts=None,uploads=False,admin_password_file=None
  server.admin_cookie=admin_cookies.cookie_name(server.server_port)
  try:server.store=Store(webroot,db)
  except Exception:server.server_close();raise
+ if _writable_db(db):home_rules.repair_member_names(server.store)
  server.store.catalog();server.hosts=set(hosts or family_hosts(webroot))
  if uploads:
   try:from .uploads import UploadStore

@@ -1,6 +1,6 @@
 A batch can contain up to 300 photos	У добірці може бути до 300 фотографій
 A field is too long or invalid	Поле задовге або неправильне
-A name in the album’s main language is required (up to 40 characters, no commas or < >)	Ім’я основною мовою альбому обов’язкове (до 40 знаків, без ком і знаків < >)
+Enter a name in at least one language (up to 40 characters, no commas or < >)	Введіть ім’я хоча б однією мовою (до 40 знаків, без ком і знаків < >)
 A new event needs a title	Для нової події потрібна назва
 Administrator name: up to 30 characters; letters, digits, space, full stop, hyphen	Ім’я адміністратора: до 30 знаків, літери, цифри, пробіл, крапка, дефіс
 Administrator not found	Адміністратора не знайдено
@@ -99,6 +99,17 @@ This batch has already been published. Create a new one.	Цю добірку в�
 This event has no hidden photos any more. Refresh the page.	У цій події більше немає прихованих фото. Оновіть сторінку.
 This event is no longer removed. Refresh the page.	Цю подію вже не видалено. Оновіть сторінку.
 This file has already been uploaded	Цей файл уже завантажено
+Already waiting in an unfinished upload — open it under Continue an upload	Уже чекає в незавершеному завантаженні — відкрийте його в розділі «Продовжити завантаження»
+Could not read this file	Не вдалося прочитати цей файл
+Could not read this video	Не вдалося прочитати це відео
+This video format is not supported	Цей формат відео не підтримується
+This video exceeds the size limit	Це відео перевищує обмеження розміру
+Could not process this video	Не вдалося обробити це відео
+Export this picture as JPEG in Photos and upload again, or press Done if you do not need it.	Експортуйте цей знімок як JPEG у Фото й завантажте знову, або натисніть «Готово», якщо він не потрібен.
+Export a still frame as JPEG and upload again, or press Done if you do not need it.	Експортуйте окремий кадр як JPEG і завантажте знову, або натисніть «Готово», якщо він не потрібен.
+Make a smaller copy and upload again, or press Done if you do not need it.	Зробіть меншу копію й завантажте знову, або натисніть «Готово», якщо файл не потрібен.
+Save a standard MP4 copy and upload again, or press Done if you do not need it.	Збережіть звичайну копію MP4 і завантажте знову, або натисніть «Готово», якщо відео не потрібне.
+Shorten or compress the video and upload again, or press Done if you do not need it.	Скоротіть або стисніть відео й завантажте знову, або натисніть «Готово», якщо воно не потрібне.
 This image is already in the album or uploads	Це зображення вже є в альбомі або завантаженнях
 This page is available only from the home network	Сторінка доступна лише з домашньої мережі
 This photo is no longer hidden, or was deleted. Refresh the page.	Це фото вже не приховане або видалене. Оновіть сторінку.
@@ -289,7 +300,7 @@ This video was deleted for good. Set it aside.	Це відео вже видал
 Enter the day when this video was made	Вкажіть день, коли знято це відео
 Invalid member	Невідома людина
 Face worker unavailable	Модуль розпізнавання облич недоступний
-Docker does not open the port for the apps. Add its line to compose.yaml and start the album again	Docker не відкриває порт для застосунків. Додайте його рядок у compose.yaml і запустіть альбом знову
+Docker does not open the port for the apps. Add both OURDAYS_APPS_PORT lines (under environment: and ports:) to compose.yaml and start the album again	Docker не відкриває порт для застосунків. Додайте обидва рядки OURDAYS_APPS_PORT (під environment: та ports:) у compose.yaml і запустіть альбом знову
 The album cannot open its port for the apps. Another program may use it	Альбом не може відкрити порт для застосунків. Можливо, його займає інша програма
 The album cannot make or read its certificate for the apps. Check the free space and the album folder	Альбом не може створити або прочитати свій сертифікат для застосунків. Перевірте вільне місце й теку альбому
 This person is not in the album’s list	Цієї людини немає у списку альбому
@@ -306,3 +317,4 @@ Photos can be moved out only from a photo shoot.	Виносити фото мо�
 Choose at least one photo to move out.	Виберіть щонайменше одне фото, щоб винести його.
 Only an administrator can change whether an event stays separate.	Лише адміністратор може змінювати, чи тримати подію окремо.
 One of the selected photos has no capture date and cannot be placed automatically.	Одне з вибраних фото не має дати зйомки й не може бути розміщене автоматично.
+This album needs its privacy check to take videos. See the setup page.	Цьому альбому потрібна перевірка приватності, щоб приймати відео. Дивіться сторінку налаштування.

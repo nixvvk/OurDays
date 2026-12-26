@@ -11,7 +11,7 @@ One file, `config/family.json`, replaces the names, homes and addresses that use
 """
 import datetime as dt, json, os, re, unicodedata
 from pathlib import Path
-from hosting.home_rules import MAX_AWAY_KM, member_group
+from hosting.home_rules import MAX_AWAY_KM, member_group, primary_name
 
 CONFIG_DIR = Path(__file__).resolve().parent / 'config'
 DEFAULT = CONFIG_DIR / 'family.json'
@@ -54,8 +54,8 @@ def _number(value, where, low, high):
     return value
 
 
-def _labels(value, where, languages, source):
-    _need(isinstance(value, dict) and source in value, f'{where}: needs at least the "{source}" text')
+def _labels(value, where, languages, source, require_source=True):
+    _need(isinstance(value, dict) and (source in value if require_source else bool(value)), f'{where}: needs at least the "{source}" text' if require_source else f'{where}: needs a name in at least one language')
     for lang, text in value.items():
         _need(lang in languages, f'{where}: "{lang}" is not one of the site languages')
         _text(text, f'{where}.{lang}')
@@ -93,7 +93,8 @@ class Config:
             where = f'members[{i}]'
             _need(isinstance(m, dict) and isinstance(m.get('id'), str) and ID.fullmatch(m['id']), f'{where}.id: expected a short id of small latin letters, such as "anna"')
             _need(m['id'] not in seen, f'{where}.id: "{m["id"]}" is used twice'); seen.add(m['id'])
-            name = _labels(m.get('name'), f'{where}.name', langs, source)
+            name = _labels(m.get('name'), f'{where}.name', langs, source, require_source=False)
+            if source not in name: name[source] = primary_name(name, source)
             names = m.get('aliases'); _need(isinstance(names, list) and names, f'{where}.aliases: list the names this person has in the photo libraries')
             for a in names:
                 key = normalize(_text(a, f'{where}.aliases'))
@@ -140,7 +141,7 @@ class Config:
     def member_names(self, lang=None):
         """Display name per member id; a language without its own name falls back to the source language."""
         lang = lang or self.source_language
-        return {m['id']: m['name'].get(lang, m['name'][self.source_language]) for m in self.members}
+        return {m['id']: primary_name(m['name'], self.source_language, lang) for m in self.members}
     def alias_ids(self): return dict(self._aliases)
     def member_of(self, name): return self._aliases.get(normalize(name))
     def home_on(self, day): return next((h for h in self.homes if h['from'] <= day <= h['until']), None)

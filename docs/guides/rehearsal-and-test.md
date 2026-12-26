@@ -55,7 +55,7 @@ Start from a clean checkout of `main` in a temporary workspace with 64-bit CPyth
 
 ### 3. One round of each active module under Training
 
-Open **Admin → Training** (`GET /api/admin/training`) and check every card currently active on `main`:
+Open **Admin → Recognition → Training** (`GET /api/admin/training`) and check every card currently active on `main`:
 
 1. **Documents:**
    - Confirm the reader is active (`readerState: "done"`) and built-in starting parameters (aggregate numbers only) are shown before local rounds.
@@ -87,7 +87,7 @@ Open **Admin → Training** (`GET /api/admin/training`) and check every card cur
 
 ### 5. Backup and restore rehearsal
 
-1. Configure a second empty local folder under **Admin → Backup** and run a backup.
+1. Configure a second empty local folder under **Admin → Settings → Backup** and run a backup.
 2. Run `album/.venv/bin/python album/restore_check.py --backup <backup-dir>/album-backup --scratch <scratch-dir>` (point `--backup` at the `album-backup` child folder holding `ALBUM-BACKUP.json`; the `--backup` drill picks a free loopback port internally, while `--port` is only used with `--live-db`) and verify it passes with version 2 marker and processing checksums (`holdsSHA256`, `decisionsSHA256`, `checkpointsSHA256`).
 3. Restore the backup into a separate clean folder following [Restore for real](../flows/backup-and-restore.md#restore-for-real), disconnect the backup destination, start the service on a different loopback port (passing `--family <restored-family.json>` and, in `files` mode such as a fresh `home_album.py` backup, `--catalog /assets/manifest.json`), and verify visible photos, hidden photos, holds, Training rounds/rules, and member groups match, while filter auto-hide switches start off (`enabled: false`) after restore.
 4. Stop all temporary servers and delete the temporary rehearsal folders.
@@ -103,8 +103,8 @@ Use this checklist before approving a new release for the household album. Run i
 - [ ] Review what standard setup downloads (~660 MB of local models plus pinned wheels and Tesseract OCR; see [What setup downloads](../../album/SETUP.md#what-setup-downloads) and [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md)).
 - [ ] Install the candidate revision from zero using 64-bit CPython 3.12, Tesseract with English (`eng`), and [SETUP.md](../../album/SETUP.md) (or [Start the album automatically](../Home-service.md)) — no extra model command or opt-in flag needed. Confirm setup finishes cleanly and the server runs **offline afterwards**.
 - [ ] Start the album, create one administrator account, and sign in over loopback or trusted HTTPS.
-- [ ] Open **Admin → Is everything ready?** and confirm **Documents**, **Privacy** and **Faces** all show active (**Done**) before importing any photos.
-- [ ] Open **Admin → Training** and confirm the active modules show their readers as active and display built-in **Starting parameters** (aggregate numbers only, ready to fine-tune from the first import).
+- [ ] Open **Admin → Settings → Is everything ready?** and confirm **Documents**, **Privacy** and **Faces** all show active (**Done**) before importing any photos.
+- [ ] Open **Admin → Recognition → Training** and confirm the active modules show their readers as active and display built-in **Starting parameters** (aggregate numbers only, ready to fine-tune from the first import).
 - [ ] Confirm the album opens empty in a phone/laptop browser and on `/tv.html`.
 - [ ] Open **Admin → Family**, set your test members into `family`, `relatives`, `friends` (and `pets` if used), and confirm the groups show on the album page and TV.
 
@@ -123,7 +123,7 @@ Use this checklist before approving a new release for the household album. Run i
 
 ### Step 3: One round of each kind under Training
 
-Open **Admin → Training** and check each active module (all five work from the first import and fine-tune locally as you answer):
+Open **Admin → Recognition → Training** and check each active module (all five work from the first import and fine-tune locally as you answer):
 
 - [ ] **Documents:** Active from the start. Complete one short round (try **Back** once and **Pause** / reload once). Check the verification message (`Too few photos to check yet` below 60, or **Start verification** at 60+); verify a passed check stays in **Suggestions only** until you explicitly press **Turn on auto-hide**, and turning it off leaves existing holds in **Hidden by filter** until returned. If any photo is held by the filter, inspect **Hidden by filter** and test returning one photo.
 - [ ] **Privacy:** Active from the start with built-in starting parameters. Complete one short round, confirm held uploads wait in **Sort imports** and never leak to the album or TV, and confirm inside-album questions never auto-hide without your decision (or explicit verification + opt-in switch for hard checks).
@@ -133,7 +133,7 @@ Open **Admin → Training** and check each active module (all five work from the
 
 ### Step 4: Backup, restore and green light
 
-- [ ] Run **Admin → Backup** to a second folder/disk and verify the restore check passes.
+- [ ] Run **Admin → Settings → Backup** to a second folder/disk and verify the restore check passes.
 - [ ] Hide one test photo first, then confirm **Delete for good** removes it from the album and blocks re-importing the same file.
 - [ ] Check both English and Ukrainian if your family uses both languages.
 - [ ] Record any rough edges or unclear wording privately before giving the green light on [Preview 3](../Preview-3.md).
