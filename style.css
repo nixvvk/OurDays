@@ -420,6 +420,9 @@ html:lang(uk) h2{line-height:1.1}
 .setup-heading>p:last-child{max-width:40em;line-height:1.55}
 .start .halves{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(2rem,5vw,5rem);align-items:start}
 .setup-step{border-top:1px solid #bbbaa7;padding-top:1.25rem;min-width:0}
+.setup-step-wide{margin-top:clamp(2rem,4vw,3rem)}
+.demo-cmd{margin:1rem 0 .85rem;padding:.9rem 1.1rem;border-radius:.9rem;background:#fffcf6;border:1px solid #dfd6c6;font:400 .9rem/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--ink);overflow-x:auto;max-width:100%}
+.demo-cmd code{font:inherit;background:none;padding:0}
 .setup-step h3{margin:.06rem 0 1rem;line-height:1.15;font:normal clamp(1.7rem,2.52vw,2.4rem)/1.08 var(--serif);letter-spacing:-.03em}
 .setup-step p{line-height:1.53}
 .setup-step .assistant{background:#fffcf6;border:1px solid #dfd6c6;margin-top:1.35rem}

@@ -199,7 +199,7 @@
             </details>
             <details>
               <summary>A drive full of unlabelled photos</summary>
-              <p>With Preview 5 on Mac and the album computer, bring in folders or Takeout photos without names. The album looks for familiar faces. Unresolved pictures wait for private review.</p>
+              <p>With Preview 5 on Mac and the album computer, bring in folders or Takeout photos without names. The album looks for familiar faces. Unresolved pictures wait for private review. In Preview 6, a connected Mac can also find your family in photos without names and leave the rest behind.</p>
             </details>
             <details>
               <summary>The same photo on a new computer</summary>
@@ -211,13 +211,13 @@
             </details>
             <details>
               <summary>One more photo from last summer</summary>
-              <p>Add it today. Its capture date puts it back with that summer’s photos. Check the event and choose the picture everyone remembers as its cover.</p>
+              <p>Add it today. Its capture date puts it back with that summer’s photos. A photographer’s pictures stay together as one photo shoot. Check the event and choose the picture everyone remembers as its cover.</p>
             </details>
           </div>
         </div>
         <div class="learn">
           <h3>An album that learns from your family</h3>
-          <p>Confirm several familiar faces together or correct a name. Your answers help the album suggest names next time. Already named the dog in Apple Photos? Select that pet on Mac and skip the extra animal scan.</p>
+          <p>Confirm several familiar faces together or correct a name. Your answers help the album suggest names next time. Once it knows a family member well from your library, it can name them on new photos by itself. Already named the dog in Apple Photos? Select that pet on Mac and skip the extra animal scan.</p>
           <a class="textlink" href="features.html">All features <span aria-hidden="true">→</span></a>
         </div>
       </div>
@@ -321,13 +321,23 @@
     <section class="start" id="downloads" aria-labelledby="start">
       <div class="wrap setup-heading">
         <p class="kicker">Getting started</p>
-        <h2 id="start">Where are you starting?</h2>
-        <p>One person sets up the album. Everyone else just needs its address on the home network.</p>
+        <h2 id="start">Try it first, then set it up at home</h2>
+        <p>Start with the temporary demo on your computer. When you are ready, one person sets up the family album. The desktop import apps come only after the album is running.</p>
       </div>
       <div class="wrap halves">
+        <div class="setup-step" id="try-demo">
+          <h3>1. Try the demo</h3>
+          <p>Run a temporary album with an invented family in your browser. It never touches your photos and leaves nothing behind when you stop it.</p>
+          <pre class="demo-cmd"><code>git clone https://github.com/nixvvk/OurDays.git
+cd OurDays
+python3 scripts/try-demo.py --install</code></pre>
+          <p class="preview">On Windows, use <code>py scripts/try-demo.py --install</code>. Needs Git and <a href="https://www.python.org/downloads/release/python-3140/">Python 3.14</a> (Mac with Intel: <a href="https://www.python.org/downloads/release/python-3130/">Python 3.13</a>; Python 3.12, 3.13 or 3.14 work, Python 3.15 is not supported yet).</p>
+          <p class="preview">With Docker (from Preview 6, once the image is published): <code>docker run --rm -p 127.0.0.1:8770:8770 ghcr.io/nixvvk/ourdays:&lt;version&gt; demo</code></p>
+        </div>
         <div class="setup-step" id="new-album">
-          <h3>I’m starting a family album</h3>
-          <p>Use a Mac, Windows PC or Linux computer with Git and Python 3.12 or later. Keep it on while using the album. Have a separate drive ready for backups.</p>
+          <h3>2. Set up your family album</h3>
+          <p>Use a Mac, Windows PC or Linux computer with Git, <a href="https://www.python.org/downloads/release/python-3140/">Python 3.14</a> (Mac with Intel: <a href="https://www.python.org/downloads/release/python-3130/">Python 3.13</a>; Python 3.12–3.14 work, not 3.15 yet), and at least 2 GB of RAM for local recognition. Keep it on while using the album. Have a separate drive ready for backups.</p>
+          <p class="preview">In Preview 6, a new album starts without a settings file: sign in with the printed setup code, answer three welcome questions, and add your first photos.</p>
           <div class="assistant" id="assistant">
             <h4>Have an AI assistant?</h4>
             <p>Paste this into your assistant’s chat. With terminal access it can run the demo without seeing your photos. A chat-only assistant can walk you through it.</p>
@@ -342,14 +352,16 @@
           </div>
           <a class="textlink" href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/album/SETUP.md">Set it up yourself ↗</a>
           <p>Already use Docker? <a href="https://github.com/nixvvk/OurDays/blob/v0.1.0-preview.5/docs/guides/docker.md">Start the album in a container</a>.</p>
-          <p class="preview"><a href="#import-apps">Download the Mac and Windows apps →</a></p>
+          <p class="preview"><a href="#import-apps">After the album is running: optional Mac and Windows import apps →</a></p>
         </div>
-        <div class="setup-step" id="join-album">
-          <h3>My family already has an album</h3>
-          <p>On your home Wi-Fi, open the address your family gave you. Choose <strong>Add photos</strong> in your browser. Try a few photos from the same day on two devices. Check before sending because photos can appear immediately.</p>
-          <p class="setup-platform" id="import-apps" tabindex="-1">Optional importers · Preview 5</p>
-          <p>Both apps read Google Takeout and ordinary folders. Mac also reads Apple Photos, sends videos and can send photos without names for private review. Use the same version on the album computer. The Windows app is still the one of Preview 4.4: it sends photos to this album, but no videos. The new one comes through the Microsoft Store after their review. Once the Mac app says you can close it, the album finishes sorting on its own.</p>
-          <p class="preview">Only the album computer needs Git and Python 3.12+. Both importers run without them.</p>
+      </div>
+      <div class="wrap">
+        <div class="setup-step setup-step-wide" id="join-album">
+          <h3>3. Add photos and optional import apps</h3>
+          <p>Once your family album is running, anyone on the home Wi-Fi can open its address and choose <strong>Add photos</strong> in the browser — no app required. Try a few photos from the same day on two devices. Check before sending because photos can appear immediately.</p>
+          <p class="setup-platform" id="import-apps" tabindex="-1">Optional importers · Preview 5 (after your album is running)</p>
+          <p>Both apps send photos to an existing album from Google Takeout and ordinary folders. Mac also reads Apple Photos, sends videos and can send photos without names for private review. Use the same version on the album computer. The Windows app is still the one of Preview 4.4: it sends photos to this album, but no videos. The new one comes through the Microsoft Store after their review. Once the Mac app says you can close it, the album finishes sorting on its own.</p>
+          <p class="preview">Only the album computer needs Git and Python 3.12–3.14. Both importers run without them, and need a running album to send to.</p>
           <div class="downloads">
           <a class="download mac" href="https://github.com/nixvvk/OurDays/releases/download/v0.1.0-preview.5/OurDays-macOS-arm64.zip">
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.1.5c.1 1.3-.5 2.7-1.3 3.7-.85.98-2.2 1.76-3.54 1.65-.18-1.29.49-2.71 1.24-3.57A5.2 5.2 0 0 1 17.1.5ZM20.9 8.3c-.1.06-2.8 1.62-2.77 4.83.03 3.8 3.32 5.03 3.36 5.05a12.1 12.1 0 0 1-1.72 3.49c-1.03 1.42-2.06 2.72-3.7 2.67-1.59-.04-2.19-1-4.02-1-1.84 0-2.5 1-4.02 1.04-1.58.07-2.78-1.42-3.81-2.83-2.09-2.91-3.7-8.3-1.53-12.05A6 6 0 0 1 7.8 6.4c1.6-.03 3.13 1.1 4.08 1.1.94 0 2.74-1.36 4.62-1.16a5.68 5.68 0 0 1 4.4 1.96Z" transform="scale(.97)"/></svg>
@@ -401,7 +413,7 @@
         <details id="old-photos">
           <summary>Do we need to sort our old photos first?</summary>
           <p>You can <a href="#timeline">build the timeline</a> in any order. Pick the family members to include. A photo can show other people too. Mark someone <strong>Keep out</strong> to skip pictures they’re tagged in, including group shots. Check the results because names can be missing or wrong.</p>
-          <p>A scan might be dated yesterday even if the picture was taken decades ago. Check for dates added by a scanner or a file copy. If the app sends a photo with no date, the album keeps it with other undated photos once it passes the import checks. If a location is missing, the album uses other pictures from that day and your home settings to help place it.</p>
+          <p>A scan might be dated yesterday even if the picture was taken decades ago. Check for dates added by a scanner or a file copy. If the app sends a photo with no date, the album keeps it with other undated photos once it passes the import checks. Old family videos from earlier phones and cameras play right beside your photos again. If a location is missing, the album uses other pictures from that day and your home settings to help place it.</p>
         </details>
         <details>
           <summary>What does the album check?</summary>
