@@ -4,6 +4,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -48,18 +49,18 @@ def verify_pages(port, root, facts):
         assert json.load(result)['totalPhotos'] == 8
     if os.environ.get('OURDAYS_JOURNEY') != '1':
         return
-    chrome = os.environ.get('CHROME', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
-    for route, marker in [('/', 'The walk'), ('/admin.html', 'id="admin-login"'),
-                          ('/tv.html', 'The walk')]:
-        result = subprocess.run([chrome, '--headless', '--disable-extensions', '--no-first-run',
-                                 '--no-default-browser-check', '--disable-background-networking',
-                                 '--user-data-dir=' + str(root / 'chrome'),
-                                 '--virtual-time-budget=15000', '--dump-dom', origin + route],
-                                capture_output=True, timeout=75, check=True)
-        page = result.stdout.decode('utf-8')
-        assert marker in page and 'frame-5.png' not in page, f'Check rendered view {route}'
-        if route == '/admin.html':
-            assert 'id="admin-login" class="admin-login" hidden' not in page
+    checks = runpy.run_path(str(ROOT / 'scripts/check-admin-browser.py'))
+    browser = checks['Browser'](checks['find_chrome'](), root / 'chrome')
+    try:
+        for route, ready in [('/', "document.body.innerText.includes('The walk')"),
+                             ('/admin.html', "document.querySelector('#admin-login')?.hidden === false"),
+                             ('/tv.html', "document.documentElement.outerHTML.includes('The walk')")]:
+            browser.goto(origin + route)
+            browser.wait_until(ready, f'what {route} has to show', timeout=20)
+            assert 'frame-5.png' not in browser.js('document.documentElement.outerHTML'), f'A private frame on {route}'
+            browser.assert_clean(route)
+    finally:
+        browser.close()
     print('Rendered album, sign-in and TV views passed. One held frame in the signed-in inbox.')
 
 
