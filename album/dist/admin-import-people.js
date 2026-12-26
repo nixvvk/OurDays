@@ -120,7 +120,7 @@ const ImportPeople=(()=>{
   button.disabled=true;
   let focusAfter=null;
   try{
-   if(button.matches('[data-code-new]')){await make(member);focusAfter='[data-code-new]'}
+   if(button.matches('[data-code-new]')){await make(member);focusAfter='[data-code-end], [data-code-new]'}
    else if(button.matches('[data-code-end]')){if(shown?.member===member)shown=null;await change('code/cancel',{member});focusAfter='[data-code-new]'}
    else if(button.matches('[data-computer-confirm]')){await change('confirm',{connections:[ident]});focusAfter='[data-code-new]'}
    else if(button.closest('[data-renew]')||await askAdmin('members','Disconnect this computer?','Disconnect','It can no longer send photos for this person. Photos that arrived stay in the album. To connect it again, make a new code.',{danger:true})){await change('disconnect',{connection:ident});focusAfter='[data-code-new]'}

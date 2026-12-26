@@ -88,9 +88,9 @@ test('Ukrainian texts',async()=>{
 test('keyboard focus stays inside the section after actions and never jumps during polling',async()=>{
  const until='2026-12-31T10:00:00Z',{ctx,press,load}=page([list(person('anna')),{code:'123456789012',until},list(person('anna',{until})),list(person('anna',{until})),{ok:true},list(person('anna'))]);
  await load();assert.deepEqual(ctx.focused,[]);
- await press('code-new');assert.deepEqual(ctx.focused,['[data-code-new]']);
+ await press('code-new');assert.deepEqual(ctx.focused,['[data-code-end], [data-code-new]']);
  ctx.timers.pop()();await new Promise(setImmediate);assert.equal(ctx.focused.length,1,'background poll never steals focus');
- await press('code-end',{member:'anna'});assert.deepEqual(ctx.focused,['[data-code-new]','[data-code-new]']);
+ await press('code-end',{member:'anna'});assert.deepEqual(ctx.focused,['[data-code-end], [data-code-new]','[data-code-new]']);
 });
 test('inline per-person slots render connected computers and 12-digit codes beside each person',async()=>{
  const until='2026-12-31T10:00:00Z';
@@ -115,13 +115,21 @@ test('inline per-person slots render connected computers and 12-digit codes besi
  assert.equal(slotA.hidden,false);assert.equal(slotA.grid.classList.has('has-computers'),true);
  assert.match(slotA.innerHTML,/MacBook/);assert.match(slotA.innerHTML,/Make a code for a computer/);
  assert.equal(slotB.hidden,false);assert.match(slotB.innerHTML,/Make a code for a computer/);
- // Clicking Make a code inside Ben's card requests a code for Ben and renders 12 digits in groups of four inside Ben's slot.
+ // Clicking Make a code inside Ben's card requests a code for Ben, renders 12 digits in groups of four, and moves focus to Cancel the code.
+ let focused=null;
+ slotB.querySelector=sel=>{
+  const hasCancel=slotB.innerHTML.includes('data-code-end'),hasNew=slotB.innerHTML.includes('data-code-new');
+  if(sel.includes('[data-code-end]')&&hasCancel)return {focus(){focused='code-end'}};
+  if(sel.includes('[data-code-new]')&&hasNew)return {focus(){focused='code-new'}};
+  return null;
+ };
  const btn={disabled:false,matches:s=>s==='[data-code-new]',closest:s=>s==='button'||s==='[data-import-slot] button'?btn:s==='[data-import-person]'?slotB:null};
  await listClick({target:btn});
  assert.deepEqual(ctx.calls[1],['/code',{member:'ben'}]);
  assert.match(slotB.innerHTML,/1234 5678 9012/);
  assert.doesNotMatch(slotA.innerHTML,/1234 5678 9012/);
  assert.doesNotMatch(slotB.innerHTML,/8780|firewall/);
+ assert.equal(focused,'code-end');
 });
 test('code box shows the firewall port line only when the album answers on an apps port (EN and UK)',async()=>{
  const until='2026-12-31T10:00:00Z';

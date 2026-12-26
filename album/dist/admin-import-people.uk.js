@@ -120,7 +120,7 @@ const ImportPeople=(()=>{
   button.disabled=true;
   let focusAfter=null;
   try{
-   if(button.matches('[data-code-new]')){await make(member);focusAfter='[data-code-new]'}
+   if(button.matches('[data-code-new]')){await make(member);focusAfter='[data-code-end], [data-code-new]'}
    else if(button.matches('[data-code-end]')){if(shown?.member===member)shown=null;await change('code/cancel',{member});focusAfter='[data-code-new]'}
    else if(button.matches('[data-computer-confirm]')){await change('confirm',{connections:[ident]});focusAfter='[data-code-new]'}
    else if(button.closest('[data-renew]')||await askAdmin('members','Відключити цей комп’ютер?','Відключити','Він більше не зможе надсилати фото від імені цієї людини. Фото, які вже надійшли, залишаться в альбомі. Щоб підключити його знову, створіть новий код.',{danger:true})){await change('disconnect',{connection:ident});focusAfter='[data-code-new]'}
