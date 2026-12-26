@@ -1,0 +1,75 @@
+/* TV design templates (X5): Light (calm light menus), Dark (default TV look),
+   and Christmas (default look with gold accents, fir branch, and a still row of warm lights).
+   Slideshows (#player) always stay black without decoration. Zero running animations for slow TVs. */
+.tv-sprig{display:none}
+html[data-design="light"]{
+ --bg:#f6f7f3;
+ --panel:#ffffff;
+ --text:#1c322b;
+ --muted:#4b5e56;
+ --accent:#214e3f;
+ --focus:#10261f;
+ --line:#d4dcd4;
+ --year-focus-bg:#e3ece5;
+ --filter-active-bg:#214e3f;
+ --filter-active-text:#ffffff;
+ --mode-border:#806834;
+ --media-bg:#e2e8e2;
+ --count-bg:#101614df;
+ --count-text:#f3efe6;
+ --card-focus-bg:#e1ede5;
+ --card-focus-muted:#29463c;
+}
+html[data-design="christmas"],html[data-festive="christmas"]{
+ --line:#7a663b;
+ --tv-xmas-pine:#6d9c74;
+ --tv-xmas-gold:#e6c278;
+ --tv-xmas-berry:#c9685b;
+ --tv-xmas-wire:#7a663b;
+ --tv-xmas-light-warm:#f5cd79;
+ --tv-xmas-light-amber:#e69553;
+ --tv-xmas-light-berry:#d46257;
+ --tv-xmas-light-pine:#64a37d;
+}
+html[data-design="christmas"] .bar,
+html[data-festive="christmas"] .bar{
+ position:relative;
+ border-bottom-color:var(--line);
+}
+/* Still row of warm lights directly below the TV menu bar — zero running animation. */
+html[data-design="christmas"] .bar::after,
+html[data-festive="christmas"] .bar::after{
+ content:'';
+ position:absolute;
+ left:0;
+ right:0;
+ top:100%;
+ height:.55rem;
+ pointer-events:none;
+ background-image:
+  linear-gradient(to bottom,var(--tv-xmas-wire) 0,var(--tv-xmas-wire) 1px,transparent 1px),
+  radial-gradient(circle .16rem at .9rem .3rem,var(--tv-xmas-light-warm) 0 65%,transparent 100%),
+  radial-gradient(circle .15rem at 2.6rem .34rem,var(--tv-xmas-light-amber) 0 65%,transparent 100%),
+  radial-gradient(circle .15rem at 4.3rem .3rem,var(--tv-xmas-light-berry) 0 65%,transparent 100%),
+  radial-gradient(circle .15rem at 6rem .34rem,var(--tv-xmas-light-pine) 0 65%,transparent 100%);
+ background-size:7rem .55rem;
+ background-repeat:repeat-x;
+}
+html[data-design="christmas"] .tv-sprig,
+html[data-festive="christmas"] .tv-sprig{
+ display:block;
+ flex:none;
+ width:6.5rem;
+ height:2.5rem;
+ pointer-events:none;
+ opacity:.9;
+}
+html[data-design="christmas"] .tv-sprig svg,
+html[data-festive="christmas"] .tv-sprig svg{
+ width:100%;
+ height:100%;
+}
+html[data-design="christmas"] .brand-icon,
+html[data-festive="christmas"] .brand-icon{
+ color:var(--tv-xmas-gold);
+}
