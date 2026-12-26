@@ -326,4 +326,34 @@ class FocusTests(AdminBase):
   self.assertEqual(leaked['error'],'The event has just been changed. Refresh the page and try again.')
   self.assertNotIn('/private',leaked['error'])
 
+ def test_overview_library_trips_and_indexed_last_three_imports(self):
+  import json
+  from hosting import uploads as uploads_mod
+  db_path=self.root/'edits.sqlite3'
+  up=uploads_mod.UploadStore(self.root,db_path,ocr_function=lambda _p:{'suspected':False})
+  try:
+   self.server.store.uploads=up
+   self.server.uploads=up
+   with opened(db_path) as db:
+    for i in range(4):
+     bid=f'{i+1:032x}'
+     sender='anna' if i%2==0 else None
+     db.execute('INSERT INTO upload_batches VALUES (?,?,?,1)',(bid,f'2026-08-0{i+1}T10:00:00Z',json.dumps({'import':{'source':'mac','library':'lib','sender':sender}})))
+     db.execute('INSERT INTO upload_files VALUES (?,?,?,?,?,?,?)',(f'{i+1:032x}',bid,f'c{i}',f'p{i}.jpg',f'sha{i}','published',json.dumps({'date':f'2026-08-0{i+1}T10:00:00'})))
+    db.execute('INSERT INTO upload_events VALUES (?,?)',('ev-trip',json.dumps({'id':'ev-trip','title':'Trip','place':'Lisbon','start':'2026-08-01','end':'2026-08-02','kind':'trip','photos':[{'id':'upload-'+f'{1:032x}','date':'2026-08-01T10:00:00','people':['Anna']}]})))
+    db.execute('INSERT INTO upload_events VALUES (?,?)',('ev-day',json.dumps({'id':'ev-day','title':'Day','place':'Home','start':'2025-05-01','end':'2025-05-01','kind':'day','photos':[{'id':'upload-'+f'{2:032x}','date':'2025-05-01T10:00:00','people':['Anna']}]})))
+    plan=' '.join(str(r) for r in db.execute("EXPLAIN QUERY PLAN SELECT batch,count(*) FROM upload_files WHERE batch IN (?,?,?) AND +status='published' GROUP BY batch",(f'{1:032x}',f'{2:032x}',f'{3:032x}')))
+    self.assertNotIn('idx_upload_files_status',plan)
+   self.login()
+   st,lib=self.request('/api/library')
+   self.assertEqual(st,200,lib)
+   self.assertEqual((lib['totalEvents'],lib['totalTrips']),(3,1))
+   st,imps=self.request('/api/admin/imports?limit=3')
+   self.assertEqual(st,200,imps)
+   self.assertEqual(len(imps['imports']),3)
+   self.assertEqual(imps['total'],4)
+   self.assertTrue(imps['hasMore'])
+  finally:
+   up.close()
+
 if __name__=='__main__':unittest.main()

@@ -3178,24 +3178,10 @@ class UploadStore:
     for key in {person_key(s) for s in p.get('people',[])+p.get('selections',[])}:use[key]=use.get(key,0)+1
   return use
  def catalog(self,hidden=frozenset()):
-  """Year list for the home page. `hidden`: photos hidden anywhere or removed for good (Admin.hidden_ids),
-  so the counts match /api/library/year/*, which leaves those photos out of every event."""
-  events=self.events();groups={}
-  if getattr(self,'edits_store',None):self.edits_store.confirmed_names(events)
-  for e in events:groups.setdefault(e['start'][:4] or 'unknown',[]).append(e)
-  m=copy.deepcopy(self.manifest);m['years']=[]
-  for year,es in sorted(groups.items(),key=lambda pair:'' if pair[0]=='unknown' else pair[0],reverse=True):
-   facets={};films={};places={};count=0;event_count=0
-   for e in es:
-    hidden_here=set(e.get('hiddenPhotos',[]))|hidden;visible=[] if e.get('deleted') else [p for p in e['photos'] if p['id'] not in hidden_here]
-    if visible:event_count+=1
-    for p in visible:
-     place=p.get('country') or NO_LOCATION;key=','.join(family(p)) or (':pet' if p.get('pet') is True else '');places[place]=places.get(place,0)+1
-     groups2=facets.setdefault(place,{});groups2[key]=groups2.get(key,0)+1;count+=1
-     if not stills.is_still(p):groups2=films.setdefault(place,{});groups2[key]=groups2.get(key,0)+1
-   m['years'].append({'year':year,'url':'/api/library/year/'+year,'photos':count,'events':event_count,'facets':facets,'places':places,**({'videoFacets':films} if films else {})})
-  m.update(totalPhotos=sum(y['photos'] for y in m['years']),totalEvents=sum(y['events'] for y in m['years']),uploads=True)
-  return m
+  """Year list for the home page, with per-year and total trip counts."""
+  try:from . import unreadable_files
+  except ImportError:import unreadable_files
+  return unreadable_files.library_catalog(self,hidden,family,stills,NO_LOCATION)
  def scoring_original(self,ident):
   # Scanning the whole folder per image makes a complete pass quadratic.
   # Only consider extensions the upload writer creates, including on a miss.

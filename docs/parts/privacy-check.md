@@ -19,7 +19,7 @@ The privacy check is a local program that looks at each new upload before it can
 
 ## Check the entire album
 
-Open **Admin → New photos → Privacy check**. Set **Exposure threshold** between 0.01 and 1.00 and confirm **Check entire album**. This changes only this pass. A lower value can catch weaker signals and also hide ordinary photos. The starting value is 0.25. The private-scene check at 0.40 always applies, too. Scores are detector signals, not measured probabilities. No threshold catches everything. Hide a known miss immediately using the event editor.
+Open **Admin → Recognition → Privacy check**. Set **Exposure threshold** between 0.01 and 1.00 and confirm **Check entire album**. This changes only this pass. A lower value can catch weaker signals and also hide ordinary photos. The starting value is 0.25. The private-scene check at 0.40 always applies, too. Scores are detector signals, not measured probabilities. No threshold catches everything. Hide a known miss immediately using the event editor.
 
 The server checks each distinct visible picture at the start, including earlier **Keep** decisions, stack frames and resumed imports. It reads the full album image afresh and also checks a saved display rotation if needed. Direct exposure signals and the private-scene score count. No names are used. Previously hidden pictures stay hidden. A match is hidden immediately and listed here. Choose **Keep it hidden** or **Keep for this check**. The latter clears only the exposure hold.
 

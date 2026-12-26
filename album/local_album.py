@@ -277,23 +277,26 @@ def local_handler(base, web):
                 try: yraw = json.loads(ypath.read_text(encoding='utf-8'))
                 except (OSError, ValueError): new_years.append(y); continue
                 evs = filter_year_events(admin, yraw.get('events', ())) if isinstance(yraw, dict) else []
-                facets = {}; places = {}; count = 0; ev_count = 0
+                facets = {}; places = {}; count = 0; ev_count = 0; trip_count = 0
                 for ev in evs:
                     photos = ev.get('photos', ())
-                    if photos: ev_count += 1
+                    if photos:
+                        ev_count += 1
+                        if ev.get('kind') == 'trip': trip_count += 1
                     for p in photos:
                         place = p.get('country') or 'No location'
                         key = (','.join(umod.family(p)) if umod else '') or (':pet' if p.get('pet') is True else '')
                         places[place] = places.get(place, 0) + 1
                         grp = facets.setdefault(place, {}); grp[key] = grp.get(key, 0) + 1
                         count += 1
-                ny = dict(y, photos=count, events=ev_count)
+                ny = dict(y, photos=count, events=ev_count, trips=trip_count)
                 if 'facets' in ny: ny['facets'] = facets
                 if 'places' in ny: ny['places'] = places
                 new_years.append(ny)
             data = {**data, 'years': new_years}
             if 'totalPhotos' in data: data['totalPhotos'] = sum(y.get('photos', 0) for y in new_years if isinstance(y, dict))
             if 'totalEvents' in data: data['totalEvents'] = sum(y.get('events', 0) for y in new_years if isinstance(y, dict))
+            data['totalTrips'] = sum(y.get('trips', 0) for y in new_years if isinstance(y, dict))
         body = json.dumps(data, ensure_ascii=False).encode('utf-8')
         with gate_lock:
             if json_cache['stamp'] == stamp: json_cache['entries'][file_mark] = body

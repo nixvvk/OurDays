@@ -236,8 +236,15 @@ for(const lang of ['en','uk']){
   assert.match(html,/id="admin-training"[\s\S]*id="training-summary"/);
   assert.match(html,/id="admin-people"[\s\S]*id="care-scans"[\s\S]*id="admin-overview"/);
   assert.match(html,/id="admin-settings"[\s\S]*id="photo-counts"[\s\S]*id="care-ready"/);
-  // New photos menu badge starts hidden in HTML.
-  assert.match(html,/data-area="new"[\s\S]*id="nav-new-count"[^>]*hidden/);
+  // Overview menu badge starts hidden in HTML (New photos merged into Overview).
+  assert.match(html,/data-area="overview"[\s\S]*id="nav-new-count"[^>]*hidden/);
+  assert.doesNotMatch(html,/data-area="new"/);
+  // "Open album" appears once inside #admin-overview (not duplicated in #care-calm).
+  const openMatches=overviewChunk.match(/class="ov-open"/g)||[];
+  assert.equal(openMatches.length,1);
+  // #admin-held has a visible way back to Overview.
+  const heldChunk=html.slice(html.indexOf('id="admin-held"'),html.indexOf('id="admin-series"'));
+  assert.match(heldChunk,/href="#admin-overview"/);
   const nodes=new Map(),sent=[];
   const makeNode=k=>({textContent:'',innerHTML:'',value:'',href:'',hidden:true,open:false,disabled:false,dataset:{},children:[],
    classList:{add(){},remove(){},toggle(){}},replaceChildren(){this.children=[];this.innerHTML=''},append(x){this.children.push(x)},
@@ -253,7 +260,13 @@ for(const lang of ['en','uk']){
   for(const f of ['locale-data.js','locale.js',uk?'admin-overview.uk.js':'admin-overview.js','admin-setup'+(uk?'.uk.js':'.js'),'admin-welcome'+(uk?'.uk.js':'.js'),'admin-videos'+(uk?'.uk.js':'.js'),'admin'+(uk?'.uk.js':'.js')])
    vm.runInContext(fs.readFileSync('dist/'+f,'utf8'),ctx);
   await new Promise(r=>setImmediate(r));
-  ctx.OwnAdds={news(){}};ctx.AdminCounts={total:l=>`${l.totalPhotos} photos`,videos:()=>0};
+  ctx.AlbumSettings={members:[
+   {id:'anna',name:{en:'Anna',uk:'Анна'},group:'family'},
+   {id:'ben',name:{en:'Ben',uk:'Бен'},group:'family'},
+   {id:'gran',name:{en:'Gran',uk:'Бабуся'},group:'relatives'},
+   {id:'rex',name:{en:'Rex',uk:'Рекс'},kind:'pet',group:'pets'},
+  ]};
+  ctx.OwnAdds={news(){}};ctx.AdminCounts={total:l=>`${l.totalPhotos} photos`,videos:()=>2,words:(p,v)=>[p?`${p} photos`:'',v?`${v} videos`:''].filter(Boolean).join(', ')};
   ctx.drawTrainingSummary=()=>{};
   const toolMap=vm.runInContext('tools',ctx);
   for(const k of ['people','members','backup','held','review','series','covers','discover','homes'])toolMap.set(k,node(k));
@@ -270,10 +283,15 @@ for(const lang of ['en','uk']){
   let releaseInbox;
   const inboxGate=new Promise(r=>{releaseInbox=r});
   const responses={
-   '/api/library':{totalPhotos:120,totalEvents:10},
+   '/api/library':{totalPhotos:120,totalEvents:10,totalTrips:3,years:[{year:'2026',photos:70,events:6,trips:2},{year:'2021',photos:50,events:4,trips:1}]},
    '/api/admin/unreadable':{items:[{id:'p1',kind:'photo',name:'IMG_1.HEIC',day:'2026-07-14',reason:'Could not read this file',advice:'Export this picture as JPEG in Photos and upload again, or press Done if you do not need it.'}],total:1},
    '/api/admin/backup':{folder:'/mnt/bk',running:false,sameDisk:true,last:{ok:true,at:new Date().toISOString()}},
    '/api/admin/ready?point=secure':{points:[{id:'secure',state:'done'}]},
+   '/api/admin/imports?limit=3':{imports:[
+    {batch:'b1',created:'2026-07-14T10:00:00Z',sender:{id:'anna',name:{en:'Anna',uk:'Анна'}},photos:12},
+    {batch:'b2',created:'2026-07-10T09:00:00Z',sender:null,photos:0,videos:2},
+    {batch:'b3',created:'2026-07-01T08:00:00Z',sender:{removed:true},photos:5,videos:1},
+   ],total:5,hasMore:true,nextOffset:3},
    '/api/admin/training':{modules:[],jobs:{ready:120,waiting:0,background:0,failed:0,fileErrors:1}},
   };
   ctx.fetch=async(url,opts)=>{
@@ -288,8 +306,22 @@ for(const lang of ['en','uk']){
   };
   const run=vm.runInContext('activeTool="overview";navigation++;overview(navigation);',ctx);
   await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
-  // Library already filled totals BEFORE inbox even resolved!
+  // Library already filled totals and album numbers BEFORE inbox even resolved!
   assert.match(node('#care-totals').textContent,/120/);
+  assert.equal(node('#care-numbers').hidden,false);
+  assert.match(node('#ov-stats').innerHTML,/118/);
+  assert.match(node('#ov-stats').innerHTML,/kind=trip/);
+  assert.match(node('#ov-stats').innerHTML,/2021–2026/);
+  // People by group: family (2), relatives (1), pets (1) shown; empty friends group omitted.
+  assert.equal(node('#ov-people').hidden,false);
+  assert.match(node('#ov-people').innerHTML,uk?/Родина/:/Family/);
+  assert.match(node('#ov-people').innerHTML,uk?/Родичі/:/Relatives/);
+  assert.match(node('#ov-people').innerHTML,uk?/Тварини/:/Pets/);
+  assert.doesNotMatch(node('#ov-people').innerHTML,uk?/Друзі/:/Friends/);
+  // Last 3 imports rendered with known name and "Not named" fallback.
+  assert.equal(node('#care-imports').hidden,false);
+  assert.match(node('#ov-imports-list').innerHTML,uk?/Анна/:/Anna/);
+  assert.match(node('#ov-imports-list').innerHTML,uk?/Не вказано/:/Not named/);
   assert.equal(node('#care-unreadable').hidden,false);
   assert.match(node('#unreadable-list').innerHTML,/IMG_1\.HEIC/);
   // Date is localized (not raw YYYY-MM-DD).
@@ -329,11 +361,11 @@ for(const lang of ['en','uk']){
   assert.ok(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,stalled:true,startedAt:new Date().toISOString()}));
   assert.ok(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,last:{ok:true,at:'2020-01-01T00:00:00Z'}}));
   assert.equal(ov.backupProblem({folder:'/b',running:false,sameDisk:true,otherCopy:true,last:{ok:true,at:new Date().toISOString()}}),null);
-  // Point 3: New photos menu badge shows waiting count (>0) and hides when 0 or cleared.
+  // Overview menu badge shows waiting imports count (>0) and hides when 0 or cleared.
   ov.setNewBadge({held:{copy:2,frame:1,unsure:4,video:1},review:3});
   assert.equal(node('#nav-new-count').hidden,false);
-  assert.equal(node('#nav-new-count').textContent,'11');
-  ov.setNewBadge({held:{copy:0,frame:0,unsure:0,video:0},review:0});
+  assert.equal(node('#nav-new-count').textContent,'8');
+  ov.setNewBadge({held:{copy:0,frame:0,unsure:0,video:0},review:3});
   assert.equal(node('#nav-new-count').hidden,true);
   assert.equal(node('#nav-new-count').textContent,'');
   // Point 1: #album-processing hides when state==='complete' with no running stages/failures (even if waitingReview/fileErrors > 0).
@@ -352,6 +384,10 @@ for(const lang of ['en','uk']){
   assert.equal(node('#care-unreadable').hidden,true);
   assert.equal(node('#care-notices').hidden,true);
   assert.equal(node('#care-calm').hidden,false);
+  // Healthy backup shows the quiet last-backup line linking to #admin-backup.
+  assert.equal(node('#care-backup-line').hidden,false);
+  assert.match(node('#care-backup-line').innerHTML,/href="#admin-backup"/);
+  assert.match(node('#care-backup-line').innerHTML,uk?/Остання резервна копія:/:/Last backup:/);
   assert.equal(node('#backup-other-copy').hidden,false);
   // Failed or running work stands in its own box, so nothing says "up to date" beside it.
   ctx.renderProcessing({state:'complete',stages:[],failures:[{module:'faces',photo:'p1',error:'boom'}]});
@@ -364,7 +400,8 @@ for(const lang of ['en','uk']){
    if(url==='/api/admin/inbox'||url==='/api/admin/backup')return {ok:false,status:500,json:async()=>({error:'boom'})};
    if(url==='/api/admin/unreadable')return {ok:true,status:200,json:async()=>({items:[],total:0})};
    if(url==='/api/admin/ready?point=secure')return {ok:true,status:200,json:async()=>({points:[{id:'secure',state:'done'}]})};
-   if(url==='/api/library')return {ok:true,status:200,json:async()=>({totalPhotos:120,totalEvents:10})};
+   if(url==='/api/library')return {ok:true,status:200,json:async()=>({totalPhotos:120,totalEvents:10,totalTrips:2,years:[{year:'2026',photos:120,events:10,trips:2}]})};
+   if(url==='/api/admin/imports?limit=3')return {ok:true,status:200,json:async()=>({imports:[]})};
    return {ok:true,status:200,json:async()=>({})};
   };
   await vm.runInContext('navigation++;overview(navigation);',ctx);
@@ -380,12 +417,14 @@ for(const lang of ['en','uk']){
    if(url==='/api/admin/inbox')return {ok:true,status:200,json:async()=>({review:0,held:{copy:0,frame:0,unsure:0},total:0})};
    if(url==='/api/admin/unreadable')return {ok:true,status:200,json:async()=>({items:[],total:0})};
    if(url==='/api/admin/ready?point=secure')return {ok:true,status:200,json:async()=>({points:[{id:'secure',state:'done'}]})};
-   if(url==='/api/library')return {ok:true,status:200,json:async()=>({totalPhotos:120,totalEvents:10})};
+   if(url==='/api/library')return {ok:true,status:200,json:async()=>({totalPhotos:120,totalEvents:10,totalTrips:2,years:[{year:'2026',photos:120,events:10,trips:2}]})};
+   if(url==='/api/admin/imports?limit=3')return {ok:true,status:200,json:async()=>({imports:[]})};
    return {ok:true,status:200,json:async()=>({})};
   };
   await vm.runInContext('navigation++;overview(navigation);',ctx);
   assert.equal(node('#care-calm').hidden,true);
   assert.equal(node('#care-notices').hidden,false);
+  assert.equal(node('#care-backup-line').hidden,true);
   assert.match(node('#care-notices').innerHTML,uk?/Резервної копії ще немає/:/There is no backup yet/);
   assert.match(node('#care-notices').innerHTML,uk?/Вибрати теку/:/Choose a folder/);
   assert.match(node('#care-notices').innerHTML,/data-backup-other-copy/);
@@ -450,15 +489,18 @@ for(const lang of ['en','uk']){
   assert.equal(sectionEl.dirty,false);
   assert.match(listNode.innerHTML,/Maya/);
  });
- test(lang+' C2 eight-entry menu keeps every old address working and moves Is everything ready? into Settings',()=>{
+ test(lang+' C2 seven-entry menu merges New photos into Overview, moves Privacy check and Documents to Recognition, and keeps every old address working',()=>{
   const html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');
-  // Exact 8-entry menu order.
+  // Exact 7-entry menu order ("New photos" removed).
   assert.deepEqual(Array.from(html.matchAll(/data-area="(\w+)"/g),m=>m[1]),
-   ['overview','new','family','recognition','events','photos','shows','settings']);
+   ['overview','family','recognition','events','photos','shows','settings']);
   const areaLabels=Array.from(html.matchAll(/data-area="\w+"[^>]*>[\s\S]*?<span>([^<]+)<\/span>/g),m=>m[1]);
   assert.deepEqual(areaLabels,uk
-   ?['Огляд','Нові фото','Родина','Розпізнавання','Події та поїздки','Інструменти для фото','Добірки','Налаштування']
-   :['Overview','New photos','Family','Recognition','Events & trips','Photo tools','Highlights','Settings']);
+   ?['Огляд','Родина','Розпізнавання','Події та поїздки','Інструменти для фото','Добірки','Налаштування']
+   :['Overview','Family','Recognition','Events & trips','Photo tools','Highlights','Settings']);
+  // Sort imports lives under overview; Privacy check and Documents live under recognition after Training.
+  assert.match(html,/data-topics="overview"[\s\S]*?data-tool="held"[\s\S]*?<\/nav>/);
+  assert.match(html,/data-topics="recognition"[\s\S]*?data-tool="training"[\s\S]*?data-tool="review"[\s\S]*?data-tool="documents"[\s\S]*?<\/nav>/);
   // "Is everything ready?" lives in Settings (#admin-settings), not Overview.
   assert.match(html,/id="admin-settings"[\s\S]*id="care-ready"/);
   assert.doesNotMatch(html,/id="admin-overview"[\s\S]*id="care-ready"[\s\S]*id="admin-training"/);

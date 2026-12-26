@@ -1,4 +1,4 @@
-/* Progressive Overview: decisions, unreadable files, and conditional backup/HTTPS notices. */
+/* Progressive Overview: decisions, unreadable files, notices, album numbers, last imports, and quiet backup line. */
 .ov-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .ov-open{display:inline-flex;align-items:center;justify-content:center;padding:10px 18px;min-height:44px;border-radius:12px;background:var(--green);color:var(--ink-on-dark);font-size:14px;font-weight:600;white-space:nowrap}
 .ov-open:hover{background:var(--green-hover)}
@@ -15,6 +15,8 @@
 .ov-btn.primary-sm:hover{background:var(--green-hover)}
 .err-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
 .err-head h3{font:normal clamp(1.25rem,2vw,1.5rem)/1.2 var(--serif);letter-spacing:-.025em;margin:0;display:flex;align-items:center;gap:8px}
+.err-head a.text-button{color:var(--green);font-size:13.5px;font-weight:600;text-decoration:none;padding:6px 4px;min-height:36px;display:inline-flex;align-items:center}
+.err-head a.text-button:hover{color:var(--green-hover);text-decoration:underline;text-underline-offset:3px}
 .mock-badge{display:inline-flex;align-items:center;justify-content:center;background:var(--warn-attention-bg);color:var(--warn-attention-ink);font-family:inherit;font-size:12px;font-weight:650;padding:2px 8px;border-radius:999px;line-height:1.4}
 .err-meta{font-size:12.5px;color:var(--muted);margin-left:6px;font-weight:400}
 .err-reason{font-size:13px;color:var(--warn-attention-ink);margin-top:2px}
@@ -26,8 +28,24 @@
 .ov-alert.ov-failed p{color:var(--muted)}
 .ov-alert p{margin:0;font-size:14px;line-height:1.5;color:var(--ink)}
 .ov-alert-btns{display:flex;flex-wrap:wrap;gap:10px}
-.ov-calm{margin-top:22px;padding:22px 24px;border-radius:16px;border:1px solid var(--line);background:var(--surface-warm);display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.ov-calm{margin-top:22px;padding:18px 22px;border-radius:16px;border:1px solid var(--line);background:var(--surface-warm);display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .ov-calm p{margin:0;font-size:16px;color:var(--ink)}
+.ov-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+.ov-stat{display:flex;flex-direction:column;gap:2px;padding:13px 15px;min-height:44px;border-radius:14px;border:1px solid var(--line);background:var(--surface-warm);text-decoration:none;color:var(--ink)}
+.ov-stat:hover{background:var(--surface-hover-pale);border-color:var(--line-add)}
+.ov-stat strong{font:normal clamp(1.25rem,2vw,1.5rem)/1.15 var(--serif);font-variant-numeric:tabular-nums;color:var(--ink)}
+.ov-stat span{font-size:13px;color:var(--muted)}
+.ov-people{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.ov-pill{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;min-height:40px;border-radius:999px;border:1px solid var(--line);background:var(--surface);text-decoration:none;color:var(--ink);font-size:13.5px}
+.ov-pill:hover{background:var(--surface-hover-pale);border-color:var(--line-add)}
+.ov-pill span{color:var(--muted)}
+.ov-pill strong{font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink)}
+.ov-import-row{padding:12px 18px}
+.ov-import-row .ov-row-text strong{font-size:14px;font-weight:500}
+.ov-import-count{flex-shrink:0;font-size:13.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ov-backup-line{margin:18px 0 6px;font-size:13.5px;color:var(--muted);line-height:1.45}
+.ov-backup-line a{color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+.ov-backup-line a:hover{color:var(--green)}
 .nav-badge{margin-left:auto;display:inline-flex;align-items:center;justify-content:center;min-width:22px;padding:1px 7px;border-radius:999px;background:var(--warn-attention-bg);color:var(--warn-attention-ink);font-size:12px;font-weight:650;line-height:1.45;font-variant-numeric:tabular-nums}
 .nav-badge[hidden]{display:none}
 .ov-other-copy{margin-top:14px;padding:12px 16px;border-radius:10px;background:var(--surface);border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -35,5 +53,8 @@
 @media(max-width:620px){
  .ov-row{flex-direction:column;align-items:flex-start;gap:10px}
  .ov-row .ov-btn{width:100%}
+ .ov-import-row{gap:4px}
+ .ov-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ov-stat:last-child:nth-child(odd){grid-column:1/-1}
  .ov-calm{flex-direction:column;align-items:flex-start}
 }

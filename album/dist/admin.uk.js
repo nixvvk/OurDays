@@ -4330,7 +4330,8 @@ function drawOverview(library,inbox,groups,copy){
   const row=document.createElement('a');
   row.className='care-task';
   row.href=careLink(task.key);
-  const icon=task.key==='upload'?$('#care-upload-icon').content.firstElementChild:tools.get(task.key).querySelector('svg');
+  const sec=tools.get(task.key);
+  const icon=task.key==='upload'?$('#care-upload-icon').content.firstElementChild:(sec?.querySelector('svg')||$(`#care-tools a[data-area="${sec?.closest?.('[data-topics]')?.dataset.topics}"] svg`));
   const done=task.done||(task.amount===0&&task.label!=='Перевірити ще раз');
   let label=task.label;
   if(task.amount>0)label=task.key==='series'?'Групи · '+n(task.amount):task.key==='held'?'Очікування · '+n(task.amount):photoWord(task.amount).replace(String(task.amount),n(task.amount));
@@ -4340,7 +4341,7 @@ function drawOverview(library,inbox,groups,copy){
   row.classList.toggle('done',!!done);
   row.classList.toggle('attention',!!urgent);
   row.innerHTML='<span class="care-symbol"></span><span class="care-description"><strong></strong><small></small></span><span class="care-count"></span><span class="care-chevron" aria-hidden="true"></span>';
-  row.firstElementChild.append(icon.cloneNode(true));
+  if(icon)row.firstElementChild.append(icon.cloneNode(true));
   row.querySelector('strong').textContent=task.title;
   row.querySelector('small').textContent=task.description;
   row.querySelector('.care-count').textContent=label||'Відкрити';
