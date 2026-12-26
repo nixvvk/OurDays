@@ -171,7 +171,7 @@ Commands that clean up Docker, such as `docker volume prune -a` or "Clean / Purg
 |---|---|
 | "manifest unknown", "denied" or "unauthorized" for `ghcr.io/nixvvk/ourdays` | The ready image of this version is not published yet, or the version in `compose.yaml` has a typing mistake. See the note in [step 1](#1-start-the-album). |
 | "bind source path does not exist" | The backup folder is missing. Make it (`mkdir backup`), or correct `OURDAYS_BACKUP` in `.env`. |
-| The page says "still preparing" for more than half an hour | `docker compose logs album` shows why. After a failed download the album tries again by itself. |
+| The page says "still preparing" for more than half an hour | `docker compose logs album` shows why. After a failed download the album tries again by itself. When you [ask us](talk-to-us.md), copy only the lines that the log offers for it. |
 | "port is already allocated" or "address already in use" | Another program uses 8770 or 8780. Write `OURDAYS_PORT=8771` (for the album) or `OURDAYS_APPS_PORT=8790` (for connected import apps) into `.env` and start again. |
 | "Docker does not open the port for the apps" | Your `compose.yaml` is missing the two `OURDAYS_APPS_PORT` lines (under `environment:` and under `ports:`, see [update your own build](#update-your-own-build)). Fetch the current `compose.yaml` (or add both lines) and run `docker compose up -d`. |
 | `http://localhost:8770` does not open any more | After [step 2](#2-open-it-on-the-other-devices) the album answers only at its home address. Use that one on this computer too. |

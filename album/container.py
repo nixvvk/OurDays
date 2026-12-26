@@ -36,10 +36,12 @@ from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.append(str(HERE.parent / "scripts"))      # in the image it holds tell_us.py and a list of packages
 import home_album
 import local_album
 import readers
 import setup_readers
+import tell_us
 
 ALBUM = Path("/data/album")
 READERS = Path("/data/readers")
@@ -282,6 +284,7 @@ def demo(args):
                          "відкриває ваш альбом. Запустіть його без томів.")
     print("The demo draws its pictures first. This takes a moment. / Демо спершу малює свої фото. Це триває недовго.", flush=True)
     local_album.main([], bind="0.0.0.0")
+    print(tell_us.AFTER_DEMO, flush=True)
     return 0
 
 
@@ -316,4 +319,4 @@ if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
     except (OSError, ValueError, http.client.HTTPException, subprocess.SubprocessError) as error:
-        sys.exit(f"The start stopped ({error}). / Запуск зупинено.")
+        sys.exit(f"The start stopped ({error}). / Запуск зупинено.\n{tell_us.after_failure(error, ['start'], docker=True)}")

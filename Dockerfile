@@ -11,6 +11,7 @@ RUN pip install --no-cache-dir --disable-pip-version-check --root-user-action=ig
     -r /opt/ourdays/scripts/home_service/requirements.lock
 
 COPY LICENSE THIRD-PARTY-NOTICES.md /opt/ourdays/
+COPY scripts/tell_us.py /opt/ourdays/scripts/tell_us.py
 COPY album /opt/ourdays/album
 
 # The system is read-only while the album runs. The record of the installed readers is therefore a link into their volume.

@@ -44,15 +44,15 @@ def code(error):
     return f'{name} {errno.errorcode[error.errno]}' if getattr(error, 'errno', None) in errno.errorcode else name
 
 
-def report(error, words):
+def report(error, words, docker=False):
     action = words[0] if words and words[0] in ACTIONS else 'command'
     system = {'linux': 'Linux', 'darwin': 'macOS', 'win32': 'Windows'}.get(sys.platform, 'other')
     machine = {'x86_64': 'Intel or AMD', 'amd64': 'Intel or AMD', 'arm64': 'ARM', 'aarch64': 'ARM'}.get(platform.machine().lower(), 'other processor')
-    return [f'Our Days {version()}', f'System: {system}, {machine}', 'Python: ' + '.'.join(map(str, sys.version_info[:3])),
+    return [f'Our Days {version()}', f'System: {system}, {machine}' + (', Docker' if docker else ''), 'Python: ' + '.'.join(map(str, sys.version_info[:3])),
             f'Error: {action}, {place(error)}, {code(error)}']
 
 
-def after_failure(error, words):
+def after_failure(error, words, docker=False):
     return '\n'.join(['', 'To ask about it, copy only these lines. They hold no names, folders or addresses.',
                       'Щоб запитати про це, скопіюйте лише ці рядки. У них немає імен, папок чи адрес.',
-                      *('  ' + line for line in report(error, words)), TALK])
+                      *('  ' + line for line in report(error, words, docker)), TALK])
