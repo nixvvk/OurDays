@@ -1,0 +1,1 @@
+{"grouping":{"awayKm":60.0,"bridgeKm":300.0,"weeklyHomeGroups":true},"homes":[{"from":null,"id":"bristol","lat":51.45,"lon":-2.59,"name":"Bristol","place":"Bristol and surroundings, United Kingdom","until":"2019-06-30"},{"from":"2019-09-01","id":"porto","lat":41.15,"lon":-8.61,"name":"Porto","place":"Porto and surroundings, Portugal","until":null}],"undo":null}

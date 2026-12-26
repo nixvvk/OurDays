@@ -1,0 +1,32 @@
+/* Videos on the admin page: the cards in "Videos to check" and "Faces in videos", and the groups in small pictures. */
+.admin-page .admin-grid.held-video-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}
+.held-video video,.held-video [data-video-picture]{width:100%;max-height:320px;object-fit:contain;display:block;background:var(--surface-media)}
+.held-video [data-video-picture][hidden]{display:none}
+.admin-photo.held-video [data-video-picture]{aspect-ratio:auto;cursor:auto}
+.held-video [data-video-date]{display:block;width:100%;min-height:44px;margin-top:4px;font-size:16px}
+.admin-page .held-video .video-face{width:144px;height:144px;aspect-ratio:auto;object-fit:contain;border-radius:8px;background:var(--surface-media)}
+.held-moments{margin:0;padding:0;list-style:none}
+.held-video-check{display:flex;gap:8px;align-items:flex-start}
+.held-video-people,.held-video-people>[role=group]{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.held-video-people>*,.held-video-people small{flex-basis:100%}
+.held-video-people small a{display:inline-block;padding:8px 0;font-size:14px}
+.held-video-people .held-video-name{flex:0 0 auto;min-height:40px;padding:8px 14px;border:1px solid var(--line-advance);border-radius:20px;background:var(--surface);color:var(--ink);font-size:14px;overflow-wrap:anywhere}
+.held-video-people .held-video-name[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--ink-on-dark)}
+.held-video-people .held-video-name:disabled{opacity:.75;cursor:default}
+.held-video-edit{display:grid;gap:8px}
+#people-work .held-video-edit .held-video-name:disabled{opacity:.75}
+.admin-page .held-video-edit [data-video-save]:disabled{opacity:.5;cursor:default}
+.result-photos article:has(.held-video-edit){grid-column:1/-1;max-width:480px}
+.held-small-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin:12px 0}
+.held-small{min-width:0;display:grid;align-content:start;gap:2px;padding:6px;border:2px solid var(--line);border-radius:12px;background:var(--surface)}
+.held-small.picked{border-color:var(--green-select);background:var(--tint-picked)}
+.held-small label{position:relative;display:block;cursor:pointer}
+.held-small input{position:absolute;top:6px;left:6px;width:24px;height:24px;margin:0}
+.held-small img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--surface-media)}
+.held-small .text-button{min-height:40px;text-align:left;padding:6px 2px}
+.held-small.playing{grid-column:1/-1}
+.held-small.playing label{width:140px}
+.held-small video{width:100%;max-height:60vh;background:var(--surface-media)}
+.held-group-tools{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 0;background:var(--paper)}
+.held-group-tools .admin-delete{width:auto;min-height:44px;padding:10px 16px}
+.held-pairs{padding:12px 18px;border:1px solid var(--line-advance);border-radius:12px;background:transparent;color:var(--ink);white-space:normal}

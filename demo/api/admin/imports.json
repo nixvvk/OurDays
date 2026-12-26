@@ -1,0 +1,1 @@
+{"hasMore":false,"imports":[{"batch":"demo-batch-1","created":"2026-12-24T16:20:00Z","photos":5,"sender":{"id":"mum","name":{"en":"Mum","uk":"Мама"}},"undo":null,"videos":1},{"batch":"demo-batch-2","created":"2026-11-18T11:05:00Z","photos":2,"sender":{"id":"dad","name":{"en":"Dad","uk":"Тато"}},"undo":null}],"nextOffset":2,"total":2}
