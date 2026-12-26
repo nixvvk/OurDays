@@ -32,10 +32,6 @@ Open the address it prints, and add `/tv.html` for the TV view. `Ctrl+C` stops t
 - **Made for the sofa:** `/tv.html` works with a TV remote, and there is a [launcher for Samsung TVs](tv/README.md) and a [guide for other TVs](docs/guides/build-a-tv-app.md). The album has Light, Dark and Christmas themes.
 - **Looks after the photos and videos:** Copies for printing and watching carry no location or camera data, and every daily backup (photos, finished videos and database) is checked by `restore_check.py`.
 
-<img src="docs/album.png" width="720" alt="Our Days web album: 2026 timeline for an invented family, AI-generated photos">
-
-<img src="docs/admin-overview.png" width="720" alt="Our Days admin overview for an invented family, AI-generated photos">
-
 ---
 
 ## Quick Start
@@ -58,6 +54,11 @@ Want a foreground terminal run instead (or full requirements)? See [`album/SETUP
 The demo opens a temporary album with drawn pictures on `127.0.0.1`. It uses no real photos and goes online only to install `Pillow` and `pillow-heif` into a temporary environment. On Windows, use `py` instead of `python3`.
 
 You need no sign-in to look around. Switch between English and Ukrainian, try `/tv.html` with the arrow keys, or open `/admin.html` with the temporary sign-in from the terminal. `--check` tests the main pages and stops.
+
+<p>
+  <img src="docs/album.jpg" width="48%" alt="Our Days web album: 2026 timeline for an invented family, AI-generated photos">
+  <img src="docs/admin-overview.png" width="48%" alt="Our Days admin overview for an invented family, AI-generated photos">
+</p>
 
 ![The Mac app's People step with made-up people and private exclusions](docs/demo.png)
 
