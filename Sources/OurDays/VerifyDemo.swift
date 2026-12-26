@@ -131,6 +131,9 @@ private func renderSearch() {
     draw("04-busy", .waiting, part)
     draw("05-nobody", .finished, .init(all: 1840, done: 1840))
     draw("07-opened", .finished, whole) { ($0.unsure, $0.open, $0.chosen) = (perhaps, true, [perhaps[1], perhaps[4]]) }
+    var large = FamilySearch(state: .finished, progress: whole)
+    (large.unsure, large.chosen) = (perhaps, [perhaps[1]])
+    render(FamilyPhoto(search: .constant(large), id: perhaps[1]) { LocalPhoto(id: $0) }, NSSize(width: 880, height: 640), "search-15-large")
     draw("08-icloud", .finished, .init(all: 1840, done: 1817, family: 122, notHere: 23))
     draw("09-limit", .tomorrow(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 14, minute: 20))!),
          .init(all: 12_640, done: 10_000, family: 731)) { $0.whole = true }

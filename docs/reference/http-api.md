@@ -492,7 +492,7 @@ After an import, up to 4,096 bytes: `{albumId, generation, source, library, star
 
 ### GET /api/import/look
 
-Only with the key of a connected computer. `{members, left}`: the people the album can find on photos without names, and how many copies this computer may still ask about today. Used by the Mac import app for Apple Photos. The [contract](../plans/preview-6-people-contract.md), section 10, has the fields and rules.
+Only with the key of a connected computer. `{members, left, rule}`: the people the album can find on photos without names, how many copies this computer may still ask about today, and a number that changes with the meaning of `unsure`. Used by the Mac import app for Apple Photos. The [contract](../plans/preview-6-people-contract.md), section 10, has the fields and rules.
 
 ### POST /api/import/look
 

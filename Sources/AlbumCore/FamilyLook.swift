@@ -61,12 +61,12 @@ enum LookReply: Equatable {
 extension AlbumClient {
     static let lookCopies = 8
 
-    /// Whom the album can find on photos, and about how many copies this computer may still ask today.
-    func findable() async throws -> (members: Set<String>, left: Int) {
-        struct Answer: Decodable { let members: [String]; let left: Int }
-        guard member != nil else { return ([], 0) }
+    /// Whom the album can find on photos, about how many copies this computer may still ask today, and by which rule it is unsure.
+    func findable() async throws -> (members: Set<String>, left: Int, rule: Int?) {
+        struct Answer: Decodable { let members: [String]; let left: Int; let rule: Int? }
+        guard member != nil else { return ([], 0, nil) }
         let answer = try decode(Answer.self, await request("import/look"))
-        return (Set(answer.members), answer.left)
+        return (Set(answer.members), answer.left, answer.rule)
     }
 
     func look(at copies: [LookCopy], for people: LookFor, generation: Int, zone: TimeZone = .current) async throws -> LookReply {
@@ -185,11 +185,11 @@ public struct FamilyLook: Sendable {
     public func pass(_ shots: [Shot]) async throws -> Result {
         var progress = Progress(), end = End.finished
         progress.all = shots.count
-        var (known, left) = try await client.findable()
+        var (known, left, rule) = try await client.findable()
         guard let albumId = client.albumId, !known.isDisjoint(with: people.members) else {
             return Result(end: .learning, family: [], unsure: [], unanswered: Set(shots.map(\.id)), progress: progress, error: nil)
         }
-        let scope = LookScope(album: albumId, people: people, known: known)
+        let scope = LookScope(album: albumId, people: people, known: known, rule: rule)
         var answers = try list.load(), open = [Shot](), again = [Shot]()
         func count(_ answer: LookAnswer) {
             progress.done += 1

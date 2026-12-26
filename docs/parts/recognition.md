@@ -131,10 +131,11 @@ An import app with a key can ask whether a photo without names shows the family,
 | Answer | When |
 |---|---|
 | `family` | A sure name for enough people that this import is for: the fixed limits (0.68, and 0.10 before everybody else), a clear face, three occasions that agree, and for a child examples from about the same age. |
-| `unsure` | A face close to somebody this import is for (0.40), a child of another age, the largest face too small or blurred to compare, one person where two are needed, or perhaps somebody to keep out. |
+| `unsure` | A face close to somebody this import is for (0.40), a child of another age, one person where two are needed, or perhaps somebody to keep out. |
 | `no` | No face, only faces far from everybody, or somebody to keep out. For that the similarity is enough, whatever the age or the quality. |
 | `refused` | No JPEG, a broken one, more than 1600 pixels on the long side or more than 2 MB. The size is read from the header before the picture is opened. |
 
+- **A face that is too small or blurred** for a sure name counts only when it is close to somebody. On a public set of faces, shrunken and blurred faces of the "family" were still close in 96 to 100 of 100 pictures, and none of 480 strangers was. Until 26 December such a face alone was enough for `unsure`, so slides and passers-by came up as "Perhaps your family". Not measured: children, and faces turned away.
 - **Who can be found:** somebody with names from at least 10 occasions. The number is a starting value. The exam on library names does not count here, because `family` gives no name: the photo is only sent, and every check follows.
 - **Dates:** when the date is a guess or missing, all ages of a child count, because a person confirms the date later. They also count for somebody without a birthday. The automatic names are stricter there.
 - **When:** `hosting/import_look.py` uses the shared model slot. New photos go first, also when a question is running already. It remembers which photos hold the examples until something changes, because looking for them in 20,000 photos took a tenth of the time of a question. It keeps no face prints.

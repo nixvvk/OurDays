@@ -1,4 +1,5 @@
 import AlbumCore
+import Photos
 import SwiftUI
 
 /// What the preview says about photos without names when this computer is connected with a code. Only values, no work.
@@ -22,6 +23,16 @@ struct FamilySearch: Equatable {
     var replaces = false
     var progress = FamilyLook.Progress()
     var unsure = [String](), chosen = Set<String>(), open = false
+    /// The one that is shown large.
+    var large: String?
+
+    mutating func choose(_ id: String) { if chosen.remove(id) == nil { chosen.insert(id) } }
+
+    /// The photo before (-1) or after (1) this one. More can arrive while somebody looks.
+    func beside(_ id: String, _ step: Int) -> String? {
+        guard let at = unsure.firstIndex(of: id), unsure.indices.contains(at + step) else { return nil }
+        return unsure[at + step]
+    }
 
     var isOn: Bool { ![.checking, .off, .learning].contains(state) }
     var isRunning: Bool { state == .looking || state == .waiting }
@@ -79,12 +90,14 @@ struct FamilySearch: Equatable {
     }
 }
 
+private let familyTile: CGFloat = 150
+
 /// The box "Also find my family in photos without names" and everything that belongs to it.
 struct FamilySearchNote<Picture: View>: View {
     @Binding var search: FamilySearch
     let turn: (Bool) -> Void, look: (_ inWholeLibrary: Bool) -> Void
-    /// A small picture of a photo on this Mac.
-    @ViewBuilder let picture: (String) -> Picture
+    /// A picture of a photo on this Mac: a tile, or as large as there is room.
+    @ViewBuilder let picture: (_ id: String, _ large: Bool) -> Picture
 
     private func quiet(_ text: String) -> some View {
         Text(text).foregroundStyle(wizardMuted).fixedSize(horizontal: false, vertical: true)
@@ -136,26 +149,104 @@ struct FamilySearchNote<Picture: View>: View {
             Button(search.open ? previewText("Close", "Згорнути") : previewText("Look at them", "Переглянути")) { search.open.toggle() }
         }
         if search.open {
-            quiet(previewText("Click the photos that belong in the album. They wait there in Sort imports. All others stay on this Mac.",
-                              "Натисніть фото, які мають бути в альбомі. Там вони чекатимуть у розділі «Розібрати імпорт». Решта залишиться на цьому Mac."))
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), alignment: .leading)], alignment: .leading, spacing: 8) {
+            quiet(previewText("The album saw a face like one in your family, but it is not sure. Click a photo to see it large, and tick those that belong in the album. They wait there in Sort imports. All others stay on this Mac.",
+                              "Альбом побачив обличчя, схоже на когось із вашої родини, але не впевнений. Натисніть фото, щоб побачити його великим, і позначте ті, які мають бути в альбомі. Там вони чекатимуть у розділі «Розібрати імпорт». Решта залишиться на цьому Mac."))
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: familyTile), alignment: .leading)], alignment: .leading, spacing: 10) {
                 ForEach(search.unsure, id: \.self) { id in choice(id) }
+            }
+            .sheet(isPresented: Binding(get: { search.large != nil }, set: { if !$0 { search.large = nil } })) {
+                if let id = search.large { FamilyPhoto(search: $search, id: id) { picture($0, true) } }
             }
         }
     }
 
     private func choice(_ id: String) -> some View {
         let chosen = search.chosen.contains(id)
-        return Button { if chosen { search.chosen.remove(id) } else { search.chosen.insert(id) } } label: {
-            picture(id)
-                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(wizardAccent, lineWidth: chosen ? 3 : 0) }
-                .overlay(alignment: .topTrailing) {
-                    if chosen { Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, wizardAccent).font(.title3).padding(4) }
-                }
+        return Button { search.large = id } label: {
+            picture(id, false).overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(wizardAccent, lineWidth: chosen ? 4 : 0) }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(previewText("Photo that perhaps shows your family", "Фото, на якому, можливо, ваша родина"))
-        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .accessibilityLabel(previewText("Photo that perhaps shows your family. See it large", "Фото, на якому, можливо, ваша родина. Показати великим"))
+        .overlay(alignment: .topTrailing) {
+            Button { search.choose(id) } label: {
+                Image(systemName: chosen ? "checkmark.circle.fill" : "circle").symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, wizardAccent).font(.title)
+                    .background(.black.opacity(chosen ? 0 : 0.35), in: Circle()).padding(6).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(FamilyPhoto<EmptyView>.belongs)
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+        }
+    }
+}
+
+/// One of the photos on which the album is not sure, as large as the window allows. The arrow keys go on, the space bar ticks.
+struct FamilyPhoto<Picture: View>: View {
+    @Binding var search: FamilySearch
+    let id: String
+    @ViewBuilder let picture: (String) -> Picture
+
+    static var belongs: String { previewText("Belongs in the album", "Має бути в альбомі") }
+
+    var body: some View {
+        let number = (search.unsure.firstIndex(of: id) ?? 0) + 1
+        VStack(spacing: 14) {
+            HStack {
+                Text(previewText("\(number.formatted()) of \(search.unsure.count.formatted())", "\(number.formatted()) із \(search.unsure.count.formatted())")).monospacedDigit()
+                Text(previewText("Chosen: \(search.chosen.count.formatted())", "Вибрано: \(search.chosen.count.formatted())")).foregroundStyle(wizardMuted)
+                Spacer()
+                Button(previewText("Close", "Згорнути")) { search.large = nil }.keyboardShortcut(.cancelAction)
+            }
+            picture(id).id(id).frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack {
+                go(-1, previewText("Previous", "Попереднє"), .leftArrow)
+                Spacer()
+                Toggle(Self.belongs, isOn: Binding(get: { search.chosen.contains(id) }, set: { _ in search.choose(id) }))
+                    .font(.headline).keyboardShortcut(.space, modifiers: [])
+                Spacer()
+                go(1, previewText("Next", "Наступне"), .rightArrow)
+            }
+        }
+        .padding(20).frame(width: 880, height: 640)
+    }
+
+    private func go(_ step: Int, _ title: String, _ key: KeyEquivalent) -> some View {
+        let next = search.beside(id, step)
+        return Button(title) { if let next { search.large = next } }.disabled(next == nil).keyboardShortcut(key, modifiers: [])
+    }
+}
+
+@MainActor
+private final class LargePicture: ObservableObject {
+    @Published var image: NSImage?
+    @Published var missing = false
+}
+
+/// A photo of this Mac without its edges cut off. Nothing is downloaded.
+struct LocalPhoto: View {
+    let id: String
+    @StateObject private var shown = LargePicture()
+
+    var body: some View {
+        ZStack {
+            if let image = shown.image ?? LocalThumbnail.drawn?(id) { Image(nsImage: image).resizable().scaledToFit() }
+            else if shown.missing { Text(previewText("Photos has no picture of this photo on this Mac now.", "Програма «Фотографії» зараз не має цього фото на цьому Mac.")).foregroundStyle(wizardMuted) }
+            else { ProgressView() }
+        }
+        .onAppear {
+            guard LocalThumbnail.drawn == nil else { return }
+            guard let asset = SourceLibrary.visibleAsset(id) else { shown.missing = true; return }
+            let options = PHImageRequestOptions()
+            options.isNetworkAccessAllowed = false
+            // First the small one at once, then the sharp one.
+            options.deliveryMode = .opportunistic
+            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 1800, height: 1800), contentMode: .aspectFit, options: options) { item, info in
+                let last = (info?[PHImageResultIsDegradedKey] as? Bool) != true
+                DispatchQueue.main.async {
+                    if let item { shown.image = item } else if last, shown.image == nil { shown.missing = true }
+                }
+            }
+        }
     }
 }
 
@@ -189,8 +280,9 @@ struct FamilySearchBox: View {
 
     private var note: some View {
         FamilySearchNote(search: Binding(get: { model.search ?? FamilySearch() }, set: { if model.search != nil { model.search = $0 } }),
-                         turn: model.searchFamily, look: model.searchWhole) { id in
-            LocalThumbnail(id: id, since: nil, takeout: model.source?.takeout, includingArchived: model.policy.includesArchived)
+                         turn: model.searchFamily, look: model.searchWhole) { id, large in
+            if large { LocalPhoto(id: id) }
+            else { LocalThumbnail(id: id, since: nil, takeout: model.source?.takeout, includingArchived: model.policy.includesArchived, side: familyTile) }
         }
     }
 }

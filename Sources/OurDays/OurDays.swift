@@ -813,6 +813,7 @@ struct LocalThumbnail: View {
     let since: Date?
     var takeout: TakeoutLibrary?
     var includingArchived = false
+    var side: CGFloat = 72
     @StateObject private var thumbnail = Thumbnail()
     /// For pictures of the window with invented photos.
     @MainActor static var drawn: ((String) -> NSImage?)?
@@ -822,11 +823,11 @@ struct LocalThumbnail: View {
             if let image = thumbnail.image ?? Self.drawn?(id) { Image(nsImage: image).resizable().scaledToFill() }
             else { Image(systemName: "photo").foregroundStyle(.secondary) }
         }
-        .frame(width: 72, height: 72).clipShape(RoundedRectangle(cornerRadius: 8))
+        .frame(width: side, height: side).clipShape(RoundedRectangle(cornerRadius: 8))
         .onAppear {
             if let takeout {
                 Task {
-                    let picture = await Task.detached { try? takeout.thumbnail(id, size: 160, includingArchived: includingArchived) }.value
+                    let picture = await Task.detached { try? takeout.thumbnail(id, size: Int(side * 2) + 16, includingArchived: includingArchived) }.value
                     if let picture { thumbnail.image = NSImage(cgImage: picture, size: .zero) }
                 }
                 return
@@ -835,7 +836,7 @@ struct LocalThumbnail: View {
             if let since, asset.creationDate.map({ $0 >= since }) != true { return }
             let options = PHImageRequestOptions()
             options.isNetworkAccessAllowed = false
-            let size: CGFloat = region == nil ? 160 : 960
+            let size: CGFloat = region == nil ? side * 2 + 16 : 960
             PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: size, height: size),
                                                   contentMode: region == nil ? .aspectFill : .aspectFit, options: options) { item, _ in
                 guard let item else { return }

@@ -94,7 +94,14 @@ extension WizardChecks {
         try await until("It does not end") { w.search?.state == .finished }
         precondition(w.search?.unsure == ["b", "c"] || w.search?.unsure == ["c", "b"], "\(w.search?.unsure ?? [])")
         precondition(w.search?.sends == 1 && w.search?.progress.notHere == 1 && w.newPhotos.count == 1 && w.newTitle.contains("2") && w.hasTransfer && !w.nothingNew)
-        w.search?.chosen = ["c"]
+        // Seen large, one after the other. A tick there counts at once, and a second one takes it back.
+        let row = w.search!.unsure
+        precondition(w.search?.beside(row[0], 1) == row[1] && w.search?.beside(row[1], -1) == row[0])
+        precondition(w.search?.beside(row[0], -1) == nil && w.search?.beside(row[1], 1) == nil && w.search?.beside("gone", 1) == nil)
+        w.search?.choose("b")
+        w.search?.choose("c")
+        w.search?.choose("b")
+        precondition(w.search?.chosen == ["c"])
         precondition(w.newTitle.contains("3"))
         // Going to Rules and back takes the choice back, and asks about nothing twice.
         let asked = looking.questions

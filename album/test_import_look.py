@@ -64,7 +64,7 @@ class LookTests(test_import_connect.KeyTests):
 
     def test_a_question_and_what_it_leaves_behind(self):
         server, key = self.ready()
-        self.assertEqual(self.call(server, key, ROUTE), (200, {'members': [self.first], 'left': import_look.DAY}))
+        self.assertEqual(self.call(server, key, ROUTE), (200, {'members': [self.first], 'left': import_look.DAY, 'rule': 2}))
         self.look(server, key)                              # the first call writes when the computer was used
         tables = [name for name, in self.rows(server, "SELECT name FROM sqlite_master WHERE type='table'")]
         before = {name: self.rows(server, f'SELECT * FROM "{name}"') for name in tables}

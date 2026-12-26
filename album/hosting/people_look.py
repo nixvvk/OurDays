@@ -19,6 +19,7 @@ else:
 
 WORDS = ('family', 'unsure', 'no', 'refused')
 OCCASIONS = 10                                          # a starting value, the same as in recognition/look.py
+RULE = 2                                                # one more when `unsure` gets another meaning: the apps then ask again
 EXAMPLES = 64                                           # of one person, as in the planner
 BYTES, PICTURES = 2_000_000, 8
 

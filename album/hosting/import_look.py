@@ -83,7 +83,7 @@ class Looks:
 
     def state(self, connection):
         members = sorted(people_look.learned(self.known())) if self.reader() else []
-        return {'members': members, 'left': self.left(connection)}
+        return {'members': members, 'left': self.left(connection), 'rule': people_look.RULE}
 
     def busy(self):
         """New photos go first, and everything that is still to be read from them."""

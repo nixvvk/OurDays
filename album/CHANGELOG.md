@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — “Perhaps your family” shows people who look like it, and shows them large
+
+- **Fewer strangers:** a photo came up there when its largest face was too small or blurred to compare, even if it was like nobody. So slides, screenshots and passers-by were offered. Now only a face that is like somebody in your family counts. On a public set of faces, none of 480 strangers came up, and shrunken or blurred faces of the “family” still did in 96 to 100 of 100 pictures.
+- **Large photos:** the tiles are twice as wide, and a click opens a photo as large as the window allows. The arrow keys go on, and the space bar ticks **Belongs in the album**.
+- The Mac app asks once more about the photos on which the album was not sure before. Update the album first, then the app.
+- **Not checked:** a real photo library, children, and faces turned away.
+
 ## 2026-12-26 — The preview says why the search for the family is missing
 
 - The Mac app left out **Also find my family in photos without names** without a word when the Mac had no code from the album or the album did not answer. Now the preview says which of the two it is and offers the one step that helps: **I have a code from the album**, or **Try again**. While it asks the album, it says so.

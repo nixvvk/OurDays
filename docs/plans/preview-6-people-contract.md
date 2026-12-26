@@ -228,12 +228,13 @@ A photo without a name is not sent today. With this question the app shows the a
 
 ### What the album can do now: `GET /api/import/look`
 
-`{"members": ["anna", "leo"], "left": 9992}`
+`{"members": ["anna", "leo"], "left": 9992, "rule": 2}`
 
 - `members` are the people the album can find: those with names from at least 10 different occasions. It is empty while there is nobody, without a face reader, and after a restore until the Forgets are applied again.
 - The app offers the question only when somebody this import is for is in the list. Otherwise it says: "Later the album can look for your family in photos without names. It needs more photos with names first."
 - The app keeps the list beside its answers. When somebody new is in it, old answers `unsure` and `no` are worth another question.
 - `left` is the number of copies that this computer may still ask about today.
+- `rule` changes when the album is `unsure` for other reasons than before. The app then asks once more about photos with the old answer `unsure`. An album without the field counts as one more rule.
 
 ### Ask: `POST /api/import/look`
 

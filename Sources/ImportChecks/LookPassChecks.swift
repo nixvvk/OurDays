@@ -6,6 +6,8 @@ private final class LookAlbum: @unchecked Sendable {
     struct Question { let head: [String: Any]; let words: [String] }
     let album = CodeAlbum(), keys = MemoryKeys()
     var members = ["anna"], left = 10_000
+    /// Not every album says it.
+    var rule: Int?
     var questions = [Question](), reads = [String](), sleeps = [Double](), seen = [FamilyLook.Progress]()
     /// Refusals for the next questions, first one first.
     var refusals = [(Int, [String: Any])]()
@@ -18,7 +20,7 @@ private final class LookAlbum: @unchecked Sendable {
             guard request.url!.path == "/api/import/look" else { return nil }
             func json(_ value: [String: Any], _ status: Int = 200) throws -> (Data, Int) { (try JSONSerialization.data(withJSONObject: value), status) }
             precondition(request.url!.scheme == "https" && request.url!.port == 8780 && request.value(forHTTPHeaderField: "Authorization") != nil)
-            guard request.httpMethod == "POST" else { return try json(["members": self.members, "left": self.left]) }
+            guard request.httpMethod == "POST" else { return try json(["members": self.members, "left": self.left].merging(self.rule.map { ["rule": $0] } ?? [:]) { $1 }) }
             precondition(request.value(forHTTPHeaderField: "Content-Type") == "application/octet-stream" && request.timeoutInterval == 300)
             let body = request.httpBody!, line = body.firstIndex(of: 10)!
             let head = try JSONSerialization.jsonObject(with: body[..<line]) as! [String: Any]
@@ -161,6 +163,12 @@ func checkFamilyLook() async throws {
         _ = try await album.pass(three, answers, words: words)
         holds(album.reads.count == 3)
         album.members = ["anna", "ben", "zoe", "stranger"]
+        _ = try await album.pass(three, answers, words: words)
+        holds(album.reads.isEmpty)
+        // The album is unsure by another rule than before: only those photos are asked about again, and once.
+        album.rule = 2
+        _ = try await album.pass(three, answers, words: words)
+        holds(album.reads == [id[1]])
         _ = try await album.pass(three, answers, words: words)
         holds(album.reads.isEmpty)
         _ = try await album.pass(three, answers, people: LookFor(members: ["anna", "ben"], keepOut: ["zoe"], minimum: 2), words: words)

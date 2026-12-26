@@ -7,9 +7,11 @@ struct LookScope: Codable, Equatable, Sendable {
     let people: LookFor
     /// Those of `people` whom the album could find then.
     let known: [String]
+    /// By which rule the album was unsure. nil: before it said so.
+    let rule: Int?
 
-    init(album: String, people: LookFor, known: Set<String>) {
-        (self.album, self.people) = (album, people)
+    init(album: String, people: LookFor, known: Set<String>, rule: Int? = nil) {
+        (self.album, self.people, self.rule) = (album, people, rule)
         self.known = known.intersection(people.members + people.keepOut).sorted()
     }
 
@@ -20,9 +22,9 @@ struct LookScope: Codable, Equatable, Sendable {
     }
 
     /// Whether an answer from the scope `old` still holds. When the album has learned somebody new, "no" and "unsure" are worth another
-    /// question. "family" is not, unless the new one is somebody to keep out.
+    /// question. "family" is not, unless the new one is somebody to keep out. Another rule of the album changes only "unsure".
     func keeps(_ answer: LookAnswer, from old: LookScope) -> Bool {
-        guard album == old.album, people == old.people else { return false }
+        guard album == old.album, people == old.people, answer != .unsure || rule == old.rule else { return false }
         let new = Set(known).subtracting(old.known)
         return new.isEmpty || answer == .family && new.isDisjoint(with: people.keepOut)
     }
