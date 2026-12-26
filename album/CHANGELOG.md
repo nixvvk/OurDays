@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — Docker: one short file, and a demo in one line
+
+- `docker/compose.yaml` starts the album from a ready image, without Git and without building. To update or go back, a person changes the version in it. `compose.yaml` in the main folder still builds from the source.
+- `docker run … demo` shows the made-up family. It downloads no models, keeps nothing, takes no options and refuses to start with a volume, so it cannot open the album of a family.
+- The guide begins with these two ways. A new page asks volunteers with Docker Desktop or a NAS for five minutes.
+- Checked on Linux with Intel and ARM, and with Docker on a Mac without Docker Desktop: a new album, an update from Preview 5, the way back, and an own build that moves to the ready image. Not checked: Docker Desktop, a NAS, Windows. The ready image is not published yet; until then one command builds the same image.
+
+## 2026-12-26 — The album asks once how it went
+
+- After the first finished import, Overview asks "How did it go?" once. "Tell us" opens GitHub Discussions in a new tab, "Not now" ends the question for good, for all administrators. A quiet link stays at the bottom of the admin page.
+- When an import failed, Overview offers a short report to copy: versions, the system and error codes from a fixed list. `album-service.py` prints similar lines after an error, and the demo ends with "What stopped you?".
+- The album still sends nothing and contacts nobody. An album that already has photos is asked once after the update.
+- Checked with invented data in a browser, at the width of a phone too, in both languages. Not checked: Windows by hand. A failed first start in Docker prints no such lines yet.
+
 ## 2026-12-26 — Small things from a bug hunt
 
 - An album can have a Ukrainian name only. The main language is filled from it, and Preview 5 still opens the album after going back. On Ukrainian pages the Ukrainian field comes first, and the town picker names the country in Ukrainian.
