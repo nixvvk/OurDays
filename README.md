@@ -20,7 +20,7 @@ python3 scripts/try-demo.py --install
 
 Open the address it prints, and add `/tv.html` for the TV view. `Ctrl+C` stops the demo and removes its album.
 
-[Set it up at home](#quick-start) · [Known limits](album/dist/known-limits.txt) · [Roadmap](docs/roadmap.md) · [Ask or report](https://github.com/nixvvk/OurDays/issues)
+[Set it up at home](#quick-start) · [Known limits](album/dist/known-limits.txt) · [Roadmap](docs/roadmap.md) · [Ask or report](https://github.com/nixvvk/OurDays/discussions)
 
 <!-- WHO IS BEHIND THIS: a few sentences in the owner's own words go here. They also replace the next paragraph. -->
 
