@@ -17,7 +17,7 @@
   if(event.titleSource==='auto'&&event.titleUk)return lang==='uk'?event.titleUk:event.title;
   return content(event.title);
  }
- const names={lia:['Lia','Лія'],mum:['Mum','Мама'],dad:['Dad','Тато'],grandma:['Grandma','Бабуся'],dog:['Dog','Собака']};
+ const names={lia:['Lia','Лія'],mum:['Mum','Мама'],dad:['Dad','Тато'],grandma:['Grandma','Бабуся'],grandpa:['Grandpa','Дідусь'],dog:['Dog','Собака']};
  const live=root.AlbumSettings&&root.AlbumSettings.members;
  if(live)for(const m of live){const source=m.name[root.AlbumSettings.site.sourceLanguage]||Object.values(m.name).find(Boolean)||m.id;names[m.id]=[m.name.en||source,m.name.uk||source]}
  function count(n,type){const forms={event:lang==='uk'?['подія','події','подій']:['event','events','events'],photo:lang==='uk'?['фото','фото','фото']:['photo','photos','photos'],video:lang==='uk'?['відео','відео','відео']:['video','videos','videos'],day:lang==='uk'?['день','дні','днів']:['day','days','days'],choice:lang==='uk'?['збережений вибір','збережені вибори','збережених виборів']:['saved choice','saved choices','saved choices']};const category=new Intl.PluralRules(locale).select(n);return n+' '+forms[type][category==='one'?0:category==='few'?1:2]}

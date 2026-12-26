@@ -16,6 +16,7 @@
   {id:'mum',label:'Mum',aliases:['Mum','Мама']},
   {id:'dad',label:'Dad',aliases:['Dad','Тато']},
   {id:'grandma',label:'Grandma',aliases:['Grandma','Бабуся']},
+  {id:'grandpa',label:'Grandpa',aliases:['Grandpa','Дідусь']},
   {id:'dog',label:'Dog',aliases:['Dog','Собака']}
  ];
  // Members changed on the admin page since the site was built arrive with /api/settings.js.
