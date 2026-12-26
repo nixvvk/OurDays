@@ -9,38 +9,41 @@ verified: 68b8a48
 
 # Roadmap: from a home album to an album for every family
 
-**Plans, not promises.** There are no dates here. A milestone starts when the one it needs is done. What the album does today is in the [feature list](features.md). The tasks of each milestone are on [GitHub](https://github.com/nixvvk/OurDays/milestones).
+**Plans, not promises.** What the album does today is in the [feature list](features.md). The tasks of each milestone are on [GitHub](https://github.com/nixvvk/OurDays/milestones).
 
-**What matters most now:** a few dozen families who run Our Days at home and tell us what stopped them. Their answers may change everything below "First families".
+**What matters most now:** a few dozen families who run Our Days at home and talk to us about it. Their answers may change everything under "Later". Phone apps and a hosted album wait for them.
 
-| | Milestone | A family gets | Starts when |
+| | Milestone | A family gets | It is finished when |
 | --- | --- | --- | --- |
-| 1 | [Easy start](#1-easy-start) | An album that starts without editing a file, "On this day", signed apps | released as Preview 4.4. Since Preview 5 the Mac app is signed |
-| 2 | [Preview 5: videos and Docker](#2-preview-5-videos-and-docker) | Videos next to photos, and an album in one container | released on 23 December 2026. The Windows app follows through the Microsoft Store |
-| 2b | [Preview 6: people of the album](#preview-6-people-of-the-album) | An album that knows the family by itself, and knows who sends the photos | now |
-| 3 | [First families](#3-first-families) | An album improved by people who use it | milestone 1 is released |
-| 4 | [Phone apps](#4-phone-apps) | New photos that arrive at home by themselves | the design after the video upload is agreed, the apps after Preview 5 |
-| 5 | [TVs and other homes](#5-tvs-and-other-homes) | Grandparents who watch the album at their own home | milestone 2, the first part can run beside milestone 4 |
-| 6 | [Hosted album](#6-hosted-album) | The same album without a home computer, for a fee | milestone 3 shows that people want it |
+| **Done** | [Easy start](#1-easy-start) | An album that starts without editing a file, "On this day" | released on 22 December 2026 as Preview 4.4 |
+| **Done** | [Preview 5: videos and Docker](#2-preview-5-videos-and-docker) | Videos next to photos, an album in one container, a signed Mac app | released on 23 December 2026 |
+| **Now** | [Preview 6: people of the album](#preview-6-people-of-the-album) | An album that knows the family by itself, and knows who sends the photos | Preview 6 is released |
+| **Now** | [First 10 families](#3-first-families) | An album improved by people who use it | 10 families have told us that it runs at home |
+| **Next** | [30 families](#3-first-families) | The same, with strangers who help each other | 30 families have told us, and in 10 of them somebody other than the installer uses it |
+| Later | [Phone apps](#4-phone-apps) | New photos that arrive at home by themselves | see below |
+| Later | [TVs and other homes](#5-tvs-and-other-homes) | Grandparents who watch the album at their own home | see below |
+| Later | [Hosted album](#6-hosted-album) | The same album without a home computer, for a fee | see below |
+
+**How a milestone works.** It is one release, or one result with people. It closes on the day it is reached. A task that is built is closed, and what is left over becomes a small task of its own in the milestone where it belongs. So an open milestone always means that something in it is still being done.
 
 ## 1. Easy start
 
-Released on 22 December 2026 as [Preview 4.4](https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.4.4). Its apps are not signed. Signed apps come with Preview 5: the Mac app with an Apple Developer ID, the Windows app through the Microsoft Store. See the [plan](plans/easy-start.md).
+Released on 22 December 2026 as [Preview 4.4](https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.4.4). See the [plan](plans/easy-start.md).
 
 - A new album starts without a settings file. The first administrator uses a one-time code.
 - Setup asks everything first, and then works alone.
 - "On this day" on the album and on the TV.
-- The Mac app is signed by its developer. The Windows app is signed by Microsoft in its Store.
+- The Mac app is signed by its developer since Preview 5.
 
-**Done when** a person who has never seen the project has a working album without help.
+Whether a person who has never seen the project gets a working album without help is something only such people can tell us. That question belongs to [First families](#3-first-families).
 
 ## 2. Preview 5: videos and Docker
 
-See the [design](plans/preview-5-design.md) and the [import contract](plans/preview-5-contract.md).
+Released on 23 December 2026 as [Preview 5](https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.5). See the [design](plans/preview-5-design.md) and the [import contract](plans/preview-5-contract.md).
 
 - Videos are received in pieces, checked, stored and played on the web and on the TV.
-- The import apps ask: photos, videos or both. A second import makes no second copies.
-- `docker compose up` starts an album (released in Preview 4.4). A ready image to download comes later.
+- The import apps ask: photos, videos or both. A second import makes no second copies. The new Windows app waits for the Microsoft Store.
+- `docker compose up` starts an album. A ready image to download comes later.
 
 **Later milestones stand on two parts of it.** The upload in pieces is what a phone on weak Wi-Fi needs. The container is what a hosted album would run.
 
@@ -55,17 +58,14 @@ The tasks are in the [milestone on GitHub](https://github.com/nixvvk/OurDays/mil
 
 ## 3. First families
 
-This is about people more than about code.
+This is about people more than about code. It has two steps: **10 families, then 30.**
 
-- The README shows the TV first and says how the project is made.
-- The demo has enough fictional photos to feel like an album.
-- We know whether the album works on small ARM computers, because its tests run on one.
-- There is one place to ask a question that is not a bug.
-- We write down the step where each new family stopped, and fix the first one that stopped two of them.
+- **An easy first step.** The new Windows app comes from the Microsoft Store, and the album from a ready Docker image, once its licences are settled.
+- **An honest answer about small computers.** The tests run on ARM Linux, but nobody has tried the album on a Raspberry Pi or on an old home server yet.
+- **A place to talk.** Questions, ideas and "this is how it went" go to [Discussions](https://github.com/nixvvk/OurDays/discussions), mistakes to [Issues](https://github.com/nixvvk/OurDays/issues).
+- **We learn from every start.** We write down the step where each new family stopped, and fix the first one that stopped two of them.
 
 There is no telemetry, and there will be none. We count what people tell us.
-
-**Done when** 30 families have told us that the album runs at home, and in 10 of them somebody other than the installer uses it.
 
 ## 4. Phone apps
 
