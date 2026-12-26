@@ -4228,6 +4228,7 @@ class _HeaderDeadlineState:
  def __init__(self,header_timeout):
   self.deadline=None
   self.idle_wait=None
+  self.step_timeout=None
   self.header_timeout=header_timeout
 
 class Handler(BaseHTTPRequestHandler):
@@ -4257,6 +4258,7 @@ class Handler(BaseHTTPRequestHandler):
     if state.deadline is not None:
      rem=state.deadline-time.monotonic()
      if rem<=0:raise TimeoutError
+     if state.step_timeout is not None:rem=min(rem,state.step_timeout)
      with contextlib.suppress(OSError):sock.settimeout(rem)
     return orig_readinto(b)
    raw.readinto=readinto
