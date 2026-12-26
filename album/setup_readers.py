@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import platform
-import shlex
 import shutil
 import ssl
 import subprocess
@@ -23,12 +22,12 @@ import venv
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import readers
+from python_version import PYTHONS, fitting, installer, start, words, wrong_python
 from privacy_worker import CLIP_FILES, CLIP_REVISION, verify_file
 from recognition.models import MODELS, https_context
 
 LOCK = HERE / "workers.lock"
 BASE = HERE.parent / "scripts/home_service/requirements.lock"
-PYTHONS = (3, 12), (3, 13), (3, 14)
 MIB = 1024 * 1024
 BASE_WHEELS_BYTES = 24 * MIB
 BASE_INSTALL_BYTES = 64 * MIB
@@ -45,95 +44,8 @@ def supported(system, cpu, python, release, bits, free_threaded):
     if system == "win32":
         return cpu in ("amd64", "x86_64")
     if system == "darwin":
-        return release >= (15,) and (cpu == "arm64" or (cpu == "x86_64" and python <= (3, 13)))
+        return release >= (15,) and cpu in ("arm64", "x86_64") and python in fitting(system, cpu)
     return system == "linux" and cpu in ("x86_64", "aarch64") and release >= (2, 28)
-
-
-def other_python(versions):
-    """The start of a command for the newest of these versions on this computer, or None. Nothing is installed."""
-    if sys.platform == "win32":
-        try:
-            listed = subprocess.run(["py", "--list"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                    timeout=20).stdout
-        except (OSError, subprocess.SubprocessError):
-            return None
-        tags = {line.split()[0].removeprefix("-V:").removeprefix("-") for line in listed.splitlines() if line.strip()}
-        return next((["py", f"-3.{minor}"] for _, minor in reversed(versions)
-                     if tags & {f"3.{minor}", f"3.{minor}-64", f"3.{minor}[-64]"}), None)
-    return next(([f"python3.{minor}"] for _, minor in reversed(versions) if shutil.which(f"python3.{minor}")), None)
-
-
-def linux_python_package(versions):
-    """Distro install command for a matching Python, only when the system's own packages actually offer it."""
-    if not sys.platform.startswith("linux"):
-        return None
-    english = {**os.environ, "LC_ALL": "C"}     # apt-cache translates the word "Candidate"
-    if shutil.which("apt-cache"):
-        for _, minor in reversed(versions):
-            pkg, venv_pkg = f"python3.{minor}", f"python3.{minor}-venv"
-            try:
-                out = subprocess.run(["apt-cache", "policy", pkg, venv_pkg], capture_output=True, text=True,
-                                     encoding="utf-8", errors="replace", timeout=8, env=english).stdout
-            except (OSError, subprocess.SubprocessError):
-                return None
-            candidates = [line.split(":", 1)[1].strip() for line in out.splitlines() if line.strip().startswith("Candidate:")]
-            if len(candidates) == 2 and all(c and c != "(none)" for c in candidates):
-                return f"sudo apt install {pkg} {venv_pkg}"
-        return None
-    if shutil.which("dnf"):
-        for _, minor in reversed(versions):
-            pkg = f"python3.{minor}"
-            try:
-                res = subprocess.run(["dnf", "-q", "-C", "list", "--available", pkg], capture_output=True, text=True,
-                                     encoding="utf-8", errors="replace", timeout=8, env=english)
-            except (OSError, subprocess.SubprocessError):
-                return None
-            if res.returncode == 0 and any(line.startswith(pkg + ".") or line.startswith(pkg + " ") for line in res.stdout.splitlines()):
-                return f"sudo dnf install {pkg}"
-        return None
-    return None
-
-
-def wrong_python(versions, *, manual_hint=True):
-    """What to do when only the Python version is wrong: the same command, ready to copy, or where to get a Python."""
-    names = [f"{major}.{minor}" for major, minor in versions]
-    running, last = "{}.{}".format(*sys.version_info), names.pop()
-    wanted, needed = (f"{', '.join(names)} {word} {last}" if names else last for word in ("or", "або"))
-    english = f"This is Python {running}. The readers need {wanted}."
-    ukrainian = f"Це Python {running}. Зчитувачам потрібен {needed}."
-    other = other_python(versions)
-    if not other:
-        if sys.platform.startswith("linux"):
-            pkg_cmd = linux_python_package(versions)
-            if pkg_cmd:
-                english += f" Install it with `{pkg_cmd}` and run this command again with it."
-                ukrainian += f" Встановіть його командою `{pkg_cmd}` і повторіть цю команду з ним."
-            else:
-                span = (f"{versions[0][0]}.{versions[0][1]} to {versions[-1][0]}.{versions[-1][1]}"
-                        if len(versions) > 1 else wanted)
-                uk_span = (f"{versions[0][0]}.{versions[0][1]}–{versions[-1][0]}.{versions[-1][1]}"
-                           if len(versions) > 1 else needed)
-                english += f" Install Python {span} with your system's package manager and run this command again with it."
-                ukrainian += f" Встановіть Python {uk_span} через менеджер пакетів вашої системи і повторіть цю команду з ним."
-        else:
-            english += " Install one from https://www.python.org/downloads/ and run this command again with it."
-            ukrainian += " Встановіть його з https://www.python.org/downloads/ і повторіть цю команду з ним."
-    else:
-        quoted = subprocess.list2cmdline if sys.platform == "win32" else shlex.join
-        if sys.prefix != sys.base_prefix:
-            # The environment belongs to the wrong Python: it has to be made again first.
-            command = quoted([*other, "-m", "venv", "--clear", sys.prefix])
-            english += " Make the environment again with this command, then repeat the last one:"
-            ukrainian += " Створіть середовище заново цією командою, а потім повторіть попередню:"
-        else:
-            command = quoted([*other, *sys.orig_argv[1:]])
-            english += " Run this instead:"
-            ukrainian += " Виконайте натомість:"
-        ukrainian += f"\n\n    {command}\n"
-    if not manual_hint:
-        return f"{english}\n{ukrainian}"
-    return (f"{english}\n{ukrainian}\nOr add --manual-readers to provide the readers yourself. "
-            "/ Або додайте --manual-readers, щоб надати зчитувачі самостійно.")
 
 
 def check_platform():
@@ -154,10 +66,14 @@ def check_platform():
     if not fits(tuple(sys.version_info[:2])):
         others = [python for python in PYTHONS if fits(python)]
         if others:
-            raise ValueError(wrong_python(others))
-        raise ValueError("The local readers have no packages for this computer or this kind of Python. Use 64-bit CPython 3.12 on a "
-                         "system named in SETUP.md, or add --manual-readers. / Для цього комп’ютера або такого Python "
-                         "немає пакетів зчитувачів. Скористайтеся 64-бітним CPython 3.12 або додайте --manual-readers.")
+            raise ValueError(wrong_python(others, manual_hint=True))
+        versions = fitting()
+        usual = installer(versions) if sys.platform == "win32" else None    # its x64 file also runs on ARM
+        link = f"\n\n    {usual[1]}\n" if usual else ""
+        raise ValueError("The local readers have no packages for this computer or this kind of Python. Use the usual 64-bit CPython "
+                         f"{words(versions)} on a system named in SETUP.md, or add --manual-readers. / Для цього комп’ютера "
+                         f"або такого Python немає пакетів зчитувачів. Скористайтеся звичайним 64-бітним CPython "
+                         f"{words(versions, 'або')} або додайте --manual-readers.{link}")
 
 
 def sources():
@@ -505,12 +421,16 @@ def main():
                              "/ Завантаження зупинено. Повторіть з тією самою текою.") from None
         return
     if sys.prefix == sys.base_prefix:
-        raise SystemExit("Run in a Python 3.12+ virtual environment / Потрібне віртуальне середовище Python 3.12+")
+        make = ["-m", "venv", ".venv"]
+        if sys.version_info < (3, 12) or not args.manual_readers and tuple(sys.version_info[:2]) not in fitting():
+            raise SystemExit(wrong_python(then=make))
+        raise SystemExit("Make an environment first, as in step 1 of SETUP.md, and run this command in it. / Спершу створіть "
+                         f"середовище, як у кроці 1 з SETUP.md, і виконайте цю команду в ньому.\n\n    {' '.join([*start(sys.version_info[:2]), *make])}\n")
     try:
         if not args.manual_readers:
             check_platform()
         elif sys.version_info < (3, 12):
-            raise ValueError(wrong_python(PYTHONS, manual_hint=False))
+            raise ValueError(wrong_python(PYTHONS))
     except ValueError as error:
         raise SystemExit(str(error)) from None
     try:
@@ -524,7 +444,7 @@ def main():
             raise SystemExit(f"Offline setup stopped ({error}). Fill the folder again with readers-only on the same kind "
                              "of computer and Python version. / Оновіть теку командою readers-only.") from None
         raise SystemExit(f"Reader setup stopped ({error}). Check network, free space and Python wheels "
-                         "(try CPython 3.12). Repeat setup to reuse verified files. "
+                         "(for one of: " + words(fitting(), "and") + "). Repeat setup to reuse verified files. "
                          "Налаштування зупинено. Перевірте мережу та місце на диску і повторіть команду.") from None
 
 

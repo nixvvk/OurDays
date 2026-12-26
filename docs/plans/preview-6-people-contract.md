@@ -139,7 +139,7 @@ After an import, also when there was nothing new to send:
 - A `reach` later than tomorrow is refused with `400`: a wrong clock must not hide photos.
 - The same run sent again changes nothing.
 - When a later import is checked before an earlier one of the same library and only the earlier one can close a gap, it waits for it.
-- `members` in the kept entry are those for whom the whole range is complete. An import of the last days cannot add a person to the years before.
+- `members` in the kept entry are those for whom the whole range is complete. An import of the last days cannot add a person to the years before, and an import of old years cannot add one to the years after.
 - When a `start` lies after `reach`, or after the kept day, the day stays.
 
 ### A new computer
@@ -272,7 +272,7 @@ The body has the type `application/octet-stream`. It is one line of JSON that en
 - **New photos go first.** The album also breaks off a running question for them and answers `busy`. Such a question does not count.
 - **The limit** is 10,000 copies in 24 hours for each connection. It is counted in memory and begins anew when the album starts.
 - **Nothing is kept:** no copy, no face print, no answer and no line in a log. The copies never touch the disk.
-- **What a connected computer can learn:** with a picture of a face, whether this person belongs to the family. So the answer has no name and no number, the limit makes trying slow, and "Disconnect" ends it at once.
+- **What a connected computer can learn:** with a picture of a face, whether this person belongs to the family. The answer has no name and no number. But the computer chooses the `members` it asks about, so with one member in each question it also learns who it is. The limit makes trying slow, and "Disconnect" ends it at once. Give a code only to a computer that may know this.
 
 ## What was tried
 

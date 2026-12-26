@@ -61,13 +61,36 @@ def worked_on(db, found):
         WHERE photo IN (SELECT value FROM json_each(?)) GROUP BY photo""", (keys,)) if last > found[p]['log']}
     touched |= {p for p, at in db.execute("""SELECT photo,max(at) FROM person_choice
         WHERE photo IN (SELECT value FROM json_each(?)) GROUP BY photo""", (keys,)) if at > found[p]['at']}
-    return touched | {p for p, in db.execute("SELECT photo FROM photo_dates WHERE photo IN (SELECT value FROM json_each(?))", (keys,))}
+    touched |= {p for p, in db.execute("SELECT photo FROM photo_dates WHERE photo IN (SELECT value FROM json_each(?))", (keys,))}
+    return touched | {p for photos in written(db, found) if len(photos) == 1 for p in photos}
+
+
+def written(db, found):
+    """The photos of each event that has only photos of `found` and to which a person gave a name, a place or notes. An
+    event ends with its last photo, and these words would end with it."""
+    alone = []
+    if not found:           # also an album without uploads, which has no such table
+        return alone
+    for raw, edit in db.execute("""SELECT t.payload,e.payload FROM upload_timeline t LEFT JOIN edits e ON e.id=t.id
+            WHERE e.id IS NOT NULL OR json_extract(t.payload,'$.titleSource')='person' OR json_extract(t.payload,'$.notes')!=''"""):
+        if not any(photo in raw for photo in found):
+            continue
+        event, edit = json.loads(raw), json.loads(edit or '{}')
+        photos = {p['id'] for p in event['photos']}
+        if photos <= set(found) and (event.get('titleSource') == 'person' or event.get('notes') or edit.get('placeAt')
+                                     or any(edit.get(key) for key in ('title', 'place', 'notes'))):
+            alone.append(photos)
+    return alone
 
 
 def candidates(db, photos, visible):
     """(photos the album added, those of them that have to stay). Ask before a decision about them is saved."""
     found = {p: s for p, s in steps(db).items() if p in photos}
-    return found.keys(), worked_on(db, found) | (found.keys() - visible)
+    stay = worked_on(db, found) | (found.keys() - visible)
+    # All of them may leave in one step, so the last photos of an event stay together.
+    for photos in written(db, {p: s for p, s in found.items() if p not in stay}):
+        stay |= photos
+    return found.keys(), stay
 
 
 def take_back(uploads, db, photos):

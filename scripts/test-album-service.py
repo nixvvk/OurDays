@@ -84,7 +84,7 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
 
     def test_installer_requires_supported_python_before_writing(self):
         with patch.object(manager.sys, "version_info", (3, 11, 0)), patch.object(manager, "stage") as prepare:
-            with self.assertRaisesRegex(RuntimeError, "CPython 3.12"):
+            with self.assertRaisesRegex(RuntimeError, "This is Python 3.11. Our Days needs 3.12"):
                 manager.install(self.root, self.config, FAMILY, False, prepare, Mock())
         prepare.assert_not_called()
         self.assertFalse(self.root.exists())
@@ -108,7 +108,8 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
                   patch.object(Path, "home", return_value=self.base),
                   patch.object(sys, "argv", [str(cli), "install", "--family", str(FAMILY),
                                              "--port", str(self.port), *flags]),
-                  patch.object(manager.preflight, "runtime"), patch("os.umask"), patch("os.geteuid", return_value=1000, create=True),
+                  patch.object(manager.preflight, "runtime"), patch.object(manager.preflight, "readers_fit"), patch("os.umask"),
+                  patch("os.geteuid", return_value=1000, create=True),
                   patch.object(sys, "path", sys.path.copy())):
                 with self.assertRaises(StopIteration):
                     runpy.run_path(str(cli))["main"]()
@@ -851,7 +852,8 @@ sys.exit(subprocess.call([sys.executable, "-B", sys.argv[1], "add-admin", name, 
             with (patch.object(manager, "install", side_effect=StopIteration) as install,
                   patch.object(Path, "home", return_value=self.base),
                   patch.object(sys, "argv", [str(cli), "install", "--port", str(self.port), *flags]),
-                  patch.object(manager.preflight, "runtime"), patch("os.umask"), patch("os.geteuid", return_value=1000, create=True),
+                  patch.object(manager.preflight, "runtime"), patch.object(manager.preflight, "readers_fit"), patch("os.umask"),
+                  patch("os.geteuid", return_value=1000, create=True),
                   patch.object(sys, "path", sys.path.copy())):
                 main = runpy.run_path(str(cli))["main"]
                 main.__globals__["SOURCE"] = checkout
@@ -1135,13 +1137,14 @@ def build(*args, **kwargs):
                 "--key-file", str(self.base / "missing.key")]
         out = io.StringIO()
         with patch.object(home_album, "network_address", return_value="10.0.0.8"), \
-                patch.object(sys, "argv", args), patch("os.umask"), contextlib.redirect_stderr(out):
+                patch.object(sys, "argv", args), patch("os.umask"), contextlib.redirect_stderr(out), \
+                patch.object(manager.preflight, "readers_fit"):
             with self.assertRaises(SystemExit):
                 cli["main"]()
         self.assertIn("PEM files", out.getvalue())
 
     def test_https_443_explains_both_choices_before_installation(self):
-        result = subprocess.run([sys.executable, ROOT / "scripts/album-service.py", "install",
+        result = subprocess.run([sys.executable, ROOT / "scripts/album-service.py", "install", "--manual-readers",
                                  "--lan", "--https", "--address", "https://photos.example.org"],
                                 capture_output=True, timeout=15)
         self.assertNotEqual(result.returncode, 0)

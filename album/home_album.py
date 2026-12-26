@@ -18,15 +18,14 @@ Run it with the Python of SETUP.md, step 1 (`.venv/bin/python`), which has the p
 It answers devices on the home network only. Plain HTTP is unencrypted. Use --https for a standalone TLS listener.
 Stop with Ctrl+C; start it again with the same command. Everything is kept in the album folder.
 """
-import argparse, ipaddress, json, os, re, signal, socket, subprocess, sys
+import argparse, importlib.util, ipaddress, json, os, re, signal, socket, subprocess, sys
 from urllib.parse import urlsplit
 from pathlib import Path
 
-if sys.version_info < (3, 12):
-    sys.exit(f'Our Days needs Python 3.12 or newer. You are using {sys.version_info[0]}.{sys.version_info[1]}. Install a supported Python and recreate the environment in step 1 of SETUP.md.')
-
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
+import python_version
+if sys.version_info < (3, 12): sys.exit(python_version.wrong_python(then=None if sys.prefix != sys.base_prefix else ['-m', 'venv', '.venv']))
 import local_album as local
 
 SETTINGS = ROOT / 'config/family.json'
@@ -98,6 +97,19 @@ def proxy_request(peer, headers, address, aliases):
     return hosts[0].lower() in {name + suffix for name in names for suffix in ports}
 
 
+CONTAINER_LOCAL_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Our Days</title>
+<style>body{font:18px/1.5 system-ui,sans-serif;max-width:34em;margin:12vh auto;padding:0 1.2em;color:#222;background:#faf8f5}
+code{font-size:.92em;padding:.1em .3em;border-radius:4px;background:rgba(127,127,127,.15)}
+@media(prefers-color-scheme:dark){body{color:#eee;background:#1c1b1a}}</style></head>
+<body><h1>Our Days</h1>
+<p>This album answers this computer only. Set <code>OURDAYS_HOME_ADDRESS</code> to this server's local IPv4 address and restart the container to open it from other devices at home.</p>
+<p lang="uk">Цей альбом відкривається лише на цьому комп’ютері. Укажіть локальну IPv4-адресу цього сервера в <code>OURDAYS_HOME_ADDRESS</code> і перезапустіть контейнер, щоб відкривати його з інших пристроїв удома.</p>
+</body></html>
+""".encode('utf-8')
+
+
 def home_handler(base, client_check=home_address):
     class Home(base):
         """The album as local_album.py serves it, for callers on the home network only."""
@@ -119,6 +131,23 @@ def home_handler(base, client_check=home_address):
                 connection.settimeout(120)
                 super().__init__(connection, address, server)
 
+        def _container_local_hint(self):
+            if not getattr(self.server, '_local_hint_logged', False):
+                self.server._local_hint_logged = True
+                print("A browser opened the album from another address. Set OURDAYS_HOME_ADDRESS to this server's "
+                      "local IPv4 address and restart the container.", flush=True)
+            if urlsplit(self.path).path.startswith('/api/'):
+                self.reply(403, {'error': "Set OURDAYS_HOME_ADDRESS to this server's local IPv4 address and restart the container"})
+                return
+            self.send_response(403)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(CONTAINER_LOCAL_PAGE)))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.end_headers()
+            if self.command != 'HEAD':
+                self.wfile.write(CONTAINER_LOCAL_PAGE)
+
         def allowed(self):
             if not client_check(self.client_address[0]): self.reply(403, {'error': 'The album answers on the home network only'}); return False
             proxy = getattr(self.server, 'proxy_url', None)
@@ -129,6 +158,12 @@ def home_handler(base, client_check=home_address):
             elif any(key in self.headers for key in ('X-Forwarded-For', 'X-Forwarded-Proto', 'X-Real-IP')):
                 self.reply(403, {'error': 'Start with --proxy-url https://photos.example.org for a proxy on this computer, or run album-service.py update --proxy-url with your HTTPS address'})
                 return False
+            if getattr(self.server, 'container_local', False):
+                hosts = self.headers.get_all('Host', [])
+                if len(hosts) == 1 and re.fullmatch(r'[A-Za-z0-9.-]+(?::[0-9]{1,5})?', hosts[0]):
+                    if hosts[0].split(':')[0].lower() not in self.server.hosts:
+                        self._container_local_hint()
+                        return False
             if not super().allowed():
                 return False
             # Asked with every request: an administrator can disconnect a computer at any moment.
@@ -342,6 +377,7 @@ def build(folder, family, port=None, address=None, this_computer_only=False, cli
     server.backup.container = bool(container)
     # Behind a published port every caller can look like home. A port of this computer only needs no such check.
     server.admin.callers_unknown = container == 'published' and urlsplit(address).hostname not in ('localhost', '127.0.0.1')
+    server.container_local = container == 'published' and urlsplit(address).hostname in ('localhost', '127.0.0.1')
     if https:
         import ssl
         server.admin.certificate_ends = ssl.cert_time_to_seconds(details['expires'])
@@ -425,6 +461,10 @@ def main():
     def stop(*_): raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, stop)
     import readers
+    fits = tuple(sys.version_info[:2]) in python_version.fitting()
+    if importlib.util.find_spec('PIL') is None:       # nothing is set up yet, or this is not the Python of step 1
+        sys.exit('Set the album up first: step 1 of SETUP.md. Then use the Python of its environment, .venv. / Спершу налаштуйте альбом: крок 1 у SETUP.md. Потім запускайте Python із його середовища, .venv.' if fits else python_version.wrong_python(then=['-m', 'venv', '--clear', sys.prefix if sys.prefix != sys.base_prefix else '.venv']))
+    if not fits and not readers.MARKER.exists(): print(python_version.without_readers(), file=sys.stderr, flush=True)
     readers.activate()
     try: server, facts = build(folder, Path(a.family).expanduser() if a.family is not None else None, a.port, a.address, a.this_computer_only, https=a.https, renew_https=a.renew_https, catalog=a.catalog, proxy_url=a.proxy_url, cert_file=a.cert_file, key_file=a.key_file, container=a.container, apps_port=a.apps_port)
     except OSError as e:

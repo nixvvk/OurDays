@@ -117,10 +117,10 @@ The photos live in a volume of Docker, not in a folder you can see. So a backup 
 3. After the first backup, let the album check it:
 
    ```sh
-   docker compose exec album python restore_check.py --backup /data/backup/album-backup --scratch /data/readers/tmp
+   docker compose exec album python restore_check.py --backup /data/backup/album-backup --scratch /data/readers/tmp --report-dir /data/album
    ```
 
-   Six numbers mean that this backup can be restored. The check needs free space for a second copy of the album.
+   Six numbers mean that this backup can be restored. **Admin → Settings → Is everything ready?** then shows **Last restore check** as done. It counts for this one backup: after the next daily backup the page says "Check needed" again, with the day of your last check. You need not repeat it every day; do it again after an update, for example. The check needs free space for a second copy of the album.
 
 In a container, two folders of one disk can look like two disks. The album says so on the admin page. Make sure yourself that the folder is on another disk (for a computer with only one disk, see [single-disk backup advice](../flows/backup-and-restore.md#if-the-album-computer-has-only-one-disk)).
 
@@ -175,6 +175,8 @@ Commands that clean up Docker, such as `docker volume prune -a` or "Clean / Purg
 | "port is already allocated" or "address already in use" | Another program uses 8770 or 8780. Write `OURDAYS_PORT=8771` (for the album) or `OURDAYS_APPS_PORT=8790` (for connected import apps) into `.env` and start again. |
 | "Docker does not open the port for the apps" | Your `compose.yaml` is missing the two `OURDAYS_APPS_PORT` lines (under `environment:` and under `ports:`, see [update your own build](#update-your-own-build)). Fetch the current `compose.yaml` (or add both lines) and run `docker compose up -d`. |
 | `http://localhost:8770` does not open any more | After [step 2](#2-open-it-on-the-other-devices) the album answers only at its home address. Use that one on this computer too. |
+| Opening `http://<server>:8770` from another device says "This album answers this computer only" | `OURDAYS_HOME_ADDRESS` is still empty. Set it to the server's local IPv4 address and restart the container (see [step 2](#2-open-it-on-the-other-devices)). |
+| "cannot write to /data/album" or running under another user (`--user 99:100`, `--user 568:568`) | Use named volumes for `/data/album` and `/data/readers` (Docker gives them to the default uid 1000 automatically), or pass `--user UID:GID` matching the owner of your host folders. When the folder belongs to the container's UID, Our Days tightens `/data/readers` to `0700` on its own. |
 | A phone cannot open the album | Check `OURDAYS_HOME_ADDRESS`, that the phone is in the same Wi-Fi and not in the guest network, and the firewall of the computer. |
 | "cannot assign requested address" | The computer has another address now. Correct `.env`. |
 | The backup folder cannot be written | On Linux: `sudo chown 1000` on that folder. In Docker Desktop: share the folder in its settings. |

@@ -288,3 +288,11 @@ test('TV translates countries in Ukrainian places and hides All years when only 
  assert.deepEqual(yearTabs([{year:'2026'}]),['2026']);
  assert.deepEqual(yearTabs([{year:'2026'},{year:'2025'}]),['*','2026','2025']);
 });
+
+test('TV groups hint uses singular group for 1 and plural groups otherwise',()=>{
+ const {groupsGuide}=require('./dist/tv.js');
+ assert.equal(groupsGuide(1,false),'▲ Trips & people (1 group)');
+ assert.equal(groupsGuide(2,false),'▲ Trips & people (2 groups)');
+ assert.equal(groupsGuide(0,false),'▲ Trips & people (0 groups)');
+ assert.equal(groupsGuide(1,true),'▲ Поїздки й люди · групи (1)');
+});

@@ -13,7 +13,7 @@ Preview for a **new album on one computer**, starting at sign-in or boot. One in
 
 ## First install
 
-1. Use a regular user account with private local storage, Git, and 64-bit CPython 3.12+ with `venv` and `pip` (see [What you need](../album/SETUP.md#what-you-need) for disk space, Tesseract and FFmpeg). Run commands from the repository root of a reviewed checkout (`git status --short --branch` and `git rev-parse --short HEAD`).
+1. Use a regular user account with private local storage, Git, and 64-bit CPython 3.12, 3.13 or 3.14 with `venv` and `pip`. **Python 3.15 does not work yet.** Python 3.14 or 3.13 for this computer: [Mac with an Apple chip](https://www.python.org/ftp/python/3.14.11/python-3.14.11-macos11.pkg), [Mac with Intel](https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg), [Windows](https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe). When `python3 --version` shows another version, write `python3.14` instead of `python3`, or `py -3.14` instead of `py` on Windows (see [What you need](../album/SETUP.md#what-you-need) for disk space, Tesseract and FFmpeg). Run commands from the repository root of a reviewed checkout (`git status --short --branch` and `git rev-parse --short HEAD`).
 2. Before downloading, note that first setup fetches about 660 MB of local reader models, including NudeNet 3.4.2 whose upstream licence is unclear (MIT on PyPI, AGPL-3 in its repository; see [the component notices](../THIRD-PARTY-NOTICES.md#screening-detector)) — pass `--manual-readers` to skip model downloads.
 3. Run **one** command below (with the computer owner's permission, as this registers a startup job). It checks disk space (4,224 MiB, or 640 MiB with `--manual-readers`), port `8770`, and service permissions before downloading, asks for an administrator name and password in the terminal, and opens only on this computer at `http://127.0.0.1:8770`:
 
@@ -181,12 +181,13 @@ If the service answers but a background job failed, `status` and `check-install.
 
 ### Going back to Preview 5
 
-Preview 6 uses the same database version as Preview 5, so you can return to Preview 5 on the same album folder without losing photos added since the update (check out `v0.1.0-preview.5` and run `update`, or restore a Preview 6 backup into Preview 5). Four things behave differently after going back:
+Preview 6 uses the same database version as Preview 5, so you can return to Preview 5 on the same album folder without losing photos added since the update (check out `v0.1.0-preview.5` and run `update`, or restore a Preview 6 backup into Preview 5). Five things behave differently after going back:
 
 - **Photo shoots.** Existing photo shoots and their pictures stay in the album, and their separate mark stays saved in the database, but Preview 5 shows them as everyday moments instead of photo shoots. New photos imported in Preview 5 on the same day can merge into that event. **What to do:** avoid importing photos from the same day while on Preview 5, or split them back out after returning to Preview 6.
 - **Home weeks.** Merged home weeks stay readable with all their photos, and the grouping switch stays on, but **Undo last grouping change** stops working in Preview 5 (it reports that an event has changed). **What to do:** leave the grouped weeks as they are until you return to Preview 6, or change the rules in **Admin → Events & trips** and preview again.
 - **Unreadable files marked Done.** Preview 5 does not read the Done list, so files you dismissed in Preview 6 appear again under unreadable-file errors on the overview. **What to do:** ignore them while on Preview 5; your Done marks stay saved and hide those files again when you return to Preview 6.
 - **Computers connected with a 12-digit code.** Preview 5 has no encrypted port for paired import apps, so those computers stop reaching the album. **What to do:** pause imports from paired apps while on Preview 5, or reconnect when you return to Preview 6 — your paired computer list stays saved in the database.
+- **Names the album gave by itself.** Preview 6 can give names because it passed a test with your library's own names. Preview 5 does not know that test. After its next look at the faces these names disappear from the photos, and the photos stay in the album. The names also stay away after you return to Preview 6, until you switch them on. **What to do:** back on Preview 6, turn [automatic naming](flows/people.md#qualification-for-automatic-names) on again for each person. The same names come back, and names that you gave yourself never disappear.
 
 If you want the exact album from before the update instead, [restore the backup you made before updating](#restore-a-backup) (everything added or changed after that backup is then missing).
 
@@ -220,7 +221,7 @@ While the album runs, an error nobody expected adds one line with its time to `~
 
 An update keeps the original supervisor, so an album installed before this change does not write this file.
 
-If the Python used for the job disappears after an upgrade, use a working CPython 3.12 or newer to run the status command from the original checkout. Leave the existing album in place.
+If the Python used for the job disappears after an upgrade, use a working CPython 3.12, 3.13 or 3.14 to run the status command from the original checkout. Leave the existing album in place.
 
 1. Pause imports. Preserve the private service folder, the album and any recovery folder. Check the last independent backup. Never run another installation into the same folder.
 2. On this computer only, read the `python` path in `~/.ourdays-service/registration.json`. Read the active release from `job.json`, then check `releases/<release>/python.json` and the base interpreter in `releases/<release>/runtime/pyvenv.cfg`. A paused job lists its previous release in `resume.json`.

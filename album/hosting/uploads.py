@@ -2770,8 +2770,12 @@ class UploadStore:
   def week(home,d):
    mon=d-dt.timedelta(days=d.weekday());a=max(mon,dt.date(d.year,1,1),D(home['from']));b=min(mon+dt.timedelta(days=6),dt.date(d.year,12,31),D(home['until']))
    ident='uploaded-event-week-%s-%s'%(re.sub('[^a-z0-9-]','',home['id'].lower()) or 'home',a.isoformat())
+   # The event of this week can be taken: joined with a trip, a photo shoot, or deleted. Photos from home then get a week
+   # beside it. In the trip they would be refused at every try, and the import could never finish.
+   base=ident;n=1
+   while ident in taken and (ident not in by_id or by_id[ident]['kind']=='trip'):n+=1;ident=f'{base}-{n}'
    if ident in by_id:return by_id[ident]
-   if ident not in weeks:weeks[ident]=fresh(title=(home['name'] or 'Family days')+' · '+span(a,b),place=home['place'],id='' if ident in taken else ident)
+   if ident not in weeks:weeks[ident]=fresh(title=(home['name'] or 'Family days')+' · '+span(a,b),place=home['place'],id=ident)
    return weeks[ident]
   def plain(p,name,place,run=3):
    """A new everyday event of one place: the photos of a day, and of the next days (at most `run` days apart) when

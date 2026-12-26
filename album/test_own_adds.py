@@ -5,7 +5,7 @@ import unittest
 
 import test_admin_inbox
 import test_library_names
-from hosting import auto_name, recognition_results as results
+from hosting import auto_name, own_adds, recognition_results as results
 from hosting.shared_edits import now, opened
 from test_admin_base import AdminBase, HAVE_IMAGES
 from test_library_names import exam
@@ -176,6 +176,29 @@ class OwnAdds(AdminBase):
         answer = self.wrong()
         self.assertEqual((answer['sentBack'], answer['stayed'], self.system()), (0, 1, []))
         self.assertIn(self.key, self.admin.album_index())
+
+    def test_the_last_photo_of_an_event_with_words_of_a_person_stays(self):
+        """An event ends with its last photo. The name and the notes that somebody typed would be lost."""
+        self.added()
+        event = next(e for e in self.server.uploads.events() if any(p['id'] == self.key for p in e['photos']))
+        self.assertEqual(len(event['photos']), 1)
+        self.server.store.save(event['id'], {'revision': 0, 'notes': 'We walked to the lake.'}, True)
+        self.assertFalse(self.listed()['photos'][0]['canReturn'])
+        self.assertEqual(self.back(), (200, dict(ok=True, sentBack=0, stayed=1)))
+        answer = self.wrong()
+        self.assertEqual((answer['sentBack'], answer['stayed'], self.system()), (0, 1, []))
+        self.assertIn(self.key, self.admin.album_index())
+
+    def test_words_of_a_person_keep_only_the_last_photos_of_an_event(self):
+        def event(name, *photos, **words):
+            return name, json.dumps({'id': name, 'title': 'Day', 'photos': [{'id': p} for p in photos], **words})
+        with opened(':memory:') as db:
+            db.executescript('CREATE TABLE edits(id,payload);CREATE TABLE upload_timeline(id,payload)')
+            db.executemany('INSERT INTO upload_timeline VALUES(?,?)', [
+                event('plain', 'a'), event('named', 'b', 'c', titleSource='person'), event('more', 'd', 'x', notes='n'), event('edited', 'e')])
+            db.execute("INSERT INTO edits VALUES('edited',?)", (json.dumps({'place': 'Lake'}),))
+            self.assertEqual(sorted(map(sorted, own_adds.written(db, dict.fromkeys('abcde')))), [['b', 'c'], ['e']])
+            self.assertEqual(own_adds.written(db, {'b': 0}), [])
 
     def test_a_hidden_photo_stays_hidden(self):
         self.added()

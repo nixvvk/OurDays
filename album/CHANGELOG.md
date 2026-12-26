@@ -2,6 +2,33 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-26 — The ready Docker image starts on a home server
+
+- **Unraid, TrueNAS and others start a program with their own user, and give it folders that everybody may read.** Our Days refused such a folder for its readers, tried again for ever, and the page stayed at "still preparing". Now it makes the folder private by itself when the folder belongs to its user. It still needs no root and no extra rights. When a folder belongs to somebody else, the message says what helps: a named volume, or the right owner.
+- **A server without a screen is opened from another computer first.** As long as `OURDAYS_HOME_ADDRESS` was empty, the browser showed `{"error": "Invalid site address"}`. Now a page says in English and Ukrainian what to fill in, and the log says it once. The album stays closed for other computers until then.
+- **The backup check in Docker** now shows its result on the admin page. The command in the guide has `--report-dir /data/album`.
+- **A restore that does not work says why,** with the last message and the line of our code. Before, it said only "Restored service did not start".
+- **Going back to Preview 5:** the guide says what happens to names that the album gave by itself, and how they come back.
+
+## 2026-12-26 — Four findings of the review of Preview 6
+
+- **Photos beside a video:** on a computer with 2 GB of memory, new photos no longer wait for the copy of a video, which can take hours. With 1 GB they still do, because both do not fit into memory.
+- **A week joined with a trip:** a later import with photos from home in that week no longer fails at every try. These photos get a week of their own beside the trip. Preview 5 has this fault too.
+- **An import of old years** no longer makes the album say that the later years are complete for a new person. The app on a new computer offers **Everything** again.
+- **Words are kept:** when a photo is sent back, the last photo of an event with a name, a place or notes from a person stays, and so do these words.
+- Checked: each new test fails without its correction. Not checked: a real small computer, both memory needs measured together at 2 GB, Windows by hand.
+
+## 2026-12-26 — TV: "1 group"
+
+- The hint under the years says "Trips & people (1 group)" when an album has one group of people, not "1 groups".
+
+## 2026-12-26 — The newest Python: a clear answer at the first step
+
+- The big button on python.org gives Python 3.15, and an album does not work with it yet, because ONNX Runtime has no package for it. Every start now says so before it installs anything, with the link of the right installer for this computer and the command to run after it.
+- The guides name 3.12, 3.13 or 3.14 with the three links (3.13 for a Mac with Intel), and `SETUP.md` has a section "The right Python". A test fails when a guide names another version than the code.
+- The demo runs on 3.15 and says that an album of your own needs another version.
+- Checked: the four starts on a Mac with Python 3.15 only and with the Python 3.9 that a Mac brings along, and that the three links exist. Not checked: a real installation with the Python from python.org, a Windows computer, a Mac with Intel.
+
 ## 2026-12-26 — Overview shows the whole album at a glance
 
 - Overview and "New photos" are one page. Photos that wait stand first as "Sort imports" with their number; otherwise the page says that everything is up to date. The menu has seven entries, and "Privacy check" and "Documents" are in Recognition. Every old address still works.
