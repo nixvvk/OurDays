@@ -1,6 +1,6 @@
 ---
 title: "Ready Docker image: licences and source code"
-summary: Decision page before publishing ready Our Days Docker images. Lists what is inside the image, quotes licence duties, compares ways to provide source code, covers pillow-heif and PyPI wheels, and names questions for a lawyer.
+summary: Decision page for the ready Our Days Docker images, published from Preview 6 on. Lists what is inside the image, quotes licence duties, compares ways to provide source code, covers pillow-heif and PyPI wheels, and names questions for a lawyer.
 type: overview
 audience: [developer, agent]
 sources: [Dockerfile, THIRD-PARTY-NOTICES.md, scripts/home_service/requirements.lock, scripts/collect-image-sources.py, .github/workflows/docker.yml, .github/workflows/docker-image.yml]
@@ -9,9 +9,11 @@ verified: 81add6a
 
 # Ready Docker image: licences and source code
 
-**Decision recorded; publishing still off; not legal advice.** Before Our Days publishes ready-made Docker images on GitHub Container Registry (GHCR), we have to put the licences and source code for everything inside the image in order. Today families build the image themselves from `Dockerfile`, so they download Debian, Python, FFmpeg, Tesseract and the Python wheels directly. Once we publish a built image, *we* are distributing all of those binaries.
+**Decided on 26 December 2026; not legal advice.** The owner of the project decided that ready Docker images are published on GitHub Container Registry (GHCR), beginning with Preview 6. The owner took this decision knowing that the question about the H.264 and H.265 patents is open ([question 2](#where-we-are-unsure-and-what-needs-a-lawyer)) and that no lawyer has looked at this page.
 
-This page records the inventory from the `docker-image.yml` dry run (`51234880531`, commit `03caf5b`), quotes the licence terms that create duties, records the chosen source-delivery and `pillow-heif` approach (**Option A** and **Choice P2**, implemented in `scripts/collect-image-sources.py`, `docker.yml` and `docker-image.yml`), and keeps every open question for a lawyer visible before publishing is enabled.
+A family that builds the image from `Dockerfile` downloads Debian, Python, FFmpeg, Tesseract and the Python wheels directly. With a ready image, *we* distribute all of those programs. So their licences and their source code have to be in order.
+
+This page records the inventory from the `docker-image.yml` dry run (`51234880531`, commit `03caf5b`), quotes the licence terms that create duties, records the chosen source-delivery and `pillow-heif` approach (**Option A** and **Choice P2**, implemented in `scripts/collect-image-sources.py`, `docker.yml` and `docker-image.yml`), and keeps every open question for a lawyer visible.
 
 ## 1. What is in the image
 
@@ -249,7 +251,7 @@ The existing OCI label `org.opencontainers.image.documentation` already points t
 
 ## 5. Decisions and implementation
 
-The following decisions are now implemented in `scripts/collect-image-sources.py`, `.github/workflows/docker.yml`, `.github/workflows/docker-image.yml`, `THIRD-PARTY-NOTICES.md`, and `docs/guides/docker.md` (with publishing still disabled by default):
+The following decisions are now implemented in `scripts/collect-image-sources.py`, `.github/workflows/docker.yml`, `.github/workflows/docker-image.yml`, `THIRD-PARTY-NOTICES.md`, and `docs/guides/docker.md`. A run of the workflow publishes only when somebody asks for it (section 6):
 
 1. **Source delivery — Option A (companion OCI source image `ghcr.io/nixvvk/ourdays:<version>-source`, no copy on the GitHub Release page):**
    - Both images come from the same workflow run: packages are read directly from the built and checked `amd64` and `arm64` runtime images (`dpkg-query` + `importlib.metadata`), never from today's live Debian binary index.
@@ -261,14 +263,14 @@ The following decisions are now implemented in `scripts/collect-image-sources.py
 4. **Checks in CI:**
    - **Pull requests (`.github/workflows/docker.yml`):** Runs `scripts/collect-image-sources.py check --offline` so no external server outage can block a merge. It still fails if any Debian package lacks a named source or `/usr/share/doc/*/copyright`, any `Built-Using` / `Static-Built-Using` field is invalid, any required file in `/usr/share/common-licenses/` or `/opt/ourdays/` is missing, any Python package lacks licence files, any wheel bundles an unreviewed native `.so` library, or `pillow-heif`'s `LICENSES_bundled.txt` versions differ from the reviewed list.
    - **Manual image build (`.github/workflows/docker-image.yml`):** Runs the full online `check` (verifying every direct and `Built-Using` / `Static-Built-Using` Debian source, CPython tarball, PyPI sdist, and `pillow-heif` `build_libs.py` URLs) on both `amd64` and `arm64`, then runs `build-source-image` (`collect-image-sources.py collect` + `docker build -f Dockerfile.source`) to download, SHA-256-verify, and build the layered companion source image on every dry run and release run.
-5. **Before the owner turns publishing on:** Review every lawyer question in Section 1 — above all **H.264 / H.265 codec patent exposure** from redistributing `ffmpeg` (`libx264`, `libx265`) and `libde265` binaries. That question stays open for the owner's decision before anything is published.
+5. **Publishing — yes, from Preview 6 on:** decided by the owner on 26 December 2026. The lawyer questions in Section 1 have no answer yet, above all **H.264 / H.265 codec patent exposure** from redistributing `ffmpeg` (`libx264`, `libx265`) and `libde265` binaries. If an answer changes the decision, the images can be taken down, and families build the image themselves as before.
 
 ## 6. The one button
 
-Everything is built and rehearsed. After the owner's word, and after the release tag exists:
+Everything is built and rehearsed. For each release, after its tag exists:
 
 1. GitHub → **Actions → Build Docker image → Run workflow**. Branch `main`, `tag` = the release tag, tick `publish`, and write `PUBLISH`. It builds and checks everything again before it pushes. It stops before the build when `docker/compose.yaml` of that tag names another version.
 2. Read the summary of the run. It says whether everybody can download both images. A first package can start as private; then make it public once, in the settings of the package on GitHub.
-3. Write into the release notes that the image contains GPL, LGPL, MPL, Apache-2.0, PSF and permissive software, with links to `THIRD-PARTY-NOTICES.md` and to the image `<version>-source`.
+3. Write into the release notes, right below the `docker pull` command, that the image contains GPL, LGPL, MPL, Apache-2.0, PSF and permissive software, with a link to `THIRD-PARTY-NOTICES.md` and the command for the image `<version>-source` with `--platform linux/amd64`. That image exists for one platform only, and without these words an ARM computer may refuse it.
 
-Until then the note in [step 1 of the guide](../guides/docker.md#1-start-the-album) holds: one command builds the same image on the family's own computer.
+Between the tag and the end of that run, the note in [step 1 of the guide](../guides/docker.md#1-start-the-album) helps: one command builds the image on the family's own computer.
