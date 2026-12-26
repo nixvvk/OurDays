@@ -172,6 +172,66 @@ class TownsUkrainianTests(unittest.TestCase):
         self.assertEqual(by_id['auto-stale-trip']['titleUk'], 'Лісабон · 9–15 листопада 2025')
         self.assertEqual(by_id['auto-stale-weekend']['titleUk'], 'Вихідні · Лісабон')
 
+    def test_unmarked_album_title_forms_match_baseline_on_uk_page(self):
+        """Every non-town automatic title form the album has ever written renders identically to
+        Locale.content() on release/preview-6; only town titles gain Ukrainian town names, while
+        unmarked person-typed titles stay completely literal."""
+        lisbon_photo = [{'id': 'p1', 'lat': 38.72, 'lon': -9.14, 'country': 'Portugal'}]
+        non_town_forms = [
+            ('Family day', 'Сімейний день'),
+            ('Family days', 'Сімейні дні'),
+            ('Photo shoot', 'Фотосесія'),
+            ('New Year', 'Новий рік'),
+            ('Christmas', 'Різдво'),
+            ('Portugal', 'Португалія'),
+            ('5 May 2026', '5 травня 2026'),
+            ('1–7 May 2026', '1–7 травня 2026'),
+            ('30 April — 6 May 2026', '30 квітня — 6 травня 2026'),
+            ('28 December 2025 — 3 January 2026', '28 грудня 2025 — 3 січня 2026'),
+            ('May 2026', 'Травень 2026'),
+            ('Family day · 5 May 2026', 'Сімейний день · 5 травня 2026'),
+            ('Family days · 1–7 May 2026', 'Сімейні дні · 1–7 травня 2026'),
+            ('Photo shoot · 5 May 2026', 'Фотосесія · 5 травня 2026'),
+            ('Portugal · 1–7 May 2026', 'Португалія · 1–7 травня 2026'),
+            ('Italy and France · 1–7 May 2026', 'Італія і Франція · 1–7 травня 2026'),
+            ('Photo archive · batch 3', 'Фотоархів · добірка 3'),
+        ]
+        town_forms = [
+            ('Lisbon · 5 May 2026', 'Лісабон · 5 травня 2026'),
+            ('Lisbon and surroundings · 1–7 May 2026', 'Лісабон та околиці · 1–7 травня 2026'),
+        ]
+        typed_forms = [
+            ('Lisbon · with Grandma', 'Lisbon · with Grandma'),
+            ('Lisbon · May be the best day', 'Lisbon · May be the best day'),
+            ('Dinner in Lisbon', 'Dinner in Lisbon'),
+        ]
+        all_cases = non_town_forms + town_forms + typed_forms
+        events = [
+            {'id': f'ev-{i}', 'title': raw, 'place': 'Lisbon, Portugal', 'photos': lisbon_photo}
+            for i, (raw, _) in enumerate(all_cases)
+        ]
+        trip_places.localize_events(events)
+        # Render every localized event through the real Ukrainian Locale.eventTitle() in Node.
+        js = (
+            "const fs=require('node:fs'),vm=require('node:vm');"
+            "const ctx={window:null,document:{documentElement:{lang:'uk'},querySelector:()=>null},"
+            "location:{pathname:'/uk.html',search:'',hash:'',assign(){}},Intl};"
+            "ctx.window=ctx;vm.createContext(ctx);"
+            "for(const f of ['locale-data.js','locale.js'])vm.runInContext(fs.readFileSync('dist/'+f,'utf8'),ctx);"
+            "const events=JSON.parse(fs.readFileSync(0,'utf8'));"
+            "console.log(JSON.stringify(events.map(e=>ctx.window.Locale.eventTitle(e))));"
+        )
+        res = subprocess.run(
+            ['node', '-e', js], cwd=ROOT, input=json.dumps(events),
+            capture_output=True, encoding='utf-8', check=True,
+        )
+        rendered = json.loads(res.stdout)
+        for (raw, expected), got in zip(all_cases, rendered):
+            self.assertEqual(got, expected, f'title={raw!r}')
+        # For non-town forms, verify release/preview-6 parity: titleSource was not flipped to person
+        for i, (raw, _) in enumerate(non_town_forms):
+            self.assertNotEqual(events[i].get('titleSource'), 'person', raw)
+
     def test_old_album_without_db_update_and_typed_names(self):
         with tempfile.TemporaryDirectory(prefix='ourdays-towns-old-') as tmp:
             base = Path(tmp) / 'album'

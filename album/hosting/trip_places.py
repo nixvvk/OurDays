@@ -460,10 +460,12 @@ _AUTO_SPAN_RE = _re.compile(
     rf'\d{{1,2}}(?:\u2013\d{{1,2}})? {_MONTH_RE} \d{{4}}'
     rf'|\d{{1,2}} {_MONTH_RE} \u2014 \d{{1,2}} {_MONTH_RE} \d{{4}}'
     rf'|\d{{1,2}} {_MONTH_RE} \d{{4}} \u2014 \d{{1,2}} {_MONTH_RE} \d{{4}}'
+    rf'|{_MONTH_RE}(?: \d{{4}})?'
     rf'|\d{{4}}-\d{{2}}-\d{{2}}(?: [\u2013\u2014-] \d{{4}}-\d{{2}}-\d{{2}})?'
     rf'|\d{{4}}(?: [\u2013\u2014-] \d{{4}})?'
     rf')$'
 )
+_AUTO_ARCHIVE_RE = _re.compile(r'^Photo archive · batch \d+$')
 
 
 @lru_cache(maxsize=4096)
@@ -571,11 +573,26 @@ def _is_known_auto_head(head, local_map, non_town_terms):
         return True
     if head.endswith(' and surroundings') and head[:-17] in local_map:
         return True
+    if ' and ' in head:
+        left, right = head.split(' and ', 1)
+        if left in non_town_terms and right in non_town_terms:
+            return True
     parts = head.split(', ')
     return len(parts) > 1 and all(
         s in local_map or s in non_town_terms or (s.endswith(' and surroundings') and s[:-17] in local_map)
         for s in parts
     )
+
+
+def _is_bare_auto_title(title, non_town_terms):
+    """True when a whole unmarked title without ' · ' is an album term, country pair, or date span."""
+    if title in non_town_terms or _AUTO_SPAN_RE.match(title):
+        return True
+    if ' and ' in title:
+        left, right = title.split(' and ', 1)
+        if left in non_town_terms and right in non_town_terms:
+            return True
+    return False
 
 
 def localize_events(events, edits=None, homes=(), gaz=None):
@@ -628,7 +645,9 @@ def localize_events(events, edits=None, homes=(), gaz=None):
                     e['titleUk'] = updated
             elif not existing_uk:
                 matched_auto = False
-                if ' · ' in title:
+                if _AUTO_ARCHIVE_RE.match(title):
+                    matched_auto = True
+                elif ' · ' in title:
                     head, rest = title.split(' · ', 1)
                     if _AUTO_SPAN_RE.match(rest) and _is_known_auto_head(head, local_map, non_town_terms):
                         matched_auto = True
@@ -640,6 +659,8 @@ def localize_events(events, edits=None, homes=(), gaz=None):
                     if head_uk:
                         matched_auto = True
                         e['titleUk'] = head_uk
+                elif _is_bare_auto_title(title, non_town_terms):
+                    matched_auto = True
                 # An unmarked title whose whole form is not an automatic album title was typed by a person:
                 # mark it literal on display so client-side month/term replacement never half-translates it.
                 if not matched_auto and e.get('titleSource') != 'auto':
