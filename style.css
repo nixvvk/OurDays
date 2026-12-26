@@ -111,6 +111,8 @@ video{display:block;width:100%;aspect-ratio:16/9;background:#071e19;max-height:c
 .tv-actions input:checked+span{color:#123d34;background:#fff9e9;border-color:transparent;font-weight:600}
 .tv-actions .textlink{font-weight:500;font-size:.95rem;text-decoration:underline;text-underline-offset:.32em}
 .tv-actions .textlink span{display:inline-block}
+.tv-actions .textlink{display:flex;width:fit-content}
+.tv-actions .textlink+.textlink{margin-top:.8rem}
 .tv-actions input:focus-visible+span,.living a:focus-visible,.remote button:focus-visible,#enlarged button:focus-visible{outline:3px solid #ffcb83;outline-offset:3px}
 .remote{width:max-content;margin:auto;display:flex;align-items:center;gap:.26rem;color:#fffdf6;background:#0b211eef;border:1px solid #ffffff36;box-shadow:0 .45rem 1.85rem #0004;padding:.44rem .6rem;border-radius:3rem}
 .tv-preview .remote{position:absolute;bottom:4%;inset-inline:0}
@@ -259,6 +261,7 @@ h3+p{margin-top:.75rem}
  .tv-preview{grid-area:auto}
  .tv-actions{margin-top:0}
  .tv-actions fieldset{justify-content:center;margin-bottom:1.25rem}
+ .tv-actions .textlink{margin-inline:auto}
  .tv-actions legend{margin-inline:auto}
  .demo,.halves,.faq{grid-template-columns:minmax(0,1fr);gap:1.65rem}
  .board{grid-area:auto}
