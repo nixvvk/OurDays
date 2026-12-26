@@ -169,6 +169,39 @@ KNOWN_FACE_BOXES: dict[str, dict[str, tuple[float, float, float]]] = {
     '24-cascais-dog-alone-vertical': {
         'dog': (52, 62, 34),
     },
+    '26-birthday-cake-family': {
+        'mum': (23, 26, 16),
+        'dad': (41, 18, 17),
+        'grandma': (61, 24, 16),
+        'grandpa': (81, 19, 19),
+        'lia': (47, 52, 16),
+        'dog': (74, 73, 24),
+    },
+    '27-birthday-blowing-candles': {
+        'lia': (47, 32, 34),
+    },
+    '28-birthday-grandpa-garland': {
+        'grandpa': (65, 28, 24),
+    },
+    '29-birthday-dog-hat-vertical': {
+        'dog': (52, 38, 32),
+    },
+    '30-home-homework-kitchen': {
+        'dad': (36, 12, 16),
+        'lia': (62, 50, 20),
+    },
+    '31-home-rain-walk-dog': {
+        'lia': (38, 11, 16),
+        'dog': (76, 59, 22),
+    },
+    '32-home-sofa-reading': {
+        'mum': (44, 31, 19),
+        'lia': (56, 45, 17),
+    },
+    '33-home-drawing-dog-sleeping': {
+        'lia': (44, 28, 20),
+        'dog': (87, 60, 26),
+    },
 }
 
 

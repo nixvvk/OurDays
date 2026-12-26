@@ -352,6 +352,11 @@ def export_demo(out_dir: Path, *, family: Path | None = None, full: bool = True,
             work / 'album', family=effective_family, port=0, empty=use_csv,
             full=full and not use_csv, document_check=doc_check,
         )
+        if family is None:
+            births = [(m['id'], m['born']) for m in DEMO_FAMILY_CONFIG['members'] if m.get('born')]
+            if births:
+                with closing(sqlite3.connect(server.store.db)) as db, db:
+                    db.executemany('INSERT OR REPLACE INTO person_birthday VALUES(?,?)', births)
         if use_csv:
             csv_imported, csv_photo_meta, csv_videos = import_csv_photos_dirs(server, photos_dirs, work=work)
             focus_rows = []

@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 import unittest
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('export_demo', ROOT / 'scripts/export-demo.py')
@@ -54,6 +54,19 @@ def assert_only_character_sheet_names(tc: unittest.TestCase, out_dir: Path) -> N
         hit = FORBIDDEN_NAMES_RE.search(text)
         if hit:
             tc.fail(f'Forbidden out-of-sheet name {hit.group(0)!r} found in {fp.relative_to(out_dir)}')
+
+
+def make_distinct_jpeg(path: Path, size: tuple[int, int], seed: int) -> None:
+    """Create a small visually distinct JPEG so perceptual duplicate checks treat each test shot as unique."""
+    im = Image.new('RGB', size, ((seed * 53) % 200 + 30, (seed * 97) % 200 + 30, (seed * 131) % 200 + 30))
+    draw = ImageDraw.Draw(im)
+    w, h = size
+    for i in range(1, 7):
+        x0 = ((seed * 37 * i) % (w - 40))
+        y0 = ((seed * 61 * i) % (h - 40))
+        col = ((seed * 29 * i) % 230 + 20, (seed * 71 * i) % 230 + 20, (seed * 109 * i) % 230 + 20)
+        draw.rectangle([x0, y0, min(w - 1, x0 + w // 5), min(h - 1, y0 + h // 5)], fill=col)
+    im.save(path, 'JPEG', quality=85)
 
 
 class ExportDemoTests(unittest.TestCase):
@@ -147,15 +160,18 @@ class ExportDemoTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='export-demo-csv-', ignore_cleanup_errors=True) as tmp:
             src = Path(tmp) / 'part-1'
             src.mkdir()
-            Image.new('RGB', (800, 600), (120, 120, 120)).save(src / '00-character-sheet.jpg', 'JPEG')
-            Image.new('RGB', (2400, 1600), (60, 130, 180)).save(src / '14-cascais-arrival.jpg', 'JPEG')
-            Image.new('RGB', (1600, 1067), (70, 135, 185)).save(src / '15-cascais-beach.jpg', 'JPEG')
-            Image.new('RGB', (1400, 933), (220, 230, 240)).save(src / '04-chamonix-sledge.jpg', 'JPEG')
-            Image.new('RGB', (1400, 933), (90, 160, 100)).save(src / '01-sintra-garden-planting.jpg', 'JPEG')
-            Image.new('RGB', (1152, 864), (160, 140, 110)).save(src / '12-christmas-grandpa-dog.jpg', 'JPEG')
-            Image.new('RGB', (1152, 864), (200, 180, 150)).save(src / '13-christmas-table-no-people.jpg', 'JPEG')
-            Image.new('RGB', (864, 1152), (180, 160, 130)).save(src / '24-cascais-dog-alone-vertical.jpg', 'JPEG')
+            make_distinct_jpeg(src / '00-character-sheet.jpg', (800, 600), 1)
+            make_distinct_jpeg(src / '14-cascais-arrival.jpg', (2400, 1600), 2)
+            make_distinct_jpeg(src / '15-cascais-beach.jpg', (1600, 1067), 3)
+            make_distinct_jpeg(src / '04-chamonix-sledge.jpg', (1400, 933), 4)
+            make_distinct_jpeg(src / '01-sintra-garden-planting.jpg', (1400, 933), 5)
+            make_distinct_jpeg(src / '12-christmas-grandpa-dog.jpg', (1152, 864), 6)
+            make_distinct_jpeg(src / '13-christmas-table-no-people.jpg', (1152, 864), 7)
+            make_distinct_jpeg(src / '24-cascais-dog-alone-vertical.jpg', (864, 1152), 8)
             (src / '25-cascais-dog-clip.mp4').write_bytes(b'\x00\x00\x00\x18ftypmp42' + b'\x00' * 128)
+            make_distinct_jpeg(src / '26-birthday-cake-family.jpg', (1152, 864), 9)
+            make_distinct_jpeg(src / '30-home-homework-kitchen.jpg', (1152, 864), 10)
+            make_distinct_jpeg(src / '32-home-sofa-reading.jpg', (1152, 864), 11)
             (src / 'photos.csv').write_text(
                 'file,type,date,city,country,place,people,dimensions,bytes,notes\n'
                 '14-cascais-arrival.jpg,photo,2026-06-12,Cascais,Portugal,Promenade,"Lia; Mum; Dad; dog",2400x1600,1000,"Arrival"\n'
@@ -163,6 +179,9 @@ class ExportDemoTests(unittest.TestCase):
                 '24-cascais-dog-alone-vertical.jpg,photo,2026-06-13,Cascais,Portugal,Beach (praia),dog,864x1152,1000,"Dog alone"\n'
                 '25-cascais-dog-clip.mp4,video,2026-06-13,Cascais,Portugal,Beach (praia),dog,480x640,152,"6 s clip"\n'
                 '04-chamonix-sledge.jpg,photo,2026-02-14,Chamonix,France,Snowy path,"Lia; Dad; dog",1400x933,1000,"Winter afternoon"\n'
+                '26-birthday-cake-family.jpg,photo,2026-10-17,Lisbon,Portugal,Home dining room,"Lia; Mum; Dad; Grandma; Grandpa; dog",1152x864,1000,"Birthday"\n'
+                '30-home-homework-kitchen.jpg,photo,2026-11-09,Lisbon,Portugal,Home kitchen,"Lia; Dad",1152x864,1000,"Homework"\n'
+                '32-home-sofa-reading.jpg,photo,2026-11-12,Lisbon,Portugal,Home living room,"Lia; Mum",1152x864,1000,"Reading"\n'
                 '12-christmas-grandpa-dog.jpg,photo,2025-12-25,Sintra,Portugal,"Grandma\'s living room","Grandpa; dog",1152x864,1000,"Grandpa"\n'
                 '13-christmas-table-no-people.jpg,photo,2025-12-25,Sintra,Portugal,"Grandma\'s dining room",,1152x864,1000,"No people"\n'
                 '01-sintra-garden-planting.jpg,photo,2024-04-20,Sintra,Portugal,"Grandma\'s back garden","Lia; Grandma; dog",1400x933,1000,"Spring afternoon"\n',
@@ -171,13 +190,8 @@ class ExportDemoTests(unittest.TestCase):
             # Sibling waiting/ folder with people photos plus two documents/screenshots.
             wait_dir = Path(tmp) / 'waiting'
             wait_dir.mkdir()
-            for name, rgb in (
-                ('w01-cafe.jpg', (190, 150, 110)),
-                ('w02-park.jpg', (110, 165, 195)),
-                ('w03-cafe-receipt.jpg', (230, 225, 215)),
-                ('w04-chat-screenshot.jpg', (220, 230, 240)),
-            ):
-                Image.new('RGB', (1200, 800), rgb).save(wait_dir / name, 'JPEG')
+            for idx, name in enumerate(('w01-cafe.jpg', 'w02-park.jpg', 'w03-cafe-receipt.jpg', 'w04-chat-screenshot.jpg'), 21):
+                make_distinct_jpeg(wait_dir / name, (1200, 800), idx)
             (wait_dir / 'photos.csv').write_text(
                 'file,type,date,sender,people,suggested,notes\n'
                 'w01-cafe.jpg,photo,2026-09-10,Mum,"Lia; Mum","Lia; Mum","Waiting 1"\n'
@@ -189,7 +203,7 @@ class ExportDemoTests(unittest.TestCase):
 
             out = Path(tmp) / 'out'
             summary = EXPORT.export_demo(out, full=False, photos_dirs=[src])
-            self.assertEqual(summary['csvImported'], 7)
+            self.assertEqual(summary['csvImported'], 10)
             self.assertTrue(summary['videoSeeded'])
             self.assertEqual(summary['waitingHeld'], 4)
             assert_only_character_sheet_names(self, out)
@@ -198,14 +212,26 @@ class ExportDemoTests(unittest.TestCase):
                     self.assertLessEqual(im.width, 1600, f'{fp.name} width {im.width} > 1600')
 
             lib = json.loads((out / 'api/library.json').read_text(encoding='utf-8'))
-            self.assertEqual(lib['totalEvents'], 4)
+            self.assertEqual(lib['totalEvents'], 6)
             self.assertGreater(lib['totalTrips'], 0, 'Expected at least one Trip (Chamonix)')
-            self.assertLess(lib['totalTrips'], lib['totalEvents'], 'Expected near-home Sintra events to be Moments, not Trips')
+            self.assertLess(lib['totalTrips'], lib['totalEvents'], 'Expected near-home Sintra/Lisbon events to be Moments, not Trips')
 
             y26 = json.loads((out / 'api/years/2026.json').read_text(encoding='utf-8'))
             y25 = json.loads((out / 'api/years/2025.json').read_text(encoding='utf-8'))
             y24 = json.loads((out / 'api/years/2024.json').read_text(encoding='utf-8'))
-            self.assertEqual(sorted(e['title'] for e in y26['events']), ['Cascais', 'Chamonix'])
+            self.assertEqual(
+                sorted(e['title'] for e in y26['events']),
+                ['Cascais', 'Chamonix', "Lia's birthday", 'Lisbon · 9–15 November 2026'],
+            )
+            bday = next(e for e in y26['events'] if e['title'] == "Lia's birthday")
+            self.assertEqual(bday.get('titleUk'), 'День народження Лії')
+            self.assertTrue(bday['photos'][0].get('focus'))
+            home_week = next(e for e in y26['events'] if e['title'].startswith('Lisbon · 9–15 November'))
+            self.assertEqual(len(home_week['photos']), 2)
+            self.assertTrue(all(p.get('focus') for p in home_week['photos']))
+            members_admin = json.loads((out / 'api/admin/members.json').read_text(encoding='utf-8'))
+            lia_admin = next(m for m in members_admin['members'] if m['id'] == 'lia')
+            self.assertEqual(lia_admin.get('birthday'), '2018-10-17')
             cascais = next(e for e in y26['events'] if e['title'] == 'Cascais')
             vids = [p for p in cascais['photos'] if p.get('media') == 'video']
             self.assertEqual(len(vids), 1)

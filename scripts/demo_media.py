@@ -31,11 +31,11 @@ DEMO_FAMILY_CONFIG = {
         'festive': True,
     },
     'members': [
-        {'id': 'lia', 'group': 'family', 'name': {'en': 'Lia', 'uk': 'Лія'}, 'aliases': ['Lia', 'Лія'], 'birthday': '2018-04-12'},
-        {'id': 'mum', 'group': 'family', 'name': {'en': 'Mum', 'uk': 'Мама'}, 'aliases': ['Mum', 'Мама'], 'birthday': '1987-09-05'},
-        {'id': 'dad', 'group': 'family', 'name': {'en': 'Dad', 'uk': 'Тато'}, 'aliases': ['Dad', 'Тато'], 'birthday': '1985-11-18'},
-        {'id': 'grandma', 'group': 'relatives', 'name': {'en': 'Grandma', 'uk': 'Бабуся'}, 'aliases': ['Grandma', 'Бабуся'], 'birthday': '1958-03-22'},
-        {'id': 'grandpa', 'group': 'relatives', 'name': {'en': 'Grandpa', 'uk': 'Дідусь'}, 'aliases': ['Grandpa', 'Дідусь'], 'birthday': '1956-08-14'},
+        {'id': 'lia', 'group': 'family', 'name': {'en': 'Lia', 'uk': 'Лія'}, 'aliases': ['Lia', 'Лія'], 'born': '2018-10-17'},
+        {'id': 'mum', 'group': 'family', 'name': {'en': 'Mum', 'uk': 'Мама'}, 'aliases': ['Mum', 'Мама'], 'born': '1987-09-05'},
+        {'id': 'dad', 'group': 'family', 'name': {'en': 'Dad', 'uk': 'Тато'}, 'aliases': ['Dad', 'Тато'], 'born': '1985-11-18'},
+        {'id': 'grandma', 'group': 'relatives', 'name': {'en': 'Grandma', 'uk': 'Бабуся'}, 'aliases': ['Grandma', 'Бабуся'], 'born': '1958-03-22'},
+        {'id': 'grandpa', 'group': 'relatives', 'name': {'en': 'Grandpa', 'uk': 'Дідусь'}, 'aliases': ['Grandpa', 'Дідусь'], 'born': '1956-08-14'},
         {'id': 'dog', 'kind': 'pet', 'group': 'pets', 'name': {'en': 'Dog', 'uk': 'Собака'}, 'aliases': ['Dog', 'Собака']},
     ],
     'homes': [
@@ -323,12 +323,18 @@ def extract_video_asset(video_path: Path, work: Path, row: dict, members: list[d
     }
 
 
-def _csv_event_title(city: str, country: str, place: str, day: str = '', fname: str = '') -> tuple[str, str, str]:
-    """Build a natural person-style event title (EN & UK) and place string from photos.csv."""
+def _csv_event_title(city: str, country: str, place: str, day: str = '', fname: str = '') -> tuple[str, str, str] | None:
+    """Build a natural person-style event title (EN & UK) and place string from photos.csv.
+    Returns None for regular home-week photos so the album's own Preview 6 weekly home card title is kept."""
     low_place = place.lower()
     low_city = city.lower()
+    low_fname = fname.lower()
     place_line = ', '.join(part for part in (city, country) if part)
-    if day[5:] in ('12-24', '12-25') or 'christmas' in fname.lower():
+    if 'birthday' in low_fname:
+        return "Lia's birthday", 'День народження Лії', place_line
+    if '-home-' in low_fname:
+        return None
+    if day[5:] in ('12-24', '12-25') or 'christmas' in low_fname:
         if city:
             return f'Christmas in {city}', f'Різдво в {CITY_UK_IN.get(low_city, CITY_UK.get(low_city, city))}', place_line
         return 'Christmas', 'Різдво', place_line
@@ -416,7 +422,9 @@ def import_csv_photos_dirs(server, photos_dirs: list[Path], work: Path | None = 
                 city = (row.get('city') or '').strip()
                 country = (row.get('country') or '').strip()
                 place = (row.get('place') or '').strip()
-                day_titles.setdefault(day, _csv_event_title(city, country, place, day=day, fname=fname))
+                title_info = _csv_event_title(city, country, place, day=day, fname=fname)
+                if title_info:
+                    day_titles.setdefault(day, title_info)
                 coords = CITY_COORDS.get((city.lower(), country.lower()))
                 with Image.open(img_path) as im:
                     im = ImageOps.exif_transpose(im).convert('RGB')
