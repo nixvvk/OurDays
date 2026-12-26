@@ -52,8 +52,9 @@ CasaOS / ZimaOS AppStore PR templates do not require a separate AI-disclosure fi
 - **Validated locally:**
   - `Apps/OurDays/docker-compose.yml` parses cleanly with Ruby `Psych` YAML parser and passes `deploy/validate_templates.py`.
   - Verified `x-casaos` top-level and service-level keys, `en_US` + `uk_UA` fields, pinned `v0.1.0-preview.6` image tag, ports (`8770`, `8780`), volumes (`/data/album`, `/data/readers`, `/data/backup`), env vars, security hardening flags, and HTTP 200 asset URLs.
+  - Verified in a real Linux container (`release/preview-6` `f04e1046`) with named volumes (`ourdays_album`, `ourdays_readers`) + root-owned `0755` `/data/backup` under `read_only`, `cap_drop: [ALL]`, `no-new-privileges:true`, `init: true`: starts cleanly with zero `chown` and serves the HTTP 503 preparing page.
 - **Not tested (requires real CasaOS / ZimaOS hardware or VM):**
   - Importing `docker-compose.yml` via CasaOS / ZimaOS "Custom Install" or AppStore UI.
-  - Verifying `$AppID` variable expansion and ownership of auto-created `/DATA/AppData/$AppID/{album,readers,backup}` folders for non-root UID 1000.
+  - Verifying `$AppID` variable expansion, named-volume round-trip in the CasaOS/ZimaOS UI editor, and ownership of `/DATA/AppData/$AppID/backup` for non-root UID 1000.
   - Running `docker compose config` against a full Compose v2 CLI on a Linux CasaOS/ZimaOS host.
   - Verifying `read_only: true` + `tmpfs` + `cap_drop: [ALL]` round-trip through the CasaOS/ZimaOS UI editor.

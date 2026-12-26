@@ -37,7 +37,7 @@
 Based on `truenas/apps` (`CONTRIBUTING.md` and community-train review guidelines for TrueNAS SCALE 24.10+ Docker-based apps):
 
 1. **`ix_apps` Python renderer & generated files:** TrueNAS SCALE 24.10+ (Electric Eel / Fangtooth) renders Docker Compose manifests via `templates/docker_compose.py` using the shared `ix_apps` library (`library/base_v2_*`) and automatically computes `lib_version_hash`, `app_versions.json`, `metadata.yaml`, and `ix_values.yaml` via repo scripts. The `templates/docker-compose.yaml` in this draft captures the exact container contract so porting it into `templates/docker_compose.py` inside a fork of `truenas/apps` is mechanical.
-2. **Non-root `run_as_context` (`568:568`):** TrueNAS SCALE's built-in `apps` user is `568:568`, with zero Linux capabilities (`capabilities: []`). Verified in a real Linux container (`--user 568:568`, `--read-only`, `--cap-drop=ALL`, `no-new-privileges:true`): once `album/container.py` tightens a `568:568`-owned `0755` `/data/readers` to `0700`, first start, reader install, photo upload, restart, backup, and `restore_check.py` all pass.
+2. **Non-root `run_as_context` (`568:568`):** TrueNAS SCALE's built-in `apps` user is `568:568`, with zero Linux capabilities (`capabilities: []`). Verified on `release/preview-6` (`f04e1046`) in a real Linux container (`--user 568:568`, `--read-only`, `--cap-drop=ALL`, `no-new-privileges:true`): `568:568`-owned `0755` datasets work with no manual `chmod 700` (`album/container.py` tightens `/data/readers` to `0700` automatically), serving the HTTP 503 preparing page and completing first start, reader install, photo upload, restart, backup, and `restore_check.py`.
 3. **Storage & ACL permissions:** TrueNAS SCALE `ix_volume` datasets (owned by `568:568` automatically) or `host_path` datasets granting write access to `UID 568 / GID 568` satisfy `album/container.py`'s `os.path.ismount` and `os.access(..., os.W_OK)` checks on `/data/album` and `/data/readers`.
 4. **No `:latest` tags & automated version bumps:** `truenas/apps` pins exact image tags (and digests via Renovate). `v0.1.0-preview.6` is pinned directly.
 5. **Healthcheck & first-start time:** First start downloads ~660 MB of offline models into `/data/readers` and returns HTTP 503 ("still preparing") until ready; the image `HEALTHCHECK` sets `start-period=60m` so TrueNAS does not restart-loop the container during initial setup.
@@ -53,9 +53,9 @@ TrueNAS Apps (`truenas/apps`) does not currently require a separate AI-disclosur
 
 - **Validated locally:**
   - `app.yaml`, `questions.yaml`, and `templates/docker-compose.yaml` parse cleanly with Ruby `Psych` YAML parser and pass `deploy/validate_templates.py`.
-  - Required container settings (`ghcr.io/nixvvk/ourdays:v0.1.0-preview.6`, UID/GID `1000`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, ports `8770`/`8780`, volumes `/data/album`, `/data/readers`, `/data/backup`) cross-checked against `Dockerfile`, `compose.yaml`, and `album/container.py`.
+  - Required container settings (`ghcr.io/nixvvk/ourdays:v0.1.0-preview.6`, UID/GID `568`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, ports `8770`/`8780`, volumes `/data/album`, `/data/readers`, `/data/backup`) cross-checked against `Dockerfile`, `compose.yaml`, and `album/container.py`, and verified in a real Linux container (`release/preview-6` `f04e1046`).
   - Icon and screenshot URLs verified HTTP 200.
 - **Not tested (requires `truenas/apps` repo tooling & real TrueNAS SCALE):**
   - Porting `templates/docker-compose.yaml` into `truenas/apps`'s `ix_apps` Python renderer (`templates/docker_compose.py`) and generating `lib_version_hash` / `app_versions.json` / `metadata.yaml` via TrueNAS's CI scripts.
   - Running TrueNAS's `ci.py` schema validation and `templates/test_values/` test suite.
-  - Deploying on a real TrueNAS SCALE (24.10+) host, verifying ZFS dataset ACLs for UID 1000, `OURDAYS_NETWORK=host` detection on a TrueNAS NIC, and portal URL rendering.
+  - Deploying on a real TrueNAS SCALE (24.10+) host, verifying ZFS dataset ACLs for UID 568, `OURDAYS_NETWORK=host` detection on a TrueNAS NIC, and portal URL rendering.

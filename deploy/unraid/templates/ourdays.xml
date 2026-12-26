@@ -16,7 +16,7 @@ FIRST START: Downloads ~660 MB of local ML reader models (about 1.9 GB unpacked)
 IMPORTANT:&#xD;
 - Keep Our Days on your home network only. Never port-forward 8770 or 8780 to the internet.&#xD;
 - Set OURDAYS_HOME_ADDRESS to your Unraid server's local IPv4 address so phones, laptops, and TVs can reach the album.&#xD;
-- Runs as non-root nobody:users (99:100) to match Unraid shares. Create /mnt/user/appdata/ourdays (album, readers) and your backup folder in Unraid's File Manager / Shares first so they belong to nobody:users (99:100) rather than root:root.&#xD;
+- Runs as non-root nobody:users (99:100) to match Unraid shares. Create /mnt/user/appdata/ourdays (album, readers) and your backup folder in Unraid's File Manager / Shares first so they belong to nobody:users (99:100) rather than root:root — default 0755 permissions work automatically (no chmod needed).&#xD;
 - Needs at least 2 GB RAM recommended (1 GB tight minimum) and ~5 GB disk plus space for your photos.</Overview>
   <Category>MediaApp:Photos</Category>
   <WebUI>http://[IP]:[PORT:8770]/</WebUI>
