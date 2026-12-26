@@ -12,7 +12,7 @@ const TellUs=(()=>{
   const box=$('#tell-us');
   if(!box)return;
   if(!answer?.ask||importing)return hide(box);
-  box.innerHTML=`<p class="training-summary-lead">${'Як усе пройшло? Розкажіть тим, хто робить Our Days.'}</p>
+  box.innerHTML=`<p class="training-summary-lead">${'Як усе пройшло? Розкажіть тим, хто робить «Наші дні».'}</p>
    <p class="muted">${'Кнопка відкриває публічну сторінку GitHub у новій вкладці. Альбом нічого не надсилає. Будь ласка, не пишіть там імен і не додавайте фото.'}</p>
    <div class="training-summary-actions">${link('Розповісти','primary',' data-tell-open')}<button type="button" class="text-button" data-tell-no>${'Не зараз'}</button></div>`;
   box.hidden=false;
