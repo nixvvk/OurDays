@@ -448,7 +448,7 @@ def journey(work, name, port, old, linux, outside, made, image=None, keep_image=
         say("The same photos after the update, and after going back to the version before.")
     else:
         say("The same photos after the update. The database is newer now, so the version before cannot open it.")
-    fresh.compose("down")
+    fresh.remove()                          # its copy of the readers needs 2 GB
 
     say("8. The demo")
     look_at_the_demo(ready(versions[1]), name + "-demo", port)
