@@ -4,7 +4,7 @@
 
 Everyone's photos and videos become one album, sorted into trips and events. Nothing goes to a cloud. Free and open source, in English and Ukrainian.
 
-<img src="docs/tv.png" width="720" alt="Our Days on a TV: events of 2026 with drawn pictures of a made-up family">
+<img src="docs/tv.png" width="720" alt="Our Days on a TV: 2026 events for an invented family, AI-generated photos">
 
 **Try it with a made-up family.** You need Git and Python 3.12 or newer:
 
@@ -54,6 +54,11 @@ Want a foreground terminal run instead (or full requirements)? See [`album/SETUP
 The demo opens a temporary album with drawn pictures on `127.0.0.1`. It uses no real photos and goes online only to install `Pillow` and `pillow-heif` into a temporary environment. On Windows, use `py` instead of `python3`.
 
 You need no sign-in to look around. Switch between English and Ukrainian, try `/tv.html` with the arrow keys, or open `/admin.html` with the temporary sign-in from the terminal. `--check` tests the main pages and stops.
+
+<p>
+  <img src="docs/album.jpg" width="48%" alt="Our Days web album: 2026 timeline for an invented family, AI-generated photos">
+  <img src="docs/admin-overview.png" width="48%" alt="Our Days admin overview for an invented family, AI-generated photos">
+</p>
 
 ![The Mac app's People step with made-up people and private exclusions](docs/demo.png)
 

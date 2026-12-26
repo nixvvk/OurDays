@@ -23,6 +23,8 @@ DerivedData/
 *.png
 !docs/demo.png
 !docs/tv.png
+!docs/album.jpg
+!docs/admin-overview.png
 *.mov
 *.mp4
 *.tiff
