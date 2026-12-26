@@ -69,6 +69,8 @@ def written(db, found):
     """The photos of each event that has only photos of `found` and to which a person gave a name, a place or notes. An
     event ends with its last photo, and these words would end with it."""
     alone = []
+    if not found:           # also an album without uploads, which has no such table
+        return alone
     for raw, edit in db.execute("""SELECT t.payload,e.payload FROM upload_timeline t LEFT JOIN edits e ON e.id=t.id
             WHERE e.id IS NOT NULL OR json_extract(t.payload,'$.titleSource')='person' OR json_extract(t.payload,'$.notes')!=''"""):
         if not any(photo in raw for photo in found):
