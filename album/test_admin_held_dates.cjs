@@ -88,3 +88,16 @@ for(const [lang,label,btnLabel] of [
  ]);
  assert.equal(selectBtn.focused,true);
 });
+
+for(const lang of ['en','uk'])test(lang+' Sort imports keeps one focus stop per picture, allows Cmd/Ctrl-click, and moves focus after Set aside',()=>{
+ const src=fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8');
+ // Single focus stop: the <a> around a held thumbnail has no duplicate tabindex="0" on its <img>.
+ const linkLine=src.match(/<a href="\$\{esc\(p\.full\)\}"[^>]*><img [^>]*data-full="\$\{esc\(p\.full\)\}"[^>]*><\/a>/);
+ assert.ok(linkLine,'held card thumbnail link exists');
+ assert.ok(!linkLine[0].includes('tabindex='),'held thumbnail img has no duplicate focus stop');
+ // Click handler lets Cmd/Ctrl-click open the file; keydown Enter on <a> opens the viewer.
+ assert.match(src,/if\(ev\.metaKey\|\|ev\.ctrlKey\|\|ev\.shiftKey\|\|ev\.altKey\|\|ev\.button\)return;/);
+ assert.match(src,/const link=ev\.target\?\.matches\?\.\('a'\)\?ev\.target:null;/);
+ // Set aside moves focus to the next card or to #admin-held h2 after heldRun clears panel.inert.
+ assert.match(src,/await heldRun\(async\(\)=>\{[\s\S]*?done=true;\n \}\);\n if\(done&&\(action==='dismiss'\|\|all\)\)\{[\s\S]*?const focusTarget=targetCard\?\.querySelector\('a, \[data-held-pick\]:not\(:disabled\), button'\)\|\|\$\('#admin-held h2'\);/);
+});

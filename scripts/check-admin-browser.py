@@ -518,6 +518,101 @@ def check_overview_and_backup_flows(br, origin):
     br.assert_clean('overview reminder restored')
 
 
+def check_keyboard_focus_flows(br, origin, server):
+    """Verify keyboard focus for 4A (Family make-code), 4B (Event Download), and 4C (Sort imports viewer + Set aside)."""
+    import io
+    from hosting import uploads as uploads_mod
+
+    def press(key):
+        km = {'Escape': (27, 'Escape', None), 'Enter': (13, 'Enter', '\r')}
+        vk, code, txt = km[key]
+        down = {'type': 'keyDown', 'key': key, 'code': code, 'windowsVirtualKeyCode': vk, 'nativeVirtualKeyCode': vk}
+        if txt is not None:
+            down['text'] = txt
+        br.call('Input.dispatchKeyEvent', down)
+        br.call('Input.dispatchKeyEvent', {'type': 'keyUp', 'key': key, 'code': code, 'windowsVirtualKeyCode': vk, 'nativeVirtualKeyCode': vk})
+        time.sleep(0.25)
+
+    # 4A: Family "Make a code for a computer" keeps focus on the new code box's Cancel button.
+    br.goto(origin + '/admin.html#admin-members', 1280, 900)
+    wait_tool_settled(br, '4A family open')
+    br.wait_until("!!document.querySelector('[data-import-slot] [data-code-new]')", '4A make-code button')
+    br.js("document.querySelector('[data-import-slot] [data-code-new]').focus()")
+    press('Enter')
+    br.wait_until("!!document.querySelector('[data-import-slot] [data-code-end]')", '4A code box shown')
+    focus_4a = br.js("document.activeElement?.hasAttribute('data-code-end') === true")
+    assert focus_4a, f"4A focus dropped after Make a code: {br.js('document.activeElement?.outerHTML?.slice(0,120)')}"
+    br.js("document.querySelector('[data-import-slot] [data-code-end]').click()")
+    br.wait_until("!!document.querySelector('[data-import-slot] [data-code-new]')", '4A code cancelled')
+    br.assert_clean('4A family make-code focus')
+
+    # 4B: Event Download button keeps focus after downloading photos.
+    br.goto(origin + '/', 1280, 900)
+    br.wait_until("document.querySelectorAll('.event-card').length > 0", '4B album loaded')
+    br.js("document.querySelector('.event-card').click()")
+    br.wait_until("document.querySelector('#event-dialog')?.open === true && !document.querySelector('#download-event')?.hidden", '4B event dialog')
+    br.js("document.querySelector('#download-event').focus()")
+    press('Enter')
+    br.wait_until("document.querySelector('#download-event')?.disabled === false", '4B download finished')
+    focus_4b = br.js("document.activeElement?.id === 'download-event'")
+    assert focus_4b, f"4B focus dropped after Download: {br.js('document.activeElement?.tagName + \"#\" + document.activeElement?.id')}"
+    br.assert_clean('4B event download focus')
+
+    # 4C: Seed two held photos (guessed date) so Sort imports has two cards to test viewer + Set aside (next card, then heading).
+    from PIL import Image, ImageDraw
+    store = server.uploads
+    bid = store.create_import({'source': 'local-album', 'library': 'focus-4c'})['id']
+    for idx, (col, box_col, ft) in enumerate([
+        ((70, 120, 180), (220, 190, 60), '2026-09-03T10:00:00'),
+        ((180, 110, 70), (60, 210, 140), '2026-09-04T10:00:00'),
+    ]):
+        im = Image.new('RGB', (320, 240), col)
+        ImageDraw.Draw(im).rectangle([40 + idx * 90, 30, 140 + idx * 90, 180], fill=box_col)
+        buf = io.BytesIO(); im.save(buf, 'JPEG', quality=90); raw = buf.getvalue()
+        hints = {**uploads_mod.clean_hints(f'focus4c-{idx}', '2026-09-05T00:00:00Z'), 'fileTime': ft}
+        store.receive(bid, f'focus4c-{idx}', f'focus4c-{idx}.jpg', io.BytesIO(raw), len(raw), hints)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and any(f['status'] in ('queued', 'processing') for f in store.batch(bid)['files']):
+        time.sleep(0.1)
+    server.admin.import_finish(bid, {'photos': [{'id': 'focus4c-0', 'members': ['anna'], 'pet': False}, {'id': 'focus4c-1', 'members': ['anna'], 'pet': False}]})
+
+    br.goto(origin + '/admin.html#admin-held', 1280, 900)
+    wait_tool_settled(br, '4C held open')
+    br.wait_until("document.querySelectorAll('#held-unsure .held-card').length >= 2", '4C two held cards')
+    dup_tab = br.js("!!document.querySelector('#held-unsure .held-card a img[tabindex]')")
+    assert not dup_tab, '4C held thumbnail img still has a duplicate tabindex'
+    # Cmd-click on the link must not be hijacked into #photo-viewer.
+    cmd_opened = br.js("""(() => {
+        const a = document.querySelector('#held-unsure .held-card a');
+        const ev = new MouseEvent('click', {bubbles: true, cancelable: true, metaKey: true});
+        const allowed = a.dispatchEvent(ev);
+        return {allowed, viewerOpen: !!document.querySelector('#photo-viewer')?.open};
+    })()""")
+    assert cmd_opened['allowed'] and not cmd_opened['viewerOpen'], f'4C Cmd-click blocked: {cmd_opened}'
+    # Enter on <a> opens #photo-viewer, Escape returns focus to that <a>.
+    br.js("const a = document.querySelector('#held-unsure .held-card a'); a.id = 'check-4c-link'; a.focus();")
+    press('Enter')
+    br.wait_until("document.querySelector('#photo-viewer')?.open === true", '4C photo viewer open')
+    press('Escape')
+    br.wait_until("!document.querySelector('#photo-viewer')?.open", '4C photo viewer closed')
+    focus_4c_back = br.js("document.activeElement?.id === 'check-4c-link'")
+    assert focus_4c_back, f"4C focus did not return to link after Esc: {br.js('document.activeElement?.tagName + \"#\" + document.activeElement?.id')}"
+    # Set aside on card 1 moves focus to card 2 (the next card).
+    next_id = br.js("document.querySelectorAll('#held-unsure .held-card')[1].dataset.held")
+    br.js("document.querySelectorAll('#held-unsure .held-card')[0].querySelector('[data-held-dismiss]').focus()")
+    press('Enter')
+    br.wait_until("document.querySelectorAll('#held-unsure .held-card').length === 1 && !document.querySelector('#admin-held')?.inert", '4C first card dismissed')
+    focus_4c_next = br.js(f"document.activeElement?.closest('.held-card')?.dataset.held === {json.dumps(next_id)}")
+    assert focus_4c_next, f"4C focus did not move to next card {next_id}: {br.js('document.activeElement?.outerHTML?.slice(0,120)')}"
+    # Set aside on the last held card moves focus to #admin-held h2 (not body).
+    br.js("document.querySelector('#held-unsure .held-card [data-held-dismiss]').focus()")
+    press('Enter')
+    br.wait_until("document.querySelectorAll('#held-unsure .held-card').length === 0 && !document.querySelector('#admin-held')?.inert", '4C last card dismissed')
+    focus_4c_last = br.js("document.activeElement === document.querySelector('#admin-held h2')")
+    assert focus_4c_last, f"4C focus did not move to #admin-held h2 after last Set aside: {br.js('document.activeElement?.tagName + \"#\" + document.activeElement?.id')}"
+    br.assert_clean('4C held focus flows')
+
+
 def main():
     t0 = time.monotonic()
     chrome_bin = find_chrome()
@@ -533,6 +628,8 @@ def main():
             return {'suspected': Path(path).stem.endswith('paper') or 'paper' in Path(path).name.lower(), 'reason': 'document'}
 
         server, facts = local_album.build(album_dir, port=0, document_check=fake_ocr)
+        from hosting import apps_port
+        server.apps = apps_port.AppsPort(server, '127.0.0.1', needed=False)
         # Seed one unreadable file so Overview always tests the "Done" flow.
         with sqlite3.connect(album_dir / 'album.sqlite3') as con:
             con.execute(
@@ -557,11 +654,12 @@ def main():
             q_n = check_every_tool_question(br, origin)
             check_family_flows(br, origin)
             check_overview_and_backup_flows(br, origin)
+            check_keyboard_focus_flows(br, origin, server)
             elapsed = time.monotonic() - t0
             print(
                 f'Browser check passed in {elapsed:.1f}s: album + open/close event + upload (EN/UK), '
                 f'{areas_n} menu checks, {tools_n} tool checks (1280px & 375px), {q_n} askAdmin dialogs, '
-                f'Family edit/cancel/save/leave, and Overview Done/backup-reminder flows.'
+                f'Family edit/cancel/save/leave, Overview Done/backup-reminder, and keyboard focus (4A-4C).'
             )
         finally:
             if br:

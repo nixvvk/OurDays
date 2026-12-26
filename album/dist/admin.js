@@ -1951,7 +1951,7 @@ function renderHeld(){
   return `<article class="admin-photo held-card" data-held="${esc(p.id)}">
    <label class="admin-pick" ${p.private?'hidden':''}><input type="checkbox" data-held-pick ${p.private?'disabled':''} aria-label="Select waiting photo"></label>
    ${covered?'<button type="button" class="private-reveal" data-reveal>Show private photo</button>':''}
-   <a href="${esc(p.full)}" target="_blank" rel="noopener" ${covered?'hidden':''}><img loading="${p.printProof?'eager':'lazy'}" decoding="async" ${covered?'data-src':'src'}="${esc(p.thumb)}" data-full="${esc(p.full)}" tabindex="0" alt="Private upload"></a>
+   <a href="${esc(p.full)}" target="_blank" rel="noopener" ${covered?'hidden':''}><img loading="${p.printProof?'eager':'lazy'}" decoding="async" ${covered?'data-src':'src'}="${esc(p.thumb)}" data-full="${esc(p.full)}" alt="Private upload"></a>
    <div class="admin-photo-body"><small>Private upload · ${esc(fmt(p.date))||'No capture date'}</small>
    ${'sender' in p?`<small class="held-sender">${esc(senderLabel(p.sender))}</small>`:''}
    ${p.printKind?`<strong>${p.printKind==='mono'?'Possible old print · face and black-and-white tones':p.printKind==='sepia'?'Possible old print · face and sepia tones':'Undated photo'}</strong>${p.printProof?'':'<small>Old photos can be shared without a date or names.</small>'}`:p.awaitPeople&&!p.private&&!p.document?'<strong>Imported without names</strong><small>Choose who is here or check suggestions in Confirm people. Until a name is confirmed or verified, this photo stays private.</small>':''}
@@ -2159,12 +2159,26 @@ async function heldStep(action,photos){
    'These photos will stay on the server. You can undo this step.';
   if(!await askAdmin('held',title,'Set aside',text))return;
  }
- return heldRun(async()=>{
+ const dismissIdx=action==='dismiss'&&Array.isArray(photos)&&photos.length?held.unsure.findIndex(p=>photos.includes(p.id)):-1;
+ const removed=action==='dismiss'&&Array.isArray(photos)?new Set(photos):null;
+ const nextAfter=dismissIdx>=0?held.unsure.slice(dismissIdx+1).find(p=>!removed.has(p.id))?.id||'':'';
+ let done=false;
+ await heldRun(async()=>{
   const r=await api('/api/admin/held/decide',photos?{action,photos}:all?{action,ticket:held.ticket}:{action});
   if(all){heldSelected.clear();heldPeople.clear();heldOffset=0}
   for(const id of photos||[]){heldPeople.delete(id);heldSelected.delete(id)}
   toast(action==='add-frames'?`Added behind their photos: ${r.added}`:`Set aside: ${r.dismissed}`);await load();
+  done=true;
  });
+ if(done&&(action==='dismiss'||all)){
+  const cards=[...document.querySelectorAll('#held-unsure .held-card')];
+  const targetCard=(nextAfter&&cards.find(c=>c.dataset.held===nextAfter))||(dismissIdx>=0&&cards[dismissIdx])||null;
+  const focusTarget=targetCard?.querySelector('a, [data-held-pick]:not(:disabled), button')||$('#admin-held h2');
+  if(focusTarget){
+   if(focusTarget.tagName==='H2'&&!focusTarget.hasAttribute?.('tabindex'))focusTarget.tabIndex=-1;
+   focusTarget.focus?.();
+  }
+ }
 }
 function printLoaded(p){
  return !!document.querySelector(`[data-held="${String(p.id).replace(/["\\]/g,'\\$&')}"] img`)?.naturalWidth;
@@ -6860,14 +6874,16 @@ function viewerZoom(){
  box.classList.toggle('zoomed',on);box.querySelector('[data-viewer="zoom"]').setAttribute('aria-pressed',String(on));
 }
 document.addEventListener('click',ev=>{
+ if(ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey||ev.button)return;
  const opener=ev.target?.closest?.('[data-open-full]');
- const img=opener?opener.closest('label,article,div')?.querySelector('img[data-full]'):ev.target?.closest?.('img[data-full]');
+ const img=opener?opener.closest('label,article,div')?.querySelector('img[data-full]'):ev.target?.closest?.('img[data-full]')||ev.target?.closest?.('a')?.querySelector?.('img[data-full]');
  if(!img||img.closest('#photo-viewer')||(!opener&&img.closest('label.pet-tile')))return;
  ev.preventDefault();ev.stopPropagation();openViewer(img);
 },true);
 document.addEventListener('keydown',ev=>{
- const img=ev.target?.matches?.('img[data-full]')?ev.target:null;
- if(img&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();openViewer(img);return}
+ const link=ev.target?.matches?.('a')?ev.target:null;
+ const img=ev.target?.matches?.('img[data-full]')?ev.target:link?.querySelector?.('img[data-full]')||null;
+ if(img&&!img.closest('#photo-viewer')&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();openViewer(img);return}
  if(!$('#photo-viewer')?.open||ev.target?.matches?.('select,input,textarea'))return;
  if(ev.key==='ArrowLeft'){ev.preventDefault();viewerShow(viewer.at-1)}
  else if(ev.key==='ArrowRight'){ev.preventDefault();viewerShow(viewer.at+1)}
