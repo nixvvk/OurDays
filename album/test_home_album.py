@@ -684,6 +684,6 @@ class PythonVersionTests(unittest.TestCase):
    with patch.object(sys,'argv',[str(demo),'--port','0']),contextlib.redirect_stderr(errors):
     with self.assertRaises(SystemExit):
      runpy.run_path(str(demo),run_name='__main__')
-   self.assertIn('Python 3.12',errors.getvalue())
+   self.assertIn('Our Days needs 3.12, 3.13 or 3.14',errors.getvalue())
 
 if __name__=='__main__':unittest.main()
