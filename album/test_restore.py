@@ -144,6 +144,25 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertEqual({entry.name for entry in album.iterdir()}, {'album.sqlite3', 'family.json', 'uploads', 'web'})
 
+    def test_a_copy_that_does_not_open_says_why(self):
+        """The copy is opened by a program of its own, and only that one knows the reason."""
+        backup, _, _ = self.build_backup('closed')
+        real = subprocess.run
+        def broken(command, **more):
+            return real([*command[:4], 'import sys; sys.path.insert(0, sys.argv[1]); import home_album\n'
+                         'home_album.build("missing", "missing/family.json", port="none")', *command[5:]], **more)
+        with mock.patch.object(restore_check.subprocess, 'run', broken):
+            code, said = self.run_main(backup, self.base / 'album')
+            self.assertEqual(code, 1)
+            self.assertRegex(said, r'Restored service did not start\. \w+: .+ \(code 1, home_album\.py, line \d+\)')
+            with self.assertRaises(restore_check.DrillFailure) as fixed:
+                scratch = self.base / 'scratch'
+                scratch.mkdir()
+                restore_check.rehearse(backup, scratch)
+        self.assertNotIn('home_album', str(fixed.exception), 'the check keeps its fixed messages')
+        self.assertFalse((self.base / 'album').exists())
+        self.assertIn('It said nothing. (code -9)', restore_check.why(subprocess.CompletedProcess([], -9, b'', b'')))
+
     def test_clearing_leaves_the_files_of_the_lock_alone(self):
         """Windows refuses to remove an open file, and SQLite keeps a second one beside the lock."""
         album = self.base / 'album'

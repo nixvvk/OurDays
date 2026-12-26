@@ -272,7 +272,7 @@ The body has the type `application/octet-stream`. It is one line of JSON that en
 - **New photos go first.** The album also breaks off a running question for them and answers `busy`. Such a question does not count.
 - **The limit** is 10,000 copies in 24 hours for each connection. It is counted in memory and begins anew when the album starts.
 - **Nothing is kept:** no copy, no face print, no answer and no line in a log. The copies never touch the disk.
-- **What a connected computer can learn:** with a picture of a face, whether this person belongs to the family. So the answer has no name and no number, the limit makes trying slow, and "Disconnect" ends it at once.
+- **What a connected computer can learn:** with a picture of a face, whether this person belongs to the family. The answer has no name and no number. But the computer chooses the `members` it asks about, so with one member in each question it also learns who it is. The limit makes trying slow, and "Disconnect" ends it at once. Give a code only to a computer that may know this.
 
 ## What was tried
 
