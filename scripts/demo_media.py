@@ -78,6 +78,11 @@ CITY_UK_IN = {
     'sintra': 'Сінтрі', 'cascais': 'Кашкайші', 'porto': 'Порту', 'lisbon': 'Лісабоні',
     'chamonix': 'Шамоні', 'bristol': 'Брістолі',
 }
+MONTH_UK_GEN = {
+    'January': 'січня', 'February': 'лютого', 'March': 'березня', 'April': 'квітня',
+    'May': 'травня', 'June': 'червня', 'July': 'липня', 'August': 'серпня',
+    'September': 'вересня', 'October': 'жовтня', 'November': 'листопада', 'December': 'грудня',
+}
 VIDEO_EXTS = {'.mp4', '.mov', '.m4v', '.webm'}
 
 
@@ -496,6 +501,19 @@ def import_csv_photos_dirs(server, photos_dirs: list[Path], work: Path | None = 
                 if place_line:
                     ev['place'] = place_line
                 changed = True
+            elif ev_id.startswith('uploaded-event-week-') and not ev.get('titleUk'):
+                m_week = re.fullmatch(r'([A-Za-z]+)\s*·\s*(.+?)(?:\s+\d{4})?', str(ev.get('title') or '').strip())
+                if m_week:
+                    city_uk = CITY_UK.get(m_week.group(1).lower())
+                    if city_uk:
+                        span_en = m_week.group(2).strip()
+                        span_uk = span_en
+                        for en_m, uk_m in MONTH_UK_GEN.items():
+                            span_uk = re.sub(rf'\b{en_m}\b', uk_m, span_uk)
+                        ev['title'] = f'{m_week.group(1)} · {span_en}'
+                        ev['titleUk'] = f'{city_uk} · {span_uk}'
+                        ev['titleSource'] = 'auto'
+                        changed = True
             if changed:
                 db.execute('UPDATE upload_events SET payload=? WHERE id=?', (json.dumps(ev), ev_id))
     # Mark seaside weekend trips (Cascais) as trips the way an administrator does in the album, keeping Lisbon as home.

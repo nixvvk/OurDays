@@ -220,13 +220,14 @@ class ExportDemoTests(unittest.TestCase):
             y24 = json.loads((out / 'api/years/2024.json').read_text(encoding='utf-8'))
             self.assertEqual(
                 sorted(e['title'] for e in y26['events']),
-                ['Cascais', 'Chamonix', "Lia's birthday", 'Lisbon · 9–15 November 2026'],
+                ['Cascais', 'Chamonix', "Lia's birthday", 'Lisbon · 9–15 November'],
             )
             bday = next(e for e in y26['events'] if e['title'] == "Lia's birthday")
             self.assertEqual(bday.get('titleUk'), 'День народження Лії')
             self.assertEqual(bday.get('kind'), 'day')
             self.assertTrue(bday['photos'][0].get('focus'))
-            home_week = next(e for e in y26['events'] if e['title'].startswith('Lisbon · 9–15 November'))
+            home_week = next(e for e in y26['events'] if e['title'] == 'Lisbon · 9–15 November')
+            self.assertEqual(home_week.get('titleUk'), 'Лісабон · 9–15 листопада')
             self.assertEqual(home_week.get('kind'), 'day')
             self.assertEqual(len(home_week['photos']), 2)
             self.assertTrue(all(p.get('focus') for p in home_week['photos']))
