@@ -392,7 +392,8 @@ class ImageTests(unittest.TestCase):
 
         for page in ("docker.md", "try-docker.md"):
             text = (REPO / "docs/guides" / page).read_text(encoding="utf-8")
-            named = set(re.findall(r"(?:ourdays:|OurDays\.git#)v([\w.-]+)", text))
+            named = {name.removesuffix("-source")      # the image with the source code has the same version
+                     for name in re.findall(r"(?:ourdays:|OurDays\.git#)v([\w.-]+)", text)}
             self.assertEqual(named, {found[1]}, f"{page} names the version of the short file")
 
         def order(version):
