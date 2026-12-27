@@ -95,11 +95,12 @@ def settle(admin):
                 seen = seen if seen and seen[0] == before[0] else (before[0], 0, 0, 0)
                 if before[2:] == seen[2:] and before[1]-seen[1] < screening.SAFE_ANSWERS or busy(db):
                     return
-                marker = db.execute('PRAGMA data_version').fetchone()
                 view = worker.snapshot(db)
                 with db:
                     db.execute('BEGIN IMMEDIATE')
-                    if db.execute('PRAGMA data_version').fetchone() != marker:
+                    # Reading the scores takes a moment, and an import writes all the time. Only a new answer or a
+                    # new rule makes this reading useless.
+                    if state(db) != before or busy(db):
                         continue
                     previous = json.loads(journal.rule(db, MODULE)[1])
                     if effect(view.learn(db, previous)) != effect(previous):

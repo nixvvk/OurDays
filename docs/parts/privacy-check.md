@@ -71,15 +71,15 @@ Swimwear and bare shoulders are ordinary in one family and private in another. T
 
 - One answer never opens the check. The limit for exposed breasts rises after 5 Safe answers, and only as far as those five photos reach. It never goes above 0.70.
 - One click on many photos counts as 3 Safe answers at most.
-- A **Hide** works at once: similar photos are held again. It stops counting after 10 newer Safe answers about photos with the same or a higher score, so an old answer or a wrong click can be corrected.
-- **The limit for a private scene** needs answers of both kinds: at least 10 Safe and 5 Hide about photos that were held because of the scene and not because of a body zone. It then stays between 0.35 and 0.55. A family that never hides such a photo keeps 0.40.
-- **Exposed genitals:** No answer loosens these limits, whether in a round or elsewhere. From the starting value on a photo is always held.
+- A **Hide** works at once: similar photos are held again. It stops counting after 10 newer Safe answers about photos with the same or a higher score, so an old answer or a wrong click can be corrected. For exposed genitals it stays for good, unless you take it back.
+- **The limit for a private scene** needs answers of both kinds: at least 10 Safe and 5 Hide about photos that were held because of the scene and not because of a body zone. It then stays between 0.35 and 0.55. **A family that never hides such a photo keeps the starting value of 0.40**, whatever else it answers.
+- **Exposed genitals:** no answer loosens these two limits, not in a round either, because the album cannot know what an answer was about. From the starting value on, such a photo is always held. A Hide can make them stricter.
 
 Sort imports learns after every fifth Safe answer, and at once after a Hide or an Undo. While a round has answers but is not finished, and during a verification, the check waits with learning until the end.
 
 **After the limits changed**
 
-- The photos that wait in Sort imports are judged again from their saved scores. A photo may lose the mark "May be intimate", or get it. **It still waits.** The page says how many lost the mark, and **Look at them** shows them. You can then add the ready ones with one click.
+- The photos that wait in Sort imports are judged again from their saved scores. A photo may lose the mark "May be intimate", or get it. **It still waits.** The page says how many lost the mark, and **Look at them** shows them. They are ordinary waiting photos now: **Resume cleared imports** adds all that have a name and a date with one click, and the others can be selected and added together.
 - The album never adds such a photo by itself, also not when it recognizes the people in it.
 - Photos in the album stay where they are.
 - **Automatic hiding is switched off** and asks for a new verification, because the last one judged the old limits.
@@ -90,7 +90,7 @@ Sort imports learns after every fifth Safe answer, and at once after a Hide or a
 - Bringing a photo back that you had hidden in the review list takes the Hide back.
 - Deleting a photo for good removes its Safe answer. After a deleted Hide only the bare limit stays, in steps of 0.05 and without the score. Otherwise deleting a private photo would open the check for the next one.
 
-Limits that an earlier version learned stay after the update, except that those for genitals return to the starting value. All numbers are together at the top of `album/hosting/screening.py`.
+The limit for breasts that an earlier version learned stays after the update. Those for exposed genitals go back to the starting value if they were above it, so some photos may wait again. All numbers are together at the top of `album/hosting/screening.py`.
 
 ### Models and files
 

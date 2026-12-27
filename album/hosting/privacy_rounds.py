@@ -184,7 +184,7 @@ class Privacy(document_rounds.Documents):
         latest = {}
         for photo, answer, reason, key, asked, retry in rows:
             latest.pop((photo, 'keep'), None)
-            latest[photo, answer] = (reason, key, retry_click(retry) if not asked else None, bool(asked))
+            latest[photo, answer] = (reason, key, None if asked else retry_click(retry))
         examples = [privacy_limits.Example(saved[p], answer, *more)
                     for (p, answer), more in latest.items() if p in saved]
         lost = [more[1] for (p, answer), more in latest.items() if answer == 'hide' and p not in saved]
