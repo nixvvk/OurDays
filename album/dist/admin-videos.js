@@ -147,12 +147,12 @@ const HeldVideos=(()=>{
  const undo=()=>{const last=list.last;return last?`<p><small>${last.allowed?'Last step: allowed.':'Last step: set aside.'}${last.videos>1?' '+`Videos: ${last.videos}.`:''}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">${steps(last.step).length>1?`Undo all (${together.length})`:'Undo'}</button></p>`:''};
  function draw(){
   const node=box(),{total,page,videos,last,few=0}=list,unnamed=videos.filter(video=>plain(video)&&!video.few).length,pairs=videos.filter(video=>plain(video)&&video.few).length,all=total+(two?few:0);
-  const lines=Object.entries(groups).filter(([key])=>list.groups?.[key]).map(([key,title])=>`<p>${title}: ${list.groups[key]} <button type="button" class="held-pairs" data-group="${key}">Look through them</button></p>`).join('');
-  node.hidden=!total&&!last&&!few&&!lines;
+  const lines=Object.entries(groups).filter(([key])=>list.groups?.[key]).map(([key,title])=>`<p>${title}: ${list.groups[key]} <button type="button" class="held-pairs" data-group="${key}">Look through them</button></p>`).join(''),own=OwnAdds.films(list.own);
+  node.hidden=!total&&!last&&!few&&!lines&&!list.own?.asks.length;
   if(node.hidden)return node.replaceChildren();
   $('#admin-held').hidden=false;           // renderHeld hides it when no photo waits
   const pages=all>page?`<p class="held-pages"><button type="button" class="text-button" data-video-page="${offset-page}" ${offset?'':'disabled'}>Previous videos</button> ${offset+1}–${offset+videos.length} of ${all} <button type="button" class="text-button" data-video-page="${offset+page}" ${offset+page<all?'':'disabled'}>More videos</button></p>`:'';
-  node.innerHTML=`<h3>Videos to check (${total})</h3><p class="muted">The album checks pictures of each video, not its sound. Watch a video before you allow it. The files of a video that you set aside are deleted after 30 days. Until then you can undo the step.</p>${undo()}${
+  node.innerHTML=`<h3>Videos to check (${total})</h3><p class="muted">The album checks pictures of each video, not its sound. Watch a video before you allow it. The files of a video that you set aside are deleted after 30 days. Until then you can undo the step.</p>${undo()}${own}${
    unnamed?`<p>In some videos nobody is named yet. The checks of their pictures found nothing. Choose who is in a video on its card, or add these without names. You can also name the faces first in <a href="?people=1">Faces in videos</a>.</p><p><button type="button" class="primary" data-video-all>Add videos without names (${unnamed})</button></p>`:''}${
    few?`<p>Videos that wait until two family members are named in them: ${few}. Their import asked for this. ${two?'They come after all others. Choose two people on each card. If you add them with fewer, the album does not check the rule of two for them.':'Show them to choose the people on their cards, or name the faces in Recognition → People, under “Faces in videos”.'}</p><p>${pairs?`<button type="button" class="held-pairs" data-video-pairs>Add those on this page that wait for two names (${pairs})</button> `:''}<button type="button" class="text-button" data-video-two>${two?'Do not show them':'Show them'}</button></p>`:''}
    ${lines}
@@ -259,6 +259,7 @@ const HeldVideos=(()=>{
    try{for(const batch of back.reverse()){await api('/api/admin/held/undo',{batch});together=together.filter(step=>step!==batch)}toast(group?'Step undone. The album looks for faces in these videos again first. Then they come back here.':back.length>1?'Steps undone. The videos wait again.':'Step undone. The video waits again.')}
    finally{await load()}
   });
+  if(data.keepOut)return OwnAdds.answered(data);
   if(group||data.group)return grouped(button,data);
   // The first page with them: they come after all others.
   if(data.videoTwo!==undefined)return heldRun(async()=>{two=!two;offset=two?Math.floor(list.total/list.page)*list.page:0;await load()});

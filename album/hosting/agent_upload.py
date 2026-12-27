@@ -104,11 +104,15 @@ def upload(client,root,state_path):
  state['caFile']=client.ca_file
  status=client.request('/api/uploads/status')
  if not status['enabled']:raise RuntimeError('Document checks are not enabled')
- members={m['id'] for m in client.request('/api/settings')['members']}  # folder names that mark who is in the photos
+ owners={}
+ for m in client.request('/api/settings')['members']:
+  for alias in (m['id'],*m.get('aliases',[]),*(m.get('name',{}).values() if isinstance(m.get('name'),dict) else [m.get('name','')])):
+   if alias:owners.setdefault(str(alias).casefold(),set()).add(m['id'])
+ member_map={key:next(iter(ids)) for key,ids in owners.items() if len(ids)==1}
  files={};unlabelled=[]
  for path in sorted(root.rglob('*')):
   if path.is_symlink() or not path.is_file() or path.suffix.lower() not in FORMATS:continue
-  member=next((x for x in path.relative_to(root).parts[:-1] if x in members),None)
+  member=next((member_map[x.casefold()] for x in path.relative_to(root).parts[:-1] if x.casefold() in member_map),None)
   if not member:unlabelled.append(str(path.relative_to(root)));continue
   if path.stat().st_size>status['maxFileBytes']:raise ValueError('File is larger than 40 MB: '+str(path))
   sig=signature(path.read_bytes());entry=files.setdefault(sig,{'file':str(path),'members':[],'signature':sig})

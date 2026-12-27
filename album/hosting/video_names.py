@@ -8,11 +8,12 @@ take it away.
 import json
 
 try:
-    from . import uploads as photos, video_checks as checks, video_matching as matching
+    from . import uploads as photos, video_checks as checks, video_matching as matching, video_own
 except ImportError:
     import uploads as photos
     import video_checks as checks
     import video_matching as matching
+    import video_own
 
 
 def family(members):
@@ -65,12 +66,13 @@ def _faces(db, video, people, out, said):
     found = db.execute('SELECT faces FROM video_read WHERE video=?', (video,)).fetchone()
     if not found:
         return ''
+    own = video_own.named(db)
     questions = {}                          # several tracks can be one question
     for face, part, member, aside in db.execute('SELECT id,coalesce(question,track),member,aside FROM video_face WHERE video=? ORDER BY id', (video,)):
         questions.setdefault(part, []).append((face, member, aside))
     for tracks in questions.values():
         names = {member for _, member, _ in tracks} - {None}
-        passed = {checks.automatic(db, face) for face, _, _ in tracks} - {None}
+        passed = {checks.automatic(db, face) or own.get(face, ('', None))[1] for face, _, _ in tracks} - {None}
         if any(aside for _, _, aside in tracks):
             out['aside'] += 1
         elif names:

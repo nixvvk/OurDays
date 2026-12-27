@@ -36,6 +36,7 @@ const Welcome=(()=>{
   for(const button of box().querySelectorAll('[data-welcome-skip]'))button.onclick=()=>next();
   $('#welcome-add-person').onclick=()=>addRow('person');
   $('#welcome-add-pet').onclick=()=>addRow('pet');
+  $('#welcome-rows').onclick=ev=>{const btn=ev.target?.closest?.('[data-welcome-remove]');if(btn)btn.closest('fieldset')?.remove()};
   $('#welcome-town').oninput=()=>{place=null;clearTimeout(timer);timer=setTimeout(find,200)};
   show(STEPS.includes(saved)?saved:'name');
   return true;
@@ -63,7 +64,9 @@ const Welcome=(()=>{
   const pet=kind==='pet';
   const langs=[...site.languages].sort((a,b)=>(b===Locale.lang)-(a===Locale.lang));
   const label=l=>l==='en'?'Ім’я англійською':l==='uk'?'Ім’я українською':'Ім’я · '+(languageNames[l]||l);
+  const canRemove=$('#welcome-rows').children.length>0;
   $('#welcome-rows').insertAdjacentHTML('beforeend',`<fieldset data-kind="${kind}"><legend>${pet?'Улюбленець':'Людина'}</legend>`+
+   (canRemove?'<button type="button" class="text-button welcome-remove" data-welcome-remove>Вилучити</button>':'')+
    langs.map((l,i)=>`<label>${esc(label(l))}${i?' (необов’язково)':''}<input data-language="${esc(l)}" lang="${esc(l)}" maxlength="40" autocomplete="off"></label>`).join('')+'</fieldset>');
   $('#welcome-rows').lastElementChild?.querySelector('input')?.focus();
  }

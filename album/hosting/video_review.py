@@ -8,6 +8,7 @@ A decision is one step, with the receipt `details.held` in the form of a held ph
 the status before it. `UploadStore.held_return` takes a step back, for photos and videos. The files of a video that was
 set aside are deleted after 30 days.
 """
+from collections import Counter
 from contextlib import closing
 import datetime as dt
 import json
@@ -20,13 +21,14 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 try:
-    from . import video_album, video_copies, video_frames, video_groups, video_names
+    from . import video_album, video_copies, video_frames, video_groups, video_names, video_own
 except ImportError:
     import video_album
     import video_copies
     import video_frames
     import video_groups
     import video_names
+    import video_own
 
 PAGE = 12
 ASIDE_DAYS = 30                             # to undo; the page says this number too
@@ -61,6 +63,9 @@ def listed(uploads, members, offset=0, few=False):
         senders = {batch: uploads.import_sender(json.loads(said).get('import', {}), members) for batch in {row['batch'] for row in rows}
                    for said, in db.execute('SELECT payload FROM upload_batches WHERE id=?', (batch,))}
         groups = video_groups.counts(db)
+        words = video_own.judge(db, people=people)
+        own = {'reader': bool(reader), 'waits': dict(Counter(why for why, _ in words.values())),
+               'asks': video_own.imports(db, words, lambda sent: uploads.import_sender(sent, members))}
         known = {row['id']: video_names.known(db, row, people, reader) for row in rows}
         last = db.execute("""SELECT json_extract(details,'$.held.batch') step,count(*) videos,sum(status!='dismissed') allowed FROM video_files
             WHERE status IN ('ready','dismissed','published') AND json_extract(details,'$.held.batch') IS NOT NULL GROUP BY step ORDER BY step DESC LIMIT 1""").fetchone()
@@ -71,7 +76,7 @@ def listed(uploads, members, offset=0, few=False):
         cards.append({'id': row['id'], 'sender': senders.get(row['batch']), 'date': said.get('date', ''), **({'guess': said['guess']} if said.get('guess') and not said.get('date') else {}), 'seconds': said.get('seconds', 0),
                       'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear', 'likeHidden': bool(said.get('likeHidden')), 'unnamed': bool(row['unnamed']) and not (who['named'] or who['automatic']), 'few': bool(row['few']), 'who': who,
                       'found': said.get('found', []), 'preview': base + 'preview', 'play': f"/api/admin/upload-media/{row['id']}/play"})
-    return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'few': two, 'groups': groups, 'last': dict(last) if last else None,
+    return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'few': two, 'groups': groups, 'own': own, 'last': dict(last) if last else None,
             'members': video_names.choices(members)}
 
 
@@ -171,8 +176,9 @@ def set_aside(db, batch, step):
 def give_back(db, step, keep=()):
     """Take one step back, inside the transaction of `UploadStore.held_return`. Returns how many wait again, and which
     of them the caller has to take out of their events. One in `keep`, hidden by an administrator since, stays."""
-    rows = [row for row in db.execute("""SELECT id,batch,status,details FROM video_files WHERE status IN ('dismissed','ready','published')
-        AND json_extract(details,'$.held.batch')=?""", (step,)).fetchall() if not (row['status'] == 'published' and 'upload-' + row['id'] in keep)]
+    fields = ('id', 'batch', 'status', 'details')       # the caller's connection may give plain rows
+    rows = [row for row in (dict(zip(fields, row)) for row in db.execute("""SELECT id,batch,status,details FROM video_files WHERE status IN ('dismissed','ready','published')
+        AND json_extract(details,'$.held.batch')=?""", (step,)).fetchall()) if not (row['status'] == 'published' and 'upload-' + row['id'] in keep)]
     for row in rows:
         details = json.loads(row['details'])
         held = details.pop('held')
@@ -238,6 +244,10 @@ def route(handler, admin, method, path, payload, headers):
         step, taken = video_groups.set_aside(uploads, payload.get('name'), payload.get('videos'))
         admin.log('held-dismiss', str(taken), '', 'video')
         return handler.reply(200, {'ok': True, 'batch': step, 'videos': taken}, headers)
+    if method == 'POST' and path == '/api/admin/videos/keep-out':
+        covered = video_own.answer(uploads, payload.get('imports'), payload.get('answer'))
+        admin.log('video-keep-out', str(covered), '', payload['answer'])
+        return handler.reply(200, {'ok': True}, headers)
     if method == 'POST' and path == '/api/admin/videos/decide':
         ident = payload.get('video')
         named = video_names.wanted(payload.get('members', []), admin.store.site_settings()['members'])

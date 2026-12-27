@@ -15,7 +15,7 @@ except ModuleNotFoundError:
 from hosting import video_people
 from .pins import VERSION
 import test_video_rule
-from .video_match import Faces, candidates, execute, suggest
+from .video_match import Faces, candidates, execute, own, suggest
 
 
 def unit(*values):
@@ -101,17 +101,84 @@ class Candidates(unittest.TestCase):
         self.assertGreater(seen, 200, 'the libraries are too easy or too hard')
 
 
+MONTH = 2020 * 12
+
+
+def clear(*rows, strong=True, month=MONTH):
+    """As `faces`, all clear and from one month. A row can end with its own month."""
+    plain = faces(*(row[:3] for row in rows))
+    return Faces(plain.vectors, plain.ids, plain.sources, plain.names, [2020] * len(rows), [row[3] if len(row) > 3 else month for row in rows],
+                 [strong] * len(rows))
+
+
+def album(count, *people):
+    return clear(*((f'event-{n}', name, vector) for n in range(count) for name, vector in people))
+
+
+class Sure(unittest.TestCase):
+    ADULTS = {'lia': 1980 * 12, 'mum': 1980 * 12}
+    KNOWN = album(3, ('lia', LIA), ('mum', MUM))
+
+    def sure(self, vector, photos=None, born=ADULTS, named=(), **more):
+        return own(clear(('v1', None, vector), *named, **more), photos or self.KNOWN, born, ())[0].get(1)
+
+    def test_a_clear_face_like_one_person_only(self):
+        self.assertEqual(self.sure(unit(1, .3)), 'lia')
+        self.assertIsNone(self.sure(unit(1, .3), strong=False), 'a small or blurred face is never sure')
+        self.assertIsNone(self.sure(unit(1, .9)), 'two people are close')
+        self.assertIsNone(self.sure(unit(.6, 0, .8)), 'only a suggestion')
+        self.assertIsNone(self.sure(LIA, album(2, ('lia', LIA))), 'two events are not enough')
+        self.assertIsNone(self.sure(LIA, clear(*[('event', 'lia', LIA)] * 9)))
+
+    def test_only_clear_photos_are_examples(self):
+        weak = clear(*((f'event-{n}', 'lia', LIA) for n in range(3)), strong=False)
+        self.assertIsNone(self.sure(LIA, weak))
+        self.assertIsNone(self.sure(LIA, album(3, ('mum', MUM)), named=[(f'v{n}', 'lia', LIA) for n in range(2, 9)]), 'the test was made with photos')
+
+    def test_a_name_from_a_video_speaks_against_another_one(self):
+        self.assertIsNone(self.sure(unit(1, 0, .3), named=[('v2', 'kit', unit(1, 0, .4))]))
+        self.assertEqual(self.sure(unit(1, 0, .3), named=[('v2', 'lia', unit(1, 0, .4))]), 'lia')
+
+    def test_a_child_needs_examples_from_about_that_time(self):
+        born = {'lia': MONTH - 24}
+        self.assertEqual(self.sure(LIA, born=born), 'lia')
+        self.assertIsNone(self.sure(LIA, born=born, month=MONTH + 36))
+        self.assertIsNone(self.sure(LIA, born=born, month=MONTH - 30), 'before the birth')
+        self.assertIsNone(self.sure(LIA, born=born, month=0), 'nobody knows when')
+        self.assertEqual(self.sure(LIA, month=MONTH + 36), 'lia', 'an adult looks the same')
+        self.assertIsNone(self.sure(LIA, born={}, month=MONTH + 13), 'without a birthday it may be a child')
+
+    def doubt(self, vector, count=10, strong=True, away=('mum',)):
+        return own(clear(('v1', None, vector), strong=strong), album(count, ('lia', LIA), ('mum', MUM)), self.ADULTS, away)[1]
+
+    def test_who_cannot_be_ruled_out(self):
+        self.assertEqual(self.doubt(unit(0, 0, 1)), set(), 'clearly somebody else')
+        self.assertEqual(self.doubt(unit(0, .45, .89)), {(1, 'mum')}, 'a little like her')
+        self.assertEqual(self.doubt(unit(0, 0, 1), strong=False), {(1, 'mum')}, 'too small to say')
+        self.assertEqual(self.doubt(unit(0, 0, 1), count=9), {(1, 'mum')}, 'the album knows her too little')
+        self.assertEqual(self.doubt(unit(0, 0, 1), away=('mum', 'nobody')), {(1, 'nobody')})
+        self.assertEqual(self.doubt(LIA, count=9), set(), 'it is surely Lia')
+
+    def test_nothing_to_compare(self):
+        self.assertEqual(own(clear(('v1', 'lia', LIA)), self.KNOWN, {}, ('mum',)), ({}, set()))
+        self.assertEqual(own(clear(('v1', None, LIA)), Faces(np.zeros((0, 128), np.float32), [], [], [], []), {}, ('mum',)), ({}, {(1, 'mum')}))
+
+
 class Files(unittest.TestCase):
     def test_the_private_files(self):
         with tempfile.TemporaryDirectory() as folder:
             source, readings, output = (Path(folder) / name for name in ('list', 'readings', 'new'))
             with closing(sqlite3.connect(source)) as db, db:
-                db.execute('CREATE TABLE track(id INTEGER PRIMARY KEY,video TEXT,name TEXT,year INTEGER,vector BLOB)')
-                db.execute('CREATE TABLE photo(photo TEXT,x REAL,y REAL,name TEXT,event TEXT,year INTEGER)')
+                db.execute('CREATE TABLE track(id INTEGER PRIMARY KEY,video TEXT,name TEXT,year INTEGER,vector BLOB,month INTEGER,strong INTEGER)')
+                db.execute('CREATE TABLE photo(photo TEXT,x REAL,y REAL,name TEXT,event TEXT,year INTEGER,month INTEGER,strong INTEGER)')
+                db.execute('CREATE TABLE born(name TEXT,month INTEGER)')
+                db.execute('CREATE TABLE away(name TEXT)')
+                db.execute("INSERT INTO born VALUES('lia',?)", (1980 * 12,))
+                db.execute("INSERT INTO away VALUES('mum')")
                 db.execute('CREATE TABLE ask(id INTEGER PRIMARY KEY,person TEXT,whole INTEGER)')
                 db.execute('CREATE TABLE example(ask INTEGER,face INTEGER)')
-                db.executemany('INSERT INTO track VALUES(?,?,?,2020,?)', [(n, f'v{n}', 'lia' if n < 3 else None, LIA.tobytes()) for n in range(1, 5)])
-                db.executemany('INSERT INTO photo VALUES(?,.5,.25,?,?,2020)', [(f'p{n}', 'lia', f'event-{n}') for n in range(3)])
+                db.executemany('INSERT INTO track VALUES(?,?,?,2020,?,?,?)', [(n, f'v{n}', 'lia' if n < 3 else None, LIA.tobytes(), 2020 * 12, n < 4) for n in range(1, 5)])
+                db.executemany('INSERT INTO photo VALUES(?,.5,.25,?,?,2020,24240,1)', [(f'p{n}', 'lia', f'event-{n}') for n in range(3)])
                 db.executemany('INSERT INTO ask VALUES(?,?,?)', [(1, 'lia', 1), (2, 'lia', 0)])
                 db.execute('INSERT INTO example VALUES(2,1)')
             with closing(sqlite3.connect(readings)) as db, db:
@@ -122,6 +189,8 @@ class Files(unittest.TestCase):
             execute(source, readings, output)
             with closing(sqlite3.connect(output)) as db:
                 self.assertEqual(db.execute('SELECT face,name FROM suggestion').fetchall(), [(3, 'lia'), (4, 'lia')])
+                self.assertEqual(db.execute('SELECT face,name FROM sure').fetchall(), [(3, 'lia')])
+                self.assertEqual(db.execute('SELECT face,name FROM doubt').fetchall(), [(4, 'mum')])
                 self.assertEqual(db.execute('SELECT ask,video,face FROM candidate').fetchall(), [(1, 'v3', 3), (1, 'v4', 4)])
             with self.assertRaises(FileExistsError):
                 execute(source, readings, output)

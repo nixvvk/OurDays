@@ -154,6 +154,17 @@
                                 <TextBlock x:Name="SenderHint" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource Muted}" Text="Shown only to administrators for this import. Remembered for this album and changeable anytime."/>
                             </StackPanel>
                         </Border>
+                        <TextBlock x:Name="ScansUpdateHint" Text="Update the album to import scans of old photos." TextWrapping="Wrap" Margin="0,0,0,10" Foreground="{DynamicResource Muted}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Visibility, ElementName=ScansPanel}" Value="Visible">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                         <Border x:Name="ScansPanel" Background="{DynamicResource CardPanelBg}" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">
                             <StackPanel>
                                 <CheckBox x:Name="ScansCheck" Content="Are these scans of old photos?" FontWeight="SemiBold" Checked="ScansToggled" Unchecked="ScansToggled"/>
@@ -199,6 +210,17 @@
                                 <TextBlock x:Name="MinimumWarning" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource NoticeFg}" Visibility="Collapsed"/>
                             </StackPanel>
                         </Border>
+                        <TextBlock x:Name="UnlabelledUpdateHint" Text="Update the album to include photos without names." TextWrapping="Wrap" Margin="0,0,0,10" Foreground="{DynamicResource Muted}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Visibility, ElementName=UnlabelledPanel}" Value="Visible">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                         <Border x:Name="UnlabelledPanel" Background="{DynamicResource CardPanelBg}" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">
                             <StackPanel>
                                 <CheckBox x:Name="IncludeUnlabelledCheck" Content="Include photos without names" FontWeight="SemiBold" Checked="UnlabelledToggled" Unchecked="UnlabelledToggled"/>
@@ -206,6 +228,9 @@
                                 <TextBlock x:Name="UnlabelledFaceWarning" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource NoticeFg}" Visibility="Collapsed"/>
                             </StackPanel>
                         </Border>
+                        <Expander x:Name="SuggestionPanel" Expanded="SuggestionPanelExpanded" Visibility="Collapsed">
+                            <StackPanel x:Name="SuggestionList"/>
+                        </Expander>
                         <Border x:Name="CreateMemberPanel" Background="{DynamicResource CardPanelBg}" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">
                             <Expander x:Name="CreateMemberExpander" Header="Add a family member or pet to this album" FontWeight="SemiBold">
                                 <StackPanel Margin="0,8,0,0" TextElement.FontWeight="Normal">

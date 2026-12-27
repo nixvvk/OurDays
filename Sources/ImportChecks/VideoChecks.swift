@@ -40,6 +40,7 @@ actor VideoAlbum {
         case "/api/import/batches":
             let spec = try body()
             precondition(spec["media"] as? String == "video" && spec["minimumMembers"] == nil)
+            precondition(spec["keepOut"] == nil && spec["keepOutOthers"] == nil)      // this album does not know them
             started += 1
             return try reply(["id":batch],201)
         case "/api/import/batches/\(batch)/videos":
@@ -77,12 +78,79 @@ actor VideoAlbum {
     }
 }
 
+/// Notes how a batch of a video is opened, and takes nothing.
+private actor KeepOutAlbum {
+    var opened = [[String:Any]]()
+    var last: String { opened.last.map { "\($0["keepOut"] as? [String] ?? ["none"]) \($0["keepOutOthers"] as? Bool ?? false)" } ?? "" }
+    var count: Int { opened.count }
+    func exchange(_ request: URLRequest) throws -> (Data, Int) {
+        func reply(_ fields: [String:Any], _ code: Int = 200) throws -> (Data, Int) { (try JSONSerialization.data(withJSONObject: fields), code) }
+        switch request.url!.path {
+        case "/api/import/info":
+            let members = [("ivy","Ivy","person"),("ben","Ben","person"),("rex","Rex","pet")].map { ["id":$0.0,"name":$0.1,"kind":$0.2,"aliases":[String]()] as [String:Any] }
+            return try reply(["contract":2,"album":"Example","members":members,"knownDetails":true,
+                "video":["version":1,"formats":["mov","mp4"],"chunkBytes":4,"maxBatch":1,"freeBytes":1024,"maxBytes":1024,"keepOut":true]])
+        case "/api/import/known": return try reply(["known":[],"older":[],"refused":[]])
+        case "/api/import/batches":
+            opened.append(try JSONSerialization.jsonObject(with: request.httpBody!) as! [String:Any])
+            return try reply(["id":String(repeating:"c",count:32)],201)
+        default: return try reply(["code":"space","error":"Full"],400)
+        }
+    }
+}
+
+/// The album hears whom to rule out before it adds a video by itself.
+private func checkKeptOut(_ root: URL) async throws {
+    let store = try HistoryFile(package:root,root:root), server = KeepOutAlbum()
+    let client = try AlbumClient("https://album.invalid") { try await server.exchange($0) }
+    let album = try await client.info()
+    let people = [Person(id:"A",name:"Ivy"),Person(id:"B",name:"Ben"),Person(id:"C",name:"Neighbour"),Person(id:"D",name:"Dog",pet:true)]
+    var history = try store.load()
+    try history.connect(client.address.url.absoluteString,album:album)
+    history.policy.media = .videos
+    let day = Date(timeIntervalSince1970:1600000000)
+    func opens(_ id: String, _ rules: [String:Rule], _ aliases: [String:String]) async throws -> String {
+        let clip = Clip(id:id,revision:day,taken:day,seconds:10,bytes:1,cloud:false,location:nil,format:"mp4")
+        history.policy.rules = rules
+        history.policy.aliases = aliases
+        try store.save(history)
+        do {
+            _ = try await VideoTransfer(client:client,store:store,expected:album,people:people,update:{ _ in })
+                .run([clip],history:history,progress:TransferProgress(),validate:{ _ in },export:{ _,url in try Data([1]).write(to:url) })
+        } catch TransferError.server {}
+        return await server.last
+    }
+    let cases: [([String:Rule],[String:String],String)] = [
+        ([:],[:],"[\"none\"] false"),                                         // nobody was asked: the album asks
+        (["A":.include],["A":"ivy"],"[] false"),
+        (["A":.include,"B":.exclude],["A":"ivy","B":"ben"],"[\"ben\"] false"),
+        (["A":.include,"B":.exclude],["A":"ivy"],"[\"ben\"] true"),           // only the same name: it can be another Ben
+        (["A":.include,"C":.exclude],["A":"ivy"],"[] true"),
+        (["A":.include,"gone":.exclude],["A":"ivy"],"[] true"),               // no longer in the library
+        (["A":.include,"D":.exclude],["A":"ivy"],"[] false")]                 // a dog is not looked for
+    for (number,(rules,aliases,expected)) in cases.enumerated() {
+        let said = try await opens("clip\(number)",rules,aliases)
+        precondition(said == expected,"\(rules): \(said)")
+    }
+    // An interrupted video goes on in its batch, but not after somebody was kept out: the album knows only the old list there.
+    let all = await server.count
+    precondition(all == cases.count)
+    _ = try await opens("clip1",cases[1].0,cases[1].1)
+    let resumed = await server.count
+    let changed = try await opens("clip1",cases[2].0,cases[2].1), opened = await server.count
+    precondition(resumed == all && changed == cases[2].2 && opened == all + 1)
+}
+
 private actor MeasuredClips {
     var ids = Set<String>()
     func add(_ more: [String]) { ids.formUnion(more) }
 }
 
 func checkVideos() async throws {
+    let kept = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: kept) }
+    try await checkKeptOut(kept)
     let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: temp) }

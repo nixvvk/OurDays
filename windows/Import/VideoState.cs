@@ -15,7 +15,8 @@ public sealed record SavedVideo(
     string? Batch = null,
     string? Video = null,
     bool Sent = false,
-    int? MinimumMembers = null);
+    int? MinimumMembers = null,
+    string? KeptOut = null);
 
 public sealed record SavedVideos(
     int Version,

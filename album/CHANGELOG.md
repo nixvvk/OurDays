@@ -2,6 +2,58 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — A video that should wait does not slip into the album
+
+Three ways past the rule for videos, found by od-astra before anybody used it:
+
+- The answer to "Is there anybody who must stay out?" counted for older imports too, also for one with the opposite answer. It now counts only for the imports that the question showed.
+- An import that was still arriving when the page was read took over that answer. It is now a new question.
+- Between the decision and the moment a video appears, somebody could switch automatic naming off, and the video appeared all the same. The album now asks its whole rule again in the step that shows the video. If the answer has changed, the video waits.
+
+**Checked:** od-astra's cases are tests now, and the tests for the last point fail on the old code. **Not checked:** real videos with real faces. Written by ODlead; nobody else has read this correction yet.
+
+## 2026-12-27 — The apps say what really happens to a video
+
+- Before sending, both apps promised that the family sees no video before an administrator adds it. That is no longer true with this version of the album: it adds a video by itself when it is sure of somebody of the family. The apps now say so, and keep the old sentence only for an older album. A check in each app ties the sentence to what the album announces.
+- Windows: one video that changed or disappeared after the preview no longer stops all the others, also after **Resume**. The app leaves it out and names it in the summary.
+- Windows: when the album is too old for scans or for photos without names, the People page says that the album needs an update, instead of hiding the choice.
+
+**Checked:** the checks of the Mac app here, the checks of the Windows app at GitHub. **Not checked:** nobody has used the Windows app by hand. The Windows correction was written by od-astra and read by ODlead; nobody else has read the new sentences.
+
+## 2026-12-27 — A new album says everything once
+
+- An album that is not set up yet shows no **Add photos** in the header. **Set up album** is the one thing to do there.
+- The overview of an empty album names the missing backup once, not twice.
+- In the settings, **Experimental tools** is closed at first, because **Is everything ready?** below says the same. The line about the backup leads to the backup page.
+- **Checked.** The page tests in both languages, and pictures of the three pages with an invented family.
+
+## 2026-12-27 — A video with somebody surely recognised goes into the album by itself
+
+- **Why.** Every video from the import apps waited for an administrator. After a large import hundreds of them waited, although the album knew the people in them.
+- **The rule is the one for photos.** The person has passed the test on the library's names, automatic naming is on, **Got it** was pressed once, and a clear face in the video is surely this person. The checks for private content and documents found nothing, and the date is a real one. One person at two places at the same moment holds the video.
+- **People to keep out.** Both apps now say whom to keep out. A video in which the album cannot rule them out waits. For videos that came without this list, also from an older app, **Videos to check** asks once for each sender and library.
+- **The way back.** These videos stand in the list "Photos and videos the album added by itself", with **Back to Sort imports**. A corrected name pauses automatic naming for that person.
+- **Videos that wait already** are read once more, one at a time, and only while no import is being checked.
+- **Checked.** The tests of the album, the pages, the readers and both apps. 14 conditions were switched off one by one, and the tests noticed each.
+- **Not checked.** Real faces, the time of the second reading on a slow computer, and both app windows by hand.
+
+## 2026-12-27 — Six first-install friction fixes from Step 0 walkthrough
+
+- **What changed.**
+  1. `Admin → Settings`: `optional_tools()` now reports `people: 'ready'` when the live face reader is active before any photos are scanned, and displays `Active` so `Experimental tools` no longer contradicts `Is everything ready?`.
+  2. `Welcome step 3` / `/api/admin/places`: deduplicated place search results by displayed label (`name`, shown `region`, `country`), keeping the city ahead of a same-named region (e.g. a single `Lisbon, Portugal` instead of two identical rows).
+  3. `Welcome step 2`: added a `Remove` button on additional Person/Pet cards and visible button borders on `Add a person` and `Add a pet`.
+  4. `Admin → Family` pairing-code box only (`admin-import-people.js`): added `Copy code`, `Album address`, and `Copy address` beside the 12-digit code (EN + UK), sharing `TellUs.copy` from `admin-tell-us.js` so copying works over plain HTTP too, and hiding loopback addresses (`localhost`/`127.0.0.1`/`[::1]`) behind a one-line hint on where to find the home network address.
+  5. `album/setup_readers.py`: prints `OCR: Tesseract (eng) is ready.` when Tesseract is found, and prints the next `home_album.py` command on manual setup.
+  6. `album/hosting/agent_upload.py`: matches family folder names case-insensitively against member IDs, display names, and aliases, while treating names or aliases shared by two or more members as ambiguous (matching nobody).
+- **What was checked.** `build_locales.py`, `node --test test_locales.cjs test_welcome.cjs test_admin_import_people.cjs test_admin_tokens.cjs`, `unittest test_step0_fixes test_config test_readers test_admin_inbox`, `scripts/check-size.py`, and `scripts/check-docs.py`.
+
+## 2026-12-27 — A new family gets through its first import without HTTPS
+
+- **People of the first import.** Over a plain home address an app cannot create people in the album, because the password would travel unprotected. Until now it said so only at the end. Now both apps send the wanted names, and whether each is family, a relative or a pet. **Admin → Family** shows the list with one button, **Add all**. Names can be changed or left out first.
+- The list gives no rights. It stays in memory, for seven days at most, and a restart or a newer list replaces it. It is never in a backup, and family visitors never see it.
+- **A library that does not open.** After 20 seconds the Mac app says what to check: a question from macOS, the access to Photos, and at last a restart. **Stop** works at once, also when macOS does not answer.
+
 ## 2026-12-27 — A first import takes the whole library, and everybody with one button
 
 - The Mac app no longer advises a short date range for a first import. The album learns the family from the whole library.
@@ -80,6 +132,10 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 
 - The Mac app left out **Also find my family in photos without names** without a word when the Mac had no code from the album or the album did not answer. Now the preview says which of the two it is and offers the one step that helps: **I have a code from the album**, or **Try again**. While it asks the album, it says so.
 
+## 2026-12-26 — Preview 5.1 is released, with one correction in the Mac app
+
+- [Preview 5.1](https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.5.1) is Preview 5 with a working “Use this library”. Nothing else changes, and an album of Preview 5 does not need this update.
+
 ## 2026-12-26 — A normal installer for the Mac app
 
 - **Mac app:** the download is now a disk image, `OurDays-macOS-arm64.dmg`. Open it and drag Our Days to Applications, as with other Mac apps. From a ZIP the app stayed wherever it was unpacked. The ZIP is still made.
@@ -143,6 +199,11 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - When an import failed, Overview offers a short report to copy: versions, the system and error codes from a fixed list. `album-service.py` and the log in Docker print similar lines after an error, and the demo ends with "What stopped you?".
 - The album still sends nothing and contacts nobody. An album that already has photos is asked once after the update.
 - Checked with invented data in a browser, at the width of a phone too, in both languages. The lines after a failed start in Docker were tried in a container without internet. Not checked: Windows by hand.
+
+## 2026-12-26 — The roadmap shows what is finished
+
+- The [roadmap](../docs/roadmap.md) and the milestones on GitHub say what is done, what is being worked on now and what comes later. Easy start and Preview 5 are closed. What was left of them is a small task of its own.
+- "First families" has two steps: 10 families, then 30. Phone apps, more TVs and a hosted album wait for them.
 
 ## 2026-12-26 — Small things from a bug hunt
 

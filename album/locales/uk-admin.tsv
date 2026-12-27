@@ -1084,7 +1084,7 @@ Index installed	Індекс установлено
 Off	Вимкнено
 No faces indexed	В індексі немає облич
 Status unavailable	Стан невідомий
-Configured	Налаштовано
+Active	Увімкнено
 Setup incomplete. Uploads stay in private review.	Налаштування не завершено. Завантажені фото чекають приватної перевірки.
 Preview limits	Обмеження версії
 In Docker the album cannot see which disk this folder is on. Make sure that it is not the disk of the album.	У Docker альбом не бачить, на якому диску ця тека. Переконайтеся, що це не диск альбому.
@@ -1941,16 +1941,23 @@ Connected a computer that sends photos	Підключено комп’ютер,
 Disconnected a computer that sends photos	Відключено комп’ютер, з якого надсилали фото
 Let a computer send again	Комп’ютеру знову дозволено надсилати фото
 Type it into the Our Days Mac or Windows app on that computer (under Rules or People). It works once. Write it down now: the album shows it only this once.	Введіть його в застосунку Our Days для Mac або Windows на тому комп’ютері (у розділі «Правила» або «Люди»). Код діє один раз. Запишіть його зараз: альбом показує код лише раз.
+Album address	Адреса альбому
+For another computer, use the home network address printed when the album started.	Для іншого комп’ютера використайте адресу в домашній мережі, показану під час запуску альбому.
+Copy code	Скопіювати код
+Copy address	Скопіювати адресу
+Code copied.	Код скопійовано.
+Address copied.	Адресу скопійовано.
+The code is marked. Copy it with your keyboard.	Код виділено. Скопіюйте його з клавіатури.
+The address is marked. Copy it with your keyboard.	Адресу виділено. Скопіюйте її з клавіатури.
 If a firewall blocks the connection, allow port {port} from your home network.	Якщо брандмауер блокує з’єднання, дозвольте порт {port} із домашньої мережі.
 Photos the album added because of this name	Фото, які альбом додав через це ім’я
 No name left	Імен не залишилося
 Back to Sort imports	Повернути до розбору імпорту
 Somebody has worked on this photo since. It stays in the album.	Відтоді хтось уже працював із цим фото. Воно лишається в альбомі.
-Photos the album added by itself	Фото, які альбом додав сам
+Photos and videos the album added by itself	Фото й відео, які альбом додав сам
 The album was sure of somebody in the family on each of them. Other people can be on them too. If one does not belong in the album, send it back.	На кожному з них альбом певно впізнав когось із родини. Поруч можуть бути й інші люди. Якщо якесь фото не має бути в альбомі, поверніть його.
 Show all people	Показати всіх людей
 Close the list	Закрити список
-Show the photos	Показати фото
 The photo waits in Sort imports again.	Фото знову чекає в розділі «Розібрати імпорт».
 Somebody has worked on this photo, so it stays in the album.	Хтось уже працював із цим фото, тому воно лишається в альбомі.
 Only this name will be removed.	Буде знято лише це ім’я.
@@ -1959,8 +1966,8 @@ Automatic naming is off. Somebody turned it off, or it ended when the album read
 Photos that wait in Sort imports again	Фото, що знову чекають у розділі «Розібрати імпорт»
 Check accuracy and automatic naming	Перевірити точність і автоназивання
 The album has learned these people from the names in your photo library	Альбом навчився впізнавати цих людей за іменами з вашої фототеки
-A waiting photo now goes into the album by itself when the album is sure of one of these people on it, also when somebody it does not know is beside them. You can send each one back.	Тепер фото, що чекає, потрапляє в альбом саме, якщо альбом певно впізнав на ньому когось із цих людей, навіть коли поруч є хтось незнайомий. Кожне таке фото можна повернути.
-After you press “Got it”, waiting photos go into the album by themselves when the album is sure of one of these people on them, also when somebody it does not know is beside them. You can send each one back. Until then nothing moves.	Коли ви натиснете «Зрозуміло», фото, що чекають, потраплятимуть в альбом самі, якщо альбом певно впізнав на них когось із цих людей, навіть коли поруч є хтось незнайомий. Кожне таке фото можна повернути. Доти нічого не зміниться.
+A waiting photo or video now goes into the album by itself when the album is sure of one of these people on it, also when somebody it does not know is beside them. You can send each one back.	Тепер фото чи відео, що чекає, потрапляє в альбом саме, якщо альбом певно впізнав на ньому когось із цих людей, навіть коли поруч є хтось незнайомий. Кожне можна повернути.
+After you press “Got it”, waiting photos and videos go into the album by themselves when the album is sure of one of these people on them, also when somebody it does not know is beside them. You can send each one back. Until then nothing moves.	Коли ви натиснете «Зрозуміло», фото й відео, що чекають, потраплятимуть в альбом самі, якщо альбом певно впізнав на них когось із цих людей, навіть коли поруч є хтось незнайомий. Кожне можна повернути. Доти нічого не зміниться.
 Got it	Зрозуміло
 No birthday is saved for this person, so the album only compares photos taken within one year of each other.	Для цієї людини не вказано день народження, тому альбом порівнює лише фото, зняті з різницею не більше року.
 Add the birthday in Family	Додати день народження в розділі «Родина»
@@ -2011,9 +2018,46 @@ Set aside or removed: 	Відкладено або вилучено:
 Could not be read: 	Не вдалося прочитати: 
 The album has not looked at the faces on this photo yet. Names follow by themselves.	Альбом ще не переглянув обличчя на цьому фото. Імена з’являться самі.
 The album found no face here that it can compare.	Альбом не знайшов тут обличчя, яке можна порівняти.
+Said who must stay out of videos	Зазначено, кого не має бути на відео
+Somebody has worked on this video since. It stays in the album.	Відтоді хтось уже працював із цим відео. Воно лишається в альбомі.
+The video waits in “Videos to check” again.	Відео знову чекає в розділі «Відео для перевірки».
+Somebody has worked on this video, so it stays in the album.	Хтось уже працював із цим відео, тому воно лишається в альбомі.
+Has a name, and one click adds it	Має ім’я, його можна додати одним натисканням
+No date that is sure	Немає певної дати
+Waits until you press “Got it” in the overview	Чекає, доки ви натиснете «Зрозуміло» в огляді
+Nobody is surely recognised	Нікого не впізнано певно
+The album is still learning the person in it	Альбом ще вчиться впізнавати людину на ньому
+Two family members are not surely recognised	Двох людей із родини не впізнано певно
+The same person seems to be in two places at once	Та сама людина ніби у двох місцях одночасно
+Somebody seems to be in it before their birth	Хтось ніби є на ньому ще до свого народження
+Somebody sent it back	Його хтось повернув
+Too small for the private check, or it could not be checked	Замале для перевірки на приватність, або перевірка не вдалася
+The album could not look for faces	Альбом не зміг пошукати обличчя
+Its faces were deleted when a person was forgotten	Обличчя з нього видалено, коли альбом забув людину
+Videos that wait because you said that somebody must stay out	Відео, що чекають, бо ви сказали, що когось на них не має бути
+Nobody must stay out, add them	Немає нікого такого, додати їх
+Is there anybody who must stay out of these videos?	Чи є хтось, кого не має бути на цих відео?
+The album is sure of somebody in your family in this many of them	На стількох із них альбом певно впізнав когось із вашої родини
+The app that sent them did not say whom you keep out. Until you answer, they wait.	Застосунок, який їх надіслав, не повідомив, кого ви не хочете бачити в альбомі. Доки ви не відповісте, вони чекають.
+Nobody, add the ones you are sure about	Нікого, додати ті, де альбом певен
+Somebody must stay out, let them wait	Хтось є, нехай чекають
+Videos the album still looks at by itself	Відео, які альбом ще переглядає сам
+Videos that wait because somebody you keep out may be in them	Відео, що чекають, бо на них може бути хтось, кого ви не хочете бачити в альбомі
+The album cannot see very small or turned faces, so watch each video before you add it.	Альбом не бачить дуже малих або відвернених облич, тож перегляньте кожне відео, перш ніж додати.
+Why the other videos wait	Чому чекають інші відео
+The album adds the videos it is sure about in a moment.	За мить альбом додасть відео, в яких він певен.
+These videos wait for you.	Ці відео чекають на вас.
 Auto-hide stays on: the filter has learned since its verification and still finds all checked photos.	Автоприховування працює далі: після перевірки фільтр навчився нового й досі знаходить усі перевірені фото.
 Auto-hide was switched off: the limits changed, and the verification no longer covers them.	Автоприховування вимкнено: межі змінилися, і попередня перевірка на них уже не поширюється.
 Auto-hide was switched off: an administrator brought one of its photos back, called it safe or was not sure.	Автоприховування вимкнено: адміністратор повернув одне з його фото, назвав його безпечним або не був певен.
 Auto-hide was switched off: an earlier rule was restored, and it needs a verification of its own.	Автоприховування вимкнено: відновлено попереднє правило, і воно потребує власної перевірки.
 Auto-hide is paused: the private content reader is not available or has changed.	Автоприховування призупинено: зчитувач приватного вмісту недоступний або змінився.
 Auto-hide is off since the album was restored from a backup.	Автоприховування вимкнено після відновлення альбому з резервної копії.
+Names waiting from an import ·	Імена з імпорту, що чекають на перевірку ·
+Check these names before adding them. Clear a checkbox to leave a name out.	Перевірте імена перед додаванням. Зніміть позначку, щоб пропустити ім’я.
+Add all	Додати всіх
+Add selected names	Додати вибрані імена
+Dismiss list	Відхилити список
+Save your family changes first.	Спочатку збережіть зміни в родині.
+The list changed. Reload Family.	Список змінився. Оновіть сторінку родини.
+Add	Додати

@@ -2641,7 +2641,7 @@ class UploadStore:
   for that library. Nobody types a title: finishing the batch places the photos into events.
   `sending`: the connection whose key came with the request. It says who sends, whatever `sender` claims."""
   if not self.available:raise ValueError('Document recognition is not enabled yet')
-  if not isinstance(payload,dict) or set(payload)-{'source','library','sender','scans','minimumMembers','media'}:raise ValueError('Invalid batch')
+  if not isinstance(payload,dict) or set(payload)-{'source','library','sender','scans','minimumMembers','media','keepOut','keepOutOthers'}:raise ValueError('Invalid batch')
   if 'minimumMembers' in payload and (type(payload['minimumMembers']) is not int or payload['minimumMembers']!=2):raise ValueError('Invalid batch')
   source,library=payload.get('source'),payload.get('library')
   if not isinstance(source,str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,30}',source) or not isinstance(library,str) or not re.fullmatch(r'[A-Za-z0-9._:-]{1,100}',library):raise ValueError('Check the name of the photo library')
@@ -2650,6 +2650,7 @@ class UploadStore:
   if 'scans' in payload:spec['import']['scans']=self.scans(payload['scans'])
   if 'minimumMembers' in payload:spec['import']['minimumMembers']=2
   if self.videos.batch_kind(payload)=='video':spec['import']['media']='video'
+  spec['import'].update(self.videos.kept_out(payload))
   if sending:spec['import'].update(sender=sending['member'],connection=sending['id'])
   elif store and isinstance(payload.get('sender'),str):
    label=self.import_sender(payload,store.site_settings()['members'])
@@ -2661,7 +2662,7 @@ class UploadStore:
   (X-Upload-Id); the album's own id of the file is `file`. Other batches are returned as they are."""
   state=self.sender_batch(ident)
   if 'import' in state:
-   for field in ('sender','connection'):state['import'].pop(field,None)
+   for field in ('sender','connection','keepOut','keepOutOthers','keepOutAnswer'):state['import'].pop(field,None)
   for f in state['files']:
    for field in ('renditions','duplicateBatch','held','suggestedNames','ownStep','sentBack','duplicateOf','removedAs'):f.pop(field,None)
    if 'similar' in f:f['similar']=[]

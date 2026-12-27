@@ -177,6 +177,16 @@ internal static partial class UiSelfCheck
             steps.Add("step-2-connected");
             Check(window.MediaUnfinished.IsVisible == (window.MediaPanel.IsVisible && !window.MediaPicker.IsEnabled),
                 $"'{window.MediaUnfinished.Text}' is {(window.MediaUnfinished.IsVisible ? "shown" : "hidden")}, but the choice is {(window.MediaPicker.IsEnabled ? "open" : "locked")}");
+            void CheckHint(TextBlock hint, bool supported, string option)
+            {
+                Check(hint.Visibility == (supported ? Visibility.Collapsed : Visibility.Visible), $"Unexpected {option} update hint");
+                if (supported) return;
+                Check(hint.Text.StartsWith(Strings.Uk ? "Оновіть альбом" : "Update the album", StringComparison.Ordinal),
+                    $"Expected a localized action for {option}");
+                steps.Add($"step-2-{option}-update");
+            }
+            CheckHint(window.ScansUpdateHint, activeSelection.Album.Info.Scans, "scans");
+            CheckHint(window.UnlabelledUpdateHint, activeSelection.Album.Info.UnlabelledImport, "unlabelled");
             if (activeSelection.Album.Info.Scans)
             {
                 Check(window.ScansPanel.Visibility == Visibility.Visible, "Expected ScansPanel visible when album advertises scans:true");
@@ -496,15 +506,19 @@ internal static partial class UiSelfCheck
         await WaitUntil(() => window.CurrentStep == 4 && !window.IsBusy, "Step 4 with the video preview");
         Check(window.VideoPanel.Visibility == Visibility.Visible && window.VideoReport.Text.Contains(": 2 ·", StringComparison.Ordinal), $"Expected two videos in the preview, got: {window.VideoReport.Text}");
         Check(window.VideoPeopleWarning.Visibility == Visibility.Visible
-            && window.VideoPeopleWarning.Text.Contains(Strings.Uk ? "до альбому потраплять усі 2" : "all 2 go to the album", StringComparison.Ordinal),
+            && window.VideoPeopleWarning.Text == MainWindow.VideosGoTo(2, window.AlbumAddsVideos),
             $"Expected video people warning for 2 videos, got: '{window.VideoPeopleWarning.Text}'");
+        // Nobody may read that every video waits for a person when the album adds sure ones by itself.
+        Check(MainWindow.VideosGoTo(2, true).Contains(Strings.Uk ? "Сам альбом додає" : "by itself", StringComparison.Ordinal)
+            && !MainWindow.VideosGoTo(2, false).Contains(Strings.Uk ? "Сам альбом додає" : "by itself", StringComparison.Ordinal),
+            "The sentence about videos must follow what the album does");
         var apps = window.VideoAppList.Children.OfType<CheckBox>().ToArray();
         Check(window.VideoAppList.Visibility == Visibility.Visible && apps.Length == 2 && apps.All(a => a.IsChecked == true) && Equals(apps[0].Content, "WhatsApp · 1"), "Expected one line for WhatsApp and one for the rest");
         apps[0].IsChecked = false;
         apps[0].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         await WaitUntil(() => window.VideoReport.Text.Contains(": 1 ·", StringComparison.Ordinal), "one video after WhatsApp is taken out");
         Check(window.VideoPeopleWarning.Visibility == Visibility.Visible
-            && window.VideoPeopleWarning.Text.Contains(Strings.Uk ? "до альбому потраплять усі 1" : "all 1 go to the album", StringComparison.Ordinal),
+            && window.VideoPeopleWarning.Text == MainWindow.VideosGoTo(1, window.AlbumAddsVideos),
             $"Expected video people warning updated for 1 video, got: '{window.VideoPeopleWarning.Text}'");
         var appsAfter = window.VideoAppList.Children.OfType<CheckBox>().ToArray();
         appsAfter[1].IsChecked = false;
@@ -516,7 +530,7 @@ internal static partial class UiSelfCheck
         appsAfter[1].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         await WaitUntil(() => window.VideoReport.Text.Contains(": 1 ·", StringComparison.Ordinal), "one video restored after re-ticking app");
         Check(window.VideoPeopleWarning.Visibility == Visibility.Visible
-            && window.VideoPeopleWarning.Text.Contains(Strings.Uk ? "до альбому потраплять усі 1" : "all 1 go to the album", StringComparison.Ordinal),
+            && window.VideoPeopleWarning.Text == MainWindow.VideosGoTo(1, window.AlbumAddsVideos),
             $"Expected video people warning restored for 1 video, got: '{window.VideoPeopleWarning.Text}'");
         Check(window.VideoAppList.Children.OfType<CheckBox>().First().IsChecked == false && window.Next.IsEnabled, "Expected WhatsApp without its tick");
         steps.Add("step-4-video-preview");

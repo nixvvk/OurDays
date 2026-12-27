@@ -54,9 +54,12 @@ def visible_assignments(db, events, confirmations, settings=None):
 
     settings: reads the family's names. Then a dated library name also proves a year, for names the exam allowed."""
     try:
-        from . import video_people
+        from . import video_own, video_people
+        from .shared_edits import before_birth
     except ImportError:
+        import video_own
         import video_people
+        from shared_edits import before_birth
     rows = db.execute("""SELECT s.photo,s.member,s.rule FROM person_system s
         JOIN person_audit a ON a.member=s.member AND a.rule=s.rule
         WHERE a.state='passed' AND a.enabled=1 AND NOT EXISTS(
@@ -91,6 +94,10 @@ def visible_assignments(db, events, confirmations, settings=None):
             verified.setdefault(member, set()).add(day.year)
     fits = {(key, m) for key, m in assigned if key in photos and
             eligible_age(photos[key], births.get(m), verified.get(m, ()))}
+    # The album was only sure after comparing with photos of this person from about that time (recognition/library_exam.py).
+    for key, m in {('upload-' + video, m) for video, m in video_own.named(db).values()} & set(assigned):
+        if key in photos and photos[key].get('dateFrom') not in ('estimated', 'unknown', 'event') and not before_birth(photos[key], {m: births[m]} if m in births else {}):
+            fits.add((key, m))
     late = [(key, m) for key, m in learned - fits if key in photos] if settings else []
     if late:
         years = library_names.label_years(db, events, settings(db), births)

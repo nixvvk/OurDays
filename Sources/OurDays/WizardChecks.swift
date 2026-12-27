@@ -11,8 +11,21 @@ struct WizardChecks {
         let input = base.appendingPathComponent("Google Photos")
         try FileManager.default.createDirectory(at: input, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: base) }
+        try await checkLibraryWait()
         try await checkVideoChoice(base)
         try firstImport(base)
+        let suggested = try JSONDecoder().decode(AlbumInfo.self, from: Data(
+            #"{"contract":2,"album":"Example","members":[],"albumId":"one","generation":2,"suggestMembers":true}"#.utf8))
+        let local = try AlbumClient("http://127.0.0.1") { request in
+            precondition(request.url?.path == "/api/import/suggestions" && request.httpMethod == "POST")
+            let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String:Any]
+            precondition(Set(body.keys) == ["albumId","generation","entries"])
+            let entries = body["entries"] as! [[String:String]]
+            precondition(entries == [["name":"Sky","kind":"person","group":"family"]])
+            return (Data(#"{"ok":true}"#.utf8),200)
+        }
+        let proposal = try NewMember(card: Person(id:"s",name:"Sky"),group:"family",library:"demo")
+        try await local.suggest([proposal], to: suggested)
         try Wizard.checkImportDates(base)
         try checkUnlabelled(base)
         try await checkNamelessChoice(base)
