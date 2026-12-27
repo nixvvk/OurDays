@@ -22,8 +22,8 @@ GENITALS = ZONES[:2]
 # Every number that decides how strict the check starts and how far a family's answers can move it.
 # privacy_limits.py says how the answers are read. A limit is one of the steps .20, .25, .30 and so on.
 START = {**dict.fromkeys(GENITALS, DEFAULT_EXPOSURE), ZONES[2]: DEFAULT_EXPOSURE, 'context': DEFAULT_CONTEXT}
-GENITAL_TOP = .50          # From here on a photo is always held, whatever anybody answered.
-TOP = {**dict.fromkeys(GENITALS, GENITAL_TOP), ZONES[2]: .70}
+# For exposed genitals the start is also the top: from there on a photo is always held, whatever anybody answered.
+TOP = {**{k: START[k] for k in GENITALS}, ZONES[2]: .70}
 SCENE_RANGE = (.35, .55)   # The scene limit stays between these two.
 SAFE_ANSWERS = 5           # Safe answers that a limit of a body zone needs before it rises.
 SCENE_SAFE = 10            # The scene limit needs so many Safe answers

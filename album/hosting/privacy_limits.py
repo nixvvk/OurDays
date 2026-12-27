@@ -3,7 +3,7 @@
 The numbers are in screening.py. The rules, in short:
 - a limit rises only as far as several Safe answers reach, and one click on many photos is worth a few of them,
 - a Hide holds its limit down at once, until many newer Safe answers on photos with the same or a higher score,
-- the limits for exposed genitals listen to private rounds only, and have a bound that no answer can move,
+- no answer raises the limits for exposed genitals: their start is also their top,
 - the scene limit needs answers of both kinds, about photos that no body zone held.
 Only steps of .05 are saved, never a score."""
 from collections import Counter

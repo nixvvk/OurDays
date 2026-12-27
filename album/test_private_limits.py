@@ -73,34 +73,33 @@ class SafeSide(unittest.TestCase):
         for saved in rules:
             self.assertIsNotNone(rounds.Privacy.read_rule(json.dumps(saved)))
             for zone in GENITALS:
-                self.assertLessEqual(s.limits(saved)[zone], s.GENITAL_TOP)
-                self.assertTrue(held(scores(**{zone: s.GENITAL_TOP}), saved))
+                self.assertLessEqual(s.limits(saved)[zone], s.START[zone])
+                self.assertTrue(held(scores(**{zone: s.START[zone]}), saved))
 
-    def test_rounds_can_loosen_them_a_little_and_a_hide_stands_against_other_answers(self):
-        values = scores(female=.32)
-        self.assertTrue(held(values, rule(safe(values, s.SAFE_ANSWERS-1))))
-        self.assertFalse(held(values, rule(safe(values, s.SAFE_ANSWERS))))
-        guarded = hide(values) + safe(values, 200, asked=False)
-        self.assertTrue(held(values, rule(guarded)))
-        self.assertTrue(held(values, rule(safe(values, 20) + hide(values))))
+    def test_no_answer_of_a_round_loosens_them_either(self):
+        for zone, reason in ((FEMALE, 'female'), (MALE, 'male')):
+            for score in (.26, .32, .45, .69):
+                values = scores(**{zone: score})
+                saved = rule(safe(values, 300) + safe(values, 300, reason=reason))
+                self.assertEqual(s.limits(saved)[zone], s.START[zone])
+                self.assertTrue(held(values, saved))
 
     def test_any_mix_of_answers_gives_a_valid_rule_inside_the_bounds(self):
         chance = random.Random(7)
         for _ in range(300):
-            prior, looked = {}, False
+            prior = {}
             for _ in range(3):
                 examples = [learned.Example({k: round(chance.random(), 3) for k in s.FIELDS}, chance.choice(['keep', 'hide', 'keep']),
-                                            chance.choice([None, None, *learned.LABELS]), order=n, asked=chance.random() < .1 and looked)
+                                            chance.choice([None, None, *learned.LABELS]), order=n, asked=chance.random() < .5)
                             for n in range(chance.choice([0, 5, 80]))]
                 prior = dict(rounds.fit(examples, prior, lost=chance.choice([None, 3]), gone=chance.random() < .5),
                              model=rounds.Privacy.model)
                 limits = s.limits(prior)
                 self.assertIsNotNone(rounds.Privacy.read_rule(json.dumps(prior)), prior)
                 for zone in GENITALS:
-                    self.assertLessEqual(limits[zone], s.GENITAL_TOP if looked else s.START[zone])
+                    self.assertLessEqual(limits[zone], s.START[zone])
                 self.assertLessEqual(limits[BREAST], s.TOP[BREAST])
                 self.assertTrue(s.SCENE_RANGE[0] <= limits['context'] <= s.SCENE_RANGE[1])
-                looked = chance.random() < .3
 
 
 class Learning(unittest.TestCase):
@@ -167,7 +166,7 @@ class Learning(unittest.TestCase):
         twice = rule(safe(scores(breast=.3), 9), once)
         for saved in (old, once, twice):
             self.assertEqual(s.limits(saved)[BREAST], .60)
-            self.assertEqual(s.limits(saved)[FEMALE], s.GENITAL_TOP)
+            self.assertEqual(s.limits(saved)[FEMALE], s.START[FEMALE])
         self.assertTrue(held(scores(breast=.55), rule(hide(scores(breast=.52)), twice)))
 
     def test_the_saved_rule_holds_steps_and_no_scores(self):

@@ -45,7 +45,8 @@ A new family must not have to train the last two before they are useful. For pri
 
 - Each person passes the album's own test before the album uses the name by itself: at most 2 of 100 names may be wrong.
 - A name that the album gave has a mark and is taken back with one click. The album never learns from its own names.
-- Somebody the family wants to keep out stays out, however sure the rest is.
+- One sure person of the family is enough. A face that the album does not know does not hold the photo back.
+- Somebody the family wants to keep out is left out by the app before sending, however sure the rest is. This works when the photo library or the album recognises them.
 - A photo that a check holds back never goes into the album by itself.
 
 ## The test before a release
@@ -75,6 +76,5 @@ The second model is a judge, not the truth. A sample that the owner has answered
 
 ## Open
 
-- May a photo go in by itself when the family on it is certain and another face is unknown? Today it waits, because the unknown face could be somebody to keep out.
 - The limit for a private scene learns only in a family that also hides such photos. A family that never does keeps the shipped 0.40, so that number has to be right for swimwear.
 - How much the album needs before it says "I know your family", and what it says when that is not enough.

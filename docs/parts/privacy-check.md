@@ -61,7 +61,7 @@ Swimwear and bare shoulders are ordinary in one family and private in another. T
 
 | What you do | What the check learns |
 |---|---|
-| Answer in a round of **Training → Private content** | Safe or Hide. Only these answers can loosen the limits for exposed genitals. |
+| Answer in a round of **Training → Private content** | Safe or Hide |
 | **Sort imports**: **Safe to share**, then add the photo | Safe, when the photo is added. The click alone teaches nothing. |
 | Review list of private photos: **Keep for this check**, **Hide** | Safe or Hide |
 | **Show in the album** for a photo that the filter had hidden | Safe |
@@ -73,7 +73,7 @@ Swimwear and bare shoulders are ordinary in one family and private in another. T
 - One click on many photos counts as 3 Safe answers at most.
 - A **Hide** works at once: similar photos are held again. It stops counting after 10 newer Safe answers about photos with the same or a higher score, so an old answer or a wrong click can be corrected.
 - **The limit for a private scene** needs answers of both kinds: at least 10 Safe and 5 Hide about photos that were held because of the scene and not because of a body zone. It then stays between 0.35 and 0.55. A family that never hides such a photo keeps 0.40.
-- **Exposed genitals:** Safe to share, swimwear and the scene limit never loosen these limits. Rounds can, after 5 answers, up to 0.50. From there on a photo is always held.
+- **Exposed genitals:** No answer loosens these limits, whether in a round or elsewhere. From the starting value on a photo is always held.
 
 Sort imports learns after every fifth Safe answer, and at once after a Hide or an Undo. While a round has answers but is not finished, and during a verification, the check waits with learning until the end.
 
@@ -90,7 +90,7 @@ Sort imports learns after every fifth Safe answer, and at once after a Hide or a
 - Bringing a photo back that you had hidden in the review list takes the Hide back.
 - Deleting a photo for good removes its Safe answer. After a deleted Hide only the bare limit stays, in steps of 0.05 and without the score. Otherwise deleting a private photo would open the check for the next one.
 
-Limits that an earlier version learned stay after the update, except those for genitals above 0.50. All numbers are together at the top of `album/hosting/screening.py`.
+Limits that an earlier version learned stay after the update, except that those for genitals return to the starting value. All numbers are together at the top of `album/hosting/screening.py`.
 
 ### Models and files
 
