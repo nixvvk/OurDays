@@ -7,7 +7,16 @@
   <link rel="alternate" type="text/html" hreflang="en" href="https://ourdays.dev/notes.html"/>
   <link rel="alternate" type="text/html" hreflang="uk" href="https://ourdays.dev/notes-uk.html"/>
   <author><name>Our Days</name><uri>https://github.com/nixvvk/OurDays</uri></author>
-  <updated>2026-12-23T23:19:12Z</updated>
+  <updated>2026-12-30T12:00:00Z</updated>
+  <entry>
+    <title>Preview 6: easier first import, automatic family adds and a clearer overview</title>
+    <id>https://ourdays.dev/notes.html#preview-6</id>
+    <link rel="alternate" type="text/html" href="https://ourdays.dev/notes.html#preview-6"/>
+    <link rel="related" type="text/html" href="https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.6"/>
+    <published>2026-12-30T12:00:00Z</published>
+    <updated>2026-12-30T12:00:00Z</updated>
+    <summary>The Mac app comes as a signed .dmg installer with a one-button first import and plain-HTTP name suggestions approved in Admin → Family. Photos and videos where the album is sure of someone in your family can enter the album by themselves (with a list and undo back to Sort imports), and Sort imports teaches both names and privacy checks alongside a one-time "Who is grown-up?" question. Older video formats play beside photos, dateless chat photos wait with a guessed day, the Mac family search adds an opt-in iCloud tick, and Admin opens on a clearer Overview with album numbers and per-import breakdowns. Windows stays on Preview 4.4 until Microsoft Store review finishes.</summary>
+  </entry>
   <entry>
     <title>Preview 5: the family’s videos, and a signed Mac app</title>
     <id>https://ourdays.dev/notes.html#preview-5</id>
