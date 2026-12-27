@@ -109,7 +109,8 @@ The face index and its vectors live in the sidecar file, not here. These tables 
 
 | Table | Purpose | Key columns | Written by | Rebuild |
 |---|---|---|---|---|
-| `person_birthday` | A member's birth year or date, to keep their name off photos taken before it. | `member` (primary key), `born` (`YYYY` or `YYYY-MM-DD`) | `Admin._save_members` | Never |
+| `person_birthday` | A member's birth year or date, to keep their name off photos taken before it. | `member` (primary key), `born` (`YYYY` or `YYYY-MM-DD`) | `Admin._save_members`, `grown_up.save` | Never |
+| `person_grown_up` | Members marked as already grown-up on all photos in the album, without inventing a birthday. Used by `library_exam.near`, `face_audit.eligible_age`, `recognition/plan.py` and `recognition/look.py`. | `member` (primary key) | `grown_up.save` | Never |
 | `person_choice` | An administrator's answer for one face. | `face` (primary key; the id in the sidecar), `photo`, `action` (`confirm`, `dismiss`, `later`, `next`), `member`, `batch` (the `admin_log` row of the step), `actor`, `at`, `prior` (the action before). A unique index `person_once` allows one `confirm` per (`photo`, `member`). | `PeopleReview.change` | Never |
 | `person_exclusion` | "This is not that person": one rejected name for one face. | `face`, `photo`, `member`, `batch`. Primary key (`face`, `member`). | `PeopleReview.change` | Never |
 | `person_face` | A saved position of a face, independent of the detector. | `id` (`f` and 16 hex digits), `photo`, `x`, `y`, `size`, `width`, `height` (of the upright picture), `revision` (`<size>-<mtime>` of the file), `convention` (`upright-center-long-v1`), `at` | `save_position` | Only by `people-faces --apply`, while the sidecar still holds the detections |

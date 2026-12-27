@@ -59,7 +59,7 @@ function showLogin(message=''){
  }
  clearTimeout(importPoll);importSession++;processingFailures=[];renderRunProgress([]);renderProcessing(null);window.AdminOverview?.clear?.();
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);clearTimeout(overviewScanTimer);
- savedForm=null;peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();HeldNames.clear();HeldDates.clear();OwnAdds.clear();TellUs.clear();ImportPeople.clear();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
+ savedForm=null;peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();HeldNames.clear();HeldDates.clear();OwnAdds.clear();TellUs.clear();ImportPeople.clear();window.AdminGrownUp?.clear?.();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
  resetCoversTraining();
  heldOffset=0;heldKind='all';coverState=null;coverOpen=0;seriesContinue=0;seriesShown='';seriesKeep.clear();held=null;review=null;data=null;
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
@@ -453,7 +453,7 @@ async function watchImports(session){
   if(session!==importSession||workspace.hidden)return;
   const rows=result.background||[];
   active=result.processing?.state==='processing'||rows.some(r=>r.state==='processing'||r.state==='receiving');
-  TellUs.progress(active);
+  TellUs.progress(active);window.AdminGrownUp?.progress?.(active);
   renderRunProgress(rows);
   renderProcessing(result.processing);
   if(activeTool==='history'&&importsData&&JSON.stringify(importsData.background||[])!==JSON.stringify(rows)){
@@ -3959,7 +3959,7 @@ $('#members-form').onsubmit=async ev=>{
    ...(isPet?{kind:'pet'}:{album:f.querySelector('[name=album]')?.checked!==false}),
    ...(birth&&birth.value!==birth.defaultValue?{birthday:birth.value.trim()}:{})};
  });
- try{const r=await api('/api/admin/members',{members,revision:family.revision});toast(r.changed.length?'Family saved':'Nothing changed');if(window.AlbumSettings)window.AlbumSettings.members=r.members.map(({use,birthday,...m})=>m);familyChecked=true;editingFamily=false;window.AdminFamily?.setDirty?.(false);await load();if(activeTool==='members'){ImportPeople.load();$('#care-saved').hidden=false;$('#care-saved').scrollIntoView({block:'nearest'})}}catch(err){$('#members-error').textContent=err.status===409?'Family or photo tags changed. Reload and check again.':err.message}
+ try{const r=await api('/api/admin/members',{members,revision:family.revision});toast(r.changed.length?'Family saved':'Nothing changed');if(window.AlbumSettings)window.AlbumSettings.members=r.members.map(({use,birthday,...m})=>m);familyChecked=true;editingFamily=false;window.AdminFamily?.setDirty?.(false);await load();if(activeTool==='members'){ImportPeople.load();window.AdminGrownUp?.load?.();$('#care-saved').hidden=false;$('#care-saved').scrollIntoView({block:'nearest'})}}catch(err){$('#members-error').textContent=err.status===409?'Family or photo tags changed. Reload and check again.':err.message}
 };
 let accounts=null;
 function renderAccounts(){
@@ -6009,7 +6009,7 @@ async function overviewScans(version){
  if(states.some(s=>['queued','running'].includes(s?.state)))overviewScanTimer=setTimeout(()=>overviewScans(version),5000);
 }
 async function overview(version){
- OwnAdds.news(version);TellUs.load(version);
+ OwnAdds.news(version);TellUs.load(version);window.AdminGrownUp?.load?.(version);
  const signal=tabSignal();
  if(window.AdminOverview)return AdminOverview.load(version,{
   signal,current:()=>version===navigation,
@@ -6582,7 +6582,7 @@ async function openTool(move=false){
      petScan();
     }
     break;
-   case 'members':await loadMembers();await ImportPeople.load();break;
+   case 'members':await loadMembers();await ImportPeople.load();await window.AdminGrownUp?.load?.();break;
    case 'backup':await loadBackup();break;
    case 'accounts':await loadAccounts();break;
    case 'history':await loadHistory(version);break;

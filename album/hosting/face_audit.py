@@ -35,6 +35,8 @@ def eligible_age(photo, born, verified):
         day = datetime.fromisoformat(photo['date']).date()
     except (ValueError, KeyError, TypeError):
         return False
+    if born == 'adult':
+        return True
     if not born:
         return day.year in verified
     year = int(born[:4])
@@ -54,9 +56,9 @@ def visible_assignments(db, events, confirmations, settings=None):
 
     settings: reads the family's names. Then a dated library name also proves a year, for names the exam allowed."""
     try:
-        from . import video_people
+        from . import grown_up, video_people
     except ImportError:
-        import video_people
+        import grown_up, video_people
     rows = db.execute("""SELECT s.photo,s.member,s.rule FROM person_system s
         JOIN person_audit a ON a.member=s.member AND a.rule=s.rule
         WHERE a.state='passed' AND a.enabled=1 AND NOT EXISTS(
@@ -70,6 +72,7 @@ def visible_assignments(db, events, confirmations, settings=None):
     if not assigned:
         return []
     births = dict(db.execute('SELECT member,born FROM person_birthday'))
+    adults = grown_up.load(db)
     required = {photo for photo, _ in assigned} | {photo for photo, _ in confirmations}
     photos = {}
     for event in events:
@@ -90,12 +93,12 @@ def visible_assignments(db, events, confirmations, settings=None):
         if day.isoformat() >= births.get(member, ''):
             verified.setdefault(member, set()).add(day.year)
     fits = {(key, m) for key, m in assigned if key in photos and
-            eligible_age(photos[key], births.get(m), verified.get(m, ()))}
+            eligible_age(photos[key], grown_up.effective_born(m, births, adults), verified.get(m, ()))}
     late = [(key, m) for key, m in learned - fits if key in photos] if settings else []
     if late:
         years = library_names.label_years(db, events, settings(db), births)
         fits.update((key, m) for key, m in late if
-                    eligible_age(photos[key], births.get(m), {*verified.get(m, ()), *years.get(m, ())}))
+                    eligible_age(photos[key], grown_up.effective_born(m, births, adults), {*verified.get(m, ()), *years.get(m, ())}))
     return [pair for pair in assigned if pair in fits]
 
 

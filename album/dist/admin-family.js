@@ -146,3 +146,158 @@ const AdminFamily=(()=>{
  return {card,displayNames,formatBirthday,summaryHtml,refreshCard,setOpen,setDirty,setup,syncGroups};
 })();
 window.AdminFamily=AdminFamily;
+
+// Grown-up question on Overview (after first import) and in Family.
+const AdminGrownUp=(()=>{
+ 'use strict';
+ const URL='/api/admin/grown-up';
+ let state=null,importing=false,run=0;
+
+ function hide(box){if(box){box.hidden=true;box.replaceChildren?.()}}
+
+ function ensureBox(id,afterSel){
+  let box=$('#'+id);
+  if(box)return box;
+  const anchor=$(afterSel);
+  if(!anchor||!anchor.after||typeof document.createElement!=='function')return null;
+  box=document.createElement('div');
+  box.id=id;
+  box.className='gu-card';
+  box.hidden=true;
+  anchor.after(box);
+  return box;
+ }
+
+ function personName(p){
+  return String(p.names?.[Locale?.lang]||p.name||p.id||'').trim();
+ }
+
+ function avatarHtml(p){
+  const ch=(personName(p)[0]||'?').toUpperCase();
+  if(p.face)return `<img class="gu-face" src="${esc(p.face)}" width="44" height="44" alt="" loading="lazy" decoding="async">`;
+  return `<span class="gu-face gu-face-fallback" aria-hidden="true">${esc(ch)}</span>`;
+ }
+
+ function rowHtml(p,prefix){
+  const checked=!!p.grownUp;
+  const yearVal=!checked&&/^\d{4}/.test(String(p.birthday||''))?String(p.birthday).slice(0,4):'';
+  const since=p.firstYear?`<span class="gu-since">${'photos since '}${esc(String(p.firstYear))}</span>`:'';
+  const cid=`${prefix}-gu-${p.id}`,yid=`${prefix}-yr-${p.id}`;
+  const fullNote=p.hasFullBirthday?`<span class="gu-since">${'birthday saved'}</span>`:'';
+  return `<li class="gu-row" data-gu-id="${esc(p.id)}">
+   <div class="gu-person">${avatarHtml(p)}<div class="gu-meta"><strong class="gu-name">${esc(personName(p))}</strong>${since}${fullNote}</div></div>
+   <div class="gu-controls">
+    <label class="gu-check" for="${esc(cid)}"><input type="checkbox" id="${esc(cid)}" data-gu-tick${checked?' checked':''}><span>${'Grown-up on all these photos'}</span></label>
+    <label class="gu-year" for="${esc(yid)}"${checked?' hidden':''}><span>${'Year of birth'}</span><input type="text" id="${esc(yid)}" data-gu-year inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="${'YYYY'}" value="${esc(yearVal)}"${p.hasFullBirthday?' disabled':''}></label>
+   </div>
+  </li>`;
+ }
+
+ function renderInto(box,people,isOverview){
+  if(!box)return;
+  if(!people.length)return hide(box);
+  const prefix=isOverview?'ov':'fam';
+  const laterBtn=isOverview?`<button type="button" class="text-button" data-gu-later>${'Later'}</button>`:'';
+  const heading=isOverview
+   ?`<p class="training-summary-lead">${'Who is grown-up?'}</p>`
+   :`<h3>${'Who is grown-up?'}</h3>`;
+  box.innerHTML=`<div class="gu-head"><div>${heading}<p class="muted gu-sub">${'Then the album can recognise them on old and new photos. Tick everyone who was already grown-up on all these photos; for anyone who was a child on some, enter their year of birth or leave it empty.'}</p></div><button type="button" class="ov-btn" data-gu-all>${'All are grown-up'}</button></div>
+   <ul class="gu-list">${people.map(p=>rowHtml(p,prefix)).join('')}</ul>
+   <p class="gu-error" role="alert" hidden></p>
+   <div class="gu-actions"><button type="button" class="primary" data-gu-save>${'Save'}</button>${laterBtn}</div>`;
+  box.hidden=false;
+
+  box.onchange=ev=>{
+   const tick=ev.target.closest('[data-gu-tick]');
+   if(!tick)return;
+   const row=tick.closest('[data-gu-id]');
+   const yr=row?.querySelector('.gu-year');
+   if(yr)yr.hidden=tick.checked;
+  };
+  box.onclick=async ev=>{
+   if(ev.target.closest('[data-gu-all]')){
+    for(const row of box.querySelectorAll('[data-gu-id]')){
+     const tick=row.querySelector('[data-gu-tick]');
+     const yr=row.querySelector('.gu-year');
+     if(tick){tick.checked=true;if(yr)yr.hidden=true}
+    }
+    return;
+   }
+   const later=ev.target.closest('[data-gu-later]');
+   if(later){
+    later.disabled=true;
+    try{
+     state=await api(URL,{action:'later'});
+     draw();
+    }catch(err){later.disabled=false;toast(err.message)}
+    return;
+   }
+   const saveBtn=ev.target.closest('[data-gu-save]');
+   if(!saveBtn)return;
+   const errEl=box.querySelector('.gu-error');
+   if(errEl){errEl.textContent='';errEl.hidden=true}
+   const entries=[];
+   const nowYear=new Date().getFullYear();
+   for(const row of box.querySelectorAll('[data-gu-id]')){
+    const id=row.dataset.guId;
+    const grownUp=!!row.querySelector('[data-gu-tick]')?.checked;
+    const yrInput=row.querySelector('[data-gu-year]');
+    const birthYear=grownUp||yrInput?.disabled?'':(yrInput?.value||'').trim();
+    if(birthYear&&(!/^\d{4}$/.test(birthYear)||+birthYear<1900||+birthYear>nowYear)){
+     if(errEl){errEl.textContent='Enter a 4-digit year of birth, or leave it empty.';errEl.hidden=false}
+     yrInput?.focus?.();
+     return;
+    }
+    entries.push({id,grownUp,birthYear});
+   }
+   saveBtn.disabled=true;
+   try{
+    state=await api(URL,{action:'save',people:entries,revision:state?.revision||''});
+    draw();
+    toast('Saved. The album will compare faces again.');
+    if(typeof loadMembers==='function'&&activeTool==='members')loadMembers();
+    else if(typeof load==='function'&&activeTool==='members')load();
+   }catch(err){
+    saveBtn.disabled=false;
+    if(errEl){errEl.textContent=err.message;errEl.hidden=false}
+   }
+  };
+ }
+
+ function draw(){
+  const ovBox=ensureBox('grown-up-overview','#album-processing');
+  const famBox=ensureBox('grown-up-family','#members-form');
+  if(!state||!Array.isArray(state.people)){hide(ovBox);hide(famBox);return}
+  if(ovBox){
+   const pending=state.people.filter(p=>!p.grownUp&&!p.birthday);
+   if(state.askOverview&&!importing&&pending.length)renderInto(ovBox,pending,true);
+   else hide(ovBox);
+  }
+  if(famBox){
+   if(state.people.length)renderInto(famBox,state.people,false);
+   else hide(famBox);
+  }
+ }
+
+ async function load(version){
+  const mine=++run;
+  let next=null;
+  try{next=await api(URL,undefined,tabSignal())}catch{/* Older album or no connection. */}
+  if(version!==undefined&&version!==navigation||mine!==run)return;
+  state=next;
+  draw();
+ }
+
+ function progress(active){
+  const ended=importing&&!active;
+  importing=active;
+  if(active)hide($('#grown-up-overview'));
+  else if(ended&&activeTool==='overview')load(navigation);
+ }
+
+ return {
+  load,progress,draw,renderInto,
+  clear(){run++;state=null;importing=false;hide($('#grown-up-overview'));hide($('#grown-up-family'))}
+ };
+})();
+window.AdminGrownUp=AdminGrownUp;

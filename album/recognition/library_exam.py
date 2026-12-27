@@ -52,6 +52,8 @@ def near(born, taken, examples):
     half the child's age away, and from two years at most. Without a birthday a child is possible: one year."""
     if not taken:
         return False
+    if born == 'adult':
+        return True
     age = None if born is None else taken-born
     if age is not None and (age < 0 or age >= ADULT):
         return age >= ADULT

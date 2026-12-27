@@ -141,10 +141,10 @@ def choose(db, index, pending, store, births, rules, limit):
 
     Nothing at all moves before an administrator has read the first announcement (own_adds.news)."""
     try:
-        from . import face_audit, own_adds
+        from . import face_audit, grown_up, own_adds
         from .shared_edits import before_birth
     except ImportError:
-        import face_audit, own_adds
+        import face_audit, grown_up, own_adds
         from shared_edits import before_birth
     members = allowed(db)
     if not members or not own_adds.started(db) or limit <= 0 or not index.execute("SELECT 1 FROM sqlite_master WHERE name='sure'").fetchone():
@@ -175,6 +175,7 @@ def choose(db, index, pending, store, births, rules, limit):
     earlier = {}
     for face, photo in db.execute('SELECT face,photo FROM person_system'):
         earlier.setdefault(photo, set()).add(face)
+    adults = grown_up.load(db)
     qualified, years, chosen = {}, None, {}
     for photo in sorted(photos-stopped):
         item, given, new, kept = pending[photo][1], [], [], set()
@@ -202,14 +203,14 @@ def choose(db, index, pending, store, births, rules, limit):
         # One person twice on a photo means that at least one of the two names is wrong. A name from before the birth, too.
         if not new or len(set(given)) != len(given) or set(given) & set(before_birth(item, births)):
             continue
-        if not all(face_audit.eligible_age(item, births.get(m), ()) for _, m in new):
+        if not all(face_audit.eligible_age(item, grown_up.effective_born(m, births, adults), ()) for _, m in new):
             if years is None:
                 events = store.events()
                 years = label_years(db, events, store.site_settings(), births)
                 for m, found in confirmed_years(db, events, births).items():
                     years.setdefault(m, set()).update(found)
             # A child without an example from about that time is a face without a name.
-            young = {m for _, m in new if not face_audit.eligible_age(item, births.get(m), years.get(m, ()))}
+            young = {m for _, m in new if not face_audit.eligible_age(item, grown_up.effective_born(m, births, adults), years.get(m, ()))}
             new, given = [(f, m) for f, m in new if m not in young], [m for m in given if m not in young]
         if not new or len(given) < item.get('needPeople', 0):
             continue

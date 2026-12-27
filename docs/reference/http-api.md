@@ -781,6 +781,12 @@ Administrator only. Response `{"ask": true | false, "report": [<line>, ...]}`. `
 #### POST /api/admin/tell-us
 Request `{}`, after "Tell us" as after "Not now". Ends the question for good for all administrators. Returns `{"ask": false}`.
 
+#### GET /api/admin/grown-up
+Administrator only. Response `{"askOverview": true | false, "dismissed": true | false, "revision": "<sha256>", "people": [{"id", "name", "names", "group", "face", "firstYear", "grownUp", "birthday", "hasFullBirthday"}]}`. Lists non-pet family members with a face crop URL (when available) and earliest camera-dated photo year. `askOverview` is `true` after the first finished import while no import is running, nobody has saved or pressed "Later" on Overview, and at least one person has neither a birthday nor `grownUp`.
+
+#### POST /api/admin/grown-up
+Administrator only. Request `{"action": "later"}` (hides the Overview question while keeping the card in Family) or `{"action": "save", "people": [{"id", "grownUp": true | false, "birthYear": "" | "YYYY"}]}`. Ticked members are stored in `person_grown_up` without inventing a birthday in `person_birthday`; unticked members may store a 4-digit year of birth (existing full `YYYY-MM-DD` birthdays are never overwritten). Saving advances `people_generation.revision`, resets `insufficient` library exam rows for changed members, and wakes the background face reader to compare faces again. Returns the updated state.
+
 ### Hidden photos and removed events
 
 #### GET /api/admin/hidden

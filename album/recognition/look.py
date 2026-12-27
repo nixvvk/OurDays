@@ -88,7 +88,7 @@ def judge(faces, known, ask):
         born = known.born.get(known.people[member - 1])
         # All ages count without a birthday: most of them are adults, and `family` only sends the photo. They count without a
         # real date too, because a person confirms the date later. Nobody is on a photo before the birth.
-        if born is None or not ask.month:
+        if born is None or born == 'adult' or not ask.month:
             return True
         return near(born, dated, [known.months[n - 1] for n in used]) if dated else born <= ask.month
 

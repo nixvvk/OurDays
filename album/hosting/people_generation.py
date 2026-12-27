@@ -64,7 +64,7 @@ def observe(db):
                                   for a in aliases)
             install(f'plan_pending_{op}', f'AFTER {op} ON upload_files WHEN {changed}'
                     ' BEGIN UPDATE people_generation SET revision=revision+1; END')
-    for table in ('person_choice','person_exclusion','person_birthday','admin_purged','photo_hold',
+    for table in ('person_choice','person_exclusion','person_birthday','person_grown_up','admin_purged','photo_hold',
                   'person_face','person_face_link','edits','upload_events','upload_folders',
                   'photo_dates','import_hidden','import_operations','settings','admin_log','person_rejected'):
         if table not in tables:

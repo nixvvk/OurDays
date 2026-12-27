@@ -21,6 +21,7 @@ class Snapshot:
     birthdays: dict = field(default_factory=dict,repr=False)
     refusals: dict = field(default_factory=dict,repr=False)
     calendar: dict = field(default_factory=dict,repr=False)
+    adults: frozenset = field(default_factory=frozenset,repr=False)
 
 
 def stamp(path):
@@ -147,6 +148,8 @@ def snapshot(admin, rule=None, *, include_pending=False):
                 aliases[alias] = None  # shared aliases never provide a reference
     photos, files, calendar = {}, {}, {}
     birthdays = admin.store.birthdays()
+    grown = getattr(admin.store, 'grown_ups', None)
+    adults = grown() if callable(grown) else frozenset()
     added = {}
     with closing(admin.store.connect()) as db:
         own = held_names.marked(db)
@@ -208,10 +211,11 @@ def snapshot(admin, rule=None, *, include_pending=False):
                 missing.add(p)
     for p in missing | conflicts:
         del photos[p], files[p], calendar[p]
-    data = dict(interface=2, photos=list(photos.values()), people=[dict(id=k, kind='member', born=month(birthdays.get(k), 12))
+    data = dict(interface=2, photos=list(photos.values()), people=[dict(id=k, kind='member', born=month(birthdays.get(k), 12),
+                                                                         **({'adult': True} if k in adults and k not in birthdays else {}))
                                                                          for k in sorted(members)],
                 rule=rule or dict(version='review-2', score=.68, margin=.10, line=.40,
                                   wideReview=[.52, .20], calibrate=True), saved=saved, hints=[])
     payload = (data, birthdays, blocked, calendar, [(p, s) for p, (_, s) in files.items()])
     key = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-    return Snapshot(key, data, files, len(missing), len(conflicts), birthdays, blocked, calendar)
+    return Snapshot(key, data, files, len(missing), len(conflicts), birthdays, blocked, calendar, adults)

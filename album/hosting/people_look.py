@@ -96,6 +96,9 @@ def ask(admin, reader, pictures, *, wanted, keep_out=(), need=1, stopped=lambda:
         raise LookupError
     known = examples(reader.path, found)
     born = {m: month for m, day in admin.store.birthdays().items() if (month := people_input.month(day, 12)) is not None}
+    grown = getattr(admin.store, 'grown_ups', None)
+    for m in (grown() if callable(grown) else ()):
+        born.setdefault(m, 'adult')
     request = json.dumps(dict(
         examples=known, born=born, wanted=sorted(wanted), keepOut=sorted(keep_out), need=need,
         pictures=[dict(bytes=len(data), month=people_input.month(date or '') or 0, guess=bool(guess)) for data, date, guess in pictures]))

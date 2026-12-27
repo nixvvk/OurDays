@@ -204,6 +204,7 @@ class Store:
    people_generation.observe(db)
  @classmethod
  def ensure_revision_triggers(cls,db):
+  db.execute('CREATE TABLE IF NOT EXISTS person_grown_up(member TEXT PRIMARY KEY)')
   tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
   if 'settings' not in tables:return
   triggers={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
@@ -221,6 +222,7 @@ class Store:
    ('person_choice','revision.people'),
    ('person_exclusion','revision.people'),
    ('person_birthday','revision.people'),
+   ('person_grown_up','revision.people'),
    ('person_system','revision.people'),
    ('person_audit','revision.people'),
    ('upload_events','revision.uploads'),
@@ -455,6 +457,10 @@ class Store:
   return events
  def birthdays(self,db=None):
   with opened(self.db) if db is None else contextlib.nullcontext(db) as con:return dict(con.execute('SELECT member,born FROM person_birthday'))
+ def grown_ups(self,db=None):
+  with opened(self.db) if db is None else contextlib.nullcontext(db) as con:
+   try:return frozenset(m for m, in con.execute('SELECT member FROM person_grown_up'))
+   except sqlite3.OperationalError:return frozenset()
  def site_settings(self,db=None):
   """What pages need to know about this album: its name, caption, decoration and family members.
   The family settings file is the base; values changed on the admin page replace its values."""
