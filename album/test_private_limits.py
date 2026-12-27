@@ -1,6 +1,7 @@
 """What answers about private photos may change, and what they may never change. Invented scores only."""
 import itertools
 import json
+import random
 import unittest
 
 from hosting import privacy_limits as learned, privacy_rounds as rounds, screening as s
@@ -82,6 +83,24 @@ class SafeSide(unittest.TestCase):
         guarded = hide(values) + safe(values, 200, asked=False)
         self.assertTrue(held(values, rule(guarded)))
         self.assertTrue(held(values, rule(safe(values, 20) + hide(values))))
+
+    def test_any_mix_of_answers_gives_a_valid_rule_inside_the_bounds(self):
+        chance = random.Random(7)
+        for _ in range(300):
+            prior, looked = {}, False
+            for _ in range(3):
+                examples = [learned.Example({k: round(chance.random(), 3) for k in s.FIELDS}, chance.choice(['keep', 'hide', 'keep']),
+                                            chance.choice([None, None, *learned.LABELS]), order=n, asked=chance.random() < .1 and looked)
+                            for n in range(chance.choice([0, 5, 80]))]
+                prior = dict(rounds.fit(examples, prior, lost=chance.choice([None, 3]), gone=chance.random() < .5),
+                             model=rounds.Privacy.model)
+                limits = s.limits(prior)
+                self.assertIsNotNone(rounds.Privacy.read_rule(json.dumps(prior)), prior)
+                for zone in GENITALS:
+                    self.assertLessEqual(limits[zone], s.GENITAL_TOP if looked else s.START[zone])
+                self.assertLessEqual(limits[BREAST], s.TOP[BREAST])
+                self.assertTrue(s.SCENE_RANGE[0] <= limits['context'] <= s.SCENE_RANGE[1])
+                looked = chance.random() < .3
 
 
 class Learning(unittest.TestCase):

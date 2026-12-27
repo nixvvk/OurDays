@@ -3,7 +3,7 @@ title: "The main user scenario: a new family tries the album"
 summary: The scenario that matters most. What a new family goes through and how it should feel, from the first import to an album that works by itself, which of the three checks learn at home and which come ready, and how a test album proves it before a release.
 type: reference
 audience: [developer, agent]
-sources: [album/recognition/library_exam.py, album/recognition/look.py, album/hosting/library_names.py, album/hosting/own_adds.py, album/hosting/screening.py, album/hosting/privacy_rounds.py, album/hosting/document_scores.py]
+sources: [album/recognition/library_exam.py, album/recognition/look.py, album/hosting/library_names.py, album/hosting/own_adds.py, album/hosting/screening.py, album/hosting/privacy_rounds.py, album/hosting/privacy_limits.py, album/hosting/document_scores.py]
 verified: ea555758
 ---
 
@@ -76,5 +76,5 @@ The second model is a judge, not the truth. A sample that the owner has answered
 ## Open
 
 - May a photo go in by itself when the family on it is certain and another face is unknown? Today it waits, because the unknown face could be somebody to keep out.
-- The limit for a private scene (0.40) does not learn today, and **Safe to share** in Sort imports teaches the check nothing.
+- The limit for a private scene learns only in a family that also hides such photos. A family that never does keeps the shipped 0.40, so that number has to be right for swimwear.
 - How much the album needs before it says "I know your family", and what it says when that is not enough.

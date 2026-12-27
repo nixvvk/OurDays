@@ -3,7 +3,7 @@ title: Privacy check (picture screening)
 summary: What the optional screening worker and the privacy gate look for, how a picture is held, what happens when the worker is missing or fails, and what the check cannot do.
 type: part
 audience: [family, developer, agent]
-sources: [album/privacy_worker.py, album/setup_readers.py, album/readers.py, album/hosting/screening.py, album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/README.md, album/IMPORT.md, album/skills/album-photo-screening/SKILL.md, album/test_uploads.py, album/test_import.py, album/test_admin.py, album/test_admin_review.py, album/test_admin_inbox.py, album/test_readers.py, album/hosting/privacy_rounds.py, album/hosting/privacy_scan.py, album/hosting/document_rounds.py, album/hosting/document_scan.py]
+sources: [album/privacy_worker.py, album/setup_readers.py, album/readers.py, album/hosting/screening.py, album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/README.md, album/IMPORT.md, album/skills/album-photo-screening/SKILL.md, album/test_uploads.py, album/test_import.py, album/test_admin.py, album/test_admin_review.py, album/test_admin_inbox.py, album/test_readers.py, album/hosting/privacy_rounds.py, album/hosting/privacy_limits.py, album/hosting/private_answers.py, album/test_private_limits.py, album/test_private_answers.py, album/hosting/privacy_scan.py, album/hosting/document_rounds.py, album/hosting/document_scan.py]
 verified: bdb664e
 ---
 
@@ -19,7 +19,7 @@ The privacy check is a local program that looks at each new upload before it can
 
 ## Check the entire album
 
-Open **Admin → Recognition → Privacy check**. Set **Exposure threshold** between 0.01 and 1.00 and confirm **Check entire album**. This changes only this pass. A lower value can catch weaker signals and also hide ordinary photos. The starting value is 0.25. The private-scene check at 0.40 always applies, too. Scores are detector signals, not measured probabilities. No threshold catches everything. Hide a known miss immediately using the event editor.
+Open **Admin → Recognition → Privacy check**. Set **Exposure threshold** between 0.01 and 1.00 and confirm **Check entire album**. This changes only this pass. A lower value can catch weaker signals and also hide ordinary photos. The starting value is 0.25. The private-scene limit always applies, too: 0.40 at the start, or what [your answers](#what-it-learns-from-your-answers) have made of it. Scores are detector signals, not measured probabilities. No threshold catches everything. Hide a known miss immediately using the event editor.
 
 The server checks each distinct visible picture at the start, including earlier **Keep** decisions, stack frames and resumed imports. It reads the full album image afresh and also checks a saved display rotation if needed. Direct exposure signals and the private-scene score count. No names are used. Previously hidden pictures stay hidden. A match is hidden immediately and listed here. Choose **Keep it hidden** or **Keep for this check**. The latter clears only the exposure hold.
 
@@ -46,12 +46,51 @@ One JSON line of at most 2,048 bytes must contain version 1, the matching reques
   - a direct detection of exposed genitals or exposed female breasts scores **0.25 or higher**;
   - the private-scene score scores **0.40 or higher**.
 
+  These are the starting values. [Your answers](#what-it-learns-from-your-answers) can move them within fixed bounds.
+
   Buttocks, pose and erotic scores alone never hold a photo. The scores cannot establish the extent of exposure or predict accuracy. No rule catches everything. Review before sharing.
 - **Why this rule.** It is the maintainer's choice. In local checks, direct detections alone at 0.60 missed most private photos. Adding the scene check finds far more, and it holds only a small share of ordinary photos.
-- **Training.** Training changes each zone threshold. A lower safety limit learned from a Hide decision still applies. The scene check stays at 0.40. Thresholds learned under the 0.60 start are not reused. Automatic hiding requires verification for the current rule. Administrators can [recheck earlier imports](#recheck-earlier-imports) without changing their decisions.
+- **Training.** See [What it learns from your answers](#what-it-learns-from-your-answers). Thresholds learned under the 0.60 start are not reused. Automatic hiding requires verification for the current rule. Administrators can [recheck earlier imports](#recheck-earlier-imports) without changing their decisions.
 - Screen at 0.80 or above and at least as high as paper suggests a screenshot. Otherwise paper at 0.50 or above suggests a document. Either can coexist with a privacy hold.
 
 An older service can still use the one-word protocol with a new worker. The new service recognizes the preceding worker by its script checksum and keeps its more conservative decisions until that worker is updated. It never falls back to one-word replies after a failed score check.
+
+### What it learns from your answers
+
+Swimwear and bare shoulders are ordinary in one family and private in another. The check therefore starts carefully and learns from an administrator's answers. All of this stays in the album's database on your computer. No page and no log line says what somebody answered about a photo.
+
+| What you do | What the check learns |
+|---|---|
+| Answer in a round of **Training → Private content** | Safe or Hide. Only these answers can loosen the limits for exposed genitals. |
+| **Sort imports**: **Safe to share**, then add the photo | Safe, when the photo is added. The click alone teaches nothing. |
+| Review list of private photos: **Keep for this check**, **Hide** | Safe or Hide |
+| **Show in the album** for a photo that the filter had hidden | Safe |
+| **Set aside**, **Resume cleared imports**, adding an ordinary photo | Nothing |
+
+**How far an answer reaches**
+
+- One answer never opens the check. The limit for exposed breasts rises after 5 Safe answers, and only as far as those five photos reach. It never goes above 0.70.
+- One click on many photos counts as 3 Safe answers at most.
+- A **Hide** works at once: similar photos are held again. It stops counting after 10 newer Safe answers about photos with the same or a higher score, so an old answer or a wrong click can be corrected.
+- **The limit for a private scene** needs answers of both kinds: at least 10 Safe and 5 Hide about photos that were held because of the scene and not because of a body zone. It then stays between 0.35 and 0.55. A family that never hides such a photo keeps 0.40.
+- **Exposed genitals:** Safe to share, swimwear and the scene limit never loosen these limits. Rounds can, after 5 answers, up to 0.50. From there on a photo is always held.
+
+Sort imports learns after every fifth Safe answer, and at once after a Hide or an Undo. While a round has answers but is not finished, and during a verification, the check waits with learning until the end.
+
+**After the limits changed**
+
+- The photos that wait in Sort imports are judged again from their saved scores. A photo may lose the mark "May be intimate", or get it. **It still waits.** The page says how many lost the mark, and **Look at them** shows them. You can then add the ready ones with one click.
+- The album never adds such a photo by itself, also not when it recognizes the people in it.
+- Photos in the album stay where they are.
+- **Automatic hiding is switched off** and asks for a new verification, because the last one judged the old limits.
+
+**Taking an answer back**
+
+- **Undo this step** in Sort imports takes back the answers of that step. A photo that you added alone has no Undo. Its one answer opens nothing by itself.
+- Bringing a photo back that you had hidden in the review list takes the Hide back.
+- Deleting a photo for good removes its Safe answer. After a deleted Hide only the bare limit stays, in steps of 0.05 and without the score. Otherwise deleting a private photo would open the check for the next one.
+
+Limits that an earlier version learned stay after the update, except those for genitals above 0.50. All numbers are together at the top of `album/hosting/screening.py`.
 
 ### Models and files
 
@@ -98,6 +137,8 @@ Select **Sort imports → Private review** to see the thumbnails. **Recheck priv
 - **No exposure flagged** means no direct detection reached the threshold. The filter can miss exposure. Review individually if in doubt.
 - **Exposure flagged** shows the pictures with a direct detection.
 - **Needs a manual check** includes missing or stale results, failed checks and previous administrator holds.
+
+Photos whose mark went away after [the limits changed](#what-it-learns-from-your-answers) are in **No exposure flagged**, too.
 
 No photo is released, dismissed, marked safe, or used to train the model by this comparison. All previews stay private. Document and screenshot checks still apply.
 
@@ -161,10 +202,16 @@ The admin page shows the kind of hold: `unavailable` pictures are marked so the 
 
 - `album/privacy_worker.py`: `Detector`, `flag`, `paper_or_screen`, `verify_models`, `main`.
 - `album/hosting/uploads.py`: `PrivacyGate`, `UploadStore.process_one`, `sender_view`, `upload_media`, `held`, `held_add_many`, `_place_held`, `import_finish`, `plan`.
+- `album/hosting/screening.py`: `limits`, `classify` and all the numbers.
+- `album/hosting/privacy_limits.py`: `fit`, what the answers do to the limits.
+- `album/hosting/private_answers.py`: `record`, `withdraw`, `purged`, `settle`, `judge_again`.
+- `album/hosting/privacy_rounds.py`: `Privacy.learn`, `Privacy.read_rule`.
 - `album/hosting/shared_edits.py`: `Admin.held_list`, `held_decide`, `held_add`, `review`, `review_decide`, `Store.review_add`, `Admin.optional_tools`, command `review-add`.
 
 ## Tests that cover it
 
 - `album/test_uploads.py`, class `PrivacyModelTests`: offline runtime, model verification.
+- `album/test_private_limits.py`: what answers may never change, and what they may.
+- `album/test_private_answers.py`: Sort imports and the review list as teachers, Undo, purge, judging waiting photos again.
 - `album/test_import.py`, `test_privacy_signals_cannot_cancel_other_holds`.
 - `album/test_admin_inbox.py`, class `HeldInboxTests` (for example `test_screenshot_is_reviewed_as_a_document_without_losing_private_hold`), and `album/test_admin_review.py`, class `ReviewListTests`.

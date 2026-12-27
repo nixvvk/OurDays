@@ -1972,8 +1972,10 @@ function renderHeld(){
  }
 }
 function heldRecheckPanel(){
- if(!held.totals?.sensitive)return '';
+ const cleared=held.totals?.cleared;
+ if(!held.totals?.sensitive&&!cleared)return '';
  const counts=held.recheck;
+ if(!counts&&cleared)return `<div class="held-group"><p><strong>Більше не позначені як приватні · ${cleared}</strong><small>Альбом навчився з ваших відповідей. Ці фото й далі чекають тут. Нічого не опубліковано.</small></p><button class="admin-restore" type="button" data-import="recheck">Переглянути їх</button></div>`;
  if(!counts)return `<div class="held-group"><p><strong>Приватна перевірка</strong><small>Повторно перевірте відкладені фото на оголеність за збереженими результатами. Нічого не буде опубліковано.</small></p><button class="admin-restore" type="button" data-import="recheck">Повторно перевірити приватні фото</button></div>`;
  const count=resumeTab(heldKind)?(held.resumeParts||[]).reduce((n,p)=>n+p.photos.length,0):0;
  const tabs={recheck:'Оголеності не виявлено',flagged:'Можлива оголеність',unverified:'Потрібна ручна перевірка'};

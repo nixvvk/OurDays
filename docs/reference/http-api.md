@@ -923,7 +923,7 @@ A photo imported without names that the album has already read for faces also ha
 
 An administrator can request `category=recheck`, `flagged` or `unverified` on a screened album. Each view returns `recheck` counts for the three groups and one page of still-private cards. The first view shows no direct exposure signal under the current region thresholds. The second shows a direct signal. Missing or outdated evidence, incomplete checks and prior manual holds stay in the third group. No scores are returned. No view changes a decision or grants publication rights.
 
-The administrator view `category=sensitive` combines all three groups. Each private card has a `privacyResult` of `recheck`, `flagged` or `unverified`. The mixed and cleared views both provide `resumeParts` for exactly the eligible cleared set across all pages. The general list does not request this comparison.
+The administrator view `category=sensitive` combines all three groups. Each private card has a `privacyResult` of `recheck`, `flagged` or `unverified`. The mixed and cleared views both provide `resumeParts` for exactly the eligible cleared set across all pages. The general list does not request this comparison. `totals.cleared` counts waiting photos that lost the private mark because the limits changed. It is missing when there are none. They have `private: false` and are part of `recheck`.
 
 When available, `members` contains only `id` and the localized `name` map for each current person or pet. The list comes from the same settings snapshot as `suggested`. Use the page language first and `sourceLanguage` as fallback. Older servers can omit these fields.
 

@@ -2458,7 +2458,7 @@ class Admin:
     db.executemany("UPDATE review_items SET state='kept',admin=?,decided_at=? WHERE source=? AND photo=? AND state='open'",
                    ((actor,now(),privacy_scan.SOURCE,i) for i in photos))
    self.decide_holds(db,events,None,set(),photos,actor)
-  private_answers.settle(self)
+  if not cleanup:private_answers.settle(self)
  def restore(self,photo):
   e,p=self.find(photo);self.unhide({photo});self.log('restore',photo,e['id'],'upload' if photo.startswith('upload-') else 'album')
   return {'ok':True,'photo':photo,'event':e['id']}
