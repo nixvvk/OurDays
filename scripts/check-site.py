@@ -51,7 +51,7 @@ TRACKING_PATTERNS = (
     "umami.", "mixpanel", "segment.com", "fonts.googleapis.com",
     "cdnjs.cloudflare.com", "unpkg.com", "jsdelivr.net",
 )
-PENDING_MAC_SHA256 = "REPLACE_WITH_PREVIEW_6_MAC_ZIP_SHA256"
+PENDING_MAC_SHA256 = "REPLACE_WITH_PREVIEW_6_MAC_DMG_SHA256"
 
 
 def image_dimensions(path: Path) -> tuple[int, int]:
@@ -250,6 +250,7 @@ def check_site(
     external_urls: set[str] = set()
     referenced_images: set[Path] = set()
     release = "v0.1.0-preview.6"
+    mac = release
     windows = "v0.1.0-preview.4.4"  # until the next Windows app is in the Microsoft Store
     label = "Preview " + release.split("-preview.")[-1]
 
@@ -412,7 +413,7 @@ def check_site(
             if term not in raw_html:
                 errors.append(f"{page_name}: missing guide text {term}")
         for version in re.findall(r"v[0-9.]+-preview[.][0-9.]+", raw_html):
-            if version not in (release, windows):
+            if version not in (release, mac, windows):
                 errors.append(f"{page_name}: unexpected preview version {version}")
         for term in ("Tesseract", "--https"):
             if term not in raw_html:
@@ -421,8 +422,8 @@ def check_site(
             notes = f"https://github.com/nixvvk/OurDays/releases/tag/{release}"
             if not any(el["attrs"].get("href") == notes for el in p.elements):
                 errors.append(f"{page_name}: missing release notes for {release}")
-            for asset in ("OurDays-macOS-arm64.zip", "OurDays-Windows-x64.zip", "SHA256SUMS.txt"):
-                of = windows if "Windows" in asset else release
+            for asset in ("OurDays-macOS-arm64.dmg", "OurDays-Windows-x64.zip", "SHA256SUMS.txt"):
+                of = windows if "Windows" in asset else mac
                 url = f"https://github.com/nixvvk/OurDays/releases/download/{of}/{asset}"
                 if not any(el["attrs"].get("href") == url for el in p.elements):
                     errors.append(f"{page_name}: missing {asset} for {of}")
@@ -436,7 +437,7 @@ def check_site(
                 if sha_val == PENDING_MAC_SHA256:
                     if not allow_pending_checksum:
                         errors.append(
-                            f"{page_name}: Mac ZIP SHA-256 placeholder ({PENDING_MAC_SHA256}) "
+                            f"{page_name}: Mac DMG SHA-256 placeholder ({PENDING_MAC_SHA256}) "
                             "must be replaced before release"
                         )
                 elif not re.fullmatch(r"[0-9a-fA-F]{64}", sha_val):
@@ -692,7 +693,7 @@ def main() -> int:
     ap.add_argument(
         "--allow-pending-checksum",
         action="store_true",
-        help="Allow the pre-release Mac ZIP SHA-256 placeholder (for pre-release verification only).",
+        help="Allow the pre-release Mac DMG SHA-256 placeholder (for pre-release verification only).",
     )
     args = ap.parse_args()
 
