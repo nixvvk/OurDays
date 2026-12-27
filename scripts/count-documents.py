@@ -171,6 +171,10 @@ def classify_reason(features, page, capture, verdict):
             page_trigs.append("id_card")
         if paper >= document_scores.PAPER_HOLD:
             page_trigs.append("paper_high")
+        elif (hasattr(document_scores, "PAPER_ID_HOLD") and hasattr(document_scores, "ID_CARD_PAPER_HOLD")
+              and paper >= document_scores.PAPER_ID_HOLD
+              and features["id_card"] >= document_scores.ID_CARD_PAPER_HOLD):
+            page_trigs.append("paper+id_card")
         elif paper >= document_scores.PAPER_MID and document_scores.mid_ocr_match(features):
             page_trigs.append("paper_mid+ocr")
     else:

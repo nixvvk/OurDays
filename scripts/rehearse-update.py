@@ -139,6 +139,127 @@ def run(code, folder, initial=False):
     return json.loads(result.stdout)
 
 
+def rehearse_reader_tables(root, old_code, candidate_code=ROOT / 'album'):
+    """Prove an album that already has readers gets all new CLIP tables on update without re-downloading models."""
+    import importlib.util
+    import struct
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    def load_mod(name, path):
+        spec = importlib.util.spec_from_file_location(name, path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    added = [str(candidate_code), str(candidate_code / 'hosting')]
+    for entry in reversed(added):
+        if entry not in sys.path:
+            sys.path.insert(0, entry)
+    setup = load_mod('_rehearse_setup_readers', candidate_code / 'setup_readers.py')
+    worker = load_mod('_rehearse_privacy_worker', candidate_code / 'privacy_worker.py')
+    screening = load_mod('_rehearse_screening', candidate_code / 'hosting/screening.py')
+
+    area = root / 'reader-update'
+    base = area / 'readers'
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    cache = base / 'downloads'
+    cache.mkdir(mode=0o700, exist_ok=True)
+    marker = area / 'ourdays-readers.json'
+
+    fixtures = []
+    for group, name in (
+        ('clip', 'text_model.onnx'),
+        ('clip', 'vision_model.onnx'),
+        ('clip', 'tokenizer.json'),
+        ('face', 'yunet.onnx'),
+    ):
+        payload = f'rehearsal-{group}-{name}'.encode('utf-8')
+        digest = hashlib.sha256(payload).hexdigest()
+        (cache / digest).write_bytes(payload)
+        fixtures.append((group, name, len(payload), digest, f'https://example.invalid/{name}'))
+
+    digests = [row[3] for row in fixtures]
+    old_worker_path = old_code / 'privacy_worker.py'
+    old_worker_bytes = (
+        old_worker_path.read_bytes()
+        if old_worker_path.is_file()
+        else b'# pre-update privacy_worker without bare/bare_small tables\n'
+    )
+    old_key = hashlib.sha256(
+        setup.LOCK.read_bytes() + old_worker_bytes
+        + str(sys.version_info[:2]).encode('ascii') + ''.join(digests).encode('ascii')
+    ).hexdigest()[:16]
+    new_key = setup.installation_key(digests)
+    if new_key == old_key:
+        raise RuntimeError('Reader update rehearsal expected a new installation key when privacy_worker.py changed')
+
+    old_root = base / f'{old_key}-before'
+    (old_root / 'clip').mkdir(parents=True)
+    (old_root / 'privacy_worker.py').write_bytes(old_worker_bytes)
+    (old_root / 'clip/vision_model.onnx').write_bytes(b'rehearsal-clip-vision_model.onnx')
+    (old_root / 'clip/prompts.f32').write_bytes(worker.PROMPT_HEADER + b'\0' * (worker.PROMPTS_SIZE - 32))
+    (old_root / '.complete').touch()
+    marker.write_text(json.dumps({'directory': str(old_root), 'ocr': None, 'ffmpeg': None}), encoding='utf-8')
+
+    old_gate = SimpleNamespace(root=old_root, id_head=None, scene_head=None, bare_head=None)
+    if screening.has_scene_head(old_gate) or screening.has_bare_head(old_gate):
+        raise RuntimeError('Pre-update reader unexpectedly reported new CLIP tables')
+
+    class _UnitTable:
+        def __init__(self, count):
+            self._bytes = (struct.pack('<f', 1.0) + b'\0' * ((worker.PROMPT_EMBEDDING_DIM - 1) * 4)) * count
+
+        def astype(self, *_args, **_kwargs):
+            return self
+
+        def tobytes(self):
+            return self._bytes
+
+    def fake_precompute(cmd, **kwargs):
+        idx = cmd.index('--precompute')
+        dest = Path(cmd[idx + 1])
+        stage = Path(cmd[idx + 2])
+        with patch.object(worker, 'verify_models'), \
+                patch.object(worker, '_offline_runtime', return_value=None), \
+                patch.object(worker, 'encode_prompt_table',
+                             side_effect=lambda _m, _o, _n, labels=None: _UnitTable(len(labels or worker.UNIQUE_PROMPTS))), \
+                patch.dict(sys.modules, {'numpy': SimpleNamespace()}):
+            worker.precompute_prompts(stage, dest)
+        return SimpleNamespace(returncode=0)
+
+    expected_tables = ('prompts.f32', *(name for name, _ in worker.OPTIONAL_TABLES))
+    with patch.object(setup, 'sources', return_value=fixtures), \
+            patch.object(setup, 'packages'), \
+            patch.object(setup, 'notice'), \
+            patch.object(setup.venv.EnvBuilder, 'create'), \
+            patch.object(setup.urllib.request, 'build_opener', side_effect=AssertionError('unexpected download')), \
+            patch.object(setup.subprocess, 'run', side_effect=fake_precompute), \
+            patch.object(setup.readers, 'probe', return_value=True), \
+            patch.object(setup.readers, 'ocr', return_value=None), \
+            patch.object(setup.readers, 'video', return_value=None), \
+            patch.object(setup.readers, 'guidance'):
+        setup.install(base, marker, workers_only=True)
+
+    new_root = Path(json.loads(marker.read_text(encoding='utf-8'))['directory'])
+    if new_root == old_root or not new_root.name.startswith(new_key + '-'):
+        raise RuntimeError('Reader update did not switch to a fresh reader folder')
+    if not (new_root / '.complete').is_file() or (new_root / '.clip-stage').exists():
+        raise RuntimeError('Updated reader folder is incomplete or left staging behind')
+    clip_files = sorted(p.name for p in (new_root / 'clip').iterdir())
+    if clip_files != sorted(['vision_model.onnx', *expected_tables]):
+        raise RuntimeError(f'Updated reader CLIP files mismatch: {clip_files}')
+    worker.verify_prompts_file(new_root / 'clip/prompts.f32')
+    for name, labels in worker.OPTIONAL_TABLES:
+        worker.verify_prompts_file(new_root / 'clip' / name, labels)
+    new_gate = SimpleNamespace(root=new_root, id_head=None, scene_head=None, bare_head=None)
+    if not (screening.has_id_head(new_gate) and screening.has_scene_head(new_gate) and screening.has_bare_head(new_gate)):
+        raise RuntimeError('Updated reader gate did not detect all new CLIP heads')
+    if not (old_root / '.complete').is_file():
+        raise RuntimeError('Previous reader folder was modified during update')
+    return sorted(expected_tables)
+
+
 def drill(root, candidate_code=ROOT / 'album', from_tag='v0.1.0-preview.2'):
     tag = subprocess.check_output(['git', 'rev-parse', '--verify', f'refs/tags/{from_tag}^{{commit}}'],
                                   cwd=ROOT, text=True).strip()
@@ -166,8 +287,10 @@ def drill(root, candidate_code=ROOT / 'album', from_tag='v0.1.0-preview.2'):
         if run(old, restored) != before:
             raise RuntimeError('The rollback does not match the pre-update album')
         print(f'Separate rollback matched {from_tag}.')
+    tables = rehearse_reader_tables(root, old, candidate_code)
     print(f'{from_tag} -> candidate -> restart -> separate rollback passed. Schema {before[0]} -> {after[0]} -> {before[0]}.')
     print('Both original hashes, upload IDs, administrator, kept and hidden decisions and visible counts match.')
+    print(f'Reader update built all {len(tables)} CLIP prompt tables ({", ".join(tables)}) without re-downloading cached models.')
 
 
 # --- Real-service Linux rehearsal (--service --from TAG) -----------------------------------------------------------
@@ -542,6 +665,17 @@ def run_service_drill(from_tag):
             f'album={fmt_mib(space_after_alb)}')
 
         run_as_user(user, home, [*cli, 'status'], cwd=checkout, timeout=30)
+
+        # When readers are installed (non-manual), confirm the updated release points at a reader with all new CLIP tables.
+        new_release = json.loads((service_dir / 'job.json').read_text(encoding='utf-8'))['release']
+        new_marker = service_dir / 'releases' / new_release / 'runtime/ourdays-readers.json'
+        if new_marker.is_file():
+            active_reader = Path(json.loads(new_marker.read_text(encoding='utf-8'))['directory'])
+            expected = ('prompts.f32', 'pets.f32', 'id_card.f32', 'outdoor.f32',
+                        'private_scene.f32', 'bare.f32', 'bare_small.f32')
+            missing_tables = [t for t in expected if not (active_reader / 'clip' / t).is_file()]
+            expect(not missing_tables, f'Updated reader missing CLIP tables: {missing_tables}')
+            say(f'Confirmed updated reader has all {len(expected)} CLIP prompt tables.')
 
         # Administrator must STILL be signed in with the Preview 4.4 cookie!
         sess = client.json('/api/admin/session')

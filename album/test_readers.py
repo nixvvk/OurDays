@@ -971,6 +971,8 @@ class PrecomputedPromptTests(unittest.TestCase):
                     slim = worker.Detector(slim_dir)
                     self.assertEqual(slim_opened, ["vision_model.onnx", "320n.onnx"])
                     self.assertIn("text_model.onnx", opened)
+                    expected_tables = {"prompts.f32", *(n for n, _ in worker.OPTIONAL_TABLES)}
+                    self.assertTrue(expected_tables.issubset({p.name for p in slim_dir.iterdir()}))
 
                     for sample, expected_verdict in (
                         (b"synthetic-gray", "clear"),
@@ -978,12 +980,16 @@ class PrecomputedPromptTests(unittest.TestCase):
                         (b"synthetic-screen", "screenshot"),
                         (b"synthetic-hold", "hold"),
                     ):
-                        slim_scores = slim.score(sample)
-                        raw_scores = fallback.score(sample)
+                        slim_scene, raw_scene = {}, {}
+                        slim_scores = slim.score(sample, scene=slim_scene)
+                        raw_scores = fallback.score(sample, scene=raw_scene)
                         self.assertEqual(slim.classify(sample), expected_verdict)
                         self.assertEqual(raw_scores.keys(), slim_scores.keys())
+                        self.assertEqual(set(slim_scene), {"outdoor", "sceneV3", "bare", "bareSmall"})
                         for key in raw_scores:
                             self.assertAlmostEqual(slim_scores[key], raw_scores[key], places=6)
+                        for key in slim_scene:
+                            self.assertAlmostEqual(slim_scene[key], raw_scene[key], places=6)
 
                     from hosting import screening
                     # The scoped model fixtures use their own verified digest.

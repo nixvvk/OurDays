@@ -33,6 +33,12 @@ class DocumentB2Tests(unittest.TestCase):
         self.assertEqual(screening.admission({**calm, 'paper': .70}, id_card=.10)[1], 'clear')
         self.assertEqual(screening.admission({**calm, 'paper': .99}, id_card=.10)[1], 'document')
         self.assertEqual(screening.admission({**calm, 'paper': .30}, id_card=.82)[1], 'document')
+        # Paired paper >= .90 and id_card >= .60 holds in visual_verdict (both sides of both limits).
+        self.assertEqual(ds.PAPER_ID_HOLD, .90)
+        self.assertEqual(ds.ID_CARD_PAPER_HOLD, .60)
+        self.assertEqual(screening.admission({**calm, 'paper': .90}, id_card=.60)[1], 'document')
+        self.assertEqual(screening.admission({**calm, 'paper': .899}, id_card=.60)[1], 'clear')
+        self.assertEqual(screening.admission({**calm, 'paper': .90}, id_card=.599)[1], 'clear')
         self.assertEqual(screening.admission({**calm, 'screen': .85}, id_card=.05)[1], 'clear')
         self.assertEqual(screening.admission({**calm, 'screen': .94}, id_card=.05)[1], 'screenshot')
         # Without id_card (legacy worker), previous starter cutoffs stay intact.
@@ -61,6 +67,19 @@ class DocumentB2Tests(unittest.TestCase):
         # High paper alone (>= 0.98) holds receipts without OCR.
         receipt = base_scores(paper=.99, id_card=.12, words_all=2, digits=0, id_terms=0, id_general=0)
         self.assertEqual(ds.verdict(receipt, {}), 'document')
+        # Paired paper >= .90 AND id_card >= .60 holds in verdict and probabilities (just below/above each limit).
+        at_pair = base_scores(paper=.90, id_card=.60, words_all=0, digits=0, id_terms=0, id_general=0)
+        low_paper = base_scores(paper=.899, id_card=.60, words_all=0, digits=0, id_terms=0, id_general=0)
+        low_id = base_scores(paper=.90, id_card=.599, words_all=0, digits=0, id_terms=0, id_general=0)
+        self.assertEqual(ds.verdict(at_pair, {}), 'document')
+        self.assertGreaterEqual(ds.probabilities(at_pair, {})[0], ds.HOLD_CUTOFF)
+        self.assertEqual(ds.verdict(low_paper, {}), 'question')
+        self.assertLess(ds.probabilities(low_paper, {})[0], ds.HOLD_CUTOFF)
+        self.assertEqual(ds.verdict(low_id, {}), 'question')
+        self.assertLess(ds.probabilities(low_id, {})[0], ds.HOLD_CUTOFF)
+        self.assertEqual(ds.visual_verdict(at_pair, id_card=.60), 'document')
+        self.assertEqual(ds.visual_verdict(low_paper, id_card=.60), 'clear')
+        self.assertEqual(ds.visual_verdict(low_id, id_card=.599), 'clear')
         # Screenshot with clock + moderate CLIP screen holds; without clock requires >= 0.93.
         android = base_scores(paper=.02, screen=.56, id_card=.01, clock=1)
         polaroid = base_scores(paper=.02, screen=.86, id_card=.01, clock=0)

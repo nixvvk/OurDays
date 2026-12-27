@@ -33,7 +33,7 @@ On a `--manual-readers` or custom `shared_edits.py` installation without `ourday
 
 ## Restore or install local upload screening
 
-On a standard `home_album.py` or `scripts/album-service.py` installation, simply rerun `.venv/bin/python setup_readers.py` (or `python3 scripts/album-service.py update`) to provision or repair the screening worker cross-platform (macOS, Linux or Windows, 64-bit CPython 3.12, 3.13 or 3.14); `setup_readers.py` can also precompute fixed prompt vectors into `clip/prompts.f32` alongside `clip/vision_model.onnx` so runtime workers do not load the 254 MB text encoder.
+On a standard `home_album.py` or `scripts/album-service.py` installation, simply rerun `.venv/bin/python setup_readers.py` (or `python3 scripts/album-service.py update`) to provision or repair the screening worker cross-platform (macOS, Linux or Windows, 64-bit CPython 3.12, 3.13 or 3.14); `setup_readers.py` precomputes fixed prompt vectors into `clip/prompts.f32` and the optional companion tables (`pets.f32`, `id_card.f32`, `outdoor.f32`, `private_scene.f32`, `bare.f32`, `bare_small.f32`) alongside `clip/vision_model.onnx` so runtime workers do not load the 254 MB text encoder.
 
 Use the manual procedure below **only** for a custom managed server (`shared_edits.py` without `setup_readers.py`) placing `<data>/privacy` beside `edits.sqlite3`. This worker runs separately from the service and holds incoming private pictures for a signed-in administrator. A model can miss content or flag an ordinary photo; see [the review rules](../IMPORT.md#optional-local-privacy-check). Installing it does not scan the existing album.
 
