@@ -578,6 +578,22 @@ class Adding(Sure):
         self.assertEqual(self.people(video), [uploads.MEMBERS[self.member]])
         self.assertFalse(self.own()['photos'][0]['canReturn'], 'somebody has worked on it')
 
+    def test_forgetting_a_person_stops_a_video_on_its_way(self):
+        """In the same step: an older version of the album does not ask once more before it adds the video."""
+        path = '/api/admin/people/auto-name/forget'
+        video = self.on_its_way()
+        status, info = self.admin(path + '?member=' + self.member)
+        self.assertEqual(status, 200, info)
+        status, said = self.admin(path, dict(member=self.member, revision=info['revision'], confirm=True, retry='forget-1'))
+        self.assertEqual(status, 200, said)
+        self.assertEqual((self.state(video)[0], 'ownStep' in self.state(video)[1], self.where(video)), ('similar', False, []))
+
+    def test_forgetting_everybody_stops_it_too(self):
+        video = self.on_its_way()
+        with closing(self.store.connect()) as db, db:
+            vp.clear(db)
+        self.assertEqual((self.state(video)[0], 'ownStep' in self.state(video)[1]), ('similar', False))
+
     def test_forgetting_a_person_takes_only_this_name(self):
         self.allow(self.other)
         video = self.added('v-1', self.member, self.other)

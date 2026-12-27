@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — Forgetting a person also stops a video on its way
+
+- **Why.** The album could have just decided to add a video with somebody's name when an administrator forgot this person. The present version asks again before it adds the video. An older version, started again on the same folder, did not.
+- **Now** such a video waits again in the same step that forgets the person.
+
 ## 2026-12-27 — The album asks when it finds one person twice on a photo
 
 - **Why.** A child whom nobody ever named can look like a brother or sister in Family. The album could then give that child the wrong name, and its own test cannot notice it.

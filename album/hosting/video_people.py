@@ -117,6 +117,7 @@ def create(db):
 def clear(db, member=None):
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_face'").fetchone():
         db.execute('PRAGMA secure_delete=ON')
+        video_own.cancel_pending(db, member=member)     # while the names still say which videos these are
         db.execute('UPDATE video_epoch SET revision=revision+1')
         if member is None:
             db.execute('DELETE FROM video_read')

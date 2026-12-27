@@ -301,10 +301,13 @@ def restore(details):
 
 
 def cancel_pending(db, *, batch=None, member=None):
-    """Cancel placement inside the hide or permission transaction, before an older worker can resume it."""
-    if member is not None:
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_system'").fetchone():
-            return
+    """Videos that the album was just adding by itself wait again: of an import that is hidden, or with a person who is
+    forgotten or gets no more names, or all. Inside that transaction, so that no older version of the album adds them."""
+    if {name for name, in db.execute("SELECT name FROM sqlite_master WHERE name IN ('video_files','video_system')")} != {'video_files', 'video_system'}:
+        return
+    if batch is None and member is None:
+        condition, value = '? IS NULL', None
+    elif member is not None:
         condition, value = 'id IN (SELECT video FROM video_system WHERE member=?)', member
     else:
         condition, value = 'batch=?', batch

@@ -20,7 +20,7 @@ class Checks(unittest.TestCase):
     def setUp(self):
         self.db = sqlite3.connect(':memory:')
         self.addCleanup(self.db.close)
-        self.db.execute('CREATE TABLE video_files(id TEXT PRIMARY KEY,status TEXT)')
+        self.db.execute('CREATE TABLE video_files(id TEXT PRIMARY KEY,status TEXT,details TEXT)')
         vp.create(self.db)
         face_audit.migrate(self.db)
         for i in range(108):
@@ -28,7 +28,7 @@ class Checks(unittest.TestCase):
         match(self.db)
 
     def film(self, video, data, member=None, track=1):
-        self.db.execute("INSERT OR IGNORE INTO video_files VALUES(?,'similar')", (str(video),))
+        self.db.execute("INSERT OR IGNORE INTO video_files(id,status) VALUES(?,'similar')", (str(video),))
         return self.db.execute("INSERT INTO video_face(video,track,play,vector,crop,member) VALUES(?,?,500,?,?,?)",
                                (str(video), track, data, b'crop', member)).lastrowid
 
@@ -233,7 +233,7 @@ class Checks(unittest.TestCase):
     def test_the_first_tables_are_replaced(self):
         db = sqlite3.connect(':memory:')
         self.addCleanup(db.close)
-        db.execute('CREATE TABLE video_files(id TEXT PRIMARY KEY,status TEXT)')
+        db.execute('CREATE TABLE video_files(id TEXT PRIMARY KEY,status TEXT,details TEXT)')
         db.execute('CREATE TABLE video_check(member TEXT PRIMARY KEY,state TEXT,total INTEGER,planned INTEGER,enabled INTEGER DEFAULT 0)')
         db.execute('CREATE TABLE video_draw(member TEXT,face INTEGER,video TEXT,position INTEGER,answer TEXT,PRIMARY KEY(member,video))')
         for _ in range(2):
