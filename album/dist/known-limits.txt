@@ -61,7 +61,7 @@ a second computer before importing a large library. Keep your originals.
   administrator approves suggested names in Admin → Family without sending
   a password.
 
-• Windows. The Preview 6 app for x64 comes from the Microsoft Store after
+• Windows. The Preview 5 app for x64 comes from the Microsoft Store after
   Microsoft's review. Until then the app of Preview 4.4 sends photos to
   this album, without videos, 12-digit codes or guessed dates. Use one
   folder with all the Takeout ZIP parts, an extracted export or an
@@ -114,8 +114,9 @@ a second computer before importing a large library. Keep your originals.
   pictures, and printing leave videos out.
 
 • Going back. Preview 6 uses the database introduced in Preview 5, which
-  Preview 4.4 cannot open. To go back to Preview 4.4 you need a backup
-  from before the update.
+  Preview 4.4 cannot open. To go back to Preview 5 or 4.4, restore the
+  backup made before the update into an empty folder. Preview 5 on a
+  folder that Preview 6 has used may show videos that still wait for you.
 
 • People and Pets. The album can learn from library names, test itself on
   them, and add people it knows well by itself on new photos after an
@@ -218,7 +219,7 @@ Our Days · Обмеження попередньої версії
   потрібен вхід адміністратора, а через звичайний HTTP адміністратор
   схвалює запропоновані імена в розділі «Родина» без передавання пароля.
 
-• Windows. Застосунок Preview 6 для x64 з’явиться в Microsoft Store після
+• Windows. Застосунок Preview 5 для x64 з’явиться в Microsoft Store після
   перевірки Microsoft. До того часу застосунок Preview 4.4 надсилає до
   цього альбому фото, без відео, 12-значних кодів і приблизних дат.
   Виберіть теку з усіма ZIP-частинами одного експорту Takeout,
@@ -272,8 +273,10 @@ Our Days · Обмеження попередньої версії
   оминають відео.
 
 • Повернення. Preview 6 використовує базу даних, введену в Preview 5, яку
-  Preview 4.4 не відкриє. Щоб повернутися до Preview 4.4, потрібна
-  резервна копія, зроблена до оновлення.
+  Preview 4.4 не відкриє. Щоб повернутися до Preview 5 чи 4.4, відновіть
+  у порожню теку резервну копію, зроблену до оновлення. Якщо Preview 5
+  відкриє теку, з якою працювала Preview 6, він може показати відео, які
+  ще чекають на ваше рішення.
 
 • «Люди» й «Тварини». Альбом може вчитися за іменами з медіатеки,
   перевіряти себе на них і сам додавати добре знайомих людей на нових

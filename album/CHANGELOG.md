@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — Preview 6 measured on a weak home computer
+
+- A check for a computer with one core and 1 or 2 GB of memory: a first import, the second reading after an update, a quiet evening and restarts in the middle of the work. Nothing was lost or done twice. At 1 GB a first import used all the memory, so the recommendation stays 2 GB. The numbers are in `docs/reference/speed.md`; the check runs by hand with `weak-host.yml`.
+- The known limits describe Preview 6: small copies from iCloud only with a tick, names suggested to the administrator, and the safe way back to Preview 5.
+
 ## 2026-12-27 — Forgetting a person also stops a video on its way
 
 - **Why.** The album could have just decided to add a video with somebody's name when an administrator forgot this person. The present version asks again before it adds the video. An older version, started again on the same folder, did not.
