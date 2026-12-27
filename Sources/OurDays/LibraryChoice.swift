@@ -46,6 +46,7 @@ enum LibraryChoice {
     @MainActor static func resolve(suggestion: URL, chosen: URL?, pick: () -> URL?) async throws -> URL? {
         let first = chosen ?? suggestion
         if await Task.detached(operation: { readable(first) }).value { return first }
+        try Task.checkCancellation()
         guard chosen == nil else { throw ImportProblem.unavailable }
         guard let manual = pick() else { return nil }
         guard await Task.detached(operation: { readable(manual) }).value else { throw ImportProblem.unavailable }

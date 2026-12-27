@@ -71,12 +71,56 @@ const AdminFamily=(()=>{
  }
 
  function setDirty(dirty){
+  if(typeof family!=='undefined' && !family)$('#import-suggestions')?.remove?.();
   const bar=$('#members-save-bar');
   if(bar)bar.hidden=!dirty;
   $('#admin-members')?.classList?.toggle?.('is-dirty',!!dirty);
  }
 
+ function suggestions(){
+  const last=$('#import-suggestions');
+  if(last?.offer===family.suggestions && family.suggestions)return;
+  last?.remove?.();
+  const offer=family.suggestions;
+  if(!offer?.entries?.length)return;
+  const panel=document.createElement('section');
+  panel.id='import-suggestions';
+  panel.offer=offer;
+  const revision=family.revision;
+  panel.innerHTML=`<h3>Імена з імпорту, що чекають на перевірку · ${offer.entries.length}</h3>
+   <p>Перевірте імена перед додаванням. Зніміть позначку, щоб пропустити ім’я.</p>
+   ${offer.entries.map(item=>`<div class="member-row" data-offer>
+    <label><input type="checkbox" checked> Додати</label>
+    <label>Ім’я <input type="text" maxlength="40" value="${esc(item.name)}"></label>
+    <label>Група <select>${['family','relatives','pets'].map(group=>`<option value="${group}"${group===item.group?' selected':''}>${esc(MEMBER_GROUP_LABELS[group])}</option>`).join('')}</select></label>
+   </div>`).join('')}
+   <button type="button">Додати всіх</button> <p role="status"></p>`;
+  const button=panel.querySelector('button'),status=panel.querySelector('[role=status]');
+  const rows=Array.from(panel.querySelectorAll('[data-offer]'));
+  const selected=()=>rows.filter(row=>row.querySelector('input').checked);
+  panel.onchange=()=>{
+   button.textContent=selected().length===rows.length?'Додати всіх':selected().length?'Додати вибрані імена':'Відхилити список';
+  };
+  button.onclick=async()=>{
+   if(editingFamily){status.textContent='Спочатку збережіть зміни в родині.';return}
+   const entries=selected().map(row=>{
+    const group=row.querySelector('select').value;
+    return {name:row.querySelector('input[type=text]').value,kind:group==='pets'?'pet':'person',group};
+   });
+   button.disabled=true;
+   try{
+    await api('/api/admin/import/suggestions',{id:offer.id,revision,entries});
+    if(panel.isConnected && !editingFamily)await loadMembers();
+   }catch(error){
+    status.textContent=error.status===409?'Список змінився. Оновіть сторінку родини.':error.message;
+    button.disabled=false;
+   }
+  };
+  $('#members-form').before(panel);
+ }
+
  function setup(){
+  if(typeof family!=="undefined" && family) suggestions();
   for(const card of document.querySelectorAll('#members-list .member')){
    const btn=card.querySelector('[data-member-edit]');
    if(!btn)continue;
@@ -187,7 +231,7 @@ const AdminGrownUp=(()=>{
   return `<li class="gu-row" data-gu-id="${esc(p.id)}">
    <div class="gu-person">${avatarHtml(p)}<div class="gu-meta"><strong class="gu-name">${esc(personName(p))}</strong>${since}${fullNote}</div></div>
    <div class="gu-controls">
-    <label class="gu-check" for="${esc(cid)}"><input type="checkbox" id="${esc(cid)}" data-gu-tick${checked?' checked':''}><span>${'Дорослий на всіх цих фото'}</span></label>
+    <label class="gu-check" for="${esc(cid)}"><input type="checkbox" id="${esc(cid)}" data-gu-tick${checked?' checked':''}><span>${'На всіх цих фото – вже доросла людина'}</span></label>
     <label class="gu-year" for="${esc(yid)}"${checked?' hidden':''}><span>${'Рік народження'}</span><input type="text" id="${esc(yid)}" data-gu-year inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="${'РРРР'}" value="${esc(yearVal)}"${p.hasFullBirthday?' disabled':''}></label>
    </div>
   </li>`;
@@ -199,8 +243,8 @@ const AdminGrownUp=(()=>{
   const prefix=isOverview?'ov':'fam';
   const laterBtn=isOverview?`<button type="button" class="text-button" data-gu-later>${'На потім'}</button>`:'';
   const heading=isOverview
-   ?`<p class="training-summary-lead">${'Хто дорослий?'}</p>`
-   :`<h3>${'Хто дорослий?'}</h3>`;
+   ?`<p class="training-summary-lead">${'Хто вже дорослий?'}</p>`
+   :`<h3>${'Хто вже дорослий?'}</h3>`;
   box.innerHTML=`<div class="gu-head"><div>${heading}<p class="muted gu-sub">${'Тоді альбом зможе впізнавати їх на старих і нових фото. Позначте всіх, хто вже був дорослим на всіх цих фото; для тих, хто на частині фото був дитиною, укажіть рік народження або залиште поле порожнім.'}</p></div><button type="button" class="ov-btn" data-gu-all>${'Усі дорослі'}</button></div>
    <ul class="gu-list">${people.map(p=>rowHtml(p,prefix)).join('')}</ul>
    <p class="gu-error" role="alert" hidden></p>

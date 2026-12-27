@@ -102,8 +102,8 @@ class Review(VideoAlbum):
             self.assertEqual(job, 'video_tracks')
             self.assertEqual(args[1], self.store.videos.target(video, 'play'))
             with closing(sqlite3.connect(args[-1])) as db, db:
-                db.execute('CREATE TABLE video_tracks(video,track,start_ms,end_ms,play_ms,vector,crop,question)')
-                db.execute('INSERT INTO video_tracks VALUES(?,1,1000,3000,1750,?,?,1)', (video, vector(1), b'crop'))
+                db.execute('CREATE TABLE video_tracks(video,track,start_ms,end_ms,play_ms,vector,crop,question,strong)')
+                db.execute('INSERT INTO video_tracks VALUES(?,1,1000,3000,1750,?,?,1,1)', (video, vector(1), b'crop'))
         reader = SimpleNamespace(child=child, path=self.base / 'reader', models=self.base / 'models')
         with patch.object(self.store.videos, 'photos_wait', return_value=True) as pending:
             def read():

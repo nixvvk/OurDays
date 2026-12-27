@@ -10,10 +10,13 @@ import tempfile
 import time
 
 try:
-    from . import people_generation, video_checks as checks
+    from . import people_generation, people_input, video_checks as checks
+    from .library_names import GUESSED
 except ImportError:
     import people_generation
+    import people_input
     import video_checks as checks
+    from library_names import GUESSED
 
 PAUSE, LONG = 20, 300           # seconds between two runs: usually, and while videos wait to be read or after a failure
 
@@ -48,7 +51,17 @@ def create(db):
 def clear(db):
     for table in ('video_suggestion', 'video_candidate', 'video_learned'):
         db.execute('DELETE FROM ' + table)
+    own().clear(db)
     db.execute('UPDATE video_match SET revision=revision+1')
+
+
+def own():
+    """video_own.py reads the state of this module, so it is imported late."""
+    try:
+        from . import video_own
+    except ImportError:
+        import video_own
+    return video_own
 
 
 def state(db):
@@ -89,14 +102,21 @@ def photo_faces(admin, active, members):
         return []
     shown = admin.album_index()
     with closing(sqlite3.connect(path.absolute().as_uri() + '?mode=ro', uri=True)) as index:
-        rows = index.execute('SELECT photo,x+w/2,y+h/2,example FROM face WHERE example IS NOT NULL').fetchall()
-    return [(photo, x, y, member, shown[photo][0]['id'], year(shown[photo][1].get('date'))) for photo, x, y, member in rows
+        rows = index.execute('SELECT photo,x+w/2,y+h/2,example,strong FROM face WHERE example IS NOT NULL').fetchall()
+    return [(photo, x, y, member, shown[photo][0]['id'], year(shown[photo][1].get('date')), month(shown[photo][1]), int(bool(strong)))
+            for photo, x, y, member, strong in rows
             if member in members and photo in shown and not shown[photo][2]]
 
 
 def year(date):
     text = str(date or '')[:4]
     return int(text) if len(text) == 4 and text.isascii() and text.isdigit() and int(text) else 1
+
+
+def month(item):
+    """Months since year 0, or 0 where only a guess is known."""
+    date = str(item.get('date') or '')
+    return 0 if len(date) < 10 or item.get('dateFrom') in GUESSED else people_input.month(date) or 0
 
 
 def refresh(store, reader, admin, scope, family):
@@ -112,16 +132,20 @@ def refresh(store, reader, admin, scope, family):
             members = family(admin, db)
             named, asks = questions(db, members)
             # A name of somebody who left the family still tells that a face is not one of the others.
-            tracks = [(face, video, member, year(date), vector) for face, video, member, date, vector in db.execute(
-                """SELECT v.id,v.video,v.member,json_extract(f.details,'$.date'),v.vector
+            tracks = [(face, video, member, year(date), vector, month(dict(date=date)), strong) for face, video, member, date, vector, strong in db.execute(
+                """SELECT v.id,v.video,v.member,json_extract(f.details,'$.date'),v.vector,v.strong
                    FROM video_face v JOIN video_files f ON f.id=v.video WHERE NOT v.aside""")]
+            away = own().away(db)
+            born = [(member, people_input.month(day, 12)) for member, day in db.execute('SELECT member,born FROM person_birthday')]
         with tempfile.TemporaryDirectory(dir=reader.path.parent, prefix='.face-') as folder:
             source, target = Path(folder) / 'list', Path(folder) / 'new'
-            write(source, tracks, photo_faces(admin, key.split(' ')[1], members), asks)
+            write(source, tracks, photo_faces(admin, key.split(' ')[1], members), asks, born, away)
             reader.child('video_match', '--input', source, '--faces', reader.path, '--output', target,
                          stopped=lambda: store.stop.is_set() or videos.photos_wait())
             with closing(sqlite3.connect(target)) as result:
                 suggestions = result.execute('SELECT face,name,score FROM suggestion').fetchall()
+                sure = [row for row in result.execute('SELECT face,name FROM sure') if row[1] in members]
+                doubt = result.execute('SELECT face,name FROM doubt').fetchall()
                 found = {}
                 for ask, video, face, score in result.execute('SELECT ask,video,face,score FROM candidate'):
                     found.setdefault(ask, {})[video] = score, face
@@ -131,6 +155,7 @@ def refresh(store, reader, admin, scope, family):
                 raise FileExistsError                   # somebody was forgotten meanwhile
             scope(store, db)
             save(db, named, asks, suggestions, found, key)
+            own().save(db, sure, doubt, away)
     except (InterruptedError, FileExistsError):
         videos.match_after = [time.monotonic() + PAUSE] * 2
         raise
@@ -139,16 +164,20 @@ def refresh(store, reader, admin, scope, family):
     videos.match_after = [end + max(PAUSE, 10 * (end - began)), end + max(LONG, 10 * (end - began))]
 
 
-def write(path, tracks, photos, asks):
+def write(path, tracks, photos, asks, born=(), away=()):
     path.touch(mode=0o600, exist_ok=False)
     with closing(sqlite3.connect(path)) as db:
         db.execute('PRAGMA journal_mode=OFF')
-        db.execute('CREATE TABLE track(id INTEGER PRIMARY KEY,video TEXT,name TEXT,year INTEGER,vector BLOB)')
-        db.execute('CREATE TABLE photo(photo TEXT,x REAL,y REAL,name TEXT,event TEXT,year INTEGER)')
+        db.execute('CREATE TABLE track(id INTEGER PRIMARY KEY,video TEXT,name TEXT,year INTEGER,vector BLOB,month INTEGER,strong INTEGER)')
+        db.execute('CREATE TABLE photo(photo TEXT,x REAL,y REAL,name TEXT,event TEXT,year INTEGER,month INTEGER,strong INTEGER)')
+        db.execute('CREATE TABLE born(name TEXT,month INTEGER)')
+        db.execute('CREATE TABLE away(name TEXT)')
         db.execute('CREATE TABLE ask(id INTEGER PRIMARY KEY,person TEXT,whole INTEGER)')
         db.execute('CREATE TABLE example(ask INTEGER,face INTEGER)')
-        db.executemany('INSERT INTO track(id,video,name,year,vector) VALUES(?,?,?,?,?)', tracks)
-        db.executemany('INSERT INTO photo VALUES(?,?,?,?,?,?)', photos)
+        db.executemany('INSERT INTO track VALUES(?,?,?,?,?,?,?)', tracks)
+        db.executemany('INSERT INTO photo VALUES(?,?,?,?,?,?,?,?)', photos)
+        db.executemany('INSERT INTO born VALUES(?,?)', (row for row in born if row[1] is not None))
+        db.executemany('INSERT INTO away VALUES(?)', ((name,) for name in away))
         db.executemany('INSERT INTO ask VALUES(?,?,?)', ((key, member, ident is None) for key, (member, ident, _) in asks.items()))
         db.executemany('INSERT INTO example VALUES(?,?)', ((key, face) for key, (_, ident, faces) in asks.items() if ident is not None for face in faces))
         db.commit()

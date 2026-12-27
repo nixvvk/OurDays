@@ -71,12 +71,56 @@ const AdminFamily=(()=>{
  }
 
  function setDirty(dirty){
+  if(typeof family!=='undefined' && !family)$('#import-suggestions')?.remove?.();
   const bar=$('#members-save-bar');
   if(bar)bar.hidden=!dirty;
   $('#admin-members')?.classList?.toggle?.('is-dirty',!!dirty);
  }
 
+ function suggestions(){
+  const last=$('#import-suggestions');
+  if(last?.offer===family.suggestions && family.suggestions)return;
+  last?.remove?.();
+  const offer=family.suggestions;
+  if(!offer?.entries?.length)return;
+  const panel=document.createElement('section');
+  panel.id='import-suggestions';
+  panel.offer=offer;
+  const revision=family.revision;
+  panel.innerHTML=`<h3>Names waiting from an import · ${offer.entries.length}</h3>
+   <p>Check these names before adding them. Clear a checkbox to leave a name out.</p>
+   ${offer.entries.map(item=>`<div class="member-row" data-offer>
+    <label><input type="checkbox" checked> Add</label>
+    <label>Name <input type="text" maxlength="40" value="${esc(item.name)}"></label>
+    <label>Group <select>${['family','relatives','pets'].map(group=>`<option value="${group}"${group===item.group?' selected':''}>${esc(MEMBER_GROUP_LABELS[group])}</option>`).join('')}</select></label>
+   </div>`).join('')}
+   <button type="button">Add all</button> <p role="status"></p>`;
+  const button=panel.querySelector('button'),status=panel.querySelector('[role=status]');
+  const rows=Array.from(panel.querySelectorAll('[data-offer]'));
+  const selected=()=>rows.filter(row=>row.querySelector('input').checked);
+  panel.onchange=()=>{
+   button.textContent=selected().length===rows.length?'Add all':selected().length?'Add selected names':'Dismiss list';
+  };
+  button.onclick=async()=>{
+   if(editingFamily){status.textContent='Save your family changes first.';return}
+   const entries=selected().map(row=>{
+    const group=row.querySelector('select').value;
+    return {name:row.querySelector('input[type=text]').value,kind:group==='pets'?'pet':'person',group};
+   });
+   button.disabled=true;
+   try{
+    await api('/api/admin/import/suggestions',{id:offer.id,revision,entries});
+    if(panel.isConnected && !editingFamily)await loadMembers();
+   }catch(error){
+    status.textContent=error.status===409?'The list changed. Reload Family.':error.message;
+    button.disabled=false;
+   }
+  };
+  $('#members-form').before(panel);
+ }
+
  function setup(){
+  if(typeof family!=="undefined" && family) suggestions();
   for(const card of document.querySelectorAll('#members-list .member')){
    const btn=card.querySelector('[data-member-edit]');
    if(!btn)continue;

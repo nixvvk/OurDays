@@ -138,7 +138,13 @@ public partial class MainWindow
                 "Початкова дата нижче діє й для відео. Вони надсилаються без імен; позначки людей — лише для фото."))
             + " " + Strings.T("The album checks videos privately. Review the date range before sharing.",
                 "Альбом перевірить відео приватно. Перегляньте період перед надсиланням.")
-            + "\n" + (selection!.Minimum > 1
+            + "\n" + (videoOffer?.Limits is { KeepOut: true }
+                ? selection!.Minimum > 1
+                ? Strings.T("The album can add a video by itself when it is sure of two people of your family in it. The others wait until an administrator names two people in them, in Recognition → People under “Faces in videos”, or adds them by hand in “Videos to check”: choose “Show them”.",
+                    "Альбом може сам додати відео, коли впевнено впізнає на ньому двох людей із вашої родини. Решта чекатиме, доки адміністратор не назве на них двох людей: «Розпізнавання» → «Люди», розділ «Обличчя у відео», або не додасть їх вручну в розділі «Відео для перевірки»: натисніть «Показати їх».")
+                : Strings.T("The album can add a video by itself when it is sure of somebody of your family in it. The others wait in the album under “Videos to check”. An administrator adds them there.",
+                    "Альбом може сам додати відео, коли впевнено впізнає на ньому когось із вашої родини. Решта чекатиме в альбомі в розділі «Відео для перевірки». Їх додає там адміністратор.")
+                : selection!.Minimum > 1
                 ? Strings.T("These videos wait in the album until an administrator names two people in them, in Recognition → People under “Faces in videos”. An administrator can also add them by hand in “Videos to check”: choose “Show them”.",
                     "Ці відео чекатимуть в альбомі, доки адміністратор не назве на них двох людей: «Розпізнавання» → «Люди», розділ «Обличчя у відео». Адміністратор може й додати їх вручну в розділі «Відео для перевірки»: натисніть «Показати їх».")
                 : Strings.T("Videos then wait in the album under “Videos to check”. An administrator adds them there.",
@@ -186,6 +192,17 @@ public partial class MainWindow
     private static string Size(long bytes) => bytes >= 1_000_000_000
         ? Strings.T($"{bytes / 1e9:N1} GB", $"{bytes / 1e9:N1} ГБ") : Strings.T($"{bytes / 1e6:N0} MB", $"{bytes / 1e6:N0} МБ");
 
+    internal bool AlbumAddsVideos => videoOffer?.Limits?.KeepOut == true;
+
+    // Said before anything is sent, so it has to be true for the album at the other end: only a newer one adds videos by itself.
+    internal static string VideosGoTo(long count, bool albumAdds) => albumAdds
+        ? Strings.T(
+            $"All {count:N0} videos go to the album. It adds a video by itself only when it is sure of somebody of your family in it. Your family does not see the others before an administrator adds them.",
+            $"До альбому потраплять усі відео ({count:N0}). Сам альбом додає відео, лише коли впевнено впізнає на ньому когось із вашої родини. Решту родина не побачить, доки їх не додасть адміністратор.")
+        : Strings.T(
+            $"People rules do not apply to videos: all {count:N0} go to the album. Your family does not see them before an administrator adds them there.",
+            $"Правила для людей не діють на відео: до альбому потраплять усі {count:N0}. Родина не побачить їх, доки адміністратор не додасть їх.");
+
     // On the last page, before and after the import.
     private void ShowVideos()
     {
@@ -209,9 +226,7 @@ public partial class MainWindow
             Strings.T($"Already handled: {preview.Known:N0} · Over 10 minutes: {choice.Long:N0}", $"Уже опрацьовано: {preview.Known:N0} · Понад 10 хвилин: {choice.Long:N0}"));
         if (preview.Ready > 0)
         {
-            VideoPeopleWarning.Text = Strings.T(
-                $"People rules do not apply to videos: all {preview.Ready:N0} go to the album. Your family does not see them before an administrator adds them there.",
-                $"Правила для людей не діють на відео: до альбому потраплять усі {preview.Ready:N0}. Родина не побачить їх, доки адміністратор не додасть їх.");
+            VideoPeopleWarning.Text = VideosGoTo(preview.Ready, limits.KeepOut);
             VideoPeopleWarning.Visibility = Visibility.Visible;
         }
         else
@@ -300,7 +315,15 @@ public partial class MainWindow
         if (s.Waiting > 0)
             lines.Add(Strings.T("In the album, photos wait in Sort imports and videos below them, in “Videos to check”.",
                 "В альбомі фото чекають у розділі «Розібрати імпорт», а відео нижче, у «Відео для перевірки»."));
-        if (sent.Skipped.Length > 0) lines.Add(SkippedReport.Format(sent.Skipped, IsUkrainian));
+        foreach (var file in sent.Skipped.Where(f => f.Reason is SkipReason.Changed or SkipReason.Missing))
+        {
+            var name = System.IO.Path.GetFileName(file.Relative);
+            lines.Add(file.Reason == SkipReason.Changed
+                ? Strings.T($"Changed since review · skipped {name}", $"Відео змінилося після перегляду · пропущено {name}")
+                : Strings.T($"No longer available · skipped {name}", $"Відео більше недоступне · пропущено {name}"));
+        }
+        var other = sent.Skipped.Where(f => f.Reason is not (SkipReason.Changed or SkipReason.Missing)).ToArray();
+        if (other.Length > 0) lines.Add(SkippedReport.Format(other, IsUkrainian));
         if (sent.Stopped is { } stopped) lines.Add(Strings.TranslateProblem(stopped));
         return string.Join("\n", lines);
     }

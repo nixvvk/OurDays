@@ -88,6 +88,7 @@ public struct PeopleIndex {
             else { throw ImportProblem.unsupported }
             defer { sqlite3_finalize(stmt) }
             while true {
+                try Task.checkCancellation()
                 let code = sqlite3_step(stmt)
                 if code == SQLITE_DONE { return }
                 guard code == SQLITE_ROW else { throw ImportProblem.unavailable }

@@ -45,6 +45,7 @@ public struct AlbumInfo: Codable, Equatable, Sendable {
 
     public let recordsSenders: Bool?
     public let createMembers: Bool?
+    public let suggestMembers: Bool?
     public let petScanReview: Bool?
     public let unlabelledImport, faceReader, minimumMembers, fileTime: Bool?
     public let backgroundImport: Bool?

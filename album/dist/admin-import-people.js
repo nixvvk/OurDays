@@ -1,6 +1,6 @@
 /* Family: which computers send photos for whom. An administrator makes a code, and a person types it once into the import
    app. The part stays hidden while the album does not offer codes to the apps. Loaded before admin.js, whose $, api, esc,
-   toast, askAdmin and navigation it uses once the page runs. */
+   toast, askAdmin and navigation it uses once the page runs, and TellUs.copy from admin-tell-us.js. */
 const ImportPeople=(()=>{
  'use strict';
  const url='/api/admin/import/people',every=5000;
@@ -26,14 +26,22 @@ const ImportPeople=(()=>{
   return `<section data-import-person="${esc(p.member)}"><h4>${name(p.member)}</h4><ul>${p.connections.map(c=>computer(c,false)).join('')}
    ${waits?`<li><span>${'A code waits for a computer'}<small>${'Valid until'} ${day(p.code.until)}</small></span><button type="button" class="text-button" data-code-end>Cancel the code</button></li>`:''}</ul></section>`;
  }
+ const isLocal=host=>!host||['localhost','127.0.0.1','::1','[::1]'].includes(host.toLowerCase())||host.startsWith('127.');
+ const albumAddress=()=>{
+  if(typeof location==='undefined'||!location.origin||location.origin==='null')return {addr:'',local:false};
+  if(isLocal(location.hostname||''))return {addr:'',local:true};
+  return {addr:location.origin,local:false};
+ };
  function code(inline){
   if(!shown)return '';
   const who=name(shown.member);
   const cls=inline?'fam-code-box':'import-code';
   if(shown.used)return `<div class="${cls}"><p><strong>${'A computer is connected'} · ${who}</strong></p></div>`;
+  const {addr,local}=albumAddress();
   return `<div class="${cls}"><p><strong>${'Code for one computer'} · ${who}</strong></p><p class="import-digits">${shown.code.match(/.{4}/g).join(' ')}</p>
+   ${addr?`<p class="muted">${'Album address'}: <code class="import-address">${esc(addr)}</code></p>`:local?`<p class="muted">${'For another computer, use the home network address printed when the album started.'}</p>`:''}
    <p>Type it into the Our Days Mac or Windows app on that computer (under Rules or People). It works once. Write it down now: the album shows it only this once.</p>${shown.port?`<p class="muted">${'If a firewall blocks the connection, allow port {port} from your home network.'.replace('{port}',esc(String(shown.port)))}</p>`:''}<p class="muted">${'Valid until'} ${day(shown.until)}</p>
-   <div class="training-card-actions"><button type="button" class="text-button" data-code-end>Cancel the code</button></div></div>`;
+   <div class="training-card-actions"><button type="button" class="text-button" data-code-copy>Copy code</button>${addr?'<button type="button" class="text-button" data-address-copy>Copy address</button>':''}<button type="button" class="text-button" data-code-end>Cancel the code</button></div></div>`;
  }
  function drawInline(slotList){
   const b=box(),people=answer?.people||[],offered=!!answer?.offered;
@@ -121,6 +129,8 @@ const ImportPeople=(()=>{
   let focusAfter=null;
   try{
    if(button.matches('[data-code-new]')){await make(member);focusAfter='[data-code-end], [data-code-new]'}
+   else if(button.matches('[data-code-copy]')){const text=shown?.code?shown.code.match(/.{4}/g).join(' '):'';const card=button.closest('.fam-code-box,.import-code')||slot||box();if(text)await TellUs.copy(text,card?.querySelector?.('.import-digits'),'Code copied.','The code is marked. Copy it with your keyboard.')}
+   else if(button.matches('[data-address-copy]')){const {addr}=albumAddress();const card=button.closest('.fam-code-box,.import-code')||slot||box();if(addr)await TellUs.copy(addr,card?.querySelector?.('.import-address'),'Address copied.','The address is marked. Copy it with your keyboard.')}
    else if(button.matches('[data-code-end]')){if(shown?.member===member)shown=null;await change('code/cancel',{member});focusAfter='[data-code-new]'}
    else if(button.matches('[data-computer-confirm]')){await change('confirm',{connections:[ident]});focusAfter='[data-code-new]'}
    else if(button.closest('[data-renew]')||await askAdmin('members','Disconnect this computer?','Disconnect','It can no longer send photos for this person. Photos that arrived stay in the album. To connect it again, make a new code.',{danger:true})){await change('disconnect',{connection:ident});focusAfter='[data-code-new]'}

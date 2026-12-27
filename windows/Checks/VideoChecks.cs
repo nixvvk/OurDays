@@ -353,6 +353,24 @@ static class VideoChecks
 
     private static async Task CheckResume(string root)
     {
+        foreach (bool resume in new[] { false, true })
+        {
+            var setup = resume ? await Interrupted(Path.Combine(root, "retry-edit"), 3)
+                               : Start(Path.Combine(root, "start-edit"), 3);
+            using var client = setup.Client();
+            var review = await setup.Choose(client);
+            Put(setup.Folder, "v0.mov", Clip(170, 60_000), 30);
+            File.Delete(Path.Combine(setup.Folder, "v1.mov"));
+            Put(setup.Folder, "new.mov", Clip(180, 60_000), 40);
+            var outcome = await client.SendVideos(review, "key", setup.Store, pollInterval: TimeSpan.Zero);
+            Check(outcome.Summary.Added == 1 && outcome.Stopped == null && setup.Server.Files.Length == 1,
+                "only unchanged approved videos go through");
+            setup.Server.Arrived(setup.Folder, "v2.mov");
+            Check(outcome.Skipped.Length == 2 && outcome.Skipped.Contains(new SkippedFile("v0.mov", SkipReason.Changed))
+                && outcome.Skipped.Contains(new SkippedFile("v1.mov", SkipReason.Missing)), "identify each skipped video");
+            if (resume) Check(setup.Server.Cancelled == 1, "discard the partial edited video");
+        }
+
         // Closed in the middle of a video.
         var closed = Start(Path.Combine(root, "closed"));
         using (var stop = new CancellationTokenSource())
@@ -546,7 +564,7 @@ sealed class VideoAlbum : HttpMessageHandler
     private readonly Dictionary<string, List<string>> runs = [];
     private int results;
 
-    public bool Video = true, Background, Unnamed, HasCopy, LoseLastAnswer, HideVideoAfterRefusal, Newer, OldFormats;
+    public bool Video = true, Background, Unnamed, HasCopy, LoseLastAnswer, HideVideoAfterRefusal, Newer, OldFormats, KeepOut;
     public string? Unavailable;
     public long Generation = 1;
     public int LoseAnswerOf, CutPiece, Outage, FailChecks;
@@ -557,7 +575,7 @@ sealed class VideoAlbum : HttpMessageHandler
     public int Batches, Pieces, LargestPiece, Cancelled, Sealed, Queued;
     public long BytesTaken;
     public int Runs => runs.Count;
-    public readonly List<JsonElement> Starts = [];
+    public readonly List<JsonElement> Starts = [], Opened = [];
     public byte[][] Files => [.. transfers.Values.Where(t => t.Received).Select(t => t.Bytes.ToArray())];
 
     public void Arrived(string folder, params string[] names)
@@ -597,6 +615,7 @@ sealed class VideoAlbum : HttpMessageHandler
                 foreach (string format in new[] { "3gp", "3g2", "avi", "divx", "wmv", "asf", "mpg", "mpeg", "mts", "m2ts", "dv", "mkv", "webm" }) info["video"]!["formats"]!.AsArray().Add(format);
                 info["video"]!["fileTime"] = true;
             }
+            if (Video && KeepOut) info["video"]!["keepOut"] = true;
             if (!Video && Unavailable != null) info["videoUnavailable"] = Unavailable;
             return Reply(info);
         }
@@ -615,6 +634,8 @@ sealed class VideoAlbum : HttpMessageHandler
         if (path == "/api/import/batches")
         {
             if (json.GetProperty("media").GetString() != "video") return Reply(new { error = "Photos only", code = "kind" }, 400);
+            Opened.Add(json.Clone());
+            if (!KeepOut && (json.TryGetProperty("keepOut", out _) || json.TryGetProperty("keepOutOthers", out _))) return Reply(new { error = "Invalid batch" }, 400);
             string id = $"f{++Batches:x31}";             // no batch of a photo album beside it has such an id
             batches.Add(id);
             return Reply(new { id }, 201);

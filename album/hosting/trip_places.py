@@ -198,7 +198,8 @@ def search(query, country=lambda lat, lon: '', limit=8, gaz=None):
             region = gaz.regions.get(c[4] + '.' + c[5]) or ['', '']
             entry = {'kind': 'city', 'name': c[0], 'nameUk': c[1] or '', 'region': region[0], 'regionUk': region[1] or ''}
         entry.update(country=country(lat, lon) or '', lat=round(lat, 4), lon=round(lon, 4))
-        key = (entry['kind'], entry['name'], entry['region'], entry['country'])
+        shown_region = entry['region'] if entry['kind'] == 'city' and fold(entry['region']) != fold(entry['name']) else ''
+        key = (fold(entry['name']), fold(shown_region), fold(entry['country']))
         if key in seen:
             continue
         seen.add(key)

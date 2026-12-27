@@ -8,8 +8,37 @@ public struct VideoLimits: Codable, Equatable, Sendable {
     public let formats: [String]
     /// The album knows the field `fileTime`. An older one refuses it.
     public var fileTime: Bool? = nil
+    /// The album knows `keepOut` and may add videos by itself. An older one refuses the field.
+    public var keepOut: Bool? = nil
     public var supported: Bool {
         version == 1 && maxBytes > 0 && maxBatch > 0 && chunkBytes > 0 && freeBytes >= 0 && formats.contains("mov")
+    }
+}
+
+/// Whom the album must rule out before it adds a video by itself. `others`: somebody it may not know.
+struct KeptOut: Equatable, Sendable {
+    let members: [String]
+    let others: Bool
+}
+
+extension Policy {
+    /// Nil when nobody was asked, as in a folder without names. The album then asks an administrator. A name that is only
+    /// written like that of a member can be somebody else, so it counts as both.
+    func keptOut(_ people: [Person], album: AlbumInfo) -> KeptOut? {
+        guard !included.isEmpty || !blocked.isEmpty else { return nil }
+        let members = Set(album.members.filter { $0.kind == "person" }.map(\.id)), cards = Dictionary(grouping: people, by: \.id)
+        var out = Set<String>(), others = false
+        for id in blocked {
+            let card = cards[id]?.first
+            if card?.pet == true { continue }
+            if let member = aliases[id] {
+                if members.contains(member) { out.insert(member) } else { others = true }
+            } else {
+                if let member = card.flatMap({ album.match($0, previous: nil) }), members.contains(member) { out.insert(member) }
+                others = true
+            }
+        }
+        return KeptOut(members: out.sorted(), others: others)
     }
 }
 
@@ -120,12 +149,16 @@ public struct VideoTransfer {
     let store: HistoryFile
     let expected: AlbumInfo
     let update: Transfer.Update
+    let people: [Person]
     package var pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 
-    public init(client: AlbumClient, store: HistoryFile, expected: AlbumInfo, update: @escaping Transfer.Update) {
+    /// `people` of the library, for the names of those who are kept out.
+    public init(client: AlbumClient, store: HistoryFile, expected: AlbumInfo, people: [Person] = [],
+                update: @escaping Transfer.Update) {
         self.client = client
         self.store = store
         self.expected = expected
+        self.people = people
         self.update = update
     }
 
@@ -300,8 +333,11 @@ public struct VideoTransfer {
 
     private func deliver(_ clip: Clip, _ saved: inout History, _ limits: VideoLimits,
                          _ progress: TransferProgress, _ export: Export) async throws -> History.Result? {
-        let key = [saved.library, saved.address, saved.albumId ?? "", String(saved.generation ?? -1),
+        let keptOut = limits.keepOut == true ? saved.policy.keptOut(people, album: expected) : nil
+        var key = [saved.library, saved.address, saved.albumId ?? "", String(saved.generation ?? -1),
                    clip.sourceID, clip.rev, String(saved.policy.minimum), saved.sender(for: expected) ?? ""]
+        // The list belongs to the batch. After a change of it the video starts again.
+        if let keptOut { key += ["keepOut", String(keptOut.others)] + keptOut.members }
         let suffix = SHA256.hash(data: try JSONEncoder().encode(key)).map { String(format: "%02x", $0) }.joined()
         let folder = store.file.deletingLastPathComponent().appendingPathComponent("video-" + suffix)
         let fm = FileManager.default
@@ -344,7 +380,7 @@ public struct VideoTransfer {
                                                                 "В альбомі бракує місця. Звільніть місце й продовжте."))
                     }
                     item.batch = try await client.create(saved.library, source: saved.source,
-                        sender: saved.sender(for: expected), minimumMembers: saved.policy.minimum == 2 ? 2 : nil, media: "video")
+                        sender: saved.sender(for: expected), minimumMembers: saved.policy.minimum == 2 ? 2 : nil, media: "video", keptOut: keptOut)
                     try save(item)
                 }
                 if !item.sent {

@@ -161,6 +161,7 @@ class Videos:
         self.uploads = uploads              # the UploadStore: its database and folder
         self.guard = threading.Lock()
         self.face_idle = None
+        self.own_seen = None                # what the last look for videos that the album may add started from
         self.match_after = [0, 0]           # when the faces may be compared again: usually, and while videos wait to be read
         self.turns = {}                     # video id -> [lock, the request that may write now]
         self.wake = threading.Event()       # a file has arrived in full
@@ -179,7 +180,7 @@ class Videos:
         with closing(self.uploads.connect()) as db:
             free = shutil.disk_usage(self.uploads.root).free - RESERVE - self.promised(db)
             return {'video': {'version': 1, 'maxBytes': self.limit(db), 'maxBatch': MAX_BATCH, 'chunkBytes': CHUNK,
-                              'freeBytes': max(0, free), 'formats': [*FORMATS, *self.tools().get('old', ())], 'fileTime': True}}
+                              'freeBytes': max(0, free), 'formats': [*FORMATS, *self.tools().get('old', ())], 'fileTime': True, 'keepOut': True}}
 
     def screened(self):
         """Whether this album has the local privacy check. An album from before it takes photos without one, never videos."""
@@ -241,6 +242,15 @@ class Videos:
         if kind == 'video':
             self.check_on()
         return kind
+
+    @staticmethod
+    def kept_out(payload):
+        try:
+            from . import uploads, video_own
+        except ImportError:
+            import uploads
+            import video_own
+        return video_own.kept_out(payload, set(uploads.MEMBERS))
 
     @staticmethod
     def photo_only(spec):

@@ -73,6 +73,9 @@ extension WizardChecks {
         let example = try ConnectedExample(base), album = try ConnectedExample.album()
         let mia = example.mia, alex = example.alex, taylor = example.taylor
         let root = base.appendingPathComponent("connected")
+        // Nobody may read that every video waits for a person when the album adds sure ones by itself.
+        precondition(videosGoTo(3, albumAdds: true).contains(previewText("by itself", "Сам альбом додає")) && videosGoTo(3, albumAdds: true).contains("3"))
+        precondition(!videosGoTo(3, albumAdds: false).contains(previewText("by itself", "Сам альбом додає")))
         precondition(Returning(HistoryFile.kept(for: example.package, root: root)) == nil, "Nobody is known yet")
         let untouched = base.appendingPathComponent("untouched")
         precondition(HistoryFile.kept(for: example.package, root: untouched) == nil && !FileManager.default.fileExists(atPath: untouched.path))

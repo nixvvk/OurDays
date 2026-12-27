@@ -79,6 +79,8 @@ internal static partial class DesktopUiCheck
                 ["--verify-ui", "--url", url, "--folder", photoFolder, "--state-dir", stateDir, "--mode", "interrupt-after-1"],
                 Path.Combine(parentRoot, "p4-result-1.json"));
             Assert(r1.Ok, $"P4 run 1 (interrupt) failed: {r1.Error}");
+            Assert(r1.Steps.Contains("step-2-scans-update") && r1.Steps.Contains("step-2-unlabelled-update"),
+                "Explain how to enable both unavailable options");
             Assert(r1.Steps.Contains("step-2-scans-hidden"), "Expected ScansPanel hidden for an album without scans");
             Assert(server.BatchesCreated == 1, $"Expected 1 batch after interrupt, got {server.BatchesCreated}");
             Assert(server.ReceivedInFirstBatch == 1, $"Expected 1 received photo before close, got {server.ReceivedInFirstBatch}");
@@ -167,6 +169,8 @@ internal static partial class DesktopUiCheck
                 ["--verify-ui", "--url", ukServer.Url, "--folder", photoFolder, "--state-dir", ukStateDir, "--mode", "full", "--uk"],
                 Path.Combine(parentRoot, "p4-result-4.json"));
             Assert(r4.Ok, $"P4 run 4 (Ukrainian full) failed: {r4.Error}");
+            Assert(r4.Steps.Contains("step-2-unlabelled-update") && !r4.Steps.Contains("step-2-scans-update"),
+                "In Ukrainian explain only the unavailable option");
             Assert(r4.Steps.Contains("step-2-scans-visible"), "Expected ScansPanel visible for an album advertising scans:true");
             Assert(ukServer.PublishedCount == 3, $"Expected 3 published photos in Ukrainian run, got {ukServer.PublishedCount}");
         }

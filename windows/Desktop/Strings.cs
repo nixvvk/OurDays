@@ -193,6 +193,7 @@ internal static class Strings
         w.SourceTryNote2.Text = "Використовуйте локальну копію поза хмарною синхронізацією. Посилання, офлайн-файли, приховані файли й типові знімки екрана пропускаються. Перевірте особисті фото самостійно.";
         w.SourceFormats.Text = "JPEG, PNG, HEIC, HEIF і WebP · Сканувати можна без альбому.";
         w.CopyCountsButton.Content = "Скопіювати лише підсумки";
+        w.ScansUpdateHint.Text = "Оновіть альбом, щоб імпортувати скани старих фото.";
         w.ScansCheck.Content = "Це скани старих фото?";
         w.ScansHint.Text = "Ігнорувати дати у файлах і вказати один рік для цієї папки або «Рік невідомий».";
         w.ScansUnknownCheck.Content = "Рік невідомий";
@@ -222,6 +223,7 @@ internal static class Strings
         w.MinimumLabel.Text = "Скільки вибраних людей має бути на фото";
         w.MinimumOneItem.Content = "Принаймні одна";
         w.MinimumTwoItem.Content = "Принаймні дві";
+        w.UnlabelledUpdateHint.Text = "Оновіть альбом, щоб додати фото без імен.";
         w.IncludeUnlabelledCheck.Content = "Додати фото без імен";
         w.UnlabelledHint.Text = "Альбом перевірить ці фото приватно. Підтверджене ім’я або перевірений збіг обличчя додасть їх до альбому; решта чекатимуть у розділі «Розібрати імпорт».";
         w.CreateMemberExpander.Header = "Додати члена сім’ї або улюбленця в альбом";

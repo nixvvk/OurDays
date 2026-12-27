@@ -143,6 +143,9 @@ public partial class MainWindow
     private void RenderLabels()
     {
         var review = selection!;
+        SuggestionPanel.Header = Strings.T("Suggest new names to the administrator", "Запропонувати нові імена адміністратору");
+        SuggestionPanel.Visibility = review.Album.Info.SuggestMembers && review.Album.Address.Scheme == "http" &&
+            review.Rules.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Labels.Children.Clear();
         PeopleNav.Children.Clear();
         UpdateRuleConflictNote();

@@ -174,8 +174,7 @@ struct NewPreview<Details: View>: View {
         }
         VideoCheckNote(model: model)
         if model.newVideos > 0 {
-            Text(previewText("Your rules for people do not apply to videos. An administrator adds them to the album.",
-                             "Правила для людей не діють на відео. До альбому їх додає адміністратор."))
+            Text(videosGoTo(model.newVideos, albumAdds: model.album?.video?.keepOut == true))
         }
         if let videos = model.videos {
             if videos.unavailable > 0 {

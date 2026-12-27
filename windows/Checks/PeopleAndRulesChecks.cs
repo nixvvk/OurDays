@@ -5,6 +5,25 @@ using static CheckHelpers;
 // People rules: optional sender picker, Only-together rules and groups, unlabelled import and member creation.
 static class PeopleAndRulesChecks
 {
+    private sealed class SuggestionServer : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop)
+        {
+            Calls++;
+            Check(request.RequestUri!.AbsolutePath == "/api/import/suggestions", "suggestions route");
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(stop));
+            var item = json.RootElement.GetProperty("entries")[0];
+            Check(item.GetProperty("name").GetString() == "Sky" && item.EnumerateObject().Count() == 3,
+                "only name, kind and group belong in a proposal");
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"ok":true}""", System.Text.Encoding.UTF8, "application/json")
+            };
+        }
+    }
+
     internal static async Task CheckSender(string parentRoot)
     {
         var folder = Path.Combine(parentRoot, "e3-sender");
@@ -483,6 +502,14 @@ static class PeopleAndRulesChecks
 
             // Plain HTTP refuses member creation before ever attempting login.
             var httpDest = await client.Connect("http://127.0.0.1:8080/");
+            var suggestionServer = new SuggestionServer();
+            using var suggestClient = new AlbumClient(suggestionServer);
+            var proposed = NewMemberProposal.Create("Sky", "person", "family", "example", "sky");
+            await Refused(() => suggestClient.SuggestMembers(httpDest, [proposed], default),
+                "No suggestions without capability");
+            var offered = httpDest with { Info = httpDest.Info with { SuggestMembers = true } };
+            await suggestClient.SuggestMembers(offered, [proposed], default);
+            Check(suggestionServer.Calls == 1, "One explicit suggestion without admin login");
             var validProp = NewMemberProposal.Create("Sky", "person", "friends", "private-lib-scope", "private-card-sky");
             await Refused(() => client.CreateMembersWithSignIn(httpDest, [validProp], "admin", "fixture-pass"),
                 "CreateMembers must require HTTPS");

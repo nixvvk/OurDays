@@ -344,7 +344,9 @@ def install(base, marker, *, workers_only=False, manual=False, readers_folder=No
     if will_download:
         notice()
     binary = readers.ocr()
-    if not binary:
+    if binary:
+        readers.say("OCR: Tesseract (eng) is ready.", "Розпізнавання тексту: Tesseract (eng) готовий.")
+    else:
         readers.guidance()
     ffmpeg = readers.video()
     if existing is not None and not offline:
@@ -400,6 +402,9 @@ def install(base, marker, *, workers_only=False, manual=False, readers_folder=No
         f.write(json.dumps({"directory": str(root), "ocr": binary, "ffmpeg": ffmpeg}).encode("utf-8"))
     os.replace(f.name, marker)
     readers.say("Offline self-tests passed.", "Локальні перевірки пройдено.")
+    if not workers_only:
+        cmd = ".venv\\Scripts\\python home_album.py" if os.name == "nt" else ".venv/bin/python home_album.py"
+        readers.say(f"Next: run {cmd} to start the album.", f"Далі: запустіть {cmd}, щоб відкрити альбом.")
 
 
 def main():

@@ -14,14 +14,14 @@ Videos come with **Preview 5**. This guide is for anyone running Our Days at hom
 ```mermaid
 flowchart LR
     A["1. Send from Mac or Windows app"] --> B["2. Album makes copy + poster and checks pictures"]
-    B --> C["3. Review in Videos to check"]
+    B --> C["3. Sure ones go in, review the others in Videos to check"]
     C --> D["4. Name people in Faces in videos"]
     D --> E["5. Watch on web, TV, and highlights"]
 ```
 
 ## 1. What the album does with a video
 
-When you send a video from the Mac or Windows app, the album keeps the original, makes an MP4 copy for watching (up to 1080p), and picks a still poster. Before anyone sees it, the album checks still pictures from the video privately on the album computer; it checks pictures only, not sound. Videos that need a decision or have no names yet wait in **Videos to check**, and once allowed they play in their events on the web, on TV, and in highlights. After photos finish, the album reads faces in videos in the background so an administrator can name people in **Faces in videos**.
+When you send a video from the Mac or Windows app, the album keeps the original, makes an MP4 copy for watching (up to 1080p), and picks a still poster. Before anyone sees it, the album checks still pictures from the video privately on the album computer; it checks pictures only, not sound. With **Preview 6** a video in which the album is sure of somebody in your family goes in by itself. The others wait in **Videos to check**, and once allowed they play in their events on the web, on TV, and in highlights. After photos finish, the album reads faces in videos in the background so an administrator can name people in **Faces in videos**.
 
 ## 2. What you need
 
@@ -84,7 +84,15 @@ Largest memory used (one video at a time): 370 to 385 MB for FFmpeg (with 4K), 3
 
 Open **Admin → Overview** and choose **Sort imports** (or open `#admin-held`). **Videos to check** appears below the photos whenever videos are waiting.
 
-Videos wait here for four reasons: the picture check flagged a moment (these come first), the video looks like a copy of a hidden video ("Looks the same as a hidden video"), it has no date, or no one is named in it yet ("Nobody is named in this video yet").
+**Some videos need no click.** The album adds a video by itself when it is sure of somebody in your family in it, the picture check found nothing and the date is a real one. This works for people whom the album has learned well, and only after you pressed **Got it** once in the overview. **Photos and videos the album added by itself**, on the same page, lists them, and **Back to Sort imports** takes one out again. Strangers in the picture do not hold a video back.
+
+**Is there anybody who must stay out?** The album asks this once for videos that came without a list from the import app: from an older app, from a folder without names, or before the update.
+
+- **Nobody, add the ones you are sure about** lets the album add the sure ones among them.
+- The other answer leaves them waiting. They also wait until you answer.
+- When you keep somebody out in the import app, the album waits with every video in which it cannot rule this person out. It cannot compare a face that is very small, blurred or turned away. Watch the video yourself when it matters.
+
+The other videos wait here: the picture check flagged a moment (these come first), the video looks like a copy of a hidden video ("Looks the same as a hidden video"), it has no date or only a guessed one, it is very small, or the album is not sure of anybody in it. A line above the videos says how many the album still looks at and why the others wait.
 
 - Each held card says why it is waiting and lists the times to look at. Neighbouring times with the same reason are one line, for example "0:00–0:10". Click a time to see that picture and jump the player to two seconds before it. Watch the whole video, because the album checks pictures only, not the sound.
 - **Say who is in it:** press the names on the card, one or more. This works even when the album found no face, for example for somebody seen from behind. A name marked "suggested name" is a guess of the album: press it to take it out. Nothing is saved until you press **Add to album**. You can correct such a name later, see below.
@@ -104,7 +112,7 @@ Open **Admin → Recognition → People** and scroll to **Faces in videos**. Rep
 
 - **Naming somebody:** press **Play from here** to see the face in context, pick the person (for example Lia or Dad), and save. For a video already in the album, **Save name in album** updates it where it is. **Undo** beside "Saved." takes back the last answer.
 - **"Is this the right person?":** the album compares a face with the confirmed faces of your photos and other videos, and may suggest a name. **Yes** saves it. When it is wrong, pick another person. A suggestion is only a question: until you answer, the face has no name.
-- **Automatic names:** only for a person who is in very many videos. An administrator answers at least 100 questions about that person under **Results** (the accuracy test). When every answer is right, **Turn on video names** lets the album name that person in videos. It can be turned off at any time.
+- **Automatic names for faces:** this is a second way, beside the videos that the album adds by itself, and only for a person who is in very many videos. An administrator answers at least 100 questions about that person under **Results** (the accuracy test). When every answer is right, **Turn on video names** lets the album name that person in videos. It can be turned off at any time.
 - **Putting a stranger aside:** press **Not a family member**. That face does not teach anything and does not count toward **At least two**. Open the **Not a family member** tab and press **Return to review** if you change your mind.
 - **Four tabs:** **Waiting to be named** (longest-seen faces first), **With a name** (pick another person or **No name** to fix a mistake), **Not a family member**, and **Videos to add**.
 - **Adding named videos:** open **Videos to add** and press **Add this video to the album** to confirm the saved names. A video without a date is not listed there; give it a day in **Videos to check** first, and its saved names carry over.

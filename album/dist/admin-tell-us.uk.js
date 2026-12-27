@@ -39,15 +39,16 @@ const TellUs=(()=>{
   box.onclick=ev=>{if(ev.target.closest('[data-tell-copy]'))copy(text)};
  }
  /* Most albums are opened over plain HTTP, where the browser has no clipboard for a page. Then the marked text is copied. */
- async function copy(text){
+ async function copy(text,node=$('#tell-us-lines'),ok='Скопійовано',fallback='Рядки виділено. Скопіюйте їх за допомогою клавіатури.'){
   let copied=false;
-  try{if(window.isSecureContext&&navigator.clipboard){await navigator.clipboard.writeText(text);copied=true}}catch{}
-  if(!copied){
+  try{if(typeof window!=='undefined'&&window.isSecureContext&&typeof navigator!=='undefined'&&navigator.clipboard){await navigator.clipboard.writeText(text);copied=true}}catch{}
+  if(!copied&&node&&typeof document!=='undefined'&&document.createRange&&typeof getSelection==='function'){
    const range=document.createRange(),marked=getSelection();
-   range.selectNodeContents($('#tell-us-lines'));marked.removeAllRanges();marked.addRange(range);
+   range.selectNodeContents(node);marked.removeAllRanges();marked.addRange(range);
    try{copied=document.execCommand('copy')}catch{}
   }
-  toast(copied?'Скопійовано':'Рядки виділено. Скопіюйте їх за допомогою клавіатури.');
+  toast(copied?ok:fallback);
+  return copied;
  }
  async function load(version){
   const mine=++run;
@@ -63,5 +64,5 @@ const TellUs=(()=>{
   if(active)hide($('#tell-us'));
   else if(ended&&activeTool==='overview')load(navigation);
  }
- return {load,progress,clear(){run++;answer=null;importing=false;hide($('#tell-us'));hide($('#tell-us-report'))}};
+ return {load,progress,copy,clear(){run++;answer=null;importing=false;hide($('#tell-us'));hide($('#tell-us-report'))}};
 })();

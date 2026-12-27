@@ -47,7 +47,8 @@ public sealed record AlbumInfo(
     bool MinimumMembers = false,
     int? People = null,
     SecurePort? Secure = null,
-    bool FileTime = false)
+    bool FileTime = false,
+    bool SuggestMembers = false)
 {
     public bool SupportsExactComparison =>
         Update == 1
@@ -96,6 +97,7 @@ public sealed class Selection
     public Library Library { get; }
     public Destination Album { get; }
     public IReadOnlyDictionary<string, LabelRule> Rules { get; }
+    public KeptOut? KeptOut { get; internal set; }     // for videos: what the album hears about people to keep out
     private readonly Dictionary<Photo, Choice> chosen = [];
     private readonly HashSet<Photo> excluded = [];
     private readonly Dictionary<Photo, Choice?> aloneOnly = [];

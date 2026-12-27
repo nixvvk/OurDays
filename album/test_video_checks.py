@@ -22,6 +22,7 @@ class Checks(unittest.TestCase):
         self.addCleanup(self.db.close)
         self.db.execute('CREATE TABLE video_files(id TEXT PRIMARY KEY,status TEXT)')
         vp.create(self.db)
+        face_audit.migrate(self.db)
         for i in range(108):
             self.film(i, vector(1), 'a' if i < 2 else None)
         match(self.db)

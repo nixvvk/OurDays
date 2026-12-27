@@ -959,12 +959,28 @@ public sealed record Library(
 
     internal void Recheck(IReadOnlyCollection<Choice> chosen, CancellationToken stop)
     {
+        if (ChangedFiles(chosen, stop).Count != 0) throw Changed();
+    }
+
+    internal List<SkippedFile> ChangedFiles(IReadOnlyCollection<Choice> chosen, CancellationToken stop)
+    {
         var freshLib = Again(stop);
         try
         {
+            if (freshLib.IncompleteTakeout)
+                throw new ImportProblem("Part of this Google Takeout export could not be read. Restore it and scan again. Nothing was sent.");
+            var skipped = new List<SkippedFile>();
             var fresh = freshLib.Photos.ToDictionary(p => p.Relative, StringComparer.OrdinalIgnoreCase);
             foreach (var choice in chosen)
-                if (!fresh.TryGetValue(choice.Photo.Relative, out var current) || !choice.Photo.Same(current)) throw Changed();
+            {
+                stop.ThrowIfCancellationRequested();
+                var photo = choice.Photo;
+                if (!fresh.TryGetValue(photo.Relative, out var current))
+                    skipped.Add(new(photo.Relative, SkipReason.Missing));
+                else if (!photo.Same(current))
+                    skipped.Add(new(photo.Relative, SkipReason.Changed));
+            }
+            return skipped;
         }
         finally
         {

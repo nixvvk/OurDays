@@ -160,7 +160,7 @@ extension Wizard {
                 try AppleVideos.checkLibrary(here.map(\.sourceID), package: source.package)
                 checkedFiles = nil
             }
-            let transfer = VideoTransfer(client: client, store: store, expected: album, update: update)
+            let transfer = VideoTransfer(client: client, store: store, expected: album, people: people, update: update)
             return try await transfer.run(clips, history: saved, progress: result, validate: {
                 if checkedFiles == nil { _ = try AppleVideos.validate($0) }
             }, export: { clip, file in
