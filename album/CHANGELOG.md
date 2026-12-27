@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — Fewer ordinary photos wait as private, and more identity cards do
+
+- **Why.** On photos judged one by one, the private check held most beach and pool photos, and still let a few bare ones through.
+- **Private photos.** Two new descriptions of the picture decide together with the old ones: a bare small child is held by itself, and the look of the scene alone holds a photo only if the picture also looks bare. The rules for body regions stay. No answer in the album can loosen the new limit.
+- **Documents.** A photo that looks like paper and like an identity card at once now waits.
+- **The code** that reads a photo's place from its data moved from `uploads.py` to `photo_place.py`, unchanged.
+- **Not checked.** The limits were chosen on the same photos that they were measured on. Other families may see other numbers.
+
 ## 2026-12-27 — Nothing goes into the album against an earlier decision
 
 An adversarial review of everything that puts a photo in front of the family by itself found six ways past a decision. All are closed.
