@@ -50,7 +50,7 @@ PREVIEW_5_REF = {
     },
 }
 
-BROWSE_ROUTES = ("/", "/api/library", "/api/on-this-day")
+BROWSE_ROUTES = ("/", "/api/library", "/api/on-this-day?date=2026-05-02")
 CGROUP_PROBE = (
     "import json\n"
     "from pathlib import Path\n"
@@ -86,8 +86,10 @@ WORK_STATUS_PROBE = (
     "    'videos_published': scalar(\"SELECT count(*) FROM video_files WHERE status='published'\"),\n"
     "    'videos_waiting': scalar(\"SELECT count(*) FROM video_files WHERE status IN ('similar','ready')\"),\n"
     "    'videos_error': scalar(\"SELECT count(*) FROM video_files WHERE status='error'\"),\n"
+    "    'videos_read_v2': scalar('SELECT count(*) FROM video_read WHERE version>=2'),\n"
     "    'videos_unread': scalar(\"SELECT count(*) FROM video_files f WHERE f.status IN ('similar','ready','published') \"\n"
     "        \"AND NOT EXISTS (SELECT 1 FROM video_read r WHERE r.video=f.id AND r.version>=2)\"),\n"
+    "    'video_statuses': dict(con.execute('SELECT status, count(*) FROM video_files GROUP BY status')),\n"
     "    'jobs_active': scalar(\"SELECT count(*) FROM processing_job WHERE state IN ('queued','working')\"),\n"
     "    'jobs_failed': scalar(\"SELECT count(*) FROM processing_job WHERE state='failed'\"),\n"
     "}\n"
@@ -213,19 +215,36 @@ def generate_media(dest: Path, photo_count: int, video_count: int, video_seconds
             fp = videos_dir / f"face-{who}.png"
             person(*spec).resize((360, 360)).save(fp)
             face_pngs[who] = fp
+        bg_noise = Image.effect_noise((1280, 720), 55).convert("RGB")
         for i in range(video_count):
+            rng = random.Random(5000 + i)
             who = "anna" if i % 2 == 0 else "ben"
             day = base_days[i % len(base_days)]
             out = videos_dir / f"v-{i:02d}.mp4"
-            c0 = f"0x{95 + (i * 11) % 80:02x}{135 + (i * 7) % 60:02x}{165 + (i * 5) % 60:02x}"
+            # Build a natural outdoor landscape backdrop (same style that passes photo screening)
+            # so synthetic videos are not classified as flat-color screenshots.
+            sky = (rng.randrange(95, 170), rng.randrange(150, 210), rng.randrange(190, 240))
+            ground = (rng.randrange(60, 115), rng.randrange(110, 165), rng.randrange(70, 125))
+            bg = Image.new("RGB", (1280, 720), sky)
+            bdraw = ImageDraw.Draw(bg)
+            bdraw.rectangle((0, 410, 1280, 720), fill=ground)
+            for _ in range(6):
+                cx = rng.randrange(80, 1200)
+                cy = rng.randrange(100, 620)
+                r = rng.randrange(50, 160)
+                col = (rng.randrange(65, 200), rng.randrange(65, 200), rng.randrange(65, 200))
+                bdraw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=col)
+            bg = Image.blend(bg, bg_noise, 0.20)
+            bg_png = videos_dir / f"bg-{i:02d}.png"
+            bg.save(bg_png)
             overlay = (
-                f"[0:v]noise=alls=8:allf=t[bg];"
-                f"[bg][1:v]overlay=x='440+60*sin(t*{1 + (i % 3) * 0.3:.2f})':y='210+18*sin(t*2)'[v]"
+                f"[0:v]noise=alls=6:allf=t[bg];"
+                f"[bg][1:v]overlay=x='440+60*sin(t*{1 + (i % 3) * 0.3:.2f})':y='190+18*sin(t*2)'[v]"
             )
             run([
                 ffmpeg_bin, "-v", "error", "-y",
-                "-f", "lavfi", "-i", f"color=c={c0}:s=1280x720:r=24",
-                "-loop", "1", "-i", str(face_pngs[who]),
+                "-loop", "1", "-r", "24", "-i", str(bg_png),
+                "-loop", "1", "-r", "24", "-i", str(face_pngs[who]),
                 "-f", "lavfi", "-i", f"sine=frequency={310 + i * 15}:duration={video_seconds}",
                 "-filter_complex", overlay, "-map", "[v]", "-map", "2:a",
                 "-t", str(video_seconds),
@@ -233,6 +252,7 @@ def generate_media(dest: Path, photo_count: int, video_count: int, video_seconds
                 "-c:v", "libx264", "-preset", "veryfast", "-b:v", "2M", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-movflags", "+faststart", str(out),
             ])
+            bg_png.unlink(missing_ok=True)
             raw = out.read_bytes()
             videos.append({
                 "id": f"v-{i:02d}",
@@ -301,6 +321,7 @@ class Monitors:
         self.cpu_usage_usec = 0
         self.latencies_ms: list[float] = []
         self.route_max_ms: dict[str, float] = {}
+        self.errors_by_route: dict[str, int] = {}
         self.browse_errors = 0
         self._year_url: str | None = None
         self._threads: list[threading.Thread] = []
@@ -383,8 +404,10 @@ class Monitors:
                                 self._year_url = years[0]["url"]
                 else:
                     self.browse_errors += 1
+                    self.errors_by_route[route] = self.errors_by_route.get(route, 0) + 1
             except (OSError, http.client.HTTPException):
                 self.browse_errors += 1
+                self.errors_by_route[route] = self.errors_by_route.get(route, 0) + 1
             self.stop_event.wait(0.8)
 
 
@@ -623,6 +646,7 @@ def run_part1(image: str, readers_vol: str, memory: str, cpus: str,
             "cpu_seconds": round(monitors.cpu_usage_usec / 1_000_000.0, 1),
             "browse": browse,
             "route_max_ms": {k: round(v, 1) for k, v in sorted(monitors.route_max_ms.items())},
+            "errors_by_route": dict(sorted(monitors.errors_by_route.items())),
             "library_total_photos": int(lib_final.get("totalPhotos", 0)),
             "db_state": final_state,
         }

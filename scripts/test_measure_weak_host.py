@@ -112,7 +112,7 @@ class MeasureWeakHostTests(unittest.TestCase):
                 con.executescript("""
                     CREATE TABLE upload_files(id TEXT PRIMARY KEY, batch TEXT, sha TEXT, name TEXT, orig TEXT, status TEXT, payload TEXT);
                     CREATE TABLE upload_events(id TEXT PRIMARY KEY, payload TEXT);
-                    CREATE TABLE video_files(id TEXT PRIMARY KEY, sha256 TEXT, status TEXT);
+                    CREATE TABLE video_files(id TEXT PRIMARY KEY, sha256 TEXT, status TEXT, details TEXT);
                     CREATE TABLE video_read(video TEXT PRIMARY KEY, faces INTEGER, version INTEGER);
                     CREATE TABLE training_round(id INTEGER PRIMARY KEY);
                     CREATE TABLE training_question(id INTEGER PRIMARY KEY);
@@ -121,7 +121,7 @@ class MeasureWeakHostTests(unittest.TestCase):
                 con.execute("INSERT INTO upload_files VALUES('f1','b','s1','a.jpg','o1','similar','{\"privacy\":\"clear\"}')")
                 con.execute("INSERT INTO upload_files VALUES('f2','b','s2','b.jpg','o2','similar','{\"privacy\":\"clear\"}')")
                 con.execute("INSERT INTO upload_events VALUES('e1','{\"photos\":[{\"id\":\"upload-f1\"},{\"id\":\"upload-f2\"}]}')")
-                con.execute("INSERT INTO video_files VALUES('v1','vs1','similar')")
+                con.execute("INSERT INTO video_files VALUES('v1','vs1','document','{}')")
                 con.execute("INSERT INTO video_read VALUES('v1',1,2)")
             with sqlite3.connect(score_path) as scon:
                 scon.execute("CREATE TABLE photo_score(photo TEXT, module TEXT, model TEXT, stamp TEXT, scores TEXT, PRIMARY KEY(photo,module))")

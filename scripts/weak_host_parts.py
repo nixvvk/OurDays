@@ -43,8 +43,19 @@ with con:
             p['privacy'] = 'hold'
             p.pop('privacyReview', None)
             con.execute("UPDATE upload_files SET status='similar', payload=? WHERE id=?", (json.dumps(p), fid))
-    # Downgrade all waiting videos to Preview 5 reading version (0 < video_own.READING=2).
-    con.execute('UPDATE video_read SET version=0')
+    # Ensure all waiting videos are in clear waiting state and downgraded to Preview 5 version (0 < video_own.READING=2).
+    for vid, raw in con.execute('SELECT id, details FROM video_files').fetchall():
+        d = json.loads(raw or '{}')
+        d['privacy'] = 'clear'
+        d['awaitPeople'] = True
+        d['made'] = 1
+        d.pop('likeHidden', None)
+        asked = d.get('asked') if isinstance(d.get('asked'), dict) else {}
+        asked['recognize'] = True
+        asked['members'] = []
+        d['asked'] = asked
+        con.execute("UPDATE video_files SET status='similar', details=? WHERE id=?", (json.dumps(d), vid))
+        con.execute("INSERT OR REPLACE INTO video_read(video, faces, version) VALUES(?, coalesce((SELECT faces FROM video_read WHERE video=?), 0), 0)", (vid, vid))
     con.execute("DELETE FROM training_round")
     con.execute("DELETE FROM training_question")
     con.execute("DELETE FROM training_receipt")
