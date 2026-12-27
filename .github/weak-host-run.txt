@@ -1,9 +1,0 @@
-# Temporary trigger file for branch runs of .github/workflows/weak-host.yml.
-# Remove this file and the push trigger before marking PR #786 ready.
-part=3
-memories=2g,1g
-cpus=1
-photos=300
-videos=10
-idle_minutes=30
-run=part3-1

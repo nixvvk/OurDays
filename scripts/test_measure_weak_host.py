@@ -152,6 +152,19 @@ class MeasureWeakHostTests(unittest.TestCase):
             self.assertEqual(info["duplicate_videos"], 0)
             self.assertEqual(info["video_read_v2"], 0)
 
+    def test_workflow_is_manual_dispatch_only_and_read_only(self):
+        root = Path(__file__).resolve().parents[1]
+        self.assertFalse((root / ".github/weak-host-run.txt").exists())
+        raw = (root / ".github/workflows/weak-host.yml").read_text(encoding="utf-8")
+        wf = "\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("#"))
+        on_section = wf.split("permissions:", 1)[0]
+        self.assertIn("workflow_dispatch:", on_section)
+        for forbidden in ("push:", "pull_request:", "schedule:", "release:"):
+            self.assertNotIn(forbidden, on_section)
+        self.assertIn("contents: read", wf)
+        self.assertNotIn(": write", wf)
+        self.assertIn("runs-on: ubuntu-latest", wf)
+
 
 if __name__ == "__main__":
     unittest.main()
