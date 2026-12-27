@@ -62,11 +62,11 @@ class ScoreProtocolTests(unittest.TestCase):
    scores.update(zip(s.ZONES,values))
    return scores
   a,b,c=s.ZONES
-  first=r.fit([(example(0,.459),'hide',None)]+[(example(0,.60),'keep',None)]*9)
-  self.assertEqual(first['thresholds'][b],.45)
-  self.assertEqual(s.classify(example(0,.46),first['thresholds']),'hold')
-  more=r.fit([(example(0,.68),'keep','male'),(example(.43,.48),'keep','female')]*5,first,lost=0)
-  self.assertEqual(more['thresholds'],{a:.45,b:.45,c:.25})
+  first=r.fit([(example(0,0,.459),'hide',None)]+[(example(0,0,.60),'keep',None)]*9)
+  self.assertEqual(first['thresholds'][c],.45)
+  self.assertEqual(s.classify(example(0,0,.46),first['thresholds']),'hold')
+  more=r.fit([(example(0,0,.68),'keep','breast'),(example(.43,.48),'keep','female')]*5,first,lost=0)
+  self.assertEqual(more['thresholds'],{a:.25,b:.25,c:.45})
   self.assertEqual(r.fit([(example(.20),'hide',None)])['thresholds'][a],.20)
   self.assertEqual(r.fit([(example(.20,.30),'hide',None)])['thresholds'][a],.25)
   self.assertEqual(r.fit([(example(.53,.20),'keep',None)])['thresholds'][a],.25)
@@ -84,17 +84,18 @@ class ScoreProtocolTests(unittest.TestCase):
   a,b,c=s.ZONES
   holds=[(example(.31),'hide',None),(example(.32,.33),'keep',None),(example(.31),'unsure','female')]
   self.assertEqual(r.fit(holds)['thresholds'],{a:.25,b:.25,c:.25})
-  keep=[(example(.299),'keep',None)]*60
-  self.assertGreater(r.fit(keep)['thresholds'][a],.299)
-  result=r.fit(keep+[(example(.30),'hide','female'),(example(.01),'hide','female')])
-  self.assertEqual(result['thresholds'],{a:.30,b:.25,c:.25})
+  keep=[(example(0,0,.299),'keep',None)]*60
+  self.assertGreater(r.fit(keep)['thresholds'][c],.299)
+  result=r.fit(keep+[(example(0,0,.30),'hide','breast'),(example(0,0,.01),'hide','breast')])
+  self.assertEqual(result['thresholds'],{a:.25,b:.25,c:.30})
   self.assertEqual(result['misses'],1)
   self.assertEqual(r.fit([(example(.89),'keep','female')])['thresholds'][a],.25)
-  self.assertEqual(r.fit([(example(.89),'keep','female')]*60)['thresholds'][a],.5)
+  self.assertEqual(r.fit([(example(.89),'keep','female')]*60)['thresholds'][a],.25)
   self.assertEqual(r.fit([(example(0,0,.89),'keep','breast')]*60)['thresholds'][c],.7)
   self.assertEqual(r.fit([(example(.21),'hide','female')])['thresholds'][a],.20)
-  self.assertEqual(s.classify(example(.29),result['thresholds']),'clear')
-  self.assertEqual(s.classify(example(.30),result['thresholds']),'hold')
+  self.assertEqual(s.classify(example(0,0,.29),result['thresholds']),'clear')
+  self.assertEqual(s.classify(example(0,0,.30),result['thresholds']),'hold')
+  self.assertEqual(s.classify(example(.29),result['thresholds']),'hold')
   self.assertEqual(s.classify(dict(example(),erotic=.84),result['thresholds']),'clear')
 
  def setUp(self):
@@ -190,8 +191,8 @@ class ScoreProtocolTests(unittest.TestCase):
   self.assertEqual(s.limits(old)[s.ZONES[2]],.20)
   weak=dict(values,**{s.ZONES[2]:.22})
   self.assertEqual(s.admission(weak,s.limits(old)),('hold','clear'))
-  current=dict(old,thresholds=dict.fromkeys(s.ZONES,.45),ruleVersion=s.RULE_VERSION)
-  self.assertEqual(s.limits(current)[s.ZONES[0]],.45)
+  current=dict(thresholds=dict.fromkeys(s.ZONES,.45),ceilings=dict.fromkeys(s.ZONES,.70),ruleVersion=s.RULE_VERSION)
+  self.assertEqual([s.limits(current)[k] for k in s.ZONES],[.25,.25,.45])
   self.assertEqual(r.fit([],current)['ruleVersion'],s.RULE_VERSION)
   # A learned zone threshold never relaxes the scene check.
   self.assertEqual(s.classify(dict(values,context=.41),s.limits(current)),'hold')
