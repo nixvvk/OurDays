@@ -38,6 +38,7 @@ def make_db():
     db.executescript("""
         CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, at TEXT NOT NULL);
         CREATE TABLE upload_events(id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+        CREATE TABLE trip_questions(photo TEXT PRIMARY KEY, payload TEXT NOT NULL);
         CREATE TABLE edits(id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL DEFAULT '');
         CREATE TABLE photo_dates(photo TEXT PRIMARY KEY, source TEXT NOT NULL, target TEXT NOT NULL, at TEXT NOT NULL DEFAULT '');
         CREATE TABLE home_undo(token TEXT PRIMARY KEY, payload TEXT NOT NULL);
